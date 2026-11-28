@@ -17,6 +17,8 @@ async def test_asyncpg_rejects_an_int32_overflow_before_statement(db_tx) -> None
     ``PostgresError``, which the routes' error handler answers with 503), the server sees no
     error and the transaction stays usable.
     """
+    await db_tx.execute("CREATE TEMP TABLE practices(id int)")
+
     with pytest.raises(asyncpg.DataError) as exc_info:
         await db_tx.fetchval("SELECT 1 FROM practices p WHERE p.id=$1", 2**31)
 
@@ -27,6 +29,7 @@ async def test_asyncpg_rejects_an_int32_overflow_before_statement(db_tx) -> None
 
 async def test_out_of_range_practice_id_is_not_found_before_binding(db_tx, monkeypatch) -> None:
     monkeypatch.setattr(process_access, "OWNER_EMAILS", {OWNER})
+    await db_tx.execute("CREATE TEMP TABLE practices(id int)")
 
     with pytest.raises(HTTPException) as exc_info:
         await process_access.require_visible_process(
