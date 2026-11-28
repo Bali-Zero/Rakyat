@@ -39,6 +39,8 @@ def captured(monkeypatch):
         async def run_forever(self):
             return None
 
+    # The output contract exercises the real process-wide installer in a subprocess.
+    monkeypatch.setattr(worker_mod, "install_api_log_redaction", lambda: None)
     monkeypatch.setattr(worker_mod, "_build_pool", fake_build_pool)
     monkeypatch.setattr(worker_mod, "IntakeWorker", _FakeWorker)
     return seen

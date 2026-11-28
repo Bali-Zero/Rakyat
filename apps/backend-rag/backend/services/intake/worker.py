@@ -61,6 +61,8 @@ from types import ModuleType
 
 import asyncpg
 
+from backend.app.setup.log_redaction import install_api_log_redaction
+
 logger = logging.getLogger("zantara.intake.worker")
 
 
@@ -815,6 +817,7 @@ async def _build_pool() -> asyncpg.Pool:
 
 
 async def main() -> None:
+    install_api_log_redaction()
     logging.basicConfig(
         level=os.getenv("INTAKE_LOG_LEVEL", "INFO"),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -844,4 +847,9 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except Exception:
+        # launchd captures stderr, including the interpreter's unfiltered traceback.
+        logger.critical("intake worker terminated unexpectedly", exc_info=True)
+        raise SystemExit(1) from None
