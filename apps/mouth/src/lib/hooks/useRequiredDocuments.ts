@@ -26,12 +26,13 @@ import {
 interface UseRequiredDocumentsOptions {
   practiceId?: number;
   clientId?: number;
+  onDocumentsChanged?: () => void;
 }
 
 export function useRequiredDocuments(
   options: UseRequiredDocumentsOptions = {},
 ) {
-  const { practiceId, clientId } = options;
+  const { practiceId, clientId, onDocumentsChanged } = options;
   const [documents, setDocuments] = useState<RequiredDocument[]>([]);
   const [clientDocuments, setClientDocuments] = useState<
     ClientRequiredDocument[]
@@ -116,13 +117,14 @@ export function useRequiredDocuments(
             index === existingIndex ? created : document,
           );
         });
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
   // Ask the client for one more document, with the reason (team member)
@@ -142,12 +144,13 @@ export function useRequiredDocuments(
             : [...current, result.document],
         );
         void fetchRequestStates();
+        onDocumentsChanged?.();
         return result;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates],
+    [practiceId, fetchRequestStates, onDocumentsChanged],
   );
 
   // Correct the text the client reads for a slot a request created (team member).
@@ -165,9 +168,10 @@ export function useRequiredDocuments(
           document.id === result.document.id ? result.document : document,
         ),
       );
+      onDocumentsChanged?.();
       return result;
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
   // Update a required document (team member review)
@@ -186,13 +190,14 @@ export function useRequiredDocuments(
             document.id === updated.id ? updated : document,
           ),
         );
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
   // Delete a required document
@@ -208,13 +213,14 @@ export function useRequiredDocuments(
         setDocuments((current) =>
           current.filter((document) => document.id !== docId),
         );
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
   // Client uploads a document
@@ -229,13 +235,14 @@ export function useRequiredDocuments(
           data,
         );
         await fetchPracticeDocuments();
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId, fetchPracticeDocuments],
+    [practiceId, fetchPracticeDocuments, onDocumentsChanged],
   );
 
   // Auto-fetch on mount

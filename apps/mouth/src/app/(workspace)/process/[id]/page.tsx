@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import {
   ArrowLeft,
@@ -47,6 +47,8 @@ import {
 } from "@/lib/auth/session-identity";
 import { casesMetrics } from "@/lib/metrics/cases-metrics";
 import { logger } from "@/lib/logger";
+import { processCockpitMode, showProcessCockpit } from "@/lib/process-cockpit";
+import type { PracticeSummary } from "@/lib/types/practice-summary";
 import { toError } from "@/lib/types/common";
 import { Money } from "@balizero/core";
 import {
@@ -55,6 +57,7 @@ import {
 } from "@/components/process/kanban-colors";
 import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
+import { PracticeTurnStrip } from "./PracticeTurnStrip";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
 import {
@@ -139,6 +142,14 @@ async function readPractice(id: number, identity: SessionIdentity) {
   return response.data;
 }
 
+async function readPracticeSummary(id: number, identity: SessionIdentity) {
+  const response = await api.requestWithCredential<PracticeSummary>(
+    `/api/crm/practices/${id}/summary`,
+  );
+  if (!acceptResponse(response, identity)) throw new Error("Session changed");
+  return response.data;
+}
+
 function StaffProcessDetail({
   identity,
   caseId,
@@ -170,6 +181,10 @@ function StaffProcessDetail({
   // transitions (e.g. completed → cancelled, cancelled → inquiry).
   // Hydrated from `api.isAdmin()` after the profile loads.
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isCockpitPreview, setIsCockpitPreview] = useState(false);
+  const [practiceSummary, setPracticeSummary] =
+    useState<PracticeSummary | null>(null);
+  const [summaryRefresh, setSummaryRefresh] = useState(0);
   const [canEditPph, setCanEditPph] = useState(false);
   const [pphDraft, setPphDraft] = useState<PphValue>(EMPTY_PPH);
 
@@ -239,6 +254,12 @@ function StaffProcessDetail({
 
     initMetrics();
   }, [caseId]);
+
+  useEffect(() => {
+    setIsCockpitPreview(
+      new URLSearchParams(window.location.search).get("cockpit") === "1",
+    );
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -318,6 +339,50 @@ function StaffProcessDetail({
       active = false;
     };
   }, [caseId, identity]);
+
+  const cockpitShown = showProcessCockpit(processCockpitMode(), {
+    isAdmin,
+    preview: isCockpitPreview,
+  });
+
+  useEffect(() => {
+    let active = true;
+
+    if (!cockpitShown || !caseId || !practice?.status) {
+      setPracticeSummary(null);
+      return;
+    }
+
+    // A refresh keeps the strip it has until the new answer arrives: the page does not jump.
+    void readPracticeSummary(caseId, identity)
+      .then((summary) => {
+        if (
+          active &&
+          summary.practice_id === caseId &&
+          summary.status === practice.status
+        ) {
+          setPracticeSummary(summary);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setPracticeSummary(null);
+          logger.error(
+            "Failed to load practice cockpit summary",
+            { component: "CaseDetail", action: "loadPracticeSummary" },
+            toError(err),
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [caseId, cockpitShown, identity, practice?.status, summaryRefresh]);
+
+  const refreshPracticeSummary = useCallback(() => {
+    if (cockpitShown) setSummaryRefresh((current) => current + 1);
+  }, [cockpitShown]);
 
   const formatDate = (dateString?: string | null) => {
     if (!dateString) return "Not set";
@@ -1083,6 +1148,18 @@ function StaffProcessDetail({
         );
       })()}
 
+      {cockpitShown && (
+        <PracticeTurnStrip
+          turn={
+            practiceSummary &&
+            practiceSummary.practice_id === caseId &&
+            practiceSummary.status === practice?.status
+              ? practiceSummary.turn
+              : null
+          }
+        />
+      )}
+
       {/* Open inquiry: service still to be chosen (required before Documents) */}
       {caseId &&
         canEdit &&
@@ -1802,7 +1879,13 @@ function StaffProcessDetail({
 
           {/* Required Documents */}
           {caseId && (
-            <RequiredDocumentsCard practiceId={caseId} readOnly={!canEdit} />
+            <RequiredDocumentsCard
+              practiceId={caseId}
+              readOnly={!canEdit}
+              onDocumentsChanged={
+                cockpitShown ? refreshPracticeSummary : undefined
+              }
+            />
           )}
 
           {/* Status History */}
