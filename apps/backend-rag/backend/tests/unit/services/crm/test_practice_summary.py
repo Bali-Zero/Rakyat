@@ -1,0 +1,178 @@
+"""The pure rule of whose turn a practice is: the whole table of contract 2.c, both views.
+
+No database, no settings, no app: ``turn_of`` takes a status and six counts.
+"""
+
+import pytest
+
+from backend.services.crm.practice_summary import ANSWER_COUNTS, STAGE_KEYS, turn_of
+
+
+def counts(**over):
+    base = {"total": 0, "ready": 0, "to_check": 0, "to_send": 0, "to_send_live": 0, "to_prepare": 0}
+    base.update(over)
+    return base
+
+
+def turn(status, view="staff", **over):
+    return turn_of(status, counts(**over), view)
+
+
+def shape(who, label, detail):
+    return {"who": who, "label": label, "detail": detail}
+
+
+@pytest.mark.parametrize("view", ["staff", "client"])
+def test_row_1_completed_is_done(view):
+    assert turn("completed", view, to_send=3, to_check=2) == shape("done", "Done", None)
+
+
+@pytest.mark.parametrize("view", ["staff", "client"])
+def test_row_2_cancelled_is_done_and_says_cancelled(view):
+    assert turn("cancelled", view, to_send=3) == shape("done", "Cancelled", None)
+
+
+def test_row_3_sending_invoice_belongs_to_accounting_for_staff_and_to_us_for_the_client():
+    assert turn("sending_invoice", "staff", to_check=2, to_send=1) == shape(
+        "accounting", "Accounting's turn", None
+    )
+    assert turn("sending_invoice", "client", to_check=2, to_send=1) == shape(
+        "ours", "Our turn", None
+    )
+
+
+def test_row_4_documents_with_documents_to_send_is_the_clients_turn():
+    assert turn("waiting_documents", "staff", to_send=1) == shape(
+        "client", "Client's turn", "1 document missing"
+    )
+    assert turn("waiting_documents", "client", to_send=1) == shape(
+        "client", "Your turn", "1 document to send"
+    )
+
+
+def test_row_4_plural():
+    assert turn("waiting_documents", "staff", to_send=2)["detail"] == "2 documents missing"
+    assert turn("waiting_documents", "client", to_send=2)["detail"] == "2 documents to send"
+
+
+def test_row_4_comes_before_the_check_row_the_mocks_case():
+    # the passport verified, the photo arrived and unchecked, two documents missing
+    got = turn("waiting_documents", total=4, ready=2, to_check=1, to_send=2)
+    assert got == shape("client", "Client's turn", "2 documents missing")
+
+
+def test_row_4_counts_to_send_not_to_send_live():
+    got = turn("waiting_documents", to_send=3, to_send_live=1)
+    assert got["detail"] == "3 documents missing"
+
+
+@pytest.mark.parametrize("status", ["inquiry", "on_process", "completed", "sending_invoice"])
+def test_row_4_is_only_for_documents(status):
+    # slots to send but none asked live: only Documents hands the turn to the client
+    assert turn(status, to_send=2, to_send_live=0)["who"] != "client"
+
+
+def test_inquiry_with_slots_to_send_is_ours():
+    assert turn("inquiry", to_send=2, to_send_live=2) == shape("ours", "Our turn", None)
+
+
+def test_row_5_on_process_with_a_live_ask_is_the_clients_turn_with_the_live_count():
+    assert turn("on_process", "staff", to_send=4, to_send_live=2) == shape(
+        "client", "Client's turn", "2 documents missing"
+    )
+    assert turn("on_process", "client", to_send=4, to_send_live=1) == shape(
+        "client", "Your turn", "1 document to send"
+    )
+
+
+def test_on_process_with_pending_slots_that_were_not_asked_is_ours():
+    assert turn("on_process", to_send=3, to_send_live=0) == shape("ours", "Our turn", None)
+
+
+def test_on_process_with_a_rejected_slot_is_the_clients_turn():
+    # a rejected slot is counted live by the query: here it arrives as to_send_live=1
+    assert turn("on_process", to_send=1, to_send_live=1)["who"] == "client"
+
+
+def test_row_6_documents_to_check_is_ours_with_the_count():
+    assert turn("waiting_documents", "staff", to_check=1) == shape(
+        "ours", "Our turn", "1 document to check"
+    )
+    assert turn("waiting_documents", "client", to_check=3) == shape(
+        "ours", "Our turn", "We are checking 3 documents"
+    )
+    assert turn("waiting_documents", "client", to_check=1)["detail"] == "We are checking 1 document"
+
+
+@pytest.mark.parametrize("status", ["inquiry", "on_process"])
+def test_row_6_in_inquiry_and_processing(status):
+    assert turn(status, to_check=2) == shape("ours", "Our turn", "2 documents to check")
+
+
+def test_row_6_beats_row_7_and_row_5_beats_row_6():
+    assert turn("on_process", to_check=1, to_prepare=4)["detail"] == "1 document to check"
+    assert turn("on_process", to_check=1, to_send=1, to_send_live=1)["who"] == "client"
+
+
+def test_row_7_to_prepare_in_the_staff_detail_only():
+    assert turn("waiting_documents", "staff", to_prepare=2) == shape(
+        "ours", "Our turn", "2 documents to prepare"
+    )
+    assert turn("inquiry", "staff", to_prepare=1)["detail"] == "1 document to prepare"
+    assert turn("waiting_documents", "client", to_prepare=2) == shape("ours", "Our turn", None)
+
+
+@pytest.mark.parametrize("status", ["inquiry", "waiting_documents", "on_process"])
+@pytest.mark.parametrize("view", ["staff", "client"])
+def test_row_7_nothing_pending_has_no_detail(status, view):
+    assert turn(status, view) == shape("ours", "Our turn", None)
+
+
+@pytest.mark.parametrize(
+    "status", [None, "in_progress", "waiting_payment", "canceled", "Completed", "", " on_process"]
+)
+@pytest.mark.parametrize("view", ["staff", "client"])
+def test_row_8_an_unknown_status_has_no_turn_and_is_not_normalised(status, view):
+    assert turn(status, view, to_send=5, to_check=5, to_send_live=5, to_prepare=5) is None
+
+
+@pytest.mark.parametrize("status", ["waiting_documents", "on_process", "inquiry"])
+@pytest.mark.parametrize(
+    "c",
+    [
+        {},
+        {"to_check": 1},
+        {"to_send": 1},
+        {"to_send": 1, "to_send_live": 1},
+        {"to_prepare": 2},
+        {"to_check": 2, "to_send": 1, "to_send_live": 1, "to_prepare": 1},
+    ],
+)
+def test_the_two_views_agree_on_who_except_on_row_3(status, c):
+    staff, client = turn(status, "staff", **c), turn(status, "client", **c)
+    assert staff["who"] == client["who"]
+
+
+def test_the_two_views_differ_on_who_only_for_sending_invoice():
+    assert turn("sending_invoice", "staff")["who"] != turn("sending_invoice", "client")["who"]
+
+
+def test_an_unknown_view_is_refused():
+    with pytest.raises(ValueError):
+        turn_of("on_process", counts(), "partner")
+
+
+def test_turn_has_exactly_three_keys():
+    assert set(turn("waiting_documents", to_send=1)) == {"who", "label", "detail"}
+
+
+def test_the_answer_carries_five_counts_and_the_stage_keys_are_those_of_the_contract():
+    assert ANSWER_COUNTS == ("total", "ready", "to_check", "to_send", "to_prepare")
+    assert STAGE_KEYS == {
+        "inquiry": "inquiry",
+        "waiting_documents": "documents",
+        "sending_invoice": "invoice",
+        "on_process": "processing",
+        "completed": "done",
+        "cancelled": "cancelled",
+    }
