@@ -58,7 +58,7 @@ def plant(db, point_id, text, dense, **payload):
 
 class Recorder:
     def __init__(self, inner):
-        self.inner, self.calls = inner, []
+        self.inner, self.calls, self.results = inner, [], []
 
     def __getattr__(self, name):
         target = getattr(self.inner, name)
@@ -67,7 +67,9 @@ class Recorder:
 
         def call(*args, **kwargs):
             self.calls.append((name, threading.current_thread().name, args, kwargs))
-            return target(*args, **kwargs)
+            result = target(*args, **kwargs)
+            self.results.append((name, result))
+            return result
 
         return call
 
@@ -174,6 +176,11 @@ async def test_scores_are_the_served_hybrid_transform(db, wired):
         assert hit["score_raw"] > 0
         assert hit["score"] == round(1 / (2 - hit["score_raw"]), 4)
         assert 0.5 <= hit["score"] <= 1.0
+    (points,) = [r.points for name, r in wired.results if name == "query_points"]
+    by_id = {str(p.id): p for p in points}
+    assert {h["id"] for h in hits} == set(by_id)
+    for hit in hits:
+        assert hit["score_raw"] == by_id[hit["id"]].score
     first = next(h for h in hits if h["metadata"]["document_id"] == "A")
     assert first["metadata"]["url"] == "https://off.example/a"
     assert "text" not in first["metadata"] and first["text"] == QUESTION
@@ -240,7 +247,9 @@ async def test_a_slot_stays_held_until_the_worker_exits():
         lex_served._SLOTS.release()
 
 
-async def test_an_unready_collection_is_refused_and_readiness_is_cached_on_success_only(db, wired):
+async def test_an_unready_collection_is_refused_and_readiness_is_cached_on_success_only(
+    db, wired, monkeypatch
+):
     plant(db, 1, QUESTION, vec((slot(QUESTION), 1.0)))
     db.upsert(
         lex_v1.COLLECTION,
@@ -258,8 +267,26 @@ async def test_an_unready_collection_is_refused_and_readiness_is_cached_on_succe
     assert await search()
     assert lex_served._ready_ok is True
     wired.calls.clear()
+    submitted = []
+    real_io = lex_served.io
+
+    async def spy_io(func, *args):
+        submitted.append(func.__name__)
+        return await real_io(func, *args)
+
+    monkeypatch.setattr(lex_served, "io", spy_io)
     assert await search()
     assert "retrieve" not in [c[0] for c in wired.calls]
+    assert submitted == ["_query"]
+
+
+async def test_a_search_logs_no_tokenizer_line(db, wired, caplog):
+    import logging
+
+    plant(db, 1, QUESTION, vec((slot(QUESTION), 1.0)))
+    with caplog.at_level(logging.INFO):
+        assert await search() and await search()
+    assert "BM25Vectorizer" not in caplog.text
 
 
 async def test_limit_is_validated_before_any_io(db, wired):

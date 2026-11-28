@@ -4,17 +4,22 @@ import asyncio
 import hashlib
 import json
 import logging
+import sys
+import threading
 from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from qdrant_client import QdrantClient, models
 
 from backend.app.core.config import settings
 from backend.services.rag import lex_served, lex_v1
 from backend.services.rag.agentic import lex_scope
 from backend.services.rag.agentic.tools import VectorSearchTool
+from backend.services.rag.voyage_public import BASE_URL, DIMENSIONS
+from backend.services.rag.voyage_shadow import LegalSparseV1
 
 LOGGER = "backend.services.rag.agentic.lex_scope"
 QUESTION = "Berapa modal minimal perseroan terbatas?"
@@ -265,6 +270,93 @@ async def test_mode_on_calls_the_spies_where_off_did_not(monkeypatch, lex_on):
     superseded.assert_awaited_once()
 
 
+GOLDEN_OFF_SHA256 = "00fe312819699c4d40a832146c1231924324961d051cf36d682bfb72ac640628"
+
+
+async def test_mode_off_output_is_byte_identical_to_the_one_before_this_change():
+    # The digest was captured by running this stub through `VectorSearchTool.execute` on the
+    # base commit b3b08159, before any line of this change existed.
+    raw = await VectorSearchTool(retriever(legal_world())).execute(
+        QUESTION, collection="legal_unified", top_k=4
+    )
+    assert hashlib.sha256(raw.encode()).hexdigest() == GOLDEN_OFF_SHA256
+
+
+@pytest.fixture
+def real_path(tmp_path, monkeypatch):
+    """The REAL served_search and superseded_ids over a ready local index and a mocked Voyage."""
+    db = QdrantClient(path=str(tmp_path / "store"))
+    lex_v1.ensure_collection(db, create=True)
+    marker = {"kind": "ready", "contract": lex_v1.CONTRACT, "release": "x", "chunk_count": 0}
+    db.upsert(lex_v1.COLLECTION, [models.PointStruct(id=0, vector={}, payload=marker)])
+    dense = [0.0] * DIMENSIONS
+    dense[5] = 1.0
+    sparse = LegalSparseV1().generate_sparse_vector(QUESTION)
+    payload = {
+        "kind": "chunk",
+        "text": "lex real passage",
+        "status_vigensi": "berlaku",
+        "valid_to": None,
+        "document_id": "UU-1-2099",
+        "title": "Judul",
+        "url": "https://x.example",
+    }
+    db.upsert(
+        lex_v1.COLLECTION,
+        [
+            models.PointStruct(
+                id=1,
+                vector={lex_v1.DENSE: dense, lex_v1.SPARSE: models.SparseVector(**sparse)},
+                payload=payload,
+            )
+        ],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        data = [{"index": i, "embedding": dense} for i, _ in enumerate(body["input"])]
+        return httpx.Response(200, json={"model": body["model"], "data": data})
+
+    spies = {
+        "reader": MagicMock(return_value=db),
+        "provider": MagicMock(
+            side_effect=lambda cfg: httpx.AsyncClient(
+                base_url=BASE_URL, transport=httpx.MockTransport(handler)
+            )
+        ),
+        "read": MagicMock(wraps=lex_v1.read_pinned),
+    }
+    monkeypatch.setattr(lex_served, "_reader", spies["reader"])
+    monkeypatch.setattr(lex_served, "_provider", spies["provider"])
+    monkeypatch.setattr(lex_v1, "read_pinned", spies["read"])
+    pin(tmp_path, monkeypatch)
+    yield spies
+    db.close()
+
+
+async def test_mode_off_touches_no_reader_provider_or_file_on_the_real_path(real_path):
+    out = await run(VectorSearchTool(retriever(legal_world())), collection="legal_unified", top_k=4)
+    real_path["reader"].assert_not_called()
+    real_path["provider"].assert_not_called()
+    real_path["read"].assert_not_called()
+    assert "legal_lex_v1" not in {s["collection"] for s in out["sources"]}
+
+
+@pytest.mark.parametrize("role", ["Founder", "admin"])
+async def test_the_real_path_reaches_the_reader_and_the_provider_when_allowed(
+    monkeypatch, real_path, role
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "founder")
+    tool = VectorSearchTool(retriever(legal_world()))
+    with lex_scope.lex_request({"role": role}):
+        out = await run(tool, collection="legal_unified", top_k=4)
+    assert real_path["reader"].call_count >= 1 and real_path["provider"].call_count >= 1
+    assert real_path["read"].call_count == 1
+    assert out["sources"][0]["collection"] == "legal_lex_v1"
+    assert out["sources"][0]["snippet"] == "lex real passage"
+    assert "old copy A" not in order(out) and "superseded elsewhere" in order(out)
+
+
 # --- d. merge rule -------------------------------------------------------------------------
 
 
@@ -350,6 +442,27 @@ async def test_federated_merges_lex_as_one_more_collection_with_no_front_placeme
         "legal_lex_v1 served mode=on scope=federated hits=2 dropped=2 "
         f"lead={lead} kept=2 fallback=none"
     ]
+
+
+@pytest.mark.parametrize("collection", ["legal_unified", None])
+async def test_a_lex_hit_is_not_deduped_away_by_an_old_copy_that_is_then_dropped(
+    monkeypatch, lex_on, caplog, collection
+):
+    shared = "Pasal 1 " * 15
+    install(monkeypatch, Spy([lex_hit("UU-1-2099", shared + "lex version", 0.52)]))
+    world = {
+        "legal_unified": [
+            legal(shared + "old version", 0.95, document_id="UU_1_2099_X"),
+            legal("plain D", 0.92, document_id="PP_9_2099"),
+        ]
+    }
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        out = await run(VectorSearchTool(retriever(world)), collection=collection, top_k=8)
+    texts = [s["snippet"] for s in out["sources"]]
+    assert any(t.endswith("lex version") for t in texts)
+    assert not any(t.endswith("old version") for t in texts)
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert " dropped=1 " in served[0] and " kept=1 " in served[0]
 
 
 # --- e. non-legal target -------------------------------------------------------------------
@@ -506,6 +619,53 @@ async def test_a_permission_error_serves_lex_drops_nothing_and_logs_the_type_onl
         "legal_lex_v1 supersedes unavailable: PermissionError"
     ]
     assert "secret" not in caplog.text
+
+
+async def test_an_import_error_in_fetch_is_a_fallback_not_a_taskgroup_failure(
+    monkeypatch, lex_on, caplog
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "off")
+    baseline = await VectorSearchTool(retriever(legal_world())).execute(
+        QUESTION, collection="legal_unified", top_k=4
+    )
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "on")
+    monkeypatch.delattr(sys.modules["backend.services.rag"], "lex_served")
+    monkeypatch.setitem(sys.modules, "backend.services.rag.lex_served", None)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert await lex_scope.fetch(QUESTION, 5) == ([], "error")
+        got = await VectorSearchTool(retriever(legal_world())).execute(
+            QUESTION, collection="legal_unified", top_k=4
+        )
+    assert got == baseline
+    assert "ModuleNotFoundError" in caplog.text
+
+
+async def test_a_slow_supersedes_read_times_out_drops_nothing_and_is_not_cached(
+    monkeypatch, tmp_path, lex_on
+):
+    gate, real = threading.Event(), lex_v1.read_pinned
+    first = []
+
+    def slow(*args):
+        if not first:
+            first.append(1)
+            gate.wait(5)
+        return real(*args)
+
+    monkeypatch.setattr(lex_v1, "read_pinned", slow)
+    monkeypatch.setattr(lex_scope, "SERVE_TIMEOUT_SECONDS", 0.1)
+    install(monkeypatch, Spy(HITS))
+    tool = VectorSearchTool(retriever(legal_world()))
+    try:
+        out = await run(tool, collection="legal_unified", top_k=8)
+        assert order(out)[:2] == ["lex one", "lex two"] and "old copy A" in order(out)
+        assert lex_scope._supersedes is None
+    finally:
+        gate.set()
+    await asyncio.sleep(0.2)
+    monkeypatch.setattr(lex_scope, "SERVE_TIMEOUT_SECONDS", 6.0)
+    again = await run(tool, collection="legal_unified", top_k=8)
+    assert "old copy A" not in order(again)
 
 
 # --- i. route wiring -----------------------------------------------------------------------

@@ -30,6 +30,8 @@ _SLOTS = threading.BoundedSemaphore(2)
 _db: QdrantClient | None = None
 _db_lock = threading.Lock()
 _ready_ok = False
+# Query tokenizing keeps no state (only document scoring reads `avg_doc_length`).
+_TOKENIZER = LegalSparseV1()
 
 
 class LexBusy(RuntimeError):
@@ -121,10 +123,11 @@ async def served_search(question: str, limit: int, *, on: date, cfg) -> list[dic
     """Hybrid RRF hits, formatted as the served hybrid path formats them; `[]` without sparse terms."""
     if not 0 < limit <= 100:
         raise lex_v1.LexError("limit must be from 1 to 100")
-    sparse = LegalSparseV1().generate_query_sparse_vector(question)
+    sparse = _TOKENIZER.generate_query_sparse_vector(question)
     if not sparse["indices"]:
         return []
-    await io(_check_ready, cfg)
+    if not _ready_ok:
+        await io(_check_ready, cfg)
     async with _provider(cfg) as api:
         (vector,) = await lex_v1.embed_retry(api, [question], documents=False)
     where = lex_v1.eligible(on)

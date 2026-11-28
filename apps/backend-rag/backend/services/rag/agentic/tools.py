@@ -249,8 +249,15 @@ class VectorSearchTool(BaseTool):
                         search_results.append(("legal_lex_v1", lex_hits))
 
             # Process and deduplicate results
+            lex_dropped = 0
             for target_col, chunks_res in search_results:
                 for chunk in chunks_res:
+                    if lex_old and isinstance(chunk, dict):
+                        # Old copies leave BEFORE the dedupe, so one never hides a lex hit.
+                        chunk["_source_collection"] = target_col
+                        if lex_scope.is_old_copy(chunk, lex_old):
+                            lex_dropped += 1
+                            continue
                     text = (
                         chunk.get("text", "")
                         if isinstance(chunk, dict)
@@ -268,11 +275,6 @@ class VectorSearchTool(BaseTool):
                 key=lambda x: x.get("score", 0) if isinstance(x, dict) else 0,
                 reverse=True,
             )
-            lex_dropped = 0
-            if lex_old:
-                kept_chunks = [c for c in all_chunks if not lex_scope.is_old_copy(c, lex_old)]
-                lex_dropped = len(all_chunks) - len(kept_chunks)
-                all_chunks = kept_chunks
             if lex_hits and lex_single:
                 front, front_seen = [], set()
                 for hit in lex_hits:

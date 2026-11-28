@@ -134,15 +134,18 @@ async def superseded_ids() -> Mapping[str, frozenset[str]]:
 
 async def fetch(question: str, limit: int) -> tuple[list[dict], str]:
     """Lex hits and the fallback kind (`none` when hits came back); never raises on failure."""
-    from backend.services.rag import lex_served
-
     try:
-        async with asyncio.timeout(SERVE_TIMEOUT_SECONDS):
-            hits = await lex_served.served_search(question, limit, on=date.today(), cfg=settings)
+        from backend.services.rag import lex_served
+
+        try:
+            async with asyncio.timeout(SERVE_TIMEOUT_SECONDS):
+                hits = await lex_served.served_search(
+                    question, limit, on=date.today(), cfg=settings
+                )
+        except lex_served.LexBusy:
+            return [], "busy"
     except TimeoutError:
         return [], "timeout"
-    except lex_served.LexBusy:
-        return [], "busy"
     except Exception as error:
         logger.warning("legal_lex_v1 served failed: %s", type(error).__name__)
         return [], "error"
@@ -152,7 +155,12 @@ async def fetch(question: str, limit: int) -> tuple[list[dict], str]:
 async def old_copy_ids(hits: list[dict]) -> frozenset[str]:
     """Old ids replaced by the canonical norms among the lex hits (and only those)."""
     returned = {(h.get("metadata") or {}).get("document_id") for h in hits}
-    mapping = await superseded_ids()
+    try:
+        async with asyncio.timeout(SERVE_TIMEOUT_SECONDS):
+            mapping = await superseded_ids()
+    except Exception:
+        # A slow or broken read drops nothing for this call; nothing is cached by it.
+        return frozenset()
     old: set[str] = set()
     for canonical in returned:
         old |= mapping.get(canonical, frozenset())
