@@ -48,6 +48,7 @@ import {
 interface RequiredDocumentsCardProps {
   readOnly?: boolean;
   practiceId: number;
+  onDocumentsChanged?: () => void;
 }
 
 // Status Badge Component
@@ -457,6 +458,7 @@ function DocumentReviewModal({
 export function RequiredDocumentsCard({
   practiceId,
   readOnly = false,
+  onDocumentsChanged,
 }: RequiredDocumentsCardProps) {
   const {
     documents,
@@ -467,7 +469,7 @@ export function RequiredDocumentsCard({
     deleteDocument,
     requestsBySlot,
     correctRequestText: correctRequestTextOrAbsent,
-  } = useRequiredDocuments({ practiceId });
+  } = useRequiredDocuments({ practiceId, onDocumentsChanged });
   // A test may mock the hook with its base shape: absent means no states and no button.
   const requestStates = requestsBySlot ?? {};
   const correctRequestText = correctRequestTextOrAbsent as
