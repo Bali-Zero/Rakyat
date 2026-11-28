@@ -14,6 +14,8 @@ from backend.app.utils.service_accounts import TEAM_ROLES, is_human_team_member
 
 logger = logging.getLogger(__name__)
 _GRANTS_ENV = "PROCESS_VIEW_GRANTS_JSON"
+# PostgreSQL practices.id is a signed 32-bit integer.
+MAX_PRACTICE_ID = 2_147_483_647
 
 
 def process_view_grant(user: dict | None) -> str:
@@ -78,6 +80,8 @@ def assignment_clause(owners: list[str] | None, params: list, column: str = "p.a
 
 
 async def require_visible_process(conn: Any, practice_id: int, user: dict) -> None:
+    if not 1 <= practice_id <= MAX_PRACTICE_ID:
+        raise HTTPException(404, "Practice not found")
     params = [practice_id]
     clause = assignment_clause(await process_assignees(conn, user), params)
     if not await conn.fetchval("SELECT 1 FROM practices p WHERE p.id=$1" + clause, *params):
