@@ -335,4 +335,176 @@ describe("CaseDetailPage cockpit", () => {
     );
     expect(reads).toBe(2);
   });
+
+  it("puts the facts card under the turn strip on a normal cockpit load", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    mocks.request.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/summary")
+        ? {
+            ...summary,
+            facts: {
+              code: "C1",
+              stage: "new",
+              stay: {
+                initial_days: 60,
+                options: [],
+                extendable: true,
+                max_total_days: 180,
+                max_total_months: null,
+              },
+              entry: "single",
+              sponsor: "conditional",
+              usual_time: "6-8 business days",
+            },
+          }
+        : practice(),
+      sentSub: "42",
+    }));
+    await renderPage();
+    const turn = await screen.findByTestId("practice-turn-strip");
+    const card = await screen.findByTestId("practice-facts-strip");
+    expect(turn.compareDocumentPosition(card)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(summaryCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ["null", { ...summary, facts: null }],
+    ["absent", summary],
+  ])(
+    "keeps the turn strip and omits the card when facts are %s",
+    async (_, answer) => {
+      vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+      window.history.replaceState({}, "", "/process/42?cockpit=1");
+      mocks.request.mockImplementation(async (path: string) => ({
+        data: path.endsWith("/summary") ? answer : practice(),
+        sentSub: "42",
+      }));
+      await renderPage();
+      expect(
+        await screen.findByTestId("practice-turn-strip"),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("practice-facts-strip"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not request or draw facts when the cockpit is not shown", async () => {
+    await renderPage();
+    await waitFor(() => expect(mocks.getProfile).toHaveBeenCalled());
+    expect(summaryCalls()).toHaveLength(0);
+    expect(
+      screen.queryByTestId("practice-facts-strip"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps facts while a status change makes the turn summary stale", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    mocks.request.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/summary")
+        ? {
+            ...summary,
+            facts: {
+              code: "C1",
+              stage: "new",
+              stay: {
+                initial_days: 60,
+                options: [],
+                extendable: true,
+                max_total_days: 180,
+                max_total_months: null,
+              },
+              entry: "single",
+              sponsor: "conditional",
+              usual_time: "6-8 business days",
+            },
+          }
+        : practice(),
+      sentSub: "42",
+    }));
+    mocks.updatePractice.mockResolvedValue(practice({ status: "on_process" }));
+    await renderPage();
+    await screen.findByTestId("practice-facts-strip");
+    fireEvent.click(screen.getByRole("button", { name: /Inquiry/ }));
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    expect(screen.queryByTestId("practice-turn-strip")).not.toBeInTheDocument();
+    expect(screen.getByTestId("practice-facts-strip")).toBeInTheDocument();
+  });
+
+  it("does not draw facts from another practice summary", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    mocks.request.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/summary")
+        ? {
+            ...summary,
+            practice_id: 99,
+            facts: {
+              code: "C1",
+              stage: "new",
+              stay: {
+                initial_days: 60,
+                options: [],
+                extendable: true,
+                max_total_days: 180,
+                max_total_months: null,
+              },
+              entry: "single",
+              sponsor: "conditional",
+              usual_time: "6-8 business days",
+            },
+          }
+        : practice(),
+      sentSub: "42",
+    }));
+    await renderPage();
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1));
+    expect(
+      screen.queryByTestId("practice-facts-strip"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reads the summary again after choosing a service on an open inquiry", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    const { api } = await import("@/lib/api");
+    api.crm.getPracticeTypesCatalog = vi.fn().mockResolvedValue({
+      categories: [
+        {
+          code: "visa",
+          label: "Visa",
+          services: [
+            { code: "visa_c1_tourism", name: "C1 tourism", base_price: null },
+          ],
+        },
+      ],
+    });
+    mocks.request.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/summary")
+        ? summary
+        : practice({ practice_type_code: "open_inquiry", status: "inquiry" }),
+      sentSub: "42",
+    }));
+    mocks.updatePractice.mockResolvedValue(
+      practice({ practice_type_code: "visa_c1_tourism", status: "inquiry" }),
+    );
+    render(<CaseDetailPage />);
+    await screen.findByRole("heading", { name: "OPEN INQUIRY #42" });
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1));
+    fireEvent.change(
+      await screen.findByRole("combobox", { name: "Service category" }),
+      {
+        target: { value: "visa" },
+      },
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Service" }), {
+      target: { value: "visa_c1_tourism" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Set service" }));
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+  });
 });

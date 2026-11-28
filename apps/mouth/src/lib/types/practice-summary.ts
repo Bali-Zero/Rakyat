@@ -6,6 +6,24 @@ export interface PracticeTurn {
   detail: string | null;
 }
 
+export interface PracticeFacts {
+  code: string;
+  stage: "new" | "extension" | "conversion";
+  stay: {
+    initial_days: number | null;
+    options: Array<{
+      unit: "day" | "month" | "year";
+      value: number;
+    }>;
+    extendable: boolean | null;
+    max_total_days: number | null;
+    max_total_months: number | null;
+  };
+  entry: "single" | "multiple" | null;
+  sponsor: "required" | "not_required" | "conditional" | null;
+  usual_time: string | null;
+}
+
 export interface PracticeSummary {
   practice_id: number;
   status: string | null;
@@ -29,4 +47,5 @@ export interface PracticeSummary {
     to_send: number;
     to_prepare: number;
   };
+  facts?: PracticeFacts | null;
 }
