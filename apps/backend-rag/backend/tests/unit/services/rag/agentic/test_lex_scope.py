@@ -454,7 +454,7 @@ async def test_an_unusable_file_serves_lex_and_drops_nothing_with_one_warning(
     assert order(second) == order(first)
     warnings = [r for r in lines(caplog, "legal_lex_v1 supersedes") if r.levelno == logging.WARNING]
     assert len(warnings) == 1
-    assert not [r for r in lines(caplog, "legal_lex_v1 supersedes loaded")]
+    assert not lines(caplog, "legal_lex_v1 supersedes loaded")
     assert str(tmp_path) not in caplog.text
 
 
