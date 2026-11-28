@@ -1,7 +1,8 @@
 """Pilot legal index `legal_lex_v1`: pinned chunks file -> Voyage dense + legal BM25 sparse, RRF.
 
-Inert: nothing served imports this module. The module never builds a Qdrant or Voyage client;
-its caller passes both. The release is the sha256 of the chunks file, given by the caller.
+Served only through `lex_served.py`, behind `LEGAL_LEX_V1_MODE`; nothing else imports this module.
+The module never builds a Qdrant or Voyage client; its caller passes both.
+The release is the sha256 of the chunks file, given by the caller.
 """
 
 from __future__ import annotations
