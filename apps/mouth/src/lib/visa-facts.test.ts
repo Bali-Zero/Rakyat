@@ -143,6 +143,46 @@ describe("visa facts wording", () => {
     });
   });
 
+  it.each([
+    ["required", "Required"],
+    ["not_required", "Not needed"],
+    ["conditional", "Depends on the case"],
+  ] as const)(
+    "names a %s sponsor in the Sponsor cell when there is no usual time",
+    (sponsor, main) => {
+      expect(
+        lastCell(visaFactCells(facts({ usual_time: null, sponsor }))),
+      ).toEqual({ name: "sponsor", eyebrow: "Sponsor", main, detail: null });
+    },
+  );
+
+  it("does not guess a sponsor value outside the three the server sends", () => {
+    const unknown = "on_request" as unknown as PracticeFacts["sponsor"];
+    expect(
+      visaFactCells(facts({ usual_time: null, sponsor: unknown })).map(
+        (cell) => cell.name,
+      ),
+    ).toEqual(["stay"]);
+    expect(lastCell(visaFactCells(facts({ sponsor: unknown })))).toMatchObject({
+      name: "usual_time",
+      detail: null,
+    });
+  });
+
+  it("writes no second line on Stay when the card does not say whether it extends", () => {
+    const cells = visaFactCells(
+      facts({
+        stay: { ...facts().stay, extendable: null, max_total_days: 180 },
+      }),
+    );
+    expect(cells[0]).toEqual({
+      name: "stay",
+      eyebrow: "Stay",
+      main: "60 days",
+      detail: null,
+    });
+  });
+
   it("keeps the source wording in the facts formatter", () => {
     expect(visaFactsSource(facts({ code: "D1" }))).toBe(
       "Source: visa card D1, verified. The card is the only place these facts are written.",

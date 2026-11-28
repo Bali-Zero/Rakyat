@@ -28,10 +28,11 @@ function sponsorDetail(sponsor: PracticeFacts["sponsor"]) {
   return null;
 }
 
-function sponsorMain(sponsor: Exclude<PracticeFacts["sponsor"], null>) {
+function sponsorMain(sponsor: PracticeFacts["sponsor"]) {
   if (sponsor === "required") return "Required";
   if (sponsor === "not_required") return "Not needed";
-  return "Depends on the case";
+  if (sponsor === "conditional") return "Depends on the case";
+  return null;
 }
 
 function stayCell(facts: PracticeFacts): VisaFactCell | null {
@@ -84,13 +85,12 @@ export function visaFactCells(facts: PracticeFacts): VisaFactCell[] {
       main: facts.usual_time,
       detail: sponsorDetail(facts.sponsor),
     });
-  } else if (facts.sponsor !== null) {
-    cells.push({
-      name: "sponsor",
-      eyebrow: "Sponsor",
-      main: sponsorMain(facts.sponsor),
-      detail: null,
-    });
+  } else {
+    // A value outside the three the server sends is not guessed: no cell.
+    const main = sponsorMain(facts.sponsor);
+    if (main !== null) {
+      cells.push({ name: "sponsor", eyebrow: "Sponsor", main, detail: null });
+    }
   }
   return cells;
 }
