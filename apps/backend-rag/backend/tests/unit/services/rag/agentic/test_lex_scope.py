@@ -320,7 +320,10 @@ async def test_the_old_id_in_another_collection_is_not_dropped(monkeypatch, lex_
 async def test_federated_merges_lex_as_one_more_collection_with_no_front_placement(
     monkeypatch, lex_on, caplog, lex_scores, lead
 ):
-    hits = [lex_hit("UU-1-2099", "lex one", lex_scores[0]), lex_hit("UU-3-2099", "lex two", lex_scores[1])]
+    hits = [
+        lex_hit("UU-1-2099", "lex one", lex_scores[0]),
+        lex_hit("UU-3-2099", "lex two", lex_scores[1]),
+    ]
     spy = install(monkeypatch, Spy(hits))
     world = legal_world()
     world["bali_zero_pricing_hybrid"] = [legal("boosted pricing", 0.99, document_id="PRICE")]
@@ -472,9 +475,7 @@ async def test_a_busy_pool_drops_nothing_for_that_call_and_is_not_cached(
     assert len(lines(caplog, "legal_lex_v1 supersedes loaded")) == 1
 
 
-async def test_a_busy_first_call_drops_nothing_and_the_second_drops(
-    monkeypatch, tmp_path, lex_on
-):
+async def test_a_busy_first_call_drops_nothing_and_the_second_drops(monkeypatch, tmp_path, lex_on):
     install(monkeypatch, Spy(HITS))
     tool = VectorSearchTool(retriever(legal_world()))
     held = [lex_served._SLOTS.acquire(blocking=False) for _ in range(2)]
@@ -564,9 +565,7 @@ def site(monkeypatch):
         app.dependency_overrides[route.get_orchestrator] = lambda: orchestrator
         app.dependency_overrides[route.get_optional_database_pool] = lambda: None
         app.dependency_overrides[route._verify_wa_inbox_bot_profile_key] = lambda: False
-        client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        )
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
         return client, orchestrator
 
     return build

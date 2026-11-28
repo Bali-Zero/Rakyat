@@ -437,15 +437,23 @@ def test_eval_recall_arithmetic(db, tmp_path):
     assert "question" not in json.dumps(out)
 
 
-def test_nothing_else_in_backend_imports_this_module():
-    root = Path(lex.__file__).parents[3]
+SERVED_BY = {
+    "app/core/config.py",
+    "services/rag/agentic/tools.py",
+    "services/rag/agentic/lex_scope.py",
+    "services/rag/lex_served.py",
+}
+
+
+def test_only_the_four_serving_files_mention_this_module():
+    backend = Path(lex.__file__).parents[2]
     own = Path(lex.__file__).resolve()
-    offenders = [
-        str(p)
-        for p in (root / "backend").rglob("*.py")
-        if p.resolve() != own and "/tests/" not in str(p) and "lex_v1" in p.read_text()
-    ]
-    assert offenders == []
+    mentions = {
+        p.relative_to(backend).as_posix()
+        for p in backend.rglob("*.py")
+        if p.resolve() != own and "/tests/" not in p.as_posix() and "lex_v1" in p.read_text()
+    }
+    assert mentions == SERVED_BY
 
 
 def test_key_with_dash_for_missing_pasal_and_high_seq_passes(tmp_path):
