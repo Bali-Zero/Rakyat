@@ -32,6 +32,27 @@ os.environ.setdefault("INSTAGRAM_VERIFY_TOKEN", "test_instagram_verify_token")
 # ============================================
 
 
+@pytest.fixture(autouse=True)
+def _no_real_github_token(monkeypatch):
+    """Router tests never hold a real GitHub token.
+
+    The publish handlers open a real branch, commit and pull request on the
+    public site repository whenever the module-level ``github_publisher``
+    holds a token, and it takes ``settings.github_token`` once, at import. A
+    run with GITHUB_TOKEN in its environment opened one fixture article PR
+    ("H", "Test Article") on the live repository per run. With the token
+    cleared on the settings and on that instance, a publish test reaches the
+    handler and stops at "GitHub not configured", which is what those tests
+    assume. A test that needs a token sets its own after this fixture has run.
+    """
+    from backend.app.core.config import settings
+    from backend.services.integrations import github_publisher
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(settings, "github_token", None)
+    monkeypatch.setattr(github_publisher.github_publisher, "token", None)
+
+
 @pytest.fixture
 def mock_current_user() -> dict:
     """Standard authenticated user for testing."""
