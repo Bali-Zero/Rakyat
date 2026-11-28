@@ -284,6 +284,7 @@ async def test_a_search_logs_no_tokenizer_line(db, wired, caplog):
     import logging
 
     plant(db, 1, QUESTION, vec((slot(QUESTION), 1.0)))
+    caplog.clear()
     with caplog.at_level(logging.INFO):
         assert await search() and await search()
     assert "BM25Vectorizer" not in caplog.text
