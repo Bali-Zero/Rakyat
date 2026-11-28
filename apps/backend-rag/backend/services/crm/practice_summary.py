@@ -3,10 +3,13 @@
 ``turn_of`` is a pure function. ``practice_summary`` reads at most two statements, both read-only
 and both filtered on the practice id only, and never selects ``practice_status_log.changed_by``
 (it holds addresses). The answer carries no name, address, note, amount or document label.
+``facts`` is the verified law card of the visa the practice type is linked to, and nothing else
+of that card (``visa_facts``).
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 STAGE_KEYS = {
@@ -24,13 +27,24 @@ PRACTICE_SQL = """
     SELECT p.id, p.status, s.since,
            CASE WHEN s.since IS NULL THEN NULL
                 ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - s.since)) / 86400))::int
-           END AS days
+           END AS days,
+           sc.active AS card_active, sc.stage AS card_stage,
+           vt.code AS vt_code, vt.verification_status AS vt_status,
+           vt.superseded_by AS vt_superseded_by,
+           vt.valid_until < CURRENT_DATE AS vt_ended,
+           vt.valid_from > CURRENT_DATE AS vt_not_yet,
+           vt.initial_stay_days AS vt_initial_days, vt.extendable AS vt_extendable,
+           vt.max_total_days AS vt_max_days, vt.max_total_months AS vt_max_months,
+           vt.stay_options AS vt_stay_options, vt.entry_type AS vt_entry,
+           vt.sponsor AS vt_sponsor, vt.processing_time_normal AS vt_usual_time
     FROM practices p
     LEFT JOIN LATERAL (
         SELECT MAX(l.changed_at) AS since
         FROM practice_status_log l
         WHERE l.practice_id = $1 AND l.new_status = p.status
     ) s ON TRUE
+    LEFT JOIN service_cards sc ON sc.practice_type_id = p.practice_type_id
+    LEFT JOIN visa_types vt ON vt.code = sc.visa_type_code
     WHERE p.id = $1
 """
 
@@ -70,6 +84,65 @@ COUNTS_SQL = """
         WHERE prd.practice_id = $1
     ) slots
 """
+
+
+_UNITS = {"DAY": "day", "MONTH": "month", "YEAR": "year"}
+_ENTRY = {"SINGLE": "single", "MULTIPLE": "multiple"}
+_SPONSOR = {"REQUIRED": "required", "NOT_REQUIRED": "not_required", "CONDITIONAL": "conditional"}
+
+
+def _stay_options(raw: Any) -> list[dict[str, Any]]:
+    """The stay options as a list: the pool hands jsonb over decoded, a bare connection as text."""
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        unit = _UNITS.get(item.get("unit")) if isinstance(item.get("unit"), str) else None
+        value = item.get("value")
+        if unit is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        out.append({"unit": unit, "value": int(value)})
+    return out
+
+
+def _enum(raw: Any, table: dict[str, str]) -> str | None:
+    return table.get(raw) if isinstance(raw, str) else None
+
+
+def visa_facts(row: Any) -> dict[str, Any] | None:
+    """The facts of the visa a practice type is linked to, or None. Pure: no clock, no I/O.
+
+    ``vt_ended`` and ``vt_not_yet`` are computed by the statement; NULL (no date) counts as in force.
+    """
+    if row["card_active"] is not True or row["vt_code"] is None:
+        return None
+    if row["vt_status"] != "VERIFIED":
+        return None
+    if row["vt_superseded_by"] is not None or row["vt_ended"] is True or row["vt_not_yet"] is True:
+        return None
+    usual = row["vt_usual_time"]
+    usual = usual.strip() if isinstance(usual, str) else None
+    return {
+        "code": row["vt_code"],
+        "stage": row["card_stage"],
+        "stay": {
+            "initial_days": row["vt_initial_days"],
+            "options": _stay_options(row["vt_stay_options"]),
+            "extendable": row["vt_extendable"],
+            "max_total_days": row["vt_max_days"],
+            "max_total_months": row["vt_max_months"],
+        },
+        "entry": _enum(row["vt_entry"], _ENTRY),
+        "sponsor": _enum(row["vt_sponsor"], _SPONSOR),
+        "usual_time": usual or None,
+    }
 
 
 def _documents(n: int) -> str:
@@ -136,4 +209,5 @@ async def practice_summary(conn: Any, practice_id: int, view: str) -> dict[str, 
         },
         "turn": turn_of(status, counts, view),
         "counts": {k: counts[k] for k in ANSWER_COUNTS},
+        "facts": visa_facts(row),
     }

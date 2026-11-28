@@ -166,7 +166,7 @@ async def test_the_counts_over_a_practice_that_mixes_every_kind_of_slot(db_tx):
         "detail": "4 documents missing",
     }
     assert got["stage"] == {"key": "documents", "since": None, "days": None}
-    assert set(got) == {"practice_id", "status", "stage", "turn", "counts"}
+    assert set(got) == {"practice_id", "status", "stage", "turn", "counts", "facts"}
 
 
 @pytest.mark.asyncio
