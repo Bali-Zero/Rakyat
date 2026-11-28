@@ -10,7 +10,6 @@ wherever a test needs a cascade.
 from __future__ import annotations
 
 import asyncio
-import importlib
 import time
 from typing import Any
 
@@ -836,15 +835,45 @@ def test_module_imports_without_anthropic_sdk() -> None:
     """Integrity test: the OAuth client must not import the Anthropic SDK.
 
     The entire point of this module is to remove the SDK dependency for
-    Claude calls.
+    Claude calls. The import runs in a fresh interpreter with the SDK
+    blocked, so this test never re-executes the module the other tests
+    hold: a reload here gave it new exception classes, and code that had
+    bound the old ones stopped catching what it raised.
     """
-    import backend.llm.claude_oauth_client as mod
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
 
-    importlib.reload(mod)
+    backend_root = Path(__file__).resolve().parents[4]
+    script = "import sys\nsys.modules['anthropic'] = None\nimport backend.llm.claude_oauth_client\n"
+    # The timeout is a failure ceiling, not a performance assertion.
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=backend_root,
+        env={**os.environ, "PYTHONPATH": "."},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
 
-    src = open(mod.__file__).read()
+    src = (backend_root / "backend" / "llm" / "claude_oauth_client.py").read_text(encoding="utf-8")
     assert "import anthropic" not in src
     assert "from anthropic" not in src
+
+
+def test_the_import_check_leaves_the_loaded_client_as_it_found_it() -> None:
+    from backend.llm import claude_oauth_client as mod
+
+    held = (mod.ClaudeOAuthError, mod.ClaudeOAuthNotAvailable, mod.ClaudeOAuthResponse)
+
+    test_module_imports_without_anthropic_sdk()
+
+    assert mod.ClaudeOAuthError is held[0]
+    assert mod.ClaudeOAuthNotAvailable is held[1]
+    assert mod.ClaudeOAuthResponse is held[2]
 
 
 # ---------------------------------------------------------------------------
