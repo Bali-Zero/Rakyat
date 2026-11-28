@@ -117,13 +117,14 @@ export function useRequiredDocuments(
             index === existingIndex ? created : document,
           );
         });
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
   // Ask the client for one more document, with the reason (team member)
@@ -234,13 +235,14 @@ export function useRequiredDocuments(
           data,
         );
         await fetchPracticeDocuments();
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId, fetchPracticeDocuments],
+    [practiceId, fetchPracticeDocuments, onDocumentsChanged],
   );
 
   // Auto-fetch on mount
