@@ -57,6 +57,7 @@ import {
 } from "@/components/process/kanban-colors";
 import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
+import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeTurnStrip } from "./PracticeTurnStrip";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
@@ -378,7 +379,14 @@ function StaffProcessDetail({
     return () => {
       active = false;
     };
-  }, [caseId, cockpitShown, identity, practice?.status, summaryRefresh]);
+  }, [
+    caseId,
+    cockpitShown,
+    identity,
+    practice?.status,
+    practice?.practice_type_code,
+    summaryRefresh,
+  ]);
 
   const refreshPracticeSummary = useCallback(() => {
     if (cockpitShown) setSummaryRefresh((current) => current + 1);
@@ -1149,15 +1157,24 @@ function StaffProcessDetail({
       })()}
 
       {cockpitShown && (
-        <PracticeTurnStrip
-          turn={
-            practiceSummary &&
-            practiceSummary.practice_id === caseId &&
-            practiceSummary.status === practice?.status
-              ? practiceSummary.turn
-              : null
-          }
-        />
+        <>
+          <PracticeTurnStrip
+            turn={
+              practiceSummary &&
+              practiceSummary.practice_id === caseId &&
+              practiceSummary.status === practice?.status
+                ? practiceSummary.turn
+                : null
+            }
+          />
+          <PracticeFactsStrip
+            facts={
+              practiceSummary?.practice_id === caseId
+                ? (practiceSummary.facts ?? null)
+                : null
+            }
+          />
+        </>
       )}
 
       {/* Open inquiry: service still to be chosen (required before Documents) */}
