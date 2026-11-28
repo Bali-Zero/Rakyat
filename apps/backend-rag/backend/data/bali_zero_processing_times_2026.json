@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source": "visa_types.processing_time_normal (production), snapshot 2026-10-09",
+  "source": "visa_types.processing_time_normal (production), snapshot 2026-10-09; C1 re-read 2026-11-29, when the catalogue moved it from 3-5 to 6-8 business days",
   "unit": "indonesian_working_days",
   "interpretation": "'N-M business days' and 'N-M days' are read as Indonesian working days (the conservative reading); 'N-M weeks' = 5 working days per week (4-6 weeks = 20-30); 'Instant' = 0-0; 'Instant or 1x24h' = 0-1. BRIDGING has no catalogue time; E23U/E23V have no code-specific official window (their imigrasi.go.id pages are empty, the generic klasifikasi page's four-working-day text is a template that never names them) and no price row, so all three are deliberately absent and the card shows the pending timeline.",
   "products": {
@@ -15,9 +15,9 @@
       "source_text": "Instant or 1x24h"
     },
     "C1": {
-      "min": 3,
-      "max": 5,
-      "source_text": "3-5 business days"
+      "min": 6,
+      "max": 8,
+      "source_text": "6-8 business days"
     },
     "C2": {
       "min": 3,
