@@ -40,6 +40,9 @@ const run = (month: string, over: Record<string, unknown>) => ({
   bonus_month: month,
   status: "open",
   ended: true,
+  opens_on: "2026-12-06",
+  proofs_until: "2026-12-05",
+  due: true,
   can_approve: true,
   approved_at: null,
   approved_by: null,
@@ -113,9 +116,32 @@ describe("bonuses page: one chip per bonus run month", () => {
     ).toBeNull();
   });
 
+  it("shows no chip for a month still in its proof window, and one from the 6th", async () => {
+    hrApiMock.listBonusRuns.mockResolvedValue({
+      runs: [run("2026-11-01", { due: false, can_approve: false })],
+    });
+    const { unmount } = render(<BonusesPage />);
+    await screen.findByRole("button", { name: /November 2026/ });
+    await waitFor(() => expect(hrApiMock.listBonusRuns).toHaveBeenCalled());
+    expect(
+      within(sectionOf(/November 2026/)).queryByText("Run to approve"),
+    ).toBeNull();
+    unmount();
+    hrApiMock.listBonusRuns.mockResolvedValue({
+      runs: [run("2026-11-01", {})],
+    });
+    render(<BonusesPage />);
+    await screen.findByRole("button", { name: /November 2026/ });
+    expect(
+      await within(sectionOf(/November 2026/)).findByText("Run to approve"),
+    ).toBeVisible();
+  });
+
   it("shows no chip for a month that is still running", async () => {
     hrApiMock.listBonusRuns.mockResolvedValue({
-      runs: [run("2026-11-01", { ended: false, can_approve: false })],
+      runs: [
+        run("2026-11-01", { ended: false, due: false, can_approve: false }),
+      ],
     });
     render(<BonusesPage />);
     await screen.findByRole("button", { name: /November 2026/ });

@@ -54,6 +54,7 @@ async def test_only_new_eligible_positively_priced_event_writes_payroll(
     if receipt:
         receipt = {**receipt, "awarded_at": at}
     conn = AsyncMock()
+    conn.fetchval.return_value = None  # no opening instant: no proof grace
     conn.fetchrow.side_effect = [
         None,  # the plain read: no receipt yet
         receipt,
@@ -104,6 +105,7 @@ async def test_an_existing_receipt_is_returned_without_an_insert_or_a_ledger_att
 async def test_earned_at_dates_the_receipt_its_month_and_its_rate_but_not_recorded_at(monkeypatch):
     earned = datetime(2026, 11, 30, 15, 30, tzinfo=timezone.utc)  # 2026-11-30 23:30 in Bali
     conn = AsyncMock()
+    conn.fetchval.return_value = None
     conn.fetchrow.side_effect = [None, None, {"event_kind": "service_delivered", "status": "x"}]
     monkeypatch.setattr(bonus, "_write_ledger", AsyncMock())
     await bonus.record_delivery_bonus(
@@ -125,6 +127,7 @@ async def test_closed_payroll_does_not_cancel_the_qualifying_milestone(monkeypat
         "awarded_at": datetime.now(timezone.utc),
     }
     conn = AsyncMock()
+    conn.fetchval.return_value = None
     conn.fetchrow.side_effect = [None, receipt, {"status": "payroll_locked"}]
     monkeypatch.setattr(bonus, "_write_ledger", AsyncMock(side_effect=BonusPeriodLockedError))
     assert (
@@ -229,3 +232,37 @@ async def test_resolving_with_a_zero_amount_writes_no_ledger_row(monkeypatch):
     result = await bonus.resolve_delivery_bonus(conn, 2, 0, "hr-reviewer")
     assert result["status"] == "no_bonus"
     write.assert_not_awaited()
+
+
+def _wita(*parts):
+    return datetime(*parts, tzinfo=bonus.WITA)
+
+
+@pytest.mark.parametrize(
+    ("opened", "proof", "expected"),
+    [
+        # a: opened 30 Nov 23:00, proof 1 Dec 00:00:01 -> November
+        ((2026, 11, 30, 23), (2026, 12, 1, 0, 0, 1), (2026, 11, 30, 23, 59, 59)),
+        # b: opened 1 Dec 00:00, proof 2 Dec -> December
+        ((2026, 12, 1, 0), (2026, 12, 2, 10), (2026, 12, 2, 10)),
+        # c: opened in October, proof 5 Dec 23:59:59 -> November
+        ((2026, 10, 12, 9), (2026, 12, 5, 23, 59, 59), (2026, 11, 30, 23, 59, 59)),
+        # d: opened in October, proof 6 Dec 00:00 -> December
+        ((2026, 10, 12, 9), (2026, 12, 6, 0, 0), (2026, 12, 6, 0, 0)),
+        # e: the month before is October, before the first bonus month: no grace
+        ((2026, 10, 12, 9), (2026, 11, 3, 10), (2026, 11, 3, 10)),
+        # g: January analog
+        ((2026, 12, 20, 9), (2027, 1, 4, 10), (2026, 12, 31, 23, 59, 59)),
+        ((2026, 12, 20, 9), (2027, 1, 6, 0, 0), (2027, 1, 6, 0, 0)),
+    ],
+)
+def test_proof_grace_dates_the_receipt_by_when_the_practice_opened_and_the_day_of_the_proof(
+    opened, proof, expected
+):
+    assert bonus.payroll_award_date(_wita(*proof), _wita(*opened)) == _wita(*expected)
+
+
+def test_a_practice_with_no_opening_instant_gets_no_grace():
+    proof = _wita(2026, 12, 2, 10)
+    assert bonus.payroll_award_date(proof, None) == proof
+    assert bonus.payroll_award_date(proof) == proof

@@ -178,6 +178,12 @@ export interface BonusRun {
   bonus_month: string;
   status: "open" | "approved" | "paid";
   ended: boolean;
+  /** First day approval is allowed: the 6th of the next month, YYYY-MM-DD. */
+  opens_on: string;
+  /** Last day a proof counts for this month: the 5th of the next month, YYYY-MM-DD. */
+  proofs_until: string;
+  /** Today (Bali) is on or after opens_on. */
+  due: boolean;
   can_approve: boolean;
   approved_at: string | null;
   approved_by: string | null;

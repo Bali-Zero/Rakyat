@@ -70,7 +70,7 @@ function downloadCsv(filename: string, csv: string): void {
 
 /** One chip per month that has a bonus run state (Nov 2026 on); none before, and none while the month is still open. */
 function BonusRunChip({ run }: { run: BonusRun | undefined }) {
-  if (!run || (run.status === "open" && !run.ended)) return null;
+  if (!run || (run.status === "open" && !run.due)) return null;
   const text =
     run.status === "paid"
       ? `Paid ${run.paid_at ? bonusDayLabel(run.paid_at) : ""}`.trim()

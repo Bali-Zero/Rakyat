@@ -346,6 +346,8 @@ async def test_a2_the_bonus_month_ends_at_midnight_bali(db, monkeypatch, clock, 
     _freeze(monkeypatch, clock)
     await _salary_paid(db, 11)
     await _completed_practice(db, 2)
+    # Opened at the proof's own instant: the proof window (opened before the 1st) does not apply.
+    await db.execute("UPDATE practices SET created_at=$1 WHERE id=2", datetime.fromisoformat(clock))
     assert (await _record(db, 2))["status"] == "pending"
     booked = await db.fetchval(
         "SELECT date_trunc('month', awarded_at AT TIME ZONE 'Asia/Makassar')::date "
@@ -376,6 +378,8 @@ async def test_a3_a_closed_november_run_refuses_novembers_receipts_and_the_carry
     assert carried["status"] == "pending"
     assert carried["awarded_at"].astimezone(bonus.WITA).date() == date(2026, 12, 1)
     await _completed_practice(db, 3)
+    # Opened on 1 December: its proof is a December one (a practice opened earlier would fall in the window).
+    await db.execute("UPDATE practices SET created_at=$1 WHERE id=3", _wita(2026, 12, 1, 0, 0))
     assert (await _record(db, 3))["status"] == "pending"
 
 
@@ -407,3 +411,115 @@ async def test_a5_the_review_list_offers_the_carry_only_for_a_closed_month(db, m
     pool.acquire.return_value.__aenter__.return_value = db
     response = await delivery_bonus_reviews({"role": "admin", "user_id": "reviewer"}, pool)
     assert {i["practice_id"]: i["month_closed"] for i in response["items"]} == {2: True, 3: False}
+
+
+# --- Proof grace to the 5th (owner rule 2026-11-29): a proof on day 1-5 of a month counts for the month
+# before when the practice was opened before the 1st and that month's run is still open. ---
+
+
+def _wita(*parts: int) -> datetime:
+    return datetime(*parts, tzinfo=bonus.WITA)
+
+
+async def _grace(
+    db, opened, proof, *, closed_month: date | None = None, kind="service_delivered", **kw
+):
+    """Record practice 2's bonus for a proof at `proof`; returns the receipt's awarded_at in Bali time."""
+    await db.execute(
+        "UPDATE practices SET created_at=$1, status=$2 WHERE id=2",
+        opened,
+        "on_process" if kind == "electronic_visa_issued" else "completed",
+    )
+    if closed_month:
+        await db.execute(
+            "INSERT INTO hr_bonus_runs(bonus_month, status) VALUES ($1, 'approved')", closed_month
+        )
+    receipt = await record_delivery_bonus(
+        db, 2, "visa_demo", "consultant@example.invalid", kind, earned_at=proof, **kw
+    )
+    assert receipt["earned_at"] == proof  # the real instant is never moved
+    return receipt["awarded_at"].astimezone(bonus.WITA)
+
+
+@pytest.mark.asyncio
+async def test_grace_a_opened_on_the_30th_proof_just_after_midnight_is_a_november_bonus(db):
+    awarded = await _grace(db, _wita(2026, 11, 30, 23), _wita(2026, 12, 1, 0, 0, 1))
+    assert awarded == _wita(2026, 11, 30, 23, 59, 59)
+    assert await db.fetchval("SELECT count(*) FROM hr_bonus_ledger WHERE practice_id=2") == 1
+
+
+@pytest.mark.asyncio
+async def test_grace_b_opened_on_the_1st_and_proved_on_the_2nd_is_a_december_bonus(db):
+    awarded = await _grace(db, _wita(2026, 12, 1, 0, 0), _wita(2026, 12, 2, 10))
+    assert awarded == _wita(2026, 12, 2, 10)
+
+
+@pytest.mark.asyncio
+async def test_grace_c_opened_in_october_proved_on_the_5th_is_a_november_bonus(db):
+    awarded = await _grace(db, _wita(2026, 10, 12, 9), _wita(2026, 12, 5, 23, 59, 59))
+    assert awarded == _wita(2026, 11, 30, 23, 59, 59)
+
+
+@pytest.mark.asyncio
+async def test_grace_d_opened_in_october_proved_on_the_6th_is_a_december_bonus(db):
+    awarded = await _grace(db, _wita(2026, 10, 12, 9), _wita(2026, 12, 6, 0, 0))
+    assert awarded == _wita(2026, 12, 6, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_grace_e_before_the_first_bonus_month_there_is_no_grace(db):
+    # The month before 2026-11 is October: no bonus run, so a 3 November proof stays a November one.
+    awarded = await _grace(db, _wita(2026, 10, 12, 9), _wita(2026, 11, 3, 10))
+    assert awarded == _wita(2026, 11, 3, 10)
+
+
+@pytest.mark.asyncio
+async def test_grace_f_a_late_recovery_into_a_closed_november_run_waits_locked_never_december(db):
+    # Proof accepted on 5 December, recorded on 7 December after November was approved.
+    awarded = await _grace(
+        db, _wita(2026, 11, 10, 9), _wita(2026, 12, 5, 12), closed_month=date(2026, 11, 1)
+    )
+    assert awarded == _wita(2026, 11, 30, 23, 59, 59)
+    receipt = await bonus.get_delivery_bonus(db, 2)
+    assert receipt["status"] == "payroll_locked"
+    assert await db.fetchval("SELECT count(*) FROM hr_bonus_ledger WHERE practice_id=2") == 0
+
+
+@pytest.mark.asyncio
+async def test_grace_g_a_january_proof_counts_for_december_of_the_year_before(db):
+    awarded = await _grace(db, _wita(2026, 12, 20, 9), _wita(2027, 1, 4, 10))
+    assert awarded == _wita(2026, 12, 31, 23, 59, 59)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("recorded", "issued", "month"),
+    [
+        ("2026-12-03T04:00:00+00:00", date(2026, 11, 28), 11),  # recorded 3 Dec, issued 28 Nov
+        ("2026-12-06T04:00:00+00:00", date(2026, 11, 30), 12),  # recorded 6 Dec: December
+    ],
+)
+async def test_grace_h_an_evisa_is_earned_when_recorded_not_on_its_issue_date(
+    db, monkeypatch, recorded, issued, month
+):
+    _freeze(monkeypatch, recorded)
+    await db.execute("UPDATE practices SET created_at=$1 WHERE id=2", _wita(2026, 11, 20, 9))
+    receipt = await record_delivery_bonus(
+        db, 2, "visa_demo", "consultant@example.invalid", "electronic_visa_issued", issued_on=issued
+    )
+    assert receipt["evidence_issued_on"] == issued
+    assert receipt["awarded_at"].astimezone(bonus.WITA).month == month
+
+
+@pytest.mark.asyncio
+async def test_grace_a_practice_without_an_opening_instant_gets_none(db):
+    await db.execute("UPDATE practices SET created_at=NULL, status='completed' WHERE id=2")
+    receipt = await record_delivery_bonus(
+        db,
+        2,
+        "visa_demo",
+        "consultant@example.invalid",
+        "service_delivered",
+        earned_at=_wita(2026, 12, 2, 10),
+    )
+    assert receipt["awarded_at"].astimezone(bonus.WITA) == _wita(2026, 12, 2, 10)

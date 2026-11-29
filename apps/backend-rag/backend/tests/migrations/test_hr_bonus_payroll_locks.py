@@ -75,7 +75,7 @@ async def env() -> AsyncIterator[Env]:
             f"SET search_path TO {SCHEMA};"
             "CREATE TABLE team_members (id VARCHAR(36) PRIMARY KEY, full_name TEXT, email TEXT,"
             " role TEXT, active BOOLEAN NOT NULL DEFAULT TRUE, avatar TEXT);"
-            "CREATE TABLE practices (id SERIAL PRIMARY KEY, status TEXT);"
+            "CREATE TABLE practices (id SERIAL PRIMARY KEY, status TEXT, created_at TIMESTAMPTZ DEFAULT now());"
         )
         await admin.execute(UPGRADE_SQL)
         await admin.execute(split_migration_sql(MIGRATION_354.read_text(encoding="utf-8"))[0])

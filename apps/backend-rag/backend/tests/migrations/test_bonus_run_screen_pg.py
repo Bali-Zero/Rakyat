@@ -93,7 +93,7 @@ async def test_2_the_list_opens_a_month_when_it_ends_and_closes_in_order(
     )
     assert (nov["expected_payday"], nov["payday_salary_month"]) == (None, DEC1)
     async with env.pool.acquire() as conn:
-        nov, dec = await list_bonus_runs(conn, date(2026, 12, 1))
+        nov, dec = await list_bonus_runs(conn, date(2026, 12, 6))
     assert (nov["can_approve"], dec["can_approve"], dec["ended"]) == (True, False, False)
     assert (nov["approved_count"], nov["approved_total_idr"]) == (2, 200_000)
     assert (nov["pending_count"], nov["pending_total_idr"]) == (1, 100_000)
@@ -101,10 +101,10 @@ async def test_2_the_list_opens_a_month_when_it_ends_and_closes_in_order(
     async with env.pool.acquire() as conn:
         nov, dec, jan = await list_bonus_runs(conn, date(2027, 1, 2))
     assert (nov["can_approve"], dec["can_approve"], jan["can_approve"]) == (True, False, False)
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     await _run(env)
     async with env.pool.acquire() as conn:
-        nov, _dec = await list_bonus_runs(conn, date(2026, 12, 1))
+        nov, _dec = await list_bonus_runs(conn, date(2026, 12, 6))
     assert (nov["status"], nov["can_approve"], nov["approved_by"]) == (
         "approved",
         False,
@@ -114,10 +114,57 @@ async def test_2_the_list_opens_a_month_when_it_ends_and_closes_in_order(
     assert (nov["approved_total_idr"], nov["pending_count"], nov["held_count"]) == (200_000, 1, 0)
     await env.svc.mark_bonus_run_paid(NOV1, "tm-admin")
     async with env.pool.acquire() as conn:
-        nov, dec, _jan = await list_bonus_runs(conn, date(2027, 1, 2))
+        nov, dec, _jan = await list_bonus_runs(conn, date(2027, 1, 6))
     assert (nov["status"], nov["approved_total_idr"]) == ("paid", 200_000)
     assert nov["paid_at"] is not None
     assert dec["can_approve"] is True  # Nov has its run now
+
+
+@pytest.mark.asyncio
+async def test_j_the_list_opens_a_month_on_the_6th_and_names_the_proof_window(env) -> None:  # noqa: F811
+    async with env.pool.acquire() as conn:
+        nov, _dec = await list_bonus_runs(conn, date(2026, 12, 5))
+        nov_due, _dec = await list_bonus_runs(conn, date(2026, 12, 6))
+    assert (nov["ended"], nov["due"], nov["can_approve"]) == (True, False, False)
+    assert (nov["opens_on"], nov["proofs_until"]) == (date(2026, 12, 6), date(2026, 12, 5))
+    assert (nov_due["due"], nov_due["can_approve"]) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_k_a_proof_grace_receipt_counts_in_novembers_run_and_is_reserved_by_it(
+    env,  # noqa: F811
+    monkeypatch,
+) -> None:
+    await _pay_nov_salary(env)
+    await _desk_schema(env)
+    await env.pool.execute(
+        "INSERT INTO hr_bonus_rates(practice_type_code, amount_idr, effective_from) "
+        "VALUES ('visa_demo', 125000, '2020-01-01')"
+    )
+    # Opened 10 Nov, proof recorded 12:00 WITA on 3 Dec: a November bonus.
+    practice = await env.pool.fetchval(
+        "INSERT INTO practices(status, created_at) VALUES ('completed', '2026-11-10T02:00:00Z') RETURNING id"
+    )
+    _freeze(monkeypatch, "2026-12-03T04:00:00+00:00")
+    async with env.pool.acquire() as conn:
+        async with conn.transaction():
+            receipt = await bonus.record_delivery_bonus(
+                conn, practice, "visa_demo", "fake.a@example.com", "service_delivered"
+            )
+    assert receipt["status"] == "pending"
+    ledger_id = await env.pool.fetchval(
+        "SELECT id FROM hr_bonus_ledger WHERE practice_id=$1", practice
+    )
+    await env.svc.approve_bonus(ledger_id, env.admin)
+    _today(monkeypatch, "2026-12-06")
+    async with env.pool.acquire() as conn:
+        nov, _dec = await list_bonus_runs(conn, date(2026, 12, 6))
+    assert (nov["approved_count"], nov["approved_total_idr"]) == (1, 125_000)
+    await _run(env)
+    assert (
+        await env.pool.fetchval("SELECT bonus_run_id FROM hr_bonus_ledger WHERE id=$1", ledger_id)
+        == NOV1
+    )
 
 
 @pytest.mark.asyncio
@@ -128,8 +175,8 @@ async def test_3_the_desk_lists_an_ended_unpaid_month_and_its_run_bound_hold(
     await _desk_schema(env)
     await _pay_nov_salary(env)
     await _row(env, "approved", NOV)
-    _today(monkeypatch, "2026-12-03")
-    _freeze(monkeypatch, "2026-12-03T04:00:00+00:00")
+    _today(monkeypatch, "2026-12-06")
+    _freeze(monkeypatch, "2026-12-06T04:00:00+00:00")
     desk = await bonus.delivery_desk(env.pool, "tm-a")
     (waiting,) = desk["awaiting_payment"]
     assert (waiting["bonus_month"], waiting["run_status"], waiting["amount_idr"]) == (
@@ -149,8 +196,8 @@ async def test_3_the_desk_lists_an_ended_unpaid_month_and_its_run_bound_hold(
 @pytest.mark.asyncio
 async def test_3b_a_postponed_run_bound_hold_stays_listed(env, monkeypatch) -> None:  # noqa: F811
     await _desk_schema(env)
-    _today(monkeypatch, "2026-12-03")
-    _freeze(monkeypatch, "2026-12-03T04:00:00+00:00")
+    _today(monkeypatch, "2026-12-06")
+    _freeze(monkeypatch, "2026-12-06T04:00:00+00:00")
     practice = await _open_followup(env.pool, env.emp_id, date(2026, 10, 20))  # due 11-19, overdue
     await _row(env, "approved", NOV)
     await _run(env)
@@ -193,20 +240,20 @@ async def test_2b_january_follows_december_and_a_closed_month_counts_its_carried
         NOV,
     )
     await _off_payroll(env, emp_b, True)
-    _today(monkeypatch, "2026-12-02")
+    _today(monkeypatch, "2026-12-06")
     await _run(env)
     async with env.pool.acquire() as conn:
-        nov, _dec = await list_bonus_runs(conn, date(2026, 12, 2))
+        nov, _dec = await list_bonus_runs(conn, date(2026, 12, 6))
     # the off-payroll row was deferred from November: the closed month's held figure is historical
     assert (nov["approved_total_idr"], nov["held_count"], nov["held_total_idr"]) == (
         100_000,
         1,
         70_000,
     )
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     await _run(env, DEC1)
     async with env.pool.acquire() as conn:
-        _nov, dec, jan, feb = await list_bonus_runs(conn, date(2027, 2, 1))
+        _nov, dec, jan, feb = await list_bonus_runs(conn, date(2027, 2, 6))
     assert (dec["status"], jan["can_approve"], feb["can_approve"]) == ("approved", True, False)
 
 
@@ -220,10 +267,10 @@ async def test_4_the_desk_counts_a_held_row_nowhere_and_a_running_month_not_at_a
     _freeze(monkeypatch, "2026-11-28T04:00:00+00:00")
     assert (await bonus.delivery_desk(env.pool, "tm-a"))["awaiting_payment"] == []  # Nov still runs
     await _open_followup(env.pool, env.emp_id, date(2026, 10, 20))  # due 11-19: the row is held
-    _freeze(monkeypatch, "2026-12-03T04:00:00+00:00")
+    _freeze(monkeypatch, "2026-12-06T04:00:00+00:00")
     assert (await bonus.delivery_desk(env.pool, "tm-a"))["awaiting_payment"] == []
     async with env.pool.acquire() as conn:
-        (nov, _dec) = await list_bonus_runs(conn, date(2026, 12, 3))
+        (nov, _dec) = await list_bonus_runs(conn, date(2026, 12, 6))
     assert (nov["held_count"], nov["held_total_idr"], nov["approved_total_idr"]) == (1, 100_000, 0)
 
 
@@ -236,7 +283,7 @@ async def test_5_a_carried_row_is_owed_once_on_the_desk_however_many_months_stay
 
     An approved and a pending row are carried: each is owed once, under December."""
     await _desk_schema(env)
-    _today(monkeypatch, "2026-12-03")
+    _today(monkeypatch, "2026-12-06")
     practice = await _open_followup(env.pool, env.emp_id, date(2026, 10, 20))
     carried = await _row(env, "approved", NOV)
     carried_pending = await _row(env, "pending", NOV)

@@ -138,7 +138,7 @@ async def test_3_a_paid_november_salary_is_unaffected_by_the_november_run(
     await env.svc.mark_payroll_paid(period)
     slips = "SELECT employee_id, bonus_total_idr, net_salary_idr FROM hr_payslips ORDER BY id"
     before = [dict(r) for r in await env.pool.fetch(slips)]
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     async with env.pool.acquire() as conn:
         assert (
             await conn.fetchval(
@@ -160,11 +160,17 @@ async def test_3_a_paid_november_salary_is_unaffected_by_the_november_run(
 
 
 @pytest.mark.asyncio
-async def test_4_a_month_is_closable_from_the_first_of_the_next_month_in_bali(
+async def test_4_a_month_is_closable_from_the_sixth_of_the_next_month_in_bali(
     env: Env, monkeypatch
 ) -> None:
     await _row(env, "approved", NOV)
-    for today, month in (("2026-11-30", NOV1), ("2026-12-15", date(2026, 10, 1))):
+    # i: the 5th, a business day in the proof window, is still not due; the 6th is.
+    for today, month in (
+        ("2026-11-30", NOV1),
+        ("2026-12-01", NOV1),
+        ("2026-12-05", NOV1),
+        ("2026-12-15", date(2026, 10, 1)),
+    ):
         _today(monkeypatch, today)
         with pytest.raises(BonusRunRefusedError) as refused:
             await _run(env, month, approved=0, pending=0)
@@ -174,7 +180,7 @@ async def test_4_a_month_is_closable_from_the_first_of_the_next_month_in_bali(
         await _run(env, date(2026, 11, 15), approved=0, pending=0)
     assert refused.value.code == "bonus_run_not_due"
     assert await _count(env, "hr_bonus_runs") == 0
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     assert (await _run(env))["run"]["status"] == "approved"
 
 
@@ -182,7 +188,7 @@ async def test_4_a_month_is_closable_from_the_first_of_the_next_month_in_bali(
 async def test_4b_the_first_of_the_month_is_the_balinese_one_not_the_utc_one(
     env: Env, monkeypatch
 ) -> None:
-    """The real WITA conversion, on a pinned clock: 23:59 WITA on 11-30 is not due, 00:00 WITA on 12-01 is."""
+    """The real WITA conversion, on a pinned clock: 23:59 WITA on 12-05 is not due, 00:00 WITA on 12-06 is."""
     await _row(env, "approved", NOV)
 
     def freeze(iso: str) -> None:
@@ -195,17 +201,17 @@ async def test_4b_the_first_of_the_month_is_the_balinese_one_not_the_utc_one(
 
         monkeypatch.setattr(hr_service, "datetime", Frozen)
 
-    freeze("2026-11-30T15:59:00+00:00")  # 23:59 WITA on 11-30
+    freeze("2026-12-05T15:59:00+00:00")  # 23:59 WITA on 12-05
     with pytest.raises(BonusRunRefusedError) as refused:
         await _run(env, approved=100_000, pending=0)
     assert refused.value.code == "bonus_run_not_due"
-    freeze("2026-11-30T16:00:00+00:00")  # 00:00 WITA on 12-01, still 11-30 in UTC
+    freeze("2026-12-05T16:00:00+00:00")  # 00:00 WITA on 12-06, still 12-05 in UTC
     assert (await _run(env, approved=100_000, pending=0))["run"]["status"] == "approved"
 
 
 @pytest.mark.asyncio
 async def test_5_runs_close_in_order(env: Env, monkeypatch) -> None:
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     with pytest.raises(BonusRunRefusedError, match="Close November 2026 first") as refused:
         await _run(env, DEC1)
     assert refused.value.code == "bonus_run_out_of_order"
@@ -215,7 +221,7 @@ async def test_5_runs_close_in_order(env: Env, monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_6_strict_close_leaves_an_unheld_pending_row_unpayable(env: Env, monkeypatch) -> None:
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     a, p = await _row(env, "approved", NOV), await _row(env, "pending", NOV)
     result = await _run(env)
     assert (await _state(env, a))["bonus_run_id"] == NOV1
@@ -252,7 +258,7 @@ async def test_6_strict_close_leaves_an_unheld_pending_row_unpayable(env: Env, m
 
 @pytest.mark.asyncio
 async def test_7_a_stale_screen_is_refused_and_writes_nothing(env: Env, monkeypatch) -> None:
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     a = await _row(env, "approved", NOV)
     await _row(env, "pending", NOV)
     for kwargs in ({"approved": 1}, {"pending": 0}, {"approved": 0, "pending": 1}):
@@ -291,7 +297,7 @@ async def test_8_an_open_obligation_holds_the_row_and_the_december_run_reserves_
     await _fulfil(env, pa)
     await _fulfil(env, pb)
     assert (await env.svc.approve_bonus(p, env.admin))["status"] == "approved"  # deferral exemption
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     await _run(env, DEC1)
     assert (await _state(env, a))["bonus_run_id"] == DEC1
     assert (await _state(env, p))["bonus_run_id"] == DEC1
@@ -320,7 +326,7 @@ async def test_9_a_run_hold_holds_its_month_only(env: Env, monkeypatch) -> None:
     nov = await _row(env, "approved", NOV)
     await _run(env)
     dec = await _row(env, "approved", DEC)
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     await _run(env, DEC1)
     assert (await _state(env, dec))["bonus_run_id"] == DEC1
     assert (await _state(env, nov))["bonus_run_id"] is None
@@ -331,7 +337,7 @@ async def test_9_a_run_hold_holds_its_month_only(env: Env, monkeypatch) -> None:
 async def test_10_an_off_payroll_row_is_carried_not_paid_until_the_card_is_back(
     env: Env, monkeypatch
 ) -> None:
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     await _off_payroll(env, env.emp_id, True)
     row = await _row(env, "approved", NOV)
     result = await _run(env)
@@ -339,7 +345,7 @@ async def test_10_an_off_payroll_row_is_carried_not_paid_until_the_card_is_back(
     assert (await _state(env, row))["deferred_from"] == NOV1
     assert result["reserved_count"] == 0
     await _off_payroll(env, env.emp_id, False)
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     await _run(env, DEC1)
     assert (await _state(env, row))["bonus_run_id"] == DEC1
 
@@ -349,7 +355,7 @@ async def test_10_an_off_payroll_row_is_carried_not_paid_until_the_card_is_back(
 
 @pytest.mark.asyncio
 async def test_11_paying_a_run_pays_exactly_its_reserved_rows(env: Env, monkeypatch) -> None:
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     emp_b = await _emp_b(env)
     await _off_payroll(env, emp_b, True)
     reserved = await _row(env, "approved", NOV)
@@ -380,13 +386,13 @@ async def test_reserve_between_two_runs_a_reserved_row_is_never_reserved_again(
     env: Env, monkeypatch
 ) -> None:
     """NOTE (a): November reserves a deferred row and stays unpaid; December must not take it too."""
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     deferred = await _insert(env, "approved", OCT, deferred_from=date(2026, 10, 1))
     nov_row = await _row(env, "approved", NOV)
     await _run(env)
     assert (await _state(env, deferred))["bonus_run_id"] == NOV1
     dec_row = await _row(env, "approved", DEC)
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     async with env.pool.acquire() as conn:
         inputs = await conn.fetch(
             "SELECT bonus_id FROM hr_bonus_run_inputs('2026-12-01','2027-01-02')"
@@ -412,7 +418,7 @@ async def test_the_deferred_count_of_a_closed_run_is_historical(env: Env, monkey
     result = await _run(env)
     assert (result["ever_deferred_count"], result["ever_deferred_idr"]) == (1, 100_000)
     await _fulfil(env, practice)
-    _today(monkeypatch, "2027-01-02")
+    _today(monkeypatch, "2027-01-06")
     await _run(env, DEC1)
     await env.svc.mark_bonus_run_paid(DEC1, "tm-payer")
     state = await _state(env, held)
@@ -433,7 +439,7 @@ async def test_the_deferred_count_of_a_closed_run_is_historical(env: Env, monkey
 
 @pytest.mark.asyncio
 async def test_13_approval_holds_the_bonus_month_exclusively(env: Env, monkeypatch) -> None:
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     async with _BonusHold(env.pool, "hr_bonus_month:2026-11", exclusive=False):
         with pytest.raises(asyncpg.exceptions.LockNotAvailableError):
             await asyncio.wait_for(_run(env, svc=env.quick, approved=0, pending=0), BOUND)
@@ -452,7 +458,7 @@ async def test_13b_approval_takes_the_allocation_lock_before_the_month_lock(
     Observed, not timed: the approval is seen waiting on the allocation key in pg_locks, and the month key is
     still free to a third session's EXCLUSIVE try-lock, which fails against either mode (taken and released in
     one statement)."""
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     task = None
     try:
         async with _BonusHold(env.pool, "hr_bonus_payout_allocation"):
@@ -495,7 +501,7 @@ async def test_14b_a_reactivation_after_the_compare_cannot_enter_the_run(
     env: Env, monkeypatch
 ) -> None:
     """The run locks every employee row: putting an off-payroll person back waits for the run's commit."""
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     await _off_payroll(env, env.emp_id, True)
     row = await _row(env, "approved", NOV)  # off payroll: the screen confirms 0
     async with _approval_paused_after_compare(env, monkeypatch, approved=0) as (task, release):
@@ -518,7 +524,7 @@ async def test_14b_a_reactivation_after_the_compare_cannot_enter_the_run(
 
 @pytest.mark.asyncio
 async def test_14_two_concurrent_approvals_close_the_month_once(env: Env, monkeypatch) -> None:
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     a = await _row(env, "approved", NOV)
     outcomes = await asyncio.wait_for(
         asyncio.gather(
@@ -541,7 +547,7 @@ async def test_14c_the_run_holds_the_allocation_lock_against_a_concurrent_approv
     env: Env, monkeypatch
 ) -> None:
     """An earlier-month deferred row approved mid-run would change what the run was confirmed on."""
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     deferred = await _insert(env, "pending", OCT, deferred_from=date(2026, 10, 1))
     async with _approval_paused_after_compare(env, monkeypatch, approved=0, pending=1) as (
         task,
@@ -561,7 +567,7 @@ async def test_14c_the_run_holds_the_allocation_lock_against_a_concurrent_approv
 @pytest.mark.asyncio
 async def test_14d_the_run_locks_the_followups_it_read(env: Env, monkeypatch) -> None:
     """Fulfilling or postponing a follow-up mid-run would change who is held after the compare."""
-    _today(monkeypatch, "2026-12-01")
+    _today(monkeypatch, "2026-12-06")
     practice = await _open_followup(env.pool, env.emp_id, date(2026, 10, 1))
     row = await _row(env, "approved", NOV)  # held by the open follow-up: the screen confirms 0
     async with _approval_paused_after_compare(env, monkeypatch, approved=0) as (task, release):
