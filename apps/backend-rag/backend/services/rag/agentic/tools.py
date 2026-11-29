@@ -220,14 +220,44 @@ class VectorSearchTool(BaseTool):
             if use_hybrid:
                 logger.info("🔀 [Hybrid Search] Using BM25+Dense+RRF+CrossEncoder pipeline")
 
+            from backend.core.collection_registry import canonicalize_collection_name
+            from backend.services.rag.agentic import lex_scope
+
+            lex_on = lex_scope.lex_allowed() and any(
+                canonicalize_collection_name(c) == "legal_unified" for c in target_collections
+            )
+            lex_single = len(target_collections) == 1
+
             # Structured concurrency (Python 3.11+); _search_collection swallows exceptions.
             async with asyncio.TaskGroup() as tg:
                 col_tasks = [tg.create_task(_search_collection(col)) for col in target_collections]
+                # fetch() turns every failure into a fallback, so it cannot cancel the siblings.
+                lex_task = (
+                    tg.create_task(lex_scope.fetch(query, min(5, top_k) if lex_single else 5))
+                    if lex_on
+                    else None
+                )
             search_results = [t.result() for t in col_tasks]
+            lex_hits, lex_fallback, lex_old = [], "none", frozenset()
+            if lex_task is not None:
+                lex_hits, lex_fallback = lex_task.result()
+                for hit in lex_hits:
+                    hit["_source_collection"] = "legal_lex_v1"
+                if lex_hits:
+                    lex_old = await lex_scope.old_copy_ids(lex_hits)
+                    if not lex_single:
+                        search_results.append(("legal_lex_v1", lex_hits))
 
             # Process and deduplicate results
+            lex_dropped = 0
             for target_col, chunks_res in search_results:
                 for chunk in chunks_res:
+                    if lex_old and isinstance(chunk, dict):
+                        # Old copies leave BEFORE the dedupe, so one never hides a lex hit.
+                        chunk["_source_collection"] = target_col
+                        if lex_scope.is_old_copy(chunk, lex_old):
+                            lex_dropped += 1
+                            continue
                     text = (
                         chunk.get("text", "")
                         if isinstance(chunk, dict)
@@ -245,7 +275,27 @@ class VectorSearchTool(BaseTool):
                 key=lambda x: x.get("score", 0) if isinstance(x, dict) else 0,
                 reverse=True,
             )
+            if lex_hits and lex_single:
+                front, front_seen = [], set()
+                for hit in lex_hits:
+                    if hit["text"][:100] not in front_seen:
+                        front_seen.add(hit["text"][:100])
+                        front.append(hit)
+                all_chunks = front + [
+                    c
+                    for c in all_chunks
+                    if (c.get("text", "") if isinstance(c, dict) else getattr(c, "text", ""))[:100]
+                    not in front_seen
+                ]
             chunks = all_chunks[:top_k]
+            if lex_on:
+                lex_scope.log_attempt(
+                    scope="single" if lex_single else "federated",
+                    hits=len(lex_hits),
+                    dropped=lex_dropped,
+                    chunks=chunks,
+                    fallback=lex_fallback,
+                )
 
             if _settings.voyage_shadow_observe:
                 from backend.services.rag.agentic.voyage_scope import (

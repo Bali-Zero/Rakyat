@@ -1,0 +1,199 @@
+"""Request scope, supersedes map and log line for the served `legal_lex_v1` retrieval."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from backend.app.core.config import settings
+from backend.core.collection_registry import canonicalize_collection_name
+
+logger = logging.getLogger(__name__)
+
+Mode = Literal["off", "founder", "on"]
+FOUNDER_ROLES = ("Founder", "admin")
+SERVE_TIMEOUT_SECONDS = 6.0
+
+_allowed: ContextVar[bool] = ContextVar("legal_lex_v1_allowed", default=False)
+_bad_mode_logged = False
+_supersedes: Mapping[str, frozenset[str]] | None = None
+
+
+def mode() -> Mode:
+    global _bad_mode_logged
+    value = str(settings.legal_lex_v1_mode).strip().lower()
+    if value in ("off", "founder", "on"):
+        return value  # type: ignore[return-value]
+    if not _bad_mode_logged:
+        _bad_mode_logged = True
+        logger.warning("legal_lex_v1: unknown mode, serving off")
+    return "off"
+
+
+@contextmanager
+def lex_request(current_user: object) -> Iterator[bool]:
+    current = mode()
+    if current != "founder":
+        yield current == "on"
+        return
+    allowed = isinstance(current_user, dict) and current_user.get("role") in FOUNDER_ROLES
+    token = _allowed.set(allowed)
+    try:
+        yield allowed
+    finally:
+        try:
+            _allowed.reset(token)
+        except ValueError:
+            _allowed.set(False)
+
+
+async def _scoped(stream: AsyncIterator, current_user: object) -> AsyncIterator:
+    # The scope is held only while the wrapped generator runs one step: it is never suspended
+    # inside a `with`, so there is no scope left behind when a consumer stops early.
+    try:
+        while True:
+            with lex_request(current_user):
+                try:
+                    event = await stream.__anext__()
+                except StopAsyncIteration:
+                    return
+            yield event
+    finally:
+        await stream.aclose()
+
+
+def scoped_stream(stream: AsyncIterator, current_user: object) -> AsyncIterator:
+    """Run each step of an orchestrator stream inside `lex_request`; a no-op unless `founder`."""
+    return _scoped(stream, current_user) if mode() == "founder" else stream
+
+
+def lex_allowed() -> bool:
+    current = mode()
+    return current == "on" or (current == "founder" and _allowed.get())
+
+
+def _validated(data: object) -> dict[str, frozenset[str]]:
+    from backend.services.rag import lex_v1
+
+    if not isinstance(data, dict) or not all(
+        isinstance(k, str) and isinstance(v, list) and all(isinstance(x, str) for x in v)
+        for k, v in data.items()
+    ):
+        raise lex_v1.LexError("supersedes file must map canonical id to a list of old ids")
+    return {k: frozenset(v) for k, v in data.items()}
+
+
+def _loaded_path_and_sha() -> tuple[str, str] | None:
+    path, sha = settings.legal_lex_v1_supersedes, settings.legal_lex_v1_supersedes_sha256
+    return (path, sha) if path and sha else None
+
+
+async def superseded_ids() -> Mapping[str, frozenset[str]]:
+    """Canonical id -> old ids it replaces. File outcomes are cached once; never raises."""
+    global _supersedes
+    if _supersedes is not None:
+        return _supersedes
+    from backend.services.rag import lex_served, lex_v1
+
+    mapping: dict[str, frozenset[str]] = {}
+    failure: str | None = None
+    pinned = _loaded_path_and_sha()
+    if pinned is None:
+        failure = "path or sha unset"
+    else:
+        try:
+            raw = await lex_served.io(lex_v1.read_pinned, Path(pinned[0]), pinned[1])
+            mapping = _validated(json.loads(raw.decode("utf-8")))
+        except lex_served.LexBusy:
+            return {}
+        except FileNotFoundError:
+            failure = "file missing"
+        except lex_v1.LexError as error:
+            failure = str(error)
+        except Exception as error:
+            failure = type(error).__name__
+    if _supersedes is None:
+        _supersedes = mapping
+        if failure is None:
+            logger.info(
+                "legal_lex_v1 supersedes loaded canonicals=%d old_ids=%d",
+                len(mapping),
+                sum(len(v) for v in mapping.values()),
+            )
+        else:
+            logger.warning("legal_lex_v1 supersedes unavailable: %s", failure)
+    return _supersedes
+
+
+async def fetch(question: str, limit: int) -> tuple[list[dict], str]:
+    """Lex hits and the fallback kind (`none` when hits came back); never raises on failure."""
+    try:
+        from backend.services.rag import lex_served
+
+        try:
+            async with asyncio.timeout(SERVE_TIMEOUT_SECONDS):
+                hits = await lex_served.served_search(
+                    question, limit, on=date.today(), cfg=settings
+                )
+        except lex_served.LexBusy:
+            return [], "busy"
+    except TimeoutError:
+        return [], "timeout"
+    except Exception as error:
+        logger.warning("legal_lex_v1 served failed: %s", type(error).__name__)
+        return [], "error"
+    return (hits, "none") if hits else ([], "empty")
+
+
+async def old_copy_ids(hits: list[dict]) -> frozenset[str]:
+    """Old ids replaced by the canonical norms among the lex hits (and only those)."""
+    returned = {(h.get("metadata") or {}).get("document_id") for h in hits}
+    try:
+        async with asyncio.timeout(SERVE_TIMEOUT_SECONDS):
+            mapping = await superseded_ids()
+    except Exception:
+        # A slow or broken read drops nothing for this call; nothing is cached by it.
+        return frozenset()
+    old: set[str] = set()
+    for canonical in returned:
+        old |= mapping.get(canonical, frozenset())
+    return frozenset(old)
+
+
+def is_old_copy(chunk: object, old: frozenset[str]) -> bool:
+    if not old or not isinstance(chunk, dict):
+        return False
+    if canonicalize_collection_name(chunk.get("_source_collection", "")) != "legal_unified":
+        return False
+    metadata = chunk.get("metadata") or {}
+    for field in ("document_id", "chapter_id", "id"):
+        if metadata.get(field):
+            return str(metadata[field]) in old
+    return False
+
+
+def log_attempt(*, scope: str, hits: int, dropped: int, chunks: list, fallback: str) -> None:
+    lead = kept = 0
+    if fallback == "none":
+        flags = [
+            isinstance(c, dict) and c.get("_source_collection") == "legal_lex_v1" for c in chunks
+        ]
+        kept = sum(flags)
+        lead = next((i for i, flag in enumerate(flags) if not flag), len(flags))
+    logger.info(
+        "legal_lex_v1 served mode=%s scope=%s hits=%d dropped=%d lead=%d kept=%d fallback=%s",
+        mode(),
+        scope,
+        hits,
+        dropped,
+        lead,
+        kept,
+        fallback,
+    )
