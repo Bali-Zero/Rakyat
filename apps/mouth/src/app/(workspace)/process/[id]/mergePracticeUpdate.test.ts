@@ -75,4 +75,130 @@ describe("mergePracticeUpdate", () => {
     const picked = mergePracticeUpdate(base, tax, { service: true });
     expect(picked.practice_type_code).toBe("tax");
   });
+
+  it("takes newer and equal status histories, but holds a newer one against an older response", () => {
+    const held = {
+      ...base,
+      status_history: [
+        {
+          from: "inquiry",
+          to: "waiting_documents",
+          at: "2026-11-20T12:00:00Z",
+          by: null,
+        },
+      ],
+    };
+    const newer = [
+      {
+        from: "waiting_documents",
+        to: "sending_invoice",
+        at: "2026-11-21T12:00:00Z",
+        by: "Rani",
+      },
+    ];
+    expect(
+      mergePracticeUpdate(held, { ...base, status_history: newer })
+        .status_history,
+    ).toBe(newer);
+    const equal = [
+      {
+        from: "waiting_documents",
+        to: "sending_invoice",
+        at: "2026-11-20T12:00:00Z",
+        by: null,
+      },
+    ];
+    expect(
+      mergePracticeUpdate(held, { ...base, status_history: equal })
+        .status_history,
+    ).toBe(equal);
+    expect(
+      mergePracticeUpdate(held, {
+        ...base,
+        status_history: [
+          {
+            from: "inquiry",
+            to: "waiting_documents",
+            at: "2026-11-19T12:00:00Z",
+            by: null,
+          },
+        ],
+      }).status_history,
+    ).toBe(held.status_history);
+  });
+
+  it("keeps a held history when the answer omits it or returns an empty one", () => {
+    const held = {
+      ...base,
+      status_history: [
+        {
+          from: "inquiry",
+          to: "waiting_documents",
+          at: "2026-11-20T12:00:00Z",
+          by: null,
+        },
+      ],
+    };
+    expect(mergePracticeUpdate(held, { ...base }).status_history).toBe(
+      held.status_history,
+    );
+    expect(
+      mergePracticeUpdate(held, { ...base, status_history: [] }).status_history,
+    ).toBe(held.status_history);
+  });
+
+  it("takes an answer history when the held history is empty", () => {
+    const answer = [
+      {
+        from: "inquiry",
+        to: "waiting_documents",
+        at: "2026-11-20T12:00:00Z",
+        by: null,
+      },
+    ];
+    expect(
+      mergePracticeUpdate(
+        { ...base, status_history: [] },
+        { ...base, status_history: answer },
+      ).status_history,
+    ).toBe(answer);
+  });
+
+  it("uses the longer history when a leading date does not parse, keeping held on a tie", () => {
+    const held = {
+      ...base,
+      status_history: [
+        {
+          from: "inquiry",
+          to: "waiting_documents",
+          at: "not a date",
+          by: null,
+        },
+      ],
+    };
+    const longer = [
+      {
+        from: "waiting_documents",
+        to: "sending_invoice",
+        at: "also not a date",
+        by: null,
+      },
+      {
+        from: "inquiry",
+        to: "waiting_documents",
+        at: "2026-11-20T12:00:00Z",
+        by: null,
+      },
+    ];
+    expect(
+      mergePracticeUpdate(held, { ...base, status_history: longer })
+        .status_history,
+    ).toBe(longer);
+    expect(
+      mergePracticeUpdate(held, {
+        ...base,
+        status_history: [...held.status_history!],
+      }).status_history,
+    ).toBe(held.status_history);
+  });
 });
