@@ -69,13 +69,27 @@ vi.mock("./RequiredDocumentsCard", () => ({
   RequiredDocumentsCard: ({
     onDocumentsChanged,
     staffUpload,
+    cockpit,
+    clientName,
+    portalHidden,
+    readOnly,
   }: {
     onDocumentsChanged?: () => void;
     staffUpload?: boolean;
+    cockpit?: boolean;
+    clientName?: string;
+    portalHidden?: boolean;
+    readOnly?: boolean;
   }) => (
     <button
       data-testid="documents-change"
       data-staff-upload={String(staffUpload)}
+      data-cockpit={cockpit === undefined ? "absent" : String(cockpit)}
+      data-client-name={clientName ?? "absent"}
+      data-portal-hidden={
+        portalHidden === undefined ? "absent" : String(portalHidden)
+      }
+      data-read-only={String(readOnly)}
       onClick={onDocumentsChanged}
     >
       change documents
@@ -588,5 +602,56 @@ describe("CaseDetailPage cockpit", () => {
       "data-staff-upload",
       "true",
     );
+  });
+
+  const servePractice = (served: Practice) =>
+    mocks.request.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/summary") ? summary : served,
+      sentSub: "42",
+    }));
+
+  const inMainColumn = (el: HTMLElement) =>
+    el.closest(".lg\\:col-span-2") !== null;
+
+  it("stands the documents card once in the main column, with the whole client name, when the cockpit is shown", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    servePractice(practice({ client_name: "  I Wayan Example  " }));
+    await renderPage();
+    await screen.findByTestId("practice-turn-strip");
+    const cards = screen.getAllByTestId("documents-change");
+    expect(cards).toHaveLength(1);
+    expect(inMainColumn(cards[0])).toBe(true);
+    expect(cards[0]).toHaveAttribute("data-cockpit", "true");
+    expect(cards[0]).toHaveAttribute("data-client-name", "I Wayan Example");
+    expect(cards[0]).toHaveAttribute("data-portal-hidden", "false");
+    expect(cards[0]).toHaveAttribute("data-read-only", "false");
+  });
+
+  it("hides the portal sentence and keeps read only as the page computes it, on a cancelled practice", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    servePractice(practice({ status: "cancelled", can_edit_process: false }));
+    await renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("documents-change")).toHaveAttribute(
+        "data-cockpit",
+        "true",
+      ),
+    );
+    const card = screen.getByTestId("documents-change");
+    expect(card).toHaveAttribute("data-portal-hidden", "true");
+    expect(card).toHaveAttribute("data-read-only", "true");
+  });
+
+  it("stands the documents card once in the side column, without the cockpit props, when the cockpit is not shown", async () => {
+    await renderPage();
+    await waitFor(() => expect(mocks.getProfile).toHaveBeenCalled());
+    const cards = screen.getAllByTestId("documents-change");
+    expect(cards).toHaveLength(1);
+    expect(inMainColumn(cards[0])).toBe(false);
+    expect(cards[0]).toHaveAttribute("data-cockpit", "absent");
+    expect(cards[0]).toHaveAttribute("data-client-name", "absent");
+    expect(cards[0]).toHaveAttribute("data-portal-hidden", "absent");
   });
 });

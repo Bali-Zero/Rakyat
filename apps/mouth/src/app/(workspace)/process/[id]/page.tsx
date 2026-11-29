@@ -1220,6 +1220,18 @@ function StaffProcessDetail({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
+          {cockpitShown && caseId && (
+            <RequiredDocumentsCard
+              cockpit
+              practiceId={caseId}
+              readOnly={!canEdit}
+              staffUpload
+              clientName={practice.client_name?.trim() || undefined}
+              portalHidden={practice.status === "cancelled"}
+              onDocumentsChanged={refreshPracticeSummary}
+            />
+          )}
+
           {/* Client Information */}
           <div
             className="rounded-xl p-6"
@@ -1895,14 +1907,12 @@ function StaffProcessDetail({
               the primary instance for all three. */}
 
           {/* Required Documents */}
-          {caseId && (
+          {caseId && !cockpitShown && (
             <RequiredDocumentsCard
               practiceId={caseId}
               readOnly={!canEdit}
-              staffUpload={cockpitShown}
-              onDocumentsChanged={
-                cockpitShown ? refreshPracticeSummary : undefined
-              }
+              staffUpload={false}
+              onDocumentsChanged={undefined}
             />
           )}
 
