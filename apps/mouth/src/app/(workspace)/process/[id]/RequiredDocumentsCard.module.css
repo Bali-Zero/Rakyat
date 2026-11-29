@@ -224,6 +224,13 @@
   color: var(--state-info);
 }
 
+.status[data-state="uploaded"]::before {
+  width: 7px;
+  height: 8px;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
 .status[data-state="verified"] {
   background: color-mix(in srgb, var(--state-success) 14%, transparent);
   color: var(--state-success);

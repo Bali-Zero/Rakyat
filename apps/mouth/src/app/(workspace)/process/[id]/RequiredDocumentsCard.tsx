@@ -392,15 +392,12 @@ function DocumentReviewModal({
   ) => Promise<void>;
   isLoading: boolean;
 }) {
-  const [status, setStatus] = useState<DocumentStatus>("pending");
-  const [notes, setNotes] = useState("");
+  const [status, setStatus] = useState<DocumentStatus>(
+    document?.status ?? "pending",
+  );
+  const [notes, setNotes] = useState(document?.team_member_notes ?? "");
 
-  // Reset when document changes
   const handleOpenChange = (open: boolean) => {
-    if (open && document) {
-      setStatus(document.status);
-      setNotes(document.team_member_notes || "");
-    }
     if (!open) onClose();
   };
 
@@ -795,6 +792,7 @@ export function RequiredDocumentsCard({
         )}
 
         <DocumentReviewModal
+          key={reviewDoc?.id}
           document={reviewDoc}
           isOpen={!!reviewDoc}
           onClose={() => setReviewDoc(null)}
@@ -1030,6 +1028,7 @@ export function RequiredDocumentsCard({
       )}
 
       <DocumentReviewModal
+        key={reviewDoc?.id}
         document={reviewDoc}
         isOpen={!!reviewDoc}
         onClose={() => setReviewDoc(null)}
