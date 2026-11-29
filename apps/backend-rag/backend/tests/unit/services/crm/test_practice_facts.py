@@ -9,7 +9,7 @@ import pytest
 
 from backend.services.crm.practice_summary import visa_facts
 
-FACT_KEYS = {"code", "stage", "stay", "entry", "sponsor", "usual_time"}
+FACT_KEYS = {"code", "stage", "stay", "entry", "sponsor", "usual_time", "allowed", "not_allowed"}
 STAY_KEYS = {"initial_days", "options", "extendable", "max_total_days", "max_total_months"}
 
 
@@ -52,6 +52,8 @@ def test_a_verified_row_on_an_active_card_gives_exactly_these_keys():
         "entry": "single",
         "sponsor": "conditional",
         "usual_time": "6-8 business days",
+        "allowed": None,
+        "not_allowed": None,
     }
 
 
@@ -191,3 +193,116 @@ def test_the_answer_carries_nothing_but_the_contract_keys_whatever_the_row_holds
     got = visa_facts(row(**extra))
     assert "MARKER" not in json.dumps(got)
     assert set(got) == FACT_KEYS
+
+
+# ---- the house's English reading of what the holder may and may not do (cut b2, contract 3.b) ----
+
+STORED = {
+    "allowed": {"main": "Tourism ", "detail": " Also events. "},
+    "card_sha256": "b" * 64,
+    "lang": "en",
+    "not_allowed": {"main": "Selling goods or services", "detail": None},
+}
+
+
+def _cells(**over):
+    got = visa_facts(row(**over))
+    return got["allowed"], got["not_allowed"]
+
+
+def test_a_current_object_gives_both_cells_trimmed_from_a_decoded_object():
+    assert _cells(vt_house_activities=STORED, vt_house_current=True) == (
+        {"main": "Tourism", "detail": "Also events."},
+        {"main": "Selling goods or services", "detail": None},
+    )
+
+
+def test_a_current_object_handed_over_as_json_text_is_the_same():
+    from_dict = _cells(vt_house_activities=STORED, vt_house_current=True)
+    assert _cells(vt_house_activities=json.dumps(STORED), vt_house_current=True) == from_dict
+    assert (
+        _cells(vt_house_activities=json.dumps(STORED).encode(), vt_house_current=True) == from_dict
+    )
+
+
+@pytest.mark.parametrize("current", [False, None, "t", 1])
+def test_an_object_that_is_not_current_gives_null_cells(current):
+    assert _cells(vt_house_activities=STORED, vt_house_current=current) == (None, None)
+
+
+def test_the_two_values_absent_from_the_row_count_as_null():
+    assert "vt_house_current" not in row() and "vt_house_activities" not in row()
+    assert _cells() == (None, None)
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        "",
+        "not json",
+        "[]",
+        "[1]",
+        '"text"',
+        "7",
+        "null",
+        json.dumps(json.dumps(STORED)),  # doubly encoded: a string after one decoding
+        "text",
+        7,
+        [STORED],
+        True,
+    ],
+)
+def test_a_stored_value_that_is_not_an_object_gives_null_cells(stored):
+    assert _cells(vt_house_activities=stored, vt_house_current=True) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [None, "a string", ["main"], 7, {}, {"main": ""}, {"main": "   "}, {"main": None}, {"main": 3}],
+)
+def test_a_cell_that_is_null_not_an_object_or_has_no_main_is_null(cell):
+    stored = {**STORED, "allowed": cell}
+    allowed, not_allowed = _cells(vt_house_activities=stored, vt_house_current=True)
+    assert allowed is None
+    assert not_allowed == {"main": "Selling goods or services", "detail": None}
+
+
+def test_a_missing_cell_key_is_null_for_that_cell_only():
+    stored = {k: v for k, v in STORED.items() if k != "not_allowed"}
+    allowed, not_allowed = _cells(vt_house_activities=stored, vt_house_current=True)
+    assert allowed == {"main": "Tourism", "detail": "Also events."}
+    assert not_allowed is None
+
+
+@pytest.mark.parametrize("detail", ["", "   \n", None, 7, ["x"], {"a": 1}])
+def test_a_detail_that_is_empty_or_not_a_string_is_null(detail):
+    stored = {**STORED, "allowed": {"main": "Tourism", "detail": detail}}
+    allowed, _ = _cells(vt_house_activities=stored, vt_house_current=True)
+    assert allowed == {"main": "Tourism", "detail": None}
+
+
+def test_the_other_keys_do_not_change_with_the_texts():
+    plain = visa_facts(row())
+    held = visa_facts(row(vt_house_activities=STORED, vt_house_current=True))
+    assert {k: v for k, v in held.items() if k not in ("allowed", "not_allowed")} == {
+        k: v for k, v in plain.items() if k not in ("allowed", "not_allowed")
+    }
+
+
+def test_facts_stay_null_whatever_the_house_text_says():
+    assert (
+        visa_facts(row(vt_status="TO_VERIFY", vt_house_activities=STORED, vt_house_current=True))
+        is None
+    )
+
+
+def test_the_first_statement_never_names_the_column_outside_the_json_projection():
+    from backend.services.crm.practice_summary import PRACTICE_SQL
+
+    assert "house_activities" in PRACTICE_SQL
+    leftover = PRACTICE_SQL.replace("to_jsonb(vt) -> 'house_activities'", "")
+    leftover = leftover.replace("AS vt_house_activities", "")
+    assert "house_activities" not in leftover
+    assert "vt.house_activities" not in PRACTICE_SQL
+    assert "IS TRUE AS vt_house_current" in PRACTICE_SQL

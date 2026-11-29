@@ -131,6 +131,8 @@ async def test_an_active_card_on_a_verified_row_gives_the_facts_of_that_row(prd)
         "entry": "single",
         "sponsor": "conditional",
         "usual_time": "6-8 business days",
+        "allowed": None,
+        "not_allowed": None,
     }
     assert await _facts(prd, me, "staff") == expected
     assert await _facts(prd, me, "client") == expected

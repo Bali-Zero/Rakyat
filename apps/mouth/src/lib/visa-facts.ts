@@ -1,6 +1,7 @@
 import type { PracticeFacts } from "@/lib/types/practice-summary";
 
-export type VisaFactName = "stay" | "usual_time" | "sponsor";
+export type VisaFactName =
+  "stay" | "allowed" | "not_allowed" | "usual_time" | "sponsor";
 
 export interface VisaFactCell {
   name: VisaFactName;
@@ -69,15 +70,37 @@ export function visaFactsEyebrow(facts: PracticeFacts) {
     : `This visa, from the ${facts.code} card`;
 }
 
+function activityCell(
+  name: "allowed" | "not_allowed",
+  eyebrow: string,
+  text: PracticeFacts["allowed"],
+): VisaFactCell | null {
+  if (!text) return null;
+  return { name, eyebrow, main: text.main, detail: text.detail ?? null };
+}
+
+function activityCells(facts: PracticeFacts): VisaFactCell[] {
+  return [
+    activityCell("allowed", "Allowed", facts.allowed),
+    activityCell("not_allowed", "Not allowed", facts.not_allowed),
+  ].filter((cell): cell is VisaFactCell => cell !== null);
+}
+
 export function visaFactsSource(facts: PracticeFacts) {
+  if (activityCells(facts).length > 0) {
+    return `Source: visa card ${facts.code}, verified. Allowed and Not allowed are Bali Zero's English summary of the official texts on the card, not their wording.`;
+  }
   return `Source: visa card ${facts.code}, verified. The card is the only place these facts are written.`;
 }
 
 export function visaFactCells(facts: PracticeFacts): VisaFactCell[] {
   const stay = stayCell(facts);
-  if (facts.stage !== "new") return stay ? [stay] : [];
+  const cells: VisaFactCell[] = [
+    ...(stay ? [stay] : []),
+    ...activityCells(facts),
+  ];
+  if (facts.stage !== "new") return cells;
 
-  const cells: VisaFactCell[] = stay ? [stay] : [];
   if (facts.usual_time !== null) {
     cells.push({
       name: "usual_time",
