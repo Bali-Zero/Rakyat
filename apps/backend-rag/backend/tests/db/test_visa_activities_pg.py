@@ -28,6 +28,7 @@ STATEMENTS = va.forward_statements()
 MASTER = va.load_master()
 SHA = "a" * 64
 OTHER = "c" * 64
+PAGE = "d" * 64
 
 
 def _code_of(stmt: str) -> str:
@@ -234,6 +235,48 @@ async def test_a_row_whose_bound_hash_differs_gives_null_cells_and_the_rest_unch
     assert {k: v for k, v in stale.items() if k != "facts"} == {
         k: v for k, v in current.items() if k != "facts"
     }
+
+
+async def _row_with_a_page_hash_apart_from_its_card_hash(conn, code):
+    """A row whose page_sha256 is not its card_sha256 (``_vt`` writes one value into both)."""
+    await _vt(conn, code)
+    await conn.execute("UPDATE visa_types SET page_sha256 = $1 WHERE code = $2", PAGE, code)
+    assert await conn.fetchval(
+        "SELECT card_sha256 = $1 AND page_sha256 = $2 FROM visa_types WHERE code = $3",
+        SHA,
+        PAGE,
+        code,
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_object_bound_to_the_card_hash_of_a_row_with_another_page_hash_gives_the_texts(
+    prd,
+):
+    await prd.execute(DDL)
+    await _row_with_a_page_hash_apart_from_its_card_hash(prd, "ZZH9")
+    await _store(prd, "ZZH9", _stored("C1", SHA))
+    me = await _practice(prd, "h9", link="ZZH9")
+    for view in ("staff", "client"):
+        facts = (await module.practice_summary(prd, me, view))["facts"]
+        assert facts["allowed"] == MASTER["visas"]["C1"]["allowed"]
+        assert facts["not_allowed"] == MASTER["visas"]["C1"]["not_allowed"]
+
+
+@pytest.mark.asyncio
+async def test_an_object_bound_to_the_page_hash_of_a_row_gives_null_cells_and_the_rest_unchanged(
+    prd,
+):
+    await prd.execute(DDL)
+    await _row_with_a_page_hash_apart_from_its_card_hash(prd, "ZZHA")
+    me = await _practice(prd, "ha", link="ZZHA")
+    without = await module.practice_summary(prd, me, "staff")
+    await _store(prd, "ZZHA", _stored("C1", PAGE))
+    for view in ("staff", "client"):
+        got = await module.practice_summary(prd, me, view)
+        assert got["facts"]["allowed"] is None and got["facts"]["not_allowed"] is None
+    bound = await module.practice_summary(prd, me, "staff")
+    assert bound == without
 
 
 @pytest.mark.asyncio
