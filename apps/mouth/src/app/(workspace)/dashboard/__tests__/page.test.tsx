@@ -170,6 +170,16 @@ describe("DashboardPage - Unit Tests", () => {
     expect(screen.queryByText("My role")).not.toBeInTheDocument();
   });
 
+  it("still renders the dashboard when the proof-reminder call rejects", async () => {
+    vi.spyOn(api, "request").mockRejectedValue(new Error("down"));
+    render(<DashboardPage />, { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dashboard-news-carousel")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+  });
+
   it("should handle loading state", async () => {
     vi.mocked(useDashboardData).mockReturnValue(
       mockUseDashboardData({ isLoading: true }),
@@ -224,6 +234,4 @@ describe("DashboardPage - Unit Tests", () => {
     expect(screen.queryByText("Compliance Radar")).not.toBeInTheDocument();
     expect(screen.queryByText("Process pipeline")).not.toBeInTheDocument();
   });
-
 });
-

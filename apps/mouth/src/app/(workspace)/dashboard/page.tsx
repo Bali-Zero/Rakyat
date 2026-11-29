@@ -20,6 +20,7 @@ import {
   type DashboardNewsArticle,
 } from "./DashboardNewsCarousel";
 import { VisaOracleTestingBanner } from "./VisaOracleTestingBanner";
+import { ProofReminderBanner } from "./ProofReminderBanner";
 
 // ── Intel feed (latest 6 published articles) ──────────────
 function useIntelFeed(identity: string) {
@@ -129,6 +130,8 @@ export default function DashboardPage() {
         />
 
         <DeliveryBonusDesk />
+
+        <ProofReminderBanner identity={authIdentity} />
 
         {/* Visa Oracle testing campaign (T01-T06) — silent unless the viewer
             is an assigned tester with cases still open today. */}

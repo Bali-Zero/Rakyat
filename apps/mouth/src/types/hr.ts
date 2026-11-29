@@ -336,3 +336,10 @@ export interface MutationResponse<T = unknown> {
   success: boolean;
   [key: string]: T | boolean;
 }
+
+/** GET /api/hr/me/proof-reminder: open practices still without proof (dates are YYYY-MM-DD, WITA). */
+export interface ProofReminder {
+  bonus_month: string | null;
+  proofs_until: string | null;
+  practices: { id: number; client: string; service: string }[];
+}
