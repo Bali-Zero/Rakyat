@@ -370,6 +370,47 @@ describe("CaseDetailPage cockpit", () => {
     expect(summaryCalls()).toHaveLength(1);
   });
 
+  it("draws four cells under the turn strip when the facts carry both texts", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    mocks.request.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/summary")
+        ? {
+            ...summary,
+            facts: {
+              code: "C1",
+              stage: "new",
+              stay: {
+                initial_days: 60,
+                options: [],
+                extendable: true,
+                max_total_days: 180,
+                max_total_months: null,
+              },
+              entry: "single",
+              sponsor: "conditional",
+              usual_time: "6-8 business days",
+              allowed: { main: "Tourism", detail: "Events." },
+              not_allowed: { main: "Selling goods or services", detail: null },
+            },
+          }
+        : practice(),
+      sentSub: "42",
+    }));
+    await renderPage();
+    const turn = await screen.findByTestId("practice-turn-strip");
+    const card = await screen.findByTestId("practice-facts-strip");
+    expect(turn.compareDocumentPosition(card)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      [...card.querySelectorAll("[data-fact]")].map((cell) =>
+        cell.getAttribute("data-fact"),
+      ),
+    ).toEqual(["stay", "allowed", "not_allowed", "usual_time"]);
+    expect(card).toHaveTextContent("Selling goods or services");
+  });
+
   it.each([
     ["null", { ...summary, facts: null }],
     ["absent", summary],

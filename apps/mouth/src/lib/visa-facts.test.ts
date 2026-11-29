@@ -429,3 +429,117 @@ describe("production card inputs", () => {
     },
   );
 });
+
+describe("allowed and not allowed cells", () => {
+  const allowed = {
+    main: "Tourism, participating in events, on-site business talks",
+    detail: "Medical activities, cruises, personal development.",
+  };
+  const notAllowed = {
+    main: "Selling goods or services; appearing as a speaker",
+    detail: "No wages, compensation or similar for work or business.",
+  };
+  const both = { allowed, not_allowed: notAllowed };
+  const names = (value: PracticeFacts) =>
+    visaFactCells(value).map((cell) => cell.name);
+  const oldLine =
+    "Source: visa card C1, verified. The card is the only place these facts are written.";
+  const newLine =
+    "Source: visa card C1, verified. Allowed and Not allowed are Bali Zero's English summary of the official texts on the card, not their wording.";
+
+  it("orders the cells Stay, Allowed, Not allowed, Usual time", () => {
+    expect(names(facts(both))).toEqual([
+      "stay",
+      "allowed",
+      "not_allowed",
+      "usual_time",
+    ]);
+  });
+
+  it("orders the cells before the Sponsor fallback too", () => {
+    expect(names(facts({ ...both, usual_time: null }))).toEqual([
+      "stay",
+      "allowed",
+      "not_allowed",
+      "sponsor",
+    ]);
+  });
+
+  it("draws the texts as received, eyebrows included", () => {
+    const cells = visaFactCells(facts(both));
+    expect(cells[1]).toEqual({
+      name: "allowed",
+      eyebrow: "Allowed",
+      main: allowed.main,
+      detail: allowed.detail,
+    });
+    expect(cells[2]).toEqual({
+      name: "not_allowed",
+      eyebrow: "Not allowed",
+      main: notAllowed.main,
+      detail: notAllowed.detail,
+    });
+  });
+
+  it.each(["extension", "conversion"] as const)(
+    "draws both cells on a %s and no Usual time",
+    (stage) => {
+      expect(names(facts({ ...both, stage }))).toEqual([
+        "stay",
+        "allowed",
+        "not_allowed",
+      ]);
+    },
+  );
+
+  it("does not draw a null cell or an absent key", () => {
+    expect(names(facts({ allowed, not_allowed: null }))).toEqual([
+      "stay",
+      "allowed",
+      "usual_time",
+    ]);
+    expect(names(facts({ allowed: null, not_allowed: notAllowed }))).toEqual([
+      "stay",
+      "not_allowed",
+      "usual_time",
+    ]);
+    expect(names(facts({ allowed: null, not_allowed: null }))).toEqual([
+      "stay",
+      "usual_time",
+    ]);
+    expect(names(facts())).toEqual(["stay", "usual_time"]);
+  });
+
+  it("gives no second line when detail is null", () => {
+    const cells = visaFactCells(
+      facts({
+        allowed: { main: "Tourism", detail: null },
+        not_allowed: { main: "Selling goods or services", detail: null },
+      }),
+    );
+    expect(cells[1]).toMatchObject({ main: "Tourism", detail: null });
+    expect(cells[2]).toMatchObject({
+      main: "Selling goods or services",
+      detail: null,
+    });
+  });
+
+  it("writes the new source line when at least one cell is drawn", () => {
+    expect(visaFactsSource(facts({ allowed }))).toBe(newLine);
+    expect(visaFactsSource(facts({ not_allowed: notAllowed }))).toBe(newLine);
+    expect(visaFactsSource(facts(both))).toBe(newLine);
+    expect(visaFactsSource(facts({ ...both, stage: "extension" }))).toBe(
+      newLine,
+    );
+  });
+
+  it("keeps today's source line when neither cell is drawn", () => {
+    expect(visaFactsSource(facts())).toBe(oldLine);
+    expect(visaFactsSource(facts({ allowed: null, not_allowed: null }))).toBe(
+      oldLine,
+    );
+    expect(visaFactsSource(facts(both))).not.toContain(
+      "only place these facts are written",
+    );
+  });
+});

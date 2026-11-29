@@ -59,6 +59,26 @@
   font-size: 11px;
 }
 
+@media (min-width: 640px) and (max-width: 959px) {
+  .strip:has(> div:nth-child(3)) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Cells that start a row: no left hairline, no left padding. */
+  .strip:has(> div:nth-child(3)) > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  /* Hairline between the rows, none on the outer edge. */
+  .strip:has(> div:nth-child(3)) > div:nth-child(n + 3) {
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--bz-border);
+  }
+}
+
 @media (max-width: 639px) {
   .strip {
     grid-auto-flow: row;
