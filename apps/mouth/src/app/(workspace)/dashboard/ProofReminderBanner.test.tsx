@@ -40,7 +40,7 @@ describe("ProofReminderBanner", () => {
     render(ui());
     const banner = await screen.findByTestId("proof-reminder-banner");
     expect(banner.textContent).toContain(
-      "2 practices have no proof yet. Upload it by 5 Dec 2026 to count for November 2026.",
+      "2 practices have no proof yet. Upload the proof by 5 Dec 2026 to count for November 2026.",
     );
     expect(
       screen.getByRole("link", { name: "Client A · KITAS" }),
@@ -60,7 +60,7 @@ describe("ProofReminderBanner", () => {
     render(ui());
     const banner = await screen.findByTestId("proof-reminder-banner");
     expect(banner.textContent).toContain(
-      "1 practice has no proof yet. Upload it by 5 Mar 2027 to count for February 2027.",
+      "1 practice has no proof yet. Upload the proof by 5 Mar 2027 to count for February 2027.",
     );
   });
 

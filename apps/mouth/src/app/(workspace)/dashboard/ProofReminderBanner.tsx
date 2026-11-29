@@ -39,7 +39,7 @@ export function ProofReminderBanner({ identity }: { identity: string }) {
     >
       <p className="text-sm font-bold">
         {n === 1 ? "1 practice has" : `${n} practices have`} no proof yet.
-        Upload it by {bonusDayLabel(data.proofs_until)} to count for{" "}
+        Upload the proof by {bonusDayLabel(data.proofs_until)} to count for{" "}
         {bonusMonthLabel(data.bonus_month)}.
       </p>
       <ul className="mt-2 flex flex-col gap-1 text-sm">
