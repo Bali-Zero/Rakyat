@@ -42,6 +42,7 @@ import {
   BASE64_UPLOAD_MAX_LABEL,
 } from "@/lib/upload/base64UploadLimit";
 import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
+import styles from "./RequiredDocumentsCard.module.css";
 import {
   RequiredDocument,
   DocumentRequestCreate,
@@ -57,6 +58,12 @@ interface RequiredDocumentsCardProps {
   onDocumentsChanged?: () => void;
   /** Staff can put a file into a pending or rejected slot (absent means false). */
   staffUpload?: boolean;
+  /** The approved Kita look (absent means the legacy look). */
+  cockpit?: boolean;
+  /** The client's whole name, for the sentences of the cockpit look. */
+  clientName?: string;
+  /** True when the client's portal does not list this practice's slots. */
+  portalHidden?: boolean;
 }
 
 // Status Badge Component
@@ -260,6 +267,13 @@ const CORRECTABLE_STATUSES: DocumentStatus[] = ["pending", "rejected"];
 
 /** The slot states in which staff can put a file into the slot. */
 const UPLOADABLE_STATUSES: DocumentStatus[] = ["pending", "rejected"];
+
+const COCKPIT_STATUS_TEXT: Record<DocumentStatus, string> = {
+  pending: "Missing",
+  uploaded: "To review",
+  verified: "Verified",
+  rejected: "Rejected",
+};
 
 /** The message a failed correction shows; a 409 or a 404 is picked from `detail.code`. */
 function correctionErrorMessage(err: unknown): string {
@@ -471,10 +485,14 @@ export function RequiredDocumentsCard({
   readOnly = false,
   onDocumentsChanged,
   staffUpload = false,
+  cockpit = false,
+  clientName,
+  portalHidden = false,
 }: RequiredDocumentsCardProps) {
   const {
     documents,
     isLoading,
+    error,
     stats,
     requestDocument,
     updateDocument,
@@ -559,6 +577,233 @@ export function RequiredDocumentsCard({
       cancel: { label: "Cancel", onClick: () => toast.dismiss() },
     });
   };
+
+  if (cockpit) {
+    const required = documents.filter((d) => d.is_required);
+    const ready = required.filter(
+      (d) => d.status === "uploaded" || d.status === "verified",
+    ).length;
+    const hasRows = documents.length > 0;
+    const name = clientName?.trim() || undefined;
+    const who = name ?? "The client";
+    return (
+      <section className={styles.card} data-testid="practice-documents-card">
+        <header className={styles.head}>
+          <div>
+            <h2 className={styles.title}>Documents</h2>
+            <p className={styles.subtitle}>
+              {name
+                ? `What this practice needs, and what we already hold for ${name}`
+                : "What this practice needs, and what we already hold"}
+            </p>
+          </div>
+          {!error && required.length > 0 && (
+            <span
+              className={styles.pill}
+              data-testid="documents-ready-pill"
+              data-state={ready === required.length ? "done" : "advisory"}
+            >
+              {`${ready} of ${required.length} ready`}
+            </span>
+          )}
+        </header>
+
+        {hasRows ? (
+          <div className={styles.list}>
+            {documents.map((doc, index) => {
+              const request = requestStates[doc.id];
+              return (
+                <div
+                  key={doc.id}
+                  className={styles.row}
+                  data-testid="document-row"
+                  data-state={doc.status}
+                >
+                  <span
+                    className={styles.square}
+                    data-testid="document-square"
+                    data-state={doc.status}
+                  >
+                    {index + 1}
+                  </span>
+                  <div className={styles.text}>
+                    <span className={styles.label}>
+                      {doc.document_label}
+                      {!doc.is_required && (
+                        <span className={styles.optional}>Optional</span>
+                      )}
+                    </span>
+                    {doc.description && (
+                      <p className={styles.description}>{doc.description}</p>
+                    )}
+                    {request && (
+                      <p className={styles.added}>
+                        {`Added by ${nameOf(request.requested_by)} · ${shortDate(
+                          request.requested_at,
+                        )} · ${REQUEST_STATE_TEXT[request.state] ?? ""}`}
+                      </p>
+                    )}
+                  </div>
+                  <div className={styles.actions}>
+                    <span
+                      className={styles.status}
+                      data-testid="document-status"
+                      data-state={doc.status}
+                    >
+                      {COCKPIT_STATUS_TEXT[doc.status]}
+                    </span>
+                    {canUpload && UPLOADABLE_STATUSES.includes(doc.status) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={uploadingId !== null}
+                        aria-label={`${
+                          uploadingId === doc.id ? "Uploading" : "Upload"
+                        } ${doc.document_label}`}
+                        onClick={() => {
+                          uploadTarget.current = doc;
+                          fileInput.current?.click();
+                        }}
+                      >
+                        {uploadingId === doc.id ? "Uploading…" : "Upload"}
+                      </Button>
+                    )}
+                    {!readOnly && doc.status === "uploaded" && (
+                      <Button
+                        size="sm"
+                        aria-label={`Review ${doc.document_label}`}
+                        onClick={() => setReviewDoc(doc)}
+                      >
+                        Review
+                      </Button>
+                    )}
+                    {!readOnly && (
+                      <div className={styles.quiet}>
+                        {request &&
+                          correctRequestText &&
+                          CORRECTABLE_STATUSES.includes(doc.status) && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => setCorrectDoc(doc)}
+                              aria-label="Correct the text for the client"
+                              title="Correct the text for the client"
+                            >
+                              <Pencil className={styles.icon} />
+                            </Button>
+                          )}
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => setReviewDoc(doc)}
+                          aria-label={
+                            doc.uploaded_by_client
+                              ? "Review document"
+                              : "Update status"
+                          }
+                          title={
+                            doc.uploaded_by_client
+                              ? "Review document"
+                              : "Update status"
+                          }
+                        >
+                          <Eye className={styles.icon} />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => handleDelete(doc.id)}
+                          disabled={processingId === doc.id}
+                          aria-label="Delete document"
+                        >
+                          <Trash2 className={styles.icon} />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className={styles.note}>
+            {error
+              ? "The documents could not be loaded."
+              : isLoading
+                ? "Loading documents…"
+                : "No documents asked yet."}
+          </p>
+        )}
+        {error && hasRows && (
+          <p className={styles.stale}>
+            This list may be out of date. Reload the page.
+          </p>
+        )}
+
+        <footer className={styles.foot}>
+          {!readOnly && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowAddModal(true)}
+            >
+              + Add a document
+            </Button>
+          )}
+          {hasRows && !portalHidden && !error && (
+            <p className={styles.portal}>
+              {`${who} sees these same lines in the portal, in the client's wording.`}
+            </p>
+          )}
+        </footer>
+
+        {canUpload && (
+          <input
+            ref={fileInput}
+            type="file"
+            className={styles.visuallyHidden}
+            tabIndex={-1}
+            aria-hidden="true"
+            accept={UPLOAD_ACCEPT}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              const target = uploadTarget.current;
+              uploadTarget.current = null;
+              if (file && target) void attach(target, file);
+            }}
+          />
+        )}
+
+        <AddDocumentModal
+          isOpen={showAddModal}
+          onClose={() => setShowAddModal(false)}
+          onRequest={requestDocument}
+          isLoading={isLoading}
+        />
+
+        {correctDoc && requestStates[correctDoc.id] && correctRequestText && (
+          <CorrectTextDialog
+            key={correctDoc.id}
+            document={
+              documents.find((d) => d.id === correctDoc.id) ?? correctDoc
+            }
+            request={requestStates[correctDoc.id]}
+            onClose={() => setCorrectDoc(null)}
+            onCorrect={correctRequestText}
+          />
+        )}
+
+        <DocumentReviewModal
+          document={reviewDoc}
+          isOpen={!!reviewDoc}
+          onClose={() => setReviewDoc(null)}
+          onUpdate={updateDocument}
+          isLoading={isLoading}
+        />
+      </section>
+    );
+  }
 
   return (
     <div className="bg-card rounded-xl border shadow-sm">
