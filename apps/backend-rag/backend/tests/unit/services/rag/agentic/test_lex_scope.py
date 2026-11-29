@@ -365,9 +365,11 @@ async def test_the_real_path_reaches_the_reader_and_the_provider_when_allowed(
 # --- d. merge rule -------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("rule", ["merge", "share"])
 async def test_single_target_serves_lex_first_and_drops_only_returned_old_copies(
-    monkeypatch, lex_on, caplog
+    monkeypatch, lex_on, caplog, rule
 ):
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", rule)
     spy = install(monkeypatch, Spy(HITS))
     tool = VectorSearchTool(retriever(legal_world()))
     with caplog.at_level(logging.INFO, logger=LOGGER):
@@ -847,8 +849,8 @@ GOLDEN_MERGE_SHA256 = (
 async def test_merge_output_is_byte_identical_to_pr2(monkeypatch, lex_on, rule):
     # Captured by running this world through `VectorSearchTool.execute` on ad11ed3c (mode `on`,
     # lex scores 0.52 / 0.51, top_k=8), before any line of this change existed.
-    if rule is not None:
-        monkeypatch.setattr(settings, "legal_lex_v1_federated", rule)
+    default = type(settings).model_fields["legal_lex_v1_federated"].default
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", default if rule is None else rule)
     install(monkeypatch, Spy(HITS))
     raw = await VectorSearchTool(retriever(pr2_federated_world())).execute(QUESTION, top_k=8)
     assert hashlib.sha256(raw.encode()).hexdigest() == GOLDEN_MERGE_SHA256
@@ -982,18 +984,21 @@ async def test_share_fills_a_slot_lex_cannot_fill_with_the_next_legal_chunk(
 @pytest.mark.parametrize(
     "old_chunk",
     [
-        legal("old copy", 0.85, document_id="UU_3_2099_X"),
-        legal("old copy", 0.85, chapter_id="UU_3_2099_X"),
-        legal("old copy", 0.85, chapter_id="UU_3_2099_X_BAB_III", document_id="UU_3_2099_X"),
+        legal("old copy", 0.95, document_id="UU_3_2099_X"),
+        legal("old copy", 0.95, chapter_id="UU_3_2099_X"),
+        legal("old copy", 0.95, chapter_id="UU_3_2099_X_BAB_III", document_id="UU_3_2099_X"),
     ],
 )
 async def test_an_old_copy_of_a_returned_norm_never_fills_a_slot(monkeypatch, lex_on, old_chunk):
+    # The old copy ranks first among the legal chunks, so only its exclusion keeps it out.
     world = share_world()
-    world["legal_unified"] = [legal("legal L1", 0.95, document_id="PP_9_2099"), old_chunk]
+    world["legal_unified"] = [old_chunk, legal("legal L1", 0.85, document_id="PP_9_2099")]
     off, got = await share_run(monkeypatch, world, [lex_hit("UU-3-2099", "lex two", 0.5)])
-    texts = [t for t, _ in sources(got)]
-    assert "old copy" not in texts
-    assert texts.count("lex two") == 1 and "legal L1" in texts
+    want = sources(off)
+    assert want[2] == ("old copy", "legal_unified")
+    want[2] = ("lex two", "legal_lex_v1")
+    assert want[6] == ("legal L1", "legal_unified")
+    assert sources(got) == want
 
 
 async def test_a_legal_chunk_beyond_top_k_fills_a_slot_when_the_lex_hits_run_out(
@@ -1123,6 +1128,10 @@ def test_share_positions_rules_on_plain_lists():
     got, slots, dropped = lex_scope.share_positions(base[:1], 8, lex, old)
     assert (heads(got), slots, dropped) == (["a"], 0, 0)
     assert lex_scope.share_positions([], 8, lex, old) == ([], 0, 0)
+    twins = [chunk("a", "legal_lex_v1"), chunk("x", "legal_lex_v1"), chunk("x", "legal_lex_v1")]
+    all_old = frozenset({"UU_1_2099_X", "PP_9_2099", "PP_8_2099"})
+    got, slots, dropped = lex_scope.share_positions(base, 4, twins, all_old)
+    assert (heads(got), slots, dropped) == (["a", "x", "b"], 2, 3)
 
 
 def test_share_positions_keeps_a_non_dict_chunk_where_it_was():
