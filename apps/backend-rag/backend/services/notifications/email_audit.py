@@ -108,6 +108,9 @@ NON_RESURRECTABLE_EMAIL_TYPES: frozenset[str] = frozenset(
         # The daily notifier run is its own retry (the invoices stay due until
         # the digest is delivered); a "[RETRY]" stub on top would be a duplicate.
         "unpaid_invoice_digest",
+        # The proof reminder owns its retries (hr_proof_reminders, one provider key per row); a generic
+        # "[RETRY]" copy would be a second mail the claim ledger knows nothing about.
+        "proof_reminder",
     }
 )
 
