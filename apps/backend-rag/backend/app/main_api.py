@@ -801,6 +801,20 @@ def _spawn_first_proof_sweep_task(app: FastAPI) -> asyncio.Task | None:
     return asyncio.create_task(run_first_proof_sweep_scheduler(pool))
 
 
+def _spawn_proof_reminders_task(app: FastAPI) -> asyncio.Task | None:
+    """Spawn the runner of the bonus-proof reminder emails (owner rule 2026-11-29)."""
+    pool = getattr(app.state, "db_pool", None)
+    from backend.app.services.hr.proof_reminders import (
+        proof_reminders_enabled,
+        run_proof_reminders_scheduler,
+    )
+
+    if not proof_reminders_enabled() or pool is None:
+        logger.info("proof reminders not started (disabled or db_pool unavailable)")
+        return None
+    return asyncio.create_task(run_proof_reminders_scheduler(pool))
+
+
 def _lead_intents_purge_enabled() -> bool:
     """Kill switch for the lead-intent retention purge: `LEAD_INTENTS_PURGE_ENABLED`.
 
@@ -939,6 +953,7 @@ async def lifespan_light(app: FastAPI):
             app.state._visa_oracle_sessions_purge_task = None
             app.state._lead_intents_purge_task = None
             app.state._first_proof_sweep_task = None
+            app.state._proof_reminders_task = None
         else:
             try:
                 from backend.app.modules.notifications.scheduler import init_scheduler
@@ -1012,6 +1027,7 @@ async def lifespan_light(app: FastAPI):
             app.state._visa_oracle_sessions_purge_task = _spawn_visa_oracle_sessions_purge_task(app)
             app.state._lead_intents_purge_task = _spawn_lead_intents_purge_task(app)
             app.state._first_proof_sweep_task = _spawn_first_proof_sweep_task(app)
+            app.state._proof_reminders_task = _spawn_proof_reminders_task(app)
 
             # Portal Champion bomb/penalty takeover producer (Round 2). A task, so
             # it never delays startup; singleton per tick via a Redis lock inside.
@@ -1086,6 +1102,14 @@ async def lifespan_light(app: FastAPI):
         sweep_task.cancel()
         try:
             await sweep_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+    reminders_task = getattr(app.state, "_proof_reminders_task", None)
+    if reminders_task is not None:
+        reminders_task.cancel()
+        try:
+            await reminders_task
         except (asyncio.CancelledError, Exception):
             pass
 
