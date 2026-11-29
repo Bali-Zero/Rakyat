@@ -148,15 +148,45 @@ function pdf(name = "passport-scan.pdf") {
   return new File(["hello"], name, { type: "application/pdf" });
 }
 
+interface CssRule {
+  selector: string;
+  body: string;
+  /** True for a rule written inside an at-rule block such as @container. */
+  nested: boolean;
+}
+
+// Rules of a stylesheet text; the rules inside an at-rule block are read as rules
+// of their own, each with its own selector.
+function parseRules(text: string, nested: boolean): CssRule[] {
+  const rules: CssRule[] = [];
+  let index = 0;
+  while (index < text.length) {
+    const open = text.indexOf("{", index);
+    if (open === -1) break;
+    const head = text.slice(index, open).trim();
+    let depth = 1;
+    let close = open + 1;
+    while (close < text.length && depth > 0) {
+      if (text[close] === "{") depth += 1;
+      if (text[close] === "}") depth -= 1;
+      close += 1;
+    }
+    const inner = text.slice(open + 1, close - 1);
+    if (head.startsWith("@")) rules.push(...parseRules(inner, true));
+    else rules.push({ selector: head, body: inner, nested });
+    index = close;
+  }
+  return rules;
+}
+
 // The stylesheet as the tests read it: comments stripped, rules split.
 function stylesheet() {
   const text = readFileSync(CSS_PATH, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const rules = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
-    selector: match[1].trim(),
-    body: match[2],
-  }));
-  return { text, rules };
+  return { text, rules: parseRules(text, false) };
 }
+
+const selectorsOf = (rule: CssRule) =>
+  rule.selector.split(",").map((part) => part.trim());
 
 describe("RequiredDocumentsCard cockpit look", () => {
   let user: ReturnType<typeof userEvent.setup>;
@@ -324,10 +354,16 @@ describe("RequiredDocumentsCard cockpit look", () => {
       const card = screen.getByTestId("practice-documents-card");
       expect(card.innerHTML).not.toMatch(/truncate|text-ellipsis|line-clamp/);
       expect(container.querySelector("[class*='truncate']")).toBeNull();
-      const { text } = stylesheet();
-      expect(text).not.toMatch(
-        /text-overflow|line-clamp|white-space:\s*nowrap;\s*overflow/,
+      const clipping =
+        /overflow(-x)?:\s*hidden|max-height|max-width|text-overflow|line-clamp|white-space:\s*nowrap/;
+      const textRules = stylesheet().rules.filter((rule) =>
+        selectorsOf(rule).some((part) =>
+          [".text", ".label", ".description", ".added"].includes(part),
+        ),
       );
+      expect(textRules.length).toBeGreaterThanOrEqual(4);
+      for (const rule of textRules)
+        expect(rule.body, rule.selector).not.toMatch(clipping);
     });
 
     it("says Optional on a slot that is not required, and only there", async () => {
@@ -515,7 +551,7 @@ describe("RequiredDocumentsCard cockpit look", () => {
       ).toBeNull();
     });
 
-    it("keeps the quiet buttons of a row on one line, in one box", async () => {
+    it("keeps the quiet buttons of a row in one box", async () => {
       await renderCard();
       const row = rowOf("Photo");
       const eye = within(row).getByRole("button", { name: "Review document" });
@@ -738,13 +774,6 @@ describe("RequiredDocumentsCard cockpit look", () => {
   });
 
   describe("the stylesheet", () => {
-    const TOKENS = [
-      "--bz-copper",
-      "--bz-accent",
-      "--state-info",
-      "--state-success",
-      "--state-warning",
-    ];
     const OWN: Record<string, RegExp> = {
       pending: /var\(--bz-(copper|copper-text|accent)\)/,
       rejected: /var\(--bz-(copper|copper-text|accent)\)/,
@@ -777,8 +806,44 @@ describe("RequiredDocumentsCard cockpit look", () => {
       done: ["--bz-copper", "--bz-accent", "--state-info", "--state-warning"],
     };
 
-    it("lists the tokens it pins", () => {
-      expect(TOKENS).toHaveLength(5);
+    it("lays the quiet buttons out on one line, in every width", () => {
+      const boxes = stylesheet().rules.filter((rule) =>
+        selectorsOf(rule).includes(".quiet"),
+      );
+      expect(boxes.some((rule) => !rule.nested)).toBe(true);
+      expect(
+        boxes
+          .filter((rule) => !rule.nested)
+          .map((rule) => rule.body)
+          .join(""),
+      ).toMatch(/display:\s*flex/);
+      for (const rule of boxes)
+        expect(rule.body, `${rule.selector} nested=${rule.nested}`).not.toMatch(
+          /flex-direction:\s*column|flex-wrap:\s*wrap/,
+        );
+    });
+
+    it("paints the base square with the wash", () => {
+      const base = stylesheet().rules.filter(
+        (rule) => rule.selector === ".square",
+      );
+      expect(base).toHaveLength(1);
+      expect(base[0].body).toMatch(/background:\s*var\(--bz-wash\)/);
+    });
+
+    it("names a state token only in rules selected by [data-state]", () => {
+      const baseRules = stylesheet().rules.filter(
+        (rule) => !rule.selector.includes("[data-state"),
+      );
+      for (const rule of baseRules) {
+        expect(rule.body, `${rule.selector} names a state token`).not.toMatch(
+          /--bz-accent|--bz-copper-text|--state-info|--state-success|--state-warning/,
+        );
+        // The one copper rule outside a state is the design's copper line at the top
+        // of the raised card: decoration of the card, not the colour of a state.
+        if (/--bz-copper(?![\w-])/.test(rule.body))
+          expect(rule.selector).toBe(".card::before");
+      }
     });
 
     it.each(Object.keys(OWN))(
