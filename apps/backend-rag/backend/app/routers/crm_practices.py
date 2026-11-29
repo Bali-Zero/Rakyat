@@ -34,7 +34,12 @@ from backend.app.utils.crm_utils import COMPANY_CREATE_ROLES, is_crm_admin, veri
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
 from backend.app.utils.logging_utils import get_logger, log_database_operation, log_success
-from backend.app.utils.service_accounts import CLIENT_ROLES, TEAM_ROLES, normalize_role
+from backend.app.utils.service_accounts import (
+    CLIENT_ROLES,
+    TEAM_ROLES,
+    is_human_team_member,
+    normalize_role,
+)
 from backend.core.cache import cached, invalidate_cache
 from backend.services.common.background import spawn
 from backend.services.crm.document_requests import (
@@ -3698,7 +3703,9 @@ async def upload_client_document(
             # Get required document info
             req_doc = await conn.fetchrow(
                 """
-                SELECT prd.*, p.client_id, c.full_name as client_name
+                SELECT prd.*, p.client_id, c.full_name as client_name,
+                       p.created_by AS practice_created_by,
+                       p.assigned_to AS practice_assigned_to
                 FROM practice_required_documents prd
                 JOIN practices p ON prd.practice_id = p.id
                 JOIN clients c ON p.client_id = c.id
@@ -3720,8 +3727,16 @@ async def upload_client_document(
             owns_client = bool(client) and client["id"] == req_doc["client_id"]
             if not owns_client:
                 # Allow team members to upload on behalf of client
-                if not is_crm_admin(current_user):
-                    raise HTTPException(status_code=403, detail="Not authorized")
+                user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                    current_user,
+                    req_doc.get("practice_created_by"),
+                    req_doc.get("practice_assigned_to"),
+                )
+                team_owns_practice = is_human_team_member(current_user.get("role")) and (
+                    created_by_match or assigned_to_match
+                )
+                if not (user_is_admin or team_owns_practice):
+                    _deny_practice_mutation(practice_id, current_user, "Not authorized")
                 await require_visible_process(conn, practice_id, current_user)
 
         # Champion Round 2 scores uploaded_source='client': only a portal client

@@ -55,25 +55,37 @@ export function useRequiredDocuments(
     }
   }, [practiceId]);
 
+  // Read the practice's documents. A quiet read (after an upload) keeps the list drawn:
+  // `isLoading` stays as it is, so no spinner replaces the rows.
+  const loadPracticeDocuments = useCallback(
+    async (quiet: boolean) => {
+      if (!practiceId) return;
+
+      if (!quiet) setIsLoading(true);
+      setError(null);
+
+      try {
+        const result = await api.get<RequiredDocument[]>(
+          `/api/crm/practices/${practiceId}/required-documents`,
+        );
+        setDocuments(result || []);
+        void fetchRequestStates();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Failed to load documents",
+        );
+      } finally {
+        if (!quiet) setIsLoading(false);
+      }
+    },
+    [practiceId, fetchRequestStates],
+  );
+
   // Fetch required documents for a practice (CRM view)
-  const fetchPracticeDocuments = useCallback(async () => {
-    if (!practiceId) return;
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const result = await api.get<RequiredDocument[]>(
-        `/api/crm/practices/${practiceId}/required-documents`,
-      );
-      setDocuments(result || []);
-      void fetchRequestStates();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load documents");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [practiceId, fetchRequestStates]);
+  const fetchPracticeDocuments = useCallback(
+    () => loadPracticeDocuments(false),
+    [loadPracticeDocuments],
+  );
 
   // Fetch client's required documents across all practices (Portal view)
   const fetchClientDocuments = useCallback(async () => {
@@ -223,26 +235,20 @@ export function useRequiredDocuments(
     [practiceId, onDocumentsChanged],
   );
 
-  // Client uploads a document
+  // Upload a file into a slot. Neither the request nor the reload after it raises
+  // `isLoading`: the caller keeps the rows drawn and shows its own busy state.
   const uploadClientDocument = useCallback(
     async (data: ClientDocumentUpload) => {
       if (!practiceId) throw new Error("Practice ID required");
 
-      setIsLoading(true);
-      try {
-        await api.post<RequiredDocument>(
-          `/api/crm/practices/${practiceId}/upload-client-document`,
-          data,
-        );
-        await fetchPracticeDocuments();
-        onDocumentsChanged?.();
-      } catch (err) {
-        throw err;
-      } finally {
-        setIsLoading(false);
-      }
+      await api.post<RequiredDocument>(
+        `/api/crm/practices/${practiceId}/upload-client-document`,
+        data,
+      );
+      await loadPracticeDocuments(true);
+      onDocumentsChanged?.();
     },
-    [practiceId, fetchPracticeDocuments, onDocumentsChanged],
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
   );
 
   // Auto-fetch on mount
