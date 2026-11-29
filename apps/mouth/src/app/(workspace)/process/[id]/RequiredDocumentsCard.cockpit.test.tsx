@@ -538,6 +538,77 @@ describe("RequiredDocumentsCard cockpit look", () => {
       ).toHaveLength(4);
     });
 
+    it("asks before deleting the document and removes it only from its action", async () => {
+      apiMock.delete.mockResolvedValue(undefined);
+      await renderCard();
+
+      await user.click(
+        within(rowOf("Passport")).getByRole("button", {
+          name: "Delete document",
+        }),
+      );
+
+      expect(toastMock.fn).toHaveBeenCalledWith(
+        "Remove this document requirement?",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Remove" }),
+        }),
+      );
+      expect(apiMock.delete).not.toHaveBeenCalled();
+
+      const action = toastMock.fn.mock.calls[0][1].action;
+      await action.onClick();
+
+      expect(apiMock.delete).toHaveBeenCalledTimes(1);
+      expect(apiMock.delete).toHaveBeenCalledWith(`${DOCS_URL}/901`);
+      await waitFor(() => expect(screen.queryByText("Passport")).toBeNull());
+      for (const label of ["Bank statement", "Photo", "Insurance"])
+        expect(screen.getByText(label)).toBeTruthy();
+    });
+
+    it("corrects the client text from the pencil", async () => {
+      const description = "The old wording for the client";
+      documents = [slot({ description }), ...FOUR_STATES.slice(1)];
+      requests = [
+        {
+          id: 1,
+          required_document_id: 901,
+          state: "case_only",
+          requested_by: "ruslana@example.test",
+          requested_at: "2026-11-28T09:30:00Z",
+        },
+      ];
+      const corrected = { ...documents[0], description: "The new client text" };
+      apiMock.patch.mockResolvedValue({ document: corrected });
+      await renderCard();
+
+      await user.click(
+        within(rowOf("Passport")).getByRole("button", {
+          name: "Correct the text for the client",
+        }),
+      );
+      const field = await screen.findByLabelText("What the client reads");
+      expect(field).toHaveValue(description);
+      await user.clear(field);
+      await user.type(field, "  The new client text  ");
+      await user.click(screen.getByRole("button", { name: "Save text" }));
+
+      await waitFor(() =>
+        expect(apiMock.patch).toHaveBeenCalledWith(`${REQUESTS_URL}/1`, {
+          client_text: "The new client text",
+        }),
+      );
+      expect(toastMock.success).toHaveBeenCalledWith("Text corrected");
+      expect(
+        screen.queryByRole("heading", {
+          name: "Correct the text for the client",
+        }),
+      ).toBeNull();
+      expect(
+        within(rowOf("Passport")).getByText("The new client text"),
+      ).toBeTruthy();
+    });
+
     it("draws none of the quiet buttons when read only", async () => {
       await renderCard({ readOnly: true });
       expect(
@@ -902,6 +973,21 @@ describe("RequiredDocumentsCard cockpit look", () => {
       const { text } = stylesheet();
       expect(text).toMatch(/container-type:\s*inline-size/);
       expect(text).toMatch(/@container \(max-width:\s*519px\)/);
+    });
+
+    it("draws the uploaded pill marker as the approved triangle", () => {
+      const rule = stylesheet().rules.find(
+        (candidate) =>
+          candidate.selector === '.status[data-state="uploaded"]::before',
+      );
+      expect(rule).toBeDefined();
+      expect(rule?.body).toMatch(
+        /clip-path:\s*polygon\(0 0, 100% 50%, 0 100%\)/,
+      );
+      expect(rule?.body).toMatch(/width:\s*7px/);
+      expect(rule?.body).toMatch(/height:\s*8px/);
+      expect(rule?.body).toMatch(/border-radius:\s*0/);
+      expect(rule?.body).not.toMatch(/background\s*:/);
     });
   });
 });
