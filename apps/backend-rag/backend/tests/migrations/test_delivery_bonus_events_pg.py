@@ -55,7 +55,10 @@ async def db():
 
 
 @pytest.mark.asyncio
-async def test_issuance_pays_once_before_completion_reassignment_cannot_duplicate_it(db):
+async def test_issuance_pays_once_before_completion_reassignment_cannot_duplicate_it(db, monkeypatch):
+    # Both clocks pinned mid-month: the opening (DB default now()) and the writer's clock can never straddle a 1st.
+    await db.execute("UPDATE practices SET created_at = '2026-11-10 10:00+08' WHERE id = 2")
+    _freeze(monkeypatch, "2026-11-15T04:00:00+00:00")
     issued = await record_delivery_bonus(
         db,
         2,

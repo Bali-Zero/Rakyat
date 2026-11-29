@@ -97,9 +97,9 @@ async def test_2_the_list_opens_a_month_when_it_ends_and_closes_in_order(
     assert (nov["can_approve"], dec["can_approve"], dec["ended"]) == (True, False, False)
     assert (nov["approved_count"], nov["approved_total_idr"]) == (2, 200_000)
     assert (nov["pending_count"], nov["pending_total_idr"]) == (1, 100_000)
-    # Dec has ended too, but Nov has no run: Dec is not approvable before it.
+    # On 6 Jan Dec is due too, but Nov has no run: Dec is not approvable before it (the order check alone).
     async with env.pool.acquire() as conn:
-        nov, dec, jan = await list_bonus_runs(conn, date(2027, 1, 2))
+        nov, dec, jan = await list_bonus_runs(conn, date(2027, 1, 6))
     assert (nov["can_approve"], dec["can_approve"], jan["can_approve"]) == (True, False, False)
     _today(monkeypatch, "2026-12-06")
     await _run(env)
