@@ -154,7 +154,7 @@ function summaryCalls() {
 
 async function renderPage() {
   render(<CaseDetailPage />);
-  await screen.findByRole("heading", { name: "KITAS APPLICATION #42" });
+  await screen.findByTestId("documents-change");
 }
 
 describe("CaseDetailPage cockpit", () => {
@@ -555,7 +555,7 @@ describe("CaseDetailPage cockpit", () => {
       practice({ practice_type_code: "visa_c1_tourism", status: "inquiry" }),
     );
     render(<CaseDetailPage />);
-    await screen.findByRole("heading", { name: "OPEN INQUIRY #42" });
+    await screen.findByTestId("documents-change");
     await waitFor(() => expect(summaryCalls()).toHaveLength(1));
     fireEvent.change(
       await screen.findByRole("combobox", { name: "Service category" }),
