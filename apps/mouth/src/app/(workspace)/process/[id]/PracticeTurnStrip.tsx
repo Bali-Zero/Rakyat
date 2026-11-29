@@ -2,7 +2,13 @@ import { CheckCircle2, FileText, User, XCircle } from "lucide-react";
 import type { PracticeTurn } from "@/lib/types/practice-summary";
 import styles from "./PracticeTurnStrip.module.css";
 
-export function PracticeTurnStrip({ turn }: { turn: PracticeTurn | null }) {
+export function PracticeTurnStrip({
+  turn,
+  attached = false,
+}: {
+  turn: PracticeTurn | null;
+  attached?: boolean;
+}) {
   if (!turn) return null;
 
   const Icon =
@@ -16,7 +22,7 @@ export function PracticeTurnStrip({ turn }: { turn: PracticeTurn | null }) {
 
   return (
     <div
-      className={`${styles.strip} ${styles[turn.who]}`}
+      className={`${styles.strip} ${styles[turn.who]}${attached ? ` ${styles.attached}` : ""}`}
       data-testid="practice-turn-strip"
       data-turn={turn.who}
     >

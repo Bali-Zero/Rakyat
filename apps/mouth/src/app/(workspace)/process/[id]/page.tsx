@@ -58,7 +58,8 @@ import {
 import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
-import { PracticeTurnStrip } from "./PracticeTurnStrip";
+import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
+import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
 import {
@@ -808,8 +809,94 @@ function StaffProcessDetail({
   };
   const statusStyle = statusBadgeStyle(practice.status);
 
+  // The cockpit header's inputs. A summary that is late, stale or failed
+  // draws no stage date and no turn, and the header is drawn all the same.
+  const summaryIsCurrent =
+    !!practiceSummary &&
+    practiceSummary.practice_id === caseId &&
+    practiceSummary.status === practice.status;
+  const assignedMember = practice.assigned_to
+    ? teamMemberOptions.find((m) => m.value === practice.assigned_to)
+    : undefined;
+
+  const handleBackClick = () => {
+    casesMetrics.trackButtonClick(
+      "Back to Process",
+      "CasesDetailPage",
+      caseId || undefined,
+      "/process",
+      userEmail.current || undefined,
+    );
+    router.back();
+  };
+
+  const handleCopyLinkClick = () => {
+    navigator.clipboard.writeText(window.location.href);
+    toast.success("Copied", "Process link copied to clipboard");
+  };
+
+  const handleDeleteClick = async () => {
+    if (!caseId) return;
+    const confirmed = window.confirm(
+      "Delete this process? This action will cancel the process and cannot be undone.",
+    );
+    if (!confirmed) return;
+    try {
+      const user = await api.getProfile();
+      await api.crm.deletePractice(caseId, user.email);
+      await invalidateClient();
+      sonnerToast.success("Process deleted");
+      router.push("/process");
+    } catch (err) {
+      logger.error(
+        "Failed to delete process",
+        { component: "CaseDetail", action: "deleteProcess" },
+        toError(err),
+      );
+      sonnerToast.error("Failed to delete process");
+    }
+  };
+
+  const cockpitHeader = (
+    <PracticeCockpitHeader
+      title={
+        practice.practice_type_name?.trim() ||
+        practice.practice_type_code?.toUpperCase().replace(/_/g, " ") ||
+        "Process"
+      }
+      practiceId={practice.id}
+      clientId={practice.client_id}
+      clientName={practice.client_name?.trim() || undefined}
+      ownerName={
+        practice.assignee_name?.trim() ||
+        assignedMember?.label ||
+        practice.assigned_to?.split("@")[0] ||
+        undefined
+      }
+      stage={summaryIsCurrent ? practiceSummary.stage : null}
+      offTrackLabel={
+        currentStepIndex(practice.status) === -1 ? statusInfo.label : null
+      }
+      steps={practiceStepStates({
+        status: practice.status,
+        quotedPrice: practice.quoted_price,
+        canEdit,
+        jumpingTo: isJumpingStatus,
+      })}
+      turn={summaryIsCurrent ? practiceSummary.turn : null}
+      canEdit={canEdit}
+      onBack={handleBackClick}
+      onEdit={handleEditClick}
+      onJump={jumpToStatus}
+      onCopyLink={handleCopyLinkClick}
+      onDelete={handleDeleteClick}
+    />
+  );
+
   return (
     <div className="p-6 max-w-7xl mx-auto">
+      {/* prettier-ignore */}
+      <>{cockpitShown ? cockpitHeader : <>
       {/* Header */}
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-4">
@@ -1155,26 +1242,16 @@ function StaffProcessDetail({
           </div>
         );
       })()}
+      </>}</>
 
       {cockpitShown && (
-        <>
-          <PracticeTurnStrip
-            turn={
-              practiceSummary &&
-              practiceSummary.practice_id === caseId &&
-              practiceSummary.status === practice?.status
-                ? practiceSummary.turn
-                : null
-            }
-          />
-          <PracticeFactsStrip
-            facts={
-              practiceSummary?.practice_id === caseId
-                ? (practiceSummary.facts ?? null)
-                : null
-            }
-          />
-        </>
+        <PracticeFactsStrip
+          facts={
+            practiceSummary?.practice_id === caseId
+              ? (practiceSummary.facts ?? null)
+              : null
+          }
+        />
       )}
 
       {/* Open inquiry: service still to be chosen (required before Documents) */}
