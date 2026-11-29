@@ -4,7 +4,10 @@
 and both filtered on the practice id only, and never selects ``practice_status_log.changed_by``
 (it holds addresses). The answer carries no name, address, note, amount or document label.
 ``facts`` is the verified law card of the visa the practice type is linked to, and nothing else
-of that card (``visa_facts``).
+of that card (``visa_facts``), plus the house's English reading of what its holder may and may not
+do, when the text stored on the visa row is bound to the card that row holds. The first statement
+reads that text through the row as JSON, never by naming the column, so it also runs on a database
+where the column is not there yet.
 """
 
 from __future__ import annotations
@@ -36,7 +39,10 @@ PRACTICE_SQL = """
            vt.initial_stay_days AS vt_initial_days, vt.extendable AS vt_extendable,
            vt.max_total_days AS vt_max_days, vt.max_total_months AS vt_max_months,
            vt.stay_options AS vt_stay_options, vt.entry_type AS vt_entry,
-           vt.sponsor AS vt_sponsor, vt.processing_time_normal AS vt_usual_time
+           vt.sponsor AS vt_sponsor, vt.processing_time_normal AS vt_usual_time,
+           to_jsonb(vt) -> 'house_activities' AS vt_house_activities,
+           ((to_jsonb(vt) -> 'house_activities') ->> 'card_sha256' = vt.card_sha256)
+               IS TRUE AS vt_house_current
     FROM practices p
     LEFT JOIN LATERAL (
         SELECT MAX(l.changed_at) AS since
@@ -116,6 +122,29 @@ def _enum(raw: Any, table: dict[str, str]) -> str | None:
     return table.get(raw) if isinstance(raw, str) else None
 
 
+def _house_object(raw: Any) -> dict[str, Any] | None:
+    """The stored object: the pool hands jsonb over decoded, a bare connection as text."""
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _house_cell(stored: dict[str, Any] | None, key: str) -> dict[str, Any] | None:
+    cell = stored.get(key) if stored is not None else None
+    if not isinstance(cell, dict):
+        return None
+    main = cell.get("main")
+    main = main.strip() if isinstance(main, str) else ""
+    if not main:
+        return None
+    detail = cell.get("detail")
+    detail = detail.strip() if isinstance(detail, str) else ""
+    return {"main": main, "detail": detail or None}
+
+
 def visa_facts(row: Any) -> dict[str, Any] | None:
     """The facts of the visa a practice type is linked to, or None. Pure: no clock, no I/O.
 
@@ -129,6 +158,9 @@ def visa_facts(row: Any) -> dict[str, Any] | None:
         return None
     usual = row["vt_usual_time"]
     usual = usual.strip() if isinstance(usual, str) else None
+    # Absent counts as NULL; a text that is not bound to the row's card is never shown.
+    current = row.get("vt_house_current") is True
+    stored = _house_object(row.get("vt_house_activities")) if current else None
     return {
         "code": row["vt_code"],
         "stage": row["card_stage"],
@@ -142,6 +174,8 @@ def visa_facts(row: Any) -> dict[str, Any] | None:
         "entry": _enum(row["vt_entry"], _ENTRY),
         "sponsor": _enum(row["vt_sponsor"], _SPONSOR),
         "usual_time": usual or None,
+        "allowed": _house_cell(stored, "allowed"),
+        "not_allowed": _house_cell(stored, "not_allowed"),
     }
 
 

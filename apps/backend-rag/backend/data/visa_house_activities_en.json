@@ -1,0 +1,137 @@
+{
+  "lang": "en",
+  "visas": {
+    "B1": {
+      "family": "B",
+      "allowed": {
+        "main": "Tourism, family visits, attending meetings and exhibitions",
+        "detail": "Also incentives, conventions and similar events; transit to another country."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia."
+      }
+    },
+    "BRIDGING": {
+      "family": "BRIDGING",
+      "allowed": {
+        "main": "Staying in Indonesia between two stay permits",
+        "detail": "A bridge from the previous stay permit to a new one, without leaving Indonesia."
+      },
+      "not_allowed": {
+        "main": "Extending it; keeping it after leaving Indonesia",
+        "detail": "Inside Indonesia only, ends on departure; 60 days, not extendable; no application or payment later than 3 days before the previous permit expires."
+      }
+    },
+    "C1": {
+      "family": "C",
+      "allowed": {
+        "main": "Tourism, participating in events, on-site business talks",
+        "detail": "Negotiating and signing business agreements at offices, factories, production sites; site inspections, including investment and mining sites; medical activities, cruises, personal development."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services; appearing as a speaker",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia."
+      }
+    },
+    "C10": {
+      "family": "C",
+      "allowed": {
+        "main": "Events as speaker (narasumber), lecturer or presenter",
+        "detail": "Meetings, incentives, conventions, exhibitions and similar events, also as an influential person; receiving pay is allowed; tourism, visiting friends or family."
+      },
+      "not_allowed": {
+        "main": "Working under an employment relationship in Indonesia",
+        "detail": "Receiving pay is allowed; an employment relationship with a person or company in Indonesia is not."
+      }
+    },
+    "C18": {
+      "family": "C",
+      "allowed": {
+        "main": "A trial of work skills at a company",
+        "detail": "Tourism and visiting friends and family."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia."
+      }
+    },
+    "C2": {
+      "family": "C",
+      "allowed": {
+        "main": "Business meetings, negotiations, buying goods",
+        "detail": "Signing business agreements; checking goods at offices, factories or production sites; tourism and visiting friends or family."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia."
+      }
+    },
+    "D1": {
+      "family": "D",
+      "allowed": {
+        "main": "Tourism, family visits, events as a participant",
+        "detail": "Meetings, incentives, conventions, exhibitions and similar events; transit to another country."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia."
+      }
+    },
+    "D12": {
+      "family": "D",
+      "allowed": {
+        "main": "Pre-investment or business start-up visits",
+        "detail": "Site surveys and feasibility studies; tourism and visiting friends and family."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia."
+      }
+    },
+    "D2": {
+      "family": "D",
+      "allowed": {
+        "main": "Business meetings, negotiations, buying goods",
+        "detail": "Signing business agreements; checking goods at offices, factories or production sites; tourism and visiting friends or family."
+      },
+      "not_allowed": {
+        "main": "Selling goods or services",
+        "detail": "No wages, compensation or similar for work or business from a person or company in Indonesia; no continuous supervision of producer or sales activities."
+      }
+    },
+    "E23": {
+      "family": "E23",
+      "allowed": {
+        "main": "Working with a sponsor in Indonesia",
+        "detail": "Bringing family under immigration rules; study through Rangkap Kegiatan (combined activities); investment activity, tourism; re-entry while the re-entry permit is valid."
+      },
+      "not_allowed": {
+        "main": "Work that does not match the permit",
+        "detail": "No selling of goods or services unless the job requires it; no stay beyond the permit."
+      }
+    },
+    "E28A": {
+      "family": "E28",
+      "allowed": {
+        "main": "Investing, business and establishing a company",
+        "detail": "Director or commissioner of the company invested in; supervising goods or services production at the company founded; family, re-entry; study through Rangkap Kegiatan (combined activities)."
+      },
+      "not_allowed": {
+        "main": "Work that does not match the permit",
+        "detail": "No selling of goods or services unless the job requires it; no stay beyond the permit."
+      }
+    },
+    "E33G": {
+      "family": "E33",
+      "allowed": {
+        "main": "Remote work for a company abroad",
+        "detail": "Tourism and visiting friends or family; leaving and re-entering while the re-entry permit is valid."
+      },
+      "not_allowed": {
+        "main": "Work that does not match the permit",
+        "detail": "No selling of goods or services unless the job requires it; no stay beyond the permit."
+      }
+    }
+  }
+}
