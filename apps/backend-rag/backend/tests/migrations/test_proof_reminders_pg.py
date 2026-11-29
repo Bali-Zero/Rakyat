@@ -155,7 +155,10 @@ async def test_one_email_per_person_with_every_link_then_idempotent(renv: Env, m
     assert sorted(m["to"] for m in mail) == ["fake.a@example.com", "fake.b@example.com"]
     body_a = next(m["body"] for m in mail if m["to"] == "fake.a@example.com")
     assert all(f"/process/{i}" in body_a for i in (a1, a2)) and f"/process/{b1}" not in body_a
-    assert all(m["idempotency_key"].startswith("proof-reminder:2026-11:") for m in mail)
+    emps = {r["team_member_id"]: r["id"] for r in await renv.pool.fetch("SELECT id, team_member_id FROM hr_employees")}
+    assert {m["idempotency_key"] for m in mail} == {
+        pr.idempotency_key(NOV, emps[t], "first") for t in ("tm-a", "tm-b")
+    }
     assert await pr.send_due_reminders(renv.pool, AT) == {"sent": 0, "failed": 0, "skipped": 0}
     assert len(mail) == 2
     # the last reminder is a separate row, on the 4th
@@ -167,22 +170,24 @@ async def test_one_email_per_person_with_every_link_then_idempotent(renv: Env, m
 @pytest.mark.asyncio
 async def test_two_concurrent_ticks_make_one_claim_and_one_send(renv: Env, mail, monkeypatch) -> None:
     await _practice(renv.pool)
-    gate = asyncio.Event()
-    inner = mail.fail
+    inside, gate = asyncio.Event(), asyncio.Event()
     from backend.app.services import internal_email
 
     original = internal_email.send_internal_email
 
     async def slow(**kw):
-        await gate.wait()
+        inside.set()
+        await asyncio.wait_for(gate.wait(), 20)
         return await original(**kw)
 
     monkeypatch.setattr(internal_email, "send_internal_email", slow)
     first = asyncio.create_task(pr.send_due_reminders(renv.pool, AT))
-    await asyncio.sleep(0.5)
-    second = await pr.send_due_reminders(renv.pool, AT)  # lock held by the first tick
-    gate.set()
-    assert second["sent"] == 0 and (await first)["sent"] == 1 and inner["exc"] is None
+    try:
+        await asyncio.wait_for(inside.wait(), 20)  # the first tick is inside the sender, lock held
+        second = await asyncio.wait_for(pr.send_due_reminders(renv.pool, AT), 20)
+    finally:
+        gate.set()
+    assert second["sent"] == 0 and (await asyncio.wait_for(first, 20))["sent"] == 1
     assert len(mail) == 1
     assert await renv.pool.fetchval("SELECT count(*) FROM hr_proof_reminders") == 1
 
@@ -197,21 +202,36 @@ async def test_the_claim_alone_prevents_a_double_send_without_the_lock(renv: Env
 
 
 @pytest.mark.asyncio
-async def test_lost_response_then_retry_reuses_the_key_and_gives_up_after_three(renv: Env, mail) -> None:
+async def test_an_uncertain_send_is_never_resent(renv: Env, mail) -> None:
     from backend.app.services.internal_email import EmailDeliveryUncertain
 
     await _practice(renv.pool)
     mail.fail["exc"] = EmailDeliveryUncertain("lost")
+    await pr.send_due_reminders(renv.pool, AT)
+    mail.fail["exc"] = None
+    for _ in range(3):
+        await pr.send_due_reminders(renv.pool, AT)
+    assert len(mail) == 1
+    assert await renv.pool.fetchval("SELECT status FROM hr_proof_reminders") == "uncertain"
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_send_is_retried_with_the_same_key_up_to_three_then_gave_up(
+    renv: Env, mail
+) -> None:
+    from backend.app.services.internal_email import EmailProviderRejected
+
+    await _practice(renv.pool)
+    mail.fail["exc"] = EmailProviderRejected("no")
     for _ in range(5):
         await pr.send_due_reminders(renv.pool, AT)
     assert len(mail) == 3 and len({m["idempotency_key"] for m in mail}) == 1
-    assert mail[0]["idempotency_key"].endswith(":first")
     row = await renv.pool.fetchrow("SELECT status, attempts FROM hr_proof_reminders")
     assert (row["status"], row["attempts"]) == ("gave_up", 3)
 
 
 @pytest.mark.asyncio
-async def test_a_rejected_send_is_retried_with_the_same_key_and_then_sent(renv: Env, mail) -> None:
+async def test_a_rejected_send_then_a_good_one_is_sent_with_the_same_key(renv: Env, mail) -> None:
     from backend.app.services.internal_email import EmailProviderRejected
 
     await _practice(renv.pool)
@@ -221,29 +241,31 @@ async def test_a_rejected_send_is_retried_with_the_same_key_and_then_sent(renv: 
     mail.fail["exc"] = None
     assert (await pr.send_due_reminders(renv.pool, AT))["sent"] == 1
     assert len(mail) == 2 and mail[0]["idempotency_key"] == mail[1]["idempotency_key"]
-    assert await renv.pool.fetchrow("SELECT status, attempts FROM hr_proof_reminders") == ("sent", 2)
+    assert tuple(await renv.pool.fetchrow("SELECT status, attempts FROM hr_proof_reminders")) == ("sent", 2)
 
 
 @pytest.mark.asyncio
-async def test_a_stale_claim_is_reclaimed_once_a_fresh_one_is_not(renv: Env, mail) -> None:
+async def test_a_stale_claim_becomes_uncertain_and_is_not_resent(renv: Env, mail) -> None:
     pid = await _practice(renv.pool)
     emp = await renv.pool.fetchval("SELECT id FROM hr_employees WHERE team_member_id='tm-a'")
     await renv.pool.execute(
         "INSERT INTO hr_proof_reminders(bonus_month,employee_id,kind,practice_ids) VALUES ($1,$2,'first',$3)",
         NOV, emp, [pid],
     )  # fmt: skip
-    assert (await pr.send_due_reminders(renv.pool, AT))["sent"] == 0 and not mail  # fresh: someone is sending
+    assert (await pr.send_due_reminders(renv.pool, AT))["sent"] == 0 and not mail  # fresh claim untouched
+    assert await renv.pool.fetchval("SELECT status FROM hr_proof_reminders") == "claimed"
     await renv.pool.execute("UPDATE hr_proof_reminders SET claimed_at = now() - interval '31 minutes'")
-    assert (await pr.send_due_reminders(renv.pool, AT))["sent"] == 1
-    assert (await pr.send_due_reminders(renv.pool, AT))["sent"] == 0 and len(mail) == 1
+    for _ in range(2):
+        assert (await pr.send_due_reminders(renv.pool, AT))["sent"] == 0
+    assert not mail and await renv.pool.fetchval("SELECT status FROM hr_proof_reminders") == "uncertain"
 
 
 @pytest.mark.asyncio
 async def test_a_retry_whose_practices_are_gone_is_skipped_empty(renv: Env, mail) -> None:
-    from backend.app.services.internal_email import EmailDeliveryUncertain
+    from backend.app.services.internal_email import EmailProviderRejected
 
     pid = await _practice(renv.pool)
-    mail.fail["exc"] = EmailDeliveryUncertain("lost")
+    mail.fail["exc"] = EmailProviderRejected("no")
     await pr.send_due_reminders(renv.pool, AT)
     await renv.pool.execute("UPDATE practices SET status='sending_invoice' WHERE id=$1", pid)
     mail.fail["exc"] = None

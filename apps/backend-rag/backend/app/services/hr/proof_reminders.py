@@ -9,6 +9,7 @@ import asyncio
 import html
 import os
 import random
+import uuid
 from datetime import date, datetime, timedelta
 
 import asyncpg
@@ -23,6 +24,8 @@ logger = get_logger(__name__)
 
 _LOCK_KEY = 7_203_011_029
 MAX_ATTEMPTS = 3
+# Namespace of the provider idempotency keys (the notifications endpoint accepts only a UUID).
+_KEY_NAMESPACE = uuid.UUID("6b1f0c52-3e0a-4c1e-9a57-2f7d9a4b8c11")
 _MONTHS_ID = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni",
     "Juli", "Agustus", "September", "Oktober", "November", "Desember",
@@ -155,23 +158,34 @@ RETURNING id, attempts
 _RETRY = """
 UPDATE hr_proof_reminders SET attempts = attempts + 1, claimed_at = now(), status = 'claimed',
        practice_ids = $4
- WHERE bonus_month = $1 AND employee_id = $2 AND kind = $3 AND attempts < $5
-   AND (status IN ('rejected', 'uncertain')
-        OR (status = 'claimed' AND claimed_at < now() - interval '30 minutes'))
+ WHERE bonus_month = $1 AND employee_id = $2 AND kind = $3 AND attempts < $5 AND status = 'rejected'
 RETURNING id, attempts
+"""
+# Brevo remembers an idempotency key for 30 minutes only. So the runner re-sends ONLY a 'rejected' row (the
+# provider definitively refused: nothing was delivered). An 'uncertain' row, or a claim older than this, may
+# have been delivered: never re-sent automatically, an error names the row for explicit recovery.
+_STALE_CLAIM = """
+UPDATE hr_proof_reminders SET status = 'uncertain'
+ WHERE status = 'claimed' AND claimed_at < now() - interval '30 minutes' RETURNING id
 """
 
 
-def idempotency_key(month: date, employee_id: int, kind: str) -> str:
+def reminder_identity(month: date, employee_id: int, kind: str) -> str:
+    """The logical identity of one reminder email."""
     return f"proof-reminder:{month:%Y-%m}:{employee_id}:{kind}"
 
 
+def idempotency_key(month: date, employee_id: int, kind: str) -> str:
+    """The provider key: a UUID derived from the identity, the same on every attempt of the row."""
+    return str(uuid.uuid5(_KEY_NAMESPACE, reminder_identity(month, employee_id, kind)))
+
+
 async def _skip_empty(pool: asyncpg.Pool, month: date, kind: str, keep: set[int]) -> None:
-    """A retry whose practices are gone (proof uploaded meanwhile) sends nothing."""
+    """A rejected row whose practices are gone (proof uploaded meanwhile) sends nothing."""
     await pool.execute(
         """UPDATE hr_proof_reminders SET status = 'skipped_empty'
-            WHERE bonus_month = $1 AND kind = $2 AND employee_id <> ALL($3::int[]) AND attempts < $4
-              AND status IN ('rejected', 'uncertain', 'claimed')""",
+            WHERE bonus_month = $1 AND kind = $2 AND employee_id <> ALL($3::int[])
+              AND attempts < $4 AND status = 'rejected'""",
         month, kind, list(keep), MAX_ATTEMPTS,
     )  # fmt: skip
 
@@ -197,6 +211,8 @@ async def send_due_reminders(pool: asyncpg.Pool, now: datetime | None = None) ->
                 result["skipped"] += 1
                 continue
             by_person.setdefault(row["employee_id"], []).append(row)
+        for stale in await pool.fetch(_STALE_CLAIM):
+            logger.error("proof reminder %s: claim older than 30 min, marked uncertain; verify delivery", stale["id"])
         await _skip_empty(pool, month, kind, set(by_person))
         for employee_id, practices in by_person.items():
             ids = [p["id"] for p in practices]
@@ -216,10 +232,14 @@ async def send_due_reminders(pool: asyncpg.Pool, now: datetime | None = None) ->
                 raise
             except Exception as exc:
                 # Certain only when the provider said no; anything else may have been delivered.
-                state = "rejected" if isinstance(exc, EmailProviderRejected) else "uncertain"
-                if claim["attempts"] >= MAX_ATTEMPTS:
+                if not isinstance(exc, EmailProviderRejected):
+                    state = "uncertain"
+                    logger.error("proof reminder %s: delivery uncertain; verify, never re-sent", claim["id"])
+                elif claim["attempts"] >= MAX_ATTEMPTS:
                     state = "gave_up"
                     logger.error("proof reminder %s gave up after %s attempts", claim["id"], MAX_ATTEMPTS)
+                else:
+                    state = "rejected"
                 result["failed"] += 1
                 await pool.execute("UPDATE hr_proof_reminders SET status=$2 WHERE id=$1", claim["id"], state)
                 logger.warning("proof reminder %s send failed (%s)", claim["id"], type(exc).__name__)

@@ -72,3 +72,62 @@ def test_email_carries_the_deadline_and_every_link():
     for pid in (7, 9):
         assert f"https://kita.balizero.com/process/{pid}" in body
     assert "Client &lt;A&gt;" in body and "Service Y" in body
+
+
+@pytest.mark.asyncio
+async def test_the_key_passes_the_real_send_path_and_the_notifications_request_model(monkeypatch):
+    """Only the HTTP edge is faked: send_internal_email builds the payload, the router's own request model
+    validates it (it accepts a UUID key only), and every attempt carries the same key."""
+    import uuid
+
+    from backend.app.modules.notifications.router import SendEmailRequest
+    from backend.app.services import internal_email
+    from backend.app.services.hr.proof_reminders import idempotency_key, reminder_identity
+
+    seen: list[SendEmailRequest] = []
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"success": True}
+
+    class Client:
+        async def post(self, url, headers=None, json=None):
+            seen.append(SendEmailRequest(**json))
+            return Resp()
+
+    async def client():
+        return Client()
+
+    monkeypatch.setattr(internal_email, "get_email_client", client)
+    key = idempotency_key(NOV, 7, "first")
+    for _ in range(2):
+        await internal_email.send_internal_email(
+            to="tm-a@example.test", subject="s", body="b", raise_on_failure=True,
+            email_type="proof_reminder", idempotency_key=key,
+        )  # fmt: skip
+    assert [str(r.idempotency_key) for r in seen] == [key, key]
+    assert uuid.UUID(key).version == 5
+    assert reminder_identity(NOV, 7, "first") == "proof-reminder:2026-11:7:first"
+    assert idempotency_key(NOV, 7, "last") != key and idempotency_key(NOV, 8, "first") != key
+
+
+@pytest.mark.asyncio
+async def test_the_health_monitor_never_resurrects_a_proof_reminder():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from backend.services.notifications import email_audit
+    from backend.services.notifications.email_health_monitor import EmailHealthMonitor
+
+    assert "proof_reminder" in email_audit.NON_RESURRECTABLE_EMAIL_TYPES
+    conn = MagicMock()
+    conn.fetch = AsyncMock(return_value=[{"id": 1, "email_type": "proof_reminder"}])
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
+    pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+    await EmailHealthMonitor(pool).check_stale_sendings()
+    sql, _cutoff, never_resent = conn.fetch.call_args.args
+    assert "WHEN email_type = ANY($2::text[]) THEN NULL" in sql
+    assert "proof_reminder" in never_resent
