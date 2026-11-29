@@ -64,7 +64,20 @@ describe("ProofReminderBanner", () => {
     );
   });
 
-  it("is hidden when the list is empty", async () => {
+  it("is hidden inside the window when the person has no practice left", async () => {
+    // The shape the backend sends from the 30th to the 5th to someone with nothing open: real dates, empty list.
+    mocks.request.mockResolvedValue({
+      bonus_month: "2026-11-01",
+      proofs_until: "2026-12-05",
+      practices: [],
+    });
+    render(ui());
+    await waitFor(() => expect(mocks.request).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+  });
+
+  it("is hidden outside the window", async () => {
     mocks.request.mockResolvedValue({
       bonus_month: null,
       proofs_until: null,
@@ -72,6 +85,7 @@ describe("ProofReminderBanner", () => {
     });
     render(ui());
     await waitFor(() => expect(mocks.request).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
   });
 
