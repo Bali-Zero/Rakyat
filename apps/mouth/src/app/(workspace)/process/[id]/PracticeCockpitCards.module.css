@@ -1,0 +1,296 @@
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+}
+
+.main {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+}
+
+.side {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pickerSlot:empty {
+  display: none;
+}
+
+.sideCard {
+  padding: 16px 18px;
+  border: 1px solid var(--bz-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bz-surface-2) 55%, var(--bz-base));
+  box-shadow: inset 0 1px 2px
+    color-mix(in srgb, var(--bz-text-1) 6%, transparent);
+}
+
+:global([data-theme="operative-dark"]) .sideCard {
+  background: var(--bz-base);
+  box-shadow: none;
+}
+
+.sideCard h3 {
+  margin: 0;
+  color: var(--bz-text-1);
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+
+.rows dt {
+  color: var(--bz-text-2);
+}
+
+.rows dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--bz-text-1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.rows a,
+.rows button,
+.textButton {
+  color: var(--bz-text-1);
+}
+
+.rows a:hover,
+.rows button:hover,
+.textButton:hover {
+  text-decoration: underline;
+}
+
+.rows button,
+.textButton {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rows a:focus-visible,
+.rows button:focus-visible,
+.textButton:focus-visible,
+.notesCard button:focus-visible,
+.editor input:focus-visible,
+.notesEditor textarea:focus-visible {
+  outline: 2px solid var(--bz-text-1);
+  outline-offset: 2px;
+}
+
+.invoiceTo {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.muted {
+  margin: 8px 0 0;
+  color: var(--bz-text-2);
+  font-size: 12px;
+}
+
+.editor {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.editor input,
+.notesEditor textarea {
+  border: 1px solid var(--bz-accent);
+  border-radius: 6px;
+  background: var(--bz-base);
+  color: var(--bz-text-1);
+  font: inherit;
+}
+
+.editor input {
+  width: 8ch;
+  min-width: 0;
+  padding: 2px 5px;
+  text-align: right;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  animation: spin 900ms linear infinite;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill::before {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: "";
+}
+
+.pilldone {
+  background: color-mix(in srgb, var(--state-success) 14%, transparent);
+  color: var(--state-success);
+}
+
+.pillwarn {
+  border-color: var(--state-warning);
+  color: var(--state-warning);
+}
+
+.pillneed {
+  border-color: color-mix(in srgb, var(--bz-copper-text) 60%, transparent);
+  color: var(--bz-copper-text);
+}
+
+.pillwait {
+  border-color: var(--bz-border-hover);
+  color: var(--bz-text-2);
+}
+
+.expiry {
+  display: grid;
+  gap: 2px;
+}
+
+.history {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 10px 0 8px;
+  padding: 0;
+  font-size: 14px;
+  list-style: none;
+}
+
+.history li {
+  display: contents;
+}
+
+.history time {
+  color: var(--bz-text-1);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.historyText {
+  min-width: 0;
+  color: var(--bz-text-1);
+  overflow-wrap: anywhere;
+}
+
+.historyBy {
+  color: var(--bz-text-2);
+}
+
+.notesCard {
+  padding: 20px 24px;
+  border: 1px solid var(--bz-border);
+  border-radius: 14px;
+  background: var(--bz-card);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--bz-text-1) 8%, transparent),
+    0 10px 28px -12px color-mix(in srgb, var(--bz-text-1) 22%, transparent);
+}
+
+.notesCard h2 {
+  margin: 0;
+  color: var(--bz-text-1);
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.noteText {
+  margin: 10px 0 0;
+  color: var(--bz-text-2);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.notesEditor {
+  margin-top: 10px;
+}
+
+.notesEditor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  font-size: 14px;
+}
+
+.noteActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.noteActions button {
+  border: 0;
+  background: transparent;
+  color: var(--bz-text-1);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.noteActions button:disabled,
+.rows button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (max-width: 1023px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
