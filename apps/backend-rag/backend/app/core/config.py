@@ -99,6 +99,7 @@ class Settings(BaseSettings):
     legal_lex_v1_mode: str = "off"  # off | founder | on (env LEGAL_LEX_V1_MODE)
     legal_lex_v1_supersedes: str | None = None  # path of the pinned supersedes JSON
     legal_lex_v1_supersedes_sha256: str | None = None
+    legal_lex_v1_federated: str = "merge"  # merge | share (env LEGAL_LEX_V1_FEDERATED)
     embedding_dimensions: int = 1536  # Matches migrated collections
 
     @field_validator("openai_api_key", mode="before")

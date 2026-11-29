@@ -34,6 +34,8 @@ MAPPING = {
 def fresh(monkeypatch):
     monkeypatch.setattr(lex_scope, "_supersedes", None)
     monkeypatch.setattr(lex_scope, "_bad_mode_logged", False)
+    monkeypatch.setattr(lex_scope, "_bad_rule_logged", False)
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "merge")
     monkeypatch.setattr(lex_served, "_ready_ok", False)
     monkeypatch.setattr(lex_served, "_db", None)
     monkeypatch.setattr(settings, "enable_hybrid_search", True)
@@ -784,3 +786,350 @@ async def test_scoped_stream_leaves_no_scope_after_an_early_stop(monkeypatch):
     assert lex_scope.lex_allowed() is False
     await scoped.aclose()
     assert lex_scope.lex_allowed() is False
+
+
+# --- PR-3: the federated `share` rule (LEGAL_LEX_V1_FEDERATED) ------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw,want",
+    [("merge", "merge"), ("share", "share"), (" SHARE ", "share"), ("Merge\n", "merge")],
+)
+def test_the_federated_rule_parses_case_and_whitespace(monkeypatch, raw, want):
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", raw)
+    assert lex_scope.federated_rule() == want
+
+
+def test_the_federated_rule_is_merge_when_unset():
+    assert type(settings).model_fields["legal_lex_v1_federated"].default == "merge"
+
+
+def test_an_unknown_rule_serves_merge_and_logs_once_without_the_raw_value(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "s-h-a-r-e-secret")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert lex_scope.federated_rule() == "merge"
+        assert lex_scope.federated_rule() == "merge"
+    warned = [r.getMessage() for r in lines(caplog, "legal_lex_v1: unknown federated rule")]
+    assert warned == ["legal_lex_v1: unknown federated rule, serving merge"]
+    assert "s-h-a-r-e-secret" not in caplog.text
+
+
+class RuleSpy:
+    def __init__(self, real):
+        self.real, self.calls = real, 0
+
+    def __call__(self):
+        self.calls += 1
+        return self.real()
+
+
+@pytest.fixture
+def rule_spy(monkeypatch):
+    spy = RuleSpy(lex_scope.federated_rule)
+    monkeypatch.setattr(lex_scope, "federated_rule", spy)
+    return spy
+
+
+def pr2_federated_world():
+    world = legal_world()
+    world["bali_zero_pricing_hybrid"] = [legal("boosted pricing", 0.99, document_id="PRICE")]
+    world["visa_oracle"] = [legal("visa twin", 0.6, document_id="UU_1_2099_X")]
+    return world
+
+
+# sha256 of the PR-2 federated (`merge`) output captured on base ad11ed3c: a digest, not a credential.
+GOLDEN_MERGE_SHA256 = (
+    "97686f7c7450ba5dbfe2b82a75488011672bd3ad3fbe24b68e449e0e3aa511d4"  # pragma: allowlist secret
+)
+
+
+@pytest.mark.parametrize("rule", [None, "merge"])
+async def test_merge_output_is_byte_identical_to_pr2(monkeypatch, lex_on, rule):
+    # Captured by running this world through `VectorSearchTool.execute` on ad11ed3c (mode `on`,
+    # lex scores 0.52 / 0.51, top_k=8), before any line of this change existed.
+    if rule is not None:
+        monkeypatch.setattr(settings, "legal_lex_v1_federated", rule)
+    install(monkeypatch, Spy(HITS))
+    raw = await VectorSearchTool(retriever(pr2_federated_world())).execute(QUESTION, top_k=8)
+    assert hashlib.sha256(raw.encode()).hexdigest() == GOLDEN_MERGE_SHA256
+
+
+async def test_share_with_the_mode_off_calls_nothing(monkeypatch, rule_spy):
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "share")
+    spies = {"served_search": Spy(HITS), "_reader": MagicMock(), "_provider": MagicMock()}
+    superseded = AsyncMock(return_value={})
+    for name, spy in spies.items():
+        monkeypatch.setattr(lex_served, name, spy)
+    monkeypatch.setattr(lex_scope, "superseded_ids", superseded)
+    world = share_world()
+    off_raw = await VectorSearchTool(retriever(world)).execute(QUESTION, top_k=8)
+    assert spies["served_search"].calls == []
+    spies["_reader"].assert_not_called()
+    spies["_provider"].assert_not_called()
+    superseded.assert_not_called()
+    assert rule_spy.calls == 0
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "merge")
+    assert await VectorSearchTool(retriever(world)).execute(QUESTION, top_k=8) == off_raw
+
+
+@pytest.mark.parametrize(
+    "kind,spy,timeout",
+    [
+        ("error", Spy(error=RuntimeError("secret detail")), None),
+        ("timeout", Spy(HITS, wait=5), 0.05),
+        ("busy", Spy(error=lex_served.LexBusy("busy")), None),
+        ("empty", Spy([]), None),
+    ],
+)
+async def test_share_fallbacks_serve_the_mode_off_output_and_the_pr2_line(
+    monkeypatch, lex_on, caplog, rule_spy, kind, spy, timeout
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "off")
+    baseline = await VectorSearchTool(retriever(share_world())).execute(QUESTION, top_k=8)
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "on")
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "share")
+    if timeout:
+        monkeypatch.setattr(lex_scope, "SERVE_TIMEOUT_SECONDS", timeout)
+    install(monkeypatch, spy)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        got = await VectorSearchTool(retriever(share_world())).execute(QUESTION, top_k=8)
+    assert got == baseline
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        f"legal_lex_v1 served mode=on scope=federated hits=0 dropped=0 lead=0 kept=0 fallback={kind}"
+    ]
+    assert rule_spy.calls == 0
+
+
+def share_world():
+    # Mode-off order at top_k=8: v1 t1 L1 t2 v2 k1 L2 t3 (k2 ninth): legal_unified at 2 and 6.
+    return {
+        "visa_oracle": [
+            legal("visa v1", 0.99, document_id="V1"),
+            legal("visa v2", 0.90, document_id="V2"),
+        ],
+        "legal_unified": [
+            legal("legal L1", 0.95, document_id="PP_9_2099"),
+            legal("legal L2", 0.85, document_id="PP_8_2099"),
+        ],
+        "tax_genius": [
+            legal("tax t1", 0.97, document_id="T1"),
+            legal("tax t2", 0.92, document_id="T2"),
+            legal("tax t3", 0.80, document_id="T3"),
+        ],
+        "kbli_2025_final": [
+            legal("kbli k1", 0.88, document_id="K1"),
+            legal("kbli k2", 0.70, document_id="K2"),
+        ],
+    }
+
+
+def sources(out):
+    return [(s["snippet"], s["collection"]) for s in out["sources"]]
+
+
+async def share_run(monkeypatch, world, hits, top_k=8):
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "off")
+    off = await run(VectorSearchTool(retriever(world)), top_k=top_k)
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "on")
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "share")
+    install(monkeypatch, Spy(hits))
+    return off, await run(VectorSearchTool(retriever(world)), top_k=top_k)
+
+
+@pytest.mark.parametrize("lex_scores", [(0.51, 0.505), (0.999, 0.998)])
+async def test_share_gives_the_legal_positions_to_lex_and_keeps_every_other_one(
+    monkeypatch, lex_on, caplog, lex_scores
+):
+    # Below every other chunk or above all of them: the scores never decide the positions.
+    hits = [
+        lex_hit("UU-1-2099", "lex one", lex_scores[0]),
+        lex_hit("UU-3-2099", "lex two", lex_scores[1]),
+    ]
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    assert [c for _, c in want].count("legal_unified") == 2
+    assert [i for i, (_, c) in enumerate(want) if c == "legal_unified"] == [2, 6]
+    want[2], want[6] = ("lex one", "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    assert sources(got) == want
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=2 dropped=0 lead=0 kept=2 fallback=none slots=2"
+    ]
+
+
+async def test_share_fills_a_slot_lex_cannot_fill_with_the_next_legal_chunk(
+    monkeypatch, lex_on, caplog
+):
+    world = share_world()
+    world["legal_unified"] = [
+        legal("old copy A", 0.95, document_id="UU_1_2099_X"),
+        legal("legal L2", 0.85, document_id="PP_8_2099"),
+    ]
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, world, [lex_hit("UU-1-2099", "lex one", 0.5)])
+    want = sources(off)
+    want[2] = ("lex one", "legal_lex_v1")
+    assert want[6] == ("legal L2", "legal_unified")
+    assert sources(got) == want
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=1 dropped=1 lead=0 kept=1 fallback=none slots=2"
+    ]
+
+
+@pytest.mark.parametrize(
+    "old_chunk",
+    [
+        legal("old copy", 0.85, document_id="UU_3_2099_X"),
+        legal("old copy", 0.85, chapter_id="UU_3_2099_X"),
+        legal("old copy", 0.85, chapter_id="UU_3_2099_X_BAB_III", document_id="UU_3_2099_X"),
+    ],
+)
+async def test_an_old_copy_of_a_returned_norm_never_fills_a_slot(monkeypatch, lex_on, old_chunk):
+    world = share_world()
+    world["legal_unified"] = [legal("legal L1", 0.95, document_id="PP_9_2099"), old_chunk]
+    off, got = await share_run(monkeypatch, world, [lex_hit("UU-3-2099", "lex two", 0.5)])
+    texts = [t for t, _ in sources(got)]
+    assert "old copy" not in texts
+    assert texts.count("lex two") == 1 and "legal L1" in texts
+
+
+async def test_a_legal_chunk_beyond_top_k_fills_a_slot_when_the_lex_hits_run_out(
+    monkeypatch, lex_on
+):
+    world = {
+        "visa_oracle": [legal("visa v1", 0.99, document_id="V1")],
+        "legal_unified": [
+            legal("old copy A", 0.95, document_id="UU_1_2099_X"),
+            legal("old copy B", 0.85, document_id="UU_1_2099_X"),
+            legal("legal L3", 0.75, document_id="PP_7_2099"),
+        ],
+        "tax_genius": [
+            legal("tax t1", 0.90, document_id="T1"),
+            legal("tax t2", 0.80, document_id="T2"),
+        ],
+    }
+    off, got = await share_run(monkeypatch, world, [lex_hit("UU-1-2099", "lex one", 0.5)], top_k=4)
+    assert [t for t, _ in sources(off)] == ["visa v1", "old copy A", "tax t1", "old copy B"]
+    assert sources(got) == [
+        ("visa v1", "visa_oracle"),
+        ("lex one", "legal_lex_v1"),
+        ("tax t1", "tax_genius"),
+        ("legal L3", "legal_unified"),
+    ]
+
+
+async def test_a_lex_hit_with_the_head_of_a_kept_chunk_is_skipped(monkeypatch, lex_on):
+    shared = "Shared head " * 10
+    world = share_world()
+    world["tax_genius"][0] = legal(shared + "tax", 0.97, document_id="T1")
+    hits = [lex_hit("UU-1-2099", shared + "lex twin", 0.51), lex_hit("UU-3-2099", "lex two", 0.505)]
+    off, got = await share_run(monkeypatch, world, hits)
+    want = sources(off)
+    want[2], want[6] = ("lex two", "legal_lex_v1"), ("legal L1", "legal_unified")
+    assert sources(got) == want
+
+
+async def test_two_lex_hits_of_one_header_take_one_slot(monkeypatch, lex_on):
+    header = "[UU-1-2099 · Undang-Undang tentang Perseroan Terbatas · Pasal] " * 2
+    hits = [
+        lex_hit("UU-1-2099", header + "Pasal 7", 0.51),
+        lex_hit("UU-1-2099", header + "Pasal 8", 0.509),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = (header + "Pasal 7", "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    assert sources(got) == want
+
+
+async def test_a_slot_nothing_can_fill_is_removed_and_the_rest_keeps_its_order(
+    monkeypatch, lex_on, caplog
+):
+    world = share_world()
+    world["legal_unified"] = [
+        legal("old copy A", 0.95, document_id="UU_1_2099_X"),
+        legal("old copy B", 0.85, document_id="UU_1_2099_X"),
+    ]
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, world, [lex_hit("UU-1-2099", "lex one", 0.5)])
+    want = sources(off)
+    want[2] = ("lex one", "legal_lex_v1")
+    del want[6]
+    assert sources(got) == want
+    assert len(got["sources"]) == 7
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served[0].endswith(" kept=1 fallback=none slots=2")
+
+
+async def test_share_with_no_legal_position_serves_the_mode_off_output(monkeypatch, lex_on, caplog):
+    world = share_world()
+    world["legal_unified"] = [legal("legal low", 0.10, document_id="PP_9_2099")]
+    world["balizero_news"] = [legal("news n1", 0.60, document_id="N1")]
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, world, HITS)
+    assert sources(got) == sources(off)
+    assert "legal_unified" not in [c for _, c in sources(off)]
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=2 dropped=0 lead=0 kept=0 fallback=none slots=0"
+    ]
+
+
+async def test_share_leaves_a_single_legal_target_to_the_pr2_rule(
+    monkeypatch, lex_on, caplog, rule_spy
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "share")
+    install(monkeypatch, Spy(HITS))
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        out = await run(
+            VectorSearchTool(retriever(legal_world())), collection="legal_unified", top_k=5
+        )
+    assert order(out) == ["lex one", "lex two", "superseded elsewhere", "plain D", "plain E"]
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=single hits=2 dropped=2 lead=2 kept=2 fallback=none"
+    ]
+    assert rule_spy.calls == 0
+
+
+def chunk(text, collection, doc=None):
+    meta = {"document_id": doc} if doc else {}
+    return {"text": text, "metadata": meta, "_source_collection": collection}
+
+
+def heads(chunks):
+    return [c["text"] if isinstance(c, dict) else c.text for c in chunks]
+
+
+def test_share_positions_rules_on_plain_lists():
+    base = [
+        chunk("a", "visa_oracle"),
+        chunk("L1", "legal_unified", "PP_9_2099"),
+        chunk("old", "legal_unified", "UU_1_2099_X"),
+        chunk("b", "tax_genius"),
+        chunk("L2", "legal_unified", "PP_8_2099"),
+    ]
+    lex = [chunk("x", "legal_lex_v1", "UU-1-2099")]
+    old = frozenset({"UU_1_2099_X"})
+    got, slots, dropped = lex_scope.share_positions(base, 4, lex, old)
+    assert (heads(got), slots, dropped) == (["a", "x", "L1", "b"], 2, 1)
+    got, slots, dropped = lex_scope.share_positions(base, 50, lex, old)
+    assert (heads(got), slots, dropped) == (["a", "x", "L1", "b", "L2"], 3, 1)
+    got, slots, dropped = lex_scope.share_positions(base, 2, [], old)
+    assert (heads(got), slots, dropped) == (["a", "L1"], 1, 1)
+    got, slots, dropped = lex_scope.share_positions(base[:1], 8, lex, old)
+    assert (heads(got), slots, dropped) == (["a"], 0, 0)
+    assert lex_scope.share_positions([], 8, lex, old) == ([], 0, 0)
+
+
+def test_share_positions_keeps_a_non_dict_chunk_where_it_was():
+    class Row:
+        text = "row"
+
+    row = Row()
+    base = [row, chunk("L1", "legal_unified", "PP_9_2099")]
+    got, slots, _ = lex_scope.share_positions(base, 8, [chunk("x", "legal_lex_v1")], frozenset())
+    assert got[0] is row and heads(got) == ["row", "x"] and slots == 1

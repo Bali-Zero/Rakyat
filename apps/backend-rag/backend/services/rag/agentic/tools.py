@@ -239,20 +239,23 @@ class VectorSearchTool(BaseTool):
                 )
             search_results = [t.result() for t in col_tasks]
             lex_hits, lex_fallback, lex_old = [], "none", frozenset()
+            share = False
             if lex_task is not None:
                 lex_hits, lex_fallback = lex_task.result()
                 for hit in lex_hits:
                     hit["_source_collection"] = "legal_lex_v1"
                 if lex_hits:
                     lex_old = await lex_scope.old_copy_ids(lex_hits)
-                    if not lex_single:
+                    share = not lex_single and lex_scope.federated_rule() == "share"
+                    if not lex_single and not share:
                         search_results.append(("legal_lex_v1", lex_hits))
 
             # Process and deduplicate results
             lex_dropped = 0
             for target_col, chunks_res in search_results:
                 for chunk in chunks_res:
-                    if lex_old and isinstance(chunk, dict):
+                    # Under `share` nothing is dropped here: share_positions skips old copies.
+                    if lex_old and not share and isinstance(chunk, dict):
                         # Old copies leave BEFORE the dedupe, so one never hides a lex hit.
                         chunk["_source_collection"] = target_col
                         if lex_scope.is_old_copy(chunk, lex_old):
@@ -287,14 +290,21 @@ class VectorSearchTool(BaseTool):
                     if (c.get("text", "") if isinstance(c, dict) else getattr(c, "text", ""))[:100]
                     not in front_seen
                 ]
-            chunks = all_chunks[:top_k]
+            share_slots = None
+            if share:
+                chunks, share_slots, lex_dropped = lex_scope.share_positions(
+                    all_chunks, top_k, lex_hits, lex_old
+                )
+            else:
+                chunks = all_chunks[:top_k]
             if lex_on:
                 lex_scope.log_attempt(
-                    scope="single" if lex_single else "federated",
+                    scope="share" if share else ("single" if lex_single else "federated"),
                     hits=len(lex_hits),
                     dropped=lex_dropped,
                     chunks=chunks,
                     fallback=lex_fallback,
+                    slots=share_slots,
                 )
 
             if _settings.voyage_shadow_observe:
