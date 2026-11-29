@@ -113,11 +113,11 @@ $j${"allowed": {"detail": "Bringing family under immigration rules; study throug
 
 -- E28A
 UPDATE visa_types SET house_activities =
-$j${"allowed": {"detail": "Director or commissioner of the company invested in; supervising goods or services production at the company founded; family, re-entry; study through Rangkap Kegiatan (combined activities).", "main": "Investing, business and establishing a company"}, "card_sha256": "690b060a17679943d335b1dc06f9b8e2618d379691a53b5f84642ba1fa22113d", "lang": "en", "not_allowed": {"detail": "No selling of goods or services unless the job requires it; no stay beyond the permit.", "main": "Work that does not match the permit"}}$j$::jsonb  -- pragma: allowlist secret
+$j${"allowed": {"detail": "Director or commissioner where the share minimum is met; supervising goods or services production at the company founded; family; re-entry on a valid re-entry permit.", "main": "Investing, business and establishing a company"}, "card_sha256": "690b060a17679943d335b1dc06f9b8e2618d379691a53b5f84642ba1fa22113d", "lang": "en", "not_allowed": {"detail": "Director or commissioner with shares under IDR 10 billion: work visa required. No selling of goods or services unless the job requires it; no overstay.", "main": "Work that does not match the permit"}}$j$::jsonb  -- pragma: allowlist secret
 WHERE code = 'E28A'
   AND card_sha256 = '690b060a17679943d335b1dc06f9b8e2618d379691a53b5f84642ba1fa22113d'  -- pragma: allowlist secret
   AND house_activities IS DISTINCT FROM
-$j${"allowed": {"detail": "Director or commissioner of the company invested in; supervising goods or services production at the company founded; family, re-entry; study through Rangkap Kegiatan (combined activities).", "main": "Investing, business and establishing a company"}, "card_sha256": "690b060a17679943d335b1dc06f9b8e2618d379691a53b5f84642ba1fa22113d", "lang": "en", "not_allowed": {"detail": "No selling of goods or services unless the job requires it; no stay beyond the permit.", "main": "Work that does not match the permit"}}$j$::jsonb;  -- pragma: allowlist secret
+$j${"allowed": {"detail": "Director or commissioner where the share minimum is met; supervising goods or services production at the company founded; family; re-entry on a valid re-entry permit.", "main": "Investing, business and establishing a company"}, "card_sha256": "690b060a17679943d335b1dc06f9b8e2618d379691a53b5f84642ba1fa22113d", "lang": "en", "not_allowed": {"detail": "Director or commissioner with shares under IDR 10 billion: work visa required. No selling of goods or services unless the job requires it; no overstay.", "main": "Work that does not match the permit"}}$j$::jsonb;  -- pragma: allowlist secret
 
 -- E33G
 UPDATE visa_types SET house_activities =
