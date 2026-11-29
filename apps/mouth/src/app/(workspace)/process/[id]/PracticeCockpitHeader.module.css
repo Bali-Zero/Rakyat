@@ -248,8 +248,12 @@
   box-sizing: border-box;
   width: 16px;
   height: 16px;
-  border: 2px solid color-mix(in srgb, var(--bz-on-panel) 55%, transparent);
+  border: 2px solid transparent;
   border-radius: 50%;
+}
+
+.step[data-state="next"]::after {
+  border-color: color-mix(in srgb, var(--bz-on-panel) 55%, transparent);
   background: var(--bz-kita-surface-navy);
 }
 

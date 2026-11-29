@@ -470,7 +470,7 @@ describe("PracticeCockpitHeader stylesheet", () => {
   });
 
   it("selects the three stage looks by [data-state]", () => {
-    for (const state of ["past", "now"]) {
+    for (const state of ["past", "now", "next"]) {
       expect(css).toMatch(new RegExp(`\\.step\\[data-state="${state}"\\]`));
     }
     expect(css).not.toMatch(/\.past\b|\.now\b/);
@@ -527,11 +527,29 @@ describe("PracticeCockpitHeader stylesheet", () => {
     expect(sizes).toContain(11);
   });
 
-  it("outlines the focus of every control of the block in --bz-on-panel", () => {
+  it("outlines the focus of the controls on the navy in --bz-on-panel", () => {
     const focus = css.match(
       /\.back:focus-visible,\s*\.control:focus-visible,\s*\.step:focus-visible\s*\{([^}]*)\}/,
     )?.[1];
     expect(focus).toMatch(/outline:\s*2px solid var\(--bz-on-panel\)/);
+  });
+
+  it("outlines the focus of the group's buttons in --bz-text-1, on their light card", () => {
+    expect(bodyOf(".option:focus-visible")).toMatch(
+      /outline:\s*2px solid var\(--bz-text-1\)/,
+    );
+    expect(bodyOf(".optionsGroup")).toMatch(/background:\s*var\(--bz-card\)/);
+  });
+
+  it("draws the dot of a stage to come on the navy with a paper border at 55%, the base naming no colour", () => {
+    const next = bodyOf('.step[data-state="next"]::after');
+    expect(next).toMatch(
+      /border-color:\s*color-mix\(in srgb, var\(--bz-on-panel\) 55%, transparent\)/,
+    );
+    expect(next).toMatch(/background:\s*var\(--bz-kita-surface-navy\)/);
+    const base = bodyOf(".step::after");
+    expect(base).not.toContain("var(--bz-");
+    expect(base).not.toMatch(/background/);
   });
 
   it("makes the block a container and moves the buttons under the title below 520px", () => {
@@ -551,7 +569,7 @@ describe("PracticeCockpitHeader stylesheet", () => {
     return narrow().match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
   };
 
-  it("leaves the stages in one row and cuts nothing", () => {
+  it("declares the rules that keep the stages in one row with whole words", () => {
     const steps = bodyOf(".steps");
     expect(steps).toMatch(/grid-auto-flow:\s*column/);
     expect(steps).toMatch(/grid-auto-columns:\s*minmax\(min-content, 1fr\)/);
