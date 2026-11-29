@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, memo } from "react";
+import { useRef, useState, memo } from "react";
 import {
   FileText,
   Plus,
@@ -36,6 +36,12 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api/error-handler";
 import { useRequiredDocuments } from "@/lib/hooks/useRequiredDocuments";
 import { nameOf, shortDate } from "@/lib/document-request-format";
+import { fileToBase64 } from "@/lib/utils";
+import {
+  BASE64_UPLOAD_MAX_BYTES,
+  BASE64_UPLOAD_MAX_LABEL,
+} from "@/lib/upload/base64UploadLimit";
+import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
 import {
   RequiredDocument,
   DocumentRequestCreate,
@@ -49,6 +55,8 @@ interface RequiredDocumentsCardProps {
   readOnly?: boolean;
   practiceId: number;
   onDocumentsChanged?: () => void;
+  /** Staff can put a file into a pending or rejected slot (absent means false). */
+  staffUpload?: boolean;
 }
 
 // Status Badge Component
@@ -249,6 +257,9 @@ const REQUEST_STATE_TEXT: Record<DocumentRequestState, string> = {
 
 /** The slot states in which the text can still be corrected (the client has not answered). */
 const CORRECTABLE_STATUSES: DocumentStatus[] = ["pending", "rejected"];
+
+/** The slot states in which staff can put a file into the slot. */
+const UPLOADABLE_STATUSES: DocumentStatus[] = ["pending", "rejected"];
 
 /** The message a failed correction shows; a 409 or a 404 is picked from `detail.code`. */
 function correctionErrorMessage(err: unknown): string {
@@ -459,6 +470,7 @@ export function RequiredDocumentsCard({
   practiceId,
   readOnly = false,
   onDocumentsChanged,
+  staffUpload = false,
 }: RequiredDocumentsCardProps) {
   const {
     documents,
@@ -467,6 +479,7 @@ export function RequiredDocumentsCard({
     requestDocument,
     updateDocument,
     deleteDocument,
+    uploadClientDocument,
     requestsBySlot,
     correctRequestText: correctRequestTextOrAbsent,
   } = useRequiredDocuments({ practiceId, onDocumentsChanged });
@@ -479,6 +492,54 @@ export function RequiredDocumentsCard({
   const [reviewDoc, setReviewDoc] = useState<RequiredDocument | null>(null);
   const [correctDoc, setCorrectDoc] = useState<RequiredDocument | null>(null);
   const [processingId, setProcessingId] = useState<number | null>(null);
+  const [uploadingId, setUploadingId] = useState<number | null>(null);
+  const uploadBusy = useRef(false);
+  const uploadTarget = useRef<RequiredDocument | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const canUpload = staffUpload && !readOnly;
+
+  const attach = async (doc: RequiredDocument, file: File) => {
+    if (uploadBusy.current) return;
+    if (
+      !file.size ||
+      file.size > BASE64_UPLOAD_MAX_BYTES ||
+      !isAllowedUploadMime(file.type)
+    ) {
+      toast.error(
+        `Choose a PDF, JPG, PNG or DOCX file up to ${BASE64_UPLOAD_MAX_LABEL}.`,
+      );
+      return;
+    }
+    uploadBusy.current = true;
+    setUploadingId(doc.id);
+    try {
+      let encoded: string;
+      try {
+        encoded = await fileToBase64(file);
+      } catch {
+        toast.error("The file could not be read. Choose it again.");
+        return;
+      }
+      try {
+        await uploadClientDocument({
+          required_doc_id: doc.id,
+          file: encoded,
+          file_name: file.name,
+        });
+      } catch (err) {
+        toast.error(
+          err instanceof ApiError && err.detail
+            ? err.detail
+            : "The upload did not go through. Try again.",
+        );
+        return;
+      }
+      toast.success(`${doc.document_label} uploaded.`);
+    } finally {
+      uploadBusy.current = false;
+      setUploadingId(null);
+    }
+  };
 
   const handleDelete = (docId: number) => {
     toast("Remove this document requirement?", {
@@ -616,6 +677,23 @@ export function RequiredDocumentsCard({
 
                   {!readOnly && (
                     <div className="flex items-center gap-1">
+                      {canUpload &&
+                        UPLOADABLE_STATUSES.includes(doc.status) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={uploadingId !== null}
+                            aria-label={`${
+                              uploadingId === doc.id ? "Uploading" : "Upload"
+                            } ${doc.document_label}`}
+                            onClick={() => {
+                              uploadTarget.current = doc;
+                              fileInput.current?.click();
+                            }}
+                          >
+                            {uploadingId === doc.id ? "Uploading…" : "Upload"}
+                          </Button>
+                        )}
                       {request &&
                         correctRequestText &&
                         CORRECTABLE_STATUSES.includes(doc.status) && (
@@ -669,6 +747,24 @@ export function RequiredDocumentsCard({
           })
         )}
       </div>
+
+      {canUpload && (
+        <input
+          ref={fileInput}
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          accept={UPLOAD_ACCEPT}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            const target = uploadTarget.current;
+            uploadTarget.current = null;
+            if (file && target) void attach(target, file);
+          }}
+        />
+      )}
 
       {/* Modals */}
       <AddDocumentModal

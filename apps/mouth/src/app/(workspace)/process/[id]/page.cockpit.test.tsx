@@ -68,10 +68,16 @@ vi.mock("@/hooks/useClientDetail", () => ({
 vi.mock("./RequiredDocumentsCard", () => ({
   RequiredDocumentsCard: ({
     onDocumentsChanged,
+    staffUpload,
   }: {
     onDocumentsChanged?: () => void;
+    staffUpload?: boolean;
   }) => (
-    <button data-testid="documents-change" onClick={onDocumentsChanged}>
+    <button
+      data-testid="documents-change"
+      data-staff-upload={String(staffUpload)}
+      onClick={onDocumentsChanged}
+    >
       change documents
     </button>
   ),
@@ -513,6 +519,7 @@ describe("CaseDetailPage cockpit", () => {
     vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
     window.history.replaceState({}, "", "/process/42?cockpit=1");
     const { api } = await import("@/lib/api");
+    const originalCatalog = api.crm.getPracticeTypesCatalog;
     api.crm.getPracticeTypesCatalog = vi.fn().mockResolvedValue({
       categories: [
         {
@@ -546,6 +553,40 @@ describe("CaseDetailPage cockpit", () => {
       target: { value: "visa_c1_tourism" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Set service" }));
-    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    try {
+      await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    } finally {
+      api.crm.getPracticeTypesCatalog = originalCatalog;
+    }
+  });
+
+  it("gives the documents card the staff upload when the cockpit is shown", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    await renderPage();
+    await screen.findByTestId("practice-turn-strip");
+    expect(screen.getByTestId("documents-change")).toHaveAttribute(
+      "data-staff-upload",
+      "true",
+    );
+  });
+
+  it("does not give the documents card the staff upload when the cockpit is not shown", async () => {
+    await renderPage();
+    await waitFor(() => expect(mocks.getProfile).toHaveBeenCalled());
+    expect(screen.getByTestId("documents-change")).not.toHaveAttribute(
+      "data-staff-upload",
+      "true",
+    );
+  });
+
+  it("does not give the documents card the staff upload in preview mode without the cockpit switch", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    await renderPage();
+    await waitFor(() => expect(mocks.getProfile).toHaveBeenCalled());
+    expect(screen.getByTestId("documents-change")).not.toHaveAttribute(
+      "data-staff-upload",
+      "true",
+    );
   });
 });

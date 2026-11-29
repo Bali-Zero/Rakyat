@@ -1899,6 +1899,7 @@ function StaffProcessDetail({
             <RequiredDocumentsCard
               practiceId={caseId}
               readOnly={!canEdit}
+              staffUpload={cockpitShown}
               onDocumentsChanged={
                 cockpitShown ? refreshPracticeSummary : undefined
               }
