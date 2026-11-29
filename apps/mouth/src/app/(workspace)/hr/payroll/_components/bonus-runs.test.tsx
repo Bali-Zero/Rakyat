@@ -18,6 +18,9 @@ const run = (over: Partial<BonusRun> = {}): BonusRun => ({
   bonus_month: "2026-11-01",
   status: "open",
   ended: true,
+  opens_on: "2026-12-06",
+  proofs_until: "2026-12-05",
+  due: true,
   can_approve: true,
   approved_at: null,
   approved_by: null,
@@ -68,6 +71,33 @@ describe("bonus runs on the payroll page", () => {
     expect(screen.getByText("Close the earlier month first.")).toBeVisible();
   });
 
+  it("keeps a month in its proof window Open, says when it opens and that proofs still count", () => {
+    render(
+      <BonusRuns
+        runs={[run({ due: false, can_approve: false })]}
+        canWrite
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Open")).toBeVisible();
+    expect(screen.queryByText("Ready to approve")).toBeNull();
+    expect(screen.getByRole("button", { name: /Approve run/ })).toBeDisabled();
+    expect(screen.getByText("Opens on 6 Dec 2026.")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Proofs uploaded until 5 Dec 2026 count for November 2026.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Close the earlier month first.")).toBeNull();
+  });
+
+  it("says Ready to approve once the 6th has come, with no proof line", () => {
+    render(<BonusRuns runs={[run()]} canWrite onChanged={vi.fn()} />);
+    expect(screen.getByText("Ready to approve")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Approve run/ })).toBeEnabled();
+    expect(screen.queryByText(/Proofs uploaded until/)).toBeNull();
+  });
+
   it("lists the newest month first", () => {
     render(
       <BonusRuns
@@ -83,16 +113,17 @@ describe("bonus runs on the payroll page", () => {
     ).toEqual(["December 2026", "November 2026"]);
   });
 
-  it("disables Approve run before the month ends and says why", () => {
+  it("disables Approve run before the month ends and says when it opens", () => {
     render(
       <BonusRuns
-        runs={[run({ ended: false, can_approve: false })]}
+        runs={[run({ ended: false, due: false, can_approve: false })]}
         canWrite
         onChanged={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /Approve run/ })).toBeDisabled();
-    expect(screen.getByText("Opens when the month ends.")).toBeVisible();
+    expect(screen.getByText("Opens on 6 Dec 2026.")).toBeVisible();
+    expect(screen.queryByText(/Proofs uploaded until/)).toBeNull();
     expect(screen.getByText("Open")).toBeVisible();
   });
 

@@ -48,6 +48,11 @@ def _next_month(month: date) -> date:
     return date(month.year + month.month // 12, month.month % 12 + 1, 1)
 
 
+def bonus_run_opens_on(month: date) -> date:
+    """Approval of a month's run opens on the 6th of the next month: proofs count until the 5th."""
+    return _next_month(month).replace(day=6)
+
+
 def _prev(month: date) -> date:
     return date(month.year - (month.month == 1), (month.month - 2) % 12 + 1, 1)
 
@@ -275,8 +280,11 @@ async def list_bonus_runs(conn: Any, today: date) -> list[dict[str, Any]]:
                 "bonus_month": month,
                 "status": run["status"] if run else "open",
                 "ended": ended,
+                "opens_on": bonus_run_opens_on(month),
+                "due": today >= bonus_run_opens_on(month),
+                "proofs_until": bonus_run_opens_on(month) - timedelta(days=1),
                 "can_approve": run is None
-                and ended
+                and today >= bonus_run_opens_on(month)
                 and (month == BONUS_RUN_FIRST_MONTH or _prev(month) in runs),
                 "approved_at": run["approved_at"] if run else None,
                 "approved_by": run["approved_by"] if run else None,
@@ -1623,8 +1631,10 @@ class HRService:
         """Close bonus month `month`: reserve its approved, unheld, on-payroll rows to the run, bind its
         holds, defer the held and off-payroll ones. Unheld pending rows stay unpayable (strict close)."""
         as_of = business_today()
-        if month < BONUS_RUN_FIRST_MONTH or month.day != 1 or as_of < _next_month(month):
+        if month < BONUS_RUN_FIRST_MONTH or month.day != 1 or as_of < bonus_run_opens_on(month):
             msg = "That bonus month is not closed yet"
+            if month >= BONUS_RUN_FIRST_MONTH and month.day == 1:
+                msg = f"Proofs count until {bonus_run_opens_on(month) - timedelta(days=1):%d %b %Y}: approval opens on {bonus_run_opens_on(month):%d %b %Y}"
             raise BonusRunRefusedError("not_due", msg)
         async with self.db_pool.acquire() as conn:
             try:

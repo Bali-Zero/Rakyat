@@ -1,6 +1,6 @@
 """Employee bonus receipts. The CRM caller owns the transaction that records issuance or delivery."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -21,12 +21,36 @@ from backend.services.crm.delivery_catalog import delivery_policy
 WITA = ZoneInfo(BUSINESS_TZ)
 
 
-def payroll_award_date(earned_at: datetime) -> datetime:
+def _proof_grace_month(earned_at: datetime, created_at: datetime | None) -> date | None:
+    """The previous bonus month when the proof window of the owner rule 2026-11-29 may apply, else None.
+
+    A proof earned on day 1-5 for a practice opened before the 1st counts for the month before,
+    provided that month is a bonus-run month. A month whose run is already closed still takes it: the
+    ledger write refuses and the receipt waits, payroll_locked, for HR to move it explicitly."""
+    local = earned_at.astimezone(WITA)
+    if created_at is None or local.day > 5:
+        return None
+    first = local.date().replace(day=1)
+    previous = date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1)
+    opened = created_at.astimezone(WITA)
+    if previous < BONUS_RUN_FIRST_MONTH or opened >= datetime(
+        first.year, first.month, 1, tzinfo=WITA
+    ):
+        return None
+    return previous
+
+
+def payroll_award_date(earned_at: datetime, created_at: datetime | None = None) -> datetime:
     """A bonus belongs to the calendar month (Bali time) in which it is earned, up to its last day.
 
     Owner rule 2026-11-27: no roll-over after the 28th; an upload on the 29th-31st counts for that month.
+    Owner rule 2026-11-29: a proof uploaded on the 1st-5th for a practice opened before the 1st counts
+    for the month before: its last second.
     """
-    return earned_at.astimezone(WITA)
+    local = earned_at.astimezone(WITA)
+    if _proof_grace_month(earned_at, created_at):
+        return datetime(local.year, local.month, 1, tzinfo=WITA) - timedelta(seconds=1)
+    return local
 
 
 async def get_delivery_bonus(conn: asyncpg.Connection, practice_id: int) -> dict | None:
@@ -100,6 +124,7 @@ async def record_delivery_bonus(
             raise ValueError(
                 "An issued Electronic Visa needs its actual issue date, up to today in Bali"
             )
+    created_at = await conn.fetchval("SELECT created_at FROM practices WHERE id = $1", practice_id)
     # Existing payroll records win across upgrades, including already paid/reversed bonuses.
     # Resolve the email against all identities before evaluating the payroll set.
     # A missing HR card may leave the predicate NULL; an explicit exclusion is FALSE.
@@ -144,7 +169,7 @@ async def record_delivery_bonus(
         assigned_to,
         event_kind,
         earned,
-        payroll_award_date(earned),
+        payroll_award_date(earned, created_at),
         earned.astimezone(WITA).date(),
         issued_on,
         recorded,

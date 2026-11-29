@@ -269,6 +269,9 @@ async def test_b8a_the_rollback_refuses_after_a_november_receipt_booked_by_the_n
         "INSERT INTO hr_bonus_rates(practice_type_code, amount_idr, effective_from) "
         "VALUES ('visa_demo', 125000, '2020-01-01')"
     )
+    await env.pool.execute(
+        "ALTER TABLE practices ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()"
+    )
     practice = await env.pool.fetchval(
         "INSERT INTO practices(status) VALUES ('completed') RETURNING id"
     )

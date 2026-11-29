@@ -30,7 +30,7 @@ const CHIP: Record<string, string> = {
 export function bonusRunChip(run: BonusRun): string {
   if (run.status === "paid") return "Paid";
   if (run.status === "approved") return "Awaiting payment";
-  return run.ended ? "Ready to approve" : "Open";
+  return run.can_approve ? "Ready to approve" : "Open";
 }
 
 /** Bonus months from Nov 2026, newest first. Gross amounts only: a bonus carries no tax. */
@@ -172,9 +172,15 @@ export function BonusRuns({
                 </button>
                 {!run.can_approve && (
                   <p className="text-xs text-[var(--bz-text-3)]">
-                    {run.ended
+                    {run.due
                       ? "Close the earlier month first."
-                      : "Opens when the month ends."}
+                      : `Opens on ${bonusDayLabel(run.opens_on)}.`}
+                  </p>
+                )}
+                {run.ended && !run.due && (
+                  <p className="text-xs text-[var(--bz-text-3)]">
+                    Proofs uploaded until {bonusDayLabel(run.proofs_until)}{" "}
+                    count for {bonusMonthLabel(run.bonus_month)}.
                   </p>
                 )}
               </div>

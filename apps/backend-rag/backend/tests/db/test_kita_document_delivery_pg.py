@@ -28,7 +28,7 @@ SQL_BASE = """
 CREATE TABLE practice_types(id int primary key,code text,name text,category text);
 CREATE TABLE practices(id int primary key,client_id int,family_member_id int,assigned_to text,
     client_visible boolean, status text, payment_status text,practice_type_id int,
-    completion_date timestamptz,updated_at timestamptz,quoted_price numeric(12,2),discount_amount numeric(12,2));
+    completion_date timestamptz,updated_at timestamptz,quoted_price numeric(12,2),discount_amount numeric(12,2),created_at timestamptz DEFAULT now());
 CREATE TABLE invoices(id serial primary key,practice_id int,amount_idr numeric);
 CREATE TABLE client_family_members(id int primary key,client_id int);
 CREATE TABLE documents(id serial primary key,practice_id int,client_id int,family_member_id int,

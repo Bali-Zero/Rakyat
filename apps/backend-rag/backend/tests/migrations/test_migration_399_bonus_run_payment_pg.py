@@ -614,6 +614,9 @@ async def test_17_the_runner_finds_the_rollback_and_applies_and_rolls_back_399(e
 
 async def _booking_setup(env: Env, monkeypatch) -> int:
     await env.pool.execute(
+        "ALTER TABLE practices ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()"
+    )
+    await env.pool.execute(
         "INSERT INTO hr_bonus_rates(practice_type_code, amount_idr, effective_from) "
         "VALUES ('visa_demo', 125000, '2020-01-01')"
     )
