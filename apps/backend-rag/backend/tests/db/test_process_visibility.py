@@ -49,7 +49,7 @@ async def db(db_tx, monkeypatch):
             (5,'beta@example.test','Beta',NULL,TRUE,'tax','tax consultant'),
             (6,'former@example.test','Former',NULL,FALSE,'setup','consultant'),
             (7,'service@example.test',NULL,NULL,TRUE,'tax','monitoring');
-        CREATE TEMP TABLE clients(id int, full_name text, email text, phone text, assigned_to text);
+        CREATE TEMP TABLE clients(id int, full_name text, email text, phone text, assigned_to text, nationality text);
         INSERT INTO clients VALUES (20,'Fixture','fixture@example.test',NULL,'outsider@example.test');
         CREATE TEMP TABLE practice_types(id int, name text, code text, category text, required_documents jsonb);
         INSERT INTO practice_types VALUES (30,'Fixture','fixture','tax','[]');

@@ -111,7 +111,9 @@ PRACTICE_CLIENT_CONTACT_FIELDS = (
     "client_email",
     "client_phone",
     "client_lead",
+    "client_nationality",
 )
+_ANONYMOUS_CALLERS = frozenset({"unknown", "system"})
 PRACTICE_CLEARABLE_FIELDS = {
     "assigned_to",
     "start_date",
@@ -123,6 +125,40 @@ PRACTICE_CLEARABLE_FIELDS = {
 }
 REVENUE_GROWTH_CACHE_NAMESPACE = "crm_practices_revenue_growth"
 DISCOUNT_NEEDS_PRICE_DETAIL = "Fill Quoted Price before adding a discount"
+
+
+async def _record_status_actor(conn: asyncpg.Connection, address: Any) -> None:
+    """Name the caller to the status-log trigger for the rest of the CURRENT transaction.
+
+    ``set_config(..., true)`` is transaction-local: a pooled connection never carries one
+    caller's address to the next borrower. A caller without an address sends nothing.
+    """
+    if not isinstance(address, str):
+        return
+    actor = address.strip().lower()
+    if not actor or actor in _ANONYMOUS_CALLERS:
+        return
+    await conn.execute("SELECT set_config('app.actor', $1, true)", actor)
+
+
+async def _status_history(conn: asyncpg.Connection, practice_id: int) -> list[dict]:
+    """Status changes of a practice, newest first, with the colleague's name (never the address)."""
+    rows = await conn.fetch(
+        """
+        SELECT l.old_status AS "from", l.new_status AS "to", l.changed_at AS "at",
+               (SELECT COALESCE(NULLIF(BTRIM(tm.full_name), ''), NULLIF(BTRIM(tm.name), ''))
+                  FROM team_members tm
+                 WHERE LOWER(BTRIM(tm.email)) = LOWER(BTRIM(l.changed_by))
+                 ORDER BY (tm.active IS TRUE) DESC, tm.id
+                 LIMIT 1) AS "by"
+          FROM practice_status_log l
+         WHERE l.practice_id = $1
+         ORDER BY l.changed_at DESC, l.id DESC
+         LIMIT 50
+        """,
+        practice_id,
+    )
+    return [{"from": r["from"], "to": r["to"], "at": r["at"], "by": r["by"]} for r in rows]
 
 
 async def _attach_invoice_company_name(conn: asyncpg.Connection, practice: dict) -> None:
@@ -1664,6 +1700,7 @@ async def get_practice(
                         c.email as client_email,
                         c.phone as client_phone,
                         c.assigned_to as client_lead,
+                        c.nationality AS client_nationality,
                         pt.name as practice_type_name,
                         pt.code as practice_type_code,
                         pt.category as practice_category,
@@ -1682,6 +1719,7 @@ async def get_practice(
                 raise HTTPException(status_code=404, detail="Practice not found")
 
             practice = dict(row)
+            practice["status_history"] = await _status_history(conn, practice_id)
             await _attach_invoice_company_name(conn, practice)
             practice["can_edit_process"] = any(
                 _practice_ownership_flags(
@@ -2110,6 +2148,7 @@ async def update_practice(
             """
 
             async with conn.transaction():
+                await _record_status_actor(conn, user_email)
                 anchor_gate = not user_is_admin and bool(
                     _COMPLETED_ANCHOR_FIELDS & updates.model_fields_set
                 )
@@ -2217,6 +2256,7 @@ async def update_practice(
                 if not can_view_client_details:
                     for field in PRACTICE_CLIENT_CONTACT_FIELDS:
                         response_practice.pop(field, None)
+                response_practice["status_history"] = await _status_history(conn, practice_id)
 
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an
                 # entry to metadata.discount_log every time discount_amount is
@@ -2487,32 +2527,34 @@ async def delete_practice(
                         detail="You don't have permission to delete this practice",
                     )
 
-            # Soft delete - mark as cancelled
-            row = await conn.fetchrow(
-                """
-                UPDATE practices
-                SET status = 'cancelled', updated_at = NOW()
-                WHERE id = $1
-                RETURNING id
-                """,
-                practice_id,
-            )
+            # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
+            async with conn.transaction():
+                await _record_status_actor(conn, user_email)
+                row = await conn.fetchrow(
+                    """
+                    UPDATE practices
+                    SET status = 'cancelled', updated_at = NOW()
+                    WHERE id = $1
+                    RETURNING id
+                    """,
+                    practice_id,
+                )
 
-            if not row:
-                raise HTTPException(status_code=404, detail="Practice not found")
+                if not row:
+                    raise HTTPException(status_code=404, detail="Practice not found")
 
-            # Log activity
-            await conn.execute(
-                """
-                INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
-                VALUES ($1, $2, $3, $4, $5)
-                """,
-                "practice",
-                practice_id,
-                "deleted",
-                user_email,
-                "Practice marked as cancelled",
-            )
+                # Log activity
+                await conn.execute(
+                    """
+                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+                    VALUES ($1, $2, $3, $4, $5)
+                    """,
+                    "practice",
+                    practice_id,
+                    "deleted",
+                    user_email,
+                    "Practice marked as cancelled",
+                )
 
             log_success(
                 logger,

@@ -145,6 +145,7 @@ def _metadata_from_tax_lead_patch(body: dict[str, Any]) -> dict[str, Any]:
     ctx.__aexit__ = AsyncMock(return_value=False)
     conn.transaction = MagicMock(return_value=ctx)
     conn.execute = AsyncMock()
+    conn.fetch = AsyncMock(return_value=[])
     conn.fetchval = AsyncMock(return_value=None)
     conn.fetchrow = AsyncMock(
         side_effect=[

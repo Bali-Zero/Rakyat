@@ -189,6 +189,31 @@ class TestBuildStatusTransitions:
         assert 1 in result
 
 
+class TestRecordStatusActor:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "address", [None, "", "  ", "unknown", "System", 42, b"a@example.test"]
+    )
+    async def test_a_caller_without_an_address_sends_nothing(self, address: Any) -> None:
+        from backend.app.routers.crm_practices import _record_status_actor
+
+        conn = MagicMock()
+        conn.execute = AsyncMock()
+        await _record_status_actor(conn, address)
+        conn.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_an_address_is_sent_stripped_and_lower_cased_as_a_local_setting(self) -> None:
+        from backend.app.routers.crm_practices import _record_status_actor
+
+        conn = MagicMock()
+        conn.execute = AsyncMock()
+        await _record_status_actor(conn, " A@Example.Test ")
+        conn.execute.assert_awaited_once_with(
+            "SELECT set_config('app.actor', $1, true)", "a@example.test"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Pydantic model validation tests
 # ---------------------------------------------------------------------------
