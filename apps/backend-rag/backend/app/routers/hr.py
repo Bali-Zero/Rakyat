@@ -45,6 +45,7 @@ from backend.app.services.hr.hr_service import (
     business_today,
     list_bonus_runs,
 )
+from backend.app.services.hr.proof_reminders import proof_reminder_alert
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.hr_utils import (
     can_run_payroll,
@@ -414,6 +415,19 @@ async def my_delivery_desk(
     async with db_pool.acquire() as conn:
         async with conn.transaction(isolation="repeatable_read", readonly=True):
             return await delivery_desk(conn, _get_user_id(current_user))
+
+
+@router.get("/me/proof-reminder")
+async def my_proof_reminder(
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    async with db_pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            emp = await payroll_member(conn, _get_user_id(current_user))
+            if not emp:
+                return {"bonus_month": None, "proofs_until": None, "practices": []}
+            return await proof_reminder_alert(conn, emp["id"])
 
 
 @router.put("/me/delivery-goal")

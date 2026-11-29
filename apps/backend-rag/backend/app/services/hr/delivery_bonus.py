@@ -29,6 +29,23 @@ def payroll_award_date(earned_at: datetime) -> datetime:
     return earned_at.astimezone(WITA)
 
 
+def employee_lateral_sql(email_sql: str) -> str:
+    """`LEFT JOIN LATERAL ... employee`: the one way an assignee email becomes an employee.
+
+    Columns: id (the employee when exactly one eligible card matches), member_id, ineligible. Zero matches or
+    an ambiguous mix leaves id NULL. Shared by the receipt writer and the proof reminders."""
+    return f"""LEFT JOIN LATERAL (
+            SELECT CASE WHEN COUNT(*) = 1 AND bool_and(m.eligible) THEN MIN(m.employee_id) END AS id,
+                   CASE WHEN COUNT(DISTINCT m.member_id) = 1 THEN MIN(m.member_id) END AS member_id,
+                   COALESCE(bool_and(m.eligible IS FALSE), FALSE) AS ineligible
+            FROM (
+                SELECT tm.id AS member_id, e.id AS employee_id, {payroll_set_sql()} AS eligible
+                FROM team_members tm LEFT JOIN hr_employees e ON e.team_member_id = tm.id
+                WHERE lower(trim(tm.email)) = NULLIF(lower(trim({email_sql})), '')
+            ) m
+        ) employee ON TRUE"""
+
+
 async def get_delivery_bonus(conn: asyncpg.Connection, practice_id: int) -> dict | None:
     row = await conn.fetchrow(
         """
@@ -123,16 +140,7 @@ async def record_delivery_bonus(
             SELECT id, employee_id, awarded_at, bonus_rate_id, amount_idr FROM hr_bonus_ledger
              WHERE practice_id = $1 ORDER BY id LIMIT 1
         ) old ON TRUE
-        LEFT JOIN LATERAL (
-            SELECT CASE WHEN COUNT(*) = 1 AND bool_and(m.eligible) THEN MIN(m.employee_id) END AS id,
-                   CASE WHEN COUNT(DISTINCT m.member_id) = 1 THEN MIN(m.member_id) END AS member_id,
-                   COALESCE(bool_and(m.eligible IS FALSE), FALSE) AS ineligible
-            FROM (
-                SELECT tm.id AS member_id, e.id AS employee_id, {payroll_set_sql()} AS eligible
-                FROM team_members tm LEFT JOIN hr_employees e ON e.team_member_id = tm.id
-                WHERE lower(trim(tm.email)) = NULLIF(lower(trim($3::text)), '')
-            ) m
-        ) employee ON TRUE
+        {employee_lateral_sql('$3::text')}
         LEFT JOIN hr_bonus_rates rate ON rate.practice_type_code = $2 AND rate.is_active
             AND rate.effective_from <= $7 AND (rate.effective_to IS NULL OR rate.effective_to >= $7)
         -- A visa extension paid below its price forfeits the bonus; unknown payment goes to HR.
