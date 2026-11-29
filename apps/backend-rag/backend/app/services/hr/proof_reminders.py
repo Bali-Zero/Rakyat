@@ -196,8 +196,12 @@ async def send_due_reminders(pool: asyncpg.Pool, now: datetime | None = None) ->
     from backend.app.services.internal_email import EmailProviderRejected, send_internal_email
 
     now = (now or now_wita()).astimezone(WITA)
-    due = due_reminder(now)
     result = {"sent": 0, "failed": 0, "skipped": 0}
+    # Every tick, in or out of a send window: a claim left by a process that died mid-send is reported even
+    # after the 5th (its window is over, but someone must verify whether it was delivered).
+    for stale in await pool.fetch(_STALE_CLAIM):
+        logger.error("proof reminder %s: claim older than 30 min, marked uncertain; verify delivery", stale["id"])
+    due = due_reminder(now)
     if due is None:
         return result
     month, kind = due
@@ -211,8 +215,6 @@ async def send_due_reminders(pool: asyncpg.Pool, now: datetime | None = None) ->
                 result["skipped"] += 1
                 continue
             by_person.setdefault(row["employee_id"], []).append(row)
-        for stale in await pool.fetch(_STALE_CLAIM):
-            logger.error("proof reminder %s: claim older than 30 min, marked uncertain; verify delivery", stale["id"])
         await _skip_empty(pool, month, kind, set(by_person))
         for employee_id, practices in by_person.items():
             ids = [p["id"] for p in practices]

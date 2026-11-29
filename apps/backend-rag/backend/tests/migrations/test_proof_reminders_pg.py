@@ -261,6 +261,24 @@ async def test_a_stale_claim_becomes_uncertain_and_is_not_resent(renv: Env, mail
 
 
 @pytest.mark.asyncio
+async def test_a_stale_claim_after_the_window_is_still_reported(renv: Env, mail, caplog) -> None:
+    """A `last` claim left at 23:50 on the 5th by a dead process is reported on the 6th, outside any window."""
+    pid = await _practice(renv.pool)
+    emp = await renv.pool.fetchval("SELECT id FROM hr_employees WHERE team_member_id='tm-a'")
+    row = await renv.pool.fetchval(
+        "INSERT INTO hr_proof_reminders(bonus_month,employee_id,kind,practice_ids,claimed_at)"
+        " VALUES ($1,$2,'last',$3, now() - interval '40 minutes') RETURNING id",
+        NOV, emp, [pid],
+    )  # fmt: skip
+    after = datetime(2026, 12, 6, 0, 30, tzinfo=pr.WITA)
+    assert pr.due_reminder(after) is None
+    with caplog.at_level("ERROR"):
+        assert (await pr.send_due_reminders(renv.pool, after))["sent"] == 0
+    assert not mail and await renv.pool.fetchval("SELECT status FROM hr_proof_reminders") == "uncertain"
+    assert any(f"proof reminder {row}:" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
 async def test_a_retry_whose_practices_are_gone_is_skipped_empty(renv: Env, mail) -> None:
     from backend.app.services.internal_email import EmailProviderRejected
 
