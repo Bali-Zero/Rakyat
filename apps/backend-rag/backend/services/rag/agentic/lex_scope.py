@@ -18,11 +18,13 @@ from backend.core.collection_registry import canonicalize_collection_name
 logger = logging.getLogger(__name__)
 
 Mode = Literal["off", "founder", "on"]
+Rule = Literal["merge", "share"]
 FOUNDER_ROLES = ("Founder", "admin")
 SERVE_TIMEOUT_SECONDS = 6.0
 
 _allowed: ContextVar[bool] = ContextVar("legal_lex_v1_allowed", default=False)
 _bad_mode_logged = False
+_bad_rule_logged = False
 _supersedes: Mapping[str, frozenset[str]] | None = None
 
 
@@ -35,6 +37,18 @@ def mode() -> Mode:
         _bad_mode_logged = True
         logger.warning("legal_lex_v1: unknown mode, serving off")
     return "off"
+
+
+def federated_rule() -> Rule:
+    """How lex hits enter a federated call: `merge` by score (PR-2) or `share` the legal positions."""
+    global _bad_rule_logged
+    value = str(settings.legal_lex_v1_federated).strip().lower()
+    if value in ("merge", "share"):
+        return value  # type: ignore[return-value]
+    if not _bad_rule_logged:
+        _bad_rule_logged = True
+        logger.warning("legal_lex_v1: unknown federated rule, serving merge")
+    return "merge"
 
 
 @contextmanager
@@ -179,7 +193,63 @@ def is_old_copy(chunk: object, old: frozenset[str]) -> bool:
     return False
 
 
-def log_attempt(*, scope: str, hits: int, dropped: int, chunks: list, fallback: str) -> None:
+def _text_head(chunk: object) -> str:
+    text = chunk.get("text", "") if isinstance(chunk, dict) else getattr(chunk, "text", "")
+    return text[:100]
+
+
+def _is_legal_unified(chunk: object) -> bool:
+    return (
+        isinstance(chunk, dict)
+        and canonicalize_collection_name(chunk.get("_source_collection", "")) == "legal_unified"
+    )
+
+
+def share_positions(
+    base: list, top_k: int, lex_hits: list[dict], old: frozenset[str]
+) -> tuple[list, int, int]:
+    """The `share` rule: the `legal_unified` positions of `base[:top_k]` go to the lex hits.
+
+    `base` is the mode-off list (deduped, score-sorted, no lex, nothing dropped). Every other
+    position keeps its chunk; a position left when nothing can fill it is removed.
+    Returns (chunks, slots, dropped).
+    """
+    top = base[:top_k]
+    dropped = sum(1 for chunk in base if is_old_copy(chunk, old))
+    slots = [i for i, chunk in enumerate(top) if _is_legal_unified(chunk)]
+    if not slots:
+        return list(top), 0, dropped
+    at_slot = set(slots)
+    seen = {_text_head(chunk) for i, chunk in enumerate(top) if i not in at_slot}
+    fill = []
+    candidates = [
+        *lex_hits,
+        *(c for c in base if _is_legal_unified(c) and not is_old_copy(c, old)),
+    ]
+    for item in candidates:
+        head = _text_head(item)
+        if head not in seen:
+            seen.add(head)
+            fill.append(item)
+    chunks, taken = [], 0
+    for i, chunk in enumerate(top):
+        if i not in at_slot:
+            chunks.append(chunk)
+        elif taken < len(fill):
+            chunks.append(fill[taken])
+            taken += 1
+    return chunks, len(slots), dropped
+
+
+def log_attempt(
+    *,
+    scope: str,
+    hits: int,
+    dropped: int,
+    chunks: list,
+    fallback: str,
+    slots: int | None = None,
+) -> None:
     lead = kept = 0
     if fallback == "none":
         flags = [
@@ -187,13 +257,9 @@ def log_attempt(*, scope: str, hits: int, dropped: int, chunks: list, fallback: 
         ]
         kept = sum(flags)
         lead = next((i for i, flag in enumerate(flags) if not flag), len(flags))
-    logger.info(
-        "legal_lex_v1 served mode=%s scope=%s hits=%d dropped=%d lead=%d kept=%d fallback=%s",
-        mode(),
-        scope,
-        hits,
-        dropped,
-        lead,
-        kept,
-        fallback,
-    )
+    line = "legal_lex_v1 served mode=%s scope=%s hits=%d dropped=%d lead=%d kept=%d fallback=%s"
+    args: list[object] = [mode(), scope, hits, dropped, lead, kept, fallback]
+    if slots is not None:
+        line += " slots=%d"
+        args.append(slots)
+    logger.info(line, *args)
