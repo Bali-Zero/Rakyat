@@ -270,7 +270,10 @@ async def test_mode_on_calls_the_spies_where_off_did_not(monkeypatch, lex_on):
     superseded.assert_awaited_once()
 
 
-GOLDEN_OFF_SHA256 = "00fe312819699c4d40a832146c1231924324961d051cf36d682bfb72ac640628"
+# sha256 of the mode-off tool output captured on base b3b08159: a digest, not a credential.
+GOLDEN_OFF_SHA256 = (
+    "00fe312819699c4d40a832146c1231924324961d051cf36d682bfb72ac640628"  # pragma: allowlist secret
+)
 
 
 async def test_mode_off_output_is_byte_identical_to_the_one_before_this_change():
