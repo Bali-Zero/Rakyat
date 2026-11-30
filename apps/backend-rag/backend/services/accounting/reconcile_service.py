@@ -24,7 +24,7 @@ from decimal import Decimal
 import asyncpg
 
 from backend.services.accounting.companies import company_key_for_account, company_key_for_issuer
-from backend.services.accounting.matcher import EXACT_TOLERANCE_IDR
+from backend.services.accounting.matcher import EXACT_TOLERANCE_IDR, PPH23_RATE
 
 logger = logging.getLogger(__name__)
 
@@ -543,11 +543,11 @@ async def recorded_without_notifications(
     )
 
 
-# ── Actions that change no case: link to a recorded payment, ignore, reopen ──────────────
+# ── Actions that record no payment: link to a recorded payment, ignore, reopen ───────────
 #
 # Each one is one transaction that locks the bank transaction row FIRST (as confirm_payment
-# does) and checks its own preconditions on the rows it holds. None of them writes to
-# practices. A link also writes the invoice's paid date and one cash-out row (owner rule e);
+# does) and checks its own preconditions on the rows it holds. None of them writes a payment to
+# practices; a link that covers the invoice starts a case still waiting for it. A link also writes the invoice's paid date and one cash-out row (owner rule e);
 # reopening that link reverses the row and recomputes the date. Ignore writes neither. A
 # refusal carries fixed text and ids: which precondition failed and the ids involved,
 # nothing else of a row.
@@ -605,9 +605,14 @@ async def link_recorded(
 ) -> ActionResult:
     """Link an unmatched credit to the invoice of a payment already recorded.
 
-    The case is not changed: its payment was recorded by hand. Owner rule (e): the transfer
+    The case's payment is not changed: it was recorded by hand. Owner rule (e): the transfer
     enters the cash-out (one `invoice_payment` row on its own date) and dates the invoice
     paid (the latest of its date and any date already there).
+
+    Owner rule (a): a case still in sending_invoice starts once its recorded payment is proved in
+    full, as confirm_payment starts one: this transfer, what is already attached and the cash
+    cover the invoice (net of its PPh, within the matcher's tolerance). Its payment does not
+    move, so the listener sends no email. A link of one part leaves the case waiting.
 
     Locks the bank transaction first and the practice second (FOR UPDATE, the statement
     confirm_payment uses), then reads the invoice under a share lock, so its amount cannot change
@@ -623,7 +628,9 @@ async def link_recorded(
         await _refuse_if_applied(conn, bank_txn_id)
 
         prac = await conn.fetchrow(
-            "SELECT payment_status FROM practices WHERE id = $1 FOR UPDATE", practice_id
+            "SELECT id, payment_status, status, client_id, client_visible, client_summary"
+            " FROM practices WHERE id = $1 FOR UPDATE",
+            practice_id,
         )
         if prac is None:
             raise ReconcileError(f"practice {practice_id} not found")
@@ -696,6 +703,16 @@ async def link_recorded(
                 f"bank transaction {bank_txn_id} would exceed the amount of invoice {invoice_id}"
             )
 
+        # Rule (a). A case that waits is paid on paper only until Accounting proves the whole
+        # invoice: the PPh is the recorded one, else the rate the matcher reads a net transfer by.
+        starts = False
+        if prac["status"] == "sending_invoice":
+            pph = await conn.fetchval(
+                "SELECT pph_expected_idr FROM invoices WHERE id = $1", invoice_id
+            ) or round(Decimal(invoice_amount) * Decimal(str(PPH23_RATE)))
+            proved = Decimal(bank["amount_idr"]) + Decimal(attached) + Decimal(cash or 0)
+            starts = proved >= Decimal(invoice_amount) - Decimal(pph) - EXACT_TOLERANCE_IDR
+
         await conn.execute(
             """
             UPDATE bank_transactions
@@ -748,8 +765,16 @@ async def link_recorded(
             linked_by,
             LINK_NOTE,
         )
+        if starts:
+            await conn.execute(
+                "UPDATE practices SET status = 'on_process',"
+                " start_date = COALESCE(start_date, NOW()), updated_at = now() WHERE id = $1",
+                practice_id,
+            )
+            await _record_start(conn, prac, linked_by)
     logger.info(
-        "Reconcile link: bank_txn=%s practice=%s recon=%s", bank_txn_id, practice_id, log_id
+        "Reconcile link: bank_txn=%s practice=%s recon=%s started=%s",
+        bank_txn_id, practice_id, log_id, starts,
     )
     return ActionResult(bank_txn_id, "manual", log_id)
 

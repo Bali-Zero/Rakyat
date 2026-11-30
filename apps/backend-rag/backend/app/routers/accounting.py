@@ -908,7 +908,9 @@ async def link_recorded(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Link an unmatched credit to a payment its practice already records; it enters the cash-out."""
+    """Link an unmatched credit to a payment its practice already records; it enters the cash-out.
+
+    A case still in sending_invoice starts when the link proves its invoice paid in full."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -923,6 +925,7 @@ async def link_recorded(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
+    await _invalidate_payment_caches()  # the link can start the case
     return _action_json(result)
 
 
