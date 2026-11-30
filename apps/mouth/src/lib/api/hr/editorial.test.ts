@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { get, post, put, del } = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  put: vi.fn(),
+  del: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({ api: { get, post, put, delete: del } }));
+
+import { ApiError } from "@/lib/api/error-handler";
+import {
+  entryBonus,
+  entryStatusView,
+  editorialMonths,
+  runLabel,
+} from "@/lib/hr/editorial-format";
+import * as editorial from "./editorial";
+
+const BASE = "/api/hr/editorial";
+
+describe("editorial client", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("calls every endpoint of the contract", () => {
+    editorial.getEditorialAccess();
+    editorial.listEditorialEntries({ month: "2026-11", status: "pending" });
+    editorial.listEditorialCandidates();
+    editorial.getEditorialQueue();
+    editorial.getEditorialQueue("2026-11");
+    editorial.listEditorialHistorical({ q: "tax rule", limit: 50, offset: 0 });
+    editorial.getEditorialConfig();
+    expect(get.mock.calls.map((c) => c[0])).toEqual([
+      `${BASE}/access`,
+      `${BASE}/entries?month=2026-11&status=pending`,
+      `${BASE}/candidates`,
+      `${BASE}/queue`,
+      `${BASE}/queue?month=2026-11`,
+      `${BASE}/historical?q=tax+rule&limit=50&offset=0`,
+      `${BASE}/config`,
+    ]);
+
+    const entry: editorial.EditorialEntryCreate = {
+      id: "id-1",
+      published_on: "2026-11-20",
+      kind: "article",
+      title: "T",
+      proof_url: "https://example.com/a",
+    };
+    editorial.createEditorialEntry(entry);
+    editorial.createEditorialEntriesBulk([entry]);
+    editorial.reviewEditorialEntry("id-1", {
+      decision: "approved",
+      version: 3,
+    });
+    expect(post.mock.calls).toEqual([
+      [`${BASE}/entries`, entry],
+      [`${BASE}/entries/bulk`, { entries: [entry] }],
+      [`${BASE}/entries/id-1/review`, { decision: "approved", version: 3 }],
+    ]);
+
+    const rates = {
+      article_approved: 1,
+      carousel_good: 2,
+      carousel_excellent: 3,
+    };
+    editorial.updateEditorialEntry("id-1", { ...entry, version: 2 });
+    editorial.setEditorialContributor("member-a", false);
+    editorial.setEditorialRates(rates);
+    expect(put.mock.calls).toEqual([
+      [`${BASE}/entries/id-1`, { ...entry, version: 2 }],
+      [`${BASE}/config/contributors/member-a`, { enabled: false }],
+      [`${BASE}/config/rates`, rates],
+    ]);
+
+    editorial.deleteEditorialEntry("id-1");
+    expect(del).toHaveBeenCalledWith(`${BASE}/entries/id-1`);
+  });
+});
+
+describe("editorial error codes", () => {
+  it.each([
+    "duplicate_url",
+    "batch_duplicate_url",
+    "version_conflict",
+    "already_reviewed",
+    "id_conflict",
+    "not_contributor",
+    "bonus_period_locked",
+    "off_payroll",
+    "self_approval",
+    "bonus_run_editorial_pending",
+  ])("maps %s to its English message", (code) => {
+    const error = new ApiError("server text", 409, { code, detail: "x" });
+    const message = editorial.editorialErrorMessage(error);
+    expect(message).toBe(editorial.EDITORIAL_ERROR_MESSAGES[code]);
+    expect(message).not.toBe("server text");
+  });
+
+  it("keeps the server message for an unknown code and reads the batch rows", () => {
+    const error = new ApiError("Title is too long", 422, { rows: [0, 2] });
+    expect(editorial.editorialErrorMessage(error)).toBe("Title is too long");
+    expect(editorial.editorialErrorInfo(error)).toEqual({
+      code: null,
+      rows: [0, 2],
+    });
+    expect(editorial.editorialErrorMessage("boom", "Fallback")).toBe(
+      "Fallback",
+    );
+  });
+});
+
+describe("editorial status derivation", () => {
+  const view = (
+    status: editorial.EditorialStatus,
+    decision: editorial.EditorialDecision | null,
+    ledger_id: number | null = 708,
+  ) => entryStatusView({ status, decision, ledger_id }).label;
+
+  it("labels from the derived status, not from the decision alone", () => {
+    expect(view("pending", null, null)).toBe("Pending");
+    expect(view("approved", "excellent")).toBe("Excellent · #708");
+    expect(view("approved", "good")).toBe("Good · #708");
+    expect(view("approved", "approved")).toBe("Approved · #708");
+    expect(view("paid", "good")).toBe("Paid · #708");
+    expect(view("reversed", "excellent")).toBe("Reversed · #708");
+    expect(view("cancelled", "good")).toBe("Cancelled · #708");
+    expect(view("rejected", "rejected", null)).toBe("Rejected");
+  });
+
+  it("voids the amount of a reversed bonus and keeps a paid one", () => {
+    expect(entryBonus({ status: "reversed", approved_idr: 5000 })).toEqual({
+      amount: 5000,
+      voided: true,
+    });
+    expect(entryBonus({ status: "paid", approved_idr: 5000 })).toEqual({
+      amount: 5000,
+      voided: false,
+    });
+    expect(entryBonus({ status: "pending", approved_idr: null })).toBeNull();
+    expect(entryBonus({ status: "rejected", approved_idr: null })).toBeNull();
+  });
+
+  it("lists months from November 2026 to the current one, newest first", () => {
+    expect(editorialMonths("2026-11-30")).toEqual(["2026-11"]);
+    expect(editorialMonths("2027-01-02")).toEqual([
+      "2027-01",
+      "2026-12",
+      "2026-11",
+    ]);
+    expect(editorialMonths("2026-10-01")).toEqual(["2026-11"]);
+  });
+
+  it("words the bonus run state", () => {
+    const run = {
+      bonus_month: "2026-11-01",
+      closed: false,
+      approval_opens_on: "2026-12-05",
+    };
+    expect(runLabel(run)).toBe("OPEN · Closes 5 Dec 2026");
+    expect(runLabel({ ...run, closed: true })).toBe("CLOSED");
+  });
+});
