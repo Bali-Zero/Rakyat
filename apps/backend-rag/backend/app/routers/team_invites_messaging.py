@@ -27,13 +27,17 @@ from backend.app.routers.portal_invite import (
     _ONLY_THE_ADDRESS_ON_RECORD,
     _stored_invite_address,
 )
+from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import verify_client_access
 from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
 from backend.services.portal._rbac import ClientContext
 from backend.services.portal.invite_service import InvitationAddressNotOnRecord
 from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
-from backend.services.portal.portal_reply_service import get_pending_replies
+from backend.services.portal.portal_reply_service import (
+    get_pending_replies,
+    get_team_pending_replies,
+)
 
 if TYPE_CHECKING:
     from backend.services.portal import InviteService, PortalService
@@ -403,6 +407,13 @@ async def get_unread_messages_count(
     email plus its client-pool peers otherwise. Applied to BOTH queries: a total count that ignored
     the filter would still leak the volume of a client the caller cannot
     otherwise see.
+
+    Reply reminders (owner decision 2026-11-30): `total_pending` and
+    `pending_by_client` are the caller's own book for everyone, the caller plus
+    its client-pool peers. A caller who sees the whole book (`assigned_filter`
+    is None) also gets everyone else's conversations as the separate
+    `team_total_pending` / `team_pending_by_client` block, each row naming its
+    assignee: oversight, never counted in the caller's own reminder.
     """
     async with db_pool.acquire() as conn:
         # Total unread (joined to clients so the assignment filter can apply)
@@ -448,10 +459,19 @@ async def get_unread_messages_count(
 
         by_client = await conn.fetch(by_client_query, *by_client_params)
 
+        own = (
+            assigned_filter
+            if assigned_filter is not None
+            else sorted(email for email in caller_pool_peers(_current_user) if email)
+        )
+        pending = await get_pending_replies(conn, own)
+        if assigned_filter is None:
+            pending.update(await get_team_pending_replies(conn, own))
+
         return {
             "success": True,
             "data": {
-                **await get_pending_replies(conn, assigned_filter),
+                **pending,
                 "total_unread": total or 0,
                 "by_client": [
                     {

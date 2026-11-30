@@ -275,4 +275,84 @@ describe("team reply reminders", () => {
       await screen.findByRole("button", { name: "Retry" }),
     ).toBeInTheDocument();
   });
+
+  it("GUILT: a conversation assigned to someone else stays out of the caller's own reminder", async () => {
+    mocks.team.mockResolvedValue({
+      total_unread: 0,
+      by_client: [],
+      total_pending: 1,
+      pending_by_client: [
+        { client_id: 42, client_name: "Synthetic Client", pending_count: 1 },
+      ],
+      team_total_pending: 12,
+      team_pending_by_client: [
+        {
+          client_id: 7,
+          client_name: "Synthetic Other Client",
+          pending_count: 1,
+          assigned_to_name: "Synthetic Owner",
+        },
+        {
+          client_id: 8,
+          client_name: "Synthetic Orphan",
+          pending_count: 2,
+          assigned_to_name: null,
+        },
+      ],
+    });
+    mount(<TeamPortalMessageAlerts />);
+    const trigger = await screen.findByRole("button", {
+      name: "1 client awaiting a reply",
+    });
+    expect(trigger).toHaveTextContent("1 to reply");
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole("heading", { name: "Awaiting your reply" }),
+    ).toBeInTheDocument();
+    const own = screen.getByRole("link", { name: /Synthetic Client/ });
+    expect(own).toHaveTextContent("Reply →");
+    const team = screen.getByRole("region", { name: "Team" });
+    expect(team).not.toContainElement(own);
+    const other = screen.getByRole("link", { name: /Synthetic Other Client/ });
+    expect(team).toContainElement(other);
+    expect(other).toHaveAttribute(
+      "href",
+      "/clients/7?tab=overview#portal-messages",
+    );
+    expect(other).toHaveTextContent("Synthetic Owner");
+    expect(other).toHaveTextContent("Open →");
+    expect(other).not.toHaveTextContent("Reply");
+    expect(
+      screen.getByRole("link", { name: /Synthetic Orphan/ }),
+    ).toHaveTextContent("Unassigned");
+    expect(team).toHaveTextContent("Showing the 10 oldest conversations.");
+  });
+
+  it("team-only: a discreet pill, never the reply-needed look or the caller's own heading", async () => {
+    mocks.team.mockResolvedValue({
+      total_unread: 0,
+      by_client: [],
+      total_pending: 0,
+      pending_by_client: [],
+      team_total_pending: 1,
+      team_pending_by_client: [
+        {
+          client_id: 7,
+          client_name: "Synthetic Other Client",
+          pending_count: 1,
+          assigned_to_name: "Synthetic Owner",
+        },
+      ],
+    });
+    mount(<TeamPortalMessageAlerts />);
+    const trigger = await screen.findByRole("button", {
+      name: "1 team conversation awaiting a reply",
+    });
+    expect(trigger).toHaveTextContent("1 in team");
+    expect(trigger.className).not.toContain("--bz-accent-warm");
+    expect(trigger.querySelector(".motion-safe\\:animate-pulse")).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.queryByText("Awaiting your reply")).toBeNull();
+    expect(screen.getByRole("region", { name: "Team" })).toBeInTheDocument();
+  });
 });

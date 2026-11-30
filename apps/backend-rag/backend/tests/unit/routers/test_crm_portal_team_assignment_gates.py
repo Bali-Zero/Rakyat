@@ -368,6 +368,29 @@ def pending_replies(monkeypatch):
     return lookup
 
 
+@pytest.fixture(autouse=True)
+def team_pending_replies(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    lookup = AsyncMock(
+        return_value={
+            "team_total_pending": 1,
+            "team_pending_by_client": [
+                {
+                    "client_id": 7,
+                    "client_name": "Synthetic Other Client",
+                    "pending_count": 1,
+                    "assigned_to_name": "Synthetic Owner",
+                }
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        "backend.app.routers.team_invites_messaging.get_team_pending_replies", lookup
+    )
+    return lookup
+
+
 @pytest.mark.asyncio
 async def test_pending_reply_query_receives_the_same_assignment(mock_db_pool, pending_replies):
     conn = mock_db_pool._mock_conn
@@ -395,3 +418,63 @@ async def test_pending_query_failure_cannot_return_a_false_zero_reply_state(
             assigned_filter="staff@example.test",
             db_pool=mock_db_pool,
         )
+
+
+@pytest.mark.asyncio
+async def test_whole_book_caller_gets_own_reminder_and_a_separate_team_block(
+    mock_db_pool, pending_replies, team_pending_replies
+):
+    """GUILT: a caller who sees the whole book is reminded of its own clients only.
+
+    Before the split the unfiltered query put every client of the company under
+    "Awaiting your reply" for an admin or full-view caller. A mutation that hands
+    `assigned_filter` (None) back to `get_pending_replies` fails the first assertion.
+    """
+    conn = mock_db_pool._mock_conn
+    conn.fetchval.return_value = 0
+    conn.fetch.return_value = []
+    result = await get_unread_messages_count(
+        _current_user={"email": ADMIN_EMAIL, "role": "team"},
+        assigned_filter=None,
+        db_pool=mock_db_pool,
+    )
+    pending_replies.assert_awaited_once_with(conn, [ADMIN_EMAIL])
+    team_pending_replies.assert_awaited_once_with(conn, [ADMIN_EMAIL])
+    assert result["data"]["total_pending"] == 0
+    assert result["data"]["team_total_pending"] == 1
+    assert result["data"]["team_pending_by_client"][0]["assigned_to_name"] == "Synthetic Owner"
+
+
+@pytest.mark.asyncio
+async def test_whole_book_caller_without_an_address_owns_nothing(
+    mock_db_pool, pending_replies, team_pending_replies
+):
+    conn = mock_db_pool._mock_conn
+    conn.fetchval.return_value = 0
+    conn.fetch.return_value = []
+    await get_unread_messages_count(
+        _current_user={"email": "", "role": "admin"},
+        assigned_filter=None,
+        db_pool=mock_db_pool,
+    )
+    pending_replies.assert_awaited_once_with(conn, [])
+    team_pending_replies.assert_awaited_once_with(conn, [])
+
+
+@pytest.mark.asyncio
+async def test_scoped_caller_never_receives_the_team_block(
+    mock_db_pool, pending_replies, team_pending_replies
+):
+    """GUILT: the team block would show a scoped caller clients it may not otherwise see."""
+    conn = mock_db_pool._mock_conn
+    conn.fetchval.return_value = 0
+    conn.fetch.return_value = []
+    result = await get_unread_messages_count(
+        _current_user={"email": "staff@example.test", "role": "team"},
+        assigned_filter=["staff@example.test", "peer@example.test"],
+        db_pool=mock_db_pool,
+    )
+    pending_replies.assert_awaited_once_with(conn, ["staff@example.test", "peer@example.test"])
+    team_pending_replies.assert_not_awaited()
+    assert "team_total_pending" not in result["data"]
+    assert "team_pending_by_client" not in result["data"]
