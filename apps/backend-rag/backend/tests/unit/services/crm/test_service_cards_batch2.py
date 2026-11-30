@@ -1,4 +1,4 @@
-"""Service cards, batch 2 of the held cards (migration 407): the file against its reviewed list.
+"""Service cards, batch 2 of the held cards (migration 408): the file against its reviewed list.
 
 Parsed, not executed: the executed form is ``tests/db/test_service_cards_batch2_pg.py``.
 """
@@ -17,7 +17,7 @@ MIGRATION = (
     Path(__file__).resolve().parents[4]
     / "db"
     / "migrations_v2"
-    / "407_service_cards_held_batch_2.sql"
+    / "408_service_cards_held_batch_2.sql"
 )
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
@@ -216,16 +216,16 @@ def test_the_migration_is_data_only_and_keeps_reviewer_rows() -> None:
     # Exactly four statements, the cards first: the lock order of the document-request loop.
     activate, delete, insert, move = [s for s in forward.split(";\n") if s.strip()]
     assert "UPDATE service_cards sc" in activate
-    assert "SET active = true, updated_by = 'migration_407'" in activate
+    assert "SET active = true, updated_by = 'migration_408'" in activate
     assert "DELETE FROM service_card_documents" in delete and "d.source <> 'request'" in delete
     assert "ON CONFLICT (practice_type_id, document_type) DO NOTHING" in insert
-    assert "v.sort_order, true, 'migration_407'" in insert
+    assert "v.sort_order, true, 'migration_408'" in insert
     assert "JOIN service_cards sc ON sc.practice_type_id = pt.id" in insert
     assert "SET sort_order = d.sort_order + listed.last_position" in move
-    assert "WHERE l.created_by = 'migration_407'" in move and "d.source = 'request'" in move
+    assert "WHERE l.created_by = 'migration_408'" in move and "d.source = 'request'" in move
     assert len([s for s in rollback.split(";\n") if s.strip()]) == 3
     assert "SET active = false, updated_by = 'migration_396', updated_at = now()" in rollback
-    assert "d.created_by = 'migration_407'" in rollback
+    assert "d.created_by = 'migration_408'" in rollback
     assert "v.sort_order, true, 'migration_396'" in rollback
     # The rollback restores rows only for a practice type that has a card.
     assert "JOIN service_cards sc ON sc.practice_type_id = pt.id" in rollback

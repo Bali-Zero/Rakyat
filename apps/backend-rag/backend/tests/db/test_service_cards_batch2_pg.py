@@ -1,4 +1,4 @@
-"""Service cards, batch 2 of the held cards, on a real Postgres: migration 407 executed (not
+"""Service cards, batch 2 of the held cards, on a real Postgres: migration 408 executed (not
 parsed) on top of 396, 405 and 406 in a scratch schema, compared with the reviewed list of the batch
 and, for every other card, with what it held before.
 """
@@ -127,7 +127,7 @@ async def test_executed_batch_equals_the_reviewed_list_and_leaves_the_other_card
 ) -> None:
     await _after_406(db_tx)
     before = await _state(db_tx)
-    await db_tx.execute(_halves("407_service_cards_held_batch_2.sql")[0])
+    await db_tx.execute(_halves("408_service_cards_held_batch_2.sql")[0])
     after = await _state(db_tx)
 
     assert len(after) == len(SEED) == 61
@@ -137,7 +137,7 @@ async def test_executed_batch_equals_the_reviewed_list_and_leaves_the_other_card
         assert got["active"] is True, card["code"]
         assert got["link"] == (card["block"], card["visa_type_code"], card["stage"]), card["code"]
         assert got["link"] == before[card["code"]]["link"], card["code"]
-        assert got["documents"] == _want(card, "migration_407"), card["code"]
+        assert got["documents"] == _want(card, "migration_408"), card["code"]
     for card in SEED:
         if card["code"] in BATCH_CODES:
             continue
@@ -146,7 +146,7 @@ async def test_executed_batch_equals_the_reviewed_list_and_leaves_the_other_card
     stamped = await db_tx.fetch(
         f"SELECT pt.code FROM {SCHEMA}.service_cards sc "
         f"JOIN {SCHEMA}.practice_types pt ON pt.id = sc.practice_type_id "
-        f"WHERE sc.updated_by = 'migration_407'"
+        f"WHERE sc.updated_by = 'migration_408'"
     )
     assert {r["code"] for r in stamped} == BATCH_CODES
 
@@ -155,7 +155,7 @@ async def test_executed_batch_equals_the_reviewed_list_and_leaves_the_other_card
 async def test_rollback_restores_the_state_before(db_tx) -> None:
     await _after_406(db_tx)
     before = await _state(db_tx)
-    forward, rollback = _halves("407_service_cards_held_batch_2.sql")
+    forward, rollback = _halves("408_service_cards_held_batch_2.sql")
     await db_tx.execute(forward)
     assert await _state(db_tx) != before
     await db_tx.execute(rollback)
@@ -183,7 +183,7 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         await _request_row(db_tx, card["code"], taken[card["code"]], 1)
         await _request_row(db_tx, card["code"], "zz_reviewer_only", 2)
     await _request_row(db_tx, outside["code"], "zz_reviewer_elsewhere", 1)
-    forward, rollback = _halves("407_service_cards_held_batch_2.sql")
+    forward, rollback = _halves("408_service_cards_held_batch_2.sql")
 
     await db_tx.execute(forward)
     state = await _state(db_tx)
@@ -194,7 +194,7 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
             (taken[card["code"]], "request", "Reviewer label"),
             ("zz_reviewer_only", "request", "Reviewer label"),
         ], card["code"]
-        listed = [d for d in documents if d["created_by"] == "migration_407"]
+        listed = [d for d in documents if d["created_by"] == "migration_408"]
         assert [d["document_type"] for d in listed] == [
             d["document_type"]
             for d in card["documents"]
@@ -216,7 +216,7 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         assert sorted(
             d["document_type"] for d in documents if d["created_by"] == "reviewer"
         ) == sorted([taken[card["code"]], "zz_reviewer_only"]), card["code"]
-        assert not [d for d in documents if d["created_by"] == "migration_407"], card["code"]
+        assert not [d for d in documents if d["created_by"] == "migration_408"], card["code"]
         positions = [d["sort_order"] for d in documents]
         assert len(positions) == len(set(positions)), card["code"]
     # The card outside the batch keeps its reviewer row where it was, in this direction too.
@@ -246,7 +246,7 @@ async def test_after_rollback_a_reviewer_row_stands_beside_the_restored_rows(db_
     # Where the document-request loop puts them: after the last row the card holds.
     await _request_row(db_tx, card["code"], taken, len(before) + 1)
     await _request_row(db_tx, card["code"], "zz_reviewer_only", len(before) + 2)
-    forward, rollback = _halves("407_service_cards_held_batch_2.sql")
+    forward, rollback = _halves("408_service_cards_held_batch_2.sql")
 
     await db_tx.execute(forward)
     documents = (await _state(db_tx))[card["code"]]["documents"]
@@ -290,7 +290,7 @@ async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail
         f"SELECT count(*) FROM {SCHEMA}.service_card_documents d "
         f"JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id WHERE pt.code = $1"
     )
-    forward, rollback = _halves("407_service_cards_held_batch_2.sql")
+    forward, rollback = _halves("408_service_cards_held_batch_2.sql")
     await db_tx.execute(forward)
     after = await _state(db_tx)
     assert absent not in after and cardless not in after
@@ -308,7 +308,7 @@ async def test_a_new_practice_of_every_card_is_seeded_with_its_always_asked_rows
     db_tx, monkeypatch
 ) -> None:
     await _after_406(db_tx)
-    await db_tx.execute(_halves("407_service_cards_held_batch_2.sql")[0])
+    await db_tx.execute(_halves("408_service_cards_held_batch_2.sql")[0])
     await db_tx.execute(SLOTS_DDL)
     monkeypatch.setattr(settings, "service_cards_seeding_codes", "*")
     types = {

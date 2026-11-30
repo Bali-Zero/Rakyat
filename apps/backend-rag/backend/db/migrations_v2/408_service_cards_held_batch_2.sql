@@ -1,5 +1,5 @@
 -- depends: 396
--- 407: service cards, batch 2 of the held cards (spec BLOCK-1-VISA sections 3 and 4). 25 more of the
+-- 408: service cards, batch 2 of the held cards (spec BLOCK-1-VISA sections 3 and 4). 25 more of the
 -- 44 cards that migration 396 seeded inactive get their reviewed document list and become active:
 -- the stay permits extended or changed in Indonesia (working, investor, remote worker, retirement,
 -- spouse, dependent; the freelance permit changed in Indonesia), the permit of a child born in
@@ -16,7 +16,7 @@
 -- only where SERVICE_CARDS_SEEDING_CODES lists its code or is '*'.
 
 UPDATE service_cards sc
-SET active = true, updated_by = 'migration_407', updated_at = now()
+SET active = true, updated_by = 'migration_408', updated_at = now()
 FROM practice_types pt
 WHERE pt.id = sc.practice_type_id
   AND pt.code IN (
@@ -83,7 +83,7 @@ WHERE pt.id = d.practice_type_id
 INSERT INTO service_card_documents (practice_type_id, document_type, label, client_text, provider,
                                     condition_text, reuse, source, sort_order, active, created_by)
 SELECT pt.id, v.document_type, v.label, v.client_text, v.provider, v.condition_text, v.reuse, v.source,
-       v.sort_order, true, 'migration_407'
+       v.sort_order, true, 'migration_408'
 FROM (VALUES
     ('kitas_working_onshore', 'passport', 'Passport bio page, with visa and entry stamp', 'Your valid passport: the photo page and the pages showing your visa and entry stamp.', 'client', NULL, 'client_file', 'official', 1),
     ('kitas_working_onshore', 'current_stay_permit', 'Current stay permit (visit permit, or bridging permit)', 'Your current stay permit, the one that is being changed into a limited stay permit (ITAS): your visit stay permit (ITK) or, if you are changing sponsor, the permit given with your bridging visa.', 'client', NULL, 'client_file', 'official', 2),
@@ -371,7 +371,7 @@ SET sort_order = d.sort_order + listed.last_position
 FROM (
     SELECT l.practice_type_id, max(l.sort_order) AS last_position
     FROM service_card_documents l
-    WHERE l.created_by = 'migration_407'
+    WHERE l.created_by = 'migration_408'
     GROUP BY l.practice_type_id
 ) AS listed, practice_types pt
 WHERE listed.practice_type_id = d.practice_type_id
@@ -442,7 +442,7 @@ WHERE pt.id = sc.practice_type_id
 DELETE FROM service_card_documents d
 USING practice_types pt
 WHERE pt.id = d.practice_type_id
-  AND d.created_by = 'migration_407'
+  AND d.created_by = 'migration_408'
   AND pt.code IN (
     'kitas_working_onshore',
     'kitas_working_extend',
