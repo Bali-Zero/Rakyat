@@ -6,6 +6,22 @@ const SERVICE_FIELDS = [
   "practice_type_name",
 ] as const;
 
+function shouldTakeStatusHistory(
+  held: Practice["status_history"],
+  answer: unknown,
+): answer is NonNullable<Practice["status_history"]> {
+  if (!Array.isArray(answer)) return false;
+  if (!held?.length) return true;
+  if (!answer.length) return false;
+
+  const answerAt = Date.parse(answer[0].at);
+  const heldAt = Date.parse(held[0].at);
+  if (Number.isNaN(answerAt) || Number.isNaN(heldAt)) {
+    return answer.length > held.length;
+  }
+  return answerAt >= heldAt;
+}
+
 /**
  * Merge the response of a practice save into the page state.
  *
@@ -20,10 +36,21 @@ export function mergePracticeUpdate(
   options: { service?: boolean } = {},
 ): Practice {
   if (!current) return updated;
-  const { invoice_company_id, invoice_company_name, ...rest } = updated;
+  const {
+    invoice_company_id,
+    invoice_company_name,
+    status_history: answerStatusHistory,
+    ...rest
+  } = updated;
   void invoice_company_id;
   void invoice_company_name;
   const merged: Practice = { ...current, ...rest };
+  if (
+    Object.prototype.hasOwnProperty.call(updated, "status_history") &&
+    shouldTakeStatusHistory(current.status_history, answerStatusHistory)
+  ) {
+    merged.status_history = answerStatusHistory;
+  }
   if (!options.service) {
     for (const field of SERVICE_FIELDS) {
       (merged as unknown as Record<string, unknown>)[field] = (

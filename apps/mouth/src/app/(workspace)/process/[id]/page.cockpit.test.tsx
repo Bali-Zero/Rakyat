@@ -611,7 +611,8 @@ describe("CaseDetailPage cockpit", () => {
     }));
 
   const inMainColumn = (el: HTMLElement) =>
-    el.closest(".lg\\:col-span-2") !== null;
+    el.closest(".lg\\:col-span-2") !== null ||
+    el.closest('[data-testid="practice-main-column"]') !== null;
 
   it("stands the documents card once in the main column, with the whole client name, when the cockpit is shown", async () => {
     vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");

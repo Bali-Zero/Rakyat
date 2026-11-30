@@ -3,6 +3,13 @@ export interface StatusTransition {
   at: string; // ISO timestamp
 }
 
+export interface PracticeStatusChange {
+  from: string | null;
+  to: string | null;
+  at: string;
+  by: string | null;
+}
+
 export interface Practice {
   id: number;
   uuid?: string;
@@ -11,6 +18,7 @@ export interface Practice {
   client_email?: string;
   client_phone?: string;
   client_lead?: string; // Lead team member assigned to client
+  client_nationality?: string | null;
   practice_type_id: number;
   practice_type_name?: string;
   practice_type_code?: string;
@@ -34,6 +42,7 @@ export interface Practice {
   created_at: string;
   updated_at?: string;
   status_transitions?: StatusTransition[];
+  status_history?: PracticeStatusChange[];
   family_member_id?: number;
   family_member_name?: string;
   family_member_relationship?: string;

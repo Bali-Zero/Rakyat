@@ -64,6 +64,14 @@ import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
 import {
+  PracticeClientCard,
+  PracticeDetailsCard,
+  PracticeMoneyCard,
+  PracticeNotesCard,
+  PracticeStatusHistoryCard,
+} from "./PracticeCockpitCards";
+import cardStyles from "./PracticeCockpitCards.module.css";
+import {
   EMPTY_PPH,
   PphWithholdingField,
   canSetPph,
@@ -79,6 +87,8 @@ import { useInvalidateClient } from "@/hooks/useClientDetail";
 import { initialsOf } from "@/lib/team-initials";
 import { AvatarWithFallback } from "@/components/ui/avatar-with-fallback";
 import { formatLongSpan } from "@/lib/utils/format-date";
+
+const invoicePickerId = "practice-invoice-picker";
 
 // Status badge styling — WS2 (GARUDA OS): reuses the canonical kanban column
 // palette (kanban-colors.ts) so the detail page can never drift from the
@@ -229,6 +239,7 @@ function StaffProcessDetail({
   );
   const [priceValue, setPriceValue] = useState("");
   const [isSavingPrice, setIsSavingPrice] = useState(false);
+  const [invoicePickerOpen, setInvoicePickerOpen] = useState(false);
 
   // Performance tracking
   const startTime = useRef(performance.now());
@@ -894,6 +905,112 @@ function StaffProcessDetail({
     />
   );
 
+  const cockpitBody = cockpitShown ? (
+    <div className={cardStyles.body}>
+      <div className={cardStyles.main} data-testid="practice-main-column">
+        {caseId && (
+          <RequiredDocumentsCard
+            cockpit
+            practiceId={caseId}
+            readOnly={!canEdit}
+            staffUpload
+            clientName={practice.client_name?.trim() || undefined}
+            portalHidden={practice.status === "cancelled"}
+            onDocumentsChanged={refreshPracticeSummary}
+          />
+        )}
+        <PracticeNotesCard
+          notes={practice.notes}
+          canEdit={canEdit}
+          isEditing={isEditingNotes}
+          value={notesValue}
+          isSaving={isSavingNotes}
+          onStartEdit={() => setIsEditingNotes(true)}
+          onChange={setNotesValue}
+          onSave={saveNotes}
+          onCancel={() => {
+            setIsEditingNotes(false);
+            setNotesValue(practice?.notes || "");
+          }}
+        />
+      </div>
+      <aside aria-label="About this practice" className={cardStyles.side}>
+        <PracticeClientCard
+          clientId={practice.client_id}
+          name={practice.client_name?.trim() || undefined}
+          phone={practice.client_phone?.trim() || undefined}
+          email={practice.client_email?.trim() || undefined}
+          nationality={practice.client_nationality?.trim() || undefined}
+          lead={(() => {
+            const lead = practice.client_lead?.trim();
+            if (!lead) return undefined;
+            const member = teamMemberOptions.find(
+              ({ value }) => value === lead.toLowerCase(),
+            );
+            if (member?.label && !member.label.includes("@"))
+              return member.label;
+            const fallback = lead.split("@", 1)[0];
+            return fallback || undefined;
+          })()}
+        />
+        <PracticeMoneyCard
+          status={practice.status}
+          paymentStatus={practice.payment_status}
+          history={practice.status_history}
+          invoiceCompanyName={practice.invoice_company_name}
+          quotedPrice={practice.quoted_price}
+          actualPrice={practice.actual_price}
+          canEdit={canEdit}
+          invoicePickerOpen={invoicePickerOpen}
+          invoicePickerId={invoicePickerId}
+          editingPrice={editingPrice}
+          priceValue={priceValue}
+          isSavingPrice={isSavingPrice}
+          onToggleInvoicePicker={() => setInvoicePickerOpen((open) => !open)}
+          onStartPriceEdit={(kind) => {
+            setEditingPrice(kind);
+            setPriceValue(
+              (kind === "quoted"
+                ? practice.quoted_price
+                : practice.actual_price
+              )?.toString() || "",
+            );
+          }}
+          onPriceChange={setPriceValue}
+          onSavePrice={savePrice}
+          onCancelPriceEdit={() => setEditingPrice(null)}
+        />
+        <div id={invoicePickerId} className={cardStyles.pickerSlot}>
+          {invoicePickerOpen && canEdit && caseId ? (
+            <InvoiceCompanyCard
+              readOnly={!canEdit}
+              practice={practice}
+              onSaved={(patch) => {
+                setPractice((current) =>
+                  current ? { ...current, ...patch } : current,
+                );
+                setInvoicePickerOpen(false);
+              }}
+            />
+          ) : null}
+        </div>
+        <PracticeDetailsCard
+          priority={practice.priority}
+          createdAt={practice.created_at}
+          startedAt={practice.start_date}
+          completedAt={practice.completion_date}
+          expiryDate={practice.expiry_date}
+          canEdit={canEdit}
+          isUpdatingPriority={isUpdatingPriority}
+          onCyclePriority={cyclePriority}
+          formatDate={(date) => formatDate(date)}
+          formatLongSpan={formatLongSpan}
+        />
+        <PracticeStatusHistoryCard entries={practice.status_history} />
+      </aside>
+    </div>
+  ) : null;
+
   return (
     <div className="p-6 max-w-7xl mx-auto">
       {/* prettier-ignore */}
@@ -1300,6 +1417,8 @@ function StaffProcessDetail({
           />
         )}
 
+      {/* prettier-ignore */}
+      <>{cockpitShown ? cockpitBody : <>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
@@ -2096,6 +2215,7 @@ function StaffProcessDetail({
             )}
         </div>
       </div>
+      </>}</>
 
       {/* Edit Modal */}
       {isEditModalOpen && canEdit && (
