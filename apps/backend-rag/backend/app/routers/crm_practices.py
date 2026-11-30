@@ -42,6 +42,11 @@ from backend.app.utils.service_accounts import (
 )
 from backend.core.cache import cached, invalidate_cache
 from backend.services.common.background import spawn
+from backend.services.crm.card_documents import (
+    CardDocumentRefused,
+    add_card_document,
+    card_documents_for_practice,
+)
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
     DocumentRequestRefused,
@@ -3075,6 +3080,20 @@ class ClientDocumentUploadRequest(BaseModel):
     notes: str | None = None
 
 
+REQUIRED_DOCUMENTS_SQL = """
+SELECT
+    r.id, r.practice_id, r.document_type, r.document_label, r.description,
+    r.is_required, r.uploaded_by_client, r.uploaded_file_id, r.uploaded_at,
+    r.client_notes, r.team_member_notes, r.status, r.created_at, r.updated_at
+FROM practice_required_documents r
+LEFT JOIN practices p ON p.id = r.practice_id
+LEFT JOIN service_card_documents d
+    ON d.practice_type_id = p.practice_type_id AND d.document_type = r.document_type
+WHERE r.practice_id = $1
+ORDER BY r.is_required DESC, d.sort_order ASC NULLS LAST, r.document_label ASC, r.id ASC
+"""
+
+
 @router.get("/{practice_id}/required-documents", response_model=list[RequiredDocumentResponse])
 async def get_required_documents(
     practice_id: int = Path(..., gt=0),
@@ -3085,18 +3104,7 @@ async def get_required_documents(
     try:
         async with db_pool.acquire() as conn:
             await require_visible_process(conn, practice_id, current_user)
-            rows = await conn.fetch(
-                """
-                SELECT
-                    id, practice_id, document_type, document_label, description,
-                    is_required, uploaded_by_client, uploaded_file_id, uploaded_at,
-                    client_notes, team_member_notes, status, created_at, updated_at
-                FROM practice_required_documents
-                WHERE practice_id = $1
-                ORDER BY is_required DESC, document_label ASC
-                """,
-                practice_id,
-            )
+            rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, practice_id)
 
             return [
                 {
@@ -3345,6 +3353,117 @@ async def request_additional_document(
         raise
     except Exception as e:
         logger.error("Failed to request a document: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class CardDocumentAdd(BaseModel):
+    document_type: str = Field(pattern=DOCUMENT_TYPE_PATTERN.pattern)
+
+
+def _slot_response(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "practice_id": row["practice_id"],
+        "document_type": row["document_type"],
+        "document_label": row["document_label"],
+        "description": row["description"],
+        "is_required": row["is_required"],
+        "uploaded_by_client": row["uploaded_by_client"],
+        "uploaded_file_id": row["uploaded_file_id"],
+        "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
+        "client_notes": row["client_notes"],
+        "team_member_notes": row["team_member_notes"],
+        "status": row["status"],
+        "created_at": row["created_at"].isoformat(),
+        "updated_at": row["updated_at"].isoformat(),
+    }
+
+
+@router.get("/{practice_id}/card-documents")
+async def get_card_documents(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The documents of the practice's service card that it does not have yet (staff)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            offers = await card_documents_for_practice(conn, practice_id)
+            if offers is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return offers
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get card documents: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/card-documents",
+    response_model=RequiredDocumentResponse,
+    status_code=201,
+    dependencies=[Depends(visible_process_target)],
+)
+async def add_document_from_card(
+    practice_id: int = Path(..., gt=0),
+    payload: CardDocumentAdd = Body(...),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Put one document of the service card on an open practice (admin, creator or assignee).
+
+    The label and the client text are the card's; the caller sends the key only.
+    """
+    try:
+        async with db_pool.acquire() as conn:
+            practice = await conn.fetchrow(
+                "SELECT id, created_by, assigned_to FROM practices WHERE id = $1",
+                practice_id,
+            )
+            if not practice:
+                raise HTTPException(status_code=404, detail="Practice not found")
+
+            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                current_user, practice.get("created_by"), practice.get("assigned_to")
+            )
+            if not user_is_admin and not (created_by_match or assigned_to_match):
+                _deny_practice_mutation(
+                    practice_id,
+                    current_user,
+                    "You don't have permission to add documents to this practice",
+                )
+
+            try:
+                slot = await add_card_document(
+                    conn,
+                    practice_id,
+                    payload.document_type,
+                    current_user.get("email", "system"),
+                )
+            except CardDocumentRefused as refused:
+                if refused.code == "practice_not_found":
+                    raise HTTPException(status_code=404, detail="Practice not found") from refused
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": refused.code, "message": refused.message},
+                ) from refused
+
+        logger.info("Card document %s added on practice %s", slot["id"], practice_id)
+        try:
+            await invalidate_cache("zantara:crm_practices_stats:*")
+        except Exception as cache_error:
+            logger.warning(
+                "Card document %s: stats cache not invalidated (%s)",
+                slot["id"],
+                type(cache_error).__name__,
+            )
+        return _slot_response(slot)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to add a card document: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

@@ -313,6 +313,41 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "add_document_from_card",
+   "target": "logger.info",
+   "message": "'Card document %s added on practice %s'",
+   "args": [
+    "slot['id']",
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "add_document_from_card",
+   "target": "logger.warning",
+   "message": "'Card document %s: stats cache not invalidated (%s)'",
+   "args": [
+    "slot['id']",
+    "type(cache_error).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "add_document_from_card",
+   "target": "logger.error",
+   "message": "'Failed to add a card document: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "add_document_to_practice",
    "target": "log_success",
    "message": "'Added document to practice'",
@@ -469,6 +504,17 @@
    "function": "delete_required_document",
    "target": "logger.error",
    "message": "'Failed to delete required document: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "get_card_documents",
+   "target": "logger.error",
+   "message": "'Failed to get card documents: %s'",
    "args": [
     "type(e).__name__"
    ],
