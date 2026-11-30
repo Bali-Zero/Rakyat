@@ -19,6 +19,7 @@ from fastapi import BackgroundTasks
 from backend.app.services.hr import delivery_bonus as bonus
 from backend.db.migration_base import extract_dependencies, split_migration_sql
 from backend.services.crm import practice_delivery as service
+from backend.services.invoicing.invoice_company import link_lock_key
 from backend.tests.db.test_kita_document_delivery_pg import final_file, pool  # noqa: F401
 from backend.tests.migrations.test_tax_october_processes_403_pg import (
     CHILDREN,
@@ -150,6 +151,17 @@ async def test_2_the_two_rows_have_the_shape_and_a_second_run_adds_nothing(pool)
             meta = json.loads(r["metadata"]) if isinstance(r["metadata"], str) else r["metadata"]
             assert meta["manual_tax_process"]["fiscal_month"] == "2026-10"
             assert meta["manual_tax_process"]["migration"] == 404
+        literal = {  # written out here, not derived from the migration's batch
+            523: (2631, 6_000_000, "4db68732-1f66-420e-93f7-cedcad404779"),
+            12289: (1587, 6_000_000, "5d63fe86-4b88-4ee0-be9b-18bf5996ee91"),
+        }
+        assert {r["client_id"] for r in rows} == set(literal)
+        for r in rows:
+            company, fee, member = literal[r["client_id"]]
+            assert (r["code"], r["invoice_company_id"], float(r["quoted_price"])) == (
+                "tax_close_pma_company", company, fee,
+            )  # fmt: skip
+            assert r["assigned_to"] == _email(member)
         for table in ("invoices", "practice_status_log", "activity_log", "hr_bonus_ledger"):
             assert await conn.fetchval(f"SELECT count(*) FROM {table}") == 0, table
         again = await _forward(conn, _split("404")[0])
@@ -200,9 +212,12 @@ async def test_3d_a_row_that_cannot_be_inserted_raises_and_leaves_nothing(pool) 
 
 
 @pytest.mark.asyncio
-async def test_4_the_first_proof_completes_and_books_the_receipt_with_no_invoice(pool) -> None:  # noqa: F811
+@pytest.mark.parametrize("client_id", [523, 12289])
+async def test_4_the_first_proof_completes_and_books_the_receipt_with_no_invoice(
+    pool, client_id
+) -> None:  # noqa: F811
     async with pool.acquire() as conn:
-        row = (await _ready(conn))[0]
+        row = next(r for r in await _ready(conn) if r["client_id"] == client_id)
     user = {"email": row["assigned_to"], "role": "consultant"}
     opened = await _state(pool, row["id"], user)
     assert len(opened["slots"]) == 4  # the catalogue's four upload boxes
@@ -399,37 +414,59 @@ async def test_7e_a_second_run_adds_neither_a_practice_nor_a_link(pool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_8a_the_rollback_removes_the_marker_link_with_its_practice(pool) -> None:  # noqa: F811
+async def test_8_the_rollback_removes_the_practices_and_never_the_link(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
         await _ready(conn)
-        before = await conn.fetchval("SELECT count(*) FROM client_company_links")
-        await conn.execute(_split("404")[1])
-        assert await _rows(conn) == [] and await _link(conn) is None
-        assert await conn.fetchval("SELECT count(*) FROM client_company_links") == before - 1
-
-
-@pytest.mark.asyncio
-async def test_8b_a_surviving_guarded_practice_keeps_the_link(pool) -> None:  # noqa: F811
-    async with pool.acquire() as conn:
-        rows = await _ready(conn)
-        guarded = next(r for r in rows if r["client_id"] == NEW_CLIENT)
-        await conn.execute(CHILDREN["slot"], guarded["id"], guarded["code"])
-        await conn.execute(_split("404")[1])
-        assert [r["id"] for r in await _rows(conn)] == [guarded["id"]]
-        assert await _link(conn) is not None
-
-
-@pytest.mark.asyncio
-async def test_8c_a_link_without_the_marker_is_never_touched(pool) -> None:  # noqa: F811
-    async with pool.acquire() as conn:
-        await _ready(conn)
-        await conn.execute(
-            "UPDATE client_company_links SET notes='edited by staff' WHERE client_id=$1", NEW_CLIENT
-        )
         before = (await _link(conn))["j"]
         await conn.execute(_split("404")[1])
         assert await _rows(conn) == []
         assert (await _link(conn))["j"] == before
+
+
+@pytest.mark.asyncio
+async def test_9a_the_block_waits_for_the_link_lock_the_product_writers_take(pool) -> None:  # noqa: F811
+    async with pool.acquire() as setup_conn:
+        await _prepare(setup_conn)
+        await _seed4(setup_conn)
+    holder, runner = await pool.acquire(), await pool.acquire()
+    tx = holder.transaction()
+    task = None
+    try:
+        await tx.start()
+        await holder.execute(
+            "SELECT pg_advisory_xact_lock(hashtext($1))", link_lock_key(NEW_CLIENT, NEW_COMPANY)
+        )
+        backend = await runner.fetchval("SELECT pg_backend_pid()")
+        task = asyncio.create_task(runner.execute(_split("404")[0]))
+        for _ in range(200):  # bounded
+            waiting = await pool.fetchrow(
+                "SELECT wait_event_type, wait_event FROM pg_stat_activity WHERE pid=$1", backend
+            )
+            if (waiting["wait_event_type"], waiting["wait_event"]) == ("Lock", "advisory"):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the migration never waited on the link advisory lock")
+        await tx.commit()
+        await asyncio.wait_for(task, 10)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+        await pool.release(holder)
+        await pool.release(runner)
+    async with pool.acquire() as conn:
+        assert len(await _rows(conn)) == 2
+        assert (await _link(conn))["notes"] == MARKER
+
+
+def test_9b_the_lock_key_in_the_sql_is_the_one_link_lock_key_builds() -> None:
+    text = FILE_404.read_text(encoding="utf-8")
+    found = re.search(
+        r"pg_advisory_xact_lock\(hashtext\('([^']+)' \|\| r\.client_id \|\| '([^']*)' \|\| r\.company_id\)\)",
+        text,
+    )
+    assert found, "the advisory lock call of the link INSERT is missing"
+    assert f"{found.group(1)}1{found.group(2)}2" == link_lock_key(1, 2)
 
 
 @pytest.mark.asyncio

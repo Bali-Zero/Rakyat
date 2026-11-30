@@ -25,7 +25,8 @@
 -- client_company_links row (role 'commissioner', 50.00 percent, status 'active', a marker in notes) before it
 -- checks the link. An existing link of any status is left untouched (ON CONFLICT DO NOTHING). A client must exist
 -- and not be soft-deleted. If any later validation raises, the link goes away with the transaction; on the NOTICE
--- path nothing at all is inserted.
+-- path nothing at all is inserted. Before the link INSERT the block takes the advisory lock the product's own link
+-- writers take (key 'invoice-company:link:<client>:<company>'), so it serialises with them.
 --
 -- Locks: the block takes row share locks (FOR SHARE) on the reference rows it validates (client, company, link,
 -- practice type, team member) for one short transaction, and no table-level lock beyond what an INSERT takes
@@ -34,8 +35,9 @@
 --
 -- ROLLBACK, exactly (locks the candidates first): the rows carrying these keys that are still on_process, with
 -- no delivery slot, no completion record, no bonus event and no ledger row, are deleted. A row that moved on
--- keeps its state; a row of 403 is never touched. The link the block inserted is deleted only if it still carries
--- its marker and no practice of that client and company remains.
+-- keeps its state; a row of 403 is never touched. The rollback NEVER deletes the link: it records a fact of the
+-- company deed that other practices and writers may rely on, and removing a link is a staff action in the CRM
+-- (its route takes the same lock); a rollback of this file removes only the practices it inserted.
 DO $$
 DECLARE
     batch CONSTANT jsonb := '[
@@ -85,6 +87,8 @@ BEGIN
             IF NOT FOUND THEN reason := 'company missing'; END IF;
         END IF;
         IF reason IS NULL THEN
+            -- The key every writer of this link takes (link_lock_key in services/invoicing/invoice_company.py).
+            PERFORM pg_advisory_xact_lock(hashtext('invoice-company:link:' || r.client_id || ':' || r.company_id));
             INSERT INTO client_company_links (client_id, company_id, role, ownership_percentage, status, notes)
             SELECT (l ->> 0)::integer, (l ->> 1)::integer, l ->> 2, (l ->> 3)::numeric, 'active', link_note
               FROM jsonb_array_elements(links) l
@@ -164,13 +168,4 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_completions c WHERE c.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_delivery_bonus_events b WHERE b.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger l WHERE l.practice_id = p.id);
-    -- The link this migration created goes only when it still carries its marker and nothing uses it any more.
-    IF to_regclass('client_company_links') IS NOT NULL THEN
-        DELETE FROM client_company_links k
-         WHERE k.notes = 'Commissioner per the company deed; linked by migration 404 (owner order 2026-11-30)'
-           AND NOT EXISTS (SELECT 1 FROM practices q
-                            WHERE q.client_id = k.client_id AND q.invoice_company_id = k.company_id)
-           AND NOT EXISTS (SELECT 1 FROM practice_delivery_slots s JOIN practices q ON q.id = s.practice_id
-                            WHERE q.client_id = k.client_id AND s.company_id = k.company_id);
-    END IF;
 END $$;
