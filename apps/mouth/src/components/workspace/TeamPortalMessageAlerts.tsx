@@ -13,6 +13,10 @@ export function TeamPortalMessageAlerts() {
   const isPending = data?.total_pending !== undefined;
   const count = isPending ? data?.total_pending : data?.total_unread;
   const clients = isPending ? data?.pending_by_client : data?.by_client;
+  // Conversations assigned to someone else, sent only to a caller who sees the
+  // whole book: oversight, never part of the caller's own reminder.
+  const teamCount = data?.team_total_pending ?? 0;
+  const teamClients = data?.team_pending_by_client ?? [];
 
   useEffect(() => {
     if (!open) return;
@@ -33,7 +37,7 @@ export function TeamPortalMessageAlerts() {
     };
   }, [open]);
 
-  if (!count && !isError) return null;
+  if (!count && !teamCount && !isError) return null;
 
   return (
     <div ref={root} className="relative shrink-0">
@@ -45,7 +49,9 @@ export function TeamPortalMessageAlerts() {
             ? isPending
               ? `${count} client${count === 1 ? "" : "s"} awaiting a reply`
               : `${count} unread client messages`
-            : "Client messages unavailable"
+            : teamCount
+              ? `${teamCount} team conversation${teamCount === 1 ? "" : "s"} awaiting a reply`
+              : "Client messages unavailable"
         }
         aria-expanded={open}
         aria-controls={open ? "team-portal-messages" : undefined}
@@ -70,12 +76,16 @@ export function TeamPortalMessageAlerts() {
         <span role="status" aria-live="polite">
           {count
             ? `${count} ${isPending ? "to reply" : "new"}`
-            : "Messages unavailable"}
+            : teamCount
+              ? `${teamCount} in team`
+              : "Messages unavailable"}
         </span>
         {count ? (
           <span className="hidden lg:inline">
             {isPending ? "client conversations" : "client messages"}
           </span>
+        ) : teamCount ? (
+          <span className="hidden lg:inline">awaiting a reply</span>
         ) : null}
       </button>
       {open && (
@@ -83,14 +93,18 @@ export function TeamPortalMessageAlerts() {
           id="team-portal-messages"
           className="fixed inset-x-3 top-14 z-50 mt-2 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-80 max-h-[70vh] overflow-y-auto rounded-xl border border-[var(--bz-border)] bg-[var(--surface-overlay)] p-3 shadow-xl text-[var(--tx-primary)]"
         >
-          <h2 className="font-semibold">
-            {isPending ? "Awaiting your reply" : "Client messages"}
-          </h2>
-          <p className="mb-2 text-xs text-[var(--tx-secondary)]">
-            {isPending
-              ? "The reminder stays until you reply."
-              : "Open a conversation to read and reply."}
-          </p>
+          {count || !teamCount ? (
+            <>
+              <h2 className="font-semibold">
+                {isPending ? "Awaiting your reply" : "Client messages"}
+              </h2>
+              <p className="mb-2 text-xs text-[var(--tx-secondary)]">
+                {isPending
+                  ? "The reminder stays until you reply."
+                  : "Open a conversation to read and reply."}
+              </p>
+            </>
+          ) : null}
           {isError && (
             <p role="alert" className="my-2 text-sm">
               {data
@@ -136,6 +150,48 @@ export function TeamPortalMessageAlerts() {
                   : "Showing the 10 conversations with most unread messages. More appear as these are read."}
               </p>
             )}
+          {teamCount > 0 && (
+            <section
+              aria-labelledby="team-portal-messages-team"
+              className={
+                count
+                  ? "mt-3 border-t border-[var(--bz-border)] pt-3"
+                  : undefined
+              }
+            >
+              <h3
+                id="team-portal-messages-team"
+                className="text-sm font-semibold text-[var(--tx-secondary)]"
+              >
+                Team
+              </h3>
+              <p className="mb-2 text-xs text-[var(--tx-secondary)]">
+                Assigned to others. Not counted in your reminder.
+              </p>
+              {teamClients.map((client) => (
+                <Link
+                  key={client.client_id}
+                  href={`/clients/${client.client_id}?tab=overview#portal-messages`}
+                  prefetch={false}
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-12 items-center justify-between gap-3 border-t border-[var(--bz-border)] py-2 text-sm text-[var(--tx-secondary)] focus-ring"
+                >
+                  <span className="min-w-0 break-words">
+                    {client.client_name}
+                    <span className="block text-xs">
+                      {client.assigned_to_name ?? "Unassigned"}
+                    </span>
+                  </span>
+                  <span className="shrink-0">Open →</span>
+                </Link>
+              ))}
+              {teamCount > teamClients.length && (
+                <p className="text-xs text-[var(--tx-secondary)]">
+                  Showing the 10 oldest conversations.
+                </p>
+              )}
+            </section>
+          )}
         </div>
       )}
     </div>

@@ -715,3 +715,52 @@ describe("the cockpit header, parity with the old stepper", () => {
     },
   );
 });
+
+describe("why Processing is locked, written on the page (K140)", () => {
+  const TEXT =
+    "Processing dimulai otomatis setelah Accounting mengonfirmasi pembayaran lunas. Status pembayaran saat ini: ";
+
+  const drawPage = async (cockpit: boolean, over: Partial<Practice>) => {
+    if (cockpit) showCockpit();
+    const served = practice({ status: "sending_invoice", ...over });
+    serve({ practice: served });
+    render(<CaseDetailPage />);
+    await screen.findByTestId("documents-change");
+  };
+
+  describe.each([
+    ["the old stepper", false],
+    ["the cockpit header", true],
+  ])("under %s", (_, cockpit) => {
+    it.each([
+      ["unpaid", "belum dibayar"],
+      ["partial", "dibayar sebagian"],
+      ["paid", "tercatat lunas, menunggu konfirmasi Accounting"],
+      [undefined, "belum dibayar"],
+    ])("says it and the payment status %s", async (payment, words) => {
+      await drawPage(cockpit, {
+        payment_status: payment as Practice["payment_status"],
+      });
+      const note = screen.getByTestId("processing-lock-note");
+      expect(note).toBeVisible();
+      expect(note).toHaveTextContent(`${TEXT}${words}.`);
+      expect(note.closest("button")).toBeNull();
+    });
+
+    it("says it for a legacy status folded into the Invoice stage", async () => {
+      await drawPage(cockpit, { status: "waiting_payment" });
+      expect(screen.getByTestId("processing-lock-note")).toBeVisible();
+    });
+
+    it.each([
+      "inquiry",
+      "waiting_documents",
+      "on_process",
+      "completed",
+      "cancelled",
+    ])("says nothing for a practice in %s", async (status) => {
+      await drawPage(cockpit, { status });
+      expect(screen.queryByTestId("processing-lock-note")).toBeNull();
+    });
+  });
+});

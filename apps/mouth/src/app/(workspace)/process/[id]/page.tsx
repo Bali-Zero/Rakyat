@@ -59,6 +59,7 @@ import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
+import { ProcessingLockNote } from "./ProcessingLockNote";
 import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
@@ -1360,6 +1361,11 @@ function StaffProcessDetail({
         );
       })()}
       </>}</>
+
+      <ProcessingLockNote
+        status={practice.status}
+        paymentStatus={practice.payment_status}
+      />
 
       {cockpitShown && (
         <PracticeFactsStrip
