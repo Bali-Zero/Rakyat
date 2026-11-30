@@ -459,7 +459,7 @@ async def test_on_serves_the_pool_hits_rerank_3_ranks_highest_in_its_order(
     )
     with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
         hits = await search()
-    assert query_limits(wired) == (20, [60, 60])
+    assert query_limits(wired) == (50, [150, 150])
     pool = pool_points(wired)
     assert len(pool) == 8
     (body,) = wired.reranked
@@ -488,8 +488,8 @@ async def test_a_limit_above_the_pool_size_takes_a_pool_of_limit(db, wired, monk
     wired.rerank = lambda body: rows_response(
         [{"index": i, "relevance_score": SCORES[i]} for i in LISTED]
     )
-    hits = await search(limit=25)
-    assert query_limits(wired) == (25, [75, 75])
+    hits = await search(limit=60)
+    assert query_limits(wired) == (60, [180, 180])
     pool = pool_points(wired)
     assert [h["id"] for h in hits] == [str(pool[i].id) for i in RERANKED]
 
@@ -681,3 +681,20 @@ async def test_the_key_goes_only_into_the_header_never_into_a_log(
     assert rerank_lines(caplog) and all(
         sentinel not in r.getMessage() and QUESTION not in r.getMessage() for r in caplog.records
     )
+
+
+async def test_a_pool_of_fifty_is_sent_whole_and_served_in_rerank_order(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    assert lex_served.RERANK_POOL == 50
+    world(db, n=50)
+    wanted = list(reversed(range(50)))
+    wired.rerank = lambda body: rows_response(
+        [{"index": i, "relevance_score": 1.0 + n} for n, i in enumerate(wanted[::-1])][::-1]
+    )
+    hits = await search(limit=50)
+    assert query_limits(wired) == (50, [150, 150])
+    pool = pool_points(wired)
+    assert len(pool) == 50
+    (body,) = wired.reranked
+    assert len(body["documents"]) == 50 and body["top_k"] == 50
+    assert [h["id"] for h in hits] == [str(pool[i].id) for i in wanted]
