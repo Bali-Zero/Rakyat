@@ -25,11 +25,9 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
 BATCH_SHA256 = (
-    "8541cb55db7176dc55c6a525e0c586a997a3722e0d1600374a6c91ffff0f31eb"  # pragma: allowlist secret
+    "7020d85b70af1b4d9a38a649b6ceac3660114f8e522fee344bb9afee12e32163"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
-NOT_ASKED_OF_EVERYONE = ("other_passport_5yr", "other_epassport_5yr")
-TEN_YEAR = ("other_passport_10yr", "other_epassport_10yr")
 
 _TOKEN = re.compile(r"'(?:[^']|'')*'|NULL|true|false|\d+")
 _CODE_LINE = re.compile(r"^    '([a-z0-9_]+)',?$")
@@ -113,7 +111,7 @@ def test_forward_card_rows_equal_the_reviewed_cards() -> None:
     assert _rows(cards) == [
         [c["code"], c["block"], c["visa_type_code"], c["stage"]] for c in _batch()
     ]
-    assert [c["visa_type_code"] for c in _batch()] == [None] * 7
+    assert {c["visa_type_code"] for c in _batch()} == {None}
     assert "true, 'migration_411'" in cards
     assert all(c["active"] is True for c in _batch())
 
@@ -125,13 +123,13 @@ def test_forward_document_rows_equal_the_reviewed_list_per_card_in_order() -> No
         for c in _batch()
         for position, d in enumerate(c["documents"], start=1)
     ]
-    assert len(_rows(documents)) == 86
+    assert len(_rows(documents)) == 44
 
 
-def test_every_statement_is_scoped_to_exactly_the_seven_codes() -> None:
+def test_every_statement_is_scoped_to_exactly_the_codes_of_the_batch() -> None:
     forward, rollback = _halves()
     codes = [c["code"] for c in _batch()]
-    assert len(codes) == len(set(codes)) == 7
+    assert len(codes) == len(set(codes)) == 3
     cards, documents = _forward()
     assert sorted({row[0] for row in _rows(cards)}) == sorted(codes)
     assert sorted({row[0] for row in _rows(documents)}) == sorted(codes)
@@ -139,7 +137,8 @@ def test_every_statement_is_scoped_to_exactly_the_seven_codes() -> None:
     assert [sorted(codes_) for codes_ in _code_lists(rollback)] == [sorted(codes)] * 3
 
 
-def test_the_batch_creates_cards_and_replaces_none() -> None:
+def test_no_code_of_the_batch_is_a_card_of_an_earlier_batch() -> None:
+    # The executed form is the Postgres case "a card that existed before is left as it was".
     earlier = {c["code"] for c in _earlier_cards()}
     assert earlier
     assert not earlier & {c["code"] for c in _batch()}
@@ -202,36 +201,15 @@ def test_the_client_text_carries_no_staff_only_wording() -> None:
 
 def test_the_paired_cards_ask_the_same_documents() -> None:
     cards = _by_code()
-    for a, b in (
-        ("visa_c22_internship_60d", "visa_c22_internship_180d"),
-        ("other_passport_5yr", "other_epassport_5yr"),
-        ("other_passport_10yr", "other_epassport_10yr"),
-    ):
+    for a, b in (("visa_c22_internship_60d", "visa_c22_internship_180d"),):
         assert cards[a]["documents"] == cards[b]["documents"], (a, b)
         assert cards[a]["documents"]
 
 
-def test_a_ten_year_passport_card_has_no_row_of_a_child_under_17() -> None:
-    cards = _by_code()
-    for code in TEN_YEAR:
-        documents = cards[code]["documents"]
-        keys = {d["document_type"] for d in documents}
-        assert not keys & {"birth_certificate", "parent_id_cards", "parent_passport"}, code
-        assert not [d for d in documents if "under 17" in d["client_text"]], code
-        asked = [d for d in documents if d["condition_text"] is None]
-        assert [d["document_type"] for d in asked] == ["id_card"], code
-        assert "17 or older, or married" in asked[0]["client_text"], code
-
-
-def test_only_the_two_five_year_passport_cards_ask_nothing_of_every_applicant() -> None:
-    # A decision, not an accident: a new passport and a replacement, an adult and a child, ask
-    # different papers, so no paper is asked of everyone on these two cards.
+def test_every_card_asks_at_least_one_document_of_every_applicant() -> None:
+    # A card with none would seed an empty practice.
     for card in _batch():
-        asked = [d for d in card["documents"] if d["condition_text"] is None]
-        if card["code"] in NOT_ASKED_OF_EVERYONE:
-            assert not asked, card["code"]
-        else:
-            assert asked, card["code"]
+        assert [d for d in card["documents"] if d["condition_text"] is None], card["code"]
 
 
 def test_the_migration_is_data_only_and_never_deletes_by_code_alone() -> None:

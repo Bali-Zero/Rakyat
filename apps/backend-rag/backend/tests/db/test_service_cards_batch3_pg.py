@@ -57,7 +57,7 @@ async def _after_408(conn, *, without: str | None = None) -> None:
     await conn.execute(
         "CREATE TABLE practice_types (id serial PRIMARY KEY, code varchar UNIQUE, is_active boolean)"
     )
-    # The seven codes of this batch are not in the seed: they get a practice type of their own.
+    # The codes of this batch are not in the seed: they get a practice type of their own.
     codes = [c["code"] for c in SEED] + BATCH_CODES
     await conn.executemany(
         f"INSERT INTO {SCHEMA}.practice_types (code, is_active) VALUES ($1, true)",
@@ -138,6 +138,14 @@ async def _request_row(conn, code: str, created_by: str | None) -> None:
         code,
         created_by,
     )
+    # What the document-request loop does to the card when a row is added (`_TOUCH_CARD` of
+    # document_requests.py): it stamps the reviewer. The loop always has a reviewer name.
+    await conn.execute(
+        f"UPDATE {SCHEMA}.service_cards SET updated_by = $2, updated_at = now() "
+        f"WHERE practice_type_id = (SELECT id FROM {SCHEMA}.practice_types WHERE code = $1)",
+        code,
+        created_by or "reviewer_loop",
+    )
 
 
 @pytest.mark.asyncio
@@ -149,9 +157,9 @@ async def test_executed_batch_equals_the_reviewed_list_and_leaves_the_other_card
     await db_tx.execute(_halves(MIGRATION_411)[0])
     after = await _state(db_tx)
 
-    assert len(BATCH) == 7 and len(CODES_NOT_IN_THE_SEED) == 7
+    assert len(BATCH) == len(CODES_NOT_IN_THE_SEED) == 3
     assert not set(BATCH_CODES) & set(before)
-    assert len(after) == len(before) + 7
+    assert len(after) == len(before) + len(BATCH)
     for card in BATCH:
         got = after[card["code"]]
         assert got["active"] is True, card["code"]
@@ -200,7 +208,7 @@ async def test_a_card_that_existed_before_is_left_as_it_was_in_both_directions(d
     assert after[old] == before[old]
     for card in BATCH[1:]:
         assert after[card["code"]]["documents"] == _want(card), card["code"]
-    assert len(after) == len(before) + 6
+    assert len(after) == len(before) + len(BATCH) - 1
     assert _others(after, BATCH_CODES[1:]) == before
 
     await db_tx.execute(rollback)
@@ -213,9 +221,12 @@ async def test_a_reviewer_row_keeps_its_card_through_the_rollback(db_tx) -> None
     before = await _state(db_tx)
     forward, rollback = _halves(MIGRATION_411)
     await db_tx.execute(forward)
-    named, anonymous = BATCH_CODES[0], BATCH_CODES[3]
+    named, anonymous = BATCH_CODES[0], BATCH_CODES[2]
     await _request_row(db_tx, named, "reviewer")
     await _request_row(db_tx, anonymous, None)
+    stamped = await _state(db_tx)
+    for code in (named, anonymous):
+        assert stamped[code]["updated_by"] != "migration_411", code
 
     await db_tx.execute(rollback)
     after = await _state(db_tx)
@@ -229,6 +240,33 @@ async def test_a_reviewer_row_keeps_its_card_through_the_rollback(db_tx) -> None
 
 
 @pytest.mark.asyncio
+async def test_rows_a_reviewer_switched_off_still_go_with_the_rollback(db_tx) -> None:
+    await _after_408(db_tx)
+    before = await _state(db_tx)
+    forward, rollback = _halves(MIGRATION_411)
+    await db_tx.execute(forward)
+    first, second, third = BATCH_CODES
+    await db_tx.execute(
+        f"UPDATE {SCHEMA}.service_card_documents d SET active = false "
+        f"FROM {SCHEMA}.practice_types pt WHERE pt.id = d.practice_type_id "
+        f"AND pt.code = ANY($1::text[]) AND d.created_by = 'migration_411'",
+        [first, second],
+    )
+    await _request_row(db_tx, second, "reviewer")
+    switched = await _state(db_tx)
+    assert not any(d["active"] for d in switched[first]["documents"])
+
+    await db_tx.execute(rollback)
+    after = await _state(db_tx)
+    assert first not in after and third not in after
+    assert after[second]["active"] is False
+    assert [(d["document_type"], d["created_by"]) for d in after[second]["documents"]] == [
+        ("zz_reviewer_only", "reviewer")
+    ]
+    assert _others(after, [second]) == _others(before, [second])
+
+
+@pytest.mark.asyncio
 async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail(db_tx) -> None:
     absent = BATCH_CODES[2]
     await _after_408(db_tx, without=absent)
@@ -239,7 +277,7 @@ async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail
     after = await _state(db_tx)
     assert absent not in after
     assert {code for code in after if code in BATCH_CODES} == set(BATCH_CODES) - {absent}
-    assert len(after) == len(before) + 6
+    assert len(after) == len(before) + len(BATCH) - 1
     assert _others(after) == before
     assert (
         await db_tx.fetchval(
@@ -261,7 +299,7 @@ async def test_the_forward_half_run_twice_changes_nothing_the_second_time(db_tx)
     await db_tx.execute(forward)
     assert await _state(db_tx) == state
     assert await _ids(db_tx) == ids
-    assert sum(len(c["documents"]) for code, c in state.items() if code in BATCH_CODES) == 86
+    assert sum(len(c["documents"]) for code, c in state.items() if code in BATCH_CODES) == 44
 
 
 @pytest.mark.asyncio
@@ -292,4 +330,28 @@ async def test_a_new_practice_of_every_card_is_seeded_with_its_always_asked_rows
         assert [tuple(r.values()) for r in slots] == [
             (d["document_type"], d["label"], d["client_text"], True) for d in asked
         ], card["code"]
-    assert counts == [7, 7, 5, 0, 1, 0, 1]
+    assert counts == [7, 7, 5]
+
+
+@pytest.mark.asyncio
+async def test_the_slots_of_a_practice_seeded_from_a_card_outlive_the_rollback(
+    db_tx, monkeypatch
+) -> None:
+    await _after_408(db_tx)
+    forward, rollback = _halves(MIGRATION_411)
+    await db_tx.execute(forward)
+    await db_tx.execute(SLOTS_DDL)
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", "*")
+    types = {
+        r["code"]: r["id"]
+        for r in await db_tx.fetch(f"SELECT id, code FROM {SCHEMA}.practice_types")
+    }
+    for practice_id, card in enumerate(BATCH, 1):
+        await seed_required_documents_from_card(db_tx, practice_id, types[card["code"]], "staff")
+    read = f"SELECT * FROM {SCHEMA}.practice_required_documents ORDER BY id"
+    slots = [dict(r) for r in await db_tx.fetch(read)]
+    assert len(slots) == 7 + 7 + 5
+
+    await db_tx.execute(rollback)
+    assert not set(BATCH_CODES) & set(await _state(db_tx))
+    assert [dict(r) for r in await db_tx.fetch(read)] == slots
