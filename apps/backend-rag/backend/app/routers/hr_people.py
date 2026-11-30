@@ -147,13 +147,13 @@ async def list_desk_members(
 
 
 async def _member_desk_target(
-    current_user: dict[str, Any], db_pool: asyncpg.Pool, team_member_id: uuid.UUID, view: str
+    current_user: dict[str, Any], db_pool: asyncpg.Pool, team_member_id: uuid.UUID
 ) -> str:
-    """Authorise a read of another member's desk and record it; returns the member id.
+    """Authorise a read of a member's desk; returns the member id.
 
-    The gate is the closed viewer list, decided from the session's email alone. A member id
-    that names no active staff row is a 404 for a viewer and a 403 for everyone else, so the
-    route never tells a non-viewer which ids exist. The audit row is best effort.
+    The gate is the closed viewer list, decided from the session's email alone, and it is
+    checked before the member is looked up: a non-viewer learns nothing about which ids
+    exist. For a viewer, an id that names no visible staff row is a 404.
     """
     if not can_view_member_desk(current_user):
         raise HTTPException(status_code=403, detail="Member desk access required")
@@ -165,6 +165,13 @@ async def _member_desk_target(
         raise HTTPException(status_code=500, detail="People read failed") from None
     if member_email is None:
         raise HTTPException(status_code=404, detail="No such team member")
+    return member_id
+
+
+async def _record_member_desk_view(
+    current_user: dict[str, Any], db_pool: asyncpg.Pool, member_id: str, view: str
+) -> None:
+    """Record a member read that was actually answered. Best effort: never fails the read."""
     try:
         from backend.services.security.audit_service import SecurityAuditService
 
@@ -179,9 +186,8 @@ async def _member_desk_target(
                 success=True,
                 details={"view": view},
             )
-    except Exception as exc:  # never fail the read because the audit broke
+    except Exception as exc:
         logger.warning("member desk audit failed (%s)", type(exc).__name__)
-    return member_id
 
 
 @router.get("/{team_member_id}/delivery-desk")
@@ -195,10 +201,12 @@ async def get_member_delivery_desk(
     Read-only: there is no member-addressed write. `team_member_id` in the answer is the
     MEMBER's, so a page can tell whose desk it holds.
     """
-    member_id = await _member_desk_target(current_user, db_pool, team_member_id, "delivery-desk")
+    member_id = await _member_desk_target(current_user, db_pool, team_member_id)
     async with db_pool.acquire() as conn:
         async with conn.transaction(isolation="repeatable_read", readonly=True):
-            return await delivery_desk(conn, member_id)
+            desk = await delivery_desk(conn, member_id)
+    await _record_member_desk_view(current_user, db_pool, member_id, "delivery-desk")
+    return desk
 
 
 @router.get("/{team_member_id}/proof-reminder")
@@ -207,14 +215,19 @@ async def get_member_proof_reminder(
     current_user: dict[str, Any] = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
-    """That member's proof reminder, the shape `/api/hr/me/proof-reminder` gives them."""
-    member_id = await _member_desk_target(current_user, db_pool, team_member_id, "proof-reminder")
+    """That member's proof reminder, the shape `/api/hr/me/proof-reminder` gives them, plus
+    `team_member_id` (the MEMBER's) so a page can tell whose reminder it holds."""
+    member_id = await _member_desk_target(current_user, db_pool, team_member_id)
     async with db_pool.acquire() as conn:
         async with conn.transaction(isolation="repeatable_read", readonly=True):
             emp = await payroll_member(conn, member_id)
-            if not emp:
-                return {"bonus_month": None, "proofs_until": None, "practices": []}
-            return await proof_reminder_alert(conn, emp["id"])
+            reminder = (
+                await proof_reminder_alert(conn, emp["id"])
+                if emp
+                else {"bonus_month": None, "proofs_until": None, "practices": []}
+            )
+    await _record_member_desk_view(current_user, db_pool, member_id, "proof-reminder")
+    return {**reminder, "team_member_id": member_id}
 
 
 @router.get("/{team_member_id}/overview", response_model=PersonOverview)

@@ -106,6 +106,60 @@ async def test_a_viewer_reads_the_members_proof_reminder(doubles: dict[str, Any]
     assert resp.status_code == 200
     assert doubles["payroll"].await_args.args[1] == MEMBER_ID
     assert doubles["reminder"].await_args.args[1] == 42
+    assert resp.json()["team_member_id"] == MEMBER_ID
+
+
+@pytest.mark.asyncio
+async def test_a_member_off_payroll_gets_an_empty_reminder_that_still_names_them(
+    doubles: dict[str, Any],
+) -> None:
+    doubles["payroll"].return_value = None
+    resp = await _get(_app("zero@balizero.com"), f"{BASE}/proof-reminder")
+    assert resp.json() == {
+        "bonus_month": None,
+        "proofs_until": None,
+        "practices": [],
+        "team_member_id": MEMBER_ID,
+    }
+    doubles["reminder"].assert_not_awaited()
+
+
+@pytest.mark.parametrize("view", ["delivery-desk", "proof-reminder"])
+@pytest.mark.asyncio
+async def test_a_read_that_fails_is_not_recorded_as_a_view(
+    doubles: dict[str, Any], view: str
+) -> None:
+    doubles["desk"].side_effect = RuntimeError("db down")
+    doubles["payroll"].side_effect = RuntimeError("db down")
+    app = _app("zero@balizero.com")
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as c:
+        resp = await c.get(f"{BASE}/{view}")
+    assert resp.status_code == 500
+    doubles["audit"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_member_is_404_on_the_reminder_too(doubles: dict[str, Any]) -> None:
+    doubles["people"].member_email = AsyncMock(return_value=None)
+    resp = await _get(_app("zero@balizero.com"), f"{BASE}/proof-reminder")
+    assert resp.status_code == 404
+    doubles["payroll"].assert_not_awaited()
+    doubles["audit"].assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("email", "role"), [("zero@balizero.com", "client"), ("someone@example.test", "admin")]
+)
+@pytest.mark.asyncio
+async def test_the_member_list_refuses_a_client_session_and_a_role_claim(
+    doubles: dict[str, Any], email: str, role: str
+) -> None:
+    doubles["people"].roster = AsyncMock(return_value=[])
+    resp = await _get(_app(email, role), "/api/hr/people/desk-members")
+    assert resp.status_code == 403
+    doubles["people"].roster.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
