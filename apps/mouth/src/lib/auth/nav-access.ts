@@ -23,9 +23,9 @@ const INTELLIGENCE_EXTRA_EMAILS: ReadonlySet<string> = new Set([
   "damar@balizero.com",
 ]);
 
-// MUST stay in sync with backend `LKPM_ASSIGNEES`
-// (apps/backend-rag/backend/app/routers/lkpm.py), the set `_is_lkpm_staff`
-// admits besides the CRM admins.
+// MUST stay in sync with backend `LKPM_ASSIGNEES` and `LKPM_STAFF_VIEWERS`
+// (apps/backend-rag/backend/app/routers/lkpm.py), the two sets
+// `_is_lkpm_staff` admits besides the CRM admins.
 const LKPM_STAFF_EMAILS: ReadonlySet<string> = new Set([
   "kadek.tax@balizero.com",
   "dewaayu.tax@balizero.com",
@@ -33,6 +33,7 @@ const LKPM_STAFF_EMAILS: ReadonlySet<string> = new Set([
   "krisna@balizero.com",
   "dea@balizero.com",
   "candra@balizero.com",
+  "ari.firda@balizero.com",
 ]);
 
 function normalise(email: string | null | undefined): string {

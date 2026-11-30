@@ -324,6 +324,17 @@ describe("ApiClientBase", () => {
       expect(client.isAdmin()).toBe(true);
     });
 
+    it("should return true for a global admin email whose role is a job title", () => {
+      const profile: UserProfile = {
+        id: "123",
+        email: "Subhi@balizero.com",
+        name: "Growth",
+        role: "AI",
+      };
+      client.setUserProfile(profile);
+      expect(client.isAdmin()).toBe(true);
+    });
+
     it("should return false if no user profile", () => {
       expect(client.isAdmin()).toBe(false);
     });

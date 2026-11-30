@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -20,6 +20,7 @@ import {
   ClipboardCheck,
   BotMessageSquare,
   Receipt,
+  ChevronRight,
 } from "lucide-react";
 import { BZLogo } from "@balizero/core/components/BZLogo";
 import { navigation, NavSection, NavItem } from "@/types/navigation";
@@ -42,6 +43,8 @@ const iconMap: Record<string, React.ElementType> = {
   ClipboardCheck,
   Receipt,
 };
+
+const RAIL_GROUPS_KEY = "kita.rail.open-groups";
 
 interface AppSidebarProps {
   id?: string;
@@ -101,6 +104,34 @@ export function AppSidebar({
     )
     .sort((a, b) => b.length - a.length)[0];
 
+  // Collapsible groups (today: ADMIN) start closed so a long admin rail fits
+  // the screen. The member's choice is remembered per browser; storage can
+  // be unavailable (private window, blocked site data), so it is best-effort.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(RAIL_GROUPS_KEY);
+      const parsed: unknown = stored ? JSON.parse(stored) : null;
+      // Anything but a plain object (null, an array, a string left by an
+      // older build) is ignored: indexing it would throw and take the rail down.
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        setOpenGroups(parsed as Record<string, boolean>);
+    } catch {
+      // Unreadable storage: every collapsible group stays closed.
+    }
+  }, []);
+  const toggleGroup = (title: string, nextOpen: boolean) => {
+    setOpenGroups((previous) => {
+      const next = { ...previous, [title]: nextOpen };
+      try {
+        window.localStorage.setItem(RAIL_GROUPS_KEY, JSON.stringify(next));
+      } catch {
+        // Not remembered, still toggled for this visit.
+      }
+      return next;
+    });
+  };
+
   // Shared border/hairline colour for the workspace rail (K1c-bis): the
   // portal keeps its warm-paper --bz-border unchanged.
   const railEdgeColor = isPortal ? "var(--bz-border)" : "var(--nav-edge)";
@@ -114,10 +145,10 @@ export function AppSidebar({
     // (globals.css --nav-rail-bg, invariant across light/dark — "the rail
     // is ink in BOTH themes"). A copper LEFT RULE still marks the active
     // item, now 3px per the frozen render; the row is text-only (no
-    // icon, no number). The portal branch immediately below is untouched:
+    // icon, no number), 13px and indented a step under its group title. The portal branch immediately below is untouched:
     // paper, an icon, 40px rows.
     const workspaceClassName = cn(
-      "flex items-center gap-[9px] h-[31px] [@media(hover:none)]:h-11 pl-[11px] pr-[9px] mb-[2px] border-l-[3px] text-[11px] font-semibold transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-rule)]",
+      "flex items-center gap-[9px] h-[32px] [@media(hover:none)]:h-11 pl-[18px] pr-[9px] mb-[2px] border-l-[3px] text-[13px] font-semibold transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-rule)]",
       active
         ? "font-bold border-[var(--nav-rule)] bg-[var(--nav-active-wash)]"
         : "border-transparent hover:bg-[var(--nav-active-wash)] hover:text-[var(--nav-fg)]",
@@ -234,24 +265,80 @@ export function AppSidebar({
     );
   };
 
-  const renderNavSection = (section: NavSection, index: number) => (
-    <div key={index}>
-      {section.title && (
-        // More muted section headers — "structure felt not seen"
-        <div
-          className={
-            isPortal
-              ? "text-[9px] font-[650] uppercase tracking-[.16em] text-[var(--tx-secondary)] px-3 pt-[18px] pb-2"
-              : "text-[11px] font-bold uppercase tracking-[0.12em] pt-[9px] px-[11px] pb-1"
-          }
-          style={isPortal ? undefined : { color: "var(--nav-rule)" }}
-        >
-          {section.title}
+  const renderNavSection = (section: NavSection, index: number) => {
+    const workspaceTitleClassName =
+      "text-[11px] font-bold uppercase tracking-[0.12em] pt-[9px] px-[11px] pb-1";
+
+    if (isPortal) {
+      return (
+        <div key={index}>
+          {section.title && (
+            <div className="text-[9px] font-[650] uppercase tracking-[.16em] text-[var(--tx-secondary)] px-3 pt-[18px] pb-2">
+              {section.title}
+            </div>
+          )}
+          {section.items.map(renderNavItem)}
         </div>
-      )}
-      {section.items.map(renderNavItem)}
-    </div>
-  );
+      );
+    }
+
+    // One visible row is not worth a fold: it falls through to the single-row
+    // rendering below, like any other group.
+    if (section.collapsible && section.title && section.items.length > 1) {
+      const title = section.title;
+      // A group holding the current page is open whatever was remembered, so
+      // the active row is never hidden behind a closed title.
+      const holdsActive = section.items.some(
+        (item) => item.href === activeHref,
+      );
+      const open = holdsActive || openGroups[title] === true;
+      const panelId = `${id ?? "rail"}-group-${index}`;
+      return (
+        <div key={index}>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => toggleGroup(title, !open)}
+            className={cn(
+              workspaceTitleClassName,
+              "flex w-full items-center justify-between text-left [@media(hover:none)]:min-h-11 hover:bg-[var(--nav-active-wash)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-rule)]",
+            )}
+            style={{ color: "var(--nav-rule)" }}
+          >
+            {title}
+            <ChevronRight
+              size={13}
+              aria-hidden="true"
+              className={cn("transition-transform", open && "rotate-90")}
+            />
+          </button>
+          <div id={panelId} hidden={!open}>
+            {open && section.items.map(renderNavItem)}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div key={index}>
+        {/* A title over a single row is noise: a one-item group shows the
+            row alone, set off by the same gap a title would take. */}
+        {section.title &&
+          (section.items.length > 1 ? (
+            <div
+              className={workspaceTitleClassName}
+              style={{ color: "var(--nav-rule)" }}
+            >
+              {section.title}
+            </div>
+          ) : (
+            <div aria-hidden="true" className="pt-[9px]" />
+          ))}
+        {section.items.map(renderNavItem)}
+      </div>
+    );
+  };
 
   return (
     <aside
