@@ -10,12 +10,29 @@ from pathlib import Path
 
 import pytest
 
+from backend.app.core.config import settings
+from backend.services.crm.service_cards import seed_required_documents_from_card
+
 BACKEND = Path(__file__).resolve().parents[2]
 MIGRATIONS = BACKEND / "db" / "migrations_v2"
 FIXTURES = BACKEND / "tests" / "unit" / "services" / "crm" / "fixtures"
 MARK = "-- === ROLLBACK ==="
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 SCHEMA = "zz_cards_batch2"
+# The columns the seeder writes, in a table of the scratch schema: the seeder finds it first.
+SLOTS_DDL = f"""
+CREATE TABLE {SCHEMA}.practice_required_documents (
+    id serial PRIMARY KEY,
+    practice_id integer NOT NULL,
+    document_type varchar(50) NOT NULL,
+    document_label varchar(100) NOT NULL,
+    description text,
+    is_required boolean DEFAULT true,
+    status varchar(20) DEFAULT 'pending',
+    created_by varchar(255),
+    UNIQUE (practice_id, document_type)
+)
+"""
 
 
 def _halves(name: str) -> tuple[str, str]:
@@ -257,11 +274,58 @@ async def test_after_rollback_a_reviewer_row_stands_beside_the_restored_rows(db_
 @pytest.mark.asyncio
 async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail(db_tx) -> None:
     absent = BATCH[0]["code"]
+    # A second code keeps its practice type and loses its card: no row may be written for it,
+    # by the forward half or by the rollback (it is the card 396 seeded with the most rows).
+    seeded = {c["code"]: len(c["documents"]) for c in SEED}
+    cardless = max((c["code"] for c in BATCH[1:]), key=seeded.__getitem__)
+    assert seeded[cardless] > 2
     await _after_406(db_tx, without=absent)
+    for table in ("service_card_documents", "service_cards"):
+        await db_tx.execute(
+            f"DELETE FROM {SCHEMA}.{table} t USING {SCHEMA}.practice_types pt "
+            f"WHERE pt.id = t.practice_type_id AND pt.code = $1",
+            cardless,
+        )
+    rows_of_the_cardless = (
+        f"SELECT count(*) FROM {SCHEMA}.service_card_documents d "
+        f"JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id WHERE pt.code = $1"
+    )
     forward, rollback = _halves("407_service_cards_held_batch_2.sql")
     await db_tx.execute(forward)
     after = await _state(db_tx)
-    assert absent not in after
-    assert sum(1 for c in after.values() if c["active"]) == 17 + 18 + 24
+    assert absent not in after and cardless not in after
+    assert await db_tx.fetchval(rows_of_the_cardless, cardless) == 0
+    assert sum(1 for c in after.values() if c["active"]) == 17 + 18 + 23
     await db_tx.execute(rollback)
-    assert sum(1 for c in (await _state(db_tx)).values() if c["active"]) == 17 + 18
+    after = await _state(db_tx)
+    assert cardless not in after
+    assert await db_tx.fetchval(rows_of_the_cardless, cardless) == 0
+    assert sum(1 for c in after.values() if c["active"]) == 17 + 18
+
+
+@pytest.mark.asyncio
+async def test_a_new_practice_of_every_card_is_seeded_with_its_always_asked_rows(
+    db_tx, monkeypatch
+) -> None:
+    await _after_406(db_tx)
+    await db_tx.execute(_halves("407_service_cards_held_batch_2.sql")[0])
+    await db_tx.execute(SLOTS_DDL)
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", "*")
+    types = {
+        r["code"]: r["id"]
+        for r in await db_tx.fetch(f"SELECT id, code FROM {SCHEMA}.practice_types")
+    }
+    for practice_id, card in enumerate(BATCH, 1):
+        asked = [d for d in card["documents"] if d["condition_text"] is None]
+        seeded = await seed_required_documents_from_card(
+            db_tx, practice_id, types[card["code"]], "staff"
+        )
+        assert seeded == len(asked) > 0, card["code"]
+        slots = await db_tx.fetch(
+            f"SELECT document_type, document_label, description, is_required "
+            f"FROM {SCHEMA}.practice_required_documents WHERE practice_id = $1 ORDER BY id",
+            practice_id,
+        )
+        assert [tuple(r.values()) for r in slots] == [
+            (d["document_type"], d["label"], d["client_text"], True) for d in asked
+        ], card["code"]

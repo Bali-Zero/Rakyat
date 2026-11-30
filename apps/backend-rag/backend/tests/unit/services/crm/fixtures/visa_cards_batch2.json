@@ -83,7 +83,7 @@
     {
      "document_type": "dkptka_payment_proof",
      "label": "DKPTKA (DPKK) notification and payment proof",
-     "client_text": "The notification of the foreign-worker levy (DKPTKA, also written DPKK) and the proof that the company paid it.",
+     "client_text": "The notification of the foreign-worker levy (DKPTKA, also written DPKK) and the proof that the company paid it. We and your employer arrange it.",
      "provider": "sponsor",
      "condition_text": null,
      "reuse": "fresh",
@@ -199,8 +199,8 @@
     },
     {
      "document_type": "dkptka_payment_proof",
-     "label": "DPKK notification and payment proof (foreign-worker levy)",
-     "client_text": "The manpower-ministry notification of the foreign-worker levy (DPKK, also written DKPTKA) and the proof that the company paid it. We and your employer arrange it.",
+     "label": "DKPTKA (DPKK) notification and payment proof",
+     "client_text": "The notification of the foreign-worker levy (DKPTKA, also written DPKK) and the proof that the company paid it. We and your employer arrange it.",
      "provider": "sponsor",
      "condition_text": null,
      "reuse": "fresh",
@@ -487,9 +487,9 @@
     },
     {
      "document_type": "commitment_proof",
-     "label": "Commitment evidence: company statements and updated company papers",
-     "client_text": "Only if your permit was granted on a commitment statement (a promise made when applying): the proof that you kept it, such as the company's bank statements for the last 3 months and updated company papers or financial reports. We will tell you exactly which.",
-     "provider": "sponsor",
+     "label": "Proof the commitment was met",
+     "client_text": "Only if your permit was granted on a commitment statement (a promise made when applying): the proof that you kept it, such as your bank statements for the last 3 months, changes to the company deed, the latest financial report or your latest shareholding record. We will tell you exactly which.",
+     "provider": "client",
      "condition_text": "only when the stay permit was granted on a commitment statement (pernyataan komitmen)",
      "reuse": "fresh",
      "source": "official"
@@ -1055,7 +1055,7 @@
     {
      "document_type": "integration_statement",
      "label": "Integration statement (Pernyataan Integrasi), signed",
-     "client_text": "Only if you are 18 or older, or married: your integration statement (Pernyataan Integrasi). We prepare it and you sign it.",
+     "client_text": "Only if you are 18 or older, or married: we prepare your integration statement (Pernyataan Integrasi, a declaration about living in Indonesia) for you to sign.",
      "provider": "us",
      "condition_text": "only when the applicant is 18 or older or married (an unmarried child under 18 is exempt)",
      "reuse": "fresh",
@@ -1271,7 +1271,7 @@
     {
      "document_type": "integration_statement",
      "label": "Integration statement (Pernyataan Integrasi), signed",
-     "client_text": "Only if you are 18 or older, or married: your integration statement (Pernyataan Integrasi). We prepare it and you sign it.",
+     "client_text": "Only if you are 18 or older, or married: we prepare your integration statement (Pernyataan Integrasi, a declaration about living in Indonesia) for you to sign.",
      "provider": "us",
      "condition_text": "only when the applicant is 18 or older or married (an unmarried child under 18 is exempt)",
      "reuse": "fresh",
@@ -1432,8 +1432,8 @@
     },
     {
      "document_type": "income_proof",
-     "label": "Proof of income, USD 60,000 a year / USD 5,000 a month",
-     "client_text": "Proof of income of USD 60,000 a year (USD 5,000 a month), for example a bank account record showing salary or income.",
+     "label": "Proof of income, USD 60,000 a year (USD 5,000 a month)",
+     "client_text": "Proof of income of at least USD 60,000 a year (USD 5,000 a month), for example a bank account record showing your salary or income.",
      "provider": "client",
      "condition_text": null,
      "reuse": "fresh",
@@ -1595,7 +1595,7 @@
     {
      "document_type": "dkptka_payment_proof",
      "label": "DKPTKA (DPKK) notification and payment proof",
-     "client_text": "The notification of the foreign-worker levy (DKPTKA, also written DPKK) and the proof that the company paid it.",
+     "client_text": "The notification of the foreign-worker levy (DKPTKA, also written DPKK) and the proof that the company paid it. We and your employer arrange it.",
      "provider": "sponsor",
      "condition_text": null,
      "reuse": "fresh",
@@ -1955,7 +1955,7 @@
     {
      "document_type": "foreign_resident_id",
      "label": "Foreigner's electronic ID card (e-KTP WNA)",
-     "client_text": "Only if your permanent stay permit has been issued and we are filing the re-entry permit: your electronic identity card for foreign residents (e-KTP).",
+     "client_text": "Only if your permanent stay permit has been issued and we are filing the re-entry permit: your electronic identity card for foreign residents (e-KTP WNA).",
      "provider": "client",
      "condition_text": "only when the practice reaches the re-entry permit step, after the permanent stay permit is issued",
      "reuse": "client_file",
@@ -2117,7 +2117,7 @@
     {
      "document_type": "foreign_resident_id",
      "label": "Foreigner's electronic ID card (e-KTP WNA)",
-     "client_text": "Only if your permanent stay permit has been issued and we are filing the re-entry permit: your electronic identity card for foreign residents (e-KTP).",
+     "client_text": "Only if your permanent stay permit has been issued and we are filing the re-entry permit: your electronic identity card for foreign residents (e-KTP WNA).",
      "provider": "client",
      "condition_text": "only when the practice reaches the re-entry permit step, after the permanent stay permit is issued",
      "reuse": "client_file",
@@ -2215,44 +2215,35 @@
     },
     {
      "document_type": "family_member_permit",
-     "label": "Relative's permanent stay permit",
-     "client_text": "Only if you are joining a spouse or parent who holds a permanent stay permit: a copy of that relative's permanent stay permit.",
+     "label": "Valid permanent stay permit (ITAP) of the spouse or parent you follow",
+     "client_text": "A copy of the valid permanent stay permit (ITAP) of the spouse or parent you follow.",
      "provider": "sponsor",
-     "condition_text": "only when the applicant is the spouse, or the child under 18, of the permanent permit holder",
+     "condition_text": null,
      "reuse": "client_file",
      "source": "official"
     },
     {
      "document_type": "family_member_passport",
-     "label": "Spouse's passport bio page",
-     "client_text": "Only if you are the spouse of the permit holder: the passport photo page of your spouse.",
+     "label": "Passport bio page of the spouse or parent you follow",
+     "client_text": "The passport photo page of the spouse or parent you follow.",
      "provider": "sponsor",
-     "condition_text": "only when the applicant is the spouse of the permanent permit holder",
-     "reuse": "client_file",
-     "source": "official"
-    },
-    {
-     "document_type": "parent_passport",
-     "label": "Parent's passport bio page",
-     "client_text": "Only if you are a child of the permit holder: the passport photo page of your father or mother.",
-     "provider": "sponsor",
-     "condition_text": "only when the applicant is a child under 18 of the permanent permit holder",
+     "condition_text": null,
      "reuse": "client_file",
      "source": "official"
     },
     {
      "document_type": "marriage_certificate",
      "label": "Marriage certificate: your own (spouse) or your parents' (child)",
-     "client_text": "Only if you are the spouse: your marriage certificate. Only if you are a child: your parents' marriage certificate. Bring the original-language version and a version translated into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
+     "client_text": "The marriage certificate: your own if you are joining your spouse, your parents' if you are joining a parent. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
      "provider": "client",
-     "condition_text": "only when the applicant is the spouse of the permanent permit holder, or a child under 18 (then the parents' marriage certificate)",
+     "condition_text": null,
      "reuse": "client_file",
      "source": "official"
     },
     {
      "document_type": "birth_certificate",
      "label": "Birth certificate of the child, original and sworn translation",
-     "client_text": "Only if you are a child of the permit holder: your birth certificate. Bring the original-language version and a version translated into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
+     "client_text": "Only if you are a child of the permit holder: your birth certificate. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
      "provider": "client",
      "condition_text": "only when the applicant is a child under 18 of the permanent permit holder",
      "reuse": "client_file",
@@ -2279,7 +2270,7 @@
     {
      "document_type": "foreign_resident_id",
      "label": "Foreigner's electronic ID card (e-KTP WNA)",
-     "client_text": "Only if your permanent stay permit has been issued and we are filing the re-entry permit: your electronic identity card for foreign residents (e-KTP).",
+     "client_text": "Only if your permanent stay permit has been issued and we are filing the re-entry permit: your electronic identity card for foreign residents (e-KTP WNA).",
      "provider": "client",
      "condition_text": "only when the practice reaches the re-entry permit step, after the permanent stay permit is issued",
      "reuse": "client_file",
@@ -2323,8 +2314,17 @@
     },
     {
      "document_type": "company_deed",
-     "label": "Company deed of establishment and its approval decree (SK)",
-     "client_text": "Only if a new account has to be opened for your company: the company's deed of establishment and the ministry decree that approved it (SK).",
+     "label": "Company deed of establishment",
+     "client_text": "Only if a new account has to be opened for your company: the company's deed of establishment.",
+     "provider": "sponsor",
+     "condition_text": "only when a new account has to be opened: the company has none, or the old one cannot be recovered",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "establishment_decree",
+     "label": "Law-ministry decree of the company (SK Kemenkum)",
+     "client_text": "Only if a new account has to be opened for your company: the law ministry decree (SK Kemenkum) that approved the company.",
      "provider": "sponsor",
      "condition_text": "only when a new account has to be opened: the company has none, or the old one cannot be recovered",
      "reuse": "client_file",
@@ -2540,7 +2540,7 @@
     {
      "document_type": "birth_certificate",
      "label": "Hospital birth letter or birth certificate (original and sworn translation)",
-     "client_text": "A birth letter from the hospital where the child was born, or the child's birth certificate issued by the competent authority, in the original language and with a translation by a sworn translator (not needed if it is in Indonesian or English).",
+     "client_text": "A birth letter from the hospital where the child was born, or the child's birth certificate issued by the competent authority, in the original language and with a translation into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
      "provider": "client",
      "condition_text": null,
      "reuse": "client_file",
@@ -2549,7 +2549,7 @@
     {
      "document_type": "marriage_certificate",
      "label": "Parents' marriage certificate or marriage book",
-     "client_text": "The marriage certificate of the child's parents in the original language, and a translation by a sworn translator (not needed if it is in Indonesian or English).",
+     "client_text": "The marriage certificate of the child's parents in the original language, and a translation into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
      "provider": "client",
      "condition_text": null,
      "reuse": "client_file",

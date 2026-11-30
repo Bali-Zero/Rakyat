@@ -22,7 +22,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
 BATCH_SHA256 = (
-    "a855eaa76334310a16cb2503167291f72159a293e592bc414cfba87959307571"  # pragma: allowlist secret
+    "9f6b73143f938b3b59f9a8fa3d7ebce3dffeb30cf350386ad23b0b2d04d3e241"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 
@@ -153,6 +153,34 @@ def test_rows_fit_the_columns_and_the_checks_of_396() -> None:
 def test_every_card_of_the_batch_asks_at_least_one_document_of_every_applicant() -> None:
     for card in _batch():
         assert any(d["condition_text"] is None for d in card["documents"]), card["code"]
+
+
+def test_a_dependent_practice_asks_the_family_papers_of_every_applicant() -> None:
+    # The dependent product is the spouse and the children of a foreigner who holds a stay permit:
+    # the relative's permit, the relative's passport and a marriage certificate are never
+    # conditional there, or a new practice would be seeded without them.
+    cards = {c["code"]: {d["document_type"]: d for d in c["documents"]} for c in _batch()}
+    dependent = sorted(code for code in cards if "_dependent_" in code)
+    assert len(dependent) == 5
+    for code in dependent:
+        for key in ("family_member_permit", "family_member_passport", "marriage_certificate"):
+            assert cards[code][key]["condition_text"] is None, (code, key)
+
+
+def test_the_new_document_types_are_exactly_the_keys_no_earlier_card_has() -> None:
+    fixtures = HERE / "fixtures"
+    earlier: set[str] = set()
+    for name in (
+        "visa_cards_seed.json",
+        "visa_cards_batch1.json",
+        "visa_cards_batch1_followup.json",
+    ):
+        for card in json.loads((fixtures / name).read_text(encoding="utf-8"))["cards"]:
+            earlier |= {d["document_type"] for d in card["documents"]}
+    used = {d["document_type"] for card in _batch() for d in card["documents"]}
+    declared = json.loads(FIXTURE.read_text(encoding="utf-8"))["vocabulary_added"]
+    assert set(declared) == used - earlier
+    assert all(isinstance(text, str) and text.strip() for text in declared.values())
 
 
 def test_a_paper_the_firm_drafts_tells_the_client_so() -> None:
