@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -259,6 +260,58 @@ describe("My HR page (/hr/me), off-payroll viewer", () => {
 });
 
 describe("My HR page (/hr/me)", () => {
+  it("refreshes the delivery desk and the personal ledger when HR approves in another session", async () => {
+    vi.useFakeTimers();
+    try {
+      localStorage.setItem("auth_token", tokenFor("A"));
+      const { unmount } = render(<MyHrPage />);
+      const before = overview("A");
+      before.bonuses[0].status = "pending";
+      await act(async () => pendingOverview[0].resolve(before));
+      const desk = deliveryDesk("A", "Synthetic service", 500);
+      await act(async () => pendingDesk[0].resolve(desk));
+      const bonusRow = () => screen.getByText("VISA").closest("li")!;
+      expect(within(bonusRow()).getByText(/pending/i)).toBeInTheDocument();
+
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(pendingOverview).toHaveLength(1);
+      expect(pendingDesk).toHaveLength(1);
+      hidden.mockReturnValue(false);
+      // Restore visibility; the next timer must also notice changes made in another session.
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => {
+        pendingOverview[1].resolve(before);
+        pendingDesk[1].resolve(desk);
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(pendingDesk).toHaveLength(3);
+      expect(pendingOverview).toHaveLength(3);
+      // Both requests are outstanding: another wake-up must not start duplicate reads.
+      fireEvent.focus(window);
+      expect(pendingDesk).toHaveLength(3);
+      expect(pendingOverview).toHaveLength(3);
+      await act(async () => {
+        pendingOverview[2].resolve(overview("A"));
+        pendingDesk[2].resolve({
+          ...desk,
+          totals: { ...desk.totals, pending: 0, approved: 500 },
+        });
+      });
+      expect(within(bonusRow()).getByText(/approved/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Approved\s*Rp\s+500/ }),
+      ).toBeInTheDocument();
+      unmount();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(pendingDesk).toHaveLength(3);
+      expect(pendingOverview).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the member's portrait in the header when the card carries one", async () => {
     localStorage.setItem("auth_token", tokenFor("A"));
     render(<MyHrPage />);
@@ -346,11 +399,12 @@ describe("My HR page (/hr/me)", () => {
     expect(shown("Made")).toBeNull();
     expect(shown("Synthetic visa A")).toBeNull(); // Both panels clear before B's response.
     expect(screen.queryAllByText(/123\.456/)).toHaveLength(0);
-    await waitFor(() => expect(pendingOverview).toHaveLength(2));
-    expect(pendingOverview[1].auth).toBe(`Bearer ${tokenB}`);
-    await act(async () =>
-      pendingOverview[1].resolve(overview("B", "Ketut Contoh")),
-    );
+    await waitFor(() => expect(pendingOverview).toHaveLength(3));
+    expect(pendingOverview[2].auth).toBe(`Bearer ${tokenB}`);
+    await act(async () => {
+      pendingOverview[2].resolve(overview("B", "Ketut Contoh"));
+      pendingOverview[1].resolve(overview("A", "Made Contoh"));
+    });
     expect(shown("Ketut")).not.toBeNull();
     await waitFor(() => expect(pendingDesk).toHaveLength(3));
     expect(pendingDesk[2].auth).toBe(`Bearer ${tokenB}`);

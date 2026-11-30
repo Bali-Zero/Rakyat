@@ -18,6 +18,8 @@ import Link from "next/link";
 import React, { useEffect, useId, useState } from "react";
 import { CARD, FOCUS, SERIF } from "@/components/workspace/r19/tokens";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/error-handler";
+import { observeHrUpdates } from "@/lib/hr/observe-hr-updates";
 import { bonusMonthLabel, bonusPaydayText } from "@/lib/hr/bonus-run-format";
 import styles from "./DeliveryBonusDesk.module.css";
 import {
@@ -146,17 +148,7 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
   const [error, setError] = useState(false);
   const [saveError, setSaveError] = useState(false);
   useEffect(() => {
-    const update = () => refresh((v) => v + 1);
-    window.addEventListener("focus", update);
-    window.addEventListener("kita:delivery-changed", update);
-    return () => {
-      window.removeEventListener("focus", update);
-      window.removeEventListener("kita:delivery-changed", update);
-    };
-  }, []);
-  useEffect(() => {
     let live = true;
-    setError(false);
     async function read(owner: SessionIdentity) {
       try {
         const res = await api.requestWithCredential<Desk>(
@@ -168,6 +160,7 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
           setError(true);
           return;
         }
+        setError(false);
         setPayrollConfirmed(res.data.on_payroll);
         setBound({ data: res.data });
         const next = res.data.next_case;
@@ -230,13 +223,22 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
                     (pack.data.slots.length ? "Confirm delivery" : undefined)),
               },
         );
-      } catch {
-        if (live) setError(true);
+      } catch (err) {
+        if (!live) return;
+        if (
+          err instanceof ApiError &&
+          [401, 403, 404].includes(err.statusCode)
+        ) {
+          setBound(null);
+          setPayrollConfirmed(false);
+        }
+        setError(true);
       }
     }
-    void read(identity);
+    const stop = observeHrUpdates(() => read(identity));
     return () => {
       live = false;
+      stop();
     };
   }, [identity, generation]);
   const data = bound?.data;

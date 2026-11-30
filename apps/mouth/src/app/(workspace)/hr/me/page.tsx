@@ -15,6 +15,7 @@ import { CalendarHeart, Sparkles } from "lucide-react";
 import { DESK_SERIF } from "@balizero/core";
 import { ChampionPortrait } from "@/components/workspace/ChampionPortrait";
 import { ApiError } from "@/lib/api/error-handler";
+import { observeHrUpdates } from "@/lib/hr/observe-hr-updates";
 import { getMyHrOverview, type MyHrOverview } from "@/lib/api/hr/hr";
 import {
   acceptResponse,
@@ -82,28 +83,31 @@ export default function MyHrPage() {
     setSlot({ owner: null, load: { kind: "loading" } });
     if (!identity) return;
     let live = true;
-    getMyHrOverview()
-      .then((res) => {
-        if (!live) return;
-        setSlot({
-          owner: identity,
-          load: acceptResponse(res, identity, res.data.team_member_id)
-            ? { kind: "ready", me: res.data }
-            : { kind: "changed" },
-        });
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        setSlot({
-          owner: identity,
-          load:
-            err instanceof ApiError && err.statusCode === 404
-              ? { kind: "no-record" }
-              : { kind: "error" },
-        });
-      });
+    const stop = observeHrUpdates(() =>
+      getMyHrOverview()
+        .then((res) => {
+          if (!live) return;
+          setSlot({
+            owner: identity,
+            load: acceptResponse(res, identity, res.data.team_member_id)
+              ? { kind: "ready", me: res.data }
+              : { kind: "changed" },
+          });
+        })
+        .catch((err: unknown) => {
+          if (!live) return;
+          setSlot({
+            owner: identity,
+            load:
+              err instanceof ApiError && err.statusCode === 404
+                ? { kind: "no-record" }
+                : { kind: "error" },
+          });
+        }),
+    );
     return () => {
       live = false;
+      stop();
     };
   }, [identity]);
 
