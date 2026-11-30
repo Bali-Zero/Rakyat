@@ -247,6 +247,9 @@ export const EDITORIAL_ERROR_MESSAGES: Record<string, string> = {
   self_approval: "You cannot approve your own entry.",
   bonus_run_editorial_pending:
     "Editorial entries in this month still need a decision before the bonus run can be approved.",
+  forbidden: "You do not have permission to do this.",
+  not_found: "This entry was not found. Refresh the list and try again.",
+  validation_error: "Some details were not accepted. Check them and try again.",
 };
 
 /** Machine-readable `code` of a refused request, and the batch row indexes (0-based) it names. */
@@ -269,6 +272,14 @@ export function editorialErrorMessage(
   fallback = "Something went wrong. Please try again.",
 ): string {
   const { code } = editorialErrorInfo(error);
+  // Only the server's detail says which field a validation refusal is about.
+  if (
+    code === "validation_error" &&
+    error instanceof ApiError &&
+    error.detail
+  ) {
+    return `${EDITORIAL_ERROR_MESSAGES[code]} (${error.detail})`;
+  }
   if (code && EDITORIAL_ERROR_MESSAGES[code]) {
     return EDITORIAL_ERROR_MESSAGES[code];
   }

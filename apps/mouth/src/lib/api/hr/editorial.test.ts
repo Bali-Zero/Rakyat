@@ -90,11 +90,38 @@ describe("editorial error codes", () => {
     "off_payroll",
     "self_approval",
     "bonus_run_editorial_pending",
+    "forbidden",
+    "not_found",
+    "validation_error",
   ])("maps %s to its English message", (code) => {
-    const error = new ApiError("server text", 409, { code, detail: "x" });
+    const error = new ApiError("server text", 409, { code });
     const message = editorial.editorialErrorMessage(error);
     expect(message).toBe(editorial.EDITORIAL_ERROR_MESSAGES[code]);
     expect(message).not.toBe("server text");
+  });
+
+  it("keeps the server detail of a validation refusal", () => {
+    const error = new ApiError("Title is too long", 422, {
+      code: "validation_error",
+      detail: "Title is too long",
+    });
+    expect(editorial.editorialErrorMessage(error)).toBe(
+      `${editorial.EDITORIAL_ERROR_MESSAGES.validation_error} (Title is too long)`,
+    );
+  });
+
+  it("falls back to the detail of a dependency error that has no code", () => {
+    const error = new ApiError("Service temporarily unavailable", 503, {
+      detail: "Service temporarily unavailable",
+      correlation_id: "corr-1",
+    });
+    expect(editorial.editorialErrorInfo(error)).toEqual({
+      code: null,
+      rows: [],
+    });
+    expect(editorial.editorialErrorMessage(error, "Fallback")).toBe(
+      "Service temporarily unavailable",
+    );
   });
 
   it("keeps the server message for an unknown code and reads the batch rows", () => {
