@@ -1,6 +1,6 @@
-"""Migration 405: the NPWP Closing service, and the two October closings moved to it (real Postgres).
+"""Migration 407: the NPWP Closing service, and the two October closings moved to it (real Postgres).
 
-Same disposable schema and helpers as the 403/404 test modules (imported, not copied); 405's own columns are added on
+Same disposable schema and helpers as the 403/404 test modules (imported, not copied); 407's own columns are added on
 top. Synthetic emails only. The two practices are read from migration 404 itself.
 """
 
@@ -41,11 +41,11 @@ from backend.tests.migrations.test_tax_october_processes_403_pg import (
 
 pytestmark = pytest.mark.integration
 
-FILE_405 = (
+FILE_407 = (
     Path(__file__).resolve().parents[2]
     / "db"
     / "migrations_v2"
-    / "405_tax_npwp_closing_service.sql"
+    / "407_tax_npwp_closing_service.sql"
 )
 NEW = "tax_npwp_closing"
 GOLDEN = (
@@ -68,13 +68,13 @@ EVIDENCE = {
 
 
 def _split5() -> tuple[str, str]:
-    forward, rollback = split_migration_sql(FILE_405.read_text(encoding="utf-8"))
+    forward, rollback = split_migration_sql(FILE_407.read_text(encoding="utf-8"))
     assert rollback
     return forward, rollback
 
 
 async def _extend(conn) -> None:
-    """The columns and the unique code that 405 reads or writes, on top of 403/404's schema."""
+    """The columns and the unique code that 407 reads or writes, on top of 403/404's schema."""
     await conn.execute(
         """
         ALTER TABLE practices ADD COLUMN practice_type_code text;
@@ -95,7 +95,7 @@ async def _after_404(conn) -> list[asyncpg.Record]:
     return await _rows(conn)
 
 
-async def _after_405(conn) -> tuple[list[asyncpg.Record], list[str]]:
+async def _after_407(conn) -> tuple[list[asyncpg.Record], list[str]]:
     await _after_404(conn)
     notices = await _forward(conn, _split5()[0])
     return await _rows(conn), notices
@@ -131,7 +131,7 @@ async def test_1_the_type_and_the_rate_are_as_ruled_and_a_second_run_changes_not
     pool,  # noqa: F811
 ) -> None:
     async with pool.acquire() as conn:
-        await _after_405(conn)
+        await _after_407(conn)
         kind = await conn.fetchrow("SELECT * FROM practice_types WHERE code=$1", NEW)
         assert (kind["name"], kind["category"], kind["is_active"]) == ("NPWP Closing", "tax", True)
         assert kind["base_price"] is None and kind["typical_duration_days"] is None
@@ -205,12 +205,12 @@ async def test_4_both_practices_are_retyped_and_nothing_else_moves(pool) -> None
     async with pool.acquire() as conn:
         opened = await _after_404(conn)
         before = {r["id"]: dict(r) for r in opened}
-        rows, notices = await _after_405_from(conn)
+        rows, notices = await _after_407_from(conn)
         assert len(rows) == 2 and any("2 practices moved" in n for n in notices)
         for r in rows:
             assert (r["code"], r["status"], r["payment_status"]) == (NEW, "on_process", "paid")
             meta = _meta(r)["manual_tax_process"]
-            assert meta["retyped_by_migration"] == 405 and meta["migration"] == 404
+            assert meta["retyped_by_migration"] == 407 and meta["migration"] == 404
             old = before[r["id"]]
             for column in (
                 "client_id", "assigned_to", "quoted_price", "notes", "created_at", "inquiry_date",
@@ -224,7 +224,7 @@ async def test_4_both_practices_are_retyped_and_nothing_else_moves(pool) -> None
         assert [r["code"] for r in await _rows(conn)] == [NEW, NEW]
 
 
-async def _after_405_from(conn) -> tuple[list[asyncpg.Record], list[str]]:
+async def _after_407_from(conn) -> tuple[list[asyncpg.Record], list[str]]:
     notices = await _forward(conn, _split5()[0])
     return await _rows(conn), notices
 
@@ -329,7 +329,7 @@ async def test_9_the_first_proof_completes_books_1_500_000_and_the_mail_names_th
     async with pool.acquire() as conn:
         await _after_404(conn)
         await install_trigger(conn)
-        rows, _ = await _after_405_from(conn)
+        rows, _ = await _after_407_from(conn)
         row = rows[which]
         # the retyping itself emitted no practice_changed event: no mail, no payment mail
         assert await conn.fetchval("SELECT count(*) FROM events_outbox") == 0
@@ -380,7 +380,7 @@ async def test_9_the_first_proof_completes_books_1_500_000_and_the_mail_names_th
 @pytest.mark.asyncio
 async def test_10_the_award_month_follows_the_opening_date(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
-        rows, _ = await _after_405(conn)
+        rows, _ = await _after_407(conn)
         cases = [
             (rows[0], datetime(2026, 12, 2, 4, tzinfo=UTC), "2026-11"),
             (rows[1], datetime(2026, 12, 6, 4, tzinfo=UTC), "2026-12"),
@@ -413,7 +413,7 @@ async def test_11_the_rollback_returns_the_untouched_rows_and_removes_the_unused
     pool,  # noqa: F811
 ) -> None:
     async with pool.acquire() as conn:
-        rows, _ = await _after_405(conn)
+        rows, _ = await _after_407(conn)
         await conn.execute(_split5()[1])
         back = await _rows(conn)
         assert [r["code"] for r in back] == [CODE, CODE]
@@ -432,7 +432,7 @@ async def test_11_the_rollback_returns_the_untouched_rows_and_removes_the_unused
 @pytest.mark.asyncio
 async def test_12_a_row_that_moved_on_stays_and_keeps_the_type_and_the_rate(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
-        rows, _ = await _after_405(conn)
+        rows, _ = await _after_407(conn)
     proven, plain = rows
     await _proof(pool, proven)
     async with pool.acquire() as conn:
@@ -442,7 +442,7 @@ async def test_12_a_row_that_moved_on_stays_and_keeps_the_type_and_the_rate(pool
         assert await _type_code(conn, proven["id"]) == NEW  # completed, with a receipt
         assert await _type_code(conn, plain["id"]) == CODE
         row = await conn.fetchrow("SELECT * FROM practices WHERE id=$1", proven["id"])
-        assert _meta(row)["manual_tax_process"]["retyped_by_migration"] == 405
+        assert _meta(row)["manual_tax_process"]["retyped_by_migration"] == 407
         kind = await conn.fetchrow("SELECT is_active FROM practice_types WHERE code=$1", NEW)
         assert kind["is_active"] is False  # in use: never deleted
         assert await conn.fetchval("SELECT count(*) FROM hr_bonus_rates WHERE practice_type_code=$1", NEW) == 1  # fmt: skip
@@ -454,7 +454,7 @@ async def test_13_a_row_with_evidence_but_no_receipt_keeps_the_type_inactive_and
     pool,  # noqa: F811
 ) -> None:
     async with pool.acquire() as conn:
-        rows, _ = await _after_405(conn)
+        rows, _ = await _after_407(conn)
         await conn.execute(EVIDENCE["slot"], rows[0]["id"], NEW)
         await conn.execute(_split5()[1])
         assert await _type_code(conn, rows[0]["id"]) == NEW
@@ -464,6 +464,6 @@ async def test_13_a_row_with_evidence_but_no_receipt_keeps_the_type_inactive_and
 
 
 def test_14_the_runner_sees_the_dependency_and_the_rollback_marker() -> None:
-    assert extract_dependencies(FILE_405.read_text(encoding="utf-8")) == [404]
+    assert extract_dependencies(FILE_407.read_text(encoding="utf-8")) == [404]
     forward, rollback = _split5()
     assert "DELETE FROM practices" not in forward and "DELETE FROM practices" not in rollback

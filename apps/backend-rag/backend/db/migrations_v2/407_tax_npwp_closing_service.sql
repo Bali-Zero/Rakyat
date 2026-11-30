@@ -1,5 +1,5 @@
 -- depends: 404
--- Migration 405: the NPWP Closing service, and the two October 2026 closings moved to it (owner order 2026-11-30).
+-- Migration 407: the NPWP Closing service, and the two October 2026 closings moved to it (owner order 2026-11-30).
 --
 -- The completion mail a client receives names the practice type (practice_types.name). The two closings opened by
 -- 404 carry tax_close_pma_company, so the mail would read "Your Close PMA Company: first documents delivered ...
@@ -19,10 +19,10 @@
 --    UPDATE is a fresh statement, so its guards see what a concurrent writer committed. practices.practice_type_code
 --    is not written by 404; it is set only on a row that already carries it. The UPDATE changes neither status nor
 --    payment_status, so trg_practice_changed (notify_practice_change) emits nothing and no client mail goes out.
---    The moved rows record metadata.manual_tax_process.retyped_by_migration = 405.
+--    The moved rows record metadata.manual_tax_process.retyped_by_migration = 407.
 --
 -- Data only; no client data. On a database without the two practices the UPDATE touches nothing.
--- Numbered 405: production's last executed migration is 404.
+-- Numbered 407: production's last executed migration is 405, and 406 is claimed by open PRs.
 
 INSERT INTO practice_types (code, name, description, category, base_price, typical_duration_days, is_active)
 VALUES ('tax_npwp_closing', 'NPWP Closing', 'Closing of a taxpayer number (NPWP) at the tax office',
@@ -48,11 +48,11 @@ DECLARE
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM practice_types WHERE code = 'tax_npwp_closing' AND is_active
                       AND name = 'NPWP Closing' AND category = 'tax' AND base_price IS NULL) THEN
-        RAISE EXCEPTION 'migration 405: tax_npwp_closing is missing or not as ruled';
+        RAISE EXCEPTION 'migration 407: tax_npwp_closing is missing or not as ruled';
     END IF;
     SELECT amount_idr INTO got FROM hr_bonus_rates WHERE practice_type_code = 'tax_npwp_closing' AND is_active;
     IF got IS DISTINCT FROM 1500000 THEN
-        RAISE EXCEPTION 'migration 405: rate of tax_npwp_closing is %, expected 1500000', got;
+        RAISE EXCEPTION 'migration 407: rate of tax_npwp_closing is %, expected 1500000', got;
     END IF;
 END $$;
 
@@ -62,7 +62,7 @@ BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
            AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '405: this schema has no practices to move (no table or no 404 columns); none moved';
+        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
         RETURN;
     END IF;
     PERFORM 1 FROM practices p
@@ -83,13 +83,13 @@ BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
            AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '405: this schema has no practices to move (no table or no 404 columns); none moved';
+        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
         RETURN;
     END IF;
     SELECT id INTO old_id FROM practice_types WHERE code = 'tax_close_pma_company';
     SELECT id INTO new_id FROM practice_types WHERE code = 'tax_npwp_closing';
     IF old_id IS NULL THEN
-        RAISE NOTICE '405: no tax_close_pma_company type here; no practice moved';
+        RAISE NOTICE '407: no tax_close_pma_company type here; no practice moved';
         RETURN;
     END IF;
     FOR r IN
@@ -106,13 +106,13 @@ BEGIN
                 OR EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id))
          ORDER BY p.id
     LOOP
-        RAISE NOTICE '405: practice % is not untouched (status or delivery evidence or bonus row); left as it is', r.id;
+        RAISE NOTICE '407: practice % is not untouched (status or delivery evidence or bonus row); left as it is', r.id;
     END LOOP;
 
     UPDATE practices p
        SET practice_type_id = new_id,
            practice_type_code = CASE WHEN p.practice_type_code IS NULL THEN NULL ELSE 'tax_npwp_closing' END,
-           metadata = jsonb_set(p.metadata, '{manual_tax_process,retyped_by_migration}', '405'::jsonb, true),
+           metadata = jsonb_set(p.metadata, '{manual_tax_process,retyped_by_migration}', '407'::jsonb, true),
            updated_at = CURRENT_TIMESTAMP
      WHERE p.source_idempotency_key LIKE 'manual-tax:2026-10:close:%'
        AND p.metadata -> 'manual_tax_process' ->> 'migration' = '404'
@@ -125,12 +125,12 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM hr_delivery_bonus_events x WHERE x.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id);
     GET DIAGNOSTICS moved = ROW_COUNT;
-    RAISE NOTICE '405: % practices moved to tax_npwp_closing', moved;
+    RAISE NOTICE '407: % practices moved to tax_npwp_closing', moved;
 END $$;
 
 -- === ROLLBACK ===
 -- The moved practices go back to tax_close_pma_company only where they are still on_process with no delivery
--- evidence and no bonus row, and still carry retyped_by_migration 405 (the key is removed). Candidates are locked
+-- evidence and no bonus row, and still carry retyped_by_migration 407 (the key is removed). Candidates are locked
 -- first, the UPDATE is a fresh statement. The rate row goes only if no bonus receipt exists for the code; the
 -- practice type is DELETED only if no practice uses it, else it stays, inactive, with a NOTICE (never deleted in use).
 DO $$
@@ -138,13 +138,13 @@ BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
            AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '405: this schema has no practices to move (no table or no 404 columns); none moved';
+        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
         RETURN;
     END IF;
     PERFORM 1 FROM practices p
       WHERE p.source_idempotency_key LIKE 'manual-tax:2026-10:close:%'
         AND p.metadata -> 'manual_tax_process' ->> 'migration' = '404'
-        AND p.metadata -> 'manual_tax_process' ->> 'retyped_by_migration' = '405'
+        AND p.metadata -> 'manual_tax_process' ->> 'retyped_by_migration' = '407'
       ORDER BY p.id FOR UPDATE;
 END $$;
 DO $$
@@ -152,7 +152,7 @@ BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
            AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '405: this schema has no practices to move (no table or no 404 columns); none moved';
+        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
         RETURN;
     END IF;
     UPDATE practices p
@@ -162,7 +162,7 @@ BEGIN
            updated_at = CURRENT_TIMESTAMP
      WHERE p.source_idempotency_key LIKE 'manual-tax:2026-10:close:%'
        AND p.metadata -> 'manual_tax_process' ->> 'migration' = '404'
-       AND p.metadata -> 'manual_tax_process' ->> 'retyped_by_migration' = '405'
+       AND p.metadata -> 'manual_tax_process' ->> 'retyped_by_migration' = '407'
        AND p.practice_type_id = (SELECT id FROM practice_types WHERE code = 'tax_npwp_closing')
        AND p.status = 'on_process'
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_titles x WHERE x.practice_id = p.id)
@@ -178,7 +178,7 @@ DECLARE
 BEGIN
     IF EXISTS (SELECT 1 FROM hr_delivery_bonus_events WHERE service_code = 'tax_npwp_closing')
        OR EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE practice_type_code = 'tax_npwp_closing') THEN
-        RAISE NOTICE 'migration 405 rollback: a bonus receipt exists for tax_npwp_closing; its rate stays';
+        RAISE NOTICE 'migration 407 rollback: a bonus receipt exists for tax_npwp_closing; its rate stays';
     ELSE
         DELETE FROM hr_bonus_rates WHERE practice_type_code = 'tax_npwp_closing';
     END IF;
@@ -187,13 +187,13 @@ BEGIN
     IF to_regclass('practices') IS NOT NULL
        AND EXISTS (SELECT 1 FROM practices WHERE practice_type_id = tid) THEN
         UPDATE practice_types SET is_active = false, updated_at = CURRENT_TIMESTAMP WHERE id = tid;
-        RAISE NOTICE 'migration 405 rollback: tax_npwp_closing is used by a practice and stays, inactive';
+        RAISE NOTICE 'migration 407 rollback: tax_npwp_closing is used by a practice and stays, inactive';
     ELSE
         BEGIN
             DELETE FROM practice_types WHERE id = tid;
         EXCEPTION WHEN foreign_key_violation THEN
             UPDATE practice_types SET is_active = false, updated_at = CURRENT_TIMESTAMP WHERE id = tid;
-            RAISE NOTICE 'migration 405 rollback: tax_npwp_closing is referenced and stays, inactive';
+            RAISE NOTICE 'migration 407 rollback: tax_npwp_closing is referenced and stays, inactive';
         END;
     END IF;
 END $$;
