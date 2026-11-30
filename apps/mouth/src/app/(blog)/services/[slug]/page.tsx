@@ -38,8 +38,7 @@ export async function generateMetadata({
     { title: string; description: string; keywords?: string[] }
   > = {
     visa: {
-      title:
-        "Bali Visa Agency 2026 | KITAS, Visit & Working Visa Indonesia | Bali Zero",
+      title: "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
       description:
         "Bali visas and KITAS handled end to end by a licensed Indonesian team: visit visas, investor, working, family and retirement KITAS, documents, timelines.",
       keywords: [
@@ -69,8 +68,7 @@ export async function generateMetadata({
       ],
     },
     tax: {
-      title:
-        "Indonesia Tax Compliance 2026 | NPWP, Tax Filing & Advisory | Bali Zero",
+      title: "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
       description:
         "Indonesia tax compliance for expats and companies in Bali: NPWP registration, monthly tax reporting, annual SPT filing and BPJS, by a licensed team.",
       keywords: [
@@ -82,10 +80,9 @@ export async function generateMetadata({
       ],
     },
     property: {
-      title:
-        "Bali Property Services 2026 | Legal Due Diligence & Investment | Bali Zero",
+      title: "Bali Property Due Diligence 2026 | Bali Zero",
       description:
-        "Secure property in Bali with legal clarity. Due diligence, land certificates, foreign ownership structures & investment advisory. Protect your investment with expert guidance.",
+        "Bali property due diligence by a licensed Indonesian team: land certificate checks, foreign ownership structures and investment advice before you sign.",
       keywords: [
         "bali property investment",
         "property due diligence bali",

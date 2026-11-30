@@ -36,10 +36,10 @@ describe("/services/visa meta description", () => {
     expect(meta.twitter?.description).toBe(DESCRIPTION);
   });
 
-  it("control: the visa title is untouched", async () => {
+  it("control: the visa title is the one set for the title limit", async () => {
     const meta = await metadataFor("visa");
     expect(meta.title).toBe(
-      "Bali Visa Agency 2026 | KITAS, Visit & Working Visa Indonesia | Bali Zero",
+      "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
     );
   });
 });

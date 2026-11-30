@@ -36,10 +36,10 @@ describe("/services/tax meta description", () => {
     expect(meta.twitter?.description).toBe(DESCRIPTION);
   });
 
-  it("control: the tax title is untouched", async () => {
+  it("control: the tax title is the one set for the title limit", async () => {
     const meta = await metadataFor("tax");
     expect(meta.title).toBe(
-      "Indonesia Tax Compliance 2026 | NPWP, Tax Filing & Advisory | Bali Zero",
+      "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
     );
   });
 });
