@@ -92,6 +92,12 @@ CREATE TABLE activity_log (
     performed_by TEXT, description TEXT, changes JSONB, performed_at TIMESTAMPTZ DEFAULT now()
 );
 """
+# The practice read names the status log: take it, and its trigger, from the migration's own file.
+_SCHEMA_SQL += split_migration_sql(
+    (
+        Path(__file__).resolve().parents[2] / "db/migrations_v2/310_practice_status_log.sql"
+    ).read_text(encoding="utf-8")
+)[0]
 
 
 @pytest_asyncio.fixture

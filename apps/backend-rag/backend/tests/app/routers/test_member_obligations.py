@@ -17,8 +17,10 @@ from httpx import ASGITransport, AsyncClient
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers import crm_enhanced_alerts, crm_practices
+from backend.db.migration_base import split_migration_sql
 
 URL = "/api/crm/member-obligations"
+MIGRATION_310 = Path(__file__).resolve().parents[3] / "db/migrations_v2/310_practice_status_log.sql"
 MEMBER = {"email": "member-a@example.test", "role": "Consultant"}
 ADMIN = {"email": "administrator@example.test", "role": "admin"}
 SUPERVISOR = {"email": "supervisor@example.test", "role": "Tax Manager"}
@@ -77,7 +79,7 @@ async def db():
                     id integer PRIMARY KEY, full_name text, assigned_to text,
                     created_by text, passport_expiry date, deleted_at timestamptz,
                     email text DEFAULT 'private@example.test', phone text DEFAULT 'private-fixture',
-                    passport_number text DEFAULT 'private-passport-fixture'
+                    passport_number text DEFAULT 'private-passport-fixture', nationality text
                 );
                 CREATE TABLE practice_types (
                     id integer PRIMARY KEY, name text, code text, category text,
@@ -122,6 +124,7 @@ async def db():
                     (111,1,1,'inquiry','member-a@example.test',NULL,NOW()-INTERVAL '14 days'+INTERVAL '1 minute'),
                     (112,1,1,'inquiry','member-a@example.test',NULL,NOW()-INTERVAL '14 days'-INTERVAL '1 minute');
             """)
+            await c.execute(split_migration_sql(MIGRATION_310.read_text(encoding="utf-8"))[0])
         yield pool
     finally:
         await pool.close()
