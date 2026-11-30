@@ -1,5 +1,5 @@
 """Service cards, follow-up to batch 1, on a real Postgres: migration 406 executed (not parsed) on
-top of 396 and 405 in a scratch schema, compared with the reviewed list of the eleven cards and,
+top of 396 and 405 in a scratch schema, compared with the reviewed list of the twelve cards and,
 for every other card, with what it held before.
 """
 
