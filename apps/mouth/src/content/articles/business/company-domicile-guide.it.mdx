@@ -75,54 +75,62 @@ ogImage: "/static/insights/business/company-domicile-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "9c2b407f370c7462fb64c912ae24959625d20c4cb0c71e2bbe36dd9515e5a72e"
+source_sha256: "b5afd42f632e662a2c60a05c8557e9fa23fb632e5c99f96585426d2667f65870"
 ---
 
-# Sede della Società: Come Stabilire il Tuo Indirizzo d'Impresa in Indonesia 2026
+import {
+  ComparisonTable,
+  Calculator,
+  InfoCard,
+  Checklist,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Ogni società in Indonesia deve avere un indirizzo registrato (sede). Questo determina la tua giurisdizione fiscale e dove vengono inviate le corrispondenze ufficiali.
+# Domicilio della società: stabilire l'indirizzo della tua attività in Indonesia nel 2026
 
-## Panoramica delle Opzioni
+Ogni società in Indonesia necessita di un indirizzo registrato (domicilio). Questo determina la tua giurisdizione fiscale e il luogo in cui viene inviata la corrispondenza ufficiale.
+
+## Panoramica delle opzioni
 
 <ComparisonTable
-  title="Opzioni di Sede Confrontate"
-  description="Scegli l'opzione giusta per la tua società"
+  title="Domicile Options Compared"
+  description="Choose the right option for your company"
   items={[
     {
       name: "Virtual Office",
-      subtitle: "Indirizzo + gestione posta",
+      subtitle: "Address + mail handling",
       values: {
-        "Spazio Fisico": "No",
-        "Lettera di Sede": "Sì",
-        "Gestione Posta": "Sì",
-        "Sale Riunioni": "Disponibili (extra)",
-        "Costo/Anno": "IDR 8-20M",
-        "Ideale Per": "La maggior parte delle PT PMAs",
+        "Physical Space": "No",
+        "Domicile Letter": "Yes",
+        "Mail Handling": "Yes",
+        "Meeting Rooms": "Available (extra)",
+        "Cost/Year": "IDR 8-20M",
+        "Best For": "Most PT PMAs",
       },
       highlight: true,
     },
     {
       name: "Serviced Office",
-      subtitle: "Ufficio privato arredato",
+      subtitle: "Furnished private office",
       values: {
-        "Spazio Fisico": "Sì",
-        "Lettera di Sede": "Sì",
-        "Gestione Posta": "Sì",
-        "Sale Riunioni": "Incluso",
-        "Costo/Anno": "IDR 60-150M",
-        "Ideale Per": "Chi necessita di uno spazio di lavoro",
+        "Physical Space": "Yes",
+        "Domicile Letter": "Yes",
+        "Mail Handling": "Yes",
+        "Meeting Rooms": "Included",
+        "Cost/Year": "IDR 60-150M",
+        "Best For": "Need workspace",
       },
     },
     {
-      name: "Locazione Tradizionale",
-      subtitle: "Affitto ufficio completo",
+      name: "Traditional Lease",
+      subtitle: "Full office rental",
       values: {
-        "Spazio Fisico": "Sì",
-        "Lettera di Sede": "Da organizzare autonomamente",
-        "Gestione Posta": "Da gestire autonomamente",
-        "Sale Riunioni": "Le tue",
-        "Costo/Anno": "IDR 100M+",
-        "Ideale Per": "Società consolidate",
+        "Physical Space": "Yes",
+        "Domicile Letter": "Self-arrange",
+        "Mail Handling": "Self-manage",
+        "Meeting Rooms": "Your own",
+        "Cost/Year": "IDR 100M+",
+        "Best For": "Established companies",
       },
     },
   ]}
@@ -130,73 +138,79 @@ Ogni società in Indonesia deve avere un indirizzo registrato (sede). Questo det
 
 ---
 
-## Virtual Office Spiegato
+## Virtual Office spiegato
 
-Il virtual office è la scelta più comune per le PT PMA:
+Il Virtual Office è la scelta più comune per le PT PMA:
 
-### Cosa Ricevi
+### Cosa ottieni
 
-- **Indirizzo aziendale registrato** a fini ufficiali
+- **Indirizzo commerciale registrato** per finalità ufficiali
 - **Surat Keterangan Domisili** (lettera di domicilio)
-- **Ricezione e reindirizzamento della posta**
+- **Ricezione della posta** e inoltro
 - **Risposta telefonica** (opzionale)
 - **Accesso alle sale riunioni** (tariffe orarie/giornaliere)
 
-### Cosa Non Ricevi
+### Cosa non ottieni
 
 - Scrivania fisica o spazio permanente
-- Postazione di lavoro quotidiana
+- Luogo di lavoro quotidiano
 
-<InfoCard variant="tip" title="Il Virtual Office è Legittimo">
-I virtual office sono al 100% legali e accettati da:
+<InfoCard variant="tip" title="Virtual Office Is Legitimate">
+I Virtual Office sono legali al 100% e accettati da:
 - Ministero della Giustizia (Kemenkumham)
-- Ufficio fiscale (DJP)
+- Ufficio delle imposte (DJP)
 - Sistema OSS
-- Banche (per l'apertura dei conti)
+- Banche (per l'apertura di un conto)
 
-Molte PT PMAs operano in questo modo, specialmente le aziende di servizi.
+Molte PT PMA operano in questo modo, in particolare le attività basate sui servizi.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Setting up your PT PMA?">
+
+L'indirizzo registrato è una componente della costituzione della società. [Scopri come Bali Zero gestisce la PT PMA e la costituzione di società](/services/company).
 
 </InfoCard>
 
 ---
 
-## Confronto dei Costi
+## Confronto dei costi
 
 <Calculator
-  title="Calcolatore Costi Sede"
-  description="Confronta le opzioni di sede per il tuo budget"
+  title="Domicile Cost Calculator"
+  description="Compare domicile options for your budget"
   fields={[
     {
       id: "type",
-      label: "Tipo di Ufficio",
+      label: "Office Type",
       type: "select",
       options: [
         { value: "virtual", label: "Virtual Office" },
         { value: "serviced", label: "Serviced Office" },
-        { value: "lease", label: "Locazione Tradizionale" }
+        { value: "lease", label: "Traditional Lease" }
       ],
       defaultValue: "virtual"
     },
     {
       id: "location",
-      label: "Localizzazione",
+      label: "Location",
       type: "select",
       options: [
         { value: "jakarta-prime", label: "Jakarta Prime (SCBD, Sudirman)" },
-        { value: "jakarta-other", label: "Altre Aree di Jakarta" },
+        { value: "jakarta-other", label: "Jakarta Other Areas" },
         { value: "bali", label: "Bali" },
-        { value: "other", label: "Altre Città" }
+        { value: "other", label: "Other Cities" }
       ],
       defaultValue: "bali"
     },
     {
       id: "years",
-      label: "Periodo Contrattuale",
+      label: "Contract Period",
       type: "select",
       options: [
-        { value: "1", label: "1 anno" },
-        { value: "2", label: "2 anni" },
-        { value: "3", label: "3 anni" }
+        { value: "1", label: "1 year" },
+        { value: "2", label: "2 years" },
+        { value: "3", label: "3 years" }
       ],
       defaultValue: "1"
     }
@@ -215,15 +229,15 @@ Molte PT PMAs operano in questo modo, specialmente le aziende di servizi.
     const total = yearlyBase * years;
 
     const breakdown = [
-      { label: `Ufficio ${values.type} - ${values.location}`, amount: yearlyBase },
-      { label: `Totale per ${years} anno/i`, amount: total }
+      { label: `${values.type} office - ${values.location}`, amount: yearlyBase },
+      { label: `Total for ${years} year(s)`, amount: total }
     ];
 
     return {
       total,
       breakdown,
       currency: "IDR",
-      note: `All'anno: IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
+      note: `Per year: IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
     };
 
 }}
@@ -231,83 +245,83 @@ Molte PT PMAs operano in questo modo, specialmente le aziende di servizi.
 
 ---
 
-## Cosa Verificare
+## Cosa cercare
 
 <Checklist
-  title="Checklist Virtual Office"
-  description="Cosa verificare prima di firmare"
+  title="Virtual Office Checklist"
+  description="What to verify before signing up"
   persistKey="vo-checklist"
   items={[
     {
       id: "domicile",
-      label: "Fornisce Lettera di Sede",
-      description: "SKD o Surat Keterangan Domisili",
+      label: "Provides Domicile Letter",
+      description: "SKD or Surat Keterangan Domisili",
       required: true,
       category: "essential",
     },
     {
       id: "building",
-      label: "Edificio commerciale",
-      description: "Non indirizzo residenziale",
+      label: "Commercial building",
+      description: "Not residential address",
       required: true,
       category: "essential",
     },
     {
       id: "reputation",
-      label: "Buona reputazione",
-      description: "Controlla recensioni, fornitore consolidato",
+      label: "Good reputation",
+      description: "Check reviews, established provider",
       required: true,
       category: "essential",
     },
     {
       id: "mail",
-      label: "Gestione posta inclusa",
-      description: "Ricezione e notifica/reindirizzamento",
+      label: "Mail handling included",
+      description: "Receive and notify/forward",
       required: true,
       category: "services",
     },
     {
       id: "meeting",
-      label: "Disponibilità sale riunioni",
-      description: "Anche se a costo aggiuntivo",
+      label: "Meeting room availability",
+      description: "Even if extra cost",
       required: false,
       category: "services",
     },
     {
       id: "renewal",
-      label: "Processo di rinnovo chiaro",
-      description: "Conoscere la procedura di rinnovo annuale",
+      label: "Clear renewal process",
+      description: "Know annual renewal procedure",
       required: true,
       category: "practical",
     },
   ]}
   categories={[
-    { id: "essential", label: "Essenziale", color: "red" },
-    { id: "services", label: "Servizi", color: "blue" },
-    { id: "practical", label: "Pratico", color: "green" },
+    { id: "essential", label: "Essential", color: "red" },
+    { id: "services", label: "Services", color: "blue" },
+    { id: "practical", label: "Practical", color: "green" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Domande Frequenti
+## Domande comuni
 
 <AskZantara
-  context="Sede della società, virtual office, indirizzo d'impresa Indonesia, indirizzo registrato PT PMA"
-  placeholder="Chiedi sulla sede della società..."
+  context="Company domicile, virtual office, business address Indonesia, PT PMA registered address"
+  placeholder="Ask about company domicile..."
   suggestedQuestions={[
-    "Posso usare l'indirizzo di casa per la PT PMA?",
-    "Cosa è incluso nel virtual office?",
-    "Posso cambiare sede in seguito?",
-    "Il virtual office è accettato dalle banche?",
+    "Can I use home address for PT PMA?",
+    "What's included in virtual office?",
+    "Can I change domicile later?",
+    "Is virtual office accepted by banks?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida alla Registrazione PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Avviare un'Impresa in Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
-- [Tempistiche PT PMA](/insights/business/pt-pma-timeline)
+- [Guida alla registrazione della PT PMA](/insights/business/foreign-company-incorporation-steps)
+- [Avviare un'attività in Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
+- [Tempistiche della PT PMA](/insights/business/pt-pma-timeline)

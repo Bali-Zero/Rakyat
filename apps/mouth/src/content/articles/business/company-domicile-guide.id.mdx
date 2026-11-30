@@ -91,55 +91,63 @@ translatedBy: Gemma3:12b + Gemini 3.1 Pro
 translatedFrom: en
 twitterCard: summary_large_image
 updatedAt: "2026-01-15"
-source_sha256: "9c2b407f370c7462fb64c912ae24959625d20c4cb0c71e2bbe36dd9515e5a72e"
+source_sha256: "b5afd42f632e662a2c60a05c8557e9fa23fb632e5c99f96585426d2667f65870"
 locale: "id"
 ---
 
+import {
+  ComparisonTable,
+  Calculator,
+  InfoCard,
+  Checklist,
+  AskZantara,
+} from "@/components/insights/interactive";
+
 # Domisili Perusahaan: Menetapkan Alamat Bisnis Anda di Indonesia 2026
 
-Setiap perusahaan di Indonesia memerlukan alamat terdaftar (domisili). Hal ini menentukan yurisdiksi pajak dan tempat pengiriman korespondensi resmi.
+Setiap perusahaan di Indonesia memerlukan alamat terdaftar (domisili). Alamat ini menentukan yurisdiksi pajak Anda dan ke mana korespondensi resmi dikirimkan.
 
-## Gambaran Pilihan
+## Gambaran Umum Pilihan
 
 <ComparisonTable
-  title="Pilihan Domisili Dibandingkan"
-  description="Pilih opsi yang tepat untuk perusahaan Anda"
+  title="Domicile Options Compared"
+  description="Choose the right option for your company"
   items={[
     {
       name: "Virtual Office",
-      subtitle: "Alamat + penanganan surat",
+      subtitle: "Address + mail handling",
       values: {
-        "Ruang Fisik": "Tidak",
-        "Surat Domisili": "Ya",
-        "Penanganan Surat": "Ya",
-        "Ruang Rapat": "Tersedia (ekstra)",
-        "Biaya/Tahun": "IDR 8-20M",
-        "Cocok Untuk": "Kebanyakan PT PMAs",
+        "Physical Space": "No",
+        "Domicile Letter": "Yes",
+        "Mail Handling": "Yes",
+        "Meeting Rooms": "Available (extra)",
+        "Cost/Year": "IDR 8-20M",
+        "Best For": "Most PT PMAs",
       },
       highlight: true,
     },
     {
       name: "Serviced Office",
-      subtitle: "Kantor pribadi yang dilengkapi",
+      subtitle: "Furnished private office",
       values: {
-        "Ruang Fisik": "Ya",
-        "Surat Domisili": "Ya",
-        "Penanganan Surat": "Ya",
-        "Ruang Rapat": "Termasuk",
-        "Biaya/Tahun": "IDR 60-150M",
-        "Cocok Untuk": "Butuh ruang kerja",
+        "Physical Space": "Yes",
+        "Domicile Letter": "Yes",
+        "Mail Handling": "Yes",
+        "Meeting Rooms": "Included",
+        "Cost/Year": "IDR 60-150M",
+        "Best For": "Need workspace",
       },
     },
     {
-      name: "Sewa Tradisional",
-      subtitle: "Sewa kantor penuh",
+      name: "Traditional Lease",
+      subtitle: "Full office rental",
       values: {
-        "Ruang Fisik": "Ya",
-        "Surat Domisili": "Atur sendiri",
-        "Penanganan Surat": "Kelola sendiri",
-        "Ruang Rapat": "Milik Anda",
-        "Biaya/Tahun": "IDR 100M+",
-        "Cocok Untuk": "Perusahaan mapan",
+        "Physical Space": "Yes",
+        "Domicile Letter": "Self-arrange",
+        "Mail Handling": "Self-manage",
+        "Meeting Rooms": "Your own",
+        "Cost/Year": "IDR 100M+",
+        "Best For": "Established companies",
       },
     },
   ]}
@@ -147,31 +155,37 @@ Setiap perusahaan di Indonesia memerlukan alamat terdaftar (domisili). Hal ini m
 
 ---
 
-## Virtual Office Dijelaskan
+## Penjelasan Virtual Office
 
-Virtual office adalah pilihan paling umum untuk PT PMA:
+Virtual office adalah pilihan yang paling umum untuk PT PMA:
 
-### Apa yang Anda Dapatkan
+### Yang Anda Dapatkan
 
 - **Alamat bisnis terdaftar** untuk keperluan resmi
 - **Surat Keterangan Domisili** (surat domisili)
-- **Penerimaan surat** dan pengiriman ulang
-- **Jawaban telepon** (opsional)
+- **Penerimaan surat** dan penerusan
+- **Penjawaban telepon** (opsional)
 - **Akses ruang rapat** (tarif per jam/hari)
 
-### Apa yang Tidak Anda Dapatkan
+### Yang Tidak Anda Dapatkan
 
 - Meja fisik atau ruang permanen
-- Tempat kerja harian
+- Tempat kerja sehari-hari
 
-<InfoCard variant="tip" title="Virtual Office Sah">
+<InfoCard variant="tip" title="Virtual Office Is Legitimate">
 Virtual office 100% legal dan diterima oleh:
 - Kementerian Hukum (Kemenkumham)
 - Kantor pajak (DJP)
 - Sistem OSS
 - Bank (untuk pembukaan rekening)
 
-Banyak PT PMAs beroperasi dengan cara ini, terutama bisnis berbasis jasa.
+Banyak PT PMA beroperasi dengan cara ini, terutama bisnis berbasis jasa.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Setting up your PT PMA?">
+
+Alamat terdaftar adalah salah satu bagian dari pendirian perusahaan. [Lihat cara Bali Zero menangani pendirian PT PMA dan perusahaan](/services/company).
 
 </InfoCard>
 
@@ -180,40 +194,40 @@ Banyak PT PMAs beroperasi dengan cara ini, terutama bisnis berbasis jasa.
 ## Perbandingan Biaya
 
 <Calculator
-  title="Kalkulator Biaya Domisili"
-  description="Bandingkan opsi domisili sesuai anggaran Anda"
+  title="Domicile Cost Calculator"
+  description="Compare domicile options for your budget"
   fields={[
     {
       id: "type",
-      label: "Tipe Kantor",
+      label: "Office Type",
       type: "select",
       options: [
         { value: "virtual", label: "Virtual Office" },
         { value: "serviced", label: "Serviced Office" },
-        { value: "lease", label: "Sewa Tradisional" }
+        { value: "lease", label: "Traditional Lease" }
       ],
       defaultValue: "virtual"
     },
     {
       id: "location",
-      label: "Lokasi",
+      label: "Location",
       type: "select",
       options: [
-        { value: "jakarta-prime", label: "Jakarta Utama (SCBD, Sudirman)" },
-        { value: "jakarta-other", label: "Area Jakarta Lainnya" },
+        { value: "jakarta-prime", label: "Jakarta Prime (SCBD, Sudirman)" },
+        { value: "jakarta-other", label: "Jakarta Other Areas" },
         { value: "bali", label: "Bali" },
-        { value: "other", label: "Kota Lainnya" }
+        { value: "other", label: "Other Cities" }
       ],
       defaultValue: "bali"
     },
     {
       id: "years",
-      label: "Periode Kontrak",
+      label: "Contract Period",
       type: "select",
       options: [
-        { value: "1", label: "1 tahun" },
-        { value: "2", label: "2 tahun" },
-        { value: "3", label: "3 tahun" }
+        { value: "1", label: "1 year" },
+        { value: "2", label: "2 years" },
+        { value: "3", label: "3 years" }
       ],
       defaultValue: "1"
     }
@@ -233,14 +247,14 @@ Banyak PT PMAs beroperasi dengan cara ini, terutama bisnis berbasis jasa.
 
     const breakdown = [
       { label: `${values.type} office - ${values.location}`, amount: yearlyBase },
-      { label: `Total untuk ${years} tahun`, amount: total }
+      { label: `Total for ${years} year(s)`, amount: total }
     ];
 
     return {
       total,
       breakdown,
       currency: "IDR",
-      note: `Per tahun: IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
+      note: `Per year: IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
     };
 
 }}
@@ -248,60 +262,60 @@ Banyak PT PMAs beroperasi dengan cara ini, terutama bisnis berbasis jasa.
 
 ---
 
-## Apa yang Perlu Dicari
+## Hal yang Perlu Diperhatikan
 
 <Checklist
-  title="Daftar Periksa Virtual Office"
-  description="Apa yang perlu diverifikasi sebelum mendaftar"
+  title="Virtual Office Checklist"
+  description="What to verify before signing up"
   persistKey="vo-checklist"
   items={[
     {
       id: "domicile",
-      label: "Menyediakan Surat Domisili",
-      description: "SKD atau Surat Keterangan Domisili",
+      label: "Provides Domicile Letter",
+      description: "SKD or Surat Keterangan Domisili",
       required: true,
       category: "essential",
     },
     {
       id: "building",
-      label: "Bangunan komersial",
-      description: "Bukan alamat residensial",
+      label: "Commercial building",
+      description: "Not residential address",
       required: true,
       category: "essential",
     },
     {
       id: "reputation",
-      label: "Reputasi baik",
-      description: "Cek ulasan, penyedia mapan",
+      label: "Good reputation",
+      description: "Check reviews, established provider",
       required: true,
       category: "essential",
     },
     {
       id: "mail",
-      label: "Penanganan surat termasuk",
-      description: "Terima dan beri tahu/irim ulang",
+      label: "Mail handling included",
+      description: "Receive and notify/forward",
       required: true,
       category: "services",
     },
     {
       id: "meeting",
-      label: "Ketersediaan ruang rapat",
-      description: "Meskipun ada biaya tambahan",
+      label: "Meeting room availability",
+      description: "Even if extra cost",
       required: false,
       category: "services",
     },
     {
       id: "renewal",
-      label: "Proses perpanjangan jelas",
-      description: "Pahami prosedur perpanjangan tahunan",
+      label: "Clear renewal process",
+      description: "Know annual renewal procedure",
       required: true,
       category: "practical",
     },
   ]}
   categories={[
-    { id: "essential", label: "Esensial", color: "red" },
-    { id: "services", label: "Layanan", color: "blue" },
-    { id: "practical", label: "Praktis", color: "green" },
+    { id: "essential", label: "Essential", color: "red" },
+    { id: "services", label: "Services", color: "blue" },
+    { id: "practical", label: "Practical", color: "green" },
   ]}
   showProgress={true}
 />
@@ -311,13 +325,13 @@ Banyak PT PMAs beroperasi dengan cara ini, terutama bisnis berbasis jasa.
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Domisili perusahaan, virtual office, alamat bisnis Indonesia, alamat terdaftar PT PMA"
-  placeholder="Tanya tentang domisili perusahaan..."
+  context="Company domicile, virtual office, business address Indonesia, PT PMA registered address"
+  placeholder="Ask about company domicile..."
   suggestedQuestions={[
-    "Apakah saya bisa menggunakan alamat rumah untuk PT PMA?",
-    "Apa saja yang termasuk dalam virtual office?",
-    "Apakah saya bisa mengubah domisili nanti?",
-    "Apakah virtual office diterima oleh bank?",
+    "Can I use home address for PT PMA?",
+    "What's included in virtual office?",
+    "Can I change domicile later?",
+    "Is virtual office accepted by banks?",
   ]}
 />
 
@@ -327,4 +341,4 @@ Banyak PT PMAs beroperasi dengan cara ini, terutama bisnis berbasis jasa.
 
 - [Panduan Pendaftaran PT PMA](/insights/business/foreign-company-incorporation-steps)
 - [Memulai Bisnis di Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
-- [Jadwal Waktu PT PMA](/insights/business/pt-pma-timeline)
+- [Linimasa PT PMA](/insights/business/pt-pma-timeline)
