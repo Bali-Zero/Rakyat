@@ -299,6 +299,7 @@ PRACTICE_TYPE_ENTITY_KEYS: dict[str, str] = {
     "tax_monthly_bundled_350_400": PERMATA_BALI_NOL_KONSULTAN.key,
     "tax_monthly_bundled_400_plus": PERMATA_BALI_NOL_KONSULTAN.key,
     "tax_monthly_bundled_50_100": PERMATA_BALI_NOL_KONSULTAN.key,
+    "tax_npwp_closing": PERMATA_BALI_NOL_KONSULTAN.key,
     "tax_npwp_personal_coretax": PERMATA_BALI_NOL_KONSULTAN.key,
     "tax_npwp_personal_no_kitas": PERMATA_BALI_NOL_KONSULTAN.key,
     "tax_npwpd_registration": PERMATA_BALI_NOL_KONSULTAN.key,
