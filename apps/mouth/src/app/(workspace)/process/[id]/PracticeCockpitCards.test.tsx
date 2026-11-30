@@ -64,9 +64,10 @@ describe("PracticeCockpitCards", () => {
       "href",
       "/clients/14",
     );
-    expect(
-      screen.getByRole("link", { name: "+62 (812) 123-456" }),
-    ).toHaveAttribute("href", "https://wa.me/62812123456");
+    const whatsapp = screen.getByRole("link", { name: "+62 (812) 123-456" });
+    expect(whatsapp).toHaveAttribute("href", "https://wa.me/62812123456");
+    expect(whatsapp).toHaveAttribute("target", "_blank");
+    expect(whatsapp).toHaveAttribute("rel", "noopener noreferrer");
     expect(
       screen.getByRole("link", { name: "maya@example.test" }),
     ).toHaveAttribute("href", "mailto:maya@example.test");
@@ -83,6 +84,18 @@ describe("PracticeCockpitCards", () => {
     expect(screen.queryByText("Lead")).toBeNull();
   });
 
+  it("keeps the fallback client link without a muted line when phone or email exists", () => {
+    const { rerender } = render(
+      <PracticeClientCard clientId={7} phone="+62 812 123 456" />,
+    );
+    expect(screen.getByRole("link", { name: "Client #7" })).toBeInTheDocument();
+    expect(screen.queryByText(/Contact details are shown/)).toBeNull();
+
+    rerender(<PracticeClientCard clientId={7} email="client7@example.test" />);
+    expect(screen.getByRole("link", { name: "Client #7" })).toBeInTheDocument();
+    expect(screen.queryByText(/Contact details are shown/)).toBeNull();
+  });
+
   it("shows Change only to editors and follows the picker state", async () => {
     const user = userEvent.setup();
     const { rerender } = render(money({ canEdit: false }));
@@ -97,6 +110,35 @@ describe("PracticeCockpitCards", () => {
     button.blur();
     rerender(money({ invoicePickerOpen: false }));
     expect(screen.getByRole("button", { name: "Change" })).toHaveFocus();
+  });
+
+  it("does not steal focus from another control when the invoice picker closes", () => {
+    const { rerender } = render(
+      <>
+        <input aria-label="Elsewhere" />
+        {money({ invoicePickerOpen: true })}
+      </>,
+    );
+    const elsewhere = screen.getByLabelText("Elsewhere");
+    elsewhere.focus();
+    rerender(
+      <>
+        <input aria-label="Elsewhere" />
+        {money({ invoicePickerOpen: false })}
+      </>,
+    );
+    expect(screen.getByLabelText("Elsewhere")).toHaveFocus();
+  });
+
+  it("uses The client when no invoice company is supplied", () => {
+    const { rerender } = render(money({ invoiceCompanyName: undefined }));
+    expect(screen.getByText("The client")).toBeInTheDocument();
+
+    rerender(money({ invoiceCompanyName: null }));
+    expect(screen.getByText("The client")).toBeInTheDocument();
+
+    rerender(money({ invoiceCompanyName: "PT Example" }));
+    expect(screen.getByText("PT Example")).toBeInTheDocument();
   });
 
   it("edits each price with the right field and never saves blank or while saving", () => {
@@ -127,6 +169,34 @@ describe("PracticeCockpitCards", () => {
     fireEvent.keyDown(screen.getByLabelText("Final price"), { key: "Enter" });
     expect(savePrice).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Saving")).toBeInTheDocument();
+  });
+
+  it("cancels each non-empty price editor with Escape instead of saving", () => {
+    const cancel = vi.fn();
+    const save = vi.fn();
+    const { rerender } = render(
+      money({
+        editingPrice: "quoted",
+        onCancelPriceEdit: cancel,
+        onSavePrice: save,
+        priceValue: "222",
+      }),
+    );
+    fireEvent.keyDown(screen.getByLabelText("Quoted price"), { key: "Escape" });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+
+    rerender(
+      money({
+        editingPrice: "actual",
+        onCancelPriceEdit: cancel,
+        onSavePrice: save,
+        priceValue: "444",
+      }),
+    );
+    fireEvent.keyDown(screen.getByLabelText("Final price"), { key: "Escape" });
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("returns focus to the started price edit only after an unmount loses focus", () => {
@@ -224,6 +294,21 @@ describe("PracticeCockpitCards", () => {
     now.mockRestore();
   });
 
+  it("draws priority as text when editing is unavailable despite a cycle callback", () => {
+    render(
+      <PracticeDetailsCard
+        canEdit={false}
+        formatDate={(date) => date}
+        formatLongSpan={(days) => `${days}`}
+        isUpdatingPriority={false}
+        onCyclePriority={vi.fn()}
+        priority="urgent"
+      />,
+    );
+    expect(screen.getByText("Urgent")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("shows five newest history rows, then the remaining entries", async () => {
     const user = userEvent.setup();
     const entries = Array.from({ length: 7 }, (_, index) => ({
@@ -242,15 +327,38 @@ describe("PracticeCockpitCards", () => {
       "false",
     );
     expect(screen.getByText("Member 0")).toBeInTheDocument();
-    expect(screen.queryByText("· Member 1")).toBeNull();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[1]).not.toHaveTextContent("·");
+    expect(rows[0]).toHaveTextContent(/ · Member 0$/);
     await user.click(screen.getByRole("button", { name: "Show all 7" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(7);
     expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
-    const invalidTime = screen.getAllByText("—").at(-1)?.closest("time");
+    const dashes = screen.getAllByText("—");
+    const invalidTime = dashes[dashes.length - 1]?.closest("time");
     expect(invalidTime).not.toHaveAttribute("datetime");
+  });
+
+  it("shows Show all at six history entries but not at five", () => {
+    const entries = Array.from({ length: 6 }, (_, index) => ({
+      at: `2026-11-${String(20 - index).padStart(2, "0")}T12:00:00.000Z`,
+      by: null,
+      from: null,
+      to: "sending_invoice",
+    }));
+    const { rerender } = render(
+      <PracticeStatusHistoryCard entries={entries} />,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(
+      screen.getByRole("button", { name: "Show all 6" }),
+    ).toBeInTheDocument();
+
+    rerender(<PracticeStatusHistoryCard entries={entries.slice(0, 5)} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
   it("states when no history exists", () => {
@@ -295,6 +403,8 @@ describe("PracticeCockpitCards", () => {
     );
     const textarea = screen.getByLabelText("Notes");
     expect(textarea).toHaveFocus();
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(save).not.toHaveBeenCalled();
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
     fireEvent.keyDown(textarea, { key: "Escape" });
     expect(save).toHaveBeenCalledOnce();
@@ -319,6 +429,24 @@ describe("PracticeCockpitCards", () => {
     expect(save).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByTestId("notes-saving-spinner")).toBeInTheDocument();
+  });
+
+  it("keeps notes readable without an edit button when editing is unavailable", () => {
+    render(
+      <PracticeNotesCard
+        canEdit={false}
+        isEditing={false}
+        isSaving={false}
+        notes="Read-only notes"
+        onCancel={vi.fn()}
+        onChange={vi.fn()}
+        onSave={vi.fn()}
+        onStartEdit={vi.fn()}
+        value="Read-only notes"
+      />,
+    );
+    expect(screen.getByText("Read-only notes")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit notes" })).toBeNull();
   });
 
   it("returns focus to Edit notes after the control unmounts and preserves no-notes mode", () => {

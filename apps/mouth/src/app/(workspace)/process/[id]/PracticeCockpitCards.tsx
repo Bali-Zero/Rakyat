@@ -229,7 +229,7 @@ export function PracticeMoneyCard({
           ) : canEditPrices ? (
             <button
               ref={button}
-              onClick={() => onStartPriceEdit(kind)}
+              onClick={() => onStartPriceEdit?.(kind)}
               title="Click to edit"
               type="button"
             >
