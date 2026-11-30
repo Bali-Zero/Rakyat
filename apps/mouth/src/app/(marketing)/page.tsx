@@ -26,7 +26,7 @@ export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: {
-    absolute: "Bali Zero | #1 Visa & PT PMA Experts in Bali, Indonesia",
+    absolute: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
   },
   description:
     "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA company setup, tax compliance. 24/7 AI assistant. Trusted by 5000+ clients since 2020.",
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
     canonical: "https://balizero.com",
   },
   openGraph: {
-    title: "Bali Zero | #1 Visa & PT PMA Experts in Bali, Indonesia",
+    title: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
     description:
       "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA company setup, tax compliance. 24/7 AI assistant. Trusted by 5000+ clients.",
     url: "https://balizero.com",
