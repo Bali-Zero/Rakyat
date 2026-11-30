@@ -22,7 +22,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
 BATCH_SHA256 = (
-    "5d47de670101b0fe19389ddcfc14b5e61c84cbbffae484823f466436a1d46edb"  # pragma: allowlist secret
+    "c87464cc449c0a476d976d228895d3414339e28379694fc77c4ee831fb58a065"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 
@@ -109,10 +109,10 @@ def test_every_statement_is_scoped_to_exactly_the_batch() -> None:
     forward, rollback = _halves()
     codes = [c["code"] for c in _batch()]
     assert len(codes) == len(set(codes)) == 18
-    assert _code_lists(forward) == [codes, codes]
+    assert _code_lists(forward) == [codes, codes, codes]
     assert _code_lists(rollback) == [codes, codes]
     for statement in re.split(r";\s*\n", forward + rollback):
-        if re.match(r"\s*(?:--[^\n]*\n\s*)*(DELETE|UPDATE)\b", statement):
+        if re.match(r"\s*(?:--[^\n]*\n\s*)*(DELETE|UPDATE)\b", statement, re.IGNORECASE):
             assert "pt.code IN (" in statement, statement[:120]
 
 
@@ -136,14 +136,18 @@ def test_rows_fit_the_columns_and_the_checks_of_396() -> None:
         assert len(keys) == len(set(keys)), card["code"]
         for d in card["documents"]:
             where = (card["code"], d["document_type"])
-            assert re.fullmatch(r"[a-z0-9_]{1,50}", d["document_type"]), where
-            assert 0 < len(d["label"]) <= 100, where
+            # The pattern the document-request loop accepts for a document type.
+            assert re.fullmatch(r"[a-z][a-z0-9_]{1,49}", d["document_type"]), where
+            # A label is one line of a list: kept well under the column's 100.
+            assert 0 < len(d["label"]) <= 75, where
             assert d["client_text"].strip(), where
             assert d["provider"] in ("client", "us", "sponsor"), where
             assert d["reuse"] in ("client_file", "fresh"), where
             assert d["source"] in ("official", "house"), where
             condition = d["condition_text"]
             assert condition is None or condition.startswith("only when "), where
+            # A conditional row opens by telling the client when it applies; no other row does.
+            assert d["client_text"].startswith("Only if ") is (condition is not None), where
 
 
 def test_every_card_of_the_batch_asks_at_least_one_document_of_every_applicant() -> None:
@@ -151,8 +155,18 @@ def test_every_card_of_the_batch_asks_at_least_one_document_of_every_applicant()
         assert any(d["condition_text"] is None for d in card["documents"]), card["code"]
 
 
+def test_a_paper_the_firm_drafts_tells_the_client_so() -> None:
+    drafted = re.compile(r"\bWe (prepare|and your employer arrange)\b")
+    for card in _batch():
+        for d in card["documents"]:
+            if d["provider"] == "us":
+                assert drafted.search(d["client_text"]), (card["code"], d["document_type"])
+
+
 def test_the_client_text_carries_no_staff_only_wording() -> None:
-    banned = re.compile(r"\bPasal\b|\bArt\.|\bArticle\b|\bRp\b|\bhouse practice\b|\bfact check\b")
+    banned = re.compile(
+        r"\bPasal\b|\bArt\.|\bArticle\b|\bRp\b|\bhouse practice\b|\bfact check\b", re.IGNORECASE
+    )
     for card in _batch():
         for d in card["documents"]:
             assert not banned.search(d["client_text"]), (card["code"], d["document_type"])
@@ -168,14 +182,20 @@ def test_the_migration_is_data_only_and_keeps_reviewer_rows() -> None:
         line for line in code_sql.splitlines() if not line.startswith("    ('")
     )
     for word in ("CREATE ", "ALTER ", "DROP ", "TRUNCATE ", "GRANT "):
-        assert word not in statements_only, word
+        assert word not in statements_only.upper(), word
     assert "visa_type_code" not in statements_only
-    delete, insert, update = [s for s in forward.split(";\n") if s.strip()][:3]
+    assert MIGRATION.read_text(encoding="utf-8").startswith("-- depends: 396\n")
+    # Exactly four statements, the cards first: the lock order of the document-request loop.
+    activate, delete, insert, move = [s for s in forward.split(";\n") if s.strip()]
+    assert "UPDATE service_cards sc" in activate
+    assert "SET active = true, updated_by = 'migration_405'" in activate
     assert "DELETE FROM service_card_documents" in delete and "d.source <> 'request'" in delete
     assert "ON CONFLICT (practice_type_id, document_type) DO NOTHING" in insert
     assert "v.sort_order, true, 'migration_405'" in insert
     assert "JOIN service_cards sc ON sc.practice_type_id = pt.id" in insert
-    assert "SET active = true, updated_by = 'migration_405'" in update
+    assert "SET sort_order = d.sort_order + listed.last_position" in move
+    assert "WHERE l.created_by = 'migration_405'" in move and "d.source = 'request'" in move
+    assert len([s for s in rollback.split(";\n") if s.strip()]) == 3
     assert "SET active = false" in rollback
     assert "d.created_by = 'migration_405'" in rollback
     assert "v.sort_order, true, 'migration_396'" in rollback

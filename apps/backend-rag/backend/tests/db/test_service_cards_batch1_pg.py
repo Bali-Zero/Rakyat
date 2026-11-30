@@ -153,8 +153,9 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         card["code"],
         taken,
     )
-    await _request_row(db_tx, card["code"], taken, 90)
-    await _request_row(db_tx, card["code"], "zz_reviewer_only", 91)
+    # The positions the document-request loop gives on a card with few rows: inside the new list.
+    await _request_row(db_tx, card["code"], taken, 1)
+    await _request_row(db_tx, card["code"], "zz_reviewer_only", 2)
     forward, rollback = _halves("405_service_cards_held_batch_1.sql")
 
     await db_tx.execute(forward)
@@ -164,9 +165,14 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         (taken, "request", "Reviewer label"),
         ("zz_reviewer_only", "request", "Reviewer label"),
     ]
-    assert [d["document_type"] for d in documents if d["created_by"] == "migration_405"] == [
+    listed = [d for d in documents if d["created_by"] == "migration_405"]
+    assert [d["document_type"] for d in listed] == [
         d["document_type"] for d in card["documents"] if d["document_type"] != taken
     ]
+    # The reviewer's rows sit after the list, in their own order, and no position is shared.
+    positions = [d["sort_order"] for d in documents]
+    assert len(positions) == len(set(positions))
+    assert documents == listed + reviewer
 
     await db_tx.execute(rollback)
     documents = (await _state(db_tx))[card["code"]]["documents"]
@@ -174,6 +180,8 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         [taken, "zz_reviewer_only"]
     )
     assert not [d for d in documents if d["created_by"] == "migration_405"]
+    positions = [d["sort_order"] for d in documents]
+    assert len(positions) == len(set(positions))
 
 
 @pytest.mark.asyncio
