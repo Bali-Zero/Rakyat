@@ -471,18 +471,24 @@ describe.each(LOOKS)(
       const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
       const acting = env.IS_REACT_ACT_ENVIRONMENT;
       env.IS_REACT_ACT_ENVIRONMENT = false;
-      const appeared = new Promise<void>((resolve) => {
-        const watch = new MutationObserver(() => {
-          if (screen.queryByTestId("card-offers")) {
-            watch.disconnect();
-            resolve();
-          }
+      try {
+        const appeared = new Promise<void>((resolve) => {
+          const watch = new MutationObserver(() => {
+            if (screen.queryByTestId("card-offers")) {
+              watch.disconnect();
+              resolve();
+            }
+          });
+          watch.observe(document.body, { childList: true, subtree: true });
         });
-        watch.observe(document.body, { childList: true, subtree: true });
-      });
-      offersRead.resolve({ available: true, documents: [offer(1), offer(2)] });
-      await appeared;
-      env.IS_REACT_ACT_ENVIRONMENT = acting;
+        offersRead.resolve({
+          available: true,
+          documents: [offer(1), offer(2)],
+        });
+        await appeared;
+      } finally {
+        env.IS_REACT_ACT_ENVIRONMENT = acting;
+      }
       const last = screen.getByRole("button", {
         name: "Add Offer label 2 to this practice",
       });
@@ -615,6 +621,66 @@ describe.each(LOOKS)(
       await waitFor(() =>
         expect(screen.queryByTestId("card-offers")).toBeNull(),
       );
+    });
+
+    it("keeps the add pending until the offers of the stale re-read answered, then hands the focus over", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockRejectedValue(conflict("already_on_practice"));
+      mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      const offersRead = deferredAnswer();
+      apiMock.get.mockImplementation(async (url: string) => {
+        if (url === DOCS_URL) return [slot()];
+        if (url === OFFERS_URL) return offersRead.promise;
+        return [];
+      });
+      const docsBefore = reads(DOCS_URL);
+      const offersBefore = reads(OFFERS_URL);
+      fireEvent.click(first);
+      await waitFor(() => expect(reads(OFFERS_URL)).toBe(offersBefore + 1));
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(docsBefore + 1));
+      await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
+      await act(async () => {});
+      const pending = screen.getByRole("button", {
+        name: "Adding Offer label 1 to this practice",
+      });
+      expect((pending as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => {
+        offersRead.resolve({ available: true, documents: [offer(2)] });
+      });
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(second));
+    });
+
+    it("clears the plan after the hand-off: a later change of the offers does not move the focus", async () => {
+      serve([offer(1), offer(2), offer(3)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      const view = mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      serve([offer(2), offer(3)]);
+      fireEvent.click(first);
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(second));
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+      offersOverride.offers = [offer(3)];
+      view.rerender(
+        <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} />,
+      );
+      await waitFor(() =>
+        expect(screen.getAllByTestId("card-offer")).toHaveLength(1),
+      );
+      expect(document.activeElement).toBe(document.body);
     });
 
     it("keeps the focus plan after already_on_practice and moves to the next row when the re-read removes the row", async () => {
@@ -788,6 +854,24 @@ describe.each(LOOKS)(
         "403",
         () => new ApiError("forbidden", 403, { detail: "no" }),
         "You cannot add documents to this practice.",
+        false,
+      ],
+      [
+        "a 500",
+        () => new ApiError("boom", 500, { detail: "server" }),
+        "The document was not added. Try again.",
+        false,
+      ],
+      [
+        "a 422",
+        () => new ApiError("malformed", 422, { detail: "bad key" }),
+        "The document was not added. Try again.",
+        false,
+      ],
+      [
+        "a 409 with an unknown code",
+        () => conflict("something_new"),
+        "The document was not added. Try again.",
         false,
       ],
       [
