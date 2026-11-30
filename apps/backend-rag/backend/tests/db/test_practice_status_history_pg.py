@@ -466,3 +466,53 @@ async def test_p13_the_nationality_follows_the_client_name(pool) -> None:
     assert "client_nationality" not in restricted
     assert "client_name" not in restricted
     assert [e["by"] for e in restricted["status_history"]] == ["Olive Colleague"]
+
+
+# --- cases the final gate of #1117 asked for (its conditions and its surviving mutants) ---------
+
+
+@pytest.mark.asyncio
+async def test_p14_a_patch_by_someone_who_is_neither_assignee_nor_creator_names_the_caller(
+    pool,
+) -> None:
+    practice_id = await make_practice(pool, status="waiting_documents")  # assigned + created: STAFF
+    answer = await patch(pool, practice_id, user=ADMIN, status="inquiry")
+    rows = await log_rows(pool, practice_id)
+    assert [(r["new_status"], r["changed_by"]) for r in rows] == [("inquiry", ADMIN["email"])]
+    assert answer["status_history"][0]["by"] == "Ada Admin"
+
+
+@pytest.mark.asyncio
+async def test_p15_a_failing_history_read_fails_the_patch_and_rolls_it_back(pool) -> None:
+    practice_id = await make_practice(pool)
+    await pool.execute("ALTER TABLE practice_status_log RENAME TO practice_status_log_renamed")
+    with pytest.raises(HTTPException) as caught:
+        await patch(pool, practice_id, notes="must not be kept")
+    assert caught.value.status_code >= 500
+    assert await pool.fetchval("SELECT notes FROM practices WHERE id=$1", practice_id) is None
+
+
+@pytest.mark.asyncio
+async def test_p16_a_failing_history_read_fails_the_single_read(pool) -> None:
+    practice_id = await make_practice(pool)
+    await pool.execute("ALTER TABLE practice_status_log RENAME TO practice_status_log_renamed")
+    with pytest.raises(HTTPException) as caught:
+        await read(pool, practice_id)
+    assert caught.value.status_code >= 500
+
+
+@pytest.mark.asyncio
+async def test_p17_a_member_address_stored_with_spaces_still_gives_the_name(pool) -> None:
+    practice_id = await make_practice(pool)
+    await add_member(pool, "  Padded@Example.Test ", active=True, full_name="Pat Padded", name=None)
+    await add_log(pool, practice_id, "a", "b", BASE, "padded@example.test")
+    assert [e["by"] for e in (await read(pool, practice_id))["status_history"]] == ["Pat Padded"]
+
+
+@pytest.mark.asyncio
+async def test_p18_a_restricted_editors_patch_answer_has_no_nationality(pool) -> None:
+    # assigned to OTHER, created by someone else, lead someone else: OTHER may edit, not see the client
+    practice_id = await make_practice(pool, assigned=OTHER["email"], created_by=CREATOR["email"])
+    answer = await patch(pool, practice_id, user=OTHER, notes="a note")
+    assert "client_name" not in answer and "client_nationality" not in answer
+    assert "status_history" in answer
