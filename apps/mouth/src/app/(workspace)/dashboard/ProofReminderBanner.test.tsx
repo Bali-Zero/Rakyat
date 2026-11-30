@@ -3,16 +3,29 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProofReminderBanner } from "./ProofReminderBanner";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("@/lib/api", () => ({ api: { request: mocks.request } }));
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  credentialed: vi.fn(),
+  session: { sub: "viewer", epoch: 1 } as { sub: string; epoch: number } | null,
+}));
+vi.mock("@/lib/api", () => ({
+  api: { request: mocks.request, requestWithCredential: mocks.credentialed },
+}));
+vi.mock("@/lib/auth/session-identity", () => ({
+  useSessionIdentity: () => mocks.session,
+  acceptResponse: (
+    res: { sentSub: string },
+    identity: { sub: string } | null,
+  ) => !!identity && res.sentSub === identity.sub,
+}));
 
-function ui() {
+function ui(memberId?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return (
     <QueryClientProvider client={client}>
-      <ProofReminderBanner identity="tm-a@example.test" />
+      <ProofReminderBanner identity="tm-a@example.test" memberId={memberId} />
     </QueryClientProvider>
   );
 }
@@ -97,5 +110,54 @@ describe("ProofReminderBanner", () => {
     await waitFor(() => expect(mocks.request).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+  });
+
+  describe("another member's reminder", () => {
+    const member = (team_member_id: string, sentSub = "viewer") => ({
+      sentSub,
+      data: {
+        ...reply([{ id: 11, client: "Client A", service: "KITAS" }]),
+        team_member_id,
+      },
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    beforeEach(() => {
+      mocks.credentialed.mockReset();
+      mocks.session = { sub: "viewer", epoch: 1 };
+    });
+
+    it("reads the member route, bound to the session and to that member", async () => {
+      mocks.credentialed.mockResolvedValue(member("member b"));
+      render(ui("member b"));
+      await screen.findByTestId("proof-reminder-banner");
+      expect(mocks.credentialed).toHaveBeenCalledWith(
+        "/api/hr/people/member%20b/proof-reminder",
+      );
+      expect(mocks.request).not.toHaveBeenCalled();
+    });
+
+    it("shows nothing for an answer naming another member", async () => {
+      mocks.credentialed.mockResolvedValue(member("member c"));
+      render(ui("member b"));
+      await waitFor(() => expect(mocks.credentialed).toHaveBeenCalled());
+      await settle();
+      expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+    });
+
+    it("shows nothing for an answer read for another session", async () => {
+      mocks.credentialed.mockResolvedValue(member("member b", "someone-else"));
+      render(ui("member b"));
+      await waitFor(() => expect(mocks.credentialed).toHaveBeenCalled());
+      await settle();
+      expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+    });
+
+    it("asks nothing without a session", async () => {
+      mocks.session = null;
+      render(ui("member b"));
+      await settle();
+      expect(mocks.credentialed).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+    });
   });
 });

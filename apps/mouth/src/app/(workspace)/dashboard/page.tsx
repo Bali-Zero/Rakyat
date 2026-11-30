@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { DeliveryBonusDesk } from "@/components/hr/DeliveryBonusDesk";
+import { MemberDeskPicker, useMemberDeskView } from "./MemberDeskPicker";
 import { RefreshCw } from "lucide-react";
 import { DashboardErrorBoundary } from "@/components/ErrorBoundary";
 import { dashboardQueryKey, useDashboardData } from "@/hooks/useDashboardData";
@@ -42,6 +43,13 @@ export default function DashboardPage() {
   const { data: intelArticles, isLoading: intelLoading } =
     useIntelFeed(authIdentity);
   const { user, isLoading, isError, refetch } = useDashboardData(authIdentity);
+
+  // Whose desk the page shows: null = the viewer's own. Bound to the session.
+  const {
+    canView: canViewDesks,
+    member: viewedMember,
+    select: setDeskMember,
+  } = useMemberDeskView();
 
   const realtime = useRealtime();
   const queryClient = useQueryClient();
@@ -129,13 +137,21 @@ export default function DashboardPage() {
           }
         />
 
-        <DeliveryBonusDesk />
+        {canViewDesks && (
+          <MemberDeskPicker selected={viewedMember} onSelect={setDeskMember} />
+        )}
 
-        <ProofReminderBanner identity={authIdentity} />
+        <DeliveryBonusDesk member={viewedMember ?? undefined} />
+
+        <ProofReminderBanner
+          identity={authIdentity}
+          memberId={viewedMember?.id}
+        />
 
         {/* Visa Oracle testing campaign (T01-T06) — silent unless the viewer
-            is an assigned tester with cases still open today. */}
-        <VisaOracleTestingBanner identity={authIdentity} />
+            is an assigned tester with cases still open today. The viewer's own
+            campaign, so it steps aside while another member's desk is shown. */}
+        {!viewedMember && <VisaOracleTestingBanner identity={authIdentity} />}
 
         {/* 1. Continuous 9:16 Team Reel + Monthly Highlights Feature Boxes */}
         <TeamReelMonthlyHub />
