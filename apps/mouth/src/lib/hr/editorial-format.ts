@@ -23,12 +23,45 @@ export const ORIGIN_LABEL: Record<EditorialOrigin, string> = {
   wr2: "WR2",
 };
 
-const DECISION_LABEL: Record<EditorialDecision, string> = {
+export const DECISION_LABEL: Record<EditorialDecision, string> = {
   approved: "Approved",
   good: "Good",
   excellent: "Excellent",
   rejected: "Rejected",
 };
+
+/** Labels of the ledger's editorial codes, which are not practice types. */
+const LEDGER_CODE_LABEL: Record<string, string> = {
+  editorial_article: "Editorial Article",
+  editorial_carousel: "Editorial Carousel",
+};
+
+export function editorialCodeLabel(code: string | null | undefined) {
+  return code ? (LEDGER_CODE_LABEL[code] ?? null) : null;
+}
+
+/** Same bounds as the server: whole rupiah. */
+export const EDITORIAL_MAX_IDR = 100_000_000;
+
+/** 100000 -> "100.000" */
+export function groupedIdr(amount: number): string {
+  return String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+/** Plain digits or dot-grouped thousands within bounds; anything else is null, never guessed. */
+export function parseIdr(text: string): number | null {
+  const value = text.trim();
+  if (!/^(\d+|\d{1,3}(\.\d{3})+)$/.test(value)) return null;
+  const amount = Number(value.replace(/\./g, ""));
+  return amount >= 1 && amount <= EDITORIAL_MAX_IDR ? amount : null;
+}
+
+/** 50000 -> "50k", 7500 -> "7,500" */
+export function shortIdr(amount: number): string {
+  return amount % 1000 === 0
+    ? `${(amount / 1000).toLocaleString("en-US")}k`
+    : amount.toLocaleString("en-US");
+}
 
 /** Months from the first editorial month to the month of `today` (YYYY-MM-DD), newest first. */
 export function editorialMonths(today: string): string[] {

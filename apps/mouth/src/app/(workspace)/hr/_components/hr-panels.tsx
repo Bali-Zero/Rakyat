@@ -23,6 +23,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
+import { editorialCodeLabel } from "@/lib/hr/editorial-format";
 import type {
   HrOverviewAttendance,
   HrOverviewLeaveBalance,
@@ -549,7 +550,10 @@ export function PayDetail({
               return (
                 <Row
                   key={b.id}
-                  left={b.practice_type_code || "Practice"}
+                  left={
+                    editorialCodeLabel(b.practice_type_code) ??
+                    (b.practice_type_code || "Practice")
+                  }
                   sub={
                     day.startsWith(thisMonth)
                       ? `This month · ${shortDay(day)}`
@@ -774,8 +778,7 @@ export function MeDetail({
                 "Role",
                 [s(c, "position") ?? s(c, "role"), s(c, "unit")]
                   .filter(Boolean)
-                  .join(" · ") ||
-                  null,
+                  .join(" · ") || null,
               ],
               ["Started", dayLabel(s(c, "hire_date"))],
               ["Contract no.", c.contract?.number ?? null],
