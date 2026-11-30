@@ -66,24 +66,45 @@
 }
 
 .rows a,
-.rows button,
-.textButton {
+.rows button {
   color: var(--bz-text-1);
 }
 
 .rows a:hover,
-.rows button:hover,
-.textButton:hover {
+.rows button:hover {
   text-decoration: underline;
 }
 
-.rows button,
-.textButton {
+.rows button {
   border: 0;
   background: transparent;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.textButton,
+.rows .textButton {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bz-copper-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.textButton:disabled {
+  cursor: default;
+  opacity: 0.65;
 }
 
 .rows a:focus-visible,
@@ -98,8 +119,13 @@
 
 .invoiceTo {
   display: flex;
+  align-items: baseline;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.invoiceTo > span {
+  min-width: 0;
 }
 
 .muted {
@@ -110,6 +136,7 @@
 
 .editor {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
@@ -124,7 +151,8 @@
 }
 
 .editor input {
-  width: 8ch;
+  flex: 1 1 0;
+  width: auto;
   min-width: 0;
   padding: 2px 5px;
   text-align: right;
@@ -250,22 +278,12 @@
 
 .noteActions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
 }
 
-.noteActions button {
-  border: 0;
-  background: transparent;
-  color: var(--bz-text-1);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.noteActions button:disabled,
 .rows button:disabled {
   cursor: default;
   opacity: 0.65;

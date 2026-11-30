@@ -201,7 +201,11 @@ export function PracticeMoneyCard({
       {isSavingPrice ? (
         <Loader2 aria-label="Saving" className={styles.spinner} />
       ) : (
-        <button onClick={() => save(field)} type="button">
+        <button
+          className={styles.textButton}
+          onClick={() => save(field)}
+          type="button"
+        >
           Save
         </button>
       )}
@@ -502,11 +506,17 @@ export function PracticeNotesCard({
             value={value}
           />
           <div className={styles.noteActions}>
-            <button disabled={isSaving} onClick={onCancel} type="button">
+            <button
+              className={styles.textButton}
+              disabled={isSaving}
+              onClick={onCancel}
+              type="button"
+            >
               Cancel
             </button>
             <button
               aria-label={isSaving ? "Save" : undefined}
+              className={styles.textButton}
               disabled={isSaving}
               onClick={onSave}
               type="button"

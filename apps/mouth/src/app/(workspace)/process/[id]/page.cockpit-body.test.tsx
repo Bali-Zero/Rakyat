@@ -1,4 +1,5 @@
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -160,6 +161,58 @@ describe("CaseDetailPage cockpit body", () => {
     expect(slot?.childNodes).toHaveLength(0);
   });
 
+  it("passes a trimmed nationality to the Client card and omits empty values", async () => {
+    await renderCockpit(practice({ client_nationality: "  Italian  " }));
+    const clientCard = screen.getByTestId("practice-client-card");
+    expect(
+      within(clientCard).getByText("Nationality", { exact: true }),
+    ).toBeInTheDocument();
+    expect(
+      within(clientCard).getByText("Italian", { exact: true }),
+    ).toBeInTheDocument();
+
+    cleanup();
+    await renderCockpit(practice({ client_nationality: undefined }));
+    expect(
+      within(screen.getByTestId("practice-client-card")).queryByText(
+        "Nationality",
+        { exact: true },
+      ),
+    ).not.toBeInTheDocument();
+
+    cleanup();
+    await renderCockpit(practice({ client_nationality: "   " }));
+    expect(
+      within(screen.getByTestId("practice-client-card")).queryByText(
+        "Nationality",
+        { exact: true },
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("passes the expiry date to the Details card and omits an absent expiry", async () => {
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(new Date("2026-12-13T00:00:00.000Z").getTime());
+    await renderCockpit(practice({ expiry_date: "2027-01-12T00:00:00Z" }));
+    const detailsCard = screen.getByTestId("practice-details-card");
+    expect(
+      within(detailsCard).getByText("Expires", { exact: true }),
+    ).toBeInTheDocument();
+    expect(detailsCard).toHaveTextContent("January 12, 2027");
+    expect(detailsCard).toHaveTextContent("30d left");
+    now.mockRestore();
+
+    cleanup();
+    await renderCockpit(practice({ expiry_date: undefined }));
+    expect(
+      within(screen.getByTestId("practice-details-card")).queryByText(
+        "Expires",
+        { exact: true },
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("toggles the company picker only inside its empty slot", async () => {
     await renderCockpit();
     const change = screen.getByRole("button", { name: "Change" });
@@ -265,6 +318,51 @@ describe("CaseDetailPage cockpit body", () => {
         priority: "high",
       }),
     );
+  });
+
+  it("closes a price editor on Escape without saving the price", async () => {
+    await renderCockpit(practice({ actual_price: 200, quoted_price: 100 }));
+    const finalPriceButton = screen.getAllByTitle("Click to edit", {
+      exact: true,
+    })[1];
+    fireEvent.click(finalPriceButton);
+    fireEvent.change(screen.getByLabelText("Final price"), {
+      target: { value: "999" },
+    });
+    fireEvent.keyDown(screen.getByLabelText("Final price"), { key: "Escape" });
+
+    expect(screen.queryByLabelText("Final price")).not.toBeInTheDocument();
+    const restoredPriceButton = screen.getAllByTitle("Click to edit", {
+      exact: true,
+    })[1];
+    expect(restoredPriceButton).toHaveTextContent("200");
+    expect(mocks.updatePractice).not.toHaveBeenCalledWith(42, {
+      actual_price: 999,
+    });
+
+    fireEvent.click(screen.getAllByTitle("Click to edit", { exact: true })[0]);
+    expect(screen.getByLabelText("Quoted price")).toBeInTheDocument();
+  });
+
+  it("unmounts the invoice picker when a merged update removes edit rights", async () => {
+    mocks.updatePractice.mockResolvedValue(
+      practice({ can_edit_process: false, priority: "high" }),
+    );
+    await renderCockpit();
+    const change = screen.getByRole("button", { name: "Change" });
+    const slot = document.getElementById(change.getAttribute("aria-controls")!);
+    fireEvent.click(change);
+    await screen.findByTestId("invoice-company-card");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Normal.*cycle priority/ }),
+    );
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        priority: "high",
+      }),
+    );
+    await waitFor(() => expect(slot?.childNodes).toHaveLength(0));
   });
 
   it("cancelling notes restores their saved value before the next edit", async () => {

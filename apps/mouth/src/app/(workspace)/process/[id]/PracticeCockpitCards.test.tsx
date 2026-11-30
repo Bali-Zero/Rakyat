@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import {
@@ -10,6 +10,7 @@ import {
   PracticeNotesCard,
   PracticeStatusHistoryCard,
 } from "./PracticeCockpitCards";
+import styles from "./PracticeCockpitCards.module.css";
 
 vi.mock("@balizero/core", () => ({
   Money: ({ value }: { value: number }) => <span>Rp {value}</span>,
@@ -497,5 +498,75 @@ describe("PracticeCockpitCards", () => {
     );
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/--state-danger|--bz-red/);
+  });
+
+  it("draws text actions with the approved token-based treatment", () => {
+    const css = readFileSync(
+      "src/app/(workspace)/process/[id]/PracticeCockpitCards.module.css",
+      "utf8",
+    );
+    const textActionRule = css.match(
+      /\.textButton,\s*\.rows \.textButton\s*\{([^}]*)\}/m,
+    );
+
+    expect(textActionRule?.[1]).toContain("color: var(--bz-copper-text)");
+    expect(textActionRule?.[1]).toContain("text-decoration: underline");
+    expect(textActionRule?.[1]).toContain("white-space: nowrap");
+    expect(textActionRule?.[1]).toContain("min-height: 24px");
+    expect(css).toMatch(
+      /\.rows a,\s*\.rows button\s*\{\s*color: var\(--bz-text-1\);/m,
+    );
+    expect(css).not.toContain("8ch");
+  });
+
+  it("marks only text actions with the text-action class", () => {
+    render(
+      <>
+        {money({ editingPrice: "quoted" })}
+        <PracticeNotesCard
+          canEdit
+          isEditing
+          isSaving={false}
+          notes="Saved note"
+          onCancel={vi.fn()}
+          onChange={vi.fn()}
+          onSave={vi.fn()}
+          onStartEdit={vi.fn()}
+          value="Draft note"
+        />
+        {money()}
+        <PracticeDetailsCard
+          canEdit
+          formatDate={(date) => date}
+          formatLongSpan={(days) => `${days}`}
+          isUpdatingPriority={false}
+          onCyclePriority={vi.fn()}
+          priority="normal"
+        />
+      </>,
+    );
+
+    expect(
+      within(screen.getAllByTestId("practice-money-card")[0]).getByRole(
+        "button",
+        { name: "Save" },
+      ),
+    ).toHaveClass(styles.textButton);
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass(
+      styles.textButton,
+    );
+    expect(
+      within(screen.getByTestId("practice-notes-card")).getByRole("button", {
+        name: "Save",
+      }),
+    ).toHaveClass(styles.textButton);
+    for (const priceButton of screen.getAllByTitle("Click to edit", {
+      exact: true,
+    })) {
+      expect(priceButton).not.toHaveClass(styles.textButton);
+    }
+    expect(
+      screen.getByRole("button", { name: /Normal.*cycle priority/ }),
+    ).not.toHaveClass(styles.textButton);
   });
 });
