@@ -44,7 +44,6 @@ function capabilities(accounting_admin: boolean): HrCapabilities {
     hr_edit: false,
     hr_card_write: false,
     hr_payroll_write: false,
-    member_desk_view: false,
   };
 }
 

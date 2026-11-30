@@ -2,12 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import {
-  DeliveryBonusDesk,
-  type DeskMember,
-} from "@/components/hr/DeliveryBonusDesk";
-import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
-import { MemberDeskPicker } from "./MemberDeskPicker";
+import { DeliveryBonusDesk } from "@/components/hr/DeliveryBonusDesk";
+import { MemberDeskPicker, useMemberDeskView } from "./MemberDeskPicker";
 import { RefreshCw } from "lucide-react";
 import { DashboardErrorBoundary } from "@/components/ErrorBoundary";
 import { dashboardQueryKey, useDashboardData } from "@/hooks/useDashboardData";
@@ -48,13 +44,12 @@ export default function DashboardPage() {
     useIntelFeed(authIdentity);
   const { user, isLoading, isError, refetch } = useDashboardData(authIdentity);
 
-  const { capabilities } = useHrCapabilities({
-    enabled: Boolean(authIdentity),
-  });
-  // Whose desk the page shows: null = the viewer's own. Never kept across sessions.
-  const [deskMember, setDeskMember] = React.useState<DeskMember | null>(null);
-  React.useEffect(() => setDeskMember(null), [authIdentity]);
-  const viewedMember = capabilities.member_desk_view ? deskMember : null;
+  // Whose desk the page shows: null = the viewer's own. Bound to the session.
+  const {
+    canView: canViewDesks,
+    member: viewedMember,
+    select: setDeskMember,
+  } = useMemberDeskView();
 
   const realtime = useRealtime();
   const queryClient = useQueryClient();
@@ -142,7 +137,7 @@ export default function DashboardPage() {
           }
         />
 
-        {capabilities.member_desk_view && (
+        {canViewDesks && (
           <MemberDeskPicker selected={viewedMember} onSelect={setDeskMember} />
         )}
 

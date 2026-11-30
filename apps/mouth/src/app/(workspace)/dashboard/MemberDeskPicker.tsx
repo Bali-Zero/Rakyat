@@ -3,20 +3,26 @@
 /**
  * Lets an allowed viewer (the server decides who: `member_desk_view`) read
  * another member's delivery desk and proof reminder. Read-only: it only picks
- * whose desk the dashboard shows. Renders nothing if the list cannot be read
- * or is not bound to this session, so it can never block the dashboard.
+ * whose desk the dashboard shows.
+ *
+ * Everything here is bound to the session it was read for (SESSION.md S4):
+ * the capability, the member list and the pick are each stored with the
+ * identity's `sub` and epoch, and count only while that is still the session
+ * on screen. A failed, refused or unbound read grants and shows nothing.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { DeskMember } from "@/components/hr/DeliveryBonusDesk";
 import {
   acceptResponse,
   useSessionIdentity,
+  type SessionIdentity,
 } from "@/lib/auth/session-identity";
 import { FOCUS } from "./r19";
 
 export const DESK_MEMBERS_PATH = "/api/hr/people/desk-members";
+const CAPABILITIES_PATH = "/api/hr/me/capabilities";
 
 interface DeskMembers {
   viewer_team_member_id: string;
@@ -27,6 +33,79 @@ interface DeskMembers {
   }[];
 }
 
+interface Bound<T> {
+  sub: string;
+  epoch: number;
+  value: T;
+}
+
+function current<T>(
+  bound: Bound<T> | null,
+  identity: SessionIdentity | null,
+): T | null {
+  return bound &&
+    identity &&
+    bound.sub === identity.sub &&
+    bound.epoch === identity.epoch
+    ? bound.value
+    : null;
+}
+
+/**
+ * Whose desk the dashboard shows, for the session on screen. `canView` is the
+ * server's `member_desk_view` read for THIS session; `member` is null (the
+ * viewer's own desk) unless this same session picked one and may view it.
+ */
+export function useMemberDeskView(): {
+  canView: boolean;
+  member: DeskMember | null;
+  select: (member: DeskMember | null) => void;
+} {
+  const identity = useSessionIdentity();
+  const sub = identity?.sub;
+  const epoch = identity?.epoch;
+  const [capability, setCapability] = useState<Bound<boolean> | null>(null);
+  const [picked, setPicked] = useState<Bound<DeskMember> | null>(null);
+
+  useEffect(() => {
+    setCapability(null);
+    setPicked(null);
+    if (sub === undefined || epoch === undefined) return;
+    const asked = { sub, epoch };
+    let live = true;
+    api
+      .requestWithCredential<{ member_desk_view?: boolean }>(CAPABILITIES_PATH)
+      .then((res) => {
+        if (!live || !acceptResponse(res, asked)) return;
+        setCapability({ ...asked, value: res.data.member_desk_view === true });
+      })
+      .catch(() => {
+        /* no answer, no capability */
+      });
+    return () => {
+      live = false;
+    };
+  }, [sub, epoch]);
+
+  const select = useCallback(
+    (member: DeskMember | null) => {
+      setPicked(
+        member && sub !== undefined && epoch !== undefined
+          ? { sub, epoch, value: member }
+          : null,
+      );
+    },
+    [sub, epoch],
+  );
+
+  const canView = current(capability, identity) === true;
+  return {
+    canView,
+    member: canView ? current(picked, identity) : null,
+    select,
+  };
+}
+
 export function MemberDeskPicker({
   selected,
   onSelect,
@@ -35,29 +114,30 @@ export function MemberDeskPicker({
   onSelect: (member: DeskMember | null) => void;
 }) {
   const identity = useSessionIdentity();
-  const [members, setMembers] = useState<DeskMember[] | null>(null);
+  const [list, setList] = useState<Bound<DeskMember[]> | null>(null);
   const sub = identity?.sub;
   const epoch = identity?.epoch;
 
   useEffect(() => {
-    if (!identity) return;
+    setList(null);
+    if (sub === undefined || epoch === undefined) return;
+    const asked = { sub, epoch };
     let live = true;
-    setMembers(null);
     api
       .requestWithCredential<DeskMembers>(DESK_MEMBERS_PATH)
       .then((res) => {
         if (!live) return;
-        if (!acceptResponse(res, identity, res.data.viewer_team_member_id))
-          return;
-        setMembers(
-          res.data.members
+        if (!acceptResponse(res, asked, res.data.viewer_team_member_id)) return;
+        setList({
+          ...asked,
+          value: res.data.members
             .filter((m) => m.team_member_id !== res.data.viewer_team_member_id)
             .map((m) => ({
               id: m.team_member_id,
               name: m.name?.trim() || "Unnamed member",
             }))
             .sort((a, b) => a.name.localeCompare(b.name)),
-        );
+        });
       })
       .catch(() => {
         /* no list, no picker */
@@ -65,10 +145,9 @@ export function MemberDeskPicker({
     return () => {
       live = false;
     };
-    // The identity object is new on every render; its two fields are the key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sub, epoch]);
 
+  const members = current(list, identity);
   if (!members?.length) return null;
 
   return (

@@ -28,7 +28,6 @@ describe("useHrCapabilities", () => {
         hr_edit: false,
         hr_card_write: false,
         hr_payroll_write: false,
-        member_desk_view: false,
       },
       loaded: false,
       failed: false,

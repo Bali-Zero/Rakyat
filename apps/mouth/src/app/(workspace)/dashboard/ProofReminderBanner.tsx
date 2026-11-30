@@ -13,6 +13,10 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { bonusDayLabel, bonusMonthLabel } from "@/lib/hr/bonus-run-format";
 import type { ProofReminder } from "@/types/hr";
+import {
+  acceptResponse,
+  useSessionIdentity,
+} from "@/lib/auth/session-identity";
 import { FOCUS } from "./r19";
 
 /** Same family as the delivery desk (/api/hr/me/delivery-desk). */
@@ -26,17 +30,29 @@ export function ProofReminderBanner({
   /** Another member's reminder, for an allowed viewer; absent = the viewer's own. */
   memberId?: string;
 }) {
+  const session = useSessionIdentity();
   const { data, isError } = useQuery<ProofReminder>({
-    queryKey: ["hr-proof-reminder", identity, memberId ?? "me"],
-    queryFn: () =>
-      api.request<ProofReminder>(
-        memberId
-          ? `/api/hr/people/${encodeURIComponent(memberId)}/proof-reminder`
-          : PROOF_REMINDER_PATH,
-      ),
-    staleTime: 60_000,
+    queryKey: [
+      "hr-proof-reminder",
+      identity,
+      memberId ?? "me",
+      memberId ? `${session?.sub}:${session?.epoch}` : "",
+    ],
+    queryFn: async () => {
+      if (!memberId) return api.request<ProofReminder>(PROOF_REMINDER_PATH);
+      // Another member's reminder: bound to the viewer's session, and it must
+      // name the member asked for. Anything else is an error, so nothing shows.
+      const res = await api.requestWithCredential<
+        ProofReminder & { team_member_id?: string }
+      >(`/api/hr/people/${encodeURIComponent(memberId)}/proof-reminder`);
+      if (!acceptResponse(res, session) || res.data.team_member_id !== memberId)
+        throw new Error("unbound member reminder");
+      return res.data;
+    },
+    staleTime: memberId ? 0 : 60_000,
+    gcTime: memberId ? 0 : undefined,
     retry: false,
-    enabled: Boolean(identity),
+    enabled: Boolean(identity) && (!memberId || Boolean(session)),
   });
   if (isError || !data?.practices?.length) return null;
   if (!data.bonus_month || !data.proofs_until) return null;

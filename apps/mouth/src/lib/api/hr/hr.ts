@@ -56,8 +56,6 @@ export interface HrCapabilities {
   hr_card_write: boolean;
   /** The viewer may calculate, approve or mark paid a payroll period (the same two people). */
   hr_payroll_write: boolean;
-  /** The viewer may open another member's delivery desk, read-only (a closed list). */
-  member_desk_view: boolean;
 }
 export const getCapabilities = () =>
   api.get<HrCapabilities>(`${BASE}/me/capabilities`);
