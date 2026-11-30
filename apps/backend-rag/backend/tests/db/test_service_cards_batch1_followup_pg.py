@@ -131,7 +131,7 @@ async def test_executed_follow_up_equals_the_reviewed_list_and_leaves_the_other_
     after = await _state(db_tx)
 
     assert len(after) == len(SEED) == 61
-    assert len(FOLLOW_UP) == 11
+    assert len(FOLLOW_UP) == 12
     for card in FOLLOW_UP:
         got = after[card["code"]]
         assert got["active"] is True and before[card["code"]]["active"] is True, card["code"]
@@ -232,6 +232,11 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         assert not [d for d in documents if d["created_by"] == "migration_406"], card["code"]
         assert documents == restored + [d for d in documents if d["created_by"] == "reviewer"]
         assert _positions_are_unique(documents), card["code"]
+    # The card outside the follow-up keeps its reviewer row where the loop put it, in this direction too.
+    still = [d for d in state[outside]["documents"] if d["created_by"] == "reviewer"]
+    assert [(d["document_type"], d["sort_order"]) for d in still] == [
+        ("zz_reviewer_elsewhere", elsewhere)
+    ]
 
 
 @pytest.mark.asyncio
@@ -271,7 +276,9 @@ async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail
     await db_tx.execute(forward)
     after = await _state(db_tx)
     assert absent not in after
-    assert sum(1 for c in after.values() if c["updated_by"] == "migration_406") == 10
+    assert (
+        sum(1 for c in after.values() if c["updated_by"] == "migration_406") == len(FOLLOW_UP) - 1
+    )
     assert sum(1 for c in after.values() if c["active"]) == 17 + 17
     await db_tx.execute(rollback)
     assert await _state(db_tx) == before

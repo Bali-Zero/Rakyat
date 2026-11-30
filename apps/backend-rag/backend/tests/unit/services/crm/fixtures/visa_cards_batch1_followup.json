@@ -379,7 +379,7 @@
     },
     {
      "document_type": "current_stay_permit",
-     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
      "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
      "provider": "client",
      "condition_text": null,
@@ -568,7 +568,7 @@
     },
     {
      "document_type": "current_stay_permit",
-     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
      "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
      "provider": "client",
      "condition_text": null,
@@ -712,7 +712,7 @@
     },
     {
      "document_type": "current_stay_permit",
-     "label": "Last permit page in old passport, ITAS/ITAP and e-visa",
+     "label": "Latest permit page in old passport, ITAS/ITAP and e-visa",
      "client_text": "The page of your old passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
      "provider": "client",
      "condition_text": null,
@@ -793,7 +793,7 @@
     },
     {
      "document_type": "current_stay_permit",
-     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
      "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
      "provider": "client",
      "condition_text": null,
@@ -875,6 +875,96 @@
    ]
   },
   {
+   "code": "other_cancel_rptka",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Worker's passport",
+     "client_text": "The foreign worker's passport photo page.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "current_stay_permit",
+     "label": "Worker's ITAS/ITAP",
+     "client_text": "The foreign worker's stay permit (ITAS for a limited stay, ITAP for a permanent stay).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "application_letter",
+     "label": "Employer's request letter to revoke the RPTKA",
+     "client_text": "The company's letter asking the manpower ministry to revoke the approval of the foreign-worker plan (RPTKA). We prepare it for the company's signature.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "power_of_attorney",
+     "label": "Assignment letter or power of attorney, with both IDs",
+     "client_text": "A letter from the company's head giving the task or power of attorney to the person who files, with copies of the ID of the giver and of the receiver. When our team files for the company, we add the copy of our filer's ID.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "work_permit_rptka",
+     "label": "The RPTKA approval or notification to revoke",
+     "client_text": "The company's RPTKA approval or notification that is to be revoked.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "dkptka_payment_proof",
+     "label": "DKPTKA payment proof",
+     "client_text": "The proof that the company paid the foreign-worker levy (DKPTKA).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "exit_proof",
+     "label": "Proof of exit (exit or re-entry permit, or exit stamp)",
+     "client_text": "Only if the worker has left Indonesia and uses that as the proof: the exit permit record or the exit stamp or sticker in the passport.",
+     "provider": "client",
+     "condition_text": "only when the worker has left Indonesia and exit evidence is the proof chosen (one of three proofs)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "termination_letter",
+     "label": "Termination or resignation letter",
+     "client_text": "Only if the work relationship has ended and this is the proof: the letter ending the employment or the worker's resignation letter.",
+     "provider": "sponsor",
+     "condition_text": "only when the work relationship has ended and the termination or resignation letter is the proof chosen (one of three proofs)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "death_certificate",
+     "label": "Death certificate of the worker",
+     "client_text": "Only if the worker has died: the death certificate.",
+     "provider": "client",
+     "condition_text": "only when the worker has died (one of three proofs)",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
    "code": "other_mutation_address_2_kanim",
    "block": "visa",
    "visa_type_code": null,
@@ -892,7 +982,7 @@
     },
     {
      "document_type": "current_stay_permit",
-     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
      "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
      "provider": "client",
      "condition_text": null,

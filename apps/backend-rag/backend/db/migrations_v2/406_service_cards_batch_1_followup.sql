@@ -1,15 +1,15 @@
 -- depends: 405
--- 406: service cards, follow-up to batch 1 (migration 405). 11 of its 18 cards get a corrected list:
+-- 406: service cards, follow-up to batch 1 (migration 405). 12 of its 18 cards get a corrected list:
 -- the spouse and dependent permits applied for from abroad now follow the firm's two family products
 -- (Spouse: the foreign spouse of an Indonesian citizen; Dependent: the foreign spouse and children of
 -- a foreigner who holds a stay permit); the two exit permits ask the sponsor's request letter and
 -- identity card of every applicant; and a few client texts are reworded. These are the conditions of
 -- the final gate of 405. The list is the one reviewed on 2026-11-30
--- (sha256 6390168da15b9b7132d60326c2f953b511afa965e0202b4b43cd00a2d9d0c743), resolved by
+-- (sha256 bef647064f69e8dff34e310929eadb591e9de19bfc34cacaefd6753bebb8e796), resolved by
 -- practice_types.code only: a code that is absent from a database changes nothing and does not fail.
 -- Data only: no table, column or constraint changes. The cards stay active: only their stamp changes,
 -- and they are updated first, so the row locks are taken in the order of the document-request loop
--- (the card, then its documents). For these cards the 140 rows of 405 are replaced by 130; a row a
+-- (the card, then its documents). For these cards the 149 rows of 405 are replaced by 139; a row a
 -- reviewer added through the document-request loop (source = 'request') is kept, and where it holds
 -- a key of the new list the reviewer's row stays. visa_type_code is not touched. Practices that
 -- already exist keep the slots they have.
@@ -27,6 +27,7 @@ WHERE pt.id = sc.practice_type_id
     'other_erp',
     'other_mutation_passport',
     'other_mutation_address',
+    'other_cancel_rptka',
     'other_mutation_address_2_kanim',
     'other_imta_rptka_only_12mo',
     'other_imta_rptka_only_6mo_or_less'
@@ -45,6 +46,7 @@ WHERE pt.id = d.practice_type_id
     'other_erp',
     'other_mutation_passport',
     'other_mutation_address',
+    'other_cancel_rptka',
     'other_mutation_address_2_kanim',
     'other_imta_rptka_only_12mo',
     'other_imta_rptka_only_6mo_or_less'
@@ -93,7 +95,7 @@ FROM (VALUES
     ('other_epo', 'sponsor_letter', 'Sponsor request letter', 'A request letter from your sponsor (the person or company that guarantees your stay permit).', 'sponsor', NULL, 'fresh', 'official', 1),
     ('other_epo', 'sponsor_id', 'Sponsor identity card (KTP)', 'A copy of your sponsor''s identity card (KTP, the Indonesian ID card).', 'sponsor', NULL, 'client_file', 'official', 2),
     ('other_epo', 'passport', 'Passport bio page', 'Your passport photo page (the current valid passport).', 'client', NULL, 'client_file', 'official', 3),
-    ('other_epo', 'current_stay_permit', 'Last stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 4),
+    ('other_epo', 'current_stay_permit', 'Latest stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 4),
     ('other_epo', 'return_ticket', 'Departure ticket', 'Your flight ticket out of Indonesia (the departure ticket).', 'client', NULL, 'fresh', 'official', 5),
     ('other_epo', 'ticket_payment_proof', 'Proof of payment of the departure ticket', 'The proof that the departure ticket has been paid (receipt or payment confirmation).', 'client', NULL, 'fresh', 'official', 6),
     ('other_epo', 'marriage_certificate', 'Marriage certificate or marriage book (family unification)', 'Only if your stay permit is based on family unification: your marriage certificate or marriage book.', 'client', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 7),
@@ -113,7 +115,7 @@ FROM (VALUES
     ('other_erp', 'sponsor_letter', 'Sponsor request letter', 'A request letter from your sponsor (the person or company that guarantees your stay permit).', 'sponsor', NULL, 'fresh', 'official', 1),
     ('other_erp', 'sponsor_id', 'Sponsor identity card (KTP)', 'A copy of your sponsor''s identity card (KTP, the Indonesian ID card).', 'sponsor', NULL, 'client_file', 'official', 2),
     ('other_erp', 'passport', 'Passport bio page', 'Your passport photo page (the current valid passport).', 'client', NULL, 'client_file', 'official', 3),
-    ('other_erp', 'current_stay_permit', 'Last stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 4),
+    ('other_erp', 'current_stay_permit', 'Latest stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 4),
     ('other_erp', 'return_ticket', 'Departure ticket', 'Your flight ticket out of Indonesia (the departure ticket).', 'client', NULL, 'fresh', 'official', 5),
     ('other_erp', 'departure_stamp_proof', 'Departure stamp', 'The proof that you have left Indonesia (the departure stamp in your passport).', 'client', NULL, 'fresh', 'official', 6),
     ('other_erp', 'marriage_certificate', 'Marriage certificate or marriage book (family unification)', 'Only if your stay permit is based on family unification: your marriage certificate or marriage book.', 'client', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 7),
@@ -128,7 +130,7 @@ FROM (VALUES
     ('other_erp', 'employment_contract_foreign', 'Work contract (remote-worker stay permit)', 'Only if your stay permit is as a remote worker: your employment contract.', 'client', 'only when the holder has a remote-worker stay permit', 'client_file', 'official', 16),
     ('other_mutation_passport', 'passport', 'Old passport bio page', 'Your old passport photo page (the passport you are replacing).', 'client', NULL, 'client_file', 'official', 1),
     ('other_mutation_passport', 'new_passport', 'New passport bio page', 'Your new passport photo page.', 'client', NULL, 'client_file', 'official', 2),
-    ('other_mutation_passport', 'current_stay_permit', 'Last permit page in old passport, ITAS/ITAP and e-visa', 'The page of your old passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 3),
+    ('other_mutation_passport', 'current_stay_permit', 'Latest permit page in old passport, ITAS/ITAP and e-visa', 'The page of your old passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 3),
     ('other_mutation_passport', 'sponsor_letter', 'Sponsor request letter', 'A request letter from your sponsor (the person or company that guarantees your stay permit).', 'sponsor', NULL, 'fresh', 'official', 4),
     ('other_mutation_passport', 'sponsor_id', 'Sponsor identity card (KTP)', 'A copy of your sponsor''s identity card (KTP, the Indonesian ID card).', 'sponsor', NULL, 'client_file', 'official', 5),
     ('other_mutation_passport', 'marriage_certificate', 'Marriage certificate or marriage book (family unification)', 'Only if your stay permit is based on family unification: your marriage certificate or marriage book.', 'client', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 6),
@@ -136,7 +138,7 @@ FROM (VALUES
     ('other_mutation_passport', 'family_member_passport', 'Spouse/parent passport bio page (family unification)', 'Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.', 'sponsor', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 8),
     ('other_mutation_passport', 'family_member_permit', 'Spouse/parent ITAS/ITAP (family unification)', 'Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.', 'sponsor', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 9),
     ('other_mutation_address', 'passport', 'Passport bio page', 'Your passport photo page (the current valid passport).', 'client', NULL, 'client_file', 'official', 1),
-    ('other_mutation_address', 'current_stay_permit', 'Last stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 2),
+    ('other_mutation_address', 'current_stay_permit', 'Latest stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 2),
     ('other_mutation_address', 'domicile_letter', 'Domicile letter from the Banjar or Kelurahan', 'A letter confirming your new address (domicile letter), at least from your Banjar (neighbourhood association) or Kelurahan (village office).', 'client', NULL, 'fresh', 'official', 3),
     ('other_mutation_address', 'spouse_domicile_letter', 'Indonesian spouse''s domicile letter (Banjar or Kelurahan)', 'Only if your spouse is an Indonesian citizen: a domicile letter for your spouse, at least from the Banjar (neighbourhood association) or Kelurahan (village office).', 'sponsor', 'only when the applicant''s spouse is an Indonesian citizen', 'fresh', 'official', 4),
     ('other_mutation_address', 'sponsor_letter', 'Sponsor request letter', 'A request letter from your sponsor (the person or company that guarantees your stay permit).', 'sponsor', NULL, 'fresh', 'official', 5),
@@ -145,8 +147,17 @@ FROM (VALUES
     ('other_mutation_address', 'birth_certificate', 'Child''s birth certificate (family unification)', 'Only if you are a child on a family-unification stay permit: your birth certificate.', 'client', 'only when the holder is a child on a family-unification stay permit', 'client_file', 'official', 8),
     ('other_mutation_address', 'family_member_passport', 'Spouse/parent passport bio page (family unification)', 'Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.', 'sponsor', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 9),
     ('other_mutation_address', 'family_member_permit', 'Spouse/parent ITAS/ITAP (family unification)', 'Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.', 'sponsor', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 10),
+    ('other_cancel_rptka', 'passport', 'Worker''s passport', 'The foreign worker''s passport photo page.', 'client', NULL, 'client_file', 'official', 1),
+    ('other_cancel_rptka', 'current_stay_permit', 'Worker''s ITAS/ITAP', 'The foreign worker''s stay permit (ITAS for a limited stay, ITAP for a permanent stay).', 'client', NULL, 'client_file', 'official', 2),
+    ('other_cancel_rptka', 'application_letter', 'Employer''s request letter to revoke the RPTKA', 'The company''s letter asking the manpower ministry to revoke the approval of the foreign-worker plan (RPTKA). We prepare it for the company''s signature.', 'us', NULL, 'fresh', 'official', 3),
+    ('other_cancel_rptka', 'power_of_attorney', 'Assignment letter or power of attorney, with both IDs', 'A letter from the company''s head giving the task or power of attorney to the person who files, with copies of the ID of the giver and of the receiver. When our team files for the company, we add the copy of our filer''s ID.', 'sponsor', NULL, 'fresh', 'official', 4),
+    ('other_cancel_rptka', 'work_permit_rptka', 'The RPTKA approval or notification to revoke', 'The company''s RPTKA approval or notification that is to be revoked.', 'sponsor', NULL, 'client_file', 'official', 5),
+    ('other_cancel_rptka', 'dkptka_payment_proof', 'DKPTKA payment proof', 'The proof that the company paid the foreign-worker levy (DKPTKA).', 'sponsor', NULL, 'client_file', 'official', 6),
+    ('other_cancel_rptka', 'exit_proof', 'Proof of exit (exit or re-entry permit, or exit stamp)', 'Only if the worker has left Indonesia and uses that as the proof: the exit permit record or the exit stamp or sticker in the passport.', 'client', 'only when the worker has left Indonesia and exit evidence is the proof chosen (one of three proofs)', 'fresh', 'official', 7),
+    ('other_cancel_rptka', 'termination_letter', 'Termination or resignation letter', 'Only if the work relationship has ended and this is the proof: the letter ending the employment or the worker''s resignation letter.', 'sponsor', 'only when the work relationship has ended and the termination or resignation letter is the proof chosen (one of three proofs)', 'fresh', 'official', 8),
+    ('other_cancel_rptka', 'death_certificate', 'Death certificate of the worker', 'Only if the worker has died: the death certificate.', 'client', 'only when the worker has died (one of three proofs)', 'fresh', 'official', 9),
     ('other_mutation_address_2_kanim', 'passport', 'Passport bio page', 'Your passport photo page (the current valid passport).', 'client', NULL, 'client_file', 'official', 1),
-    ('other_mutation_address_2_kanim', 'current_stay_permit', 'Last stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 2),
+    ('other_mutation_address_2_kanim', 'current_stay_permit', 'Latest stay-permit page, ITAS/ITAP and e-visa', 'The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 2),
     ('other_mutation_address_2_kanim', 'domicile_letter', 'Domicile letter from the Banjar or Kelurahan', 'A letter confirming your new address (domicile letter), at least from your Banjar (neighbourhood association) or Kelurahan (village office).', 'client', NULL, 'fresh', 'official', 3),
     ('other_mutation_address_2_kanim', 'spouse_domicile_letter', 'Indonesian spouse''s domicile letter (Banjar or Kelurahan)', 'Only if your spouse is an Indonesian citizen: a domicile letter for your spouse, at least from the Banjar (neighbourhood association) or Kelurahan (village office).', 'sponsor', 'only when the applicant''s spouse is an Indonesian citizen', 'fresh', 'official', 4),
     ('other_mutation_address_2_kanim', 'sponsor_letter', 'Sponsor request letters (origin and destination offices)', 'Two request letters from your sponsor (the person or company that guarantees your stay permit): one for the immigration office you are leaving and one for the immigration office of your new address.', 'sponsor', NULL, 'fresh', 'official', 5),
@@ -213,6 +224,7 @@ WHERE listed.practice_type_id = d.practice_type_id
     'other_erp',
     'other_mutation_passport',
     'other_mutation_address',
+    'other_cancel_rptka',
     'other_mutation_address_2_kanim',
     'other_imta_rptka_only_12mo',
     'other_imta_rptka_only_6mo_or_less'
@@ -232,6 +244,7 @@ WHERE pt.id = sc.practice_type_id
     'other_erp',
     'other_mutation_passport',
     'other_mutation_address',
+    'other_cancel_rptka',
     'other_mutation_address_2_kanim',
     'other_imta_rptka_only_12mo',
     'other_imta_rptka_only_6mo_or_less'
@@ -250,6 +263,7 @@ WHERE pt.id = d.practice_type_id
     'other_erp',
     'other_mutation_passport',
     'other_mutation_address',
+    'other_cancel_rptka',
     'other_mutation_address_2_kanim',
     'other_imta_rptka_only_12mo',
     'other_imta_rptka_only_6mo_or_less'
@@ -359,6 +373,15 @@ FROM (VALUES
     ('other_mutation_address', 'birth_certificate', 'Child''s birth certificate (family unification)', 'Only if you are a child on a family-unification stay permit: your birth certificate.', 'client', 'only when the holder is a child on a family-unification stay permit', 'client_file', 'official', 8),
     ('other_mutation_address', 'family_member_passport', 'Spouse/parent passport bio page (family unification)', 'Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.', 'sponsor', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 9),
     ('other_mutation_address', 'family_member_permit', 'Spouse/parent ITAS/ITAP (family unification)', 'Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.', 'sponsor', 'only when the holder has a family-unification stay permit', 'client_file', 'official', 10),
+    ('other_cancel_rptka', 'passport', 'Worker''s passport', 'The foreign worker''s passport photo page.', 'client', NULL, 'client_file', 'official', 1),
+    ('other_cancel_rptka', 'current_stay_permit', 'Worker''s ITAS/ITAP', 'The foreign worker''s stay permit (ITAS for a limited stay, ITAP for a permanent stay).', 'client', NULL, 'client_file', 'official', 2),
+    ('other_cancel_rptka', 'application_letter', 'Employer''s request letter to revoke the RPTKA', 'The company''s letter asking the manpower ministry to revoke the approval of the foreign-worker plan (RPTKA). We prepare it for the company''s signature.', 'us', NULL, 'fresh', 'official', 3),
+    ('other_cancel_rptka', 'power_of_attorney', 'Assignment letter or power of attorney, with both IDs', 'A letter from the company''s head giving the task or power of attorney to the person who files, with copies of the ID of the giver and of the receiver.', 'sponsor', NULL, 'fresh', 'official', 4),
+    ('other_cancel_rptka', 'work_permit_rptka', 'The RPTKA approval or notification to revoke', 'The company''s RPTKA approval or notification that is to be revoked.', 'sponsor', NULL, 'client_file', 'official', 5),
+    ('other_cancel_rptka', 'dkptka_payment_proof', 'DKPTKA payment proof', 'The proof that the company paid the foreign-worker levy (DKPTKA).', 'sponsor', NULL, 'client_file', 'official', 6),
+    ('other_cancel_rptka', 'exit_proof', 'Proof of exit (exit or re-entry permit, or exit stamp)', 'Only if the worker has left Indonesia and uses that as the proof: the exit permit record or the exit stamp or sticker in the passport.', 'client', 'only when the worker has left Indonesia and exit evidence is the proof chosen (one of three proofs)', 'fresh', 'official', 7),
+    ('other_cancel_rptka', 'termination_letter', 'Termination or resignation letter', 'Only if the work relationship has ended and this is the proof: the letter ending the employment or the worker''s resignation letter.', 'sponsor', 'only when the work relationship has ended and the termination or resignation letter is the proof chosen (one of three proofs)', 'fresh', 'official', 8),
+    ('other_cancel_rptka', 'death_certificate', 'Death certificate of the worker', 'Only if the worker has died: the death certificate.', 'client', 'only when the worker has died (one of three proofs)', 'fresh', 'official', 9),
     ('other_mutation_address_2_kanim', 'passport', 'Passport bio page', 'Your passport photo page (the current valid passport).', 'client', NULL, 'client_file', 'official', 1),
     ('other_mutation_address_2_kanim', 'current_stay_permit', 'Last stay-permit page, ITAS/ITAP and e-visa', 'The last page of your passport with your stay permit stamp, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.', 'client', NULL, 'client_file', 'official', 2),
     ('other_mutation_address_2_kanim', 'domicile_letter', 'Domicile letter from the Banjar or Kelurahan', 'A letter confirming your new address (domicile letter), at least from your Banjar (neighbourhood association) or Kelurahan (village office).', 'client', NULL, 'fresh', 'official', 3),
@@ -426,6 +449,7 @@ WHERE listed.practice_type_id = d.practice_type_id
     'other_erp',
     'other_mutation_passport',
     'other_mutation_address',
+    'other_cancel_rptka',
     'other_mutation_address_2_kanim',
     'other_imta_rptka_only_12mo',
     'other_imta_rptka_only_6mo_or_less'

@@ -1,6 +1,6 @@
 """Service cards, follow-up to batch 1 (migration 406): the file against its reviewed list.
 
-Eleven cards of migration 405 get a corrected list. Parsed, not executed: the executed form is
+Twelve cards of migration 405 get a corrected list. Parsed, not executed: the executed form is
 ``tests/db/test_service_cards_batch1_followup_pg.py``.
 """
 
@@ -23,7 +23,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this follow-up, not a credential.
 BATCH_SHA256 = (
-    "6390168da15b9b7132d60326c2f953b511afa965e0202b4b43cd00a2d9d0c743"  # pragma: allowlist secret
+    "bef647064f69e8dff34e310929eadb591e9de19bfc34cacaefd6753bebb8e796"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 
@@ -109,7 +109,7 @@ def test_rollback_rows_equal_what_405_gave_the_same_cards() -> None:
 def test_every_statement_is_scoped_to_exactly_the_follow_up() -> None:
     forward, rollback = _halves()
     codes = [c["code"] for c in _batch()]
-    assert len(codes) == len(set(codes)) == 11
+    assert len(codes) == len(set(codes)) == 12
     assert _code_lists(forward) == [codes, codes, codes]
     assert _code_lists(rollback) == [codes, codes, codes]
     for statement in re.split(r";\s*\n", forward + rollback):
@@ -244,6 +244,7 @@ def test_the_migration_is_data_only_keeps_the_cards_active_and_keeps_reviewer_ro
     assert "d.created_by = 'migration_406'" in undo
     assert "ON CONFLICT (practice_type_id, document_type) DO NOTHING" in restore
     assert "v.sort_order, true, 'migration_405'" in restore
+    assert "JOIN service_cards sc ON sc.practice_type_id = pt.id" in restore
     assert "SET sort_order = d.sort_order + listed.last_position" in move_back
     assert "WHERE l.created_by = 'migration_405'" in move_back
     assert "d.source = 'request'" in move_back
