@@ -1,0 +1,856 @@
+{
+ "generated_on": "2026-12-01",
+ "vocabulary_added": {
+  "bali_address": "Address where the applicant will stay in Bali (house practice)",
+  "civil_record": "Birth certificate, school diploma, marriage certificate or marriage book (one of)",
+  "employment_letter": "Employer's letter confirming the employment (lost or damaged passport)",
+  "id_card": "Indonesian e-KTP or proof of its recording",
+  "impresario_letter": "Visa application (and guarantee) letter from the impresario",
+  "internship_agreement": "Internship agreement or statement from the host or organiser",
+  "loss_police_report": "Police report of a lost passport",
+  "lost_passport_copy": "Copy of the identity page of the lost passport",
+  "name_change_decree": "Decree fixing a name change",
+  "naturalisation_decree": "Indonesian naturalisation decree",
+  "parent_id_cards": "e-KTP of both parents of a child applicant",
+  "performance_contract": "Cooperation contract between the performer and the event organiser"
+ },
+ "cards": [
+  {
+   "code": "visa_c22_internship_60d",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "application_letter",
+     "label": "Visa application letter",
+     "client_text": "The letter that applies for the visa. We prepare it.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor's statement letter",
+     "client_text": "A letter from your sponsor (the person or organisation guaranteeing your visa application) in Indonesia, confirming that they support your visit.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Passport bio page, valid 6+ months",
+     "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or in the name of your sponsor (the person or organisation guaranteeing your visa application).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "internship_agreement",
+     "label": "Internship agreement or statement from the host or organiser",
+     "client_text": "The internship agreement, or a statement from the Indonesian government body or private institution that hosts or organises your internship.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "reentry_permit",
+     "label": "Re-entry permit (stateless / non-national document)",
+     "client_text": "Only if you are stateless or applying with a travel document that is not a national passport (including a temporary or emergency passport): permission to return to the country where you apply.",
+     "provider": "client",
+     "condition_text": "only when the applicant is stateless or holds a non-national travel document",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "return_ticket",
+     "label": "Return or onward ticket",
+     "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed for transport crew.",
+     "provider": "client",
+     "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bali_address",
+     "label": "Address where you will stay in Bali",
+     "client_text": "The address where you will stay in Bali.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "company_deed",
+     "label": "Company notarial deed, with amendments",
+     "client_text": "Only if a company hosts and sponsors the intern: the notarial deed of the sponsoring company, with any amendments.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "establishment_decree",
+     "label": "Law-ministry decree of the company (SK Kemenkum)",
+     "client_text": "Only if a company hosts and sponsors the intern: the law ministry decree (SK Kemenkum) that approved the sponsoring company.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "company_npwp",
+     "label": "Company NPWP",
+     "client_text": "Only if a company hosts and sponsors the intern: the tax number card (NPWP) of the sponsoring company.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "company_nib",
+     "label": "Company NIB",
+     "client_text": "Only if a company hosts and sponsors the intern: the business identification number certificate (NIB) of the sponsoring company.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "company_profile",
+     "label": "Company profile",
+     "client_text": "Only if a company hosts and sponsors the intern: the company's profile.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "director_passport",
+     "label": "Passport or ID card of the company's director",
+     "client_text": "Only if a company hosts and sponsors the intern: the passport photo page of the company's director, or the director's Indonesian identity card (KTP).",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "director_photo",
+     "label": "Photo of the company's director",
+     "client_text": "Only if a company hosts and sponsors the intern: a recent photo of the company's director.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "company_letterhead",
+     "label": "Company letterhead with stamp and director's signature",
+     "client_text": "Only if a company hosts and sponsors the intern: a sheet of the company's letterhead, with the company stamp and the director's signature.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "visa_c22_internship_180d",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "application_letter",
+     "label": "Visa application letter",
+     "client_text": "The letter that applies for the visa. We prepare it.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor's statement letter",
+     "client_text": "A letter from your sponsor (the person or organisation guaranteeing your visa application) in Indonesia, confirming that they support your visit.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Passport bio page, valid 6+ months",
+     "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or in the name of your sponsor (the person or organisation guaranteeing your visa application).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "internship_agreement",
+     "label": "Internship agreement or statement from the host or organiser",
+     "client_text": "The internship agreement, or a statement from the Indonesian government body or private institution that hosts or organises your internship.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "reentry_permit",
+     "label": "Re-entry permit (stateless / non-national document)",
+     "client_text": "Only if you are stateless or applying with a travel document that is not a national passport (including a temporary or emergency passport): permission to return to the country where you apply.",
+     "provider": "client",
+     "condition_text": "only when the applicant is stateless or holds a non-national travel document",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "return_ticket",
+     "label": "Return or onward ticket",
+     "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed for transport crew.",
+     "provider": "client",
+     "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bali_address",
+     "label": "Address where you will stay in Bali",
+     "client_text": "The address where you will stay in Bali.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "company_deed",
+     "label": "Company notarial deed, with amendments",
+     "client_text": "Only if a company hosts and sponsors the intern: the notarial deed of the sponsoring company, with any amendments.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "establishment_decree",
+     "label": "Law-ministry decree of the company (SK Kemenkum)",
+     "client_text": "Only if a company hosts and sponsors the intern: the law ministry decree (SK Kemenkum) that approved the sponsoring company.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "company_npwp",
+     "label": "Company NPWP",
+     "client_text": "Only if a company hosts and sponsors the intern: the tax number card (NPWP) of the sponsoring company.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "company_nib",
+     "label": "Company NIB",
+     "client_text": "Only if a company hosts and sponsors the intern: the business identification number certificate (NIB) of the sponsoring company.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "company_profile",
+     "label": "Company profile",
+     "client_text": "Only if a company hosts and sponsors the intern: the company's profile.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "director_passport",
+     "label": "Passport or ID card of the company's director",
+     "client_text": "Only if a company hosts and sponsors the intern: the passport photo page of the company's director, or the director's Indonesian identity card (KTP).",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "director_photo",
+     "label": "Photo of the company's director",
+     "client_text": "Only if a company hosts and sponsors the intern: a recent photo of the company's director.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "company_letterhead",
+     "label": "Company letterhead with stamp and director's signature",
+     "client_text": "Only if a company hosts and sponsors the intern: a sheet of the company's letterhead, with the company stamp and the director's signature.",
+     "provider": "sponsor",
+     "condition_text": "only when the intern's host company is the sponsor",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "visa_c7_music_art",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor's statement letter",
+     "client_text": "A statement from the organiser of the event (the person or organisation guaranteeing your visa application), confirming that they guarantee you.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Passport bio page, valid 6+ months",
+     "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or in the name of your sponsor (the person or organisation guaranteeing your visa application).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "invitation_letter",
+     "label": "Invitation letter from the event organiser",
+     "client_text": "Only if you take part in an arts-and-culture activity in general (not as a music performer or support crew): an invitation from the organiser of the activity.",
+     "provider": "sponsor",
+     "condition_text": "only when the applicant takes part in a general arts-and-culture activity, not as a music performer or support crew",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "impresario_letter",
+     "label": "Visa application letter from the impresario",
+     "client_text": "Only if you are a music performer or support crew: the visa application letter from the impresario (the agency that organises the performance); for a performer it also carries the guarantee.",
+     "provider": "sponsor",
+     "condition_text": "only when the applicant is a music performer or support crew",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "performance_contract",
+     "label": "Cooperation contract with the event organiser",
+     "client_text": "Only if you are a music performer or support crew: the cooperation contract between the performer and the organiser of the event.",
+     "provider": "client",
+     "condition_text": "only when the applicant is a music performer or support crew",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "reentry_permit",
+     "label": "Re-entry permit (stateless / non-national document)",
+     "client_text": "Only if you are stateless or applying with a travel document that is not a national passport (including a temporary or emergency passport): permission to return to the country where you apply.",
+     "provider": "client",
+     "condition_text": "only when the applicant is stateless or holds a non-national travel document",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "return_ticket",
+     "label": "Return or onward ticket",
+     "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed for transport crew.",
+     "provider": "client",
+     "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bali_address",
+     "label": "Address where you will stay in Bali",
+     "client_text": "The address where you will stay in Bali.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "other_passport_5yr",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "id_card",
+     "label": "Indonesian electronic ID card (e-KTP), still valid",
+     "client_text": "Only if the applicant is 17 or older: the applicant's valid Indonesian electronic ID card (e-KTP), or the proof that it has been recorded.",
+     "provider": "client",
+     "condition_text": "only when the applicant is 17 or older",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_card",
+     "label": "Family register (Kartu Keluarga)",
+     "client_text": "Only if this is a new passport, not the replacement of an old one: the applicant's family register (Kartu Keluarga).",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport, not the replacement of an old one",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "civil_record",
+     "label": "Birth certificate, school diploma or marriage certificate",
+     "client_text": "Only if this is a new passport and the applicant is 17 or older: one of the applicant's birth certificate, school diploma (primary, junior or senior high school), marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport and the applicant is 17 or older",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "naturalisation_decree",
+     "label": "Indonesian naturalisation decree",
+     "client_text": "Only if the applicant became an Indonesian citizen by naturalisation: the naturalisation decree (Surat Pewarganegaraan Indonesia).",
+     "provider": "client",
+     "condition_text": "only when the applicant became an Indonesian citizen by naturalisation",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "name_change_decree",
+     "label": "Name-change decree",
+     "client_text": "Only if the applicant has changed their name: the decree that fixes the name change.",
+     "provider": "client",
+     "condition_text": "only when the applicant has changed their name",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate",
+     "client_text": "Only if this is a new passport for a child under 17: the child's birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport of a child under 17",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "parent_id_cards",
+     "label": "Parents' Indonesian ID cards (e-KTP)",
+     "client_text": "Only if this is a new passport for a child under 17: the Indonesian electronic ID cards (e-KTP) of both parents, who must have the same registered address. For a child with dual nationality, the e-KTP of the Indonesian father or mother.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport of a child under 17",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "parent_passport",
+     "label": "Parents' passports",
+     "client_text": "Only if this is a new passport for a child under 17 and a parent holds a passport: that parent's passport.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport of a child under 17 and a parent holds a passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Old passport (expired or damaged), with copies",
+     "client_text": "Only if the application replaces a passport that has expired or is damaged: the old passport, with a photocopy of its identity page and of its last page. For a damaged passport the copy is on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces an expired or damaged passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "loss_police_report",
+     "label": "Police loss report",
+     "client_text": "Only if the passport is lost: the loss report from the local police.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "lost_passport_copy",
+     "label": "Copy of the lost passport's identity page",
+     "client_text": "Only if the passport is lost: a photocopy of the identity page of the lost passport, on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "employment_letter",
+     "label": "Employer's letter (lost or damaged passport)",
+     "client_text": "Only if the passport is lost or damaged: a letter from the applicant's employer confirming the employment (surat keterangan kerja).",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost or damaged passport",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_passport_10yr",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "id_card",
+     "label": "Indonesian electronic ID card (e-KTP), still valid",
+     "client_text": "The applicant's valid Indonesian electronic ID card (e-KTP), or the proof that it has been recorded. A 10-year passport is issued only to an Indonesian citizen who is 17 or older, or married.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_card",
+     "label": "Family register (Kartu Keluarga)",
+     "client_text": "Only if this is a new passport, not the replacement of an old one: the applicant's family register (Kartu Keluarga).",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport, not the replacement of an old one",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "civil_record",
+     "label": "Birth certificate, school diploma or marriage certificate",
+     "client_text": "Only if this is a new passport, not the replacement of an old one: one of the applicant's birth certificate, school diploma (primary, junior or senior high school), marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport, not the replacement of an old one",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "naturalisation_decree",
+     "label": "Indonesian naturalisation decree",
+     "client_text": "Only if the applicant became an Indonesian citizen by naturalisation: the naturalisation decree (Surat Pewarganegaraan Indonesia).",
+     "provider": "client",
+     "condition_text": "only when the applicant became an Indonesian citizen by naturalisation",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "name_change_decree",
+     "label": "Name-change decree",
+     "client_text": "Only if the applicant has changed their name: the decree that fixes the name change.",
+     "provider": "client",
+     "condition_text": "only when the applicant has changed their name",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Old passport (expired or damaged), with copies",
+     "client_text": "Only if the application replaces a passport that has expired or is damaged: the old passport, with a photocopy of its identity page and of its last page. For a damaged passport the copy is on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces an expired or damaged passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "loss_police_report",
+     "label": "Police loss report",
+     "client_text": "Only if the passport is lost: the loss report from the local police.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "lost_passport_copy",
+     "label": "Copy of the lost passport's identity page",
+     "client_text": "Only if the passport is lost: a photocopy of the identity page of the lost passport, on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "employment_letter",
+     "label": "Employer's letter (lost or damaged passport)",
+     "client_text": "Only if the passport is lost or damaged: a letter from the applicant's employer confirming the employment (surat keterangan kerja).",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost or damaged passport",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_epassport_5yr",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "id_card",
+     "label": "Indonesian electronic ID card (e-KTP), still valid",
+     "client_text": "Only if the applicant is 17 or older: the applicant's valid Indonesian electronic ID card (e-KTP), or the proof that it has been recorded.",
+     "provider": "client",
+     "condition_text": "only when the applicant is 17 or older",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_card",
+     "label": "Family register (Kartu Keluarga)",
+     "client_text": "Only if this is a new passport, not the replacement of an old one: the applicant's family register (Kartu Keluarga).",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport, not the replacement of an old one",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "civil_record",
+     "label": "Birth certificate, school diploma or marriage certificate",
+     "client_text": "Only if this is a new passport and the applicant is 17 or older: one of the applicant's birth certificate, school diploma (primary, junior or senior high school), marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport and the applicant is 17 or older",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "naturalisation_decree",
+     "label": "Indonesian naturalisation decree",
+     "client_text": "Only if the applicant became an Indonesian citizen by naturalisation: the naturalisation decree (Surat Pewarganegaraan Indonesia).",
+     "provider": "client",
+     "condition_text": "only when the applicant became an Indonesian citizen by naturalisation",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "name_change_decree",
+     "label": "Name-change decree",
+     "client_text": "Only if the applicant has changed their name: the decree that fixes the name change.",
+     "provider": "client",
+     "condition_text": "only when the applicant has changed their name",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate",
+     "client_text": "Only if this is a new passport for a child under 17: the child's birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport of a child under 17",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "parent_id_cards",
+     "label": "Parents' Indonesian ID cards (e-KTP)",
+     "client_text": "Only if this is a new passport for a child under 17: the Indonesian electronic ID cards (e-KTP) of both parents, who must have the same registered address. For a child with dual nationality, the e-KTP of the Indonesian father or mother.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport of a child under 17",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "parent_passport",
+     "label": "Parents' passports",
+     "client_text": "Only if this is a new passport for a child under 17 and a parent holds a passport: that parent's passport.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport of a child under 17 and a parent holds a passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Old passport (expired or damaged), with copies",
+     "client_text": "Only if the application replaces a passport that has expired or is damaged: the old passport, with a photocopy of its identity page and of its last page. For a damaged passport the copy is on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces an expired or damaged passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "loss_police_report",
+     "label": "Police loss report",
+     "client_text": "Only if the passport is lost: the loss report from the local police.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "lost_passport_copy",
+     "label": "Copy of the lost passport's identity page",
+     "client_text": "Only if the passport is lost: a photocopy of the identity page of the lost passport, on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "employment_letter",
+     "label": "Employer's letter (lost or damaged passport)",
+     "client_text": "Only if the passport is lost or damaged: a letter from the applicant's employer confirming the employment (surat keterangan kerja).",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost or damaged passport",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_epassport_10yr",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "id_card",
+     "label": "Indonesian electronic ID card (e-KTP), still valid",
+     "client_text": "The applicant's valid Indonesian electronic ID card (e-KTP), or the proof that it has been recorded. A 10-year passport is issued only to an Indonesian citizen who is 17 or older, or married.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_card",
+     "label": "Family register (Kartu Keluarga)",
+     "client_text": "Only if this is a new passport, not the replacement of an old one: the applicant's family register (Kartu Keluarga).",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport, not the replacement of an old one",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "civil_record",
+     "label": "Birth certificate, school diploma or marriage certificate",
+     "client_text": "Only if this is a new passport, not the replacement of an old one: one of the applicant's birth certificate, school diploma (primary, junior or senior high school), marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the application is for a new passport, not the replacement of an old one",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "naturalisation_decree",
+     "label": "Indonesian naturalisation decree",
+     "client_text": "Only if the applicant became an Indonesian citizen by naturalisation: the naturalisation decree (Surat Pewarganegaraan Indonesia).",
+     "provider": "client",
+     "condition_text": "only when the applicant became an Indonesian citizen by naturalisation",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "name_change_decree",
+     "label": "Name-change decree",
+     "client_text": "Only if the applicant has changed their name: the decree that fixes the name change.",
+     "provider": "client",
+     "condition_text": "only when the applicant has changed their name",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Old passport (expired or damaged), with copies",
+     "client_text": "Only if the application replaces a passport that has expired or is damaged: the old passport, with a photocopy of its identity page and of its last page. For a damaged passport the copy is on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces an expired or damaged passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "loss_police_report",
+     "label": "Police loss report",
+     "client_text": "Only if the passport is lost: the loss report from the local police.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "lost_passport_copy",
+     "label": "Copy of the lost passport's identity page",
+     "client_text": "Only if the passport is lost: a photocopy of the identity page of the lost passport, on an uncut A4 sheet.",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost passport",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "employment_letter",
+     "label": "Employer's letter (lost or damaged passport)",
+     "client_text": "Only if the passport is lost or damaged: a letter from the applicant's employer confirming the employment (surat keterangan kerja).",
+     "provider": "client",
+     "condition_text": "only when the application replaces a lost or damaged passport",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  }
+ ]
+}
