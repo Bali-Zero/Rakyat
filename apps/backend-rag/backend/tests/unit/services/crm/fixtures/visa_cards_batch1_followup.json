@@ -1,0 +1,1274 @@
+{
+ "generated_on": "2026-11-30",
+ "cards": [
+  {
+   "code": "kitas_spouse_1yr_offshore",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page, with enough validity left for the permit. We will confirm the exact validity needed.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or your sponsor's name.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "cv",
+     "label": "CV",
+     "client_text": "Your CV (a short summary of your work and education).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "itinerary",
+     "label": "Travel itinerary",
+     "client_text": "Your travel plan for the stay: where you will be and when.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "application_letter",
+     "label": "Application letter from your Indonesian spouse",
+     "client_text": "A letter from your Indonesian spouse asking for your visa. We prepare it for signature.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book",
+     "client_text": "Your marriage certificate (the Indonesian marriage book if you married in Indonesia).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_registration_proof",
+     "label": "Proof the marriage was reported or registered (marriage abroad)",
+     "client_text": "Only if you married outside Indonesia: proof that the marriage was reported to an Indonesian embassy or consulate or registered with the civil registry, together with the marriage certificate translated into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
+     "provider": "client",
+     "condition_text": "only when the marriage took place outside Indonesia",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "kitas_spouse_2yr_offshore",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page, with enough validity left for the permit. We will confirm the exact validity needed.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or your sponsor's name.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "cv",
+     "label": "CV",
+     "client_text": "Your CV (a short summary of your work and education).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "itinerary",
+     "label": "Travel itinerary",
+     "client_text": "Your travel plan for the stay: where you will be and when.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "application_letter",
+     "label": "Application letter from your Indonesian spouse",
+     "client_text": "A letter from your Indonesian spouse asking for your visa. We prepare it for signature.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book",
+     "client_text": "Your marriage certificate (the Indonesian marriage book if you married in Indonesia).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_registration_proof",
+     "label": "Proof the marriage was reported or registered (marriage abroad)",
+     "client_text": "Only if you married outside Indonesia: proof that the marriage was reported to an Indonesian embassy or consulate or registered with the civil registry, together with the marriage certificate translated into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
+     "provider": "client",
+     "condition_text": "only when the marriage took place outside Indonesia",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "kitas_dependent_1yr_offshore",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page, with enough validity left for the permit. We will confirm the exact validity needed.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or your sponsor's name.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "cv",
+     "label": "CV",
+     "client_text": "Your CV (a short summary of your work and education).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "itinerary",
+     "label": "Travel itinerary",
+     "client_text": "Your travel plan for the stay: where you will be and when.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor's letter or guarantee",
+     "client_text": "A letter from your sponsor (the spouse or parent you are joining, or another guarantor) guaranteeing you. We prepare it for signature.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Valid stay permit of the spouse or parent you follow",
+     "client_text": "A copy of the valid stay permit of the spouse or parent you are joining (ITAS is the limited stay permit, ITAP the permanent one). If they have no permit yet, their limited stay visa can be given instead.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+     "client_text": "The marriage certificate or marriage book: your own if you are joining your spouse, your parents' if you are joining a parent. A translation into Indonesian by a sworn translator is needed unless it is in Indonesian or English.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Birth certificate (child)",
+     "client_text": "Only if you are the child: your birth certificate. A translation into Indonesian by a sworn translator is needed unless it is in Indonesian or English.",
+     "provider": "client",
+     "condition_text": "only when the applicant is a child joining a parent who holds a stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "kitas_dependent_2yr_offshore",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page, with enough validity left for the permit. We will confirm the exact validity needed.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Colour photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement, last 3 months",
+     "client_text": "Your bank statements for the last 3 months, in your name or your sponsor's name.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "cv",
+     "label": "CV",
+     "client_text": "Your CV (a short summary of your work and education).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "itinerary",
+     "label": "Travel itinerary",
+     "client_text": "Your travel plan for the stay: where you will be and when.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor's letter or guarantee",
+     "client_text": "A letter from your sponsor (the spouse or parent you are joining, or another guarantor) guaranteeing you. We prepare it for signature.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Valid stay permit of the spouse or parent you follow",
+     "client_text": "A copy of the valid stay permit of the spouse or parent you are joining (ITAS is the limited stay permit, ITAP the permanent one). If they have no permit yet, their limited stay visa can be given instead.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+     "client_text": "The marriage certificate or marriage book: your own if you are joining your spouse, your parents' if you are joining a parent. A translation into Indonesian by a sworn translator is needed unless it is in Indonesian or English.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Birth certificate (child)",
+     "client_text": "Only if you are the child: your birth certificate. A translation into Indonesian by a sworn translator is needed unless it is in Indonesian or English.",
+     "provider": "client",
+     "condition_text": "only when the applicant is a child joining a parent who holds a stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_epo",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor request letter",
+     "client_text": "A request letter from your sponsor (the person or company that guarantees your stay permit).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_id",
+     "label": "Sponsor identity card (KTP)",
+     "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page (the current valid passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "current_stay_permit",
+     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "return_ticket",
+     "label": "Departure ticket",
+     "client_text": "Your flight ticket out of Indonesia (the departure ticket).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "ticket_payment_proof",
+     "label": "Proof of payment of the departure ticket",
+     "client_text": "The proof that the departure ticket has been paid (receipt or payment confirmation).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: your marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate (family unification)",
+     "client_text": "Only if you are a child on a family-unification stay permit: your birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the holder is a child on a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_passport",
+     "label": "Spouse/parent passport bio page (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Spouse/parent ITAS/ITAP (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "work_permit_rptka",
+     "label": "RPTKA notification (work stay permit)",
+     "client_text": "Only if your stay permit is for work: the manpower-ministry notification of the position (RPTKA).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a limited stay permit for work",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "dkptka_payment_proof",
+     "label": "DPKK / DKPTKA payment proof (work stay permit)",
+     "client_text": "Only if your stay permit is for work: the proof that the company paid the foreign-worker levy (DPKK, also written DKPTKA).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a work stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "establishment_decree",
+     "label": "Law-ministry decree of the company (investor stay permit)",
+     "client_text": "Only if your stay permit is as an investor: the law-ministry decree approving your company's establishment (SK Kumham).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has an investor stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "company_nib",
+     "label": "Company NIB (investor stay permit)",
+     "client_text": "Only if your stay permit is as an investor: your company's business identification number certificate (NIB).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has an investor stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "company_npwp",
+     "label": "Company NPWP (investor stay permit)",
+     "client_text": "Only if your stay permit is as an investor: your company's tax number card (NPWP).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has an investor stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "employment_contract_foreign",
+     "label": "Work contract (remote-worker stay permit)",
+     "client_text": "Only if your stay permit is as a remote worker: your employment contract.",
+     "provider": "client",
+     "condition_text": "only when the holder has a remote-worker stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "termination_letter",
+     "label": "Statement that the work contract has ended (self-filing, worker)",
+     "client_text": "Only if you apply yourself because your sponsor cannot, and your stay permit is for work: a statement that your work contract or work relationship has ended.",
+     "provider": "client",
+     "condition_text": "only when the foreigner files alone because the sponsor or responsible person cannot, and the stay permit is as a worker or expert",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "investor_exit_statement",
+     "label": "Investor's statement of leaving the company (self-filing)",
+     "client_text": "Only if you apply yourself because your sponsor cannot, and your stay permit is as an investor: a statement that you no longer hold office in the company or own shares in it, or that the company is no longer active.",
+     "provider": "client",
+     "condition_text": "only when the foreigner files alone because the sponsor or responsible person cannot, and the stay permit is a foreign-investment one",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "divorce_certificate",
+     "label": "Divorce certificate (self-filing, joined an Indonesian spouse)",
+     "client_text": "Only if you apply yourself because your sponsor cannot, and your stay permit is for joining your Indonesian spouse: your divorce certificate.",
+     "provider": "client",
+     "condition_text": "only when the foreigner files alone because the sponsor or responsible person cannot, and the stay permit is for joining an Indonesian spouse",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "guarantee_termination_statement",
+     "label": "Statement ending the guarantee (self-filing, corporate guarantor)",
+     "client_text": "Only if you apply yourself because your sponsor cannot: your signed statement that the guarantee by your sponsoring company is ending. A copy goes to the head of the immigration office of your area; we send it.",
+     "provider": "client",
+     "condition_text": "only when the foreigner files alone because the sponsor or responsible person cannot, and the guarantor is a travel or tourism corporation or another corporation",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_erp",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor request letter",
+     "client_text": "A request letter from your sponsor (the person or company that guarantees your stay permit).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_id",
+     "label": "Sponsor identity card (KTP)",
+     "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page (the current valid passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "current_stay_permit",
+     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "return_ticket",
+     "label": "Departure ticket",
+     "client_text": "Your flight ticket out of Indonesia (the departure ticket).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "departure_stamp_proof",
+     "label": "Departure stamp",
+     "client_text": "The proof that you have left Indonesia (the departure stamp in your passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: your marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate (family unification)",
+     "client_text": "Only if you are a child on a family-unification stay permit: your birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the holder is a child on a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_passport",
+     "label": "Spouse/parent passport bio page (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Spouse/parent ITAS/ITAP (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "work_permit_rptka",
+     "label": "RPTKA notification (work stay permit)",
+     "client_text": "Only if your stay permit is for work: the manpower-ministry notification of the position (RPTKA).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a limited stay permit for work",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "dkptka_payment_proof",
+     "label": "DPKK / DKPTKA payment proof (work stay permit)",
+     "client_text": "Only if your stay permit is for work: the proof that the company paid the foreign-worker levy (DPKK, also written DKPTKA).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a work stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "establishment_decree",
+     "label": "Law-ministry decree of the company (investor stay permit)",
+     "client_text": "Only if your stay permit is as an investor: the law-ministry decree approving your company's establishment (SK Kumham).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has an investor stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "company_nib",
+     "label": "Company NIB (investor stay permit)",
+     "client_text": "Only if your stay permit is as an investor: your company's business identification number certificate (NIB).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has an investor stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "company_npwp",
+     "label": "Company NPWP (investor stay permit)",
+     "client_text": "Only if your stay permit is as an investor: your company's tax number card (NPWP).",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has an investor stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "employment_contract_foreign",
+     "label": "Work contract (remote-worker stay permit)",
+     "client_text": "Only if your stay permit is as a remote worker: your employment contract.",
+     "provider": "client",
+     "condition_text": "only when the holder has a remote-worker stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_mutation_passport",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Old passport bio page",
+     "client_text": "Your old passport photo page (the passport you are replacing).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "new_passport",
+     "label": "New passport bio page",
+     "client_text": "Your new passport photo page.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "current_stay_permit",
+     "label": "Last permit page in old passport, ITAS/ITAP and e-visa",
+     "client_text": "The page of your old passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor request letter",
+     "client_text": "A request letter from your sponsor (the person or company that guarantees your stay permit).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_id",
+     "label": "Sponsor identity card (KTP)",
+     "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: your marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate (family unification)",
+     "client_text": "Only if you are a child on a family-unification stay permit: your birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the holder is a child on a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_passport",
+     "label": "Spouse/parent passport bio page (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Spouse/parent ITAS/ITAP (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_mutation_address",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page (the current valid passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "current_stay_permit",
+     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "domicile_letter",
+     "label": "Domicile letter from the Banjar or Kelurahan",
+     "client_text": "A letter confirming your new address (domicile letter), at least from your Banjar (neighbourhood association) or Kelurahan (village office).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "spouse_domicile_letter",
+     "label": "Indonesian spouse's domicile letter (Banjar or Kelurahan)",
+     "client_text": "Only if your spouse is an Indonesian citizen: a domicile letter for your spouse, at least from the Banjar (neighbourhood association) or Kelurahan (village office).",
+     "provider": "sponsor",
+     "condition_text": "only when the applicant's spouse is an Indonesian citizen",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor request letter",
+     "client_text": "A request letter from your sponsor (the person or company that guarantees your stay permit).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_id",
+     "label": "Sponsor identity card (KTP)",
+     "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: your marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate (family unification)",
+     "client_text": "Only if you are a child on a family-unification stay permit: your birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the holder is a child on a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_passport",
+     "label": "Spouse/parent passport bio page (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Spouse/parent ITAS/ITAP (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_mutation_address_2_kanim",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport bio page",
+     "client_text": "Your passport photo page (the current valid passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "current_stay_permit",
+     "label": "Last stay-permit page, ITAS/ITAP and e-visa",
+     "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "domicile_letter",
+     "label": "Domicile letter from the Banjar or Kelurahan",
+     "client_text": "A letter confirming your new address (domicile letter), at least from your Banjar (neighbourhood association) or Kelurahan (village office).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "spouse_domicile_letter",
+     "label": "Indonesian spouse's domicile letter (Banjar or Kelurahan)",
+     "client_text": "Only if your spouse is an Indonesian citizen: a domicile letter for your spouse, at least from the Banjar (neighbourhood association) or Kelurahan (village office).",
+     "provider": "sponsor",
+     "condition_text": "only when the applicant's spouse is an Indonesian citizen",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Sponsor request letters (origin and destination offices)",
+     "client_text": "Two request letters from your sponsor (the person or company that guarantees your stay permit): one for the immigration office you are leaving and one for the immigration office of your new address.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_id",
+     "label": "Sponsor identity card (KTP)",
+     "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "marriage_certificate",
+     "label": "Marriage certificate or marriage book (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: your marriage certificate or marriage book.",
+     "provider": "client",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "birth_certificate",
+     "label": "Child's birth certificate (family unification)",
+     "client_text": "Only if you are a child on a family-unification stay permit: your birth certificate.",
+     "provider": "client",
+     "condition_text": "only when the holder is a child on a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_passport",
+     "label": "Spouse/parent passport bio page (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the passport photo page of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_member_permit",
+     "label": "Spouse/parent ITAS/ITAP (family unification)",
+     "client_text": "Only if your stay permit is based on family unification: the stay permit (ITAS or ITAP) of the spouse or parent you follow.",
+     "provider": "sponsor",
+     "condition_text": "only when the holder has a family-unification stay permit",
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_imta_rptka_only_12mo",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Worker's passport (colour scan)",
+     "client_text": "The foreign worker's passport, as a colour scan of the original.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Worker's photo 4x6 cm, red background",
+     "client_text": "A colour photo of the worker, size 4x6 cm, with a red background.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "diploma",
+     "label": "Worker's diploma",
+     "client_text": "The foreign worker's education diploma.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "competence_proof",
+     "label": "Competence certificate or proof of work experience",
+     "client_text": "The worker's competence certificate or proof of work experience.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "application_letter",
+     "label": "Employer's letter requesting approval of the RPTKA",
+     "client_text": "The company's letter asking the manpower ministry to approve the foreign-worker plan (RPTKA). We prepare it for the company's signature.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "power_of_attorney",
+     "label": "Assignment letter or power of attorney, with both ID copies",
+     "client_text": "A letter from the company's head giving the task or power of attorney to the person who files, with a copy of the ID of the person giving it and of the person receiving it. When our team files for the company, we add the copy of our filer's ID.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "work_agreement",
+     "label": "Draft work agreement; signed agreement on issuance",
+     "client_text": "The draft employment agreement or other agreement between the company and the worker (the agreement with the employer is asked again when the approval is issued).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Company's statement as guarantor of the worker",
+     "client_text": "The company's signed statement that it acts as guarantor of the foreign worker. We prepare it for the company's signature.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement or savings book (worker's or company's)",
+     "client_text": "A bank statement or savings book of the worker or of the company.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "company_nib",
+     "label": "Company NIB and/or business licence",
+     "client_text": "The company's business identification number certificate (NIB) and/or its business licence.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "company_deed",
+     "label": "Company deed and approval decision (with amendments)",
+     "client_text": "The company's deed of establishment and the decision approving it, and any amendments, from the competent authority.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "wlkp_proof",
+     "label": "Proof of mandatory manpower report (WLKP)",
+     "client_text": "The proof that the company files its mandatory manpower report (WLKP, Wajib Lapor Ketenagakerjaan).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "domicile_letter",
+     "label": "Company domicile",
+     "client_text": "The company's domicile document.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "org_chart",
+     "label": "Company organisation chart",
+     "client_text": "The company's organisation chart.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "companion_appointment_statement",
+     "label": "Companion worker: declaration and appointment letter",
+     "client_text": "Only if the worker is not a director, commissioner, head of a representative office, or foundation patron, board member or supervisor, and the work is not temporary: the company's declaration that it appoints an Indonesian employee as companion worker to take over skills from the foreign worker, and the letter appointing that employee. We prepare both for the company's signature.",
+     "provider": "us",
+     "condition_text": "only when the foreign worker is not a director or commissioner, head of a representative office, or foundation patron, board member or supervisor, and the work is not temporary",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "training_commitment_statement",
+     "label": "Declaration on training for Indonesian workers",
+     "client_text": "Only if the worker is not a director, commissioner, head of a representative office, or foundation patron, board member or supervisor, and the work is not temporary: the company's declaration that it will provide job training to Indonesian workers matching the foreign worker's position. We prepare it for the company's signature.",
+     "provider": "us",
+     "condition_text": "only when the foreign worker is not a director or commissioner, head of a representative office, or foundation patron, board member or supervisor, and the work is not temporary",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "language_training_statement",
+     "label": "Declaration to provide Indonesian-language training",
+     "client_text": "Only if the worker is not a director, commissioner, head of a representative office, or foundation patron, board member or supervisor, and the work is not temporary: the company's declaration that it will provide Indonesian-language training to the foreign worker. We prepare it for the company's signature.",
+     "provider": "us",
+     "condition_text": "only when the foreign worker is not a director or commissioner, head of a representative office, or foundation patron, board member or supervisor, and the work is not temporary",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "other_imta_rptka_only_6mo_or_less",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Worker's passport (colour scan)",
+     "client_text": "The foreign worker's passport, as a colour scan of the original.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Worker's photo 4x6 cm, red background",
+     "client_text": "A colour photo of the worker, size 4x6 cm, with a red background.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "diploma",
+     "label": "Worker's diploma",
+     "client_text": "The foreign worker's education diploma.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "competence_proof",
+     "label": "Competence certificate or proof of work experience",
+     "client_text": "The worker's competence certificate or proof of work experience.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "application_letter",
+     "label": "Employer's letter requesting approval of the RPTKA",
+     "client_text": "The company's letter asking the manpower ministry to approve the foreign-worker plan (RPTKA). We prepare it for the company's signature.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "power_of_attorney",
+     "label": "Assignment letter or power of attorney, with both ID copies",
+     "client_text": "A letter from the company's head giving the task or power of attorney to the person who files, with a copy of the ID of the person giving it and of the person receiving it. When our team files for the company, we add the copy of our filer's ID.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "work_agreement",
+     "label": "Draft work agreement; signed agreement on issuance",
+     "client_text": "The draft employment agreement or other agreement between the company and the worker (the agreement with the employer is asked again when the approval is issued).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "sponsor_letter",
+     "label": "Company's statement as guarantor of the worker",
+     "client_text": "The company's signed statement that it acts as guarantor of the foreign worker. We prepare it for the company's signature.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "bank_statement",
+     "label": "Bank statement or savings book (worker's or company's)",
+     "client_text": "A bank statement or savings book of the worker or of the company.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "company_nib",
+     "label": "Company NIB and/or business licence",
+     "client_text": "The company's business identification number certificate (NIB) and/or its business licence.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "company_deed",
+     "label": "Company deed and approval decision (with amendments)",
+     "client_text": "The company's deed of establishment and the decision approving it, and any amendments, from the competent authority.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "wlkp_proof",
+     "label": "Proof of mandatory manpower report (WLKP)",
+     "client_text": "The proof that the company files its mandatory manpower report (WLKP, Wajib Lapor Ketenagakerjaan).",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "domicile_letter",
+     "label": "Company domicile",
+     "client_text": "The company's domicile document.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "org_chart",
+     "label": "Company organisation chart",
+     "client_text": "The company's organisation chart.",
+     "provider": "sponsor",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    }
+   ]
+  }
+ ]
+}
