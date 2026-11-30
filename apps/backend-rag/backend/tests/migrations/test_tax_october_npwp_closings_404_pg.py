@@ -51,6 +51,13 @@ def _batch() -> list[list]:
 
 
 BATCH = _batch()
+LINKS = json.loads(
+    re.search(
+        r"links CONSTANT jsonb := '(\[.*?\])'::jsonb;", FILE_404.read_text(encoding="utf-8"), re.S
+    ).group(1)
+)
+MARKER = "Commissioner per the company deed; linked by migration 404 (owner order 2026-11-30)"
+NEW_CLIENT, NEW_COMPANY = LINKS[0][0], LINKS[0][1]
 FILES = {"403": FILE_403, "404": FILE_404}
 
 
@@ -64,6 +71,12 @@ async def _seed4(conn) -> None:
     """403's seed (members, employees, types, rates) plus the closing type, its rate and 404's clients."""
     await _seed(conn)
     await conn.execute(
+        """ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+        ALTER TABLE client_company_links
+            ADD COLUMN role text, ADD COLUMN ownership_percentage numeric, ADD COLUMN status text,
+            ADD COLUMN notes text, ADD UNIQUE (client_id, company_id)"""
+    )
+    await conn.execute(
         "INSERT INTO practice_types(id,code,name,category) VALUES(90,$1,'Close PMA company','tax')",
         CODE,
     )
@@ -76,7 +89,15 @@ async def _seed4(conn) -> None:
     for client_id, company_id, *_ in BATCH:
         await conn.execute("INSERT INTO clients VALUES($1) ON CONFLICT DO NOTHING", client_id)
         await conn.execute("INSERT INTO companies VALUES($1) ON CONFLICT DO NOTHING", company_id)
-        await conn.execute("INSERT INTO client_company_links VALUES($1,$2)", company_id, client_id)
+        if [client_id, company_id] != [
+            NEW_CLIENT,
+            NEW_COMPANY,
+        ]:  # that link is the one the block creates
+            await conn.execute(
+                "INSERT INTO client_company_links(company_id,client_id) VALUES($1,$2)",
+                company_id,
+                client_id,
+            )
 
 
 async def _rows(conn, pattern: str = KEY4) -> list[asyncpg.Record]:
@@ -150,7 +171,7 @@ async def test_2_the_two_rows_have_the_shape_and_a_second_run_adds_nothing(pool)
     ],
 )
 async def test_3_one_broken_precondition_raises_and_inserts_nothing(pool, broken) -> None:  # noqa: F811
-    c, k, t, m, _ = BATCH[-1]
+    c, k, t, m, _ = BATCH[0]
     async with pool.acquire() as conn:
         await _prepare(conn)
         await _seed4(conn)
@@ -304,6 +325,111 @@ async def test_5d_a_waiver_in_flight_survives_the_rollback(pool) -> None:  # noq
             )
             == 1
         )
+
+
+async def _link(conn, client_id: int = NEW_CLIENT, company_id: int = NEW_COMPANY):
+    return await conn.fetchrow(
+        "SELECT to_jsonb(k) AS j, k.* FROM client_company_links k WHERE client_id=$1 AND company_id=$2",
+        client_id,
+        company_id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_7a_the_missing_link_is_created_with_role_percentage_status_and_marker(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _prepare(conn)
+        await _seed4(conn)
+        assert await _link(conn) is None
+        await _forward(conn, _split("404")[0])
+        link = await _link(conn)
+        assert (link["role"], float(link["ownership_percentage"]), link["status"], link["notes"]) == (
+            "commissioner", 50.0, "active", MARKER,
+        )  # fmt: skip
+        assert (await _rows(conn))[1]["client_id"] == NEW_CLIENT
+
+
+@pytest.mark.asyncio
+async def test_7b_an_existing_link_of_any_status_is_left_byte_identical(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _prepare(conn)
+        await _seed4(conn)
+        await conn.execute(
+            "INSERT INTO client_company_links(company_id,client_id,role,ownership_percentage,status,notes)"
+            " VALUES($1,$2,'director',10,'inactive','kept')",
+            NEW_COMPANY,
+            NEW_CLIENT,
+        )
+        before = (await _link(conn))["j"]
+        await _forward(conn, _split("404")[0])
+        assert (await _link(conn))["j"] == before
+        assert len(await _rows(conn)) == 2
+
+
+@pytest.mark.asyncio
+async def test_7c_a_soft_deleted_client_raises_and_leaves_no_practice_and_no_link(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _prepare(conn)
+        await _seed4(conn)
+        await conn.execute("UPDATE clients SET deleted_at = now() WHERE id=$1", NEW_CLIENT)
+        with pytest.raises(asyncpg.RaiseError, match="client missing or deleted"):
+            await _forward(conn, _split("404")[0])
+        assert await _rows(conn) == [] and await _link(conn) is None
+
+
+@pytest.mark.asyncio
+async def test_7d_a_later_validation_failing_leaves_no_link_behind(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _prepare(conn)
+        await _seed4(conn)
+        await conn.execute("UPDATE team_members SET active=false WHERE id=$1", BATCH[-1][3])
+        with pytest.raises(asyncpg.RaiseError, match="nothing inserted"):
+            await _forward(conn, _split("404")[0])
+        assert await _rows(conn) == [] and await _link(conn) is None
+
+
+@pytest.mark.asyncio
+async def test_7e_a_second_run_adds_neither_a_practice_nor_a_link(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _ready(conn)
+        links = await conn.fetchval("SELECT count(*) FROM client_company_links")
+        await _forward(conn, _split("404")[0])
+        assert len(await _rows(conn)) == 2
+        assert await conn.fetchval("SELECT count(*) FROM client_company_links") == links
+
+
+@pytest.mark.asyncio
+async def test_8a_the_rollback_removes_the_marker_link_with_its_practice(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _ready(conn)
+        before = await conn.fetchval("SELECT count(*) FROM client_company_links")
+        await conn.execute(_split("404")[1])
+        assert await _rows(conn) == [] and await _link(conn) is None
+        assert await conn.fetchval("SELECT count(*) FROM client_company_links") == before - 1
+
+
+@pytest.mark.asyncio
+async def test_8b_a_surviving_guarded_practice_keeps_the_link(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        rows = await _ready(conn)
+        guarded = next(r for r in rows if r["client_id"] == NEW_CLIENT)
+        await conn.execute(CHILDREN["slot"], guarded["id"], guarded["code"])
+        await conn.execute(_split("404")[1])
+        assert [r["id"] for r in await _rows(conn)] == [guarded["id"]]
+        assert await _link(conn) is not None
+
+
+@pytest.mark.asyncio
+async def test_8c_a_link_without_the_marker_is_never_touched(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _ready(conn)
+        await conn.execute(
+            "UPDATE client_company_links SET notes='edited by staff' WHERE client_id=$1", NEW_CLIENT
+        )
+        before = (await _link(conn))["j"]
+        await conn.execute(_split("404")[1])
+        assert await _rows(conn) == []
+        assert (await _link(conn))["j"] == before
 
 
 @pytest.mark.asyncio

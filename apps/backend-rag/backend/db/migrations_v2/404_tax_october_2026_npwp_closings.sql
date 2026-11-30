@@ -20,19 +20,32 @@
 -- type, an active tax team member), else RAISE EXCEPTION naming the client id and the reason, and nothing is
 -- inserted (the whole statement rolls back). After the inserts both keys must exist, else RAISE EXCEPTION.
 --
+-- One link is inserted too. The owner put the second closing under a live client record of the company's
+-- commissioner, and that client was not linked to the company yet, so the block inserts the missing
+-- client_company_links row (role 'commissioner', 50.00 percent, status 'active', a marker in notes) before it
+-- checks the link. An existing link of any status is left untouched (ON CONFLICT DO NOTHING). A client must exist
+-- and not be soft-deleted. If any later validation raises, the link goes away with the transaction; on the NOTICE
+-- path nothing at all is inserted.
+--
 -- Locks: the block takes row share locks (FOR SHARE) on the reference rows it validates (client, company, link,
--- practice type, team member) for one short transaction, and no table-level lock beyond what an INSERT takes.
+-- practice type, team member) for one short transaction, and no table-level lock beyond what an INSERT takes
+-- (the practices rows and the one link row).
 -- No table rewrite, no constraint or index change.
 --
 -- ROLLBACK, exactly (locks the candidates first): the rows carrying these keys that are still on_process, with
 -- no delivery slot, no completion record, no bonus event and no ledger row, are deleted. A row that moved on
--- keeps its state; a row of 403 is never touched.
+-- keeps its state; a row of 403 is never touched. The link the block inserted is deleted only if it still carries
+-- its marker and no practice of that client and company remains.
 DO $$
 DECLARE
     batch CONSTANT jsonb := '[
         [523,2631,"tax_close_pma_company","4db68732-1f66-420e-93f7-cedcad404779",6000000],
-        [1450,1587,"tax_close_pma_company","5d63fe86-4b88-4ee0-be9b-18bf5996ee91",6000000]
+        [12289,1587,"tax_close_pma_company","5d63fe86-4b88-4ee0-be9b-18bf5996ee91",6000000]
     ]'::jsonb;
+    links CONSTANT jsonb := '[
+        [12289,1587,"commissioner",50.00]
+    ]'::jsonb;
+    link_note CONSTANT text := 'Commissioner per the company deed; linked by migration 404 (owner order 2026-11-30)';
     expected CONSTANT integer := 2;
     opened_at CONSTANT timestamptz := TIMESTAMPTZ '2026-11-30 18:15:00+08';
     r record;
@@ -63,13 +76,20 @@ BEGIN
     LOOP
         reason := NULL;
         -- FOR SHARE: the reference rows stay as validated until this transaction commits.
-        PERFORM 1 FROM clients WHERE id = r.client_id FOR SHARE;
+        PERFORM 1 FROM clients WHERE id = r.client_id AND deleted_at IS NULL FOR SHARE;
         IF NOT FOUND THEN
-            reason := 'client missing';
+            reason := 'client missing or deleted';
         END IF;
         IF reason IS NULL THEN
             PERFORM 1 FROM companies WHERE id = r.company_id FOR SHARE;
             IF NOT FOUND THEN reason := 'company missing'; END IF;
+        END IF;
+        IF reason IS NULL THEN
+            INSERT INTO client_company_links (client_id, company_id, role, ownership_percentage, status, notes)
+            SELECT (l ->> 0)::integer, (l ->> 1)::integer, l ->> 2, (l ->> 3)::numeric, 'active', link_note
+              FROM jsonb_array_elements(links) l
+             WHERE (l ->> 0)::integer = r.client_id AND (l ->> 1)::integer = r.company_id
+            ON CONFLICT (client_id, company_id) DO NOTHING;
         END IF;
         IF reason IS NULL THEN
             PERFORM 1 FROM client_company_links WHERE client_id = r.client_id AND company_id = r.company_id FOR SHARE;
@@ -144,4 +164,13 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_completions c WHERE c.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_delivery_bonus_events b WHERE b.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger l WHERE l.practice_id = p.id);
+    -- The link this migration created goes only when it still carries its marker and nothing uses it any more.
+    IF to_regclass('client_company_links') IS NOT NULL THEN
+        DELETE FROM client_company_links k
+         WHERE k.notes = 'Commissioner per the company deed; linked by migration 404 (owner order 2026-11-30)'
+           AND NOT EXISTS (SELECT 1 FROM practices q
+                            WHERE q.client_id = k.client_id AND q.invoice_company_id = k.company_id)
+           AND NOT EXISTS (SELECT 1 FROM practice_delivery_slots s JOIN practices q ON q.id = s.practice_id
+                            WHERE q.client_id = k.client_id AND s.company_id = k.company_id);
+    END IF;
 END $$;
