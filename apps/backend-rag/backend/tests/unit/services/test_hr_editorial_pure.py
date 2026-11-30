@@ -140,7 +140,7 @@ def test_other_balizero_paths_follow_the_general_rule() -> None:
         "https:///a",
         "https://./a",
         "https://user@example.com/a",
-        "https://user:pw@example.com/a",
+        "https://user:pw@example.com/a",  # pragma: allowlist secret - synthetic userinfo
         "https://@example.com/a",
         "https://example.com/a b",
         " https://example.com/a",
