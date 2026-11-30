@@ -543,13 +543,19 @@ describe("useRequiredDocuments card offers", () => {
     apiMock.get.mockImplementation((url: string) =>
       url === OFFERS_URL ? offersRead.promise : Promise.resolve([slot]),
     );
-    await act(async () => {
-      await result.current.refreshQuietly();
+    let settled = false;
+    let pending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      pending = result.current.refreshQuietly().then(() => {
+        settled = true;
+      });
     });
-    expect(reads(OFFERS_URL)).toBe(1);
+    await waitFor(() => expect(reads(OFFERS_URL)).toBe(1));
+    await waitFor(() => expect(settled).toBe(true), { timeout: 500 });
     expect(result.current.cardOffers).toEqual([offer]);
     await act(async () => {
       offersRead.resolve({ available: true, documents: [] });
+      await pending;
     });
     await waitFor(() => expect(result.current.cardOffers).toEqual([]));
   });

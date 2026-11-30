@@ -143,11 +143,17 @@ describe.each(LOOKS)(
         />,
       );
 
+    const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    let actWas: boolean | undefined;
     beforeEach(() => {
       vi.clearAllMocks();
       offersOverride.offers = null;
+      actWas = actEnv.IS_REACT_ACT_ENVIRONMENT;
     });
-    afterEach(cleanup);
+    afterEach(() => {
+      cleanup();
+      actEnv.IS_REACT_ACT_ENVIRONMENT = actWas;
+    });
 
     it("shows the count, the labels, the staff line, the client line and the provider tag", async () => {
       serve([
@@ -468,27 +474,19 @@ describe.each(LOOKS)(
       await screen.findByText("Passport");
       // The offers answer outside act, as a network answer does: the commit
       // shows the rows at once and its passive effect is still waiting.
-      const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
-      const acting = env.IS_REACT_ACT_ENVIRONMENT;
-      env.IS_REACT_ACT_ENVIRONMENT = false;
-      try {
-        const appeared = new Promise<void>((resolve) => {
-          const watch = new MutationObserver(() => {
-            if (screen.queryByTestId("card-offers")) {
-              watch.disconnect();
-              resolve();
-            }
-          });
-          watch.observe(document.body, { childList: true, subtree: true });
+      actEnv.IS_REACT_ACT_ENVIRONMENT = false;
+      const appeared = new Promise<void>((resolve) => {
+        const watch = new MutationObserver(() => {
+          if (screen.queryByTestId("card-offers")) {
+            watch.disconnect();
+            resolve();
+          }
         });
-        offersRead.resolve({
-          available: true,
-          documents: [offer(1), offer(2)],
-        });
-        await appeared;
-      } finally {
-        env.IS_REACT_ACT_ENVIRONMENT = acting;
-      }
+        watch.observe(document.body, { childList: true, subtree: true });
+      });
+      offersRead.resolve({ available: true, documents: [offer(1), offer(2)] });
+      await appeared;
+      actEnv.IS_REACT_ACT_ENVIRONMENT = actWas;
       const last = screen.getByRole("button", {
         name: "Add Offer label 2 to this practice",
       });
@@ -672,6 +670,46 @@ describe.each(LOOKS)(
       });
       await waitFor(() => expect(document.activeElement).toBe(second));
       (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+      offersOverride.offers = [offer(3)];
+      view.rerender(
+        <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} />,
+      );
+      await waitFor(() =>
+        expect(screen.getAllByTestId("card-offer")).toHaveLength(1),
+      );
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("clears the plan when no hand-off happened because the focus was elsewhere", async () => {
+      serve([offer(1), offer(2), offer(3)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      const view = mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      let release: (value: RequiredDocument) => void = () => {};
+      apiMock.post.mockReturnValue(
+        new Promise<RequiredDocument>((resolve) => {
+          release = resolve;
+        }),
+      );
+      fireEvent.click(first);
+      await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
+      const elsewhere = screen.getByRole("button", {
+        name: cockpit ? "+ Add a document" : /^add$/i,
+      });
+      elsewhere.focus();
+      serve([offer(2), offer(3)]);
+      await act(async () => {
+        release({ ...slot(), id: 9 });
+      });
+      await waitFor(() =>
+        expect(screen.getAllByTestId("card-offer")).toHaveLength(2),
+      );
+      expect(document.activeElement).toBe(elsewhere);
+      elsewhere.blur();
       expect(document.activeElement).toBe(document.body);
       offersOverride.offers = [offer(3)];
       view.rerender(
