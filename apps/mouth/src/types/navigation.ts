@@ -1,142 +1,101 @@
 // Navigation types for Zerosphere
 
+import type { NavAccess } from "@/lib/auth/nav-access";
+
 export interface NavItem {
   title: string;
   href: string;
-  icon: string;
+  // Portal rails only: the workspace rail is text-only.
+  icon?: string;
   badge?: number;
-  children?: NavItem[];
-  roles?: string[]; // Role-based access
   external?: boolean; // Opens in new tab / external subdomain
-  // When true, AppSidebar shows the item to the owner always, and to anyone
-  // else only once the server says they are an accounting admin (GET
-  // /api/hr/me/capabilities); pending or failed means hidden. The server still
-  // enforces access on every accounting route; this only decides the offer.
-  accountingOnly?: boolean;
+  // Who is offered the item (lib/auth/nav-access.ts::canSeeNavItem). Absent
+  // means every team member. The server still enforces access on every
+  // route; this only decides the offer.
+  access?: NavAccess;
 }
 
 export interface NavSection {
   title?: string;
-  // One-line note rendered under the section title (e.g. an explanatory
-  // subtitle). Currently only used by the owner-only "Da fare" section.
-  note?: string;
-  // When true, AppSidebar hides the whole section unless the signed-in
-  // user is the owner (lib/auth/owner.ts::isOwner). Undefined/false means
-  // visible to everyone, same as before this field existed.
-  ownerOnly?: boolean;
   items: NavItem[];
 }
 
-export interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  team: string;
-  avatar?: string;
-  isOnline: boolean;
-}
-
-export interface BreadcrumbItem {
-  label: string;
-  href?: string;
-}
-
-// Navigation configuration — six titled sections (R19K rail, SAETTA-R19K
-// K1c-bis). The rail numbers visible non-ownerOnly items 01..13 running
-// across these six sections in this exact order (14 for the owner
-// and accounting admins: the accountingOnly item takes its place in order and
-// shifts the later ones by one); regrouping an item moves
-// its ordinal, so keep the section order and the item order inside each
-// section stable unless the rail spec changes too.
+// Workspace rail. Each member sees only the items their `access` admits, and
+// a section left with no visible item is not rendered at all. ADMIN stays
+// last so the rail of a non-admin simply ends one group earlier.
 export const navigation: NavSection[] = [
   {
     title: "DESK",
     items: [
-      { title: "Dashboard", href: "/dashboard", icon: "Home" },
-      { title: "Intelligence Center", href: "/intelligence", icon: "Activity" },
+      { title: "Dashboard", href: "/dashboard" },
+      { title: "Review", href: "/review" },
     ],
   },
   {
     title: "CLIENT WORK",
     items: [
-      { title: "Clients", href: "/clients", icon: "Users" },
-      { title: "Process", href: "/process", icon: "FolderKanban" },
-      { title: "Second Home", href: "/second-home", icon: "Home" },
+      { title: "Clients", href: "/clients" },
+      { title: "Process", href: "/process" },
     ],
   },
   {
-    title: "OPERATIONS",
+    title: "COMPLIANCE",
     items: [
-      { title: "Review", href: "/review", icon: "ClipboardCheck" },
-      { title: "Obligations", href: "/obligations", icon: "Receipt" },
-      { title: "LKPM", href: "/lkpm", icon: "ClipboardCheck" },
+      { title: "Obligations", href: "/obligations", access: "admin" },
+      { title: "LKPM", href: "/lkpm", access: "lkpm" },
+    ],
+  },
+  {
+    title: "COMPANY",
+    items: [
+      { title: "Partners", href: "/partners" },
+      { title: "Accounting", href: "/accounting", access: "accounting" },
+    ],
+  },
+  {
+    title: "WORKSPACE",
+    items: [
       {
-        title: "Accounting",
-        href: "/accounting",
-        icon: "Banknote",
-        accountingOnly: true,
+        title: "Intelligence Center",
+        href: "/intelligence",
+        access: "intelligence",
       },
-    ],
-  },
-  {
-    title: "INTELLIGENCE",
-    items: [
       {
         title: "Knowledge",
         href: "https://knowledge.balizero.com",
-        icon: "BookOpen",
         external: true,
       },
-    ],
-  },
-  {
-    title: "PEOPLE",
-    items: [
-      { title: "HR / Payroll", href: "/hr", icon: "Banknote" },
-      { title: "Partners", href: "/partners", icon: "Handshake" },
-    ],
-  },
-  {
-    title: "SYSTEM",
-    items: [
       {
         title: "Email",
         // The Zoho mailbox itself. An existing Zoho session lands straight in
         // the inbox; without one, Zoho bounces through its login and returns
         // here via ?serviceurl=%2Fzm%2F.
         href: "https://mail.zoho.com/zm/",
-        icon: "Mail",
         external: true,
       },
-      { title: "Settings", href: "/settings", icon: "Settings" },
+      { title: "My HR", href: "/hr" },
+      { title: "Settings", href: "/settings" },
     ],
   },
   {
-    title: "Da fare",
-    note: "Pagine vive senza link — da rivedere",
-    // Owner-only per Zero's 2026-09-12 ruling: these pages are live (real
-    // data, no dead endpoints) but had zero inbound links anywhere in the
-    // app before this section existed. Kept off the team sidebar until the
-    // owner decides which stay, get merged elsewhere, or get cut.
-    ownerOnly: true,
+    title: "ADMIN",
     items: [
+      { title: "Second Home", href: "/second-home", access: "admin" },
+      { title: "GARUDA VOA", href: "/garuda-voa", access: "admin" },
       {
         title: "Funnel Analytics",
         href: "/analytics/funnel",
-        icon: "BarChart3",
+        access: "admin",
       },
-      { title: "GARUDA VOA", href: "/garuda-voa", icon: "ClipboardCheck" },
       {
         title: "Team Activity",
         href: "/admin/team-activity",
-        icon: "Activity",
+        access: "admin",
       },
-      { title: "Agents", href: "/agents", icon: "BotMessageSquare" },
       {
         title: "Intelligence Analytics",
         href: "/intelligence/analytics",
-        icon: "BarChart3",
+        access: "admin",
       },
     ],
   },
@@ -228,7 +187,6 @@ export const routeTitles: Record<string, string> = {
   "/garuda-voa": "GARUDA VOA",
   "/admin/team-activity": "Team Activity",
   "/admin/related-subjects": "Related Subjects",
-  "/agents": "Agents",
   "/intelligence/analytics": "Intelligence Analytics",
   "/settings": "Settings",
   // Portal routes
