@@ -8,63 +8,38 @@ import {
   Archive,
   Building2,
   Home,
-  Inbox,
-  MessageSquare,
   MessageCircle,
-  Mail,
   Users,
-  FolderKanban,
   FolderOpen,
-  BookOpen,
   UserCircle,
-  BarChart3,
   Settings,
   LogOut,
-  Activity,
   Briefcase,
   FileText,
-  Cloud,
-  Calendar,
   ExternalLink,
   ClipboardCheck,
-  Banknote,
-  Terminal,
-  Handshake,
   BotMessageSquare,
   Receipt,
 } from "lucide-react";
 import { BZLogo } from "@balizero/core/components/BZLogo";
 import { navigation, NavSection, NavItem } from "@/types/navigation";
 import { cn } from "@/lib/utils";
-import { isOwner } from "@/lib/auth/owner";
+import { canSeeNavItem, type NavViewer } from "@/lib/auth/nav-access";
 import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
 
-// Icon mapping
+// Icons of the portal rails (the workspace rail is text-only).
 const iconMap: Record<string, React.ElementType> = {
   Archive,
   Building2,
   Home,
-  Inbox,
-  MessageSquare,
   MessageCircle,
-  Mail,
   Users,
-  FolderKanban,
   FolderOpen,
-  BookOpen,
   UserCircle,
-  BarChart3,
   Settings,
-  Activity,
   Briefcase,
   FileText,
-  Cloud,
-  Calendar,
   ClipboardCheck,
-  Banknote,
-  Terminal,
-  Handshake,
-  BotMessageSquare,
   Receipt,
 };
 
@@ -99,40 +74,48 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const pathname = usePathname();
   // The server's own answer about accounting access (the same read the HR
-  // layout uses). The client portal never asks: it has no accountingOnly item.
+  // layout uses). The client portal never asks: its rails carry no `access`.
   const { capabilities } = useHrCapabilities({ enabled: !isPortal });
-  const owner = isOwner(user.email);
-  // The owner always sees accountingOnly items (no wait on the server's
-  // answer); anyone else only once it says accounting_admin is true.
-  const showAccounting = capabilities.accounting_admin || owner;
-  const nav = (navigationConfig || navigation).filter(
-    (section) => !section.ownerOnly || owner,
-  );
-
-  const isActive = (href: string) => {
-    if (!pathname) return false;
-    if (href === "/dashboard" || href === "/portal") {
-      return pathname === href;
-    }
-    return pathname.startsWith(href);
+  const viewer: NavViewer = {
+    email: user.email,
+    role: user.role,
+    accountingAdmin: capabilities.accounting_admin,
   };
+  // Only what this member is offered; a section left empty disappears.
+  const nav = (navigationConfig || navigation)
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => canSeeNavItem(item.access, viewer)),
+    }))
+    .filter((section) => section.items.length > 0);
+
+  // The longest visible href the path sits under: on /intelligence/analytics
+  // that is "Intelligence Analytics", not also "Intelligence Center".
+  const activeHref = nav
+    .flatMap((section) => section.items)
+    .map((item) => item.href)
+    .filter((href) =>
+      href === "/dashboard" || href === "/portal"
+        ? pathname === href
+        : !!pathname && (pathname === href || pathname.startsWith(`${href}/`)),
+    )
+    .sort((a, b) => b.length - a.length)[0];
 
   // Shared border/hairline colour for the workspace rail (K1c-bis): the
   // portal keeps its warm-paper --bz-border unchanged.
   const railEdgeColor = isPortal ? "var(--bz-border)" : "var(--nav-edge)";
 
-  const renderNavItem = (item: NavItem, ordinal?: string) => {
-    const Icon = iconMap[item.icon] || Home;
-    const active = isActive(item.href);
-    const badge = item.href === "/review" ? reviewCount : item.badge;
+  const renderNavItem = (item: NavItem) => {
+    const Icon = (item.icon && iconMap[item.icon]) || Home;
+    const active = item.href === activeHref;
+    const badge = item.href === "/review" ? reviewCount : (item.badge ?? 0);
 
     // R19 kita rail v2 (K1c-bis): the workspace rail is now permanently ink
     // (globals.css --nav-rail-bg, invariant across light/dark — "the rail
     // is ink in BOTH themes"). A copper LEFT RULE still marks the active
-    // item, now 3px per the frozen render, and a running Plex ordinal
-    // (see workspaceContent below) replaces the lucide icon entirely. The
-    // portal branch immediately below is untouched: paper, an icon, 40px
-    // rows.
+    // item, now 3px per the frozen render; the row is text-only (no
+    // icon, no number). The portal branch immediately below is untouched:
+    // paper, an icon, 40px rows.
     const workspaceClassName = cn(
       "flex items-center gap-[9px] h-[31px] [@media(hover:none)]:h-11 pl-[11px] pr-[9px] mb-[2px] border-l-[3px] text-[11px] font-semibold transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nav-rule)]",
       active
@@ -166,7 +149,7 @@ export function AppSidebar({
             style={{ color: "var(--bz-text-3)", opacity: 0.5 }}
           />
         )}
-        {badge && badge > 0 && (
+        {badge > 0 && (
           <span className="ml-auto text-[10px] font-[650] text-[var(--bz-copper)] tabular-nums">
             {badge > 99 ? "99+" : badge}
           </span>
@@ -174,30 +157,8 @@ export function AppSidebar({
       </>
     );
 
-    // The workspace row has no icon slot: the ordinal glyph takes its place
-    // ("the ordinal replaces the lucide icon in the workspace rail").
-    // `ordinal` is undefined for an item inside an ownerOnly section — see
-    // renderNavSection — so that row renders with no glyph rather than a
-    // shifted number. `aria-hidden` keeps the glyph out of the link's
-    // accessible name, which stays just the title (e.g. "Dashboard", not
-    // "01 Dashboard").
     const workspaceContent = (
       <>
-        {ordinal !== undefined && (
-          <span
-            aria-hidden="true"
-            className="w-6 flex-shrink-0 text-center tabular-nums"
-            style={{
-              fontFamily: "var(--font-serif)",
-              fontWeight: 500,
-              fontSize: "18px",
-              letterSpacing: "-0.02em",
-              color: "inherit",
-            }}
-          >
-            {ordinal}
-          </span>
-        )}
         <span className="flex-1 leading-relaxed">
           {item.title}
           {item.external && (
@@ -212,7 +173,7 @@ export function AppSidebar({
             </>
           )}
         </span>
-        {badge && badge > 0 && (
+        {badge > 0 && (
           // The rail copper reads 4.89:1 on the bare ink, but only 4.12:1
           // once the row takes its 6% paper hover wash — and 17px/450 is not
           // large text. So the badge lifts to paper on hover, the same place
@@ -273,17 +234,6 @@ export function AppSidebar({
     );
   };
 
-  // The rail numbers visible items 01..13 (14 with Accounting) with a single counter that runs
-  // across ALL non-ownerOnly sections without resetting per group (K1c-bis:
-  // "the ordinal is a running index ... it does NOT restart per group").
-  // ownerOnly sections (only ever visible to the owner) are skipped for
-  // numbering so one person's extra "Da fare" section cannot shift anyone
-  // else's numbers. A hidden accountingOnly item is filtered out
-  // before the counter runs, so numbers stay consecutive: the owner and
-  // accounting admins get 01..14, everyone else 01..13. Portal rows never
-  // carry an ordinal at all.
-  let ordinalCounter = 0;
-
   const renderNavSection = (section: NavSection, index: number) => (
     <div key={index}>
       {section.title && (
@@ -299,25 +249,7 @@ export function AppSidebar({
           {section.title}
         </div>
       )}
-      {section.note && (
-        <div
-          className="text-[8px] px-2.5 pb-1.5 leading-snug"
-          style={{
-            color: isPortal ? "var(--bz-text-3)" : "var(--nav-fg-muted)",
-          }}
-        >
-          {section.note}
-        </div>
-      )}
-      {section.items
-        .filter((item) => !item.accountingOnly || showAccounting)
-        .map((item) => {
-          if (isPortal || section.ownerOnly) {
-            return renderNavItem(item, undefined);
-          }
-          ordinalCounter += 1;
-          return renderNavItem(item, String(ordinalCounter).padStart(2, "0"));
-        })}
+      {section.items.map(renderNavItem)}
     </div>
   );
 
