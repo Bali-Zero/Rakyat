@@ -136,12 +136,9 @@ describe("practice history helpers", () => {
     expect(expiryNote(dateAfter(30), now, (days) => `${days}d`)).toBe(
       "30d left",
     );
-    expect(expiryNote(dateAfter(365), now, (days) => `${days}d`)).toBe(
-      "365d left",
-    );
-    expect(expiryNote(dateAfter(366), now, (days) => `${days}d`)).toBe(
-      "366d left",
-    );
+    const longSpan = () => "1y 1d";
+    expect(expiryNote(dateAfter(365), now, longSpan)).toBe("365d left");
+    expect(expiryNote(dateAfter(366), now, longSpan)).toBe("1y 1d left");
     expect(expiryNote("not a date", now, (days) => `${days}d`)).toBeNull();
   });
 });

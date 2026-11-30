@@ -234,13 +234,24 @@ describe("PracticeCockpitCards", () => {
   });
 
   it.each([
-    ["paid", "Paid"],
-    ["partial", "Partly paid"],
-    ["unpaid", "Awaiting payment"],
-    ["unknown", "Awaiting payment"],
-  ])("renders the %s payment tone", (paymentStatus, label) => {
-    render(money({ paymentStatus }));
-    expect(screen.getByText(label)).toBeInTheDocument();
+    ["paid", "on_process", "Paid", styles.pilldone],
+    ["partial", "on_process", "Partly paid", styles.pillwarn],
+    ["unpaid", "on_process", "Awaiting payment", styles.pillneed],
+    ["unknown", "on_process", "Awaiting payment", styles.pillneed],
+    ["unpaid", "inquiry", "Not invoiced yet", styles.pillwait],
+    ["unpaid", "cancelled", "Unpaid", styles.pillwait],
+  ])("renders the %s payment tone", (paymentStatus, status, label, tone) => {
+    render(money({ paymentStatus, status }));
+    const pill = screen.getByText(label);
+    expect(pill).toHaveClass(styles.pill, tone);
+    for (const otherTone of [
+      styles.pilldone,
+      styles.pillwarn,
+      styles.pillneed,
+      styles.pillwait,
+    ]) {
+      if (otherTone !== tone) expect(pill).not.toHaveClass(otherTone);
+    }
   });
 
   it("renders details conditionally and makes priority an editor control only when allowed", () => {
@@ -252,12 +263,14 @@ describe("PracticeCockpitCards", () => {
       <PracticeDetailsCard
         canEdit
         createdAt="2026-01-01"
+        completedAt="2026-01-03"
         expiryDate="2026-01-31"
         formatDate={(date) => `date:${date}`}
         formatLongSpan={(days) => `${days} days`}
         isUpdatingPriority={false}
         onCyclePriority={cycle}
         priority="urgent"
+        startedAt="2026-01-02"
       />,
     );
     const priority = screen.getByRole("button", {
@@ -265,9 +278,11 @@ describe("PracticeCockpitCards", () => {
     });
     fireEvent.click(priority);
     expect(cycle).toHaveBeenCalledOnce();
+    expect(screen.getByText("date:2026-01-01")).toBeInTheDocument();
+    expect(screen.getByText("date:2026-01-02")).toBeInTheDocument();
+    expect(screen.getByText("date:2026-01-03")).toBeInTheDocument();
     expect(screen.getByText("date:2026-01-31")).toBeInTheDocument();
     expect(screen.getByText("30d left")).toBeInTheDocument();
-    expect(screen.queryByText("Started")).toBeNull();
     rerender(
       <PracticeDetailsCard
         canEdit
@@ -278,9 +293,14 @@ describe("PracticeCockpitCards", () => {
         priority="normal"
       />,
     );
+    expect(screen.queryByText("Created")).toBeNull();
+    expect(screen.queryByText("Started")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Normal, cycle priority" }),
     ).toBeDisabled();
+    expect(screen.queryByText("Started")).toBeNull();
+    expect(screen.queryByText("Completed")).toBeNull();
+    expect(screen.queryByText("Expires")).toBeNull();
     rerender(
       <PracticeDetailsCard
         canEdit={false}
@@ -308,6 +328,48 @@ describe("PracticeCockpitCards", () => {
     );
     expect(screen.getByText("Urgent")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("does not draw editing controls without their callbacks", () => {
+    const { rerender } = render(money({ onToggleInvoicePicker: undefined }));
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+
+    rerender(
+      money({
+        onCancelPriceEdit: undefined,
+        onPriceChange: undefined,
+        onSavePrice: undefined,
+        onStartPriceEdit: undefined,
+      }),
+    );
+    expect(screen.queryByTitle("Click to edit")).toBeNull();
+    expect(screen.getByText("Rp 200")).toBeInTheDocument();
+    expect(screen.getByText("Rp 400")).toBeInTheDocument();
+
+    rerender(
+      <PracticeDetailsCard
+        canEdit
+        formatDate={(date) => date}
+        formatLongSpan={(days) => `${days}`}
+        isUpdatingPriority={false}
+        priority="urgent"
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /cycle priority/ })).toBeNull();
+
+    rerender(
+      <PracticeNotesCard
+        canEdit
+        isEditing={false}
+        isSaving={false}
+        notes="Read-only note"
+        onCancel={vi.fn()}
+        onChange={vi.fn()}
+        onSave={vi.fn()}
+        value="Read-only note"
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Edit notes" })).toBeNull();
   });
 
   it("shows five newest history rows, then the remaining entries", async () => {
@@ -407,8 +469,9 @@ describe("PracticeCockpitCards", () => {
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(save).not.toHaveBeenCalled();
     fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
     fireEvent.keyDown(textarea, { key: "Escape" });
-    expect(save).toHaveBeenCalledOnce();
+    expect(save).toHaveBeenCalledTimes(2);
     expect(cancel).toHaveBeenCalledOnce();
     rerender(
       <PracticeNotesCard
@@ -427,26 +490,54 @@ describe("PracticeCockpitCards", () => {
       key: "Enter",
       metaKey: true,
     });
-    expect(save).toHaveBeenCalledOnce();
+    fireEvent.keyDown(screen.getByLabelText("Notes"), { key: "Escape" });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByTestId("notes-saving-spinner")).toBeInTheDocument();
   });
 
-  it("keeps notes readable without an edit button when editing is unavailable", () => {
+  it("keeps two-line read-only notes as text without an edit button", () => {
     render(
       <PracticeNotesCard
         canEdit={false}
         isEditing={false}
         isSaving={false}
-        notes="Read-only notes"
+        notes={"Line one\nLine two"}
         onCancel={vi.fn()}
         onChange={vi.fn()}
         onSave={vi.fn()}
         onStartEdit={vi.fn()}
-        value="Read-only notes"
+        value="Line one\nLine two"
       />,
     );
-    expect(screen.getByText("Read-only notes")).toBeInTheDocument();
+    const note = screen.getByText("Line one\nLine two", {
+      normalizer: (text) => text,
+    });
+    expect(note.textContent).toBe("Line one\nLine two");
+    expect(note).toHaveClass(styles.noteText);
+    expect(screen.queryByRole("button", { name: "Edit notes" })).toBeNull();
+  });
+
+  it("keeps two-line notes as text when edit permission is lost", () => {
+    render(
+      <PracticeNotesCard
+        canEdit={false}
+        isEditing
+        isSaving={false}
+        notes="Read-only note"
+        onCancel={vi.fn()}
+        onChange={vi.fn()}
+        onSave={vi.fn()}
+        onStartEdit={vi.fn()}
+        value="draft"
+      />,
+    );
+    const note = screen.getByText("Read-only note");
+    expect(note).toHaveClass(styles.noteText);
+    expect(screen.queryByRole("textbox", { name: "Notes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit notes" })).toBeNull();
   });
 
@@ -498,6 +589,23 @@ describe("PracticeCockpitCards", () => {
     );
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/--state-danger|--bz-red/);
+  });
+
+  it("uses the contract payment marks for each pill tone", () => {
+    const css = readFileSync(
+      "src/app/(workspace)/process/[id]/PracticeCockpitCards.module.css",
+      "utf8",
+    );
+    const baseMark = css.match(/\.pill::before\s*\{([^}]*)\}/m)?.[1];
+    const waitMark = css.match(/\.pillwait::before\s*\{([^}]*)\}/m)?.[1];
+    const doneMark = css.match(/\.pilldone::before\s*\{([^}]*)\}/m)?.[1];
+    const warnMark = css.match(/\.pillwarn::before\s*\{([^}]*)\}/m)?.[1];
+
+    expect(baseMark).toContain("background: currentColor");
+    expect(baseMark).not.toContain("border:");
+    expect(waitMark).toContain("border: 1.5px solid currentColor");
+    expect(doneMark).toContain("rotate(-45deg)");
+    expect(warnMark).toContain("clip-path: polygon(");
   });
 
   it("draws text actions with the approved token-based treatment", () => {

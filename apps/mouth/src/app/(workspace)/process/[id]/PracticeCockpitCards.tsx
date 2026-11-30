@@ -478,7 +478,7 @@ export function PracticeNotesCard({
   }, [isEditing]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !isSaving) {
       onCancel?.();
       return;
     }
@@ -494,7 +494,7 @@ export function PracticeNotesCard({
   return (
     <section className={styles.notesCard} data-testid="practice-notes-card">
       <h2>Notes</h2>
-      {isEditing && canEditNotes ? (
+      {isEditing && canEdit && canEditNotes ? (
         <div className={styles.notesEditor}>
           <textarea
             ref={textarea}
