@@ -2,13 +2,17 @@
 
 Same query as `lex_v1.search`, but through a dedicated bounded worker pool and a process-wide
 read-only Qdrant client; the Voyage client is built per call. Nothing here runs unless
-`agentic.lex_scope` allows the request.
+`agentic.lex_scope` allows the request. With `LEGAL_LEX_V1_RERANK=on` a larger RRF pool is
+ordered by Voyage `rerank-3`; any failure of that call serves the pool in RRF order.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
+import math
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
@@ -19,17 +23,23 @@ from qdrant_client import QdrantClient, models
 from backend.core import score_provenance
 from backend.services.misc.result_formatter import format_search_results
 from backend.services.rag import lex_v1
-from backend.services.rag.voyage_public import BASE_URL
+from backend.services.rag.voyage_public import BASE_URL, ordered_data
 from backend.services.rag.voyage_shadow import LegalSparseV1
+
+logger = logging.getLogger(__name__)
 
 QDRANT_TIMEOUT_SECONDS = 3
 VOYAGE_TIMEOUT_SECONDS = 3.0
+RERANK_MODEL = "rerank-3"
+RERANK_POOL = 20
+RERANK_TIMEOUT_SECONDS = 2.0
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
 _SLOTS = threading.BoundedSemaphore(2)
 _db: QdrantClient | None = None
 _db_lock = threading.Lock()
 _ready_ok = False
+_rerank_warned = False
 # Query tokenizing keeps no state (only document scoring reads `avg_doc_length`).
 _TOKENIZER = LegalSparseV1()
 
@@ -126,21 +136,83 @@ async def served_search(question: str, limit: int, *, on: date, cfg) -> list[dic
     sparse = _TOKENIZER.generate_query_sparse_vector(question)
     if not sparse["indices"]:
         return []
+    rerank = rerank_on(cfg)
     if not _ready_ok:
         await io(_check_ready, cfg)
     async with _provider(cfg) as api:
         (vector,) = await lex_v1.embed_retry(api, [question], documents=False)
     where = lex_v1.eligible(on)
+    size = max(limit, RERANK_POOL) if rerank else limit
     request: dict[str, Any] = {
         "prefetch": [
-            models.Prefetch(query=list(vector), using=lex_v1.DENSE, limit=3 * limit, filter=where),
+            models.Prefetch(query=list(vector), using=lex_v1.DENSE, limit=3 * size, filter=where),
             models.Prefetch(
                 query=models.SparseVector(**sparse),
                 using=lex_v1.SPARSE,
-                limit=3 * limit,
+                limit=3 * size,
                 filter=where,
             ),
         ],
         "query": models.FusionQuery(fusion=models.Fusion.RRF),
     }
-    return _format(await io(_query, cfg, request, where, limit))
+    if not rerank:
+        return _format(await io(_query, cfg, request, where, limit))
+    pool = await io(_query, cfg, request, where, size)
+    return _format(await _reranked(question, pool, limit, cfg))
+
+
+def rerank_on(cfg) -> bool:
+    """`LEGAL_LEX_V1_RERANK`: `on` or `off`; any other value serves `off`, logged once."""
+    global _rerank_warned
+    value = str(cfg.legal_lex_v1_rerank).strip().lower()
+    if value == "on":
+        return True
+    if value != "off" and not _rerank_warned:
+        _rerank_warned = True
+        logger.warning("legal_lex_v1: unknown rerank setting, serving off")
+    return False
+
+
+def _rerank_order(response: httpx.Response, size: int) -> list[int]:
+    rows = ordered_data(response, size, size, model=RERANK_MODEL)
+    if response.json().get("model") != RERANK_MODEL:
+        raise ValueError("unexpected provider model")
+    for row in rows:
+        score = row["relevance_score"]
+        if type(score) not in (int, float) or not math.isfinite(score):
+            raise ValueError("invalid relevance score")
+    ranked = sorted(rows, key=lambda row: (-row["relevance_score"], row["index"]))
+    return [row["index"] for row in ranked]
+
+
+async def _reranked(question: str, pool: list, limit: int, cfg) -> list:
+    """The `limit` pool hits `rerank-3` ranks highest; the pool's RRF head on any failure."""
+    if len(pool) <= 1:
+        logger.info("legal_lex_v1 rerank=skipped pool=%d moved=0 ms=0", len(pool))
+        return pool[:limit]
+    start = time.monotonic()
+    try:
+        async with asyncio.timeout(RERANK_TIMEOUT_SECONDS):
+            async with _provider(cfg) as api:
+                response = await api.post(
+                    "rerank",
+                    json={
+                        "query": question,
+                        "documents": [(hit.payload or {}).get("text", "") for hit in pool],
+                        "model": RERANK_MODEL,
+                        "top_k": len(pool),
+                        "return_documents": False,
+                        "truncation": True,
+                    },
+                )
+        order = _rerank_order(response, len(pool))
+    except Exception as error:
+        ms = round((time.monotonic() - start) * 1000)
+        logger.warning("legal_lex_v1 rerank failed: %s", type(error).__name__)
+        logger.info("legal_lex_v1 rerank=failed pool=%d moved=0 ms=%d", len(pool), ms)
+        return pool[:limit]
+    ms = round((time.monotonic() - start) * 1000)
+    chosen = [pool[i] for i in order][:limit]
+    moved = sum(1 for i, hit in enumerate(chosen) if hit is not pool[i])
+    logger.info("legal_lex_v1 rerank=ok pool=%d moved=%d ms=%d", len(pool), moved, ms)
+    return chosen
