@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from uuid import uuid4
 
+import asyncpg
 import pytest
 
 from backend.app.services.hr import hr_editorial_service as ed
@@ -270,6 +271,34 @@ def test_only_text_postgres_takes_is_storable(text, ok) -> None:
 def test_amounts_outside_the_range_are_refused(amount) -> None:
     with pytest.raises(EditorialValidationError):
         ed._check_amount(amount)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [0, 1, ed.DEADLOCK_ATTEMPTS - 1])
+async def test_a_deadlock_victim_runs_again(failures) -> None:
+    calls = []
+
+    async def write() -> str:
+        calls.append(1)
+        if len(calls) <= failures:
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return "ok"
+
+    assert await ed._retry_deadlock(write) == "ok"
+    assert len(calls) == failures + 1
+
+
+@pytest.mark.asyncio
+async def test_endless_deadlocks_end_as_a_conflict_not_a_driver_error() -> None:
+    calls = []
+
+    async def write() -> None:
+        calls.append(1)
+        raise asyncpg.DeadlockDetectedError("deadlock detected")
+
+    with pytest.raises(ed.EditorialConflictError) as caught:
+        await ed._retry_deadlock(write)
+    assert (caught.value.code, len(calls)) == ("duplicate_url", ed.DEADLOCK_ATTEMPTS)
 
 
 def test_the_docstring_table_names_every_public_method() -> None:

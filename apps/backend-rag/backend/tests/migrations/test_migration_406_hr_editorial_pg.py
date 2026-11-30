@@ -355,6 +355,186 @@ async def test_the_same_id_committed_while_waiting_is_a_replay(book: Ed) -> None
     assert [r["id"] for r in task.result()] == [mine["id"]]
 
 
+async def _until(task: asyncio.Task, ready) -> None:
+    async def poll() -> None:
+        while not await ready():
+            assert not task.done(), task.exception() or task.result()
+            await asyncio.sleep(0.02)
+
+    await asyncio.wait_for(poll(), BOUND)
+
+
+class _Pause:
+    """Stops the FIRST call of an async function of `module` until `release` is set."""
+
+    def __init__(self, monkeypatch, module, name: str, *, after: bool = False) -> None:
+        self.reached, self.release, self.calls = asyncio.Event(), asyncio.Event(), 0
+        real = getattr(module, name)
+
+        async def paused(*args, **kwargs):
+            self.calls += 1
+            first = self.calls == 1
+            result = await real(*args, **kwargs) if after else None
+            if first:
+                self.reached.set()
+                await asyncio.wait_for(self.release.wait(), BOUND)
+            return result if after else await real(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, paused)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("rival", ["identical", "same_id_other_title", "other_claim"])
+async def test_a_commit_between_the_id_lookup_and_the_url_lookup(
+    book: Ed, monkeypatch, bulk, rival
+) -> None:
+    """_lock_open_months runs between the two lookups: the retry stops there, past an id lookup
+    that saw nothing, while a second request on another connection runs and commits."""
+    rows = [_payload(1), _payload(2)] if bulk else [_payload(1)]
+    theirs = {
+        "identical": rows,
+        "same_id_other_title": [{**rows[0], "title": "Other"}, *rows[1:]],
+        "other_claim": [{**rows[0], "id": uuid4()}],
+    }[rival]
+    pause = _Pause(monkeypatch, ed, "_lock_open_months")
+
+    async def submit(batch):
+        if bulk:
+            return await book.svc.create_entries_bulk(team_member_id="tm-a", entries=batch)
+        return await book.svc.create_entry(team_member_id="tm-a", entry=batch[0])
+
+    retry = asyncio.create_task(submit(rows))
+    await asyncio.wait_for(pause.reached.wait(), BOUND)
+    assert await _count(book, "hr_editorial_entries") == 0
+    await asyncio.wait_for(submit(theirs), BOUND)
+    assert await _count(book, "hr_editorial_entries") == len(theirs)
+    assert not retry.done()
+    pause.release.set()
+    if rival == "identical":
+        result = await asyncio.wait_for(retry, BOUND)
+        items = result if bulk else [result[0]]
+        assert [e["id"] for e in items] == [r["id"] for r in rows]
+        assert bulk or result[1] is False
+    else:
+        code = "id_conflict" if rival == "same_id_other_title" else "duplicate_url"
+        await _conflict(asyncio.wait_for(retry, BOUND), code, [0])
+    assert await _count(book, "hr_editorial_entries") == len(theirs)
+
+
+async def _waiting_writers(book: Ed) -> int:
+    return await book.env.pool.fetchval(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+        "AND wait_event_type='Lock' AND query LIKE '%INSERT INTO hr_editorial_entries%'"
+    )
+
+
+@pytest.mark.asyncio
+async def test_reversed_overlapping_batches_never_deadlock(book: Ed, caplog) -> None:
+    """A test-only trigger holds each writer after its first inserted row. In request order both
+    would hold one claim and, once released, wait on each other's."""
+    await book.env.pool.execute(
+        "CREATE FUNCTION test_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+        " PERFORM pg_advisory_xact_lock_shared(hashtext('editorial-test-gate')); RETURN NULL; END $$;"
+        "CREATE TRIGGER test_gate AFTER INSERT ON hr_editorial_entries"
+        " FOR EACH ROW EXECUTE FUNCTION test_gate()"
+    )
+    async with _BonusHold(book.env.pool, "editorial-test-gate"):
+        first = asyncio.create_task(
+            book.svc.create_entries_bulk(team_member_id="tm-a", entries=[_payload(1), _payload(2)])
+        )
+
+        async def one() -> bool:
+            return await _waiting_writers(book) == 1
+
+        await _until(first, one)
+        second = asyncio.create_task(
+            book.svc.create_entries_bulk(team_member_id="tm-b", entries=[_payload(2), _payload(1)])
+        )
+
+        async def both() -> bool:
+            return await _waiting_writers(book) == 2
+
+        await _until(second, both)  # both passed the URL pre-check: nothing is committed
+    done = await asyncio.wait_for(asyncio.gather(first, second, return_exceptions=True), BOUND)
+    assert "deadlocked" not in caplog.text  # ordered claims queue; the retry is not the cure here
+    assert [e["title"] for e in done[0]] == ["Piece 1", "Piece 2"]
+    assert isinstance(done[1], EditorialConflictError), done[1]
+    assert done[1].code == "duplicate_url"
+    assert done[1].rows == [1]  # piece 1 is claimed first, and it is the second row sent
+    assert await _count(book, "hr_editorial_entries") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rival_commits", [True, False])
+@pytest.mark.parametrize("writer", ["bulk", "update"])
+async def test_a_real_deadlock_is_retried_and_never_surfaces(
+    book: Ed, caplog, writer, rival_commits
+) -> None:
+    """The rival claims the service's second URL, then (once the service waits on it) the URL the
+    service holds. The rival's long deadlock_timeout makes the service the 40P01 victim."""
+    held = _payload(1)["proof_url"]
+    wanted = _payload(2)["proof_url"]
+    entry = await _create(book, 1) if writer == "update" else None
+    claim = (
+        "INSERT INTO hr_editorial_entries (id, team_member_id, published_on, kind, title,"
+        " proof_url, canonical_proof_url) VALUES ($1,'tm-b','2026-11-20','article','Rival',$2,$2)"
+    )
+    conn = await book.env.pool.acquire()
+    try:
+        tx = conn.transaction()
+        await tx.start()
+        await conn.execute("SET LOCAL deadlock_timeout = '20s'")
+        await conn.execute(claim, uuid4(), wanted)
+        if writer == "bulk":
+            call = book.svc.create_entries_bulk(
+                team_member_id="tm-a", entries=[_payload(1), _payload(2)]
+            )
+            statement = "%INSERT INTO hr_editorial_entries%"
+        else:
+            call = book.svc.update_entry(**_edit(entry, proof_url=wanted))
+            statement = "%UPDATE hr_editorial_entries%"
+        task = asyncio.create_task(call)
+
+        async def blocked() -> bool:
+            return bool(
+                await book.env.pool.fetchval(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                    "AND wait_event_type='Lock' AND query LIKE $1",
+                    statement,
+                )
+            )
+
+        await _until(task, blocked)
+        with caplog.at_level(logging.WARNING, logger=ed.__name__):
+            # closes the cycle; returns only once Postgres has aborted the service's attempt
+            try:
+                async with conn.transaction():  # savepoint: the first claim survives a refusal
+                    await asyncio.wait_for(conn.execute(claim, uuid4(), held), BOUND)
+                refused = False
+            except asyncpg.UniqueViolationError:
+                refused = True
+            # the victim's rollback restores the row an update was replacing; a new row just vanishes
+            assert refused is (writer == "update")
+            await (tx.commit() if rival_commits else tx.rollback())
+            outcome = (await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), BOUND))[
+                0
+            ]
+    finally:
+        await book.env.pool.release(conn)
+    assert "deadlocked, attempt 1" in caplog.text
+    if rival_commits:
+        assert isinstance(outcome, EditorialConflictError), outcome
+        assert outcome.code == "duplicate_url"
+        assert await _count(book, "hr_editorial_entries", "team_member_id='tm-a'") == (
+            1 if writer == "update" else 0
+        )
+    elif writer == "bulk":
+        assert [e["status"] for e in outcome] == ["pending", "pending"]
+    else:
+        assert (outcome["proof_url"], outcome["version"]) == (wanted, 2)
+
+
 # ─── CONTRIBUTOR: create, replay, bulk, edit, delete, list ───────
 
 
@@ -742,6 +922,16 @@ async def test_review_amount_override_bounds_mismatch_and_guards(book: Ed) -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("amount", [1, 100_000_000])
+async def test_the_amount_bounds_themselves_book(book: Ed, amount) -> None:
+    out = await _review(book, await _create(book), amount_idr=amount)
+    booked = await book.env.pool.fetchval(
+        "SELECT amount_idr FROM hr_bonus_ledger WHERE id=$1", out["ledger_id"]
+    )
+    assert (out["approved_idr"], booked) == (amount, amount)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["approved", "rejected"])
 async def test_nobody_reviews_their_own_entry(book: Ed, decision) -> None:
     entry = await _create(book)
@@ -824,12 +1014,54 @@ async def test_the_run_close_waits_for_every_editorial_decision(
     )
 
 
+async def _waits_on_a_lock(book: Ed, task: asyncio.Task) -> None:
+    async def ready() -> bool:
+        return bool(
+            await book.env.pool.fetchval(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                "AND wait_event_type='Lock' AND wait_event='advisory'"
+            )
+        )
+
+    await _until(task, ready)
+
+
 @pytest.mark.asyncio
-async def test_an_in_flight_submitter_blocks_the_run_close(book: Ed, monkeypatch) -> None:
+async def test_a_submission_that_commits_first_makes_the_close_refuse(
+    book: Ed, monkeypatch
+) -> None:
     _today(monkeypatch, "2026-12-06")
-    async with _BonusHold(book.env.pool, "hr_bonus_month:2026-11", exclusive=False):
-        with pytest.raises(asyncpg.exceptions.LockNotAvailableError):
-            await _close_run(book, book.env.quick)
+    pause = _Pause(monkeypatch, ed, "_lock_open_months", after=True)  # holds the month shared
+    submit = asyncio.create_task(_create(book))
+    await asyncio.wait_for(pause.reached.wait(), BOUND)
+    close = asyncio.create_task(_close_run(book))
+    await _waits_on_a_lock(book, close)
+    assert await _count(book, "hr_editorial_entries") == 0
+    pause.release.set()
+    assert (await asyncio.wait_for(submit, BOUND))["status"] == "pending"
+    with pytest.raises(BonusRunRefusedError) as caught:
+        await asyncio.wait_for(close, BOUND)
+    assert caught.value.code == "bonus_run_editorial_pending"
+    assert await _count(book, "hr_bonus_runs") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_close_that_commits_first_makes_the_submission_refuse(
+    book: Ed, monkeypatch
+) -> None:
+    _today(monkeypatch, "2026-12-06")
+    # the last step of the close, before its commit: the run row exists, the locks are held
+    pause = _Pause(monkeypatch, hr_service, "bonus_run_ledger_totals", after=True)
+    close = asyncio.create_task(_close_run(book))
+    await asyncio.wait_for(pause.reached.wait(), BOUND)
+    submit = asyncio.create_task(_create(book))
+    await _waits_on_a_lock(book, submit)
+    assert await _count(book, "hr_bonus_runs") == 0  # not committed yet
+    pause.release.set()
+    assert (await asyncio.wait_for(close, BOUND))["run"]["bonus_month"] == NOV1
+    with pytest.raises(BonusPeriodLockedError, match="bonus run"):
+        await asyncio.wait_for(submit, BOUND)
+    assert await _count(book, "hr_editorial_entries") == 0
 
 
 # ─── CANDIDATES ──────────────────────────────────────────────────

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date, datetime, time
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -51,6 +51,8 @@ MAX_URL_CHARS = 8192
 #: A btree entry holds about 2700 bytes: a longer canonical URL cannot enter the unique index.
 MAX_CANONICAL_BYTES = 2048
 MAX_BULK_ROWS = 200
+T = TypeVar("T")
+DEADLOCK_ATTEMPTS = 3
 CANONICAL_INDEX = "uq_hr_editorial_entries_canonical_url"
 CANDIDATE_SINCE_SQL = "GREATEST(NOW() - INTERVAL '45 days', TIMESTAMPTZ '2026-11-01 00:00:00+08')"
 
@@ -235,6 +237,21 @@ def _same_payload(row: Mapping[str, Any], team_member_id: str, entry: Mapping[st
 def _duplicate(rows: list[int] | None = None) -> EditorialConflictError:
     msg = "This published piece is already claimed by another entry"
     return EditorialConflictError("duplicate_url", msg, rows)
+
+
+async def _retry_deadlock(write: Callable[[], Awaitable[T]]) -> T:
+    """Run a claiming transaction again when Postgres picks it as a deadlock victim (40P01).
+
+    Two writers can wait on each other's unique-index claim. The next attempt sees the rival's
+    outcome: it succeeds or ends as the ordinary duplicate_url conflict.
+    """
+    for attempt in range(1, DEADLOCK_ATTEMPTS + 1):
+        try:
+            return await write()
+        except asyncpg.DeadlockDetectedError:
+            logger.warning("Editorial write deadlocked, attempt %s", attempt)
+    msg = "Another submission is claiming the same published piece: try again"
+    raise EditorialConflictError("duplicate_url", msg)
 
 
 def _month_run_range(month: date) -> tuple[date, date]:
@@ -444,6 +461,11 @@ class HREditorialService:
     async def _create(
         self, team_member_id: str, cleaned: list[dict[str, Any]]
     ) -> tuple[list[dict[str, Any]], int]:
+        return await _retry_deadlock(lambda: self._create_once(team_member_id, cleaned))
+
+    async def _create_once(
+        self, team_member_id: str, cleaned: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], int]:
         writing: list[int] = []
         try:
             async with self.db_pool.acquire() as conn:
@@ -469,18 +491,31 @@ class HREditorialService:
                     # A replay writes nothing, so it succeeds even after its month closed.
                     new = [(i, c) for i, c in enumerate(cleaned) if c["id"] not in stored]
                     await _lock_open_months(conn, [c["published_on"] for _, c in new])
-                    taken = {
-                        r["canonical_proof_url"]
-                        for r in await conn.fetch(
-                            "SELECT canonical_proof_url FROM hr_editorial_entries "
-                            "WHERE canonical_proof_url = ANY($1::text[]) "
-                            "AND decision IS DISTINCT FROM 'rejected'",
-                            [c["canonical_proof_url"] for _, c in new],
-                        )
-                    }
+                    # Read again: an identical request may have committed since the id lookup.
+                    live = await conn.fetch(
+                        "SELECT * FROM hr_editorial_entries "
+                        "WHERE canonical_proof_url = ANY($1::text[]) "
+                        "AND decision IS DISTINCT FROM 'rejected'",
+                        [c["canonical_proof_url"] for _, c in new],
+                    )
+                    mine = {c["id"]: (i, c) for i, c in new}
+                    clashes = sorted(
+                        mine[r["id"]][0]
+                        for r in live
+                        if r["id"] in mine
+                        and not _same_payload(r, team_member_id, mine[r["id"]][1])
+                    )
+                    if clashes:
+                        msg = "An entry with this id already exists with other data"
+                        raise EditorialConflictError("id_conflict", msg, clashes)
+                    stored.update((r["id"], r) for r in live if r["id"] in mine)
+                    new = [(i, c) for i, c in new if c["id"] not in stored]
+                    taken = {r["canonical_proof_url"] for r in live if r["id"] not in mine}
                     duplicates = [i for i, c in new if c["canonical_proof_url"] in taken]
                     if duplicates:
                         raise _duplicate(duplicates)
+                    # One global claim order, so overlapping batches queue instead of deadlocking.
+                    new.sort(key=lambda pair: pair[1]["canonical_proof_url"])
                     for index, c in new:
                         writing = [index]
                         inserted = await conn.fetchval(
@@ -524,13 +559,20 @@ class HREditorialService:
     ) -> dict[str, Any]:
         """Owner, pending only. Both the old and the new bonus month must be open."""
         fields = _clean_fields(published_on, kind, title, proof_url)
+        return await _retry_deadlock(
+            lambda: self._update_once(entry_id, team_member_id, fields, version)
+        )
+
+    async def _update_once(
+        self, entry_id: UUID, team_member_id: str, fields: Mapping[str, Any], version: int
+    ) -> dict[str, Any]:
         try:
             async with self.db_pool.acquire() as conn:
                 async with conn.transaction():
                     await _lock_bonus_allocations(conn, exclusive=False)
                     row = await _lock_owned_entry(conn, entry_id, team_member_id)
                     _require_version(row, version)
-                    await _lock_open_months(conn, [row["published_on"], published_on])
+                    await _lock_open_months(conn, [row["published_on"], fields["published_on"]])
                     await conn.execute(
                         """UPDATE hr_editorial_entries
                            SET published_on = $2, kind = $3, title = $4, proof_url = $5,
