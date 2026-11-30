@@ -111,7 +111,11 @@ export function AppSidebar({
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(RAIL_GROUPS_KEY);
-      if (stored) setOpenGroups(JSON.parse(stored) as Record<string, boolean>);
+      const parsed: unknown = stored ? JSON.parse(stored) : null;
+      // Anything but a plain object (null, an array, a string left by an
+      // older build) is ignored: indexing it would throw and take the rail down.
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        setOpenGroups(parsed as Record<string, boolean>);
     } catch {
       // Unreadable storage: every collapsible group stays closed.
     }
@@ -278,7 +282,9 @@ export function AppSidebar({
       );
     }
 
-    if (section.collapsible && section.title) {
+    // One visible row is not worth a fold: it falls through to the single-row
+    // rendering below, like any other group.
+    if (section.collapsible && section.title && section.items.length > 1) {
       const title = section.title;
       // A group holding the current page is open whatever was remembered, so
       // the active row is never hidden behind a closed title.
@@ -318,16 +324,17 @@ export function AppSidebar({
       <div key={index}>
         {/* A title over a single row is noise: a one-item group shows the
             row alone, set off by the same gap a title would take. */}
-        {section.title && section.items.length > 1 ? (
-          <div
-            className={workspaceTitleClassName}
-            style={{ color: "var(--nav-rule)" }}
-          >
-            {section.title}
-          </div>
-        ) : (
-          <div aria-hidden="true" className="pt-[9px]" />
-        )}
+        {section.title &&
+          (section.items.length > 1 ? (
+            <div
+              className={workspaceTitleClassName}
+              style={{ color: "var(--nav-rule)" }}
+            >
+              {section.title}
+            </div>
+          ) : (
+            <div aria-hidden="true" className="pt-[9px]" />
+          ))}
         {section.items.map(renderNavItem)}
       </div>
     );

@@ -699,6 +699,60 @@ describe("AppSidebar collapsible ADMIN group", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["null", "null"],
+    ["an array", "[true]"],
+    ["a bare string", '"open"'],
+    ["text that is not JSON", "{oops"],
+  ])(
+    "ignores a remembered value that is %s and still renders",
+    async (_n, raw) => {
+      window.localStorage.setItem("kita.rail.open-groups", raw);
+      renderAdmin();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "ADMIN" })).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "ADMIN" }));
+      expect(
+        screen.getByRole("link", { name: "Second Home" }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("a collapsible group down to one row is a plain row, with no title and no button", () => {
+    render(
+      <AppSidebar
+        user={{ name: "Zero", email: "zero@balizero.com" }}
+        onLogout={() => undefined}
+        navigationConfig={[
+          {
+            title: "SOLO",
+            collapsible: true,
+            items: [{ title: "Only", href: "/only" }],
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Only" })).toBeInTheDocument();
+    expect(screen.queryByText("SOLO")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SOLO" })).toBeNull();
+  });
+
+  it("an untitled workspace group gets no title gap", () => {
+    const { container } = render(
+      <AppSidebar
+        user={{ name: "Zero", email: "zero@balizero.com" }}
+        onLogout={() => undefined}
+        navigationConfig={[{ items: [{ title: "Only", href: "/only" }] }]}
+      />,
+    );
+    const group = container.querySelector("nav > div");
+    expect(group?.firstElementChild?.tagName).toBe("A");
+  });
+
   it("a non-admin has no ADMIN button at all (innocence)", () => {
     render(
       <AppSidebar
