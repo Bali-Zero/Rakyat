@@ -503,6 +503,63 @@ describe("useRequiredDocuments card offers", () => {
     expect(result.current.cardOffers).toEqual([offer]);
   });
 
+  it("refreshQuietly(true) settles only after the offers read answered", async () => {
+    answer({ available: true, documents: [offer] });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771 }),
+    );
+    await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+    const offersRead = deferred<unknown>();
+    apiMock.get.mockClear();
+    apiMock.get.mockImplementation((url: string) =>
+      url === OFFERS_URL ? offersRead.promise : Promise.resolve([slot]),
+    );
+    let settled = false;
+    let pending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      pending = result.current.refreshQuietly(true).then(() => {
+        settled = true;
+      });
+    });
+    await waitFor(() => expect(reads(OFFERS_URL)).toBe(1));
+    await act(async () => {});
+    expect(settled).toBe(false);
+    await act(async () => {
+      offersRead.resolve({ available: true, documents: [] });
+      await pending;
+    });
+    expect(settled).toBe(true);
+    expect(result.current.cardOffers).toEqual([]);
+  });
+
+  it("refreshQuietly() settles without waiting for the offers read", async () => {
+    answer({ available: true, documents: [offer] });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771 }),
+    );
+    await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+    const offersRead = deferred<unknown>();
+    apiMock.get.mockClear();
+    apiMock.get.mockImplementation((url: string) =>
+      url === OFFERS_URL ? offersRead.promise : Promise.resolve([slot]),
+    );
+    let settled = false;
+    let pending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      pending = result.current.refreshQuietly().then(() => {
+        settled = true;
+      });
+    });
+    await waitFor(() => expect(reads(OFFERS_URL)).toBe(1));
+    await waitFor(() => expect(settled).toBe(true), { timeout: 500 });
+    expect(result.current.cardOffers).toEqual([offer]);
+    await act(async () => {
+      offersRead.resolve({ available: true, documents: [] });
+      await pending;
+    });
+    await waitFor(() => expect(result.current.cardOffers).toEqual([]));
+  });
+
   it("refreshes quietly: documents and offers re-read, isLoading false while the read is pending", async () => {
     answer({ available: true, documents: [offer] });
     const { result } = renderHook(() =>
