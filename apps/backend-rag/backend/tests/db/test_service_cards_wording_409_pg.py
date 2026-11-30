@@ -344,3 +344,34 @@ async def test_a_conditional_touched_row_is_offered_to_a_consultant_in_its_new_w
     assert offers is not None and offers["available"] is True
     offered = {d["document_type"]: d for d in offers["documents"]}["return_ticket"]
     assert {k: offered[k] for k in FIELDS} == row["new"]
+
+
+@pytest.mark.asyncio
+async def test_a_twin_row_of_the_card_holding_the_words_of_a_target_is_never_rewritten(
+    db_tx,
+) -> None:
+    await _after_408(db_tx)
+    target = ROWS[0]
+    listed = {r["document_type"] for r in ROWS if r["code"] == target["code"]}
+    before_all = await _state(db_tx)
+    twin_type = next(
+        key[1]
+        for key in before_all["documents"]
+        if key[0] == target["code"] and key[1] not in listed
+    )
+    twin = (target["code"], twin_type)
+    await _edit(db_tx, *twin, **target["old"])
+    before = await _state(db_tx)
+    forward, rollback = _halves(MIGRATION_409)
+
+    await db_tx.execute(forward)
+    after = await _state(db_tx)
+    assert after["documents"][twin] == before["documents"][twin]
+    assert after["documents"] == _expected(before, ROWS)
+
+    # And in the other direction: the twin now holds the NEW words of the target.
+    await _edit(db_tx, *twin, **target["new"])
+    held = await _state(db_tx)
+    await db_tx.execute(rollback)
+    assert (await _state(db_tx))["documents"][twin] == held["documents"][twin]
+    assert (await _state(db_tx))["documents"][_key(target)] == before["documents"][_key(target)]

@@ -141,6 +141,8 @@ def test_the_migration_is_two_guarded_updates_of_the_documents_and_nothing_else(
             "    condition_text = v.new_condition_text::text\nFROM (VALUES"
         ) in statement
         assert "JOIN practice_types pt ON pt.code = v.code" in statement
+        assert "WHERE d.practice_type_id = pt.id\n" in statement
+        assert "AND d.document_type = v.document_type\n" in statement
     body = "\n".join(
         line for s in statements for line in s.splitlines() if not line.startswith("    ('")
     ).upper()
