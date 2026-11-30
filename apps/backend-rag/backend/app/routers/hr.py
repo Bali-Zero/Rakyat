@@ -49,6 +49,7 @@ from backend.app.services.hr.proof_reminders import proof_reminder_alert
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.hr_utils import (
     can_run_payroll,
+    can_view_member_desk,
     can_write_hr_card,
     hr_people_scope,
     is_hr_admin,
@@ -235,6 +236,7 @@ async def get_my_capabilities(
         "hr_edit": is_hr_admin(current_user),
         "hr_card_write": can_write_hr_card(current_user),
         "hr_payroll_write": can_run_payroll(current_user),
+        "member_desk_view": can_view_member_desk(current_user),
     }
 
 
