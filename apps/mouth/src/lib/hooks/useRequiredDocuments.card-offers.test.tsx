@@ -555,4 +555,144 @@ describe("useRequiredDocuments card offers", () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.cardOffers).toEqual([offer]);
   });
+
+  type Hook = ReturnType<typeof useRequiredDocuments>;
+  const WRITES: [
+    name: string,
+    succeed: () => void,
+    fail: () => void,
+    hold: (promise: Promise<unknown>) => void,
+    run: (hook: Hook) => Promise<unknown>,
+  ][] = [
+    [
+      "deleteDocument",
+      () => apiMock.delete.mockResolvedValue(undefined),
+      () => apiMock.delete.mockRejectedValue(new Error("refused")),
+      (promise) => apiMock.delete.mockReturnValue(promise),
+      (hook) => hook.deleteDocument(10),
+    ],
+    [
+      "requestDocument",
+      () =>
+        apiMock.post.mockResolvedValue({
+          request_id: 5,
+          document: { ...slot, id: 12 },
+        }),
+      () => apiMock.post.mockRejectedValue(new Error("refused")),
+      (promise) => apiMock.post.mockReturnValue(promise),
+      (hook) =>
+        hook.requestDocument({
+          document_label: "Proof of accommodation",
+          client_text: "A hotel booking.",
+          reason: "Asked at the counter.",
+        }),
+    ],
+    [
+      "addDocument",
+      () => apiMock.post.mockResolvedValue({ ...slot, id: 13 }),
+      () => apiMock.post.mockRejectedValue(new Error("refused")),
+      (promise) => apiMock.post.mockReturnValue(promise),
+      (hook) =>
+        hook.addDocument({
+          document_type: "photo",
+          document_label: "Recent photo",
+        }),
+    ],
+  ];
+
+  describe.each(WRITES)("after %s", (_name, succeed, fail, hold, run) => {
+    const other = { ...offer, document_type: "other_paper" };
+
+    it("reads the offers once and exposes the answer", async () => {
+      answer({ available: true, documents: [offer] });
+      succeed();
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+      apiMock.get.mockClear();
+      answer({ available: true, documents: [offer, other] });
+      await act(async () => {
+        await run(result.current);
+      });
+      await waitFor(() =>
+        expect(result.current.cardOffers).toEqual([offer, other]),
+      );
+      expect(reads(OFFERS_URL)).toBe(1);
+    });
+
+    it("reads no offers when the write fails, and rethrows", async () => {
+      answer({ available: true, documents: [offer] });
+      fail();
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+      apiMock.get.mockClear();
+      await act(async () => {
+        await expect(run(result.current)).rejects.toThrow("refused");
+      });
+      expect(reads(OFFERS_URL)).toBe(0);
+      expect(result.current.cardOffers).toEqual([offer]);
+    });
+
+    it("does not wait for the offers read", async () => {
+      answer({ available: true, documents: [offer] });
+      succeed();
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+      const offersRead = deferred<unknown>();
+      apiMock.get.mockClear();
+      apiMock.get.mockImplementation((url: string) =>
+        url === OFFERS_URL ? offersRead.promise : Promise.resolve([slot]),
+      );
+      let settled = false;
+      await act(async () => {
+        await run(result.current);
+        settled = true;
+      });
+      expect(settled).toBe(true);
+      expect(reads(OFFERS_URL)).toBe(1);
+      await act(async () => {
+        offersRead.resolve({ available: true, documents: [] });
+      });
+      await waitFor(() => expect(result.current.cardOffers).toEqual([]));
+    });
+
+    it("reads no offers for the old practice when it settles after the practice changed", async () => {
+      const oldOffers = "/api/crm/practices/1/card-documents";
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === oldOffers)
+          return Promise.resolve({ available: true, documents: [offer] });
+        if (url === "/api/crm/practices/2/card-documents")
+          return Promise.resolve({ available: true, documents: [other] });
+        return Promise.resolve([slot]);
+      });
+      const write = deferred<unknown>();
+      hold(write.promise);
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => useRequiredDocuments({ practiceId: id }),
+        { initialProps: { id: 1 } },
+      );
+      await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = run(result.current);
+      });
+      rerender({ id: 2 });
+      await waitFor(() => expect(result.current.cardOffers).toEqual([other]));
+      await act(async () => {
+        write.resolve({
+          request_id: 5,
+          document: { ...slot, id: 12 },
+          ...slot,
+        });
+        await pending;
+      });
+      expect(reads(oldOffers)).toBe(1);
+      expect(result.current.cardOffers).toEqual([other]);
+    });
+  });
 });

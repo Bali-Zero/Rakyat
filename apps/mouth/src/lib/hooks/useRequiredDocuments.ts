@@ -150,10 +150,20 @@ export function useRequiredDocuments(
     [practiceId, fetchRequestStates, fetchCardOffers],
   );
 
-  // The same read without a spinner, which also re-reads the offers
+  // The same read without a spinner, which also re-reads the offers; the caller may ask
+  // to wait for that offers read too
   const refreshQuietly = useCallback(
-    () => loadPracticeDocuments(true),
+    (settleOffers = false) => loadPracticeDocuments(true, settleOffers),
     [loadPracticeDocuments],
+  );
+
+  // After a write that can change which card rows are missing: a detached offers read,
+  // unless the practice changed while the write was in flight.
+  const rereadOffers = useCallback(
+    (epoch: number) => {
+      if (epoch === practiceEpoch.current) void fetchCardOffers();
+    },
+    [fetchCardOffers],
   );
 
   // Fetch required documents for a practice (CRM view)
@@ -187,6 +197,7 @@ export function useRequiredDocuments(
       if (!practiceId) throw new Error("Practice ID required");
 
       setIsLoading(true);
+      const epoch = practiceEpoch.current;
       try {
         const created = await api.post<RequiredDocument>(
           `/api/crm/practices/${practiceId}/required-documents`,
@@ -204,6 +215,7 @@ export function useRequiredDocuments(
             index === existingIndex ? created : document,
           );
         });
+        rereadOffers(epoch);
         onDocumentsChanged?.();
       } catch (err) {
         throw err;
@@ -211,7 +223,7 @@ export function useRequiredDocuments(
         setIsLoading(false);
       }
     },
-    [practiceId, onDocumentsChanged],
+    [practiceId, rereadOffers, onDocumentsChanged],
   );
 
   // Ask the client for one more document, with the reason (team member)
@@ -220,6 +232,7 @@ export function useRequiredDocuments(
       if (!practiceId) throw new Error("Practice ID required");
 
       setIsLoading(true);
+      const epoch = practiceEpoch.current;
       try {
         const result = await api.post<DocumentRequestResult>(
           `/api/crm/practices/${practiceId}/document-requests`,
@@ -231,13 +244,14 @@ export function useRequiredDocuments(
             : [...current, result.document],
         );
         void fetchRequestStates();
+        rereadOffers(epoch);
         onDocumentsChanged?.();
         return result;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates, onDocumentsChanged],
+    [practiceId, fetchRequestStates, rereadOffers, onDocumentsChanged],
   );
 
   // Correct the text the client reads for a slot a request created (team member).
@@ -293,6 +307,7 @@ export function useRequiredDocuments(
       if (!practiceId) throw new Error("Practice ID required");
 
       setIsLoading(true);
+      const epoch = practiceEpoch.current;
       try {
         await api.delete<void>(
           `/api/crm/practices/${practiceId}/required-documents/${docId}`,
@@ -300,6 +315,7 @@ export function useRequiredDocuments(
         setDocuments((current) =>
           current.filter((document) => document.id !== docId),
         );
+        rereadOffers(epoch);
         onDocumentsChanged?.();
       } catch (err) {
         throw err;
@@ -307,7 +323,7 @@ export function useRequiredDocuments(
         setIsLoading(false);
       }
     },
-    [practiceId, onDocumentsChanged],
+    [practiceId, rereadOffers, onDocumentsChanged],
   );
 
   // Upload a file into a slot. Neither the request nor the reload after it raises
