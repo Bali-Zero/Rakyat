@@ -39,6 +39,42 @@ def test_long_unicode_names_end_on_a_character_boundary(character: str) -> None:
     assert os.fsencode(leaf).decode("utf-8") == leaf and "�" not in leaf
 
 
+def test_three_byte_character_with_partial_head_budget() -> None:
+    file_id = "i" * 20
+    budget = 255 - len(os.fsencode(f"{file_id}__~12345678.txt"))
+    assert budget % 3 != 0
+    leaf = da._local_blob_path(file_id, "中" * 300 + ".txt").name
+    assert len(os.fsencode(leaf)) <= 255
+    assert os.fsencode(leaf).decode("utf-8") == leaf
+
+
+@pytest.mark.parametrize("character", ["\udc80", "\ud800"])
+def test_surrogates_in_long_names_are_bounded(character: str) -> None:
+    leaf = da._local_blob_path(FILE_ID, "a" * 260 + character + ".pdf").name
+    assert len(os.fsencode(leaf)) <= 255
+
+
+@pytest.mark.parametrize("length", [200, 240, 250, 300])
+@pytest.mark.parametrize("suffix", [".pdf", "." + "x" * 15])
+def test_long_ids_are_bounded_and_deterministic(length: int, suffix: str) -> None:
+    file_id, name = "i" * length, "n" * 300 + suffix
+    path = da._local_blob_path(file_id, name)
+    assert len(os.fsencode(path.name)) <= 255
+    assert path == da._local_blob_path(file_id, name)
+
+
+def test_hostile_input_grid_is_bounded_and_deterministic() -> None:
+    for id_length in range(1, 302, 23):
+        for name_length in range(0, 601, 73):
+            for char in ("a", "é", "中", "😀"):
+                for suffix in ("", ".pdf"):
+                    file_id = "i" * id_length
+                    name = char * name_length + suffix
+                    path = da._local_blob_path(file_id, name)
+                    assert len(os.fsencode(path.name)) <= 255
+                    assert path == da._local_blob_path(file_id, name)
+
+
 def test_long_names_with_shared_prefix_remain_distinct() -> None:
     assert da._local_blob_path(FILE_ID, "A" * 300 + "X") != da._local_blob_path(
         FILE_ID, "A" * 300 + "Y"
@@ -123,3 +159,15 @@ def test_failure_summary_reports_errno_without_message() -> None:
     summary = da._failure_summary(OSError(errno.ENAMETOOLONG, "<a file name>"))
     assert f"errno={errno.ENAMETOOLONG}" in summary and "ENAMETOOLONG" in summary
     assert "<a file name>" not in summary
+
+
+def test_failure_summary_ignores_non_integer_errno() -> None:
+    summary = da._failure_summary(OSError("text that must not appear", "a-file.pdf"))
+    assert "text that must not appear" not in summary
+    assert "a-file.pdf" not in summary
+    assert "errno=" not in summary
+
+
+def test_failure_summary_subclass_errno_has_fixed_position() -> None:
+    summary = da._failure_summary(FileNotFoundError(errno.ENOENT, "x"))
+    assert summary == "FileNotFoundError errno=2 (ENOENT)"
