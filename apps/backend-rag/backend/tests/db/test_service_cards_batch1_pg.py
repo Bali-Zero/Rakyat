@@ -1,0 +1,189 @@
+"""Service cards, batch 1 of the held cards, on a real Postgres: migration 405 executed (not
+parsed) on top of 396 in a scratch schema, compared with the reviewed list of the batch and,
+for every other card, with what 396 seeded.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parents[2]
+MIGRATIONS = BACKEND / "db" / "migrations_v2"
+FIXTURES = BACKEND / "tests" / "unit" / "services" / "crm" / "fixtures"
+MARK = "-- === ROLLBACK ==="
+STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
+SCHEMA = "zz_cards_batch1"
+
+
+def _halves(name: str) -> tuple[str, str]:
+    forward, rollback = (MIGRATIONS / name).read_text(encoding="utf-8").split(MARK)
+    return forward, rollback
+
+
+def _cards(name: str) -> list[dict]:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))["cards"]
+
+
+SEED = _cards("visa_cards_seed.json")
+BATCH = _cards("visa_cards_batch1.json")
+BATCH_CODES = {c["code"] for c in BATCH}
+
+
+async def _after_396(conn, *, without: str | None = None) -> None:
+    await conn.execute(f"CREATE SCHEMA {SCHEMA}")
+    await conn.execute(f"SET LOCAL search_path TO {SCHEMA}, public")
+    await conn.execute(
+        "CREATE TABLE practice_types (id serial PRIMARY KEY, code varchar UNIQUE, is_active boolean)"
+    )
+    await conn.executemany(
+        f"INSERT INTO {SCHEMA}.practice_types (code, is_active) VALUES ($1, true)",
+        [(c["code"],) for c in SEED if c["code"] != without],
+    )
+    await conn.execute(_halves("396_service_cards.sql")[0])
+
+
+async def _state(conn) -> dict[str, dict]:
+    """Every card of the scratch schema: its flags and its documents in sort order."""
+    cards = {
+        r["code"]: {"active": r["active"], "link": (r["block"], r["visa_type_code"], r["stage"])}
+        for r in await conn.fetch(
+            f"SELECT pt.code, sc.active, sc.block, sc.visa_type_code, sc.stage "
+            f"FROM {SCHEMA}.service_cards sc "
+            f"JOIN {SCHEMA}.practice_types pt ON pt.id = sc.practice_type_id"
+        )
+    }
+    for card in cards.values():
+        card["documents"] = []
+    for r in await conn.fetch(
+        f"SELECT pt.code, d.* FROM {SCHEMA}.service_card_documents d "
+        f"JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id "
+        f"ORDER BY pt.code, d.sort_order, d.id"
+    ):
+        cards[r["code"]]["documents"].append(
+            {
+                **{k: r[k] for k in STORED},
+                "sort_order": r["sort_order"],
+                "active": r["active"],
+                "created_by": r["created_by"],
+            }
+        )
+    return cards
+
+
+def _want(card: dict, created_by: str) -> list[dict]:
+    return [
+        {
+            **{k: d[k] for k in STORED},
+            "sort_order": position,
+            "active": True,
+            "created_by": created_by,
+        }
+        for position, d in enumerate(card["documents"], 1)
+    ]
+
+
+async def _request_row(conn, code: str, document_type: str, sort_order: int) -> None:
+    await conn.execute(
+        f"INSERT INTO {SCHEMA}.service_card_documents (practice_type_id, document_type, label, "
+        f"client_text, provider, condition_text, reuse, source, source_request_id, sort_order, "
+        f"active, created_by) "
+        f"SELECT id, $2, 'Reviewer label', 'Reviewer text.', 'client', NULL, 'fresh', 'request', "
+        f"7, $3, true, 'reviewer' FROM {SCHEMA}.practice_types WHERE code = $1",
+        code,
+        document_type,
+        sort_order,
+    )
+
+
+@pytest.mark.asyncio
+async def test_executed_batch_equals_the_reviewed_list_and_leaves_the_other_cards_alone(
+    db_tx,
+) -> None:
+    await _after_396(db_tx)
+    before = await _state(db_tx)
+    await db_tx.execute(_halves("405_service_cards_held_batch_1.sql")[0])
+    after = await _state(db_tx)
+
+    assert len(after) == len(SEED) == 61
+    assert len(BATCH) == 18
+    for card in BATCH:
+        got = after[card["code"]]
+        assert got["active"] is True, card["code"]
+        assert got["link"] == (card["block"], card["visa_type_code"], card["stage"]), card["code"]
+        assert got["link"] == before[card["code"]]["link"], card["code"]
+        assert got["documents"] == _want(card, "migration_405"), card["code"]
+    for card in SEED:
+        if card["code"] in BATCH_CODES:
+            continue
+        assert after[card["code"]] == before[card["code"]], card["code"]
+        assert after[card["code"]]["active"] is card["active"], card["code"]
+        assert after[card["code"]]["documents"] == _want(card, "migration_396"), card["code"]
+    assert sum(1 for c in after.values() if c["active"]) == 17 + 18
+    stamped = await db_tx.fetch(
+        f"SELECT pt.code FROM {SCHEMA}.service_cards sc "
+        f"JOIN {SCHEMA}.practice_types pt ON pt.id = sc.practice_type_id "
+        f"WHERE sc.updated_by = 'migration_405'"
+    )
+    assert {r["code"] for r in stamped} == BATCH_CODES
+
+
+@pytest.mark.asyncio
+async def test_rollback_restores_what_396_seeded(db_tx) -> None:
+    await _after_396(db_tx)
+    before = await _state(db_tx)
+    forward, rollback = _halves("405_service_cards_held_batch_1.sql")
+    await db_tx.execute(forward)
+    assert await _state(db_tx) != before
+    await db_tx.execute(rollback)
+    assert await _state(db_tx) == before
+
+
+@pytest.mark.asyncio
+async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -> None:
+    await _after_396(db_tx)
+    card = next(c for c in BATCH if len(c["documents"]) > 2)
+    taken = card["documents"][1]["document_type"]
+    # A reviewer row under a key the new list also has, and one under a key of its own.
+    await db_tx.execute(
+        f"DELETE FROM {SCHEMA}.service_card_documents d USING {SCHEMA}.practice_types pt "
+        f"WHERE pt.id = d.practice_type_id AND pt.code = $1 AND d.document_type = $2",
+        card["code"],
+        taken,
+    )
+    await _request_row(db_tx, card["code"], taken, 90)
+    await _request_row(db_tx, card["code"], "zz_reviewer_only", 91)
+    forward, rollback = _halves("405_service_cards_held_batch_1.sql")
+
+    await db_tx.execute(forward)
+    documents = (await _state(db_tx))[card["code"]]["documents"]
+    reviewer = [d for d in documents if d["created_by"] == "reviewer"]
+    assert [(d["document_type"], d["source"], d["label"]) for d in reviewer] == [
+        (taken, "request", "Reviewer label"),
+        ("zz_reviewer_only", "request", "Reviewer label"),
+    ]
+    assert [d["document_type"] for d in documents if d["created_by"] == "migration_405"] == [
+        d["document_type"] for d in card["documents"] if d["document_type"] != taken
+    ]
+
+    await db_tx.execute(rollback)
+    documents = (await _state(db_tx))[card["code"]]["documents"]
+    assert sorted(d["document_type"] for d in documents if d["created_by"] == "reviewer") == sorted(
+        [taken, "zz_reviewer_only"]
+    )
+    assert not [d for d in documents if d["created_by"] == "migration_405"]
+
+
+@pytest.mark.asyncio
+async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail(db_tx) -> None:
+    absent = BATCH[0]["code"]
+    await _after_396(db_tx, without=absent)
+    forward, rollback = _halves("405_service_cards_held_batch_1.sql")
+    await db_tx.execute(forward)
+    after = await _state(db_tx)
+    assert absent not in after
+    assert sum(1 for c in after.values() if c["active"]) == 17 + 17
+    await db_tx.execute(rollback)
+    assert sum(1 for c in (await _state(db_tx)).values() if c["active"]) == 17
