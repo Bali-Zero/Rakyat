@@ -82,7 +82,7 @@ async def record(pool, drive, scope, path: Path):
                     if attempt == 3:
                         raise
                     await asyncio.sleep(2**attempt)
-            nxt = page.get("nextPageToken")
+            nxt = page.get("nextPageToken") or None
             end = page.get("newStartPageToken") if not nxt else None
             if not isinstance(nxt or end, str) or not (nxt or end):
                 raise ValueError("missing continuation token")
@@ -126,6 +126,7 @@ async def record(pool, drive, scope, path: Path):
                 )
                 break
             token = nxt
+    logger.info("ledger recorded pages=%d changes=%d", pages, changes)
     return {"pages": pages, "changes": changes, "t1": end}
 
 
@@ -153,7 +154,11 @@ def verify(path: Path):
                     raise ValueError("invalid header")
                 header, expected = obj, obj["t0"]
             elif kind == "page":
-                token, nxt, end = obj.get("page_token"), obj.get("next_token"), obj.get("end_token")
+                token, nxt, end = (
+                    obj.get("page_token"),
+                    obj.get("next_token") or None,
+                    obj.get("end_token"),
+                )
                 if (
                     expected is None
                     or token != expected
@@ -185,8 +190,10 @@ def verify(path: Path):
                 if fid:
                     ids.add(fid)
                 count += 1
-                removed += obj["removed"] or obj["trashed"]
-                native += bool(mime and mime.startswith("application/vnd.google-apps"))
+                if obj["removed"] or obj["trashed"]:
+                    removed += 1
+                elif mime and mime.startswith("application/vnd.google-apps"):
+                    native += 1
             else:
                 raise ValueError("invalid ledger line")
     if (
@@ -208,7 +215,7 @@ def verify(path: Path):
             "unique_file_ids": len(ids),
             "removed_trashed": removed,
             "google_native": native,
-            "others": count - native,
+            "others": count - removed - native,
         },
     }
 
@@ -234,20 +241,25 @@ async def skip(pool, path: Path, *, apply=False):
         raise ValueError("cursor moved")
     if apply:
         receipt = Path(str(path) + ".skip.json")
-        with _create(receipt) as out:
-            out.write(
-                _line(
-                    {
-                        "previous": previous,
-                        "t0": t0,
-                        "t1": t1,
-                        "time": _now(),
-                        "body_sha256": ledger["footer"]["body_sha256"],
-                    }
+        out = _create(receipt)
+        try:
+            with out:
+                out.write(
+                    _line(
+                        {
+                            "previous": previous,
+                            "t0": t0,
+                            "t1": t1,
+                            "time": _now(),
+                            "body_sha256": ledger["footer"]["body_sha256"],
+                        }
+                    )
                 )
-            )
-            out.flush()
-            os.fsync(out.fileno())
+                out.flush()
+                os.fsync(out.fileno())
+        except BaseException:
+            receipt.unlink(missing_ok=True)
+            raise
         # Keep the receipt on an ambiguous DB error: the update may have committed.
         result = await _cas(pool, t0, json.dumps({"token": t1}), previous)
         if result is None:
@@ -260,7 +272,12 @@ async def restore(pool, path: Path, *, apply=False, force=False):
     ledger = verify(path)
     receipt = json.loads(Path(str(path) + ".skip.json").read_text())
     t0, t1 = ledger["header"]["t0"], ledger["footer"]["t1"]
-    previous = receipt.get("previous")
+    if not isinstance(receipt, dict) or not all(
+        isinstance(receipt.get(key), str) and receipt[key]
+        for key in ("previous", "t0", "t1", "time", "body_sha256")
+    ):
+        raise ValueError("invalid receipt")
+    previous = receipt["previous"]
     if (
         receipt.get("t0") != t0
         or receipt.get("t1") != t1
