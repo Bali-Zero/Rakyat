@@ -46,11 +46,15 @@ async def _after_396(conn, *, without: str | None = None) -> None:
 
 
 async def _state(conn) -> dict[str, dict]:
-    """Every card of the scratch schema: its flags and its documents in sort order."""
+    """Every card of the scratch schema: its flags, its stamp and its documents in sort order."""
     cards = {
-        r["code"]: {"active": r["active"], "link": (r["block"], r["visa_type_code"], r["stage"])}
+        r["code"]: {
+            "active": r["active"],
+            "updated_by": r["updated_by"],
+            "link": (r["block"], r["visa_type_code"], r["stage"]),
+        }
         for r in await conn.fetch(
-            f"SELECT pt.code, sc.active, sc.block, sc.visa_type_code, sc.stage "
+            f"SELECT pt.code, sc.active, sc.updated_by, sc.block, sc.visa_type_code, sc.stage "
             f"FROM {SCHEMA}.service_cards sc "
             f"JOIN {SCHEMA}.practice_types pt ON pt.id = sc.practice_type_id"
         )
@@ -138,7 +142,9 @@ async def test_rollback_restores_what_396_seeded(db_tx) -> None:
     await db_tx.execute(forward)
     assert await _state(db_tx) != before
     await db_tx.execute(rollback)
-    assert await _state(db_tx) == before
+    after = await _state(db_tx)
+    assert after == before
+    assert {after[code]["updated_by"] for code in BATCH_CODES} == {"migration_396"}
 
 
 @pytest.mark.asyncio
@@ -198,6 +204,51 @@ async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -
         assert not [d for d in documents if d["created_by"] == "migration_405"], card["code"]
         positions = [d["sort_order"] for d in documents]
         assert len(positions) == len(set(positions)), card["code"]
+
+
+@pytest.mark.asyncio
+async def test_after_rollback_a_reviewer_row_stands_beside_the_restored_rows(db_tx) -> None:
+    await _after_396(db_tx)
+    # The card of the batch that 396 seeded with the most rows: the rollback puts them back beside
+    # the reviewer's rows.
+    seeded = {c["code"]: c for c in SEED}
+    card = max(BATCH, key=lambda c: len(seeded[c["code"]]["documents"]))
+    before = [d["document_type"] for d in seeded[card["code"]]["documents"]]
+    listed = [d["document_type"] for d in card["documents"]]
+    taken = next(k for k in before if k in listed)
+    assert len(before) > 2
+    await db_tx.execute(
+        f"DELETE FROM {SCHEMA}.service_card_documents d USING {SCHEMA}.practice_types pt "
+        f"WHERE pt.id = d.practice_type_id AND pt.code = $1 AND d.document_type = $2",
+        card["code"],
+        taken,
+    )
+    # Where the document-request loop puts them: after the last row the card holds.
+    await _request_row(db_tx, card["code"], taken, len(before) + 1)
+    await _request_row(db_tx, card["code"], "zz_reviewer_only", len(before) + 2)
+    forward, rollback = _halves("405_service_cards_held_batch_1.sql")
+
+    await db_tx.execute(forward)
+    documents = (await _state(db_tx))[card["code"]]["documents"]
+    reviewer = [d for d in documents if d["created_by"] == "reviewer"]
+    assert [(d["document_type"], d["sort_order"]) for d in reviewer] == [
+        (taken, len(listed) + len(before) + 1),
+        ("zz_reviewer_only", len(listed) + len(before) + 2),
+    ]
+
+    await db_tx.execute(rollback)
+    documents = (await _state(db_tx))[card["code"]]["documents"]
+    restored = [d for d in documents if d["created_by"] == "migration_396"]
+    assert [(d["document_type"], d["sort_order"]) for d in restored] == [
+        (key, position) for position, key in enumerate(before, 1) if key != taken
+    ]
+    assert [d["document_type"] for d in documents if d["created_by"] == "reviewer"] == [
+        taken,
+        "zz_reviewer_only",
+    ]
+    assert len(documents) == len(restored) + 2
+    positions = [d["sort_order"] for d in documents]
+    assert len(positions) == len(set(positions))
 
 
 @pytest.mark.asyncio
