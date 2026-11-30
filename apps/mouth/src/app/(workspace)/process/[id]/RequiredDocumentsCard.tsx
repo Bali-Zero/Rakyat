@@ -283,6 +283,8 @@ function offerErrorMessage(err: unknown): string {
   return "The document was not added. Try again.";
 }
 
+const NO_OFFERS: CardDocumentOffer[] = [];
+
 /** Where the focus goes when the row that had it leaves the block. */
 interface FocusPlan {
   gone: string;
@@ -297,6 +299,8 @@ function CardOffers({
   cockpit,
   buttons,
   focusPlan,
+  adding,
+  setAdding,
 }: {
   offers: CardDocumentOffer[];
   onAdd: (documentType: string) => Promise<unknown>;
@@ -304,8 +308,9 @@ function CardOffers({
   cockpit: boolean;
   buttons: React.MutableRefObject<Map<string, HTMLButtonElement>>;
   focusPlan: React.MutableRefObject<FocusPlan | null>;
+  adding: string | null;
+  setAdding: (documentType: string | null) => void;
 }) {
-  const [adding, setAdding] = useState<string | null>(null);
   const [open, setOpen] = useState(offers.length <= 4);
   const busy = useRef(false);
 
@@ -674,13 +679,14 @@ export function RequiredDocumentsCard({
   const requestStates = requestsBySlot ?? {};
   const correctRequestText = correctRequestTextOrAbsent as
     typeof correctRequestTextOrAbsent | undefined;
-  const cardOffers = cardOffersOrAbsent ?? [];
+  const cardOffers = cardOffersOrAbsent ?? NO_OFFERS;
   const addCardDocument = addCardDocumentOrAbsent as
     typeof addCardDocumentOrAbsent | undefined;
   const refreshQuietly = refreshQuietlyOrAbsent as
     typeof refreshQuietlyOrAbsent | undefined;
   const offerButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusPlan = useRef<FocusPlan | null>(null);
+  const [addingOffer, setAddingOffer] = useState<string | null>(null);
   const addDocumentButton = useRef<HTMLButtonElement>(null);
   const offersBlock = (look: boolean) =>
     !readOnly && addCardDocument && cardOffers.length > 0 ? (
@@ -691,6 +697,8 @@ export function RequiredDocumentsCard({
         cockpit={look}
         buttons={offerButtons}
         focusPlan={focusPlan}
+        adding={addingOffer}
+        setAdding={setAddingOffer}
       />
     ) : null;
 
@@ -702,15 +710,18 @@ export function RequiredDocumentsCard({
   const uploadBusy = useRef(false);
   useEffect(() => {
     const plan = focusPlan.current;
-    if (!plan || cardOffers.some((o) => o.document_type === plan.gone)) return;
+    // An add in flight: its buttons are disabled, the effect comes back when it settles
+    if (!plan || addingOffer !== null) return;
+    // The add settled: the plan is used now or never
     focusPlan.current = null;
+    if (cardOffers.some((o) => o.document_type === plan.gone)) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;
     const next = plan.candidates
       .map((type) => offerButtons.current.get(type))
       .find((button) => button);
     (next ?? addDocumentButton.current)?.focus();
-  }, [cardOffers]);
+  }, [cardOffers, addingOffer]);
   const uploadTarget = useRef<RequiredDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canUpload = staffUpload && !readOnly;

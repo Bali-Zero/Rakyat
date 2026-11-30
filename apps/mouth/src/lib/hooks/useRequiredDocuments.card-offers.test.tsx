@@ -60,10 +60,12 @@ const reads = (url: string) => urlsRead().filter((u) => u === url).length;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("useRequiredDocuments card offers", () => {
@@ -130,6 +132,10 @@ describe("useRequiredDocuments card offers", () => {
     [
       "a numeric condition",
       { available: true, documents: [{ ...offer, condition_text: 7 }] },
+    ],
+    [
+      "two entries with the same key",
+      { available: true, documents: [offer, { ...offer, label: "Other" }] },
     ],
     [
       "one bad entry among good ones",
@@ -320,6 +326,104 @@ describe("useRequiredDocuments card offers", () => {
     rerender({ id: undefined });
     await act(async () => {
       late.resolve({ available: true, documents: [] });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(result.current.cardOffers).toEqual([offer]);
+  });
+
+  it("re-reads the offers once when the documents reload of an add fails", async () => {
+    answer({ available: true, documents: [offer] });
+    const created = { ...slot, id: 12, document_type: "birth_certificate" };
+    apiMock.post.mockResolvedValue(created);
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771 }),
+    );
+    await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+    apiMock.get.mockClear();
+    apiMock.get.mockImplementation(async (url: string) => {
+      if (url === DOCS_URL) throw new Error("reload failed");
+      return { available: true, documents: [] };
+    });
+    let returned: unknown;
+    await act(async () => {
+      returned = await result.current.addCardDocument("birth_certificate");
+    });
+    expect(returned).toEqual(created);
+    expect(reads(OFFERS_URL)).toBe(1);
+    expect(result.current.cardOffers).toEqual([]);
+    expect(result.current.error).toBe("reload failed");
+  });
+
+  it("launches no offers read when a plain documents reload fails", async () => {
+    answer({ available: true, documents: [offer] });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771 }),
+    );
+    await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+    apiMock.get.mockClear();
+    apiMock.get.mockImplementation(async (url: string) => {
+      if (url === DOCS_URL) throw new Error("reload failed");
+      return { available: true, documents: [] };
+    });
+    await act(async () => {
+      await result.current.refreshQuietly();
+    });
+    expect(reads(OFFERS_URL)).toBe(0);
+    expect(result.current.cardOffers).toEqual([offer]);
+  });
+
+  it("sends no offers request for a practice whose documents answer after the practice changed", async () => {
+    const first = deferred<RequiredDocument[]>();
+    const second = { ...slot, id: 20, practice_id: 2 };
+    const offerTwo = { ...offer, document_type: "other_paper" };
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/api/crm/practices/1/required-documents")
+        return first.promise;
+      if (url === "/api/crm/practices/2/required-documents")
+        return Promise.resolve([second]);
+      if (url === "/api/crm/practices/2/card-documents")
+        return Promise.resolve({ available: true, documents: [offerTwo] });
+      return Promise.resolve([]);
+    });
+    const { result, rerender } = renderHook(
+      ({ id }: { id: number }) => useRequiredDocuments({ practiceId: id }),
+      { initialProps: { id: 1 } },
+    );
+    await waitFor(() =>
+      expect(reads("/api/crm/practices/1/required-documents")).toBe(1),
+    );
+    rerender({ id: 2 });
+    await waitFor(() => expect(result.current.cardOffers).toEqual([offerTwo]));
+    await act(async () => {
+      first.resolve([slot]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(reads("/api/crm/practices/1/card-documents")).toBe(0);
+    expect(result.current.cardOffers).toEqual([offerTwo]);
+  });
+
+  it("keeps the newer offers when the older read fails after them", async () => {
+    answer({ available: false, documents: [] });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771 }),
+    );
+    await waitFor(() => expect(reads(OFFERS_URL)).toBe(1));
+    const older = deferred<unknown>();
+    const newer = deferred<unknown>();
+    const queue = [older, newer];
+    apiMock.get.mockImplementation((url: string) =>
+      url === OFFERS_URL ? queue.shift()!.promise : Promise.resolve([slot]),
+    );
+    await act(async () => {
+      await result.current.refreshQuietly();
+      await result.current.refreshQuietly();
+    });
+    await act(async () => {
+      newer.resolve({ available: true, documents: [offer] });
+    });
+    await waitFor(() => expect(result.current.cardOffers).toEqual([offer]));
+    await act(async () => {
+      older.reject(new Error("late failure"));
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(result.current.cardOffers).toEqual([offer]);

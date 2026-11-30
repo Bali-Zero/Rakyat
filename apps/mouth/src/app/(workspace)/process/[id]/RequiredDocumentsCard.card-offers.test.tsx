@@ -3,6 +3,7 @@
  * to add. Both looks. The test mocks `@/lib/api`, not the hook, and keeps the real ApiError.
  */
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -36,6 +37,29 @@ vi.mock("sonner", () => ({
     error: toastMock.error,
   }),
 }));
+
+const offersOverride = vi.hoisted(() => ({
+  offers: null as unknown[] | null,
+}));
+
+vi.mock("@/lib/hooks/useRequiredDocuments", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@/lib/hooks/useRequiredDocuments")>();
+  return {
+    ...original,
+    useRequiredDocuments: (
+      options: Parameters<typeof original.useRequiredDocuments>[0],
+    ) => {
+      const hook = original.useRequiredDocuments(options);
+      return offersOverride.offers
+        ? {
+            ...hook,
+            cardOffers: offersOverride.offers as typeof hook.cardOffers,
+          }
+        : hook;
+    },
+  };
+});
 
 import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 
@@ -113,6 +137,7 @@ describe.each(LOOKS)(
 
     beforeEach(() => {
       vi.clearAllMocks();
+      offersOverride.offers = null;
     });
     afterEach(cleanup);
 
@@ -335,6 +360,69 @@ describe.each(LOOKS)(
       expect(document.activeElement).toBe(elsewhere);
     });
 
+    it("hands the focus over only when the add has settled", async () => {
+      const three = [1, 2, 3].map((n) => offer(n));
+      serve(three);
+      let release: (value: RequiredDocument) => void = () => {};
+      apiMock.post.mockReturnValue(
+        new Promise<RequiredDocument>((resolve) => {
+          release = resolve;
+        }),
+      );
+      const view = mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      fireEvent.click(first);
+      await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
+      offersOverride.offers = [offer(2), offer(3)];
+      view.rerender(
+        <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} />,
+      );
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: /Offer label 1/ }),
+        ).toBeNull(),
+      );
+      expect((second as HTMLButtonElement).disabled).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+      serve([offer(2), offer(3)]);
+      await act(async () => {
+        release({ ...slot(), id: 9 });
+      });
+      await waitFor(() =>
+        expect((second as HTMLButtonElement).disabled).toBe(false),
+      );
+      await waitFor(() => expect(document.activeElement).toBe(second));
+    });
+
+    it("drops the plan when the add settled and the row stayed offered", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      const view = mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      fireEvent.click(first);
+      await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(first.textContent).toBe("Add"));
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+      offersOverride.offers = [offer(2)];
+      view.rerender(
+        <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} />,
+      );
+      await waitFor(() =>
+        expect(screen.getAllByTestId("card-offer")).toHaveLength(1),
+      );
+      expect(document.activeElement).toBe(document.body);
+    });
+
     it("marks the pending button aria-busy and leaves its label alone", async () => {
       serve([offer(1), offer(2)]);
       apiMock.post.mockReturnValue(new Promise(() => {}));
@@ -497,8 +585,10 @@ describe.each(LOOKS)(
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(document.body.textContent).not.toContain("Loading documents");
       expect(screen.getByText("Passport")).toBeTruthy();
-      release([slot()]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await act(async () => {
+        release([slot()]);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
     });
 
     it.each(FAILURES)(

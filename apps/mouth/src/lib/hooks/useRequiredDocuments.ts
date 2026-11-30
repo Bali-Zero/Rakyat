@@ -46,7 +46,9 @@ function isCardOffer(entry: unknown): entry is CardDocumentOffer {
 /** The offers of a body, or none: one invalid entry invalidates the whole body. */
 function parseCardOffers(result: CardDocumentsResult | undefined) {
   if (result?.available !== true || !Array.isArray(result.documents)) return [];
-  return result.documents.every(isCardOffer) ? result.documents : [];
+  if (!result.documents.every(isCardOffer)) return [];
+  const keys = new Set(result.documents.map((d) => d.document_type));
+  return keys.size === result.documents.length ? result.documents : [];
 }
 
 interface UseRequiredDocumentsOptions {
@@ -85,9 +87,11 @@ export function useRequiredDocuments(
   // Only the newest read of the offers may set them; a change of practice and the
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
+  const practiceEpoch = useRef(0);
   useEffect(
     () => () => {
       offersGeneration.current += 1;
+      practiceEpoch.current += 1;
     },
     [practiceId],
   );
@@ -120,19 +124,25 @@ export function useRequiredDocuments(
       if (!quiet) setIsLoading(true);
       setError(null);
 
+      const epoch = practiceEpoch.current;
       try {
         const result = await api.get<RequiredDocument[]>(
           `/api/crm/practices/${practiceId}/required-documents`,
         );
         setDocuments(result || []);
         void fetchRequestStates();
-        const offersRead = fetchCardOffers();
+        const offersRead =
+          epoch === practiceEpoch.current
+            ? fetchCardOffers()
+            : Promise.resolve();
         if (settleOffers) await offersRead;
         else void offersRead;
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to load documents",
         );
+        if (settleOffers && epoch === practiceEpoch.current)
+          await fetchCardOffers();
       } finally {
         if (!quiet) setIsLoading(false);
       }
