@@ -711,7 +711,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
     "condition_text": null
    }
   },
@@ -725,7 +725,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
     "condition_text": null
    }
   },
@@ -739,7 +739,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
     "condition_text": null
    }
   },
@@ -753,7 +753,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
     "condition_text": null
    }
   },
@@ -767,7 +767,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
     "condition_text": null
    }
   },
@@ -781,7 +781,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
     "condition_text": null
    }
   },

@@ -26,7 +26,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this migration, not a credential.
 LIST_SHA256 = (
-    "b88e29b16d319a3c6965b5b1706eea060a1cfa34c704e4a4010d265faaf3e0e7"  # pragma: allowlist secret
+    "bf802a4e977a4bf85ac8aceab038f4742d561d90083838c55ebb28d493d012a7"  # pragma: allowlist secret
 )
 FIELDS = ("label", "client_text", "condition_text")
 
@@ -171,12 +171,55 @@ def test_the_rules_of_a_card_hold_on_every_new_row() -> None:
             assert not new["client_text"].lstrip().startswith("Only if"), where
 
 
+SIX_MONTHS = (
+    "visa_d1_tourism_1yr",
+    "visa_d1_tourism_2yr",
+    "visa_d1_tourism_5yr",
+    "visa_d2_business_1yr",
+    "visa_d2_business_2yr",
+    "visa_d2_business_5yr",
+)
+TWELVE_MONTHS = (
+    "visa_c1_tourism",
+    "visa_c2_business",
+    "visa_c10_speaker",
+    "visa_c18_work_trial",
+    "visa_d12_business_1yr",
+    "visa_d12_business_2yr",
+)
+
+
 def test_one_paper_one_text_across_the_cards() -> None:
-    texts: dict[tuple[str, str], set[str]] = defaultdict(set)
+    texts: dict[tuple[str, str], dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     for row in _rows():
-        texts[(row["document_type"], row["old"]["client_text"])].add(row["new"]["client_text"])
+        key = (row["document_type"], row["old"]["client_text"])
+        texts[key][row["new"]["client_text"]].add(row["code"])
     drifting = {key: found for key, found in texts.items() if len(found) > 1}
-    assert not drifting, [key[0] for key in drifting]
+    # The one declared exception: the passport rows that shared one old text split in exactly two
+    # groups, by what the source asks (6 months of every travel document on the D1 and D2 pages,
+    # 12 months on the single-entry visas and D12). Any other split fails.
+    assert [key[0] for key in drifting] == ["passport"]
+    groups = sorted(sorted(codes) for codes in next(iter(drifting.values())).values())
+    assert groups == sorted([sorted(SIX_MONTHS), sorted(TWELVE_MONTHS)])
+
+
+def test_after_the_migration_the_passport_text_says_the_months_its_source_asks() -> None:
+    cards = _state(applied=True)
+
+    def passports(code: str) -> list[dict]:
+        return [d for d in cards[code]["documents"] if d["document_type"] == "passport"]
+
+    for code in cards:
+        if code.startswith(("visa_d1_", "visa_d2_")):
+            for d in passports(code):
+                assert "12" not in d["client_text"], code
+    for code in (*TWELVE_MONTHS, "visa_b1_voa"):
+        assert passports(code), code
+        for d in passports(code):
+            assert d["client_text"].endswith("for at least 12 months."), code
+    for code, card in cards.items():
+        for d in card["documents"]:
+            assert not d["client_text"].endswith("for at least 12."), (code, d["document_type"])
 
 
 def test_after_the_migration_the_one_year_and_two_year_cards_ask_the_same_documents() -> None:
