@@ -77,42 +77,49 @@ canonicalUrl: "https://balizero.com/immigration/director-vs-employee-kitas"
 ogImage: "/static/insights/immigration/director-employee.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "12e8d08ef74226174b904709ba4f8f879a8d8b6657d5905dbce640462b179774"
+source_sha256: "0bffbeb52702a181878ebaf7085bafbd7fbb54c7630f08a66097d174cd9c83a8"
 ---
 
-# Director vs Employee KITAS: Perbedaan Utama di Indonesia 2026
+import {
+  DecisionTree,
+  ComparisonTable,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Jika Anda bekerja di Indonesia, jenis dan persyaratan KITAS Anda bergantung pada apakah Anda seorang direktur perusahaan atau karyawan. Berikut perbedaannya.
+# KITAS Direktur vs Karyawan: Perbedaan Utama di Indonesia 2026
 
-## Perbandingan Cepat
+Jika Anda bekerja di Indonesia, jenis dan persyaratan KITAS Anda bergantung pada apakah Anda merupakan direktur perusahaan atau karyawan. Berikut perbedaannya.
+
+## Perbandingan Singkat
 
 <ComparisonTable
   title="Director vs Employee KITAS"
-  description="Perbandingan sisi-dengan-sisi"
+  description="Side-by-side comparison"
   items={[
     {
       name: "Director KITAS",
-      subtitle: "Mengoperasikan PT PMA",
+      subtitle: "Running a PT PMA",
       values: {
-        Sponsor: "Perusahaan sendiri",
-        RPTKA: "Wajib",
-        "DKP-TKA": "Wajib",
-        "Position Flexibility": "Lebih fleksibel",
-        Liability: "Liabilitas perusahaan",
-        Qualification: "Fleksibel",
+        Sponsor: "Own company",
+        RPTKA: "Required",
+        "DKP-TKA": "Required",
+        "Position Flexibility": "More freedom",
+        Liability: "Company liability",
+        Qualification: "Flexible",
       },
       highlight: true,
     },
     {
       name: "Employee KITAS",
-      subtitle: "Bekerja untuk perusahaan",
+      subtitle: "Working for a company",
       values: {
-        Sponsor: "Pemberi kerja",
-        RPTKA: "Wajib",
-        "DKP-TKA": "Wajib",
-        "Position Flexibility": "Peran tetap",
-        Liability: "Hanya pribadi",
-        Qualification: "Pengalaman 5+ tahun",
+        Sponsor: "Employer",
+        RPTKA: "Required",
+        "DKP-TKA": "Required",
+        "Position Flexibility": "Fixed role",
+        Liability: "Personal only",
+        Qualification: "5+ years experience",
       },
     },
   ]}
@@ -120,42 +127,42 @@ Jika Anda bekerja di Indonesia, jenis dan persyaratan KITAS Anda bergantung pada
 
 ---
 
-## Mana yang Anda?
+## Anda Termasuk yang Mana?
 
 <DecisionTree
-  title="Direktur atau Karyawan?"
-  description="Tentukan jenis KITAS yang benar"
+  title="Director or Employee?"
+  description="Determine your correct KITAS type"
   nodes={[
     {
       id: "start",
-      question: "Apakah Anda memiliki saham di perusahaan Indonesia?",
+      question: "Do you own shares in the Indonesian company?",
       options: [
-        { label: "Ya, saya pemegang saham", next: "shareholder" },
-        { label: "Tidak, saya tidak memiliki saham", next: "no-shares" },
+        { label: "Yes, I'm a shareholder", next: "shareholder" },
+        { label: "No, I don't own shares", next: "no-shares" },
       ],
     },
     {
       id: "shareholder",
-      question: "Apakah Anda terdaftar sebagai Direktur dalam akta perusahaan?",
+      question: "Are you listed as Director in the company deed?",
       options: [
-        { label: "Ya, saya seorang Direktur", next: "director" },
-        { label: "Tidak, hanya pemegang saham", next: "investor" },
+        { label: "Yes, I'm a Director", next: "director" },
+        { label: "No, just a shareholder", next: "investor" },
       ],
     },
     {
       id: "no-shares",
-      question: "Apa peran Anda di perusahaan?",
+      question: "What's your role in the company?",
       options: [
-        { label: "Ditunjuk sebagai Direktur", next: "non-shareholder-director" },
-        { label: "Karyawan/Mantan/penasihat", next: "employee" },
+        { label: "Appointed as Director", next: "non-shareholder-director" },
+        { label: "Employee/Manager/Advisor", next: "employee" },
       ],
     },
     {
       id: "director",
       result: {
-        title: "Director KITAS (Pemegang Sahah-Direktur)",
+        title: "Director KITAS (Shareholder-Director)",
         description:
-          "Anda memerlukan Director KITAS dengan RPTKA. Anda adalah pemilik sekaligus pekerja. Perusahaan Anda menjadi sponsor izin Anda.",
+          "You need Director KITAS with RPTKA. You're both an owner and a worker. Your company sponsors your permit.",
       },
     },
     {
@@ -163,15 +170,15 @@ Jika Anda bekerja di Indonesia, jenis dan persyaratan KITAS Anda bergantung pada
       result: {
         title: "Investor KITAS (C313)",
         description:
-          "Jika Anda hanya investor dan tidak bekerja, Anda dapat mendapatkan Investor KITAS tanpa RPTKA. Jika Anda ingin aktif bekerja, Anda memerlukan RPTKA.",
+          "If you're only an investor not working, you can get Investor KITAS without RPTKA. If you want to actively work, you'll need RPTKA.",
       },
     },
     {
       id: "non-shareholder-director",
       result: {
-        title: "Director KITAS (Non-pemilik)",
+        title: "Director KITAS (Non-owner)",
         description:
-          "Anda adalah direktur profesional. Membutuhkan proses RPTKA + KITAS penuh. Perusahaan yang Anda pimpin menjadi sponsor Anda.",
+          "You're a professional director. Need full RPTKA + KITAS process. Company you direct is your sponsor.",
       },
     },
     {
@@ -179,7 +186,7 @@ Jika Anda bekerja di Indonesia, jenis dan persyaratan KITAS Anda bergantung pada
       result: {
         title: "Employee KITAS",
         description:
-          "Izin kerja standar sebagai karyawan. Pemberi kerja menangani RPTKA dan mensponsori KITAS Anda. Anda memerlukan kualifikasi yang relevan.",
+          "Standard work permit as an employee. Your employer handles RPTKA and sponsors your KITAS. You need relevant qualifications.",
       },
     },
   ]}
@@ -187,91 +194,91 @@ Jika Anda bekerja di Indonesia, jenis dan persyaratan KITAS Anda bergantung pada
 
 ---
 
-## Detail Director KITAS
+## Ketentuan Khusus KITAS Direktur
 
-### Siapa itu Direktur?
+### Siapa yang Disebut Direktur?
 
-Di perusahaan Indonesia:
+Dalam perusahaan Indonesia:
 
-- **Direktur Utama** (Direktur Presiden)
-- **Direktur** (Direktur)
+- **Direktur Utama** (President Director)
+- **Direktur** (Director)
 
-Terdaftar dalam akta perusahaan (Akta), ditunjuk oleh pemegang saham.
+Tercantum dalam akta perusahaan (Akta), dan diangkat oleh pemegang saham.
 
 ### Persyaratan Direktur
 
-| Requirement          | Director                                        |
+| Persyaratan          | Direktur                                        |
 | -------------------- | ----------------------------------------------- |
-| Pendidikan           | Fleksibel (gelar membantu tetapi tidak selalu wajib) |
-| Pengalaman            | Kurang ketat (aturan 5 tahun sering dihapuskan)          |
-| Pembatasan posisi    | Direktur dibebaskan dari banyak pembatasan         |
-| Justifikasi RPTKA    | Lebih mudah (mengoperasikan perusahaan sendiri)                    |
+| Pendidikan           | Fleksibel (gelar pendidikan membantu tetapi tidak selalu diwajibkan) |
+| Pengalaman           | Tidak terlalu ketat (aturan 5 tahun sering dikecualikan)          |
+| Pembatasan jabatan   | Direktur dikecualikan dari banyak pembatasan         |
+| Justifikasi RPTKA    | Lebih mudah (menjalankan perusahaan sendiri)                    |
 
-<InfoCard variant="tip" title="Keuntungan Direktur">
+<InfoCard variant="tip" title="Director Advantage">
 
-Sebagai Direktur PT PMA Anda sendiri, Anda memiliki lebih banyak fleksibilitas: - Posisi secara inheren dapat dibenarkan - Persyaratan pengalaman kurang ketat - Anda mengontrol sponsor (perusahaan Anda) - Dapat mendefinisikan cakupan pekerjaan Anda sendiri
+Sebagai Direktur PT PMA Anda sendiri, Anda memiliki lebih banyak fleksibilitas: - Jabatan secara inheren dapat dibenarkan - Persyaratan pengalaman lebih longgar - Anda mengendalikan sponsor (perusahaan Anda) - Dapat menentukan cakupan pekerjaan sendiri
 
 </InfoCard>
 
 ### Tanggung Jawab Direktur
 
-Selain KITAS, direktur memiliki kewajiban hukum:
+Di luar KITAS, direktur memiliki kewajiban hukum:
 
-- Liabilitas hukum perusahaan
+- Tanggung jawab hukum perusahaan
 - Kepatuhan pajak (perusahaan dan pribadi)
-- Kepatuhan hukum ketenagakerjaan
-- Pelaporan korporasi
+- Kepatuhan terhadap hukum ketenagakerjaan
+- Pelaporan perusahaan
 
 ---
 
-## Detail Employee KITAS
+## Ketentuan Khusus KITAS Karyawan
 
 ### Persyaratan Karyawan
 
 <ComparisonTable
-  title="Persyaratan Kualifikasi Karyawan"
-  description="Apa yang Anda butuhkan untuk memenuhi syarat"
+  title="Employee Qualification Requirements"
+  description="What you need to qualify"
   items={[
     {
-      name: "Pendidikan",
+      name: "Education",
       values: {
-        Requirement: "Gelar sarjana atau lebih tinggi",
-        Field: "Relevan dengan posisi",
-        Verification: "Mungkin memerlukan legalisasi",
+        Requirement: "Bachelor's degree or higher",
+        Field: "Relevant to position",
+        Verification: "May need legalization",
       },
     },
     {
-      name: "Pengalaman",
+      name: "Experience",
       values: {
-        Requirement: "Minimal 5 tahun",
-        Field: "Dalam peran spesifik",
-        Verification: "Surat referensi",
+        Requirement: "Minimum 5 years",
+        Field: "In the specific role",
+        Verification: "Reference letters",
       },
       highlight: true,
     },
     {
-      name: "Posisi",
+      name: "Position",
       values: {
-        Requirement: "Tidak dalam daftar terlarang",
-        Field: "Manajerial/spesialis",
-        Verification: "Persetujuan RPTKA",
+        Requirement: "Not on restricted list",
+        Field: "Managerial/specialist",
+        Verification: "RPTKA approval",
       },
     },
   ]}
 />
 
-### Pembatasan Posisi untuk Karyawan
+### Pembatasan Jabatan bagi Karyawan
 
-Karyawan menghadapi kontrol posisi yang lebih ketat:
+Karyawan menghadapi pengendalian jabatan yang lebih ketat:
 
-- Tidak dapat berada di HR/Personalia
-- Tidak dapat berada di QC (kontrol kualitas)
-- Peran administratif terbatas
-- Harus tingkat manajerial/spesialis
+- Tidak dapat bekerja di bidang HR/Personalia
+- Tidak dapat bekerja di bidang QC (quality control)
+- Jabatan administratif terbatas
+- Harus berada pada tingkat manajerial/spesialis
 
-<InfoCard variant="warning" title="Posisi Harus Sesuai">
+<InfoCard variant="warning" title="Position Must Match">
 
-Sebagai karyawan, pekerjaan aktual Anda harus persis sesuai dengan posisi RPTKA yang disetujui. Direktur memiliki lebih banyak fleksibilitas dalam mendefinisikan peran mereka.
+Sebagai karyawan, pekerjaan aktual Anda harus benar-benar sesuai dengan jabatan RPTKA yang disetujui. Direktur memiliki fleksibilitas lebih besar dalam menentukan perannya.
 
 </InfoCard>
 
@@ -279,58 +286,64 @@ Sebagai karyawan, pekerjaan aktual Anda harus persis sesuai dengan posisi RPTKA 
 
 ## Perbedaan Proses
 
-### Proses Director KITAS
+### Proses KITAS Direktur
 
-1. Membentuk/bergabung PT PMA sebagai Direktur
-2. Akta perusahaan menunjukkan penunjukan Anda
+1. Mendirikan/bergabung dengan PT PMA sebagai Direktur
+2. Akta perusahaan mencantumkan pengangkatan Anda
 3. Perusahaan mengajukan RPTKA (untuk Anda)
-4. Lanjutkan dengan proses KITAS normal
-5. Anda mengontrol jadwal (Anda adalah bos)
+4. Melanjutkan dengan proses KITAS biasa
+5. Anda mengendalikan jadwalnya (Anda adalah pemimpinnya)
 
-### Proses Employee KITAS
+### Proses KITAS Karyawan
 
-1. Dapatkan penawaran kerja dari perusahaan Indonesia
+1. Mendapatkan tawaran kerja dari perusahaan Indonesia
 2. Pemberi kerja mengajukan RPTKA
-3. Anda memberikan dokumen kepada pemberi kerja
-4. Pemberi kerja mengelola proses
+3. Anda menyerahkan dokumen kepada pemberi kerja
+4. Pemberi kerja mengelola prosesnya
 5. Anda bergantung pada jadwal pemberi kerja
+
+<InfoCard variant="tip" title="Need your KITAS handled?">
+
+Pengajuan dan dokumen terkait merupakan bagian dari layanan visa kami. [Lihat layanan visa dan KITAS kami](/services/visa).
+
+</InfoCard>
 
 ---
 
 ## Perbandingan Biaya
 
-| Cost Item      | Director                         | Employee                   |
+| Komponen Biaya      | Direktur                         | Karyawan                   |
 | -------------- | -------------------------------- | -------------------------- |
-| DKP-TKA        | Ya (perusahaan membayar)               | Ya (perusahaan biasanya membayar) |
+| DKP-TKA        | Ya (dibayar perusahaan)               | Ya (biasanya dibayar perusahaan) |
 | Biaya KITAS     | Ya                              | Ya                        |
-| Biaya agen     | Sering dikemas dengan pembentukan perusahaan | Pemberi kerja biasanya membayar    |
-| Siapa menanggung biaya | Perusahaan Anda                     | Pemberi kerja                   |
+| Biaya agen     | Sering termasuk dalam pendirian perusahaan | Biasanya dibayar pemberi kerja    |
+| Pihak yang menanggung biaya | Perusahaan Anda                     | Pemberi kerja                   |
 
-**Efek bersih**: Biaya total serupa, tetapi direktur pada dasarnya membayar dari perusahaan mereka sendiri, sementara karyawan memiliki biaya yang ditanggung pemberi kerja.
+**Dampak bersih**: Total biaya serupa, tetapi direktur pada dasarnya membayar melalui perusahaannya sendiri, sedangkan biaya karyawan ditanggung oleh pemberi kerja.
 
 ---
 
-## Mengubah Antara Jenis
+## Beralih Antarjenis
 
-### Karyawan ke Direktur
+### Dari Karyawan ke Direktur
 
 Jika Anda menjadi Direktur:
 
-- Mungkin memerlukan RPTKA baru (posisi berbeda)
+- Mungkin memerlukan RPTKA baru (jabatan berbeda)
 - Akta perusahaan harus diperbarui
 - Transisi dapat dilakukan saat perpanjangan
 
-### Direktur ke Karyawan
+### Dari Direktur ke Karyawan
 
-Jika Anda meninggalkan perusahaan Anda untuk bekerja:
+Jika Anda meninggalkan perusahaan Anda untuk bekerja sebagai karyawan:
 
-- KITAS lama tidak valid
+- KITAS lama tidak berlaku
 - Pemberi kerja baru harus mengajukan RPTKA baru
-- Proses penuh dimulai ulang
+- Proses harus dimulai ulang sepenuhnya
 
-<InfoCard variant="note" title="KITAS Spesifik Posisi">
+<InfoCard variant="note" title="KITAS is Position-Specific">
 
-Setiap perubahan peran signifikan memerlukan RPTKA baru. Anda tidak dapat sekadar "mengkonversi" director KITAS ke karyawan atau sebaliknya.
+Setiap perubahan peran yang signifikan memerlukan RPTKA baru. Anda tidak dapat begitu saja "mengonversi" KITAS direktur menjadi KITAS karyawan atau sebaliknya.
 
 </InfoCard>
 
@@ -340,31 +353,31 @@ Setiap perubahan peran signifikan memerlukan RPTKA baru. Anda tidak dapat sekada
 
 ### Kelebihan Direktur
 
-- Lebih banyak kontrol atas izin Anda
-- Definisi posisi fleksibel
+- Lebih banyak kendali atas izin Anda
+- Definisi jabatan yang fleksibel
 - Persyaratan kualifikasi lebih mudah
 - Dapat mensponsori keluarga secara langsung
 
 ### Kekurangan Direktur
 
 - Tanggung jawab bisnis
-- Liabilitas hukum
+- Tanggung jawab hukum
 - Harus mempertahankan perusahaan
 - Lebih mahal (biaya perusahaan)
 
 ### Kelebihan Karyawan
 
-- Tidak ada tanggung jawab bisnis
+- Tidak memiliki tanggung jawab bisnis
 - Pemberi kerja menangani biaya
-- Pemberi kerja menangani administrasi
-- Penataan lebih sederhana
+- Pemberi kerja menangani dokumen
+- Pengaturan lebih sederhana
 
 ### Kekurangan Karyawan
 
 - Bergantung pada pemberi kerja
 - Kualifikasi lebih ketat
-- Kurang kontrol atas jadwal
-- Terikat pada posisi spesifik
+- Lebih sedikit kendali atas jadwal
+- Terikat pada jabatan tertentu
 
 ---
 
@@ -372,12 +385,12 @@ Setiap perubahan peran signifikan memerlukan RPTKA baru. Anda tidak dapat sekada
 
 <AskZantara
   context="Director KITAS, employee KITAS, PT PMA director, work permit comparison Indonesia"
-  placeholder="Tanya tentang director vs employee KITAS..."
+  placeholder="Ask about director vs employee KITAS..."
   suggestedQuestions={[
-    "Bisakah saya menjadi direktur tanpa memiliki saham?",
-    "Bagaimana jika saya direktur dan karyawan pada saat yang sama?",
-    "Bisakah pasangan saya bekerja dengan visa dependen?",
-    "Mana yang lebih cepat untuk diperoleh?",
+    "Can I be director without owning shares?",
+    "What if I'm director and employee at same time?",
+    "Can my spouse work on dependent visa?",
+    "Which is faster to obtain?",
   ]}
 />
 
@@ -388,4 +401,4 @@ Setiap perubahan peran signifikan memerlukan RPTKA baru. Anda tidak dapat sekada
 - [Panduan Izin Kerja KITAS](/visas/working-kitas-e23-indonesias-revised-legal-framework-explained)
 - [Panduan Investor KITAS](/insights/immigration/investor-kitas-guide)
 - [Panduan Pendaftaran PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Persyaratan Pemegang Saham KITAS](/insights/immigration/shareholder-kitas-requirements)
+- [Persyaratan KITAS Pemegang Saham](/insights/immigration/shareholder-kitas-requirements)

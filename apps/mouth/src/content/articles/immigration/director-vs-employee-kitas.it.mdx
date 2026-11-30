@@ -77,42 +77,49 @@ canonicalUrl: "https://balizero.com/immigration/director-vs-employee-kitas"
 ogImage: "/static/insights/immigration/director-employee.jpg"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "12e8d08ef74226174b904709ba4f8f879a8d8b6657d5905dbce640462b179774"
+source_sha256: "0bffbeb52702a181878ebaf7085bafbd7fbb54c7630f08a66097d174cd9c83a8"
 ---
 
-# Director vs Employee KITAS: Le Differenze Chiave in Indonesia 2026
+import {
+  DecisionTree,
+  ComparisonTable,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Se lavori in Indonesia, il tipo di KITAS e i requisiti dipendono dal fatto che tu sia un amministratore di una società o un dipendente. Ecco le differenze principali.
+# KITAS Direttore vs Dipendente: Differenze Chiave in Indonesia 2026
+
+Se lavori in Indonesia, il tipo di KITAS e i relativi requisiti dipendono dal fatto che tu sia direttore di una società o dipendente. Ecco cosa cambia.
 
 ## Confronto Rapido
 
 <ComparisonTable
   title="Director vs Employee KITAS"
-  description="Confronto lato a lato"
+  description="Side-by-side comparison"
   items={[
     {
       name: "Director KITAS",
-      subtitle: "Gestire una PT PMA",
+      subtitle: "Running a PT PMA",
       values: {
-        Sponsor: "Propria azienda",
-        RPTKA: "Obbligatorio",
-        "DKP-TKA": "Obbligatorio",
-        "Position Flexibility": "Maggiore libertà",
-        Liability: "Responsabilità aziendale",
-        Qualification: "Flessibile",
+        Sponsor: "Own company",
+        RPTKA: "Required",
+        "DKP-TKA": "Required",
+        "Position Flexibility": "More freedom",
+        Liability: "Company liability",
+        Qualification: "Flexible",
       },
       highlight: true,
     },
     {
       name: "Employee KITAS",
-      subtitle: "Lavorare per una società",
+      subtitle: "Working for a company",
       values: {
-        Sponsor: "Datore di lavoro",
-        RPTKA: "Obbligatorio",
-        "DKP-TKA": "Obbligatorio",
-        "Position Flexibility": "Ruolo fisso",
-        Liability: "Solo personale",
-        Qualification: "5+ anni di esperienza",
+        Sponsor: "Employer",
+        RPTKA: "Required",
+        "DKP-TKA": "Required",
+        "Position Flexibility": "Fixed role",
+        Liability: "Personal only",
+        Qualification: "5+ years experience",
       },
     },
   ]}
@@ -120,42 +127,42 @@ Se lavori in Indonesia, il tipo di KITAS e i requisiti dipendono dal fatto che t
 
 ---
 
-## Quale Sei Tu?
+## Quale Sei?
 
 <DecisionTree
-  title="Amministratore o Dipendente?"
-  description="Determina il tipo corretto di KITAS"
+  title="Director or Employee?"
+  description="Determine your correct KITAS type"
   nodes={[
     {
       id: "start",
-      question: "Possiedi azioni nella società indonesiana?",
+      question: "Do you own shares in the Indonesian company?",
       options: [
-        { label: "Sì, sono un azionista", next: "shareholder" },
-        { label: "No, non possiedo azioni", next: "no-shares" },
+        { label: "Yes, I'm a shareholder", next: "shareholder" },
+        { label: "No, I don't own shares", next: "no-shares" },
       ],
     },
     {
       id: "shareholder",
-      question: "Sei elencato come Amministratore nell'atto di costituzione?",
+      question: "Are you listed as Director in the company deed?",
       options: [
-        { label: "Sì, sono un Amministratore", next: "director" },
-        { label: "No, solo un azionista", next: "investor" },
+        { label: "Yes, I'm a Director", next: "director" },
+        { label: "No, just a shareholder", next: "investor" },
       ],
     },
     {
       id: "no-shares",
-      question: "Qual è il tuo ruolo nella società?",
+      question: "What's your role in the company?",
       options: [
-        { label: "Nomina come Amministratore", next: "non-shareholder-director" },
-        { label: "Dipendente/Gestore/Consulente", next: "employee" },
+        { label: "Appointed as Director", next: "non-shareholder-director" },
+        { label: "Employee/Manager/Advisor", next: "employee" },
       ],
     },
     {
       id: "director",
       result: {
-        title: "Director KITAS (Azionista-Amministratore)",
+        title: "Director KITAS (Shareholder-Director)",
         description:
-          "Hai bisogno di Director KITAS con RPTKA. Sei sia proprietario che lavoratore. La tua società sponsorizza il tuo permesso.",
+          "You need Director KITAS with RPTKA. You're both an owner and a worker. Your company sponsors your permit.",
       },
     },
     {
@@ -163,15 +170,15 @@ Se lavori in Indonesia, il tipo di KITAS e i requisiti dipendono dal fatto che t
       result: {
         title: "Investor KITAS (C313)",
         description:
-          "Se sei solo un investitore e non lavori, puoi ottenere Investor KITAS senza RPTKA. Se vuoi lavorare attivamente, avrai bisogno di RPTKA.",
+          "If you're only an investor not working, you can get Investor KITAS without RPTKA. If you want to actively work, you'll need RPTKA.",
       },
     },
     {
       id: "non-shareholder-director",
       result: {
-        title: "Director KITAS (Non proprietario)",
+        title: "Director KITAS (Non-owner)",
         description:
-          "Sei un amministratore professionista. Serve il processo completo RPTKA + KITAS. La società che dirigi è il tuo sponsor.",
+          "You're a professional director. Need full RPTKA + KITAS process. Company you direct is your sponsor.",
       },
     },
     {
@@ -179,7 +186,7 @@ Se lavori in Indonesia, il tipo di KITAS e i requisiti dipendono dal fatto che t
       result: {
         title: "Employee KITAS",
         description:
-          "Permesso di lavoro standard come dipendente. Il tuo datore di lavoro gestisce RPTKA e sponsorizza il tuo KITAS. Hai bisogno delle qualifiche pertinenti.",
+          "Standard work permit as an employee. Your employer handles RPTKA and sponsors your KITAS. You need relevant qualifications.",
       },
     },
   ]}
@@ -187,74 +194,77 @@ Se lavori in Indonesia, il tipo di KITAS e i requisiti dipendono dal fatto che t
 
 ---
 
-## Specifiche del Director KITAS
+## Specificità del KITAS Direttore
 
-### Chi è un Amministratore?
+### Chi è un Direttore?
 
 Nelle società indonesiane:
 
-- **Direktur Utama** (Presidente)
-- **Direktur** (Amministratore)
+- **Direktur Utama** (Direttore Presidente)
+- **Direktur** (Direttore)
 
-Elencati nell'atto di costituzione (Akta), nominati dagli azionisti.
+Indicato nell'atto societario (Akta), nominato dagli azionisti.
 
-### Requisiti per Amministratori
+### Requisiti per il Direttore
 
-| Requisito          | Amministratore                                        |
-| -------------------- | ----------------------------------------------- |
-| Istruzione            | Flessibile (la laurea aiuta ma non è sempre obbligatoria) |
-| Esperienza           | Meno rigorosa (la regola dei 5 anni viene spesso derogata)          |
-| Restrizioni di ruolo | Gli amministratori sono esenti da molte restrizioni         |
-| Giustificazione RPTKA | Più facile (gestire la propria azienda)                    |
+| Requisito            | Direttore                                      |
+| -------------------- | ---------------------------------------------- |
+| Formazione           | Flessibile (la laurea aiuta ma non è sempre richiesta) |
+| Esperienza           | Meno rigorosa (la regola dei 5 anni spesso non si applica) |
+| Restrizioni di ruolo | I direttori sono esenti da molte restrizioni   |
+| Giustificazione RPTKA | Più semplice (gestione della propria società) |
 
-<InfoCard variant="tip" title="Vantaggio Amministratore">
+<InfoCard variant="tip" title="Director Advantage">
 
-Come amministratore della tua PT PMA, hai maggiore flessibilità: - Il ruolo è intrinsecamente giustificabile - I requisiti di esperienza sono meno rigorosi - Controlli lo sponsor (la tua società) - Puoi definire il proprio ambito lavorativo
+In qualità di Direttore della tua PT PMA, hai maggiore flessibilità: - La
+posizione è intrinsecamente giustificabile - I requisiti di esperienza sono
+meno rigorosi - Controlli lo sponsor (la tua società) - Puoi definire il tuo
+ambito di lavoro
 
 </InfoCard>
 
-### Responsabilità degli Amministratori
+### Responsabilità del Direttore
 
-Oltre al KITAS, gli amministratori hanno obblighi legali:
+Oltre al KITAS, i direttori hanno obblighi legali:
 
-- Responsabilità legale aziendale
-- Conformità fiscale (aziendale e personale)
-- Conformità alle leggi sul lavoro
-- Reporting societario
+- Responsabilità legale della società
+- Conformità fiscale (societaria e personale)
+- Conformità alla normativa sul lavoro
+- Rendicontazione societaria
 
 ---
 
-## Specifiche del Employee KITAS
+## Specificità del KITAS Dipendente
 
-### Requisiti per Dipendenti
+### Requisiti per il Dipendente
 
 <ComparisonTable
-  title="Requisiti di Qualificazione per i Dipendenti"
-  description="Cosa ti serve per qualificarti"
+  title="Employee Qualification Requirements"
+  description="What you need to qualify"
   items={[
     {
-      name: "Istruzione",
+      name: "Education",
       values: {
-        Requirement: "Laurea triennale o superiore",
-        Field: "Pertinente al ruolo",
-        Verification: "Potrebbe essere necessaria la legalizzazione",
+        Requirement: "Bachelor's degree or higher",
+        Field: "Relevant to position",
+        Verification: "May need legalization",
       },
     },
     {
-      name: "Esperienza",
+      name: "Experience",
       values: {
-        Requirement: "Minimo 5 anni",
-        Field: "Nel ruolo specifico",
-        Verification: "Lettere di riferimento",
+        Requirement: "Minimum 5 years",
+        Field: "In the specific role",
+        Verification: "Reference letters",
       },
       highlight: true,
     },
     {
-      name: "Ruolo",
+      name: "Position",
       values: {
-        Requirement: "Non nella lista delle restrizioni",
-        Field: "Dirigente/specialista",
-        Verification: "Approvazione RPTKA",
+        Requirement: "Not on restricted list",
+        Field: "Managerial/specialist",
+        Verification: "RPTKA approval",
       },
     },
   ]}
@@ -262,75 +272,85 @@ Oltre al KITAS, gli amministratori hanno obblighi legali:
 
 ### Restrizioni di Ruolo per i Dipendenti
 
-I dipendenti affrontano controlli più rigorosi sui ruoli:
+I dipendenti affrontano controlli più rigidi sui ruoli:
 
-- Non possono essere in HR/Personale
-- Non possono essere in QC (controllo qualità)
+- Non possono lavorare in HR/Personale
+- Non possono lavorare in QC (controllo qualità)
 - Ruoli amministrativi limitati
-- Devono essere livello dirigenziale/specialista
+- Devono avere un livello manageriale/specialistico
 
-<InfoCard variant="warning" title="Il Ruolo Deve Corrispondere">
+<InfoCard variant="warning" title="Position Must Match">
 
-Come dipendente, il tuo lavoro effettivo deve corrispondere esattamente al ruolo approvato nel RPTKA. Gli amministratori hanno maggiore flessibilità nella definizione del proprio ruolo.
+In qualità di dipendente, il tuo lavoro effettivo deve corrispondere esattamente
+alla posizione RPTKA approvata. I direttori hanno maggiore flessibilità nel
+definire il proprio ruolo.
 
 </InfoCard>
 
 ---
 
-## Differenze di Processo
+## Differenze nel Processo
 
-### Processo Director KITAS
+### Processo per il KITAS Direttore
 
-1. Istituire/entrare in PT PMA come Amministratore
+1. Costituisci/entra in una PT PMA come Direttore
 2. L'atto societario mostra la tua nomina
-3. La società fa domanda per RPTKA (per te)
-4. Continuare con il normale processo KITAS
-5. Tu controlli i tempi (sei tu il capo)
+3. La società richiede l'RPTKA (per te)
+4. Prosegui con il normale processo KITAS
+5. Controlli la tempistica (sei tu il capo)
 
-### Processo Employee KITAS
+### Processo per il KITAS Dipendente
 
-1. Ottenere un'offerta di lavoro da una società indonesiana
-2. Il datore di lavoro fa domanda per RPTKA
+1. Ricevi un'offerta di lavoro da una società indonesiana
+2. Il datore di lavoro richiede l'RPTKA
 3. Fornisci i documenti al datore di lavoro
 4. Il datore di lavoro gestisce il processo
-5. Dipendi dai tempi del datore di lavoro
+5. Dipendi dalla tempistica del datore di lavoro
+
+<InfoCard variant="tip" title="Need your KITAS handled?">
+
+La domanda e i documenti correlati rientrano nel nostro servizio visti. [Scopri
+il nostro servizio visti e KITAS](/services/visa).
+
+</InfoCard>
 
 ---
 
 ## Confronto dei Costi
 
-| Voce di costo      | Director                         | Employee                   |
-| -------------- | -------------------------------- | -------------------------- |
-| DKP-TKA        | Sì (l'azienda paga)               | Sì (solitamente l'azienda paga) |
-| Fee KITAS     | Sì                              | Sì                        |
-| Fee Agenzia     | Spesso inclusa nell'avvio azienda | Il datore di lavoro solitamente paga    |
-| Chi sostiene il costo | La tua azienda                     | Datore di lavoro                   |
+| Voce di costo    | Direttore                         | Dipendente                  |
+| ---------------- | --------------------------------- | --------------------------- |
+| DKP-TKA          | Sì (paga la società)              | Sì (di solito paga la società) |
+| Costi KITAS      | Sì                                | Sì                          |
+| Costi dell'agente | Spesso inclusi nella costituzione della società | Generalmente paga il datore di lavoro |
+| Chi sostiene il costo | La tua società                | Il datore di lavoro         |
 
-**Effetto netto**: Costi totali simili, ma gli amministratori pagano essenzialmente dalla propria azienda, mentre i dipendenti hanno i costi coperti dal datore di lavoro.
+**Effetto netto**: i costi totali sono simili, ma i direttori pagano sostanzialmente tramite la propria società, mentre per i dipendenti i costi sono coperti dal datore di lavoro.
 
 ---
 
-## Cambio tra Tipologie
+## Passaggio tra Tipologie
 
-### Da Dipendente ad Amministratore
+### Da Dipendente a Direttore
 
-Se diventi un Amministratore:
+Se diventi Direttore:
 
-- Potrebbe essere necessario un nuovo RPTKA (ruolo diverso)
+- Potrebbe servire un nuovo RPTKA (posizione diversa)
 - L'atto societario deve essere aggiornato
-- La transizione può essere fatta all'estensione
+- La transizione può essere effettuata al rinnovo
 
-### Da Amministratore a Dipendente
+### Da Direttore a Dipendente
 
-Se lasci la tua azienda per lavorare come dipendente:
+Se lasci la tua società per un impiego:
 
-- Il vecchio KITAS è invalido
-- Il nuovo datore di lavoro deve fare domanda per un nuovo RPTKA
-- Riavvio del processo completo
+- Il vecchio KITAS non è più valido
+- Il nuovo datore di lavoro deve richiedere un nuovo RPTKA
+- Il processo deve ricominciare completamente
 
-<InfoCard variant="note" title="Il KITAS è Specifico per il Ruolo">
+<InfoCard variant="note" title="KITAS is Position-Specific">
 
-Ogni cambiamento significativo di ruolo richiede un nuovo RPTKA. Non puoi semplicemente "convertire" il director KITAS in employee o viceversa.
+Ogni cambiamento significativo di ruolo richiede un nuovo RPTKA. Non puoi
+semplicemente "convertire" un KITAS Direttore in uno da dipendente, o viceversa.
 
 </InfoCard>
 
@@ -338,33 +358,33 @@ Ogni cambiamento significativo di ruolo richiede un nuovo RPTKA. Non puoi sempli
 
 ## Pro e Contro
 
-### Pro del Director
+### Vantaggi del Direttore
 
-- Maggiore controllo sul permesso
-- Definizione flessibile del ruolo
-- Requisiti di qualificazione più facili
-- Possibilità di sponsorizzare direttamente la famiglia
+- Maggiore controllo sul tuo permesso
+- Definizione flessibile della posizione
+- Requisiti di qualificazione più semplici
+- Puoi sponsorizzare direttamente la famiglia
 
-### Contro del Director
+### Svantaggi del Direttore
 
 - Responsabilità aziendali
 - Responsabilità legale
-- Bisogna mantenere l'azienda
-- Più costoso (costi aziendali)
+- Devi mantenere la società
+- Più costoso (costi societari)
 
-### Pro del Dipendente
+### Vantaggi del Dipendente
 
 - Nessuna responsabilità aziendale
 - Il datore di lavoro gestisce i costi
-- Il datore di lavoro gestisce la burocrazia
-- Arrangiamento più semplice
+- Il datore di lavoro gestisce la documentazione
+- Struttura più semplice
 
-### Contro del Dipendente
+### Svantaggi del Dipendente
 
 - Dipendenza dal datore di lavoro
 - Qualifiche più rigorose
-- Meno controllo sui tempi
-- Vincolato a un ruolo specifico
+- Minore controllo sulla tempistica
+- Legato a una posizione specifica
 
 ---
 
@@ -372,12 +392,12 @@ Ogni cambiamento significativo di ruolo richiede un nuovo RPTKA. Non puoi sempli
 
 <AskZantara
   context="Director KITAS, employee KITAS, PT PMA director, work permit comparison Indonesia"
-  placeholder="Chiedi su director vs employee KITAS..."
+  placeholder="Ask about director vs employee KITAS..."
   suggestedQuestions={[
-    "Posso essere amministratore senza possedere azioni?",
-    "Cosa succede se sono amministratore e dipendente contemporaneamente?",
-    "Il mio coniuge può lavorare con il visto di dipendenza?",
-    "Quale è più veloce da ottenere?",
+    "Can I be director without owning shares?",
+    "What if I'm director and employee at same time?",
+    "Can my spouse work on dependent visa?",
+    "Which is faster to obtain?",
   ]}
 />
 
@@ -385,7 +405,7 @@ Ogni cambiamento significativo di ruolo richiede un nuovo RPTKA. Non puoi sempli
 
 ## Articoli Correlati
 
-- [Guida al KITAS Work Permit](/visas/working-kitas-e23-indonesias-revised-legal-framework-explained)
-- [Guida Investor KITAS](/insights/immigration/investor-kitas-guide)
-- [Guida Registrazione PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Requisiti Shareholder KITAS](/insights/immigration/shareholder-kitas-requirements)
+- [Guida al Permesso di Lavoro KITAS](/visas/working-kitas-e23-indonesias-revised-legal-framework-explained)
+- [Guida al KITAS Investitore](/insights/immigration/investor-kitas-guide)
+- [Guida alla Registrazione PT PMA](/insights/business/foreign-company-incorporation-steps)
+- [Requisiti del KITAS per Azionisti](/insights/immigration/shareholder-kitas-requirements)
