@@ -329,3 +329,149 @@ async def test_fake_pool_rejects_non_cas_and_wrong_key():
             "start",
             pool.value,
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["t1", "pages", "changes"])
+async def test_verify_rejects_footer_field_tampering(path, field):
+    pool = Pool()
+    await ledger.record(pool, Drive(), "scope", path)
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    rows[-1][field] = "forged" if field == "t1" else rows[-1][field] + 1
+    path.write_bytes(b"".join(ledger._line(row) for row in rows))
+    with pytest.raises(ValueError, match="incomplete ledger"):
+        ledger.verify(path)
+    with pytest.raises(ValueError):
+        await ledger.skip(pool, path, apply=True)
+    assert ledger._parse_cursor(pool.value)[0] == "start"
+    assert not Path(str(path) + ".skip.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_verify_rejects_footer_after_nonterminal_page(path):
+    import hashlib
+
+    await ledger.record(Pool(), Drive(), "scope", path)
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    body = b"".join(ledger._line(row) for row in rows[:4])
+    footer = rows[-1] | {"t1": None, "pages": 1, "changes": 2}
+    footer["body_sha256"] = hashlib.sha256(body).hexdigest()
+    path.write_bytes(body + ledger._line(footer))
+    with pytest.raises(ValueError, match="incomplete ledger"):
+        ledger.verify(path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value", [("page", 1), ("page_token", "wrong")])
+async def test_verify_rejects_change_assigned_to_wrong_page(path, field, value):
+    import hashlib
+
+    await ledger.record(Pool(), Drive(), "scope", path)
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    rows[2][field] = value
+    body = b"".join(ledger._line(row) for row in rows[:-1])
+    rows[-1]["body_sha256"] = hashlib.sha256(body).hexdigest()
+    path.write_bytes(body + ledger._line(rows[-1]))
+    with pytest.raises(ValueError, match="invalid change page"):
+        ledger.verify(path)
+
+
+@pytest.mark.asyncio
+async def test_verify_rejects_valid_line_after_footer(path):
+    await ledger.record(Pool(), Drive(), "scope", path)
+    footer = path.read_bytes().splitlines(keepends=True)[-1]
+    with path.open("ab") as out:
+        out.write(footer)
+    with pytest.raises(ValueError, match="invalid ledger framing"):
+        ledger.verify(path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["ledger", "receipt"])
+async def test_record_and_receipt_never_overwrite(path, target):
+    pool = Pool()
+    await ledger.record(pool, Drive(), "scope", path)
+    original = path.read_bytes()
+    if target == "ledger":
+        with pytest.raises(FileExistsError):
+            await ledger.record(pool, Drive(), "scope", path)
+        assert path.read_bytes() == original
+        return
+    await ledger.skip(pool, path, apply=True)
+    receipt = Path(str(path) + ".skip.json")
+    receipt_bytes = receipt.read_bytes()
+    pool.value = '{"token":"start"}'
+    with pytest.raises(FileExistsError):
+        await ledger.skip(pool, path, apply=True)
+    assert receipt.read_bytes() == receipt_bytes
+    assert pool.value == '{"token":"start"}'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["body_sha256", "t0", "t1"])
+async def test_restore_rejects_receipt_from_another_ledger(path, field):
+    pool = Pool()
+    await ledger.record(pool, Drive(), "scope", path)
+    other = path.parent / "other.jsonl"
+    other_pool = Pool()
+    if field == "t0":
+        other_pool.value = '{"token":"different"}'
+    other_drive = Drive()
+    if field == "t1":
+        execute = other_drive.execute
+
+        def different_end():
+            page = execute()
+            if "newStartPageToken" in page:
+                page["newStartPageToken"] = "different"
+            return page
+
+        other_drive.execute = different_end
+    await ledger.record(other_pool, other_drive, "other-scope", other)
+    await ledger.skip(other_pool, other, apply=True)
+    Path(str(path) + ".skip.json").write_bytes(Path(str(other) + ".skip.json").read_bytes())
+    pool.value = '{"token":"end"}'
+    before = pool.value
+    with pytest.raises(ValueError, match="invalid receipt"):
+        await ledger.restore(pool, path, apply=True)
+    assert pool.value == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("apply", [False, True])
+async def test_skip_rejects_cursor_already_moved(path, apply, monkeypatch):
+    pool = Pool()
+    await ledger.record(pool, Drive(), "scope", path)
+    pool.value = '{"token":"elsewhere"}'
+    creates = []
+    create = ledger._create
+
+    def track_create(target):
+        creates.append(target)
+        return create(target)
+
+    monkeypatch.setattr(ledger, "_create", track_create)
+    with pytest.raises(ValueError, match="cursor moved"):
+        await ledger.skip(pool, path, apply=apply)
+    assert pool.value == '{"token":"elsewhere"}'
+    assert not Path(str(path) + ".skip.json").exists()
+    assert not creates
+
+
+@pytest.mark.asyncio
+async def test_record_uses_terminal_start_token_even_if_middle_page_has_one(path):
+    drive = Drive()
+    execute = drive.execute
+
+    def three_pages():
+        token = drive.calls[-1]["pageToken"]
+        if token == "next":
+            return {"nextPageToken": "third", "newStartPageToken": "premature"}
+        if token == "third":
+            return {"newStartPageToken": "terminal"}
+        return execute()
+
+    drive.execute = three_pages
+    result = await ledger.record(Pool(), drive, "scope", path)
+    assert [call["pageToken"] for call in drive.calls] == ["start", "next", "third"]
+    assert result["t1"] == ledger.verify(path)["footer"]["t1"] == "terminal"
