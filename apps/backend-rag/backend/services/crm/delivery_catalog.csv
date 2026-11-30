@@ -102,6 +102,7 @@ tax_monthly_bundled_300_350,Monthly Tax Report — 300 to 350 transactions (incl
 tax_monthly_bundled_350_400,Monthly Tax Report — 350 to 400 transactions (incl. LKPM & Annual),service_delivered,,Monthly tax report,[Filing name] receipt · per filing due for this month,LKPM report · if due,OSS acknowledgement · if due,Annual report · if due,Annual BPE · if filing is due
 tax_monthly_bundled_400_plus,Monthly Tax Report — 400 or more transactions (incl. LKPM & Annual),service_delivered,,Monthly tax report,[Filing name] receipt · per filing due for this month,LKPM report · if due,OSS acknowledgement · if due,Annual report · if due,Annual BPE · if filing is due
 tax_monthly_bundled_50_100,Monthly Tax Report — 50 to 100 transactions (incl. LKPM & Annual),service_delivered,,Monthly tax report,[Filing name] receipt · per filing due for this month,LKPM report · if due,OSS acknowledgement · if due,Annual report · if due,Annual BPE · if filing is due
+tax_npwp_closing,NPWP Closing,service_delivered,,NPWP deregistration confirmation,,,,,
 tax_npwp_personal_coretax,NPWP Personal + Coretax Activation (with KITAS),service_delivered,,Personal NPWP,Coretax activation confirmation · redacted,,,,
 tax_npwp_personal_no_kitas,NPWP Personal + Coretax Activation (without KITAS),service_delivered,,Personal NPWP,Coretax activation confirmation · redacted,,,,
 tax_npwpd_registration,NPWPD Registration,service_delivered,,Issued NPWPD for [registered site],,,,,
