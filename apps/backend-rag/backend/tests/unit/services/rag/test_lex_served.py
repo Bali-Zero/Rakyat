@@ -1,6 +1,7 @@
 """`lex_served.served_search`: same query as the PR-1 search, a bounded pool, formatted scores."""
 
 import asyncio
+import copy
 import functools
 import hashlib
 import inspect
@@ -79,7 +80,8 @@ class Recorder:
         def call(*args, **kwargs):
             self.calls.append((name, threading.current_thread().name, args, kwargs))
             result = target(*args, **kwargs)
-            self.results.append((name, result))
+            # A copy: a hit altered in place by the code under test must not alter the record.
+            self.results.append((name, copy.deepcopy(result)))
             return result
 
         return call
@@ -440,7 +442,8 @@ async def test_off_is_todays_search_in_io_and_output(db, wired, monkeypatch, cap
     assert rerank_lines(caplog) == []
 
 
-SCORES = {0: 0.1, 1: 0.9, 2: 0.5, 3: 0.5, 4: 0.95, 5: 0.2, 6: 0.3, 7: 0.05}
+# One int score: Voyage sends floats, an int is valid JSON and must be accepted.
+SCORES = {0: 0.1, 1: 0.9, 2: 0.5, 3: 0.5, 4: 1, 5: 0.2, 6: 0.3, 7: 0.05}
 # Neither score order nor index order; the tied pair (2, 3) is listed higher index first.
 LISTED = [5, 3, 0, 7, 2, 6, 4, 1]
 RERANKED = [4, 1, 2, 3, 6, 5, 0, 7]
