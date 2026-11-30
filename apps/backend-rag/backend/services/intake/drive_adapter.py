@@ -74,6 +74,8 @@ it the run stops, loudly, ``disk_hold=1``); a file Drive no longer serves is ``m
 from __future__ import annotations
 
 import contextlib
+import errno
+import hashlib
 import json
 import logging
 import math
@@ -156,8 +158,20 @@ _REENQUEUE_PAUSE_S = 0.25
 
 
 def _local_blob_path(file_id: str, file_name: str) -> Path:
+    """Keep fitting leaves as they are; shorten longer ones to at most 255 filesystem bytes."""
     safe_name = file_name.replace("/", "_") if file_name else file_id
-    return _BLOB_ROOT / file_id[:2] / f"{file_id}__{safe_name}"
+    leaf = f"{file_id}__{safe_name}"
+    if len(os.fsencode(leaf)) > 255:
+        suffix = Path(safe_name).suffix
+        if not 1 <= len(os.fsencode(suffix)) <= 16 or " " in suffix:
+            suffix = ""
+        stem = safe_name[: -len(suffix)] if suffix else safe_name
+        digest = hashlib.sha256(safe_name.encode("utf-8")).hexdigest()[:8]
+        tail = f"~{digest}{suffix}"
+        budget = 255 - len(os.fsencode(f"{file_id}__{tail}"))
+        head = stem.encode("utf-8")[:budget].decode("utf-8", "ignore")
+        leaf = f"{file_id}__{head}{tail}"
+    return _BLOB_ROOT / file_id[:2] / leaf
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -396,6 +410,13 @@ def _failure_summary(exc: BaseException) -> str:
     NEVER its message or its traceback text: both can carry a file or folder name.
     """
     parts = [type(exc).__name__]
+    error_number = (
+        f"errno={exc.errno} ({errno.errorcode.get(exc.errno, 'UNKNOWN')})"
+        if isinstance(exc, OSError) and exc.errno is not None
+        else None
+    )
+    if type(exc) is OSError and error_number:
+        parts.append(error_number)
     status = _http_status(exc)
     if status is not None:
         parts.append(f"status={status}")
@@ -408,6 +429,8 @@ def _failure_summary(exc: BaseException) -> str:
     frames = traceback.extract_tb(exc.__traceback__)
     if frames:
         parts.append(f"at {Path(frames[-1].filename).name}:{frames[-1].lineno}")
+    if type(exc) is not OSError and error_number:
+        parts.append(error_number)
     return " ".join(parts)
 
 
