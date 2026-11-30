@@ -132,6 +132,8 @@ def test_max_practice_id_is_postgres_integer_limit() -> None:
     (
         ("get", "/api/crm/practices/2147483648/required-documents"),
         ("get", "/api/crm/practices/2147483648/document-requests"),
+        ("get", "/api/crm/practices/2147483648/card-documents"),
+        ("post", "/api/crm/practices/2147483648/card-documents"),
         ("delete", "/api/crm/practices/2147483648/required-documents/1"),
         ("get", "/api/crm/interactions/practice/2147483648/history"),
     ),
