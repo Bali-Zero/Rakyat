@@ -72,9 +72,13 @@ function slot(): RequiredDocument {
   };
 }
 
-function serve(offers: CardDocumentOffer[] | "fail", available = true) {
+function serve(
+  offers: CardDocumentOffer[] | "fail" | unknown[],
+  available = true,
+  docs: RequiredDocument[] = [slot()],
+) {
   apiMock.get.mockImplementation(async (url: string) => {
-    if (url === DOCS_URL) return [slot()];
+    if (url === DOCS_URL) return docs;
     if (url === OFFERS_URL) {
       if (offers === "fail") throw new Error("404");
       return { available, documents: offers };
@@ -124,7 +128,7 @@ describe.each(LOOKS)(
       ).toBeTruthy();
       expect(
         within(block).getByText(
-          "Documents of this service that are not on this practice. Add the ones this case needs.",
+          "Documents of this service that are not on this practice. An older practice may already hold one under another name: check the list before adding.",
         ),
       ).toBeTruthy();
       const rows = within(block).getAllByTestId("card-offer");
@@ -224,16 +228,211 @@ describe.each(LOOKS)(
         document_type: "type_1",
       });
       const docsBefore = reads(DOCS_URL);
-      serve([offer(2)]);
-      release({ ...slot(), id: 9 });
+      const created = {
+        ...slot(),
+        id: 9,
+        document_label: "Offer label 1",
+      };
+      serve([offer(2)], true, [created, slot()]);
+      release(created);
       await waitFor(() =>
         expect(toastMock.success).toHaveBeenCalledWith("Offer label 1 added."),
       );
-      await waitFor(() => expect(reads(DOCS_URL)).toBeGreaterThan(docsBefore));
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(docsBefore + 1));
       await waitFor(() =>
         expect(screen.getAllByTestId("card-offer")).toHaveLength(1),
       );
-      expect(screen.queryByText("Offer label 1")).toBeNull();
+      const added = screen.getByText("Offer label 1");
+      const passport = screen.getByText("Passport");
+      expect(
+        added.compareDocumentPosition(passport) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["a null entry", [null]],
+      ["an entry without a label", [{ ...offer(1), label: undefined }]],
+      ["an entry with an empty key", [{ ...offer(1), document_type: "" }]],
+      ["an unknown provider", [{ ...offer(1), provider: "bank" }]],
+      ["a numeric condition", [{ ...offer(1), condition_text: 7 }]],
+      ["one bad entry among good ones", [offer(1), null, offer(2)]],
+    ])("shows no block and no crash for %s", async (_name, documents) => {
+      serve(documents);
+      mount();
+      await screen.findByText("Passport");
+      await waitFor(() => expect(reads(OFFERS_URL)).toBe(1));
+      expect(screen.queryByTestId("card-offers")).toBeNull();
+      expect(screen.getByText("Passport")).toBeTruthy();
+    });
+
+    it("keeps every Add disabled until the offers read of the add's reload settled", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      let release: (body: unknown) => void = () => {};
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === OFFERS_URL)
+          return new Promise((resolve) => {
+            release = resolve;
+          });
+        return Promise.resolve(url === DOCS_URL ? [slot()] : []);
+      });
+      fireEvent.click(first);
+      await waitFor(() => expect(reads(OFFERS_URL)).toBe(2));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(toastMock.success).not.toHaveBeenCalled();
+      expect(
+        (first as HTMLButtonElement).disabled &&
+          (
+            screen.getByRole("button", {
+              name: "Add Offer label 2 to this practice",
+            }) as HTMLButtonElement
+          ).disabled,
+      ).toBe(true);
+      fireEvent.click(first);
+      expect(apiMock.post).toHaveBeenCalledTimes(1);
+      release({ available: true, documents: [offer(2)] });
+      await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: /Offer label 1/ }),
+        ).toBeNull(),
+      );
+      expect(apiMock.post).toHaveBeenCalledTimes(1);
+      expect(reads(OFFERS_URL)).toBe(2);
+    });
+
+    it("leaves the focus where the consultant put it", async () => {
+      serve([offer(1), offer(2)]);
+      let release: (value: RequiredDocument) => void = () => {};
+      apiMock.post.mockReturnValue(
+        new Promise<RequiredDocument>((resolve) => {
+          release = resolve;
+        }),
+      );
+      mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      fireEvent.click(first);
+      await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
+      const elsewhere = screen.getByRole("button", {
+        name: cockpit ? "+ Add a document" : /^add$/i,
+      });
+      elsewhere.focus();
+      expect(document.activeElement).toBe(elsewhere);
+      serve([offer(2)]);
+      release({ ...slot(), id: 9 });
+      await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(screen.getAllByTestId("card-offer")).toHaveLength(1),
+      );
+      expect(document.activeElement).toBe(elsewhere);
+    });
+
+    it("marks the pending button aria-busy and leaves its label alone", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockReturnValue(new Promise(() => {}));
+      mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      expect(first.getAttribute("aria-busy")).toBeNull();
+      fireEvent.click(first);
+      await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
+      expect(first.getAttribute("aria-label")).toBe(
+        "Add Offer label 1 to this practice",
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "Add Offer label 2 to this practice" })
+          .getAttribute("aria-busy"),
+      ).toBeNull();
+    });
+
+    it("moves the focus to the next row's Add, then to the add-document button after the last", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      serve([offer(2)]);
+      fireEvent.click(first);
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(second));
+      serve([]);
+      fireEvent.click(second);
+      await waitFor(() =>
+        expect(screen.queryByTestId("card-offers")).toBeNull(),
+      );
+      const addDocument = screen.getByRole("button", {
+        name: cockpit ? "+ Add a document" : /^add$/i,
+      });
+      await waitFor(() => expect(document.activeElement).toBe(addDocument));
+    });
+
+    it("moves the focus to the previous row when the last row of several is added", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      mount();
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      second.focus();
+      serve([offer(1)]);
+      fireEvent.click(second);
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(first));
+    });
+
+    it("keeps what the consultant did by hand when the count crosses four", async () => {
+      const five = [1, 2, 3, 4, 5].map((n) => offer(n));
+      const four = five.slice(1);
+      const toggle = (block: HTMLElement, open: boolean) => {
+        (block as HTMLDetailsElement).open = open;
+        fireEvent(block, new Event("toggle"));
+      };
+      const addFirst = async (rest: CardDocumentOffer[]) => {
+        serve(rest);
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Add Offer label 1 to this practice",
+          }),
+        );
+        await waitFor(() =>
+          expect(screen.getAllByTestId("card-offer")).toHaveLength(rest.length),
+        );
+        return screen.getByTestId("card-offers") as HTMLDetailsElement;
+      };
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+
+      serve(five);
+      mount();
+      let block = await screen.findByTestId("card-offers");
+      expect((block as HTMLDetailsElement).open).toBe(false);
+      toggle(block, true);
+      toggle(block, false);
+      expect((await addFirst(four)).open).toBe(false);
+      cleanup();
+
+      vi.clearAllMocks();
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      serve(five);
+      mount();
+      block = await screen.findByTestId("card-offers");
+      toggle(block, true);
+      expect((await addFirst(four)).open).toBe(true);
     });
 
     const FAILURES: [string, () => Error, string, boolean][] = [
@@ -275,6 +474,33 @@ describe.each(LOOKS)(
       ],
     ];
 
+    it("re-reads quietly after already_on_practice: the rows stay and no spinner shows", async () => {
+      serve([offer(1)]);
+      apiMock.post.mockRejectedValue(conflict("already_on_practice"));
+      mount();
+      const add = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      let release: (rows: RequiredDocument[]) => void = () => {};
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === DOCS_URL)
+          return new Promise((resolve) => {
+            release = resolve;
+          });
+        return Promise.resolve(
+          url === OFFERS_URL ? { available: true, documents: [offer(1)] } : [],
+        );
+      });
+      const docsBefore = reads(DOCS_URL);
+      fireEvent.click(add);
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(docsBefore + 1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(document.body.textContent).not.toContain("Loading documents");
+      expect(screen.getByText("Passport")).toBeTruthy();
+      release([slot()]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
     it.each(FAILURES)(
       "words the failure %s and reads again only for already_on_practice",
       async (_name, make, message, rereads) => {
@@ -309,3 +535,19 @@ describe.each(LOOKS)(
     );
   },
 );
+
+describe("RequiredDocumentsCard card offers (legacy look only)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  it("lets an unbroken label wrap", async () => {
+    serve([offer(1)]);
+    render(<RequiredDocumentsCard practiceId={1324} />);
+    const label = await screen.findByText("Offer label 1");
+    expect(label.parentElement?.className).toContain(
+      "[overflow-wrap:anywhere]",
+    );
+  });
+});

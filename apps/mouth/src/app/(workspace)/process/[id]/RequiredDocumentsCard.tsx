@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, memo } from "react";
+import { useEffect, useRef, useState, memo } from "react";
 import {
   FileText,
   Plus,
@@ -283,29 +283,49 @@ function offerErrorMessage(err: unknown): string {
   return "The document was not added. Try again.";
 }
 
+/** Where the focus goes when the row that had it leaves the block. */
+interface FocusPlan {
+  gone: string;
+  candidates: string[];
+}
+
 /** The rows of the service card that are not on this practice, one click to add. */
 function CardOffers({
   offers,
   onAdd,
   onAlreadyOnPractice,
   cockpit,
+  buttons,
+  focusPlan,
 }: {
   offers: CardDocumentOffer[];
   onAdd: (documentType: string) => Promise<unknown>;
   onAlreadyOnPractice?: () => unknown;
   cockpit: boolean;
+  buttons: React.MutableRefObject<Map<string, HTMLButtonElement>>;
+  focusPlan: React.MutableRefObject<FocusPlan | null>;
 }) {
   const [adding, setAdding] = useState<string | null>(null);
+  const [open, setOpen] = useState(offers.length <= 4);
   const busy = useRef(false);
 
   const add = async (offer: CardDocumentOffer) => {
     if (busy.current) return;
     busy.current = true;
     setAdding(offer.document_type);
+    const at = offers.findIndex((o) => o.document_type === offer.document_type);
+    focusPlan.current = {
+      gone: offer.document_type,
+      candidates: [
+        ...offers.slice(at + 1),
+        ...offers.slice(0, at).reverse(),
+      ].map((o) => o.document_type),
+    };
     try {
       await onAdd(offer.document_type);
       toast.success(`${offer.label} added.`);
     } catch (err) {
+      focusPlan.current = null;
       toast.error(offerErrorMessage(err));
       if (offerErrorCode(err) === "already_on_practice")
         void onAlreadyOnPractice?.();
@@ -321,7 +341,8 @@ function CardOffers({
     <details
       className={cx(styles.offers, "border-t p-3")}
       data-testid="card-offers"
-      open={offers.length <= 4}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary
         className={cx(
@@ -334,8 +355,9 @@ function CardOffers({
       <p
         className={cx(styles.offersNote, "text-xs text-muted-foreground mt-1")}
       >
-        Documents of this service that are not on this practice. Add the ones
-        this case needs.
+        Documents of this service that are not on this practice. An older
+        practice may already hold one under another name: check the list before
+        adding.
       </p>
       {offers.map((offer) => {
         const condition = offer.condition_text
@@ -351,7 +373,12 @@ function CardOffers({
             )}
             data-testid="card-offer"
           >
-            <div className={cx(styles.text, "flex-1 min-w-0")}>
+            <div
+              className={cx(
+                styles.text,
+                "flex-1 min-w-0 [overflow-wrap:anywhere]",
+              )}
+            >
               <span className={cx(styles.label, "font-medium")}>
                 {offer.label}
               </span>
@@ -378,7 +405,12 @@ function CardOffers({
             <Button
               size="sm"
               variant="outline"
+              ref={(element) => {
+                if (element) buttons.current.set(offer.document_type, element);
+                else buttons.current.delete(offer.document_type);
+              }}
               disabled={adding !== null}
+              aria-busy={adding === offer.document_type || undefined}
               aria-label={`Add ${offer.label} to this practice`}
               onClick={() => void add(offer)}
             >
@@ -636,6 +668,7 @@ export function RequiredDocumentsCard({
     cardOffers: cardOffersOrAbsent,
     addCardDocument: addCardDocumentOrAbsent,
     refetch,
+    refreshQuietly: refreshQuietlyOrAbsent,
   } = useRequiredDocuments({ practiceId, onDocumentsChanged });
   // A test may mock the hook with its base shape: absent means no states and no button.
   const requestStates = requestsBySlot ?? {};
@@ -644,13 +677,20 @@ export function RequiredDocumentsCard({
   const cardOffers = cardOffersOrAbsent ?? [];
   const addCardDocument = addCardDocumentOrAbsent as
     typeof addCardDocumentOrAbsent | undefined;
+  const refreshQuietly = refreshQuietlyOrAbsent as
+    typeof refreshQuietlyOrAbsent | undefined;
+  const offerButtons = useRef(new Map<string, HTMLButtonElement>());
+  const focusPlan = useRef<FocusPlan | null>(null);
+  const addDocumentButton = useRef<HTMLButtonElement>(null);
   const offersBlock = (look: boolean) =>
     !readOnly && addCardDocument && cardOffers.length > 0 ? (
       <CardOffers
         offers={cardOffers}
         onAdd={addCardDocument}
-        onAlreadyOnPractice={refetch}
+        onAlreadyOnPractice={refreshQuietly ?? refetch}
         cockpit={look}
+        buttons={offerButtons}
+        focusPlan={focusPlan}
       />
     ) : null;
 
@@ -660,6 +700,17 @@ export function RequiredDocumentsCard({
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
   const uploadBusy = useRef(false);
+  useEffect(() => {
+    const plan = focusPlan.current;
+    if (!plan || cardOffers.some((o) => o.document_type === plan.gone)) return;
+    focusPlan.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const next = plan.candidates
+      .map((type) => offerButtons.current.get(type))
+      .find((button) => button);
+    (next ?? addDocumentButton.current)?.focus();
+  }, [cardOffers]);
   const uploadTarget = useRef<RequiredDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canUpload = staffUpload && !readOnly;
@@ -893,6 +944,7 @@ export function RequiredDocumentsCard({
         <footer className={styles.foot}>
           {!readOnly && (
             <Button
+              ref={addDocumentButton}
               variant="outline"
               size="sm"
               onClick={() => setShowAddModal(true)}
@@ -969,7 +1021,11 @@ export function RequiredDocumentsCard({
             </Badge>
           </div>
           {!readOnly && (
-            <Button size="sm" onClick={() => setShowAddModal(true)}>
+            <Button
+              ref={addDocumentButton}
+              size="sm"
+              onClick={() => setShowAddModal(true)}
+            >
               <Plus className="w-4 h-4 mr-1" />
               Add
             </Button>
