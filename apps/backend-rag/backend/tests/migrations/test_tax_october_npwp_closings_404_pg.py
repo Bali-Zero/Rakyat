@@ -6,6 +6,7 @@ Synthetic emails only. The two rows are read from the migration itself.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import UTC, date, datetime
@@ -263,6 +264,46 @@ async def test_5b_a_row_that_differs_only_by_its_status_survives_its_rollback(po
         left = [r["id"] for r in await _rows(conn, pattern)]
         assert left == [other["id"]]
         assert plain["id"] not in left
+
+
+@pytest.mark.asyncio
+async def test_5d_a_waiver_in_flight_survives_the_rollback(pool) -> None:  # noqa: F811
+    """The writer holds the practice and inserts a slot; the rollback must wait for it and then keep the row."""
+    async with pool.acquire() as setup_conn:
+        target = (await _ready(setup_conn))[0]
+    holder, rolling = await pool.acquire(), await pool.acquire()
+    tx = holder.transaction()
+    task = None
+    try:
+        await tx.start()
+        await holder.fetchrow("SELECT id FROM practices WHERE id=$1 FOR UPDATE", target["id"])
+        await holder.execute(CHILDREN["slot"], target["id"], target["code"])
+        backend = await rolling.fetchval("SELECT pg_backend_pid()")
+        task = asyncio.create_task(rolling.execute(_split("404")[1]))
+        for _ in range(200):  # bounded: the rollback is blocked on the practice row lock
+            waiting = await pool.fetchval(
+                "SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1", backend
+            )
+            if waiting == "Lock":
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the rollback never waited on the practice lock")
+        await tx.commit()
+        await asyncio.wait_for(task, 10)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+        await pool.release(holder)
+        await pool.release(rolling)
+    async with pool.acquire() as conn:
+        assert [r["id"] for r in await _rows(conn)] == [target["id"]]
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM practice_delivery_slots WHERE practice_id=$1", target["id"]
+            )
+            == 1
+        )
 
 
 @pytest.mark.asyncio
