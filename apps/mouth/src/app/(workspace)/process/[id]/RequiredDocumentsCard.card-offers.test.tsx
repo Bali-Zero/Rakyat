@@ -111,6 +111,14 @@ function serve(
   });
 }
 
+function deferredAnswer() {
+  let resolve!: (value: unknown) => void;
+  const promise = new Promise<unknown>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 const reads = (url: string) =>
   apiMock.get.mock.calls.filter(([u]) => u === url).length;
 
@@ -400,7 +408,7 @@ describe.each(LOOKS)(
       await waitFor(() => expect(document.activeElement).toBe(second));
     });
 
-    it("drops the plan when the add settled and the row stayed offered", async () => {
+    it("keeps the plan until the row leaves when the offers answer after the add settled", async () => {
       serve([offer(1), offer(2)]);
       apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
       const view = mount();
@@ -417,13 +425,77 @@ describe.each(LOOKS)(
       view.rerender(
         <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} />,
       );
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(second));
+    });
+
+    it("drops the plan when the consultant moved the focus before the row left", async () => {
+      serve([offer(1), offer(2)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      const view = mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      fireEvent.click(first);
+      await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(first.textContent).toBe("Add"));
+      const elsewhere = screen.getByRole("button", {
+        name: cockpit ? "+ Add a document" : /^add$/i,
+      });
+      elsewhere.focus();
+      offersOverride.offers = [offer(2)];
+      view.rerender(
+        <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} />,
+      );
       await waitFor(() =>
         expect(screen.getAllByTestId("card-offer")).toHaveLength(1),
       );
-      expect(document.activeElement).toBe(document.body);
+      expect(document.activeElement).toBe(elsewhere);
     });
 
-    it("marks the pending button aria-busy and leaves its label alone", async () => {
+    it("keeps the plan when an effect of an earlier commit runs between the click and its render", async () => {
+      const offersRead = deferredAnswer();
+      apiMock.get.mockImplementation(async (url: string) => {
+        if (url === DOCS_URL) return [slot()];
+        if (url === OFFERS_URL) return offersRead.promise;
+        return [];
+      });
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      mount();
+      await screen.findByText("Passport");
+      // The offers answer outside act, as a network answer does: the commit
+      // shows the rows at once and its passive effect is still waiting.
+      const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const acting = env.IS_REACT_ACT_ENVIRONMENT;
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      const appeared = new Promise<void>((resolve) => {
+        const watch = new MutationObserver(() => {
+          if (screen.queryByTestId("card-offers")) {
+            watch.disconnect();
+            resolve();
+          }
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+      });
+      offersRead.resolve({ available: true, documents: [offer(1), offer(2)] });
+      await appeared;
+      env.IS_REACT_ACT_ENVIRONMENT = acting;
+      const last = screen.getByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      last.focus();
+      serve([offer(1)]);
+      fireEvent.click(last);
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(first));
+    });
+
+    it("marks the pending button aria-busy and names it Adding with its label", async () => {
       serve([offer(1), offer(2)]);
       apiMock.post.mockReturnValue(new Promise(() => {}));
       mount();
@@ -434,8 +506,9 @@ describe.each(LOOKS)(
       fireEvent.click(first);
       await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
       expect(first.getAttribute("aria-label")).toBe(
-        "Add Offer label 1 to this practice",
+        "Adding Offer label 1 to this practice",
       );
+      expect(first.textContent).toBe("Adding…");
       expect(
         screen
           .getByRole("button", { name: "Add Offer label 2 to this practice" })
@@ -500,6 +573,147 @@ describe.each(LOOKS)(
       await waitFor(() => expect(document.activeElement).toBe(second));
     });
 
+    it("moves the focus to the third row when the middle of three is added", async () => {
+      serve([offer(1), offer(2), offer(3)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      mount();
+      const middle = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      middle.focus();
+      serve([offer(1), offer(3)]);
+      fireEvent.click(middle);
+      const third = await screen.findByRole("button", {
+        name: "Add Offer label 3 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(third));
+    });
+
+    it("names the pending button Adding while it runs and Add at rest", async () => {
+      serve([offer(1)]);
+      let release: (value: RequiredDocument) => void = () => {};
+      apiMock.post.mockReturnValue(
+        new Promise<RequiredDocument>((resolve) => {
+          release = resolve;
+        }),
+      );
+      mount();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Add Offer label 1 to this practice",
+        }),
+      );
+      expect(
+        await screen.findByRole("button", {
+          name: "Adding Offer label 1 to this practice",
+        }),
+      ).toBeTruthy();
+      serve([]);
+      await act(async () => {
+        release({ ...slot(), id: 9 });
+      });
+      await waitFor(() =>
+        expect(screen.queryByTestId("card-offers")).toBeNull(),
+      );
+    });
+
+    it("keeps the focus plan after already_on_practice and moves to the next row when the re-read removes the row", async () => {
+      serve([offer(1), offer(2), offer(3)]);
+      apiMock.post.mockRejectedValue(conflict("already_on_practice"));
+      mount();
+      const first = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      first.focus();
+      serve([offer(2), offer(3)]);
+      fireEvent.click(first);
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(second));
+    });
+
+    it("moves the focus to the add-document button when a stale refusal's re-read empties the block", async () => {
+      serve([offer(1)]);
+      apiMock.post.mockRejectedValue(conflict("not_on_card"));
+      mount();
+      const only = await screen.findByRole("button", {
+        name: "Add Offer label 1 to this practice",
+      });
+      only.focus();
+      serve([]);
+      fireEvent.click(only);
+      await waitFor(() =>
+        expect(screen.queryByTestId("card-offers")).toBeNull(),
+      );
+      const addDocument = screen.getByRole("button", {
+        name: cockpit ? "+ Add a document" : /^add$/i,
+      });
+      await waitFor(() => expect(document.activeElement).toBe(addDocument));
+    });
+
+    const REFUSALS: [string, () => Error][] = [
+      ["practice_closed", () => conflict("practice_closed")],
+      ["a 403", () => new ApiError("forbidden", 403, { detail: "no" })],
+      ["a network error", () => new Error("offline")],
+    ];
+
+    describe.each(REFUSALS)("after %s that leaves the row", (_n, make) => {
+      const refuse = async () => {
+        serve([offer(1), offer(2)]);
+        let fail: (reason: unknown) => void = () => {};
+        apiMock.post.mockReturnValue(
+          new Promise((_resolve, reject) => {
+            fail = reject;
+          }),
+        );
+        mount();
+        const first = await screen.findByRole("button", {
+          name: "Add Offer label 1 to this practice",
+        });
+        first.focus();
+        fireEvent.click(first);
+        await waitFor(() =>
+          expect(first.getAttribute("aria-busy")).toBe("true"),
+        );
+        return { first, fail: () => fail(make()) };
+      };
+
+      it("puts the focus back on the clicked button when it fell on the body", async () => {
+        const { first, fail } = await refuse();
+        // jsdom keeps the focus on a disabled button: drop it as a browser would
+        const probe = document.createElement("input");
+        document.body.appendChild(probe);
+        probe.focus();
+        probe.remove();
+        expect(document.activeElement).toBe(document.body);
+        await act(async () => {
+          fail();
+        });
+        await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
+        await waitFor(() =>
+          expect((first as HTMLButtonElement).disabled).toBe(false),
+        );
+        await waitFor(() => expect(document.activeElement).toBe(first));
+      });
+
+      it("leaves the focus where the consultant moved it meanwhile", async () => {
+        const { first, fail } = await refuse();
+        const elsewhere = screen.getByRole("button", {
+          name: cockpit ? "+ Add a document" : /^add$/i,
+        });
+        elsewhere.focus();
+        await act(async () => {
+          fail();
+        });
+        await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
+        await waitFor(() =>
+          expect((first as HTMLButtonElement).disabled).toBe(false),
+        );
+        expect(document.activeElement).toBe(elsewhere);
+      });
+    });
+
     it("keeps what the consultant did by hand when the count crosses four", async () => {
       const five = [1, 2, 3, 4, 5].map((n) => offer(n));
       const four = five.slice(1);
@@ -550,18 +764,24 @@ describe.each(LOOKS)(
         "practice_closed",
         () => conflict("practice_closed"),
         "This practice is closed: no document can be added.",
-        false,
+        true,
       ],
       [
         "no_card",
         () => conflict("no_card"),
-        "The card of this service changed. Reload the page.",
-        false,
+        "The card of this service changed. The list is being refreshed.",
+        true,
       ],
       [
         "not_on_card",
         () => conflict("not_on_card"),
-        "The card of this service changed. Reload the page.",
+        "The card of this service changed. The list is being refreshed.",
+        true,
+      ],
+      [
+        "404",
+        () => new ApiError("gone", 404, { detail: "no" }),
+        "This practice is no longer available.",
         false,
       ],
       [
@@ -608,7 +828,7 @@ describe.each(LOOKS)(
     });
 
     it.each(FAILURES)(
-      "words the failure %s and reads again only for already_on_practice",
+      "words the failure %s and reads again only when the block is stale",
       async (_name, make, message, rereads) => {
         serve([offer(1)]);
         apiMock.post.mockRejectedValue(make());

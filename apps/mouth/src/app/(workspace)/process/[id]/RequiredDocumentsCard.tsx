@@ -269,6 +269,14 @@ function offerErrorCode(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** A refusal that means the block is stale: the list is read again. */
+const STALE_CODES = [
+  "already_on_practice",
+  "practice_closed",
+  "no_card",
+  "not_on_card",
+];
+
 /** The message a failed add from the card shows; a 409 is picked from `detail.code`. */
 function offerErrorMessage(err: unknown): string {
   const code = offerErrorCode(err);
@@ -277,9 +285,11 @@ function offerErrorMessage(err: unknown): string {
   if (code === "practice_closed")
     return "This practice is closed: no document can be added.";
   if (code === "no_card" || code === "not_on_card")
-    return "The card of this service changed. Reload the page.";
+    return "The card of this service changed. The list is being refreshed.";
   if (err instanceof ApiError && err.status === 403)
     return "You cannot add documents to this practice.";
+  if (err instanceof ApiError && err.status === 404)
+    return "This practice is no longer available.";
   return "The document was not added. Try again.";
 }
 
@@ -289,13 +299,15 @@ const NO_OFFERS: CardDocumentOffer[] = [];
 interface FocusPlan {
   gone: string;
   candidates: string[];
+  /** The add was refused: the row stays, the clicked button gets the focus back. */
+  refused: boolean;
 }
 
 /** The rows of the service card that are not on this practice, one click to add. */
 function CardOffers({
   offers,
   onAdd,
-  onAlreadyOnPractice,
+  onStale,
   cockpit,
   buttons,
   focusPlan,
@@ -304,7 +316,7 @@ function CardOffers({
 }: {
   offers: CardDocumentOffer[];
   onAdd: (documentType: string) => Promise<unknown>;
-  onAlreadyOnPractice?: () => unknown;
+  onStale?: () => unknown;
   cockpit: boolean;
   buttons: React.MutableRefObject<Map<string, HTMLButtonElement>>;
   focusPlan: React.MutableRefObject<FocusPlan | null>;
@@ -319,21 +331,23 @@ function CardOffers({
     busy.current = true;
     setAdding(offer.document_type);
     const at = offers.findIndex((o) => o.document_type === offer.document_type);
-    focusPlan.current = {
+    const plan: FocusPlan = {
       gone: offer.document_type,
       candidates: [
         ...offers.slice(at + 1),
         ...offers.slice(0, at).reverse(),
       ].map((o) => o.document_type),
+      refused: false,
     };
+    focusPlan.current = plan;
     try {
       await onAdd(offer.document_type);
       toast.success(`${offer.label} added.`);
     } catch (err) {
-      focusPlan.current = null;
+      plan.refused = true;
       toast.error(offerErrorMessage(err));
-      if (offerErrorCode(err) === "already_on_practice")
-        void onAlreadyOnPractice?.();
+      const code = offerErrorCode(err);
+      if (code && STALE_CODES.includes(code)) await onStale?.();
     } finally {
       busy.current = false;
       setAdding(null);
@@ -416,7 +430,9 @@ function CardOffers({
               }}
               disabled={adding !== null}
               aria-busy={adding === offer.document_type || undefined}
-              aria-label={`Add ${offer.label} to this practice`}
+              aria-label={`${
+                adding === offer.document_type ? "Adding" : "Add"
+              } ${offer.label} to this practice`}
               onClick={() => void add(offer)}
             >
               {adding === offer.document_type ? "Adding…" : "Add"}
@@ -693,7 +709,7 @@ export function RequiredDocumentsCard({
       <CardOffers
         offers={cardOffers}
         onAdd={addCardDocument}
-        onAlreadyOnPractice={refreshQuietly ?? refetch}
+        onStale={() => (refreshQuietly ? refreshQuietly(true) : refetch())}
         cockpit={look}
         buttons={offerButtons}
         focusPlan={focusPlan}
@@ -710,17 +726,22 @@ export function RequiredDocumentsCard({
   const uploadBusy = useRef(false);
   useEffect(() => {
     const plan = focusPlan.current;
-    // An add in flight: its buttons are disabled, the effect comes back when it settles
+    // The add still runs: this effect may even belong to a commit before the click
     if (!plan || addingOffer !== null) return;
-    // The add settled: the plan is used now or never
-    focusPlan.current = null;
-    if (cardOffers.some((o) => o.document_type === plan.gone)) return;
     const active = document.activeElement;
-    if (active && active !== document.body) return;
-    const next = plan.candidates
-      .map((type) => offerButtons.current.get(type))
-      .find((button) => button);
-    (next ?? addDocumentButton.current)?.focus();
+    const onBody = !active || active === document.body;
+    // The plan lives until its row has left the block (or the add was refused):
+    // the focus moves only if the consultant has not put it somewhere else
+    if (!cardOffers.some((o) => o.document_type === plan.gone)) {
+      focusPlan.current = null;
+      const next = plan.candidates
+        .map((type) => offerButtons.current.get(type))
+        .find((button) => button);
+      if (onBody) (next ?? addDocumentButton.current)?.focus();
+    } else if (plan.refused) {
+      focusPlan.current = null;
+      if (onBody) offerButtons.current.get(plan.gone)?.focus();
+    }
   }, [cardOffers, addingOffer]);
   const uploadTarget = useRef<RequiredDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
