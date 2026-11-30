@@ -65,7 +65,7 @@ const ITEMS = [
     origin: "wr2",
     decision: "excellent",
     approved_idr: 100000,
-    ledger_id: 708,
+    ledger_id: 70801,
     ledger_status: "reversed",
     status: "reversed",
   }),
@@ -74,7 +74,7 @@ const ITEMS = [
     title: "Paid piece",
     decision: "approved",
     approved_idr: 5000,
-    ledger_id: 709,
+    ledger_id: 70901,
     ledger_status: "paid",
     status: "paid",
   }),
@@ -173,8 +173,8 @@ describe("/hr/editorial", () => {
     expect(pending.queryByText("Locked")).not.toBeInTheDocument();
 
     for (const [title, pill] of [
-      ["Reversed piece", "Reversed · #708"],
-      ["Paid piece", "Paid · #709"],
+      ["Reversed piece", "Reversed · #70801"],
+      ["Paid piece", "Paid · #70901"],
     ]) {
       const row = rowOf(t, title);
       expect(row.getByText(pill)).toBeInTheDocument();
