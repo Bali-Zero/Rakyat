@@ -50,6 +50,21 @@ HR_SCOPED_VIEWERS: Mapping[str, frozenset[str]] = {
 }
 
 
+# Who may open another member's delivery desk, read-only (owner decision 2026-12-01): the
+# owner (both addresses) and the Growth Systems Owner. A closed email list: being a global
+# admin, an HR admin or an HR writer grants none of it. All lower-case.
+MEMBER_DESK_VIEWER_EMAILS: frozenset[str] = frozenset(
+    {"zero@balizero.com", "antonellosiano@balizero.com", "subhi@balizero.com"}
+)
+
+
+def can_view_member_desk(user: dict[str, Any]) -> bool:
+    """May this caller read ANOTHER member's delivery desk and proof reminder? Email list only."""
+    if user.get("role") == "client":
+        return False
+    return (user.get("email") or "").lower().strip() in MEMBER_DESK_VIEWER_EMAILS
+
+
 def _hr_admin_emails() -> frozenset[str]:
     """Effective HR admin allowlist — union of global admins and HR extras."""
     return settings.admin_emails_set | HR_EXTRA_ADMIN_EMAILS
