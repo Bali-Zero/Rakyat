@@ -172,6 +172,66 @@ describe("CaseDetailPage cockpit body", () => {
     expect(slot?.childNodes).toHaveLength(0);
   });
 
+  it("saves a picked invoice company, closes its picker, and returns focus to Change", async () => {
+    mocks.getInvoiceCompanySuggestion.mockResolvedValue({
+      autofill: true,
+      suggested_company_id: null,
+      companies: [{ id: 81, company_name: "PT Example Invoice" }],
+    });
+    mocks.updatePractice.mockResolvedValue(
+      practice({
+        invoice_company_id: 81,
+        invoice_company_name: "PT Example Invoice",
+      }),
+    );
+    await renderCockpit();
+    const change = screen.getByRole("button", { name: "Change" });
+    const slot = document.getElementById(change.getAttribute("aria-controls")!);
+    fireEvent.click(change);
+    fireEvent.change(await screen.findByRole("combobox"), {
+      target: { value: "81" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        invoice_company_id: 81,
+      }),
+    );
+    await waitFor(() => expect(slot?.childNodes).toHaveLength(0));
+    expect(screen.getByTestId("practice-money-card")).toHaveTextContent(
+      "PT Example Invoice",
+    );
+    expect(change).toHaveFocus();
+  });
+
+  it("keeps the invoice picker open and Invoice to unchanged when its save fails", async () => {
+    mocks.getInvoiceCompanySuggestion.mockResolvedValue({
+      autofill: true,
+      suggested_company_id: null,
+      companies: [{ id: 81, company_name: "PT Example Invoice" }],
+    });
+    mocks.updatePractice.mockRejectedValue(new Error("save failed"));
+    await renderCockpit();
+    const change = screen.getByRole("button", { name: "Change" });
+    const slot = document.getElementById(change.getAttribute("aria-controls")!);
+    fireEvent.click(change);
+    fireEvent.change(await screen.findByRole("combobox"), {
+      target: { value: "81" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        invoice_company_id: 81,
+      }),
+    );
+    expect(
+      within(slot!).getByTestId("invoice-company-card"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("practice-money-card")).toHaveTextContent(
+      "The client",
+    );
+  });
+
   it("saves notes, prices, and priority through the inherited update bodies", async () => {
     await renderCockpit(practice({ quoted_price: 100, actual_price: 200 }));
     fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
@@ -194,6 +254,9 @@ describe("CaseDetailPage cockpit body", () => {
         quoted_price: 123,
       }),
     );
+    fireEvent.click(screen.getAllByTitle("Click to edit", { exact: true })[1]);
+    expect(screen.getByLabelText("Final price")).toHaveValue(200);
+    fireEvent.keyDown(screen.getByLabelText("Final price"), { key: "Escape" });
     fireEvent.click(
       screen.getByRole("button", { name: /Normal.*cycle priority/ }),
     );
@@ -202,6 +265,20 @@ describe("CaseDetailPage cockpit body", () => {
         priority: "high",
       }),
     );
+  });
+
+  it("cancelling notes restores their saved value before the next edit", async () => {
+    await renderCockpit();
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+    fireEvent.change(screen.getByLabelText("Notes"), {
+      target: { value: "Unsaved note" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("practice-notes-card")).toHaveTextContent(
+      "Saved note",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+    expect(screen.getByLabelText("Notes")).toHaveValue("Saved note");
   });
 
   it("trims contact fields and resolves a roster lead without exposing its address", async () => {
@@ -223,8 +300,149 @@ describe("CaseDetailPage cockpit body", () => {
     expect(card.textContent).not.toContain("@");
   });
 
+  it("uses the address local part when the matching roster label is an address", async () => {
+    mocks.teamOptions = [
+      {
+        value: "lead.person@example.test",
+        label: "lead.person@example.test",
+      },
+    ];
+    await renderCockpit(
+      practice({
+        client_email: undefined,
+        client_lead: "Lead.Person@Example.Test",
+      }),
+    );
+    const card = screen.getByTestId("practice-client-card");
+    expect(card).toHaveTextContent("Lead.Person");
+    expect(card.textContent).not.toContain("@");
+  });
+
+  it("uses the address local part when no roster entry matches the lead", async () => {
+    await renderCockpit(
+      practice({
+        client_email: undefined,
+        client_lead: "Lead.Person@Example.Test",
+      }),
+    );
+    const card = screen.getByTestId("practice-client-card");
+    expect(card).toHaveTextContent("Lead.Person");
+    expect(card.textContent).not.toContain("@");
+  });
+
+  it("omits the Lead row when the stored lead is only whitespace", async () => {
+    await renderCockpit(practice({ client_lead: "   " }));
+    expect(
+      within(screen.getByTestId("practice-client-card")).queryByText("Lead", {
+        exact: true,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the newest saved status history over a later older response", async () => {
+    const first = {
+      from: "waiting_documents",
+      to: "sending_invoice",
+      by: "Member One",
+      at: "2026-11-20T10:00:00.000Z",
+    };
+    const second = {
+      from: "sending_invoice",
+      to: "on_process",
+      by: "Member Two",
+      at: "2026-11-21T10:00:00.000Z",
+    };
+    const third = {
+      from: "on_process",
+      to: "completed",
+      by: "Member Three",
+      at: "2026-11-22T10:00:00.000Z",
+    };
+    const history = [second, first];
+    mocks.updatePractice
+      .mockResolvedValueOnce(
+        practice({ notes: "First save", status_history: [third, ...history] }),
+      )
+      .mockResolvedValueOnce(
+        practice({ notes: "Second save", status_history: [first] }),
+      );
+    await renderCockpit(practice({ status_history: history }));
+    const card = screen.getByTestId("practice-status-history-card");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(card).getAllByRole("listitem")[0]).toHaveTextContent(
+      "Member Two",
+    );
+    expect(within(card).getAllByRole("listitem")[1]).toHaveTextContent(
+      "Member One",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+    fireEvent.change(screen.getByLabelText("Notes"), {
+      target: { value: "First save" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(within(card).getAllByRole("listitem")).toHaveLength(3),
+    );
+    expect(within(card).getAllByRole("listitem")[0]).toHaveTextContent(
+      "Member Three",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+    fireEvent.change(screen.getByLabelText("Notes"), {
+      target: { value: "Second save" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        notes: "Second save",
+      }),
+    );
+    expect(within(card).getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("uses status history to distinguish awaiting payment from not invoiced", async () => {
+    const served = practice({
+      status: "waiting_documents",
+      payment_status: "unpaid",
+      status_history: [
+        {
+          from: "waiting_documents",
+          to: "sending_invoice",
+          by: "Member One",
+          at: "2026-11-20T10:00:00.000Z",
+        },
+      ],
+    });
+    await renderCockpit(served);
+    expect(screen.getByTestId("practice-money-card")).toHaveTextContent(
+      "Awaiting payment",
+    );
+  });
+
+  it("shows Not invoiced yet without a status history", async () => {
+    await renderCockpit(
+      practice({
+        status: "waiting_documents",
+        payment_status: "unpaid",
+        status_history: [],
+      }),
+    );
+    expect(screen.getByTestId("practice-money-card")).toHaveTextContent(
+      "Not invoiced yet",
+    );
+  });
+
   it("keeps the cockpit body read-only when editing is unavailable", async () => {
     await renderCockpit(practice({ can_edit_process: false }));
+    for (const id of [
+      "practice-client-card",
+      "practice-money-card",
+      "practice-details-card",
+      "practice-status-history-card",
+      "practice-notes-card",
+    ])
+      expect(screen.getByTestId(id)).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Change" }),
     ).not.toBeInTheDocument();
@@ -232,11 +450,27 @@ describe("CaseDetailPage cockpit body", () => {
       screen.queryByRole("button", { name: "Edit notes" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByTitle("Click to edit")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /cycle priority/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("invoice-company-card"),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the base API calls when the cockpit is not shown", async () => {
     render(<CaseDetailPage />);
     await screen.findByText("Client Information");
+    for (const id of [
+      "practice-client-card",
+      "practice-money-card",
+      "practice-details-card",
+      "practice-status-history-card",
+      "practice-notes-card",
+    ])
+      expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+    expect(screen.getByText("Client Information")).toBeInTheDocument();
+    expect(screen.getByText("Process Details")).toBeInTheDocument();
     await waitFor(() => expect(mocks.getProfile).toHaveBeenCalled());
     expect(mocks.getProfile.mock.calls).toEqual([[]]);
     expect(mocks.request.mock.calls).toEqual([["/api/crm/practices/42"]]);
