@@ -20,6 +20,13 @@
 --    is not written by 404; it is set only on a row that already carries it. The UPDATE changes neither status nor
 --    payment_status, so trg_practice_changed (notify_practice_change) emits nothing and no client mail goes out.
 --    The moved rows record metadata.manual_tax_process.retyped_by_migration = 407.
+--    An upload stages its file (a documents row with the marker 'case-delivery:<practice id>:...') BEFORE it locks
+--    the practice, and refuses with a 409 if the practice's type changed in between. (a) A practice that already
+--    has such a staged row is NOT moved (NOTICE), so the upload in flight completes on the old type. A documents
+--    row without the marker (intake, client upload) does not block the move. (b) If the stage commits after the
+--    move no SQL can see it: the upload is refused with a 409 and a private, unpublished row stays. The assignee's
+--    retry of the same file is refused too ("Duplicate file", the stray row carries the old slot key); it passes
+--    once that row is archived with the product's document archive route, and then completes the practice.
 --
 -- Data only; no client data. On a database without the two practices the UPDATE touches nothing.
 -- Numbered 407: production's last executed migration is 405, and 406 is claimed by open PRs.
@@ -61,8 +68,11 @@ DO $$
 BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
-           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
+           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3
+       OR (SELECT count(*) FROM pg_attribute
+            WHERE attrelid = to_regclass('documents') AND NOT attisdropped
+              AND attname = 'intake_idempotency_key') <> 1 THEN
+        RAISE NOTICE '407: this schema has no practices to move (no table, no 404 columns or no document markers); none moved';
         RETURN;
     END IF;
     PERFORM 1 FROM practices p
@@ -82,8 +92,11 @@ DECLARE
 BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
-           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
+           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3
+       OR (SELECT count(*) FROM pg_attribute
+            WHERE attrelid = to_regclass('documents') AND NOT attisdropped
+              AND attname = 'intake_idempotency_key') <> 1 THEN
+        RAISE NOTICE '407: this schema has no practices to move (no table, no 404 columns or no document markers); none moved';
         RETURN;
     END IF;
     SELECT id INTO old_id FROM practice_types WHERE code = 'tax_close_pma_company';
@@ -103,7 +116,8 @@ BEGIN
                 OR EXISTS (SELECT 1 FROM practice_delivery_fingerprints x WHERE x.practice_id = p.id)
                 OR EXISTS (SELECT 1 FROM practice_delivery_completions x WHERE x.practice_id = p.id)
                 OR EXISTS (SELECT 1 FROM hr_delivery_bonus_events x WHERE x.practice_id = p.id)
-                OR EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id))
+                OR EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id)
+                OR EXISTS (SELECT 1 FROM documents x WHERE x.intake_idempotency_key LIKE 'case-delivery:' || p.id || ':%'))
          ORDER BY p.id
     LOOP
         RAISE NOTICE '407: practice % is not untouched (status or delivery evidence or bonus row); left as it is', r.id;
@@ -123,7 +137,8 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_fingerprints x WHERE x.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_completions x WHERE x.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_delivery_bonus_events x WHERE x.practice_id = p.id)
-       AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id);
+       AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id)
+       AND NOT EXISTS (SELECT 1 FROM documents x WHERE x.intake_idempotency_key LIKE 'case-delivery:' || p.id || ':%');
     GET DIAGNOSTICS moved = ROW_COUNT;
     RAISE NOTICE '407: % practices moved to tax_npwp_closing', moved;
 END $$;
@@ -131,14 +146,17 @@ END $$;
 -- === ROLLBACK ===
 -- The moved practices go back to tax_close_pma_company only where they are still on_process with no delivery
 -- evidence and no bonus row, and still carry retyped_by_migration 407 (the key is removed). Candidates are locked
--- first, the UPDATE is a fresh statement. The rate row goes only if no bonus receipt exists for the code; the
--- practice type is DELETED only if no practice uses it, else it stays, inactive, with a NOTICE (never deleted in use).
+-- first, the UPDATE is a fresh statement. The rate row goes only if no practice uses the type and no bonus receipt or
+-- ledger row exists for the code, else it stays active with a NOTICE; the practice type is DELETED only if no practice uses it, else it stays, inactive, with a NOTICE (never deleted in use).
 DO $$
 BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
-           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
+           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3
+       OR (SELECT count(*) FROM pg_attribute
+            WHERE attrelid = to_regclass('documents') AND NOT attisdropped
+              AND attname = 'intake_idempotency_key') <> 1 THEN
+        RAISE NOTICE '407: this schema has no practices to move (no table, no 404 columns or no document markers); none moved';
         RETURN;
     END IF;
     PERFORM 1 FROM practices p
@@ -151,8 +169,11 @@ DO $$
 BEGIN
     IF (SELECT count(*) FROM pg_attribute
          WHERE attrelid = to_regclass('practices') AND NOT attisdropped
-           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3 THEN
-        RAISE NOTICE '407: this schema has no practices to move (no table or no 404 columns); none moved';
+           AND attname IN ('metadata', 'source_idempotency_key', 'practice_type_code')) <> 3
+       OR (SELECT count(*) FROM pg_attribute
+            WHERE attrelid = to_regclass('documents') AND NOT attisdropped
+              AND attname = 'intake_idempotency_key') <> 1 THEN
+        RAISE NOTICE '407: this schema has no practices to move (no table, no 404 columns or no document markers); none moved';
         RETURN;
     END IF;
     UPDATE practices p
@@ -170,19 +191,23 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_fingerprints x WHERE x.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_completions x WHERE x.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM hr_delivery_bonus_events x WHERE x.practice_id = p.id)
-       AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id);
+       AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger x WHERE x.practice_id = p.id)
+       AND NOT EXISTS (SELECT 1 FROM documents x WHERE x.intake_idempotency_key LIKE 'case-delivery:' || p.id || ':%');
 END $$;
 DO $$
 DECLARE
     tid integer;
 BEGIN
+    SELECT id INTO tid FROM practice_types WHERE code = 'tax_npwp_closing';
     IF EXISTS (SELECT 1 FROM hr_delivery_bonus_events WHERE service_code = 'tax_npwp_closing')
        OR EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE practice_type_code = 'tax_npwp_closing') THEN
         RAISE NOTICE 'migration 407 rollback: a bonus receipt exists for tax_npwp_closing; its rate stays';
+    ELSIF tid IS NOT NULL AND to_regclass('practices') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM practices WHERE practice_type_id = tid) THEN
+        RAISE NOTICE 'migration 407 rollback: a practice still uses tax_npwp_closing; its rate stays, active';
     ELSE
         DELETE FROM hr_bonus_rates WHERE practice_type_code = 'tax_npwp_closing';
     END IF;
-    SELECT id INTO tid FROM practice_types WHERE code = 'tax_npwp_closing';
     IF tid IS NULL THEN RETURN; END IF;
     IF to_regclass('practices') IS NOT NULL
        AND EXISTS (SELECT 1 FROM practices WHERE practice_type_id = tid) THEN

@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import asyncpg
 import pytest
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
 
 from backend.app.services.hr import delivery_bonus as bonus
 from backend.db.migration_base import extract_dependencies, split_migration_sql
@@ -173,8 +173,11 @@ async def test_1b_a_schema_without_the_404_columns_gets_the_catalogue_and_moves_
         assert await conn.fetchval("SELECT count(*) FROM practice_types WHERE code=$1", NEW) == 0
 
 
-def test_2_the_readers_know_the_code_before_the_migration_lands() -> None:
-    """Release order: the old machines serve while the migration runs (the lesson of 398)."""
+def test_2_the_head_readers_load_the_new_code_and_the_public_service_stays() -> None:
+    """At this head the invoice map, the golden and the delivery catalogue know the code.
+
+    It does not prove release order: it cannot see what the machines serving during the migration run.
+    """
     assert PRACTICE_TYPE_ENTITY_KEYS[NEW] == "permata_bali_nol_konsultan"
     assert PRACTICE_TYPE_ENTITY_KEYS["tax_close_pma_company"] == "mandiri_bali_nol_impresariat"
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
@@ -363,7 +366,7 @@ async def test_9_the_first_proof_completes_books_1_500_000_and_the_mail_names_th
 
         svc._fetch_practice_data = AsyncMock(side_effect=practice_with_type)
         svc._fetch_client_data = AsyncMock(
-            return_value={"full_name": "CLIENT", "email": "client@example.test"}
+            return_value={"full_name": "CLIENT", "email": "client-mailbox-token"}
         )
         listener = PracticeStatusListener("postgres://unused", pool)
     listener._send_logged = AsyncMock()
@@ -450,9 +453,46 @@ async def test_12_a_row_that_moved_on_stays_and_keeps_the_type_and_the_rate(pool
 
 
 @pytest.mark.asyncio
-async def test_13_a_row_with_evidence_but_no_receipt_keeps_the_type_inactive_and_loses_the_rate(
+async def test_13_a_practice_that_stays_on_the_type_keeps_the_rate_and_its_proof_books_it(
     pool,  # noqa: F811
 ) -> None:
+    """Rollback with a practice still on the type: type inactive, rate untouched, the next proof is paid."""
+    async with pool.acquire() as conn:
+        rows, _ = await _after_407(conn)
+        later = await conn.fetchrow("SELECT * FROM practices WHERE id=$1", rows[0]["id"])
+        # a practice opened on the new type after the move (no evidence, so the move-back also takes it,
+        # unless it carries no 404 key): it has no 404 key, so only the type guard decides.
+        new_id = await conn.fetchval("SELECT id FROM practice_types WHERE code=$1", NEW)
+        stays = await conn.fetchval(
+            "INSERT INTO practices(client_id, practice_type_id, status, payment_status, assigned_to)"
+            " VALUES ($1, $2, 'on_process', 'paid', $3) RETURNING id",
+            later["client_id"],
+            new_id,
+            later["assigned_to"],
+        )
+        notices: list[str] = []
+        conn.add_log_listener(lambda _c, m: notices.append(m.message))
+        await conn.execute(_split5()[1])
+        assert await _type_code(conn, rows[0]["id"]) == CODE  # the two 404 rows went back
+        assert await _type_code(conn, stays) == NEW
+        assert await conn.fetchval("SELECT is_active FROM practice_types WHERE code=$1", NEW) is False  # fmt: skip
+        rate = await conn.fetchrow("SELECT * FROM hr_bonus_rates WHERE practice_type_code=$1", NEW)
+        assert (
+            rate is not None and rate["is_active"] is True and int(rate["amount_idr"]) == 1_500_000
+        )
+        assert any("its rate stays, active" in n for n in notices)
+        row = await conn.fetchrow("SELECT * FROM practices WHERE id=$1", stays)
+    done = await _proof(pool, row)  # the inactive type does not block delivery
+    assert done["status"] == "completed"
+    async with pool.acquire() as conn:
+        ledger = await conn.fetch(
+            "SELECT amount_idr, status FROM hr_bonus_ledger WHERE practice_id=$1", stays
+        )
+        assert [int(r["amount_idr"]) for r in ledger] == [1_500_000]
+
+
+@pytest.mark.asyncio
+async def test_13b_a_row_with_evidence_that_stays_also_keeps_the_rate(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
         rows, _ = await _after_407(conn)
         await conn.execute(EVIDENCE["slot"], rows[0]["id"], NEW)
@@ -460,7 +500,163 @@ async def test_13_a_row_with_evidence_but_no_receipt_keeps_the_type_inactive_and
         assert await _type_code(conn, rows[0]["id"]) == NEW
         assert await _type_code(conn, rows[1]["id"]) == CODE
         assert await conn.fetchval("SELECT is_active FROM practice_types WHERE code=$1", NEW) is False  # fmt: skip
-        assert await conn.fetchval("SELECT count(*) FROM hr_bonus_rates WHERE practice_type_code=$1", NEW) == 0  # fmt: skip
+        assert await conn.fetchval("SELECT count(*) FROM hr_bonus_rates WHERE practice_type_code=$1", NEW) == 1  # fmt: skip
+
+
+# ── an upload that crosses the move ────────────────────────────────────────────
+
+MARKER = "case-delivery:{pid}:0:{key}:{digest}"
+
+
+async def _stray(conn, practice_id: int, key: str | None) -> None:
+    key = None if key is None else f"{key}:{practice_id}"  # the column is unique
+    await conn.execute(
+        "INSERT INTO documents(practice_id, client_id, intake_idempotency_key, file_id, status)"
+        " SELECT id, client_id, $2, 'f', 'active' FROM practices WHERE id=$1",
+        practice_id,
+        key,
+    )
+
+
+@pytest.mark.asyncio
+async def test_15_a_practice_with_a_staged_delivery_file_is_not_moved(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        guarded, plain = await _after_404(conn)
+        await _stray(
+            conn, guarded["id"], MARKER.format(pid=guarded["id"], key="document_1", digest="d")
+        )
+        notices = await _forward(conn, _split5()[0])
+        assert await _type_code(conn, guarded["id"]) == CODE
+        assert await _type_code(conn, plain["id"]) == NEW
+        assert any(f"practice {guarded['id']} is not untouched" in n for n in notices)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", [None, "intake:attachment", "case-delivery:999:0:document_1:d"])
+async def test_16_a_document_without_this_practices_marker_does_not_block_the_move(
+    pool,  # noqa: F811
+    key,
+) -> None:
+    async with pool.acquire() as conn:
+        first, second = await _after_404(conn)
+        for row in (first, second):
+            await _stray(conn, row["id"], key)
+        await _forward(conn, _split5()[0])
+        assert [r["code"] for r in await _rows(conn)] == [NEW, NEW]
+
+
+@pytest.mark.asyncio
+async def test_17_the_move_back_leaves_a_practice_with_a_staged_delivery_file(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        rows, _ = await _after_407(conn)
+        await _stray(
+            conn, rows[0]["id"], MARKER.format(pid=rows[0]["id"], key="document_1", digest="d")
+        )
+        await conn.execute(_split5()[1])
+        assert await _type_code(conn, rows[0]["id"]) == NEW
+        assert await _type_code(conn, rows[1]["id"]) == CODE
+
+
+async def _move_in_pool(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _forward(conn, _split5()[0])
+
+
+@pytest.mark.asyncio
+async def test_18_a_stage_that_commits_before_the_move_completes_on_the_old_type(
+    pool,  # noqa: F811
+    monkeypatch,
+) -> None:
+    async with pool.acquire() as conn:
+        row = (await _after_404(conn))[0]
+    real_stage = service.stage
+
+    async def stage_then_move(*args, **kwargs):
+        await real_stage(*args, **kwargs)
+        await _move_in_pool(pool)
+
+    monkeypatch.setattr(service, "stage", stage_then_move)
+    done = await _proof(pool, row)
+    assert done["status"] == "completed"
+    async with pool.acquire() as conn:
+        assert await _type_code(conn, row["id"]) == CODE  # the guard saw the staged file
+        assert await conn.fetchval("SELECT count(*) FROM practice_delivery_completions WHERE practice_id=$1", row["id"]) == 1  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_19_a_stage_that_commits_after_the_move_is_refused_and_the_retry_needs_the_stray_row_archived(
+    pool,  # noqa: F811
+    monkeypatch,
+) -> None:
+    """Interleaving (b): the snapshot predates the move, the staged row lands after it.
+
+    Measured here: the retry of the same file is REFUSED (409, the stray row has the old type's slot key in
+    its marker, so the retry stages a new row and the uploader sees the same content), writes nothing, and
+    passes once the stray row is archived the way the product's own route does.
+    """
+    async with pool.acquire() as conn:
+        await _after_404(conn)
+        row = (await _rows(conn))[0]
+    real_stage = service.stage
+
+    async def move_then_stage(*args, **kwargs):
+        await _move_in_pool(pool)
+        await real_stage(*args, **kwargs)
+
+    monkeypatch.setattr(service, "stage", move_then_stage)
+    with pytest.raises(HTTPException) as crossed:
+        await _proof(pool, row)
+    assert crossed.value.status_code == 409
+    assert "Practice changed during upload" in crossed.value.detail
+    monkeypatch.setattr(service, "stage", real_stage)
+
+    async def nothing_written(conn) -> None:
+        for table in (
+            "practice_delivery_slots",
+            "practice_delivery_fingerprints",
+            "practice_delivery_completions",
+            "hr_delivery_bonus_events",
+            "hr_bonus_ledger",
+        ):
+            n = await conn.fetchval(f"SELECT count(*) FROM {table} WHERE practice_id=$1", row["id"])
+            assert n == 0, table
+
+    async with pool.acquire() as conn:
+        assert await _type_code(conn, row["id"]) == NEW
+        await nothing_written(conn)
+        stray = await conn.fetch(
+            "SELECT id, client_visible, is_archived FROM documents WHERE practice_id=$1", row["id"]
+        )
+        assert len(stray) == 1 and stray[0]["client_visible"] is False  # private, unpublished
+    with pytest.raises(HTTPException) as retry:
+        await _proof(pool, row)
+    assert retry.value.status_code == 409
+    assert retry.value.detail == "Duplicate file: same subject and contents"
+    async with pool.acquire() as conn:
+        await nothing_written(conn)
+        assert await conn.fetchval("SELECT count(*) FROM documents WHERE practice_id=$1", row["id"]) == 1  # fmt: skip
+        # The product's own soft delete (app/routers/crm_enhanced_documents.py:676, archive_document).
+        await conn.execute(
+            "UPDATE documents SET is_archived = true, updated_at = NOW() WHERE id = $1 AND client_id = $2",
+            stray[0]["id"],
+            row["client_id"],
+        )
+    done = await _proof(pool, row)
+    assert done["status"] == "completed"
+    async with pool.acquire() as conn:
+        ledger = await conn.fetch(
+            "SELECT amount_idr FROM hr_bonus_ledger WHERE practice_id=$1", row["id"]
+        )
+        assert [int(r["amount_idr"]) for r in ledger] == [1_500_000]
+        assert wording_of(await documents_pending(conn, row["id"])) == FULL
+        docs = await conn.fetch(
+            "SELECT id, client_visible, is_archived FROM documents WHERE practice_id=$1 ORDER BY id",
+            row["id"],
+        )
+        assert [(d["id"], d["client_visible"], bool(d["is_archived"])) for d in docs] == [
+            (stray[0]["id"], False, True),  # the stray row stays archived and unpublished
+            (docs[1]["id"], True, False),  # the retry's own file is the published proof
+        ]
 
 
 def test_14_the_runner_sees_the_dependency_and_the_rollback_marker() -> None:
