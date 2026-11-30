@@ -68,6 +68,13 @@ LKPM_ASSIGNEES: set[str] = {
     "candra@balizero.com",
 }
 
+# LKPM staff who are NOT assignees: they read and operate the cross-client LKPM
+# surface but never own a report, so they stay out of LKPM_ASSIGNEES (the
+# assign picker, the reminder recipients and the DB CHECK of migration 093).
+# Owner decision 2026-12-01: the Tax Responsible, who monitors the tax
+# department from the setup team.
+LKPM_STAFF_VIEWERS: frozenset[str] = frozenset({"ari.firda@balizero.com"})
+
 
 class LKPMAssignBody(BaseModel):
     """Request body for PUT /lkpm/reports/{id}/assign."""
@@ -101,9 +108,9 @@ def _require_user_context(current_user: Any) -> dict[str, Any]:
 
 
 def _is_lkpm_staff(user: dict[str, Any]) -> bool:
-    """Limit cross-client LKPM operations to CRM admins and the tax team."""
+    """Limit cross-client LKPM operations to CRM admins, the tax team and the staff viewers."""
     email = str(user.get("email") or "").strip().lower()
-    return is_crm_admin(user) or email in LKPM_ASSIGNEES
+    return is_crm_admin(user) or email in LKPM_ASSIGNEES or email in LKPM_STAFF_VIEWERS
 
 
 def _require_lkpm_staff(current_user: Any, *, conceal_target: bool = True) -> dict[str, Any]:
