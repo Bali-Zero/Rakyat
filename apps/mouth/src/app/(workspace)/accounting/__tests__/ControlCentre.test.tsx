@@ -661,7 +661,7 @@ describe("Accounting control centre", () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
-        "Linking adds this transfer to the cash-out and dates the invoice; the case does not change. You can reopen this transfer any time from Done today.",
+        "Linking adds this transfer to the cash-out and dates the invoice; a case waiting for payment moves to On Process once its whole invoice is covered. You can reopen this transfer any time from Done today.",
       ),
     ).toBeInTheDocument();
     fireEvent.click(
