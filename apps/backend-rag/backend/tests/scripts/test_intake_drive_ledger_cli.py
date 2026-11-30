@@ -129,3 +129,11 @@ def test_cli_suppresses_third_party_log(wired, tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "withheld" in captured.err
     assert "secret filename" not in captured.out + captured.err
+
+
+def test_cli_record_refuses_existing_file(wired, tmp_path):
+    path = tmp_path / "private" / "ledger.jsonl"
+    assert cli.main(["record", "--out", str(path)]) == 0
+    original = path.read_bytes()
+    assert cli.main(["record", "--out", str(path)]) != 0
+    assert path.read_bytes() == original
