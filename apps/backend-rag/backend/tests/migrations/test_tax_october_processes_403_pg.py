@@ -6,6 +6,7 @@ adds the columns and tables 403 reads. Synthetic emails only. The 23 rows are re
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import UTC, date, datetime
@@ -15,6 +16,7 @@ import asyncpg
 import pytest
 from fastapi import BackgroundTasks
 
+from backend.app.services.hr import delivery_bonus as bonus
 from backend.app.services.hr.delivery_bonus import payroll_award_date
 from backend.db.migration_base import extract_dependencies, split_migration_sql
 from backend.services.crm import practice_delivery as service
@@ -244,6 +246,134 @@ async def test_5_the_rollback_removes_untouched_rows_and_keeps_one_with_a_comple
         assert [r["id"] for r in left] == [row["id"]]
         assert left[0]["status"] == "completed"
         assert await conn.fetchval("SELECT count(*) FROM practices WHERE id IN (7, 8)") == 2
+
+
+async def _ready(conn) -> list[asyncpg.Record]:
+    await _prepare(conn)
+    await _seed(conn)
+    await _forward(conn)
+    return await _rows(conn)
+
+
+CHILDREN = {
+    "slot": (
+        "INSERT INTO practice_delivery_slots(practice_id,service_code,slot_key,waiver_reason,updated_by)"
+        " VALUES($1,$2,'k','n/a','t')"
+    ),
+    "completion": (
+        "INSERT INTO practice_delivery_completions(practice_id,service_code,delivered_by) VALUES($1,$2,'t')"
+    ),
+    "bonus_event": (
+        "INSERT INTO hr_delivery_bonus_events(practice_id,service_code,event_kind,earned_at,awarded_at)"
+        " VALUES($1,$2,'service_delivered',now(),now())"
+    ),
+    "ledger": (
+        "INSERT INTO hr_bonus_ledger(practice_id,employee_id,practice_type_code,amount_idr,awarded_at,status)"
+        " VALUES($1,10,$2,100000,now(),'approved')"
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", sorted(CHILDREN))
+async def test_5b_a_row_with_only_one_child_record_survives_the_rollback(pool, kind) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        rows = await _ready(conn)
+        plain, guarded = rows[0], rows[1]
+        await conn.execute("ALTER TABLE hr_bonus_ledger DISABLE TRIGGER USER")
+        assert guarded["status"] == "on_process"
+        await conn.execute(CHILDREN[kind], guarded["id"], guarded["code"])
+        await conn.execute(_parts()[1])
+        left = [r["id"] for r in await _rows(conn)]
+        assert left == [guarded["id"]], kind
+        assert plain["id"] not in left
+
+
+@pytest.mark.asyncio
+async def test_5c_a_waiver_in_flight_survives_the_rollback(pool) -> None:  # noqa: F811
+    """The writer holds the practice and inserts a slot; the rollback must wait for it and then keep the row."""
+    async with pool.acquire() as setup_conn:
+        rows = await _ready(setup_conn)
+    target = rows[0]
+    holder, rolling = await pool.acquire(), await pool.acquire()
+    tx = holder.transaction()
+    task = None
+    try:
+        await tx.start()
+        await holder.fetchrow("SELECT id FROM practices WHERE id=$1 FOR UPDATE", target["id"])
+        await holder.execute(CHILDREN["slot"], target["id"], target["code"])
+        backend = await rolling.fetchval("SELECT pg_backend_pid()")
+        task = asyncio.create_task(rolling.execute(_parts()[1]))
+        for _ in range(200):  # bounded: the rollback is blocked on the practice row lock
+            waiting = await pool.fetchval(
+                "SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1", backend
+            )
+            if waiting == "Lock":
+                break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("the rollback never waited on the practice lock")
+        await tx.commit()
+        await asyncio.wait_for(task, 10)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+        await pool.release(holder)
+        await pool.release(rolling)
+    async with pool.acquire() as conn:
+        left = [r["id"] for r in await _rows(conn)]
+        assert left == [target["id"]]
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM practice_delivery_slots WHERE practice_id=$1", target["id"]
+            )
+            == 1
+        )
+
+
+@pytest.mark.asyncio
+async def test_4b_the_stored_award_month_follows_the_opening_date(pool) -> None:  # noqa: F811
+    """The real receipt writer, a controlled first-proof instant, rows born by the migration."""
+    async with pool.acquire() as conn:
+        rows = await _ready(conn)
+        cases = [
+            (rows[0], datetime(2026, 12, 2, 4, tzinfo=UTC), "2026-11"),  # 12:00 Bali, Dec 2
+            (rows[1], datetime(2026, 12, 6, 4, tzinfo=UTC), "2026-12"),  # 12:00 Bali, Dec 6
+        ]
+        for row, instant, month in cases:
+            async with conn.transaction():
+                await conn.execute("UPDATE practices SET status='completed' WHERE id=$1", row["id"])
+                await conn.fetchrow("SELECT id FROM practices WHERE id=$1 FOR UPDATE", row["id"])
+                await bonus.record_delivery_bonus(
+                    conn, row["id"], row["code"], row["assigned_to"], "service_delivered",
+                    earned_at=instant,
+                )  # fmt: skip
+            stored = await conn.fetchrow(
+                """SELECT to_char(e.awarded_at AT TIME ZONE 'Asia/Makassar','YYYY-MM') AS event_month,
+                          to_char(l.awarded_at AT TIME ZONE 'Asia/Makassar','YYYY-MM') AS ledger_month,
+                          l.id AS ledger_id
+                   FROM hr_delivery_bonus_events e LEFT JOIN hr_bonus_ledger l ON l.practice_id=e.practice_id
+                   WHERE e.practice_id=$1""",
+                row["id"],
+            )
+            assert stored["ledger_id"] is not None
+            assert (stored["event_month"], stored["ledger_month"]) == (month, month)
+
+
+@pytest.mark.asyncio
+async def test_3d_a_row_that_cannot_be_inserted_raises_and_leaves_nothing(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await _prepare(conn)
+        await _seed(conn)
+        await conn.execute(
+            f"""CREATE FUNCTION skip_one() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN IF NEW.client_id = {BATCH[-1][0]} THEN RETURN NULL; END IF; RETURN NEW; END $$;
+                CREATE TRIGGER skip_one BEFORE INSERT ON practices
+                    FOR EACH ROW EXECUTE FUNCTION skip_one()"""
+        )
+        with pytest.raises(asyncpg.RaiseError, match="only 22 of 23"):
+            await _forward(conn)
+        assert await _rows(conn) == []
 
 
 async def _state(pool, practice_id: int, user: dict) -> dict:

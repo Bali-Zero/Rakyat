@@ -22,7 +22,7 @@
 -- squawk: one short INSERT of 23 rows into practices; no lock beyond the row inserts, no table rewrite, no
 -- constraint or index change.
 --
--- ROLLBACK, exactly: the rows carrying these keys that are still on_process, with no delivery slot, no
+-- ROLLBACK, exactly (locks the candidates first): the rows carrying these keys that are still on_process, with no delivery slot, no
 -- completion record and no bonus event, are deleted. A row that moved on keeps its state.
 DO $$
 DECLARE
@@ -80,19 +80,28 @@ BEGIN
           FROM jsonb_array_elements(batch) e
     LOOP
         reason := NULL;
-        IF NOT EXISTS (SELECT 1 FROM clients WHERE id = r.client_id) THEN
+        -- FOR SHARE: the reference rows stay as validated until this statement commits.
+        PERFORM 1 FROM clients WHERE id = r.client_id FOR SHARE;
+        IF NOT FOUND THEN
             reason := 'client missing';
-        ELSIF NOT EXISTS (SELECT 1 FROM companies WHERE id = r.company_id) THEN
-            reason := 'company missing';
-        ELSIF NOT EXISTS (SELECT 1 FROM client_company_links
-                           WHERE client_id = r.client_id AND company_id = r.company_id) THEN
-            reason := 'company not linked to the client';
-        ELSIF NOT EXISTS (SELECT 1 FROM practice_types WHERE code = r.code AND is_active) THEN
-            reason := 'practice type missing or inactive';
-        ELSIF NOT EXISTS (SELECT 1 FROM team_members
-                           WHERE id = r.member_id AND active IS TRUE
-                             AND lower(btrim(department)) = 'tax' AND NULLIF(btrim(email), '') IS NOT NULL) THEN
-            reason := 'team member missing, inactive, not tax or without an email';
+        END IF;
+        IF reason IS NULL THEN
+            PERFORM 1 FROM companies WHERE id = r.company_id FOR SHARE;
+            IF NOT FOUND THEN reason := 'company missing'; END IF;
+        END IF;
+        IF reason IS NULL THEN
+            PERFORM 1 FROM client_company_links WHERE client_id = r.client_id AND company_id = r.company_id FOR SHARE;
+            IF NOT FOUND THEN reason := 'company not linked to the client'; END IF;
+        END IF;
+        IF reason IS NULL THEN
+            PERFORM 1 FROM practice_types WHERE code = r.code AND is_active FOR SHARE;
+            IF NOT FOUND THEN reason := 'practice type missing or inactive'; END IF;
+        END IF;
+        IF reason IS NULL THEN
+            PERFORM 1 FROM team_members
+             WHERE id = r.member_id AND active IS TRUE AND lower(btrim(department)) = 'tax'
+               AND NULLIF(btrim(email), '') IS NOT NULL FOR SHARE;
+            IF NOT FOUND THEN reason := 'team member missing, inactive, not tax or without an email'; END IF;
         END IF;
         IF reason IS NOT NULL THEN
             RAISE EXCEPTION '403: client % company %: %; nothing inserted', r.client_id, r.company_id, reason;
@@ -120,11 +129,28 @@ BEGIN
         GET DIAGNOSTICS n = ROW_COUNT;
         inserted := inserted + n;
     END LOOP;
+    -- Postcondition: every one of the 23 keys exists now (a conflict with an earlier run counts as existing).
+    SELECT count(*) INTO present FROM practices
+     WHERE source_idempotency_key IN (
+         SELECT 'manual-tax:2026-10:' || (e ->> 0) || ':' || (e ->> 1) FROM jsonb_array_elements(batch) e);
+    IF present <> expected THEN
+        RAISE EXCEPTION '403: only % of % practices exist after the insert; nothing inserted', present, expected;
+    END IF;
     RAISE NOTICE '403: % of % practices inserted', inserted, expected;
 END $$;
 
 -- === ROLLBACK ===
 -- Only the untouched rows: still on_process, no delivery slot, no completion, no bonus event, no ledger row.
+-- The candidates are locked first (a writer holding a practice, such as a waiver, finishes before the guards
+-- are read); the DELETE is a fresh statement, so its guards see what that writer committed.
+DO $$
+BEGIN
+    IF to_regclass('practices') IS NULL THEN RETURN; END IF;
+    PERFORM 1 FROM practices
+     WHERE source_idempotency_key LIKE 'manual-tax:2026-10:%'
+       AND metadata -> 'manual_tax_process' ->> 'migration' = '403'
+     ORDER BY id FOR UPDATE;
+END $$;
 DO $$
 BEGIN
     IF to_regclass('practices') IS NULL THEN RETURN; END IF;
