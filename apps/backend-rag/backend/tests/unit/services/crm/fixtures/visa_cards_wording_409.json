@@ -109,7 +109,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. It must be translated into Indonesian by a sworn translator unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. It must be translated into Indonesian by a sworn translator unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -123,7 +123,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. It must be translated into Indonesian by a sworn translator unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. It must be translated into Indonesian by a sworn translator unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -137,7 +137,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -151,7 +151,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -165,7 +165,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -179,7 +179,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -193,7 +193,7 @@
    },
    "new": {
     "label": "Marriage certificate: the couple's, or the child's parents'",
-    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in English.",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
     "condition_text": null
    }
   },
@@ -711,7 +711,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
     "condition_text": null
    }
   },
@@ -725,7 +725,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
     "condition_text": null
    }
   },
@@ -739,7 +739,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
     "condition_text": null
    }
   },
@@ -753,7 +753,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
     "condition_text": null
    }
   },
@@ -767,7 +767,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
     "condition_text": null
    }
   },
@@ -781,7 +781,7 @@
    },
    "new": {
     "label": "Passport bio page, valid 6+ months",
-    "client_text": "Your passport photo page. The passport or travel document must be valid for at least 6 more months.",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
     "condition_text": null
    }
   },

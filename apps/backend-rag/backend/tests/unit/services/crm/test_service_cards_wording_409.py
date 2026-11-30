@@ -26,7 +26,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this migration, not a credential.
 LIST_SHA256 = (
-    "bf802a4e977a4bf85ac8aceab038f4742d561d90083838c55ebb28d493d012a7"  # pragma: allowlist secret
+    "d9fc99e6f00b2230d14cafcfa821e68d8c7c64d23e2c0a3eb014a829f65365ad"  # pragma: allowlist secret
 )
 FIELDS = ("label", "client_text", "condition_text")
 
@@ -43,8 +43,18 @@ def _halves() -> tuple[str, str]:
 
 
 def _statements(half: str) -> list[str]:
+    """The statements of a half, comment lines dropped, split on a `;` outside a quoted text."""
     code = "\n".join(line for line in half.splitlines() if not line.lstrip().startswith("--"))
-    return [s.strip() for s in code.split(";\n") if s.strip()]
+    statements: list[str] = []
+    start, quoted = 0, False
+    for position, char in enumerate(code):
+        if char == "'":
+            quoted = not quoted  # a doubled quote closes and reopens: the state is right after it
+        elif char == ";" and not quoted:
+            statements.append(code[start:position].strip())
+            start = position + 1
+    assert not quoted and not code[start:].strip()
+    return [s for s in statements if s]
 
 
 def _parse_row(line: str) -> list:
@@ -126,7 +136,10 @@ def test_the_migration_is_two_guarded_updates_of_the_documents_and_nothing_else(
             "d.condition_text IS NOT DISTINCT FROM v.old_condition_text::text",
         ):
             assert guard in statement, guard
-        assert "SET label = v.new_label, client_text = v.new_client_text" in statement
+        assert (
+            "SET label = v.new_label, client_text = v.new_client_text,\n"
+            "    condition_text = v.new_condition_text::text\nFROM (VALUES"
+        ) in statement
         assert "JOIN practice_types pt ON pt.code = v.code" in statement
     body = "\n".join(
         line for s in statements for line in s.splitlines() if not line.startswith("    ('")
@@ -141,6 +154,16 @@ def test_old_is_the_repository_record_of_every_row() -> None:
     for row in _rows():
         doc = _document(state, row)
         assert {k: doc[k] for k in FIELDS} == row["old"], (row["code"], row["document_type"])
+
+
+def test_the_change_is_in_the_words_only_in_the_sql_rows_too() -> None:
+    forward, rollback = _halves()
+    for half in (forward, rollback):
+        rows = _value_rows(half)
+        assert len(rows) == 57
+        for row in rows:
+            assert (row[4] is None) is (row[7] is None), row[:2]
+    assert any(";" in row[3] for row in _value_rows(forward))
 
 
 def test_the_change_is_in_the_words_only() -> None:
@@ -196,14 +219,14 @@ def test_one_paper_one_text_across_the_cards() -> None:
         texts[key][row["new"]["client_text"]].add(row["code"])
     drifting = {key: found for key, found in texts.items() if len(found) > 1}
     # The one declared exception: the passport rows that shared one old text split in exactly two
-    # groups, by what the source asks (6 months of every travel document on the D1 and D2 pages,
+    # groups, by what the source asks (6 months of a national passport and no number for another travel document on the D1 and D2 pages,
     # 12 months on the single-entry visas and D12). Any other split fails.
     assert [key[0] for key in drifting] == ["passport"]
     groups = sorted(sorted(codes) for codes in next(iter(drifting.values())).values())
     assert groups == sorted([sorted(SIX_MONTHS), sorted(TWELVE_MONTHS)])
 
 
-def test_after_the_migration_the_passport_text_says_the_months_its_source_asks() -> None:
+def test_after_the_migration_the_passport_text_promises_only_what_its_source_states() -> None:
     cards = _state(applied=True)
 
     def passports(code: str) -> list[dict]:
@@ -213,6 +236,9 @@ def test_after_the_migration_the_passport_text_says_the_months_its_source_asks()
         if code.startswith(("visa_d1_", "visa_d2_")):
             for d in passports(code):
                 assert "12" not in d["client_text"], code
+                assert "at least 6 more months" in d["client_text"], code
+                # No number is promised for a non-national travel document: no source states one.
+                assert "we will confirm" in d["client_text"], code
     for code in (*TWELVE_MONTHS, "visa_b1_voa"):
         assert passports(code), code
         for d in passports(code):

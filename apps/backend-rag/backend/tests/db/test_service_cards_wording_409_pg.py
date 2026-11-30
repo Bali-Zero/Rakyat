@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from backend.app.core.config import settings
+from backend.services.crm.card_documents import card_documents_for_practice
 from backend.services.crm.service_cards import seed_required_documents_from_card
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -242,3 +243,104 @@ async def test_a_new_practice_is_seeded_with_the_new_words_of_the_touched_rows(
                 row["new"]["label"],
                 row["new"]["client_text"],
             ), (code, row["document_type"])
+
+
+async def _edit(conn, code: str, document_type: str, **columns) -> None:
+    for column, value in columns.items():
+        await conn.execute(
+            f"UPDATE {SCHEMA}.service_card_documents d SET {column} = $3 "
+            f"FROM {SCHEMA}.practice_types pt WHERE pt.id = d.practice_type_id "
+            f"AND pt.code = $1 AND d.document_type = $2",
+            code,
+            document_type,
+            value,
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_rollback_without_the_forward_half_changes_nothing(db_tx) -> None:
+    await _after_408(db_tx)
+    before = await _state(db_tx)
+    assert await db_tx.execute(_halves(MIGRATION_409)[1]) == "UPDATE 0"
+    assert await _state(db_tx) == before
+
+
+@pytest.mark.asyncio
+async def test_a_row_edited_between_the_forward_half_and_the_rollback_keeps_the_edit(
+    db_tx,
+) -> None:
+    await _after_408(db_tx)
+    before = await _state(db_tx)
+    forward, rollback = _halves(MIGRATION_409)
+    await db_tx.execute(forward)
+    edited = ROWS[0]
+    await _edit(db_tx, edited["code"], edited["document_type"], client_text="Edited by hand.")
+    await db_tx.execute(rollback)
+    after = await _state(db_tx)
+    assert after["documents"][_key(edited)]["client_text"] == "Edited by hand."
+    expected = {key: dict(row) for key, row in before["documents"].items()}
+    expected[_key(edited)]["client_text"] = "Edited by hand."
+    assert after["documents"] == expected
+    assert after["cards"] == before["cards"]
+
+
+@pytest.mark.asyncio
+async def test_each_guard_alone_protects_a_row_edited_in_one_column_only(db_tx) -> None:
+    await _after_408(db_tx)
+    label_row = ROWS[0]
+    condition_row = next(
+        r for r in ROWS if r["code"] == "visa_c2_business" and r["document_type"] == "return_ticket"
+    )
+    always_row = next(
+        r
+        for r in ROWS
+        if r["old"]["condition_text"] is None
+        and _key(r) not in (_key(label_row), _key(condition_row))
+    )
+    await _edit(db_tx, label_row["code"], label_row["document_type"], label="Edited label")
+    await _edit(
+        db_tx, condition_row["code"], condition_row["document_type"], condition_text="only when x"
+    )
+    await _edit(
+        db_tx, always_row["code"], always_row["document_type"], condition_text="only when y"
+    )
+    left = [label_row, condition_row, always_row]
+    before = await _state(db_tx)
+    forward, rollback = _halves(MIGRATION_409)
+    await db_tx.execute(forward)
+    after = await _state(db_tx)
+    for row in left:
+        assert after["documents"][_key(row)] == before["documents"][_key(row)], _key(row)
+    assert after["documents"] == _expected(before, [r for r in ROWS if r not in left])
+    await db_tx.execute(rollback)
+    assert await _state(db_tx) == before
+
+
+@pytest.mark.asyncio
+async def test_a_conditional_touched_row_is_offered_to_a_consultant_in_its_new_words(
+    db_tx, monkeypatch
+) -> None:
+    await _after_408(db_tx)
+    await db_tx.execute(_halves(MIGRATION_409)[0])
+    await db_tx.execute(SLOTS_DDL)
+    await db_tx.execute(
+        f"CREATE TABLE {SCHEMA}.practices (id serial PRIMARY KEY, status text, "
+        f"practice_type_id integer)"
+    )
+    type_id = await db_tx.fetchval(
+        f"SELECT id FROM {SCHEMA}.practice_types WHERE code = 'visa_c2_business'"
+    )
+    practice_id = await db_tx.fetchval(
+        f"INSERT INTO {SCHEMA}.practices (status, practice_type_id) VALUES ('in_progress', $1) "
+        f"RETURNING id",
+        type_id,
+    )
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", "*")
+    row = next(
+        r for r in ROWS if r["code"] == "visa_c2_business" and r["document_type"] == "return_ticket"
+    )
+    assert row["new"]["condition_text"] is not None
+    offers = await card_documents_for_practice(db_tx, practice_id)
+    assert offers is not None and offers["available"] is True
+    offered = {d["document_type"]: d for d in offers["documents"]}["return_ticket"]
+    assert {k: offered[k] for k in FIELDS} == row["new"]
