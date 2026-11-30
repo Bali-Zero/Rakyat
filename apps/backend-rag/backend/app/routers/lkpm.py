@@ -68,9 +68,11 @@ LKPM_ASSIGNEES: set[str] = {
     "candra@balizero.com",
 }
 
-# LKPM staff who are NOT assignees: they read and operate the cross-client LKPM
-# surface but never own a report, so they stay out of LKPM_ASSIGNEES (the
-# assign picker, the reminder recipients and the DB CHECK of migration 093).
+# LKPM staff who are NOT assignees: they READ the cross-client LKPM surface
+# (drafts, ready packs, receipts, batch, alerts, history) and change nothing.
+# Every staff write goes through `_require_lkpm_operator`, which refuses them,
+# and they stay out of LKPM_ASSIGNEES (the assign picker, the reminder
+# recipients and the DB CHECK of migration 093).
 # Owner decision 2026-12-01: the Tax Responsible, who monitors the tax
 # department from the setup team.
 LKPM_STAFF_VIEWERS: frozenset[str] = frozenset({"ari.firda@balizero.com"})
@@ -127,6 +129,18 @@ def _require_lkpm_staff(current_user: Any, *, conceal_target: bool = True) -> di
     raise HTTPException(status_code=403, detail="Not authorized for LKPM staff operation")
 
 
+def _require_lkpm_operator(current_user: Any) -> dict[str, Any]:
+    """Authorize a staff WRITE: LKPM staff, minus the read-only staff viewers.
+
+    A CRM admin who is also listed as a viewer keeps the admin's write access.
+    """
+    user = _require_lkpm_staff(current_user)
+    email = str(user.get("email") or "").strip().lower()
+    if email in LKPM_STAFF_VIEWERS and not is_crm_admin(user):
+        raise HTTPException(status_code=403, detail="LKPM staff viewers are read-only")
+    return user
+
+
 _CLIENT_RECEIPT_FIELDS = (
     "id",
     "lkpm_report_id",
@@ -170,7 +184,7 @@ async def save_client_config(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
     """Save or update LKPM client configuration (investment plan, Jurnal keys)."""
-    _require_lkpm_staff(current_user)
+    _require_lkpm_operator(current_user)
     service = _get_service(db_pool)
     try:
         config_id = await service.save_client_config(config)
@@ -272,7 +286,7 @@ async def sync_jurnal(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
     """Pull data from Jurnal.id and create/update LKPM draft."""
-    _require_lkpm_staff(current_user)
+    _require_lkpm_operator(current_user)
     resolved_quarter = (
         quarter
         if quarter is not None and quarter.strip()
@@ -379,7 +393,7 @@ async def validate_draft(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
     """Validate an LKPM draft."""
-    _require_lkpm_staff(current_user)
+    _require_lkpm_operator(current_user)
     service = _get_service(db_pool)
     try:
         result = await service.validate_draft(draft_id)
@@ -503,7 +517,7 @@ async def mark_submitted(
     """Team marks LKPM as submitted to OSS."""
     from backend.services.compliance.lkpm_service import LKPMSubmissionConflict
 
-    actor = _require_lkpm_staff(current_user)
+    actor = _require_lkpm_operator(current_user)
     actor_email = str(actor.get("email") or "").strip().lower()
     service = _get_service(db_pool)
     try:
@@ -533,7 +547,7 @@ async def upload_receipt(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
     """Upload OSS receipt for a submitted LKPM."""
-    _require_lkpm_staff(current_user)
+    _require_lkpm_operator(current_user)
     resolved_receipt_number = (
         receipt_number
         if receipt_number is not None and receipt_number.strip()
@@ -984,7 +998,7 @@ async def generate_ready_pack_pdf(
     from backend.services.compliance.exceptions import LkpmValidationError
     from backend.services.compliance.lkpm_ready_pack import LkpmReadyPack
 
-    current_user = _require_lkpm_staff(current_user)
+    current_user = _require_lkpm_operator(current_user)
 
     period = (body.period or "").strip()
     if not period:
