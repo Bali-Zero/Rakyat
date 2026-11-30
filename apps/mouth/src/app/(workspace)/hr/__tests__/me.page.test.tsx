@@ -260,6 +260,20 @@ describe("My HR page (/hr/me), off-payroll viewer", () => {
 });
 
 describe("My HR page (/hr/me)", () => {
+  it("retains a marked snapshot on a temporary failure but clears it if access is refused", async () => {
+    await loaded("A", overview("A"));
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(pendingOverview).toHaveLength(2));
+    await act(async () => pendingOverview[1].resolve({}, 503));
+    expect(screen.getByText(/Showing the last HR update/)).toBeVisible();
+    expect(shown("Made")).not.toBeNull();
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(pendingOverview).toHaveLength(3));
+    await act(async () => pendingOverview[2].resolve({}, 403));
+    expect(shown("Made")).toBeNull();
+    expect(screen.queryByText(/Showing the last HR update/)).toBeNull();
+  });
+
   it("refreshes the delivery desk and the personal ledger when HR approves in another session", async () => {
     vi.useFakeTimers();
     try {

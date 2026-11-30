@@ -150,6 +150,7 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
   useEffect(() => {
     let live = true;
     async function read(owner: SessionIdentity) {
+      let deskLoaded = false;
       try {
         const res = await api.requestWithCredential<Desk>(
           "/api/hr/me/delivery-desk",
@@ -160,6 +161,7 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
           setError(true);
           return;
         }
+        deskLoaded = true;
         setError(false);
         setPayrollConfirmed(res.data.on_payroll);
         setBound({ data: res.data });
@@ -227,7 +229,8 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
         if (!live) return;
         if (
           err instanceof ApiError &&
-          [401, 403, 404].includes(err.statusCode)
+          (err.statusCode === 401 ||
+            (!deskLoaded && [403, 404].includes(err.statusCode)))
         ) {
           setBound(null);
           setPayrollConfirmed(false);

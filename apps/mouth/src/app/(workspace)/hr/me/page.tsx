@@ -47,7 +47,7 @@ type Me = MyHrOverview;
 
 type Load =
   | { kind: "loading" }
-  | { kind: "ready"; me: Me }
+  | { kind: "ready"; me: Me; stale?: boolean }
   | { kind: "no-record" }
   | { kind: "changed" }
   | { kind: "error" };
@@ -96,12 +96,29 @@ export default function MyHrPage() {
         })
         .catch((err: unknown) => {
           if (!live) return;
-          setSlot({
-            owner: identity,
-            load:
-              err instanceof ApiError && err.statusCode === 404
-                ? { kind: "no-record" }
-                : { kind: "error" },
+          setSlot((previous) => {
+            const transient =
+              !(err instanceof ApiError) ||
+              err.statusCode === 0 ||
+              err.statusCode === 429 ||
+              err.statusCode >= 500;
+            if (
+              transient &&
+              previous.load.kind === "ready" &&
+              isSameIdentity(previous.owner, identity)
+            ) {
+              return {
+                owner: identity,
+                load: { ...previous.load, stale: true },
+              };
+            }
+            return {
+              owner: identity,
+              load:
+                err instanceof ApiError && err.statusCode === 404
+                  ? { kind: "no-record" }
+                  : { kind: "error" },
+            };
           });
         }),
     );
@@ -174,6 +191,11 @@ export default function MyHrPage() {
         )}
       </header>
 
+      {load.kind === "ready" && load.stale && (
+        <p role="status" className={SOFT}>
+          Showing the last HR update. Retrying the connection.
+        </p>
+      )}
       <DeliveryBonusDesk />
       {ends !== null && ends >= 0 && ends <= 120 && (
         <div
