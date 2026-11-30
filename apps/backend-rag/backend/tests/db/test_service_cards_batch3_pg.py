@@ -216,6 +216,41 @@ async def test_a_card_that_existed_before_is_left_as_it_was_in_both_directions(d
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("active", [False, True])
+async def test_a_card_that_existed_before_with_no_row_is_kept_by_the_rollback(
+    db_tx, active: bool
+) -> None:
+    await _after_408(db_tx)
+    old = BATCH_CODES[1]
+    await db_tx.execute(
+        f"INSERT INTO {SCHEMA}.service_cards (practice_type_id, block, active, updated_by, "
+        f"updated_at) SELECT id, 'visa', $2, 'someone', '2020-01-01T00:00:00+00' "
+        f"FROM {SCHEMA}.practice_types WHERE code = $1",
+        old,
+        active,
+    )
+    card = f"SELECT sc.* FROM {SCHEMA}.service_cards sc JOIN {SCHEMA}.practice_types pt ON pt.id = sc.practice_type_id WHERE pt.code = $1"
+    rows = f"SELECT count(*) FROM {SCHEMA}.service_card_documents d JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id WHERE pt.code = $1"
+    before = dict(await db_tx.fetchrow(card, old))
+    state_before = await _state(db_tx)
+    assert state_before[old]["documents"] == []
+    forward, rollback = _halves(MIGRATION_411)
+
+    await db_tx.execute(forward)
+    after = await db_tx.fetchrow(card, old)
+    assert after is not None, "the forward half deleted a card that existed before this migration"
+    assert dict(after) == before
+    assert await db_tx.fetchval(rows, old) == 0
+
+    await db_tx.execute(rollback)
+    after = await db_tx.fetchrow(card, old)
+    assert after is not None, "the rollback deleted a card that existed before this migration"
+    assert dict(after) == before
+    assert await db_tx.fetchval(rows, old) == 0
+    assert await _state(db_tx) == state_before
+
+
+@pytest.mark.asyncio
 async def test_a_reviewer_row_keeps_its_card_through_the_rollback(db_tx) -> None:
     await _after_408(db_tx)
     before = await _state(db_tx)
