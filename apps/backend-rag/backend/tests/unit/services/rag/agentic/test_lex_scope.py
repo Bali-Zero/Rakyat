@@ -900,7 +900,7 @@ async def test_share_fallbacks_serve_the_mode_off_output_and_the_pr2_line(
     assert served == [
         f"legal_lex_v1 served mode=on scope=federated hits=0 dropped=0 lead=0 kept=0 fallback={kind}"
     ]
-    assert rule_spy.calls == 0
+    assert rule_spy.calls == 1  # read once, before the fetch, to size it
 
 
 def share_world():
@@ -1142,3 +1142,63 @@ def test_share_positions_keeps_a_non_dict_chunk_where_it_was():
     base = [row, chunk("L1", "legal_unified", "PP_9_2099")]
     got, slots, _ = lex_scope.share_positions(base, 8, [chunk("x", "legal_lex_v1")], frozenset())
     assert got[0] is row and heads(got) == ["row", "x"] and slots == 1
+
+
+# --- share takes the whole reranked pool (PR-5) --------------------------------------------
+
+
+def test_the_share_limit_is_the_rerank_pool():
+    assert lex_scope.SHARE_LIMIT == lex_served.RERANK_POOL == 50
+
+
+@pytest.mark.parametrize(
+    "single,top_k,share_rule,want",
+    [
+        (True, 8, False, 5),
+        (True, 8, True, 5),
+        (True, 3, False, 3),
+        (True, 1, True, 1),
+        (False, 8, False, 5),
+        (False, 3, False, 5),
+        (False, 8, True, 50),
+        (False, 3, True, 50),
+    ],
+)
+def test_fetch_limit_table(single, top_k, share_rule, want):
+    assert lex_scope.fetch_limit(single, top_k, share_rule) == want
+
+
+@pytest.mark.parametrize(
+    "rule,kwargs,want",
+    [
+        ("share", {"top_k": 8}, 50),
+        ("merge", {"top_k": 8}, 5),
+        ("share", {"top_k": 3, "collection": "legal_unified"}, 3),
+        ("merge", {"top_k": 3, "collection": "legal_unified"}, 3),
+        ("share", {"top_k": 8, "collection": "legal_unified"}, 5),
+    ],
+)
+async def test_the_tool_fetches_the_limit_its_rule_asks_for(
+    monkeypatch, lex_on, rule, kwargs, want
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", rule)
+    spy = install(monkeypatch, Spy(HITS))
+    await run(VectorSearchTool(retriever(share_world())), **kwargs)
+    assert spy.calls == [(QUESTION, want)]
+
+
+def test_share_positions_fills_the_second_slot_from_the_longer_lex_list():
+    header = "[UU 1/2099 · Judul panjang yang sama untuk semua pasal dari satu norma, lebih dari seratus huruf · "
+    same = [chunk(f"{header}Pasal {n}] isi", "legal_lex_v1", "UU-1-2099") for n in range(1, 6)]
+    new = chunk("[PP 9/2099 · Judul lain · Pasal 1] isi", "legal_lex_v1", "PP-9-2099")
+    assert len({c["text"][:100] for c in same}) == 1
+    base = [
+        chunk("a", "visa_oracle"),
+        chunk("L1", "legal_unified", "PP_9_2099"),
+        chunk("L2", "legal_unified", "PP_8_2099"),
+    ]
+    got, _, _ = lex_scope.share_positions(base, 8, same, frozenset())
+    # Five hits, one head: the second slot falls back to a legal_unified chunk.
+    assert heads(got) == ["a", same[0]["text"], "L1"]
+    got, _, _ = lex_scope.share_positions(base, 8, [*same, new], frozenset())
+    assert heads(got) == ["a", same[0]["text"], new["text"]]

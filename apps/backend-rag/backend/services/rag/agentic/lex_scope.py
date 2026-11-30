@@ -21,6 +21,9 @@ Mode = Literal["off", "founder", "on"]
 Rule = Literal["merge", "share"]
 FOUNDER_ROLES = ("Founder", "admin")
 SERVE_TIMEOUT_SECONDS = 6.0
+# The `share` rule receives the whole reranked pool, so it must equal `lex_served.RERANK_POOL`
+# (lex_served is imported lazily here, so it is not imported at module level to compare).
+SHARE_LIMIT = 50
 
 _allowed: ContextVar[bool] = ContextVar("legal_lex_v1_allowed", default=False)
 _bad_mode_logged = False
@@ -144,6 +147,13 @@ async def superseded_ids() -> Mapping[str, frozenset[str]]:
         else:
             logger.warning("legal_lex_v1 supersedes unavailable: %s", failure)
     return _supersedes
+
+
+def fetch_limit(single: bool, top_k: int, share_rule: bool) -> int:
+    """Lex hits to fetch: `min(5, top_k)` for one target, the whole pool under `share`, else 5."""
+    if single:
+        return min(5, top_k)
+    return SHARE_LIMIT if share_rule else 5
 
 
 async def fetch(question: str, limit: int) -> tuple[list[dict], str]:

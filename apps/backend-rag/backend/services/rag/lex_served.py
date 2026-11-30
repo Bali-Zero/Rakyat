@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 QDRANT_TIMEOUT_SECONDS = 3
 VOYAGE_TIMEOUT_SECONDS = 3.0
 RERANK_MODEL = "rerank-3"
-RERANK_POOL = 20
+RERANK_POOL = 50
 RERANK_TIMEOUT_SECONDS = 2.0
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
