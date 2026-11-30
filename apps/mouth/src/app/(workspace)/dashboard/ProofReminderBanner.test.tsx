@@ -6,13 +6,13 @@ import { ProofReminderBanner } from "./ProofReminderBanner";
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: { request: mocks.request } }));
 
-function ui() {
+function ui(memberId?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return (
     <QueryClientProvider client={client}>
-      <ProofReminderBanner identity="tm-a@example.test" />
+      <ProofReminderBanner identity="tm-a@example.test" memberId={memberId} />
     </QueryClientProvider>
   );
 }
@@ -97,5 +97,16 @@ describe("ProofReminderBanner", () => {
     await waitFor(() => expect(mocks.request).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
+  });
+
+  it("reads another member's reminder from the member route", async () => {
+    mocks.request.mockResolvedValue(
+      reply([{ id: 11, client: "Client A", service: "KITAS" }]),
+    );
+    render(ui("member b"));
+    await screen.findByTestId("proof-reminder-banner");
+    expect(mocks.request).toHaveBeenCalledWith(
+      "/api/hr/people/member%20b/proof-reminder",
+    );
   });
 });

@@ -18,10 +18,22 @@ import { FOCUS } from "./r19";
 /** Same family as the delivery desk (/api/hr/me/delivery-desk). */
 export const PROOF_REMINDER_PATH = "/api/hr/me/proof-reminder";
 
-export function ProofReminderBanner({ identity }: { identity: string }) {
+export function ProofReminderBanner({
+  identity,
+  memberId,
+}: {
+  identity: string;
+  /** Another member's reminder, for an allowed viewer; absent = the viewer's own. */
+  memberId?: string;
+}) {
   const { data, isError } = useQuery<ProofReminder>({
-    queryKey: ["hr-proof-reminder", identity],
-    queryFn: () => api.request<ProofReminder>(PROOF_REMINDER_PATH),
+    queryKey: ["hr-proof-reminder", identity, memberId ?? "me"],
+    queryFn: () =>
+      api.request<ProofReminder>(
+        memberId
+          ? `/api/hr/people/${encodeURIComponent(memberId)}/proof-reminder`
+          : PROOF_REMINDER_PATH,
+      ),
     staleTime: 60_000,
     retry: false,
     enabled: Boolean(identity),

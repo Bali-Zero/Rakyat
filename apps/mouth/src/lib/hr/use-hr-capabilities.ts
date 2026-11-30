@@ -13,6 +13,7 @@ export const NO_CAPABILITIES: HrCapabilities = {
   hr_edit: false,
   hr_card_write: false,
   hr_payroll_write: false,
+  member_desk_view: false,
 };
 
 export interface HrCapabilitiesState {

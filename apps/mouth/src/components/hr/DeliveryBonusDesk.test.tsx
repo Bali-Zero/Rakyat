@@ -570,4 +570,55 @@ describe("DeliveryBonusDesk", () => {
     expect(screen.getByText("1 · Month closed · HR review")).toBeVisible();
     expect(screen.queryByText(/payroll/i)).toBeNull();
   });
+
+  describe("another member's desk", () => {
+    const member = { id: "employee-b", name: "Bee" };
+
+    it("reads the member's route, names them, and offers no goal edit", async () => {
+      mocks.request.mockResolvedValue({
+        sentSub: "employee-a",
+        data: { ...desk(), team_member_id: "employee-b" },
+      });
+      render(<DeliveryBonusDesk member={member} />);
+      expect(
+        await screen.findByRole("heading", { name: "Delivery bonuses · Bee" }),
+      ).toBeInTheDocument();
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+      expect(mocks.request).toHaveBeenCalledWith(
+        "/api/hr/people/employee-b/delivery-desk",
+      );
+      expect(
+        screen.queryByRole("button", { name: /personal goal/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("drops an answer that names anyone but the member asked for", async () => {
+      mocks.request.mockResolvedValue({
+        sentSub: "employee-a",
+        data: { ...desk(), team_member_id: "employee-c" },
+      });
+      render(<DeliveryBonusDesk member={member} />);
+      expect(
+        await screen.findByRole("button", {
+          name: "Reload my delivery bonuses",
+        }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    });
+
+    it("says so when the member is not on payroll", async () => {
+      mocks.request.mockResolvedValue({
+        sentSub: "employee-a",
+        data: {
+          team_member_id: "employee-b",
+          month: "2026-11-01",
+          on_payroll: false,
+        },
+      });
+      render(<DeliveryBonusDesk member={member} />);
+      expect(await screen.findByTestId("member-desk-empty")).toHaveTextContent(
+        "Bee is not on payroll",
+      );
+    });
+  });
 });
