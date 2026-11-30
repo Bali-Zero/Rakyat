@@ -13,6 +13,11 @@ import { describe, expect, it } from "vitest";
 const ARTICLES = [
   "immigration/e25b-director-kitas-guide.mdx",
   "property/property-via-pt-pma-indonesia.mdx",
+  "business/company-domicile-guide.mdx",
+  "business/foreign-company-incorporation-steps.mdx",
+  "business/indonesia-tightens-pma-rules-what-foreign-investors-must-know.mdx",
+  "business/bali-property-foreigners-lease-hak-pakai-pt-pma.mdx",
+  "business/indonesia-virtual-office-rule-plans-bali-pt-pma-checks.mdx",
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
