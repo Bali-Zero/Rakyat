@@ -161,7 +161,7 @@ async def served_search(question: str, limit: int, *, on: date, cfg) -> list[dic
     return _format(await _reranked(question, pool, limit, cfg))
 
 
-def rerank_on(cfg) -> bool:
+def rerank_on(cfg: Any) -> bool:
     """`LEGAL_LEX_V1_RERANK`: `on` or `off`; any other value serves `off`, logged once."""
     global _rerank_warned
     value = str(cfg.legal_lex_v1_rerank).strip().lower()
@@ -185,7 +185,7 @@ def _rerank_order(response: httpx.Response, size: int) -> list[int]:
     return [row["index"] for row in ranked]
 
 
-async def _reranked(question: str, pool: list, limit: int, cfg) -> list:
+async def _reranked(question: str, pool: list, limit: int, cfg: Any) -> list:
     """The `limit` pool hits `rerank-3` ranks highest; the pool's RRF head on any failure."""
     if len(pool) <= 1:
         logger.info("legal_lex_v1 rerank=skipped pool=%d moved=0 ms=0", len(pool))
