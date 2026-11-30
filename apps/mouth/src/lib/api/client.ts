@@ -16,6 +16,7 @@ import {
   notifySessionChanged,
 } from "@/lib/auth/session-signal";
 import { logger } from "@/lib/logger";
+import { isGlobalAdmin } from "@/lib/auth/owner";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
 import { ApiError } from "./error-handler";
 
@@ -329,8 +330,16 @@ export class ApiClientBase implements IApiClient {
     }
   }
 
+  /**
+   * UI gating only, by job title OR by the global admin email list — the two
+   * ways the backend's own admin checks admit someone. Title alone used to
+   * bounce an admin-by-email off pages the backend opens to them.
+   */
   isAdmin(): boolean {
-    return isWorkspaceAdminRole(this.userProfile?.role);
+    return (
+      isWorkspaceAdminRole(this.userProfile?.role) ||
+      isGlobalAdmin(this.userProfile?.email)
+    );
   }
 
   /**

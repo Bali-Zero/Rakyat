@@ -17,6 +17,9 @@ export interface NavItem {
 
 export interface NavSection {
   title?: string;
+  // Workspace rail only: the group folds behind its title, closed until the
+  // member opens it (remembered per browser) or lands on one of its pages.
+  collapsible?: boolean;
   items: NavItem[];
 }
 
@@ -79,6 +82,7 @@ export const navigation: NavSection[] = [
   },
   {
     title: "ADMIN",
+    collapsible: true,
     items: [
       { title: "Second Home", href: "/second-home", access: "admin" },
       { title: "GARUDA VOA", href: "/garuda-voa", access: "admin" },

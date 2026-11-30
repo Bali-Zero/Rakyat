@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getCapabilities, type HrCapabilities } from "@/lib/api/hr/hr";
 import { AppSidebar } from "./AppSidebar";
@@ -47,7 +47,14 @@ function capabilities(accounting_admin: boolean): HrCapabilities {
   };
 }
 
+const openAdminGroup = () => {
+  const toggle = screen.queryByRole("button", { name: "ADMIN" });
+  if (toggle && toggle.getAttribute("aria-expanded") === "false")
+    fireEvent.click(toggle);
+};
+
 beforeEach(() => {
+  window.localStorage.clear();
   mockedGetCapabilities.mockReset();
   mockedGetCapabilities.mockResolvedValue(capabilities(false));
 });
@@ -525,6 +532,7 @@ describe("AppSidebar accounting entry", () => {
 
     it("is offered every item of the config, each exactly once", () => {
       const { container } = renderSidebar(OWNER);
+      openAdminGroup();
       const rendered = [...container.querySelectorAll("nav a[href]")]
         .map(
           (a) =>
@@ -566,6 +574,7 @@ describe("AppSidebar per-member rail", () => {
         navigationConfig={navigation}
       />,
     );
+    openAdminGroup();
     const list = [...container.querySelectorAll("nav a[href]")].map((a) =>
       a.getAttribute("href"),
     );
@@ -592,6 +601,14 @@ describe("AppSidebar per-member rail", () => {
     // Sections left empty are not rendered at all.
     expect(text).not.toContain("COMPLIANCE");
     expect(text).not.toContain("ADMIN");
+    // COMPANY is down to Partners alone: the row stays, its title does not.
+    expect(text).not.toContain("COMPANY");
+  });
+
+  it("a staff viewer the backend admits to LKPM is offered LKPM", () => {
+    expect(hrefs("ari.firda@balizero.com", "Team Leader").list).toContain(
+      "/lkpm",
+    );
   });
 
   it("an LKPM assignee gets LKPM on top of the common items, and no Obligations", () => {
@@ -629,6 +646,73 @@ describe("AppSidebar per-member rail", () => {
   });
 });
 
+describe("AppSidebar collapsible ADMIN group", () => {
+  const renderAdmin = () =>
+    render(
+      <AppSidebar
+        user={{ name: "Zero", email: "zero@balizero.com" }}
+        onLogout={() => undefined}
+        navigationConfig={navigation}
+      />,
+    );
+
+  it("starts closed: the title is a button and no admin row is rendered", () => {
+    renderAdmin();
+    const toggle = screen.getByRole("button", { name: "ADMIN" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("link", { name: "Second Home" }),
+    ).not.toBeInTheDocument();
+    // The rest of the rail is untouched by the fold.
+    expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("opens on click, shows its rows and remembers the choice", () => {
+    const first = renderAdmin();
+    fireEvent.click(screen.getByRole("button", { name: "ADMIN" }));
+    expect(screen.getByRole("button", { name: "ADMIN" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(
+      screen.getByRole("link", { name: "Second Home" }),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    // A fresh mount reads the remembered state.
+    renderAdmin();
+    return waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Second Home" }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it("closes again on a second click", () => {
+    renderAdmin();
+    const toggle = screen.getByRole("button", { name: "ADMIN" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("link", { name: "Second Home" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("a non-admin has no ADMIN button at all (innocence)", () => {
+    render(
+      <AppSidebar
+        user={{ name: "Member", email: "member@example.test" }}
+        onLogout={() => undefined}
+        navigationConfig={navigation}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "ADMIN" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("AppSidebar active row on nested routes", () => {
   it("marks only the longest matching item", async () => {
     vi.resetModules();
@@ -642,6 +726,11 @@ describe("AppSidebar active row on nested routes", () => {
         onLogout={() => undefined}
         navigationConfig={navigation}
       />,
+    );
+    // The group holding the current page is open without any click.
+    expect(screen.getByRole("button", { name: "ADMIN" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
     );
     const classes = (name: string) =>
       screen.getByRole("link", { name }).className.split(/\s+/);
