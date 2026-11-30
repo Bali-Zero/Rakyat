@@ -22,7 +22,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
 BATCH_SHA256 = (
-    "c87464cc449c0a476d976d228895d3414339e28379694fc77c4ee831fb58a065"  # pragma: allowlist secret
+    "e2e74ac621c26b4ef9610b83b6fdace7fe60c5f4a8d531c5114eb5c8fd75873f"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 
@@ -183,7 +183,7 @@ def test_the_migration_is_data_only_and_keeps_reviewer_rows() -> None:
     )
     for word in ("CREATE ", "ALTER ", "DROP ", "TRUNCATE ", "GRANT "):
         assert word not in statements_only.upper(), word
-    assert "visa_type_code" not in statements_only
+    assert "visa_type_code" not in statements_only.lower()
     assert MIGRATION.read_text(encoding="utf-8").startswith("-- depends: 396\n")
     # Exactly four statements, the cards first: the lock order of the document-request loop.
     activate, delete, insert, move = [s for s in forward.split(";\n") if s.strip()]

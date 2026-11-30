@@ -144,44 +144,60 @@ async def test_rollback_restores_what_396_seeded(db_tx) -> None:
 @pytest.mark.asyncio
 async def test_a_reviewer_row_survives_both_directions_and_wins_its_key(db_tx) -> None:
     await _after_396(db_tx)
-    card = next(c for c in BATCH if len(c["documents"]) > 2)
-    taken = card["documents"][1]["document_type"]
-    # A reviewer row under a key the new list also has, and one under a key of its own.
-    await db_tx.execute(
-        f"DELETE FROM {SCHEMA}.service_card_documents d USING {SCHEMA}.practice_types pt "
-        f"WHERE pt.id = d.practice_type_id AND pt.code = $1 AND d.document_type = $2",
-        card["code"],
-        taken,
-    )
-    # The positions the document-request loop gives on a card with few rows: inside the new list.
-    await _request_row(db_tx, card["code"], taken, 1)
-    await _request_row(db_tx, card["code"], "zz_reviewer_only", 2)
+    # The longest and the shortest list of the batch, and one card outside it.
+    long_card = max(BATCH, key=lambda c: len(c["documents"]))
+    short_card = min(BATCH, key=lambda c: len(c["documents"]))
+    outside = next(c for c in SEED if c["code"] not in BATCH_CODES and c["documents"])
+    assert len(long_card["documents"]) > len(short_card["documents"]) > 1
+    taken = {c["code"]: c["documents"][1]["document_type"] for c in (long_card, short_card)}
+    for card in (long_card, short_card):
+        # A reviewer row under a key the new list also has, and one under a key of its own, at the
+        # positions the document-request loop gives on a card with few rows: inside the new list.
+        await db_tx.execute(
+            f"DELETE FROM {SCHEMA}.service_card_documents d USING {SCHEMA}.practice_types pt "
+            f"WHERE pt.id = d.practice_type_id AND pt.code = $1 AND d.document_type = $2",
+            card["code"],
+            taken[card["code"]],
+        )
+        await _request_row(db_tx, card["code"], taken[card["code"]], 1)
+        await _request_row(db_tx, card["code"], "zz_reviewer_only", 2)
+    await _request_row(db_tx, outside["code"], "zz_reviewer_elsewhere", 1)
     forward, rollback = _halves("405_service_cards_held_batch_1.sql")
 
     await db_tx.execute(forward)
-    documents = (await _state(db_tx))[card["code"]]["documents"]
-    reviewer = [d for d in documents if d["created_by"] == "reviewer"]
-    assert [(d["document_type"], d["source"], d["label"]) for d in reviewer] == [
-        (taken, "request", "Reviewer label"),
-        ("zz_reviewer_only", "request", "Reviewer label"),
+    state = await _state(db_tx)
+    for card in (long_card, short_card):
+        documents = state[card["code"]]["documents"]
+        reviewer = [d for d in documents if d["created_by"] == "reviewer"]
+        assert [(d["document_type"], d["source"], d["label"]) for d in reviewer] == [
+            (taken[card["code"]], "request", "Reviewer label"),
+            ("zz_reviewer_only", "request", "Reviewer label"),
+        ], card["code"]
+        listed = [d for d in documents if d["created_by"] == "migration_405"]
+        assert [d["document_type"] for d in listed] == [
+            d["document_type"]
+            for d in card["documents"]
+            if d["document_type"] != taken[card["code"]]
+        ], card["code"]
+        # The reviewer's rows sit right after this card's own list, in their own order.
+        last = len(card["documents"])
+        assert [d["sort_order"] for d in reviewer] == [last + 1, last + 2], card["code"]
+        assert documents == listed + reviewer, card["code"]
+    elsewhere = [d for d in state[outside["code"]]["documents"] if d["created_by"] == "reviewer"]
+    assert [(d["document_type"], d["sort_order"]) for d in elsewhere] == [
+        ("zz_reviewer_elsewhere", 1)
     ]
-    listed = [d for d in documents if d["created_by"] == "migration_405"]
-    assert [d["document_type"] for d in listed] == [
-        d["document_type"] for d in card["documents"] if d["document_type"] != taken
-    ]
-    # The reviewer's rows sit after the list, in their own order, and no position is shared.
-    positions = [d["sort_order"] for d in documents]
-    assert len(positions) == len(set(positions))
-    assert documents == listed + reviewer
 
     await db_tx.execute(rollback)
-    documents = (await _state(db_tx))[card["code"]]["documents"]
-    assert sorted(d["document_type"] for d in documents if d["created_by"] == "reviewer") == sorted(
-        [taken, "zz_reviewer_only"]
-    )
-    assert not [d for d in documents if d["created_by"] == "migration_405"]
-    positions = [d["sort_order"] for d in documents]
-    assert len(positions) == len(set(positions))
+    state = await _state(db_tx)
+    for card in (long_card, short_card):
+        documents = state[card["code"]]["documents"]
+        assert sorted(
+            d["document_type"] for d in documents if d["created_by"] == "reviewer"
+        ) == sorted([taken[card["code"]], "zz_reviewer_only"]), card["code"]
+        assert not [d for d in documents if d["created_by"] == "migration_405"], card["code"]
+        positions = [d["sort_order"] for d in documents]
+        assert len(positions) == len(set(positions)), card["code"]
 
 
 @pytest.mark.asyncio
