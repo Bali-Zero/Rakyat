@@ -250,6 +250,104 @@ describe("PracticeCockpitCards", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it.each(["a", "1", " ", "Tab", "ArrowUp"])(
+    "leaves a price edit open and unsaved on the key %j",
+    (key) => {
+      const cancel = vi.fn();
+      const save = vi.fn();
+      render(
+        money({
+          editingPrice: "quoted",
+          onCancelPriceEdit: cancel,
+          onSavePrice: save,
+          priceValue: "222",
+        }),
+      );
+
+      expect(
+        fireEvent.keyDown(screen.getByLabelText("Quoted price"), { key }),
+      ).toBe(true);
+      expect(save).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([" ", "   ", "\t"])(
+    "cancels a price edit whose field holds only blanks (%j)",
+    (priceValue) => {
+      const cancel = vi.fn();
+      const save = vi.fn();
+      render(
+        money({
+          editingPrice: "actual",
+          onCancelPriceEdit: cancel,
+          onSavePrice: save,
+          priceValue,
+        }),
+      );
+
+      fireEvent.keyDown(screen.getByLabelText("Final price"), { key: "Enter" });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(cancel).toHaveBeenCalledTimes(2);
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["quoted", "Quoted price", "222"],
+    ["actual", "Final price", "444"],
+  ])(
+    "does not save a %s price again while Enter is held down",
+    (kind, label, priceValue) => {
+      const cancel = vi.fn();
+      const save = vi.fn();
+      render(
+        money({
+          editingPrice: kind as "quoted" | "actual",
+          onCancelPriceEdit: cancel,
+          onSavePrice: save,
+          priceValue,
+        }),
+      );
+
+      expect(
+        fireEvent.keyDown(screen.getByLabelText(label), {
+          key: "Enter",
+          repeat: true,
+        }),
+      ).toBe(false);
+      expect(save).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([/Rp 200, edit quoted price/, /Rp 400, edit final price/])(
+    "does not reopen a price edit from %s while Enter is held down",
+    (name) => {
+      render(money());
+      const button = screen.getByRole("button", { name });
+
+      expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
+        false,
+      );
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+      expect(fireEvent.keyDown(button, { key: " ", repeat: true })).toBe(true);
+    },
+  );
+
+  it("returns focus to the final price's own button when its edit ends", () => {
+    const { rerender } = render(money());
+    rerender(money({ editingPrice: "actual", priceValue: "400" }));
+    rerender(money({ editingPrice: null }));
+    expect(
+      screen.getByRole("button", { name: /Rp 400, edit final price/ }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: /Rp 200, edit quoted price/ }),
+    ).not.toHaveFocus();
+  });
+
   it("returns focus to the started price edit only after an unmount loses focus", () => {
     const { rerender } = render(money());
     rerender(money({ editingPrice: "quoted" }));
@@ -658,6 +756,30 @@ describe("PracticeCockpitCards", () => {
     );
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/--state-danger|--bz-red/);
+  });
+
+  it("keeps the side column at least 300px wide beside the main column, and one column under 1024px", () => {
+    const css = readFileSync(
+      "src/app/(workspace)/process/[id]/PracticeCockpitCards.module.css",
+      "utf8",
+    );
+    const bodyRules = [...css.matchAll(/\.body\s*\{([\s\S]*?)\}/g)].map(
+      (match) => match[1],
+    );
+    const columns = (rule: string) =>
+      [...rule.matchAll(/grid-template-columns:\s*([^;]+);/g)].map(
+        (match) => match[1],
+      );
+
+    expect(bodyRules).toHaveLength(2);
+    expect(columns(bodyRules[0])).toEqual([
+      "minmax(0, 2fr) minmax(300px, 1fr)",
+    ]);
+    expect(columns(bodyRules[1])).toEqual(["minmax(0, 1fr)"]);
+    expect(css).toMatch(
+      /@media \(max-width: 1023px\) \{\s*\.body \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}\s*\}/,
+    );
+    expect(css.match(/@media/g)).toHaveLength(1);
   });
 
   it("pins each grid column and wraps unbroken note text within its own rule", () => {

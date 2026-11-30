@@ -230,13 +230,17 @@ export function PracticeMoneyCard({
               if (event.key === "Escape") onCancelPriceEdit?.();
               if (event.key === "Enter") {
                 event.preventDefault();
-                save(field);
+                if (!event.repeat) save(field);
               }
             })
           ) : canEditPrices ? (
             <button
               ref={button}
               onClick={() => onStartPriceEdit?.(kind)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && event.repeat)
+                  event.preventDefault();
+              }}
               title="Click to edit"
               type="button"
             >
