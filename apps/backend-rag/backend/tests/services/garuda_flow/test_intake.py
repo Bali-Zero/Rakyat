@@ -79,9 +79,7 @@ class TestPassportValidityDerivation:
 
     def test_passport_one_day_short_declines(self) -> None:
         entry = _TODAY + timedelta(days=5)
-        req = _issuance(
-            passport_expiry_date=entry + timedelta(days=MIN_PASSPORT_VALIDITY_DAYS - 1)
-        )
+        req = _issuance(passport_expiry_date=entry + timedelta(days=MIN_PASSPORT_VALIDITY_DAYS - 1))
         verdict = build_verdict(req, today=_TODAY)
         assert verdict.decision is Decision.DECLINE
         assert any("6 mont" in r for r in verdict.decline_reasons)
@@ -100,9 +98,7 @@ class TestExtensionDaysUntilExpiryDerivation:
 
     def test_extension_exactly_at_published_deadline_accepts(self) -> None:
         # Owner ruling 2026-07-27: the deadline day itself is still filable.
-        req = _extension(
-            voa_expiry_date=_TODAY + timedelta(days=PUBLISHED_FILING_DEADLINE_DAYS)
-        )
+        req = _extension(voa_expiry_date=_TODAY + timedelta(days=PUBLISHED_FILING_DEADLINE_DAYS))
         verdict = build_verdict(req, today=_TODAY)
         assert verdict.accepted is True
 
@@ -217,6 +213,53 @@ class TestB1MaxTotalStayBoundary:
         assert "EXTENSION_EXCEEDS_MAX_STAY" not in verdict.decline_codes
 
 
+class TestExtensionDateConsistency:
+    def test_future_entry_with_expiry_before_it_declines_with_only_date_code(self) -> None:
+        req = _extension(
+            entry_date=_TODAY + timedelta(days=30),
+            voa_expiry_date=_TODAY + timedelta(days=10),
+        )
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_DATES_INCONSISTENT"]
+
+    def test_future_entry_with_later_expiry_declines_with_only_date_code(self) -> None:
+        req = _extension(
+            entry_date=_TODAY + timedelta(days=5),
+            voa_expiry_date=_TODAY + timedelta(days=20),
+        )
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_DATES_INCONSISTENT"]
+
+    def test_expiry_before_past_entry_declines_with_only_date_code(self) -> None:
+        req = _extension(
+            entry_date=_TODAY - timedelta(days=3),
+            voa_expiry_date=_TODAY - timedelta(days=5),
+        )
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_DATES_INCONSISTENT"]
+
+    def test_entry_today_with_consistent_expiry_accepts(self) -> None:
+        req = _extension(
+            entry_date=_TODAY,
+            voa_expiry_date=_TODAY + timedelta(days=20),
+        )
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.accepted is True
+        assert "EXTENSION_DATES_INCONSISTENT" not in verdict.decline_codes
+
+    def test_consistent_max_stay_decline_keeps_its_own_code(self) -> None:
+        req = _extension(
+            entry_date=date(2026, 7, 1),
+            voa_expiry_date=date(2026, 8, 30),
+        )
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.decline_codes == ["EXTENSION_EXCEEDS_MAX_STAY"]
+        assert "EXTENSION_DATES_INCONSISTENT" not in verdict.decline_codes
+
+
 class TestIssuanceSubmissionWindowGate:
     """Owner ruling (2026-07-27): a VOA is issued in a few hours, so the
     online funnel accepts an issuance request up to the day BEFORE arrival
@@ -293,12 +336,12 @@ class TestIssuanceSubmissionWindowGate:
     def test_departure_past_coverage_end_fails_closed_and_hands_off_to_a_human(
         self,
     ) -> None:
-        # A 2027 arrival date -- the 2027 SKB does not exist yet, so the
+        # A 2028 arrival date -- the 2028 SKB does not exist yet, so the
         # cutoff cannot be computed without guessing. Must NEVER silently
         # guess a date, and must decline distinctly from "too soon".
         # today is chosen so the date is still INSIDE the eVOA usability
         # window: only the calendar-coverage gate may fire here.
-        today = date(2026, 12, 1)
+        today = COVERAGE_END - timedelta(days=30)
         req = _issuance(entry_date=COVERAGE_END + timedelta(days=5))
         assert (req.entry_date - today).days < EVOA_USABILITY_WINDOW_DAYS
         verdict = build_verdict(req, today=today)
@@ -307,6 +350,14 @@ class TestIssuanceSubmissionWindowGate:
         assert "ARRIVAL_TOO_SOON" not in verdict.decline_codes
         assert "ARRIVAL_TOO_FAR" not in verdict.decline_codes
         assert verdict.submit_by_date is None
+
+    def test_january_2027_arrival_inside_coverage_is_accepted(self) -> None:
+        today = date(2026, 12, 20)
+        req = _issuance(entry_date=date(2027, 1, 5))
+        verdict = build_verdict(req, today=today)
+        assert verdict.accepted is True
+        assert "ARRIVAL_DATE_UNCONFIRMED" not in verdict.decline_codes
+        assert verdict.submit_by_date == date(2027, 1, 4)
 
     def test_extension_path_is_completely_unaffected_by_this_gate(self) -> None:
         # An extension's entry_date is the ORIGINAL entry (always in the

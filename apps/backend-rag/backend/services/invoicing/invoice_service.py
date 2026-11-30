@@ -40,10 +40,13 @@ from backend.services.invoicing.entities import (
 )
 from backend.services.invoicing.invoice_company import fetch_bill_to
 from backend.services.invoicing.invoice_generator import InvoiceGenerator
+from backend.services.invoicing.pph import PphWithholding, pph_from_metadata, pph_on_record
 from backend.services.notifications.email_audit import (
+    EmailNotDelivered,
     format_send_error,
     log_email_attempt,
     notify_email_failure_critical,
+    raise_if_not_delivered,
     record_email_result,
 )
 from backend.services.notifications.email_branding import team_email_html
@@ -79,7 +82,20 @@ _RESOLUTION_REASONS = frozenset(
         "orphaned_issuer_metadata",
     }
 )
-_PERSISTENCE_REASONS = frozenset({"issuer_conflict", "invalid_persisted_binding", "write_failed"})
+_PERSISTENCE_REASONS = frozenset(
+    {"issuer_conflict", "invalid_persisted_binding", "invoice_amount_changed", "write_failed"}
+)
+_INVOICE_AMOUNT_MESSAGES = {
+    "invoice_discount_exceeds_price": (
+        "invoice_discount_exceeds_price: the discount is above the Quoted Price."
+        " Correct the Quoted Price or the discount, then generate the invoice again."
+    ),
+    "invoice_total_zero": (
+        "invoice_total_zero: the invoice total would be 0."
+        " Correct the Quoted Price or the discount, then generate the invoice again."
+    ),
+}
+INVOICE_AMOUNT_ERROR_CODES = frozenset(_INVOICE_AMOUNT_MESSAGES)
 
 
 class InvoiceIssuerResolutionError(RuntimeError):
@@ -101,6 +117,25 @@ class InvoiceIssuerPersistenceError(RuntimeError):
             else None
         )
         super().__init__(reason)
+
+
+class InvoiceAmountError(ValueError):
+    """The practice's price and discount leave nothing valid to invoice (DAI-177)."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(_INVOICE_AMOUNT_MESSAGES[code])
+
+
+def _invoice_amounts(quoted_value: Any, discount_value: Any) -> tuple[float, float]:
+    """Return (quoted, discount), refusing a total of 0 or below instead of capping it."""
+    quoted = float(quoted_value or 0)
+    discount = max(0.0, float(discount_value or 0))
+    if discount > quoted:
+        raise InvoiceAmountError("invoice_discount_exceeds_price")
+    if discount == quoted:
+        raise InvoiceAmountError("invoice_total_zero")
+    return quoted, discount
 
 
 @dataclass(frozen=True)
@@ -149,6 +184,44 @@ WHERE (existing.issuer_entity_key IS NULL AND existing.issuer_routed_at IS NULL 
 RETURNING issuer_entity_key, issuer_routed_at
 """
 
+# K127: _INVOICE_UPSERT_SQL plus invoices.pph_expected_idr ($15, migration 238), in the
+# INSERT and in DO UPDATE so a PPh cleared on the process is reset to 0 on re-issue.
+# Used only for a process that has or had a PPh (see _persist_invoice); on 42703 the
+# write falls back to the two variants above, exactly as a process without PPh.
+_INVOICE_UPSERT_PPH_SQL = """
+INSERT INTO invoices AS existing (
+    practice_id, client_id, invoice_number, invoice_source, amount_idr,
+    discount_amount_idr, drive_file_id, drive_web_link, email_sent_to_client,
+    accounting_notified, generated_at, issuer_entity_key, issuer_routed_at, pph_expected_idr
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15)
+ON CONFLICT (practice_id) DO UPDATE SET
+    invoice_number = EXCLUDED.invoice_number, invoice_source = EXCLUDED.invoice_source,
+    amount_idr = EXCLUDED.amount_idr, discount_amount_idr = EXCLUDED.discount_amount_idr,
+    pph_expected_idr = EXCLUDED.pph_expected_idr,
+    drive_file_id = EXCLUDED.drive_file_id, drive_web_link = EXCLUDED.drive_web_link,
+    email_sent_to_client = EXCLUDED.email_sent_to_client,
+    accounting_notified = EXCLUDED.accounting_notified, generated_at = EXCLUDED.generated_at,
+    issuer_entity_key = COALESCE(existing.issuer_entity_key, EXCLUDED.issuer_entity_key),
+    issuer_routed_at = CASE WHEN existing.issuer_entity_key IS NULL THEN EXCLUDED.issuer_routed_at ELSE existing.issuer_routed_at END,
+    updated_at = NOW()
+WHERE (existing.issuer_entity_key IS NULL AND existing.issuer_routed_at IS NULL AND EXCLUDED.issuer_entity_key = $14)
+   OR (existing.issuer_entity_key = EXCLUDED.issuer_entity_key AND existing.issuer_routed_at IS NOT NULL)
+RETURNING issuer_entity_key, issuer_routed_at
+"""
+
+
+def _row_pph(practice_row: Any, practice_id: int) -> tuple[PphWithholding | None, bool]:
+    """The PPh on a practice row, and whether the process has or ever had one.
+
+    Rows read without ``metadata`` have none. ``metadata.pph_log`` survives a cleared
+    PPh, so a re-issue after clearing still resets ``invoices.pph_expected_idr``.
+    """
+    try:
+        metadata = practice_row.get("metadata")
+    except (AttributeError, KeyError, TypeError):
+        return None, False
+    return pph_from_metadata(metadata, practice_id=practice_id), pph_on_record(metadata)
+
 
 class InvoiceAutomationService:
     """Handles automated invoice generation and distribution via Zoho Email or SMTP fallback."""
@@ -193,6 +266,11 @@ class InvoiceAutomationService:
                 logger.error("Practice %s not found", practice_id)
                 return {"success": False, "error": "Practice not found"}
 
+            # DAI-177: decided before the issuer, the PDF or any email.
+            quoted_price_float, discount_amount_float = _invoice_amounts(
+                practice_data.get("quoted_price"), practice_data.get("discount_amount")
+            )
+
             client_data = await self._fetch_client_data(practice_data["client_id"])
             if not client_data:
                 logger.error(f"Client {practice_data['client_id']} not found")
@@ -226,17 +304,15 @@ class InvoiceAutomationService:
                 # the columns. The generator handles 0 as "no discount" so
                 # the existing visual stays untouched for non-discounted
                 # invoices.
-                discount_value = practice_data.get("discount_amount")
-                discount_amount_float = float(discount_value) if discount_value is not None else 0.0
                 discount_reason_value = practice_data.get("discount_reason")
-                quoted_price_float = float(practice_data.get("quoted_price", 0))
-                # Defensive clamp matches the generator's logic so the email,
-                # PDF, and invoices.amount_idr all converge on the same value.
-                if discount_amount_float < 0:
-                    discount_amount_float = 0.0
-                if discount_amount_float > quoted_price_float:
-                    discount_amount_float = quoted_price_float
-                final_amount_float = quoted_price_float - discount_amount_float
+                dpp_float = quoted_price_float - discount_amount_float
+                # K127: optional PPh chosen by the tax team (practices.metadata.pph).
+                # The client transfers DPP - PPh, so that is TOTAL DUE and the email
+                # amount. invoices.amount_idr stays the gross DPP and the PPh goes to
+                # invoices.pph_expected_idr (see _persist_invoice).
+                pph = pph_from_metadata(practice_data.get("metadata"), practice_id=practice_id)
+                pph_amount = pph.amount_on(dpp_float) if pph else 0
+                final_amount_float = dpp_float - pph_amount
 
                 pdf_bytes = self.invoice_generator.generate(
                     practice_id=practice_id,
@@ -255,6 +331,8 @@ class InvoiceAutomationService:
                     discount_reason=discount_reason_value,
                     entity=issuer_decision.entity,
                     **bill_to,
+                    pph_label=pph.label if pph else None,
+                    pph_amount=float(pph_amount),
                 )
 
                 filename = f"Invoice_{invoice_number}.pdf"
@@ -349,6 +427,11 @@ class InvoiceAutomationService:
                 )
             except httpx.HTTPError as notify_error:
                 logger.warning("Failed to notify accounting: %s", notify_error)
+            except EmailNotDelivered as notify_error:
+                logger.warning(
+                    "Accounting notification was not delivered: %s",
+                    format_send_error(notify_error),
+                )
             except Exception:
                 logger.exception("Unexpected error sending accounting notification")
 
@@ -389,6 +472,16 @@ class InvoiceAutomationService:
                 "accounting_notified": asya_notified,
                 "source": "local_pdf",
             }
+            if pph:
+                # Snapshot of the withholding printed on this PDF. invoices has no
+                # jsonb column, so it lives with the rest of the invoice in
+                # practices.documents.invoice.
+                invoice_info["pph"] = {
+                    "dpp": round(dpp_float),
+                    "pph_type": pph.type,
+                    "pph_rate": float(pph.rate_percent),
+                    "pph_amount": pph_amount,
+                }
 
             await self._update_practice_with_invoice(
                 practice_id=practice_id,
@@ -417,6 +510,9 @@ class InvoiceAutomationService:
                 "accounting_notified": asya_notified,
             }
 
+        except InvoiceAmountError as error:
+            logger.error("Invoice refused for practice %s: %s", practice_id, error.code)
+            return {"success": False, "error": str(error), "error_code": error.code}
         except InvoiceIssuerResolutionError as error:
             logger.error(
                 "invoice_issuer_resolution_failed",
@@ -527,6 +623,8 @@ class InvoiceAutomationService:
             json=payload,
         )
         response.raise_for_status()
+        # The endpoint answers 200 when every provider failed: its body says so.
+        raise_if_not_delivered(response)
 
         logger.info("Invoice email sent to %s from zantara@ (cc: %s)", client_email, cc_emails)
         return True
@@ -587,7 +685,9 @@ class InvoiceAutomationService:
                 "<ol style='margin:6px 0 4px 18px;padding:0;'>"
                 f"<li>{first_step}</li>"
                 "<li>Keep an eye on our bank account</li>"
-                "<li>Once payment comes through, update the status to ON PROCESS</li>"
+                "<li>Once payment comes through, confirm it on the "
+                "<a href='https://kita.balizero.com/accounting'>Accounting page</a>, "
+                "then move the practice to ON PROCESS</li>"
                 "</ol>"
             ),
             cta_label="Open practice in CRM",
@@ -609,6 +709,7 @@ class InvoiceAutomationService:
             json=payload,
         )
         response.raise_for_status()
+        raise_if_not_delivered(response)
 
         logger.info("Accounting notification sent to %s from zantara@", ACCOUNTING_EMAIL)
         return True
@@ -828,13 +929,14 @@ class InvoiceAutomationService:
             # that have not yet applied migration 158.
             try:
                 practice_row = await conn.fetchrow(
-                    "SELECT client_id, quoted_price, discount_amount FROM practices WHERE id = $1",
+                    "SELECT client_id, quoted_price, discount_amount, metadata"
+                    " FROM practices WHERE id = $1",
                     practice_id,
                 )
             except Exception as fetch_exc:
                 if getattr(fetch_exc, "sqlstate", None) == "42703":
                     practice_row = await conn.fetchrow(
-                        "SELECT client_id, quoted_price FROM practices WHERE id = $1",
+                        "SELECT client_id, quoted_price, metadata FROM practices WHERE id = $1",
                         practice_id,
                     )
                 else:
@@ -853,8 +955,19 @@ class InvoiceAutomationService:
                 discount = float(practice_row.get("discount_amount") or 0)
             except (AttributeError, KeyError, TypeError):
                 discount = 0.0
-            discount = max(0.0, min(discount, quoted))
-            # amount_idr stores the post-discount total; discount_amount_idr mirrors the discount.
+            try:
+                quoted, discount = _invoice_amounts(quoted, discount)
+            except InvoiceAmountError as error:
+                # The row changed after the check at the start of the run.
+                raise InvoiceIssuerPersistenceError("invoice_amount_changed") from error
+            # amount_idr stores the post-discount total (DPP): gross, with or without
+            # PPh. discount_amount_idr mirrors the discount. A PPh the client withholds
+            # (K127) goes to pph_expected_idr (migration 238), the accounting contract:
+            # the matcher reads a transfer of amount_idr - pph_expected_idr as "net of
+            # PPh" (services/accounting/matcher.py _amount_signals) and outstanding is
+            # amount_idr - pph_expected_idr - paid. TOTAL DUE on the PDF is that net.
+            pph, pph_tracked = _row_pph(practice_row, practice_id)
+            pph_expected = pph.amount_on(quoted - discount) if pph else 0
             args = (
                 practice_id,
                 practice_row["client_id"],
@@ -871,25 +984,47 @@ class InvoiceAutomationService:
                 issuer_decision.routed_at,
                 DEFAULT_ENTITY_KEY,
             )
-            try:
-                persisted = await conn.fetchrow(_INVOICE_UPSERT_SQL, *args)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                if getattr(exc, "sqlstate", None) != "42703":
-                    raise InvoiceIssuerPersistenceError(
-                        "write_failed", getattr(exc, "sqlstate", None)
-                    ) from None
-                # Fallback for databases without migration 158 (discount_amount_idr).
-                pre158_args = (*args[:5], *args[6:])
+            pph_written = False
+            if pph_tracked:
+                # A process that has (or had) a PPh also writes pph_expected_idr. A
+                # process that never had one keeps the write below unchanged, so its
+                # pph_expected_idr stays the column default 0.
                 try:
-                    persisted = await conn.fetchrow(_INVOICE_UPSERT_PRE158_SQL, *pre158_args)
+                    persisted = await conn.fetchrow(_INVOICE_UPSERT_PPH_SQL, *args, pph_expected)
+                    pph_written = True
                 except asyncio.CancelledError:
                     raise
-                except Exception as fallback_exc:
-                    raise InvoiceIssuerPersistenceError(
-                        "write_failed", getattr(fallback_exc, "sqlstate", None)
-                    ) from None
+                except Exception as exc:
+                    if getattr(exc, "sqlstate", None) != "42703":
+                        raise InvoiceIssuerPersistenceError(
+                            "write_failed", getattr(exc, "sqlstate", None)
+                        ) from None
+                    logger.warning(
+                        "invoices.pph_expected_idr missing (migration 238): practice %s "
+                        "invoiced without its PPh of %s IDR recorded",
+                        practice_id,
+                        pph_expected,
+                    )
+            if not pph_written:
+                try:
+                    persisted = await conn.fetchrow(_INVOICE_UPSERT_SQL, *args)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    if getattr(exc, "sqlstate", None) != "42703":
+                        raise InvoiceIssuerPersistenceError(
+                            "write_failed", getattr(exc, "sqlstate", None)
+                        ) from None
+                    # Fallback for databases without migration 158 (discount_amount_idr).
+                    pre158_args = (*args[:5], *args[6:])
+                    try:
+                        persisted = await conn.fetchrow(_INVOICE_UPSERT_PRE158_SQL, *pre158_args)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as fallback_exc:
+                        raise InvoiceIssuerPersistenceError(
+                            "write_failed", getattr(fallback_exc, "sqlstate", None)
+                        ) from None
             if persisted is None or persisted["issuer_entity_key"] != issuer_decision.entity.key:
                 raise InvoiceIssuerPersistenceError("issuer_conflict")
             persisted_at = persisted["issuer_routed_at"]

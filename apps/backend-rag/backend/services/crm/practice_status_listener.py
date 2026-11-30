@@ -26,7 +26,15 @@ import httpx
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
+from backend.services.accounting.reconcile_service import recorded_without_notifications
 from backend.services.crm.automation import ProcessAutomationService
+from backend.services.crm.delivery_progress import (
+    LEGACY,
+    NEUTRAL,
+    PARTIAL,
+    documents_pending,
+    wording_of,
+)
 from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
@@ -72,6 +80,11 @@ class EmailNotDelivered(RuntimeError):
 
 
 _RECONNECT_DELAY_S = 5  # seconds to wait before reconnecting after error
+_CONNECT_TIMEOUT_S = 10  # asyncpg's own default is 60 s; a half-open connect is given up sooner
+# Seconds before the keep-alive ping is treated as a dead connection. Trade-off: a slow but
+# healthy DB (SELECT 1 > this) now forces a reconnect, and NOTIFYs in that window are lost.
+_PING_TIMEOUT_S = 5
+_CLOSE_TIMEOUT_S = 3  # seconds a graceful close may take on stop() before the socket is dropped
 
 
 class PracticeStatusListener:
@@ -86,6 +99,7 @@ class PracticeStatusListener:
         self._conn: asyncpg.Connection | None = None
         self._running = False
         self._task: asyncio.Task | None = None
+        self._handler_tasks: set[asyncio.Task] = set()
         self._process_svc = ProcessAutomationService(db_pool)
 
     # ── Public lifecycle ──────────────────────────────────────────────────
@@ -107,7 +121,7 @@ class PracticeStatusListener:
                 await self._task
             except asyncio.CancelledError:
                 logger.debug("practice_status_listener task cancelled during stop() — expected")
-        await self._close_conn()
+        await self._close_conn(graceful=True)
         logger.info("✅ PracticeStatusListener stopped")
 
     # ── Internal loop ─────────────────────────────────────────────────────
@@ -127,13 +141,14 @@ class PracticeStatusListener:
                     exc,
                     exc_info=True,
                 )
-                await self._close_conn()
+                # The connection is suspect: drop it without a network round-trip.
+                await self._close_conn(graceful=False)
                 if self._running:
                     await asyncio.sleep(_RECONNECT_DELAY_S)
 
     async def _connect_and_listen(self) -> None:
         """Open a dedicated connection, LISTEN, and block until cancelled."""
-        self._conn = await asyncpg.connect(self._db_dsn)
+        self._conn = await asyncpg.connect(self._db_dsn, timeout=_CONNECT_TIMEOUT_S)
         await self._conn.add_listener("practice_changed", self._on_notification)
         logger.info("📡 Listening on PostgreSQL channel 'practice_changed'")
 
@@ -142,15 +157,25 @@ class PracticeStatusListener:
             await asyncio.sleep(30)
             # Lightweight ping to detect dropped connections
             try:
-                await self._conn.execute("SELECT 1")
+                await self._conn.execute("SELECT 1", timeout=_PING_TIMEOUT_S)
             except Exception:
                 raise  # triggers reconnect in _run_loop
 
-    async def _close_conn(self) -> None:
-        if self._conn and not self._conn.is_closed():
+    async def _close_conn(self, graceful: bool = False) -> None:
+        """Drop the dedicated connection.
+
+        On the error path (``graceful=False``) the socket is terminated synchronously: after a
+        timed-out query asyncpg holds a cancel_waiter that only a server reply clears, so an
+        UNLISTEN or close() on a half-open socket would wait forever. ``stop()`` asks for a
+        graceful close, bounded by ``_CLOSE_TIMEOUT_S`` with terminate() as the fallback.
+        """
+        conn, self._conn = self._conn, None
+        if conn is None or conn.is_closed():
+            return
+        if graceful:
             try:
-                await self._conn.remove_listener("practice_changed", self._on_notification)
-                await self._conn.close()
+                await asyncio.wait_for(self._graceful_close(conn), _CLOSE_TIMEOUT_S)
+                return
             except Exception as exc:
                 # UU PDP audit: cleanup failure must be visible so orphaned
                 # PG listener connections can be correlated with retries.
@@ -158,7 +183,17 @@ class PracticeStatusListener:
                     "practice_status_listener.close_failed",
                     extra={"error_type": type(exc).__name__, "error": str(exc)[:120]},
                 )
-        self._conn = None
+        try:
+            conn.terminate()
+        except Exception as exc:
+            logger.warning(
+                "practice_status_listener.terminate_failed",
+                extra={"error_type": type(exc).__name__, "error": str(exc)[:120]},
+            )
+
+    async def _graceful_close(self, conn: asyncpg.Connection) -> None:
+        await conn.remove_listener("practice_changed", self._on_notification)
+        await conn.close()
 
     # ── Notification callback ─────────────────────────────────────────────
 
@@ -171,9 +206,12 @@ class PracticeStatusListener:
     ) -> None:
         """
         asyncpg calls this synchronously on the event loop; dispatch async work
-        via asyncio.ensure_future so we never block the LISTEN connection.
+        via a tracked task so we never block the LISTEN connection, and keep a
+        strong reference so the handler cannot be garbage-collected mid-flight.
         """
-        asyncio.ensure_future(self._handle_notification(payload))
+        task = asyncio.get_running_loop().create_task(self._handle_notification(payload))
+        self._handler_tasks.add(task)
+        task.add_done_callback(self._handler_tasks.discard)
 
     async def _handle_notification(self, payload: str) -> None:
         """Parse payload and dispatch to the right handler."""
@@ -198,16 +236,63 @@ class PracticeStatusListener:
             new_payment,
         )
 
+        payment_in = old_payment != "paid" and new_payment == "paid"
+        milestone = old_status != new_status and new_status in _CLIENT_NOTIFY_STATUSES
+        if (payment_in or milestone) and await self._recorded_without_notifications(
+            practice_id, payload
+        ):
+            logger.info(
+                "practice_changed: practice=%s recorded without notifications (historical or undone)",
+                practice_id,
+            )
+            return
+
         # ── M4: payment_status → 'paid' ───────────────────────────────────
         # Asya changes payment_status to 'paid' (and separately moves status
         # to 'on_process'). We fire on the payment transition specifically so
         # the payment-confirmation email is decoupled from the process-start email.
-        if old_payment != "paid" and new_payment == "paid":
+        if payment_in:
             await self._on_payment_received(practice_id, data)
 
         # ── M5: status milestone transitions ─────────────────────────────
-        if old_status != new_status and new_status in _CLIENT_NOTIFY_STATUSES:
+        if milestone:
             await self._on_status_changed(practice_id, new_status, data)
+
+    async def _recorded_without_notifications(self, practice_id: int, payload: str) -> bool:
+        """True when a historical confirmation or an undo (owner rule b) made this change: nobody
+        is notified.
+
+        The payload is read again with its numbers as text, so the trigger's `ts` keeps its
+        microseconds. A historical confirmation moves the payment and never the practice's status
+        (only a live one paid in full starts a case), and an undo that gives a case back its
+        `paid` moves the payment only (it moves the status only when it un-starts a case, and
+        then the payment leaves `paid`), so a change of status, or a change that leaves the
+        payment where it was, is ordinary. If the
+        answer cannot be read, nothing is sent: an email about an old payment cannot be taken
+        back, a missing one can be sent by hand.
+        """
+        change = json.loads(payload, parse_float=str, parse_int=str)
+        if change.get("old_status") != change.get("new_status"):
+            return False
+        if change.get("old_payment") == change.get("new_payment"):
+            return False
+        try:
+            return await recorded_without_notifications(
+                self._db_pool,
+                practice_id,
+                change.get("ts"),
+                change.get("old_payment"),
+                change.get("new_payment"),
+            )
+        except Exception as exc:
+            logger.error(
+                "practice_changed: practice=%s notifications withheld, could not tell whether "
+                "the change was historical: %s",
+                practice_id,
+                exc,
+                exc_info=True,
+            )
+            return True
 
     # ── M4 handler ────────────────────────────────────────────────────────
 
@@ -410,7 +495,8 @@ Zantara — Bali Zero Team
         practice_type = practice_data.get("practice_type_name", "your application")
         team_member_email = practice_data.get("assigned_to")
 
-        subject, body = _milestone_content(client_name, practice_type, practice_id, status)
+        wording = await self._completion_wording(practice_id) if status == "completed" else LEGACY
+        subject, body = _milestone_content(client_name, practice_type, practice_id, status, wording)
 
         try:
             await self._send_logged(
@@ -437,6 +523,17 @@ Zantara — Bali Zero Team
                 redact_identifier_for_log(client_email),
                 _bounded_scrub(format_send_error(exc), 400),
             )
+
+    async def _completion_wording(self, practice_id: int) -> str:
+        """full/legacy keep the old text; any failure says less, never "fully complete"."""
+        try:
+            async with self._db_pool.acquire() as conn:
+                return wording_of(await documents_pending(conn, practice_id))
+        except Exception:
+            logger.warning(
+                "M5: completion wording failed for practice %s", practice_id, exc_info=True
+            )
+            return NEUTRAL
 
     async def _send_logged(
         self,
@@ -552,8 +649,12 @@ def _milestone_content(
     practice_type: str,
     practice_id: int,
     status: str,
+    wording: str = LEGACY,
 ) -> tuple[str, str]:
-    """Return (subject, plain-text body) for a given status milestone."""
+    """Return (subject, plain-text body) for a given status milestone.
+
+    ``wording`` only matters for "completed": partial/neutral claim no finished documents.
+    """
 
     portal_url = "https://my.balizero.com"
 
@@ -593,6 +694,26 @@ Next steps:
 View your case: {portal_url}
 
 Thank you for choosing Bali Zero. Congratulations! 🥂
+
+Warmly,
+Zantara — Bali Zero Team
+"""
+
+    elif status == "completed" and wording == PARTIAL:
+        subject = f"[CLIENT] Your {practice_type}: first documents delivered"
+        body = f"""Hi {client_name},
+
+The first final documents of your {practice_type} are ready in your portal ({portal_url}). The remaining documents will follow; we add them to your portal as soon as they are issued.
+
+Warmly,
+Zantara — Bali Zero Team
+"""
+
+    elif status == "completed" and wording == NEUTRAL:
+        subject = f"[CLIENT] Completed: Your {practice_type}"
+        body = f"""Hi {client_name},
+
+Your {practice_type} process is complete. Your advisor will be in touch shortly about the handover.
 
 Warmly,
 Zantara — Bali Zero Team

@@ -3,6 +3,7 @@ Company Router - API endpoints for Company-Centric CRM
 Uses asyncpg like other CRM routers
 """
 
+import asyncio
 import logging
 import os
 from typing import Any
@@ -19,8 +20,10 @@ from backend.app.modules.crm.company_schemas import (
     CompanyUpdate,
 )
 from backend.app.routers.documents_proxy import assert_drive_file_belongs_to_company
-from backend.app.utils.crm_utils import is_crm_admin, verify_client_access
+from backend.app.utils.client_pools import can_edit_company, ensure_client_pools_validated
+from backend.app.utils.crm_utils import can_create_company, is_crm_admin, verify_client_access
 from backend.services.common.background import spawn
+from backend.services.documents.drive_address import address_drive_ids
 from backend.services.crm.entity_search import (
     build_company_search,
     escape_like,
@@ -41,6 +44,47 @@ def _require_crm_admin(current_user: dict) -> None:
     """Require CRM admin privileges for company-level mutations."""
     if not is_crm_admin(current_user):
         raise HTTPException(status_code=403, detail="CRM admin access required")
+
+
+# companies.nib and companies.npwp_company are unique. The constraint is named
+# companies_<col>_key (plain UNIQUE) or ix_companies_<col> (SQLModel unique index),
+# so it is matched on the column stem. NPWP first: "nib" is not a substring of it.
+_COMPANY_IDENTIFIERS = (
+    (
+        "npwp",
+        "npwp_company",
+        "NPWP",
+        "SELECT id FROM companies WHERE npwp_company = $1 ORDER BY id LIMIT 1",
+    ),
+    ("nib", "nib", "NIB", "SELECT id FROM companies WHERE nib = $1 ORDER BY id LIMIT 1"),
+)
+
+
+def _identifier_in_violation(exc: asyncpg.UniqueViolationError) -> tuple[str, str, str] | None:
+    """(column, label, owner query) of the NIB/NPWP unique key the insert hit, else None."""
+    constraint = (getattr(exc, "constraint_name", None) or "").lower()
+    for stem, column, label, owner_sql in _COMPANY_IDENTIFIERS:
+        if stem in constraint:
+            return column, label, owner_sql
+    return None
+
+
+async def _require_company_editor(conn, company_id: int, current_user: dict, action: str) -> None:
+    """403/404 unless the caller may change this company (``client_pools.can_edit_company``)."""
+    await ensure_client_pools_validated(conn)
+    if is_crm_admin(current_user):
+        return
+    company = await conn.fetchrow("SELECT created_by FROM companies WHERE id = $1", company_id)
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found")
+    owners = await conn.fetch(
+        "SELECT c.assigned_to, c.created_by, c.tax_consultant "
+        "FROM client_company_links l JOIN clients c ON c.id = l.client_id "
+        "WHERE l.company_id = $1 AND c.deleted_at IS NULL",
+        company_id,
+    )
+    if not can_edit_company(current_user, company["created_by"], owners):
+        raise HTTPException(status_code=403, detail=f"Not allowed to {action} this company")
 
 
 def company_record_to_dict(record: asyncpg.Record) -> dict:
@@ -152,7 +196,9 @@ async def create_company(
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Create a new company"""
-    _require_crm_admin(current_user)
+    # CRM admins and the tax team; edit/delete stay admin-only.
+    if not can_create_company(current_user):
+        raise HTTPException(status_code=403, detail="Company creation not allowed for this role")
     user_email = current_user.get("email", "system")
 
     query = """
@@ -165,20 +211,51 @@ async def create_company(
     """
 
     async with db.acquire() as conn:
-        row = await conn.fetchrow(
-            query,
-            data.company_name,
-            data.company_type,
-            data.kbli_code,
-            data.nib,
-            data.npwp_company,
-            data.registered_address,
-            data.city,
-            data.province,
-            data.company_email,
-            data.company_phone,
-            user_email,
-        )
+        try:
+            row = await conn.fetchrow(
+                query,
+                data.company_name,
+                data.company_type,
+                data.kbli_code,
+                data.nib,
+                data.npwp_company,
+                data.registered_address,
+                data.city,
+                data.province,
+                data.company_email,
+                data.company_phone,
+                user_email,
+            )
+        except asyncpg.UniqueViolationError as exc:
+            identifier = _identifier_in_violation(exc)
+            if identifier is None:
+                raise
+            column, label, owner_sql = identifier
+            value = getattr(data, column)
+            owner_id = await conn.fetchval(owner_sql, value) if value else None
+            # Column and owner id only: the NIB/NPWP value and the name stay out of the log.
+            logger.info("create_company: %s already in use by company id=%s", column, owner_id)
+            owner = f"company #{owner_id}" if owner_id is not None else "another company"
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": f"duplicate_{column}",
+                    "field": column,
+                    "message": (
+                        f"This {label} is already used by {owner}. "
+                        "Open that company instead of creating a new one."
+                    ),
+                    "existing_company_id": owner_id,
+                },
+            ) from None
+        except asyncpg.StringDataRightTruncationError:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "value_too_long",
+                    "message": "One of the values is longer than the field allows.",
+                },
+            ) from None
 
         return {
             "id": row["id"],
@@ -382,32 +459,34 @@ async def update_company(
     db: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Update company details"""
-    _require_crm_admin(current_user)
+    """Update company details (admin, or staff who manage the company's clients)"""
     user_email = current_user.get("email", "system")
 
-    # Only fields the client actually sent are written. CompanyUpdate has
-    # already validated and converted them: a date string arrives as
-    # datetime.date, and an explicit null clears a nullable column.
-    payload = data.model_dump(exclude_unset=True)
-
-    updates = []
-    params = []
-    for field, value in payload.items():
-        updates.append(f"{field} = ${len(params) + 1}")
-        params.append(value)
-
-    if not updates:
-        raise HTTPException(status_code=400, detail="No valid fields to update")
-
-    updates.append(f"updated_by = ${len(params) + 1}")
-    updates.append("updated_at = NOW()")
-    params.append(user_email)
-    params.append(company_id)
-
-    query = f"UPDATE companies SET {', '.join(updates)} WHERE id = ${len(params)} RETURNING id, company_name"
-
     async with db.acquire() as conn:
+        # Authorize first: a denied caller gets 403/404 whatever the payload holds.
+        await _require_company_editor(conn, company_id, current_user, "edit")
+
+        # Only fields the client actually sent are written. CompanyUpdate has
+        # already validated and converted them: a date string arrives as
+        # datetime.date, and an explicit null clears a nullable column.
+        payload = data.model_dump(exclude_unset=True)
+
+        updates = []
+        params = []
+        for field, value in payload.items():
+            updates.append(f"{field} = ${len(params) + 1}")
+            params.append(value)
+
+        if not updates:
+            raise HTTPException(status_code=400, detail="No valid fields to update")
+
+        updates.append(f"updated_by = ${len(params) + 1}")
+        updates.append("updated_at = NOW()")
+        params.append(user_email)
+        params.append(company_id)
+
+        query = f"UPDATE companies SET {', '.join(updates)} WHERE id = ${len(params)} RETURNING id, company_name"
+
         row = await conn.fetchrow(query, *params)
         if not row:
             raise HTTPException(status_code=404, detail="Company not found")
@@ -651,6 +730,11 @@ async def create_company_document(
         google_drive_file_id = data.google_drive_file_id
         if google_drive_file_id:
             await assert_drive_file_belongs_to_company(google_drive_file_id, company_id, conn)
+        # The Drive proxy reads every run its address names as this row's file: each
+        # one other than the explicit id is checked like it (a run equal to it, once).
+        for drive_id in address_drive_ids(data.google_drive_file_url):
+            if drive_id != google_drive_file_id:
+                await assert_drive_file_belongs_to_company(drive_id, company_id, conn)
 
         row = await conn.fetchrow(
             """
@@ -829,12 +913,13 @@ async def sync_company_drive_folder(
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """
-    _require_crm_admin(current_user)
+    Allowed to whoever may edit the company (admin, or staff who manage its clients).
     Scan the company's Google Drive folder and upsert files into company_documents.
     Files already tracked (by google_drive_file_id) are skipped.
     Returns a summary: {added, skipped, total, docs}.
     """
     async with db.acquire() as conn:
+        await _require_company_editor(conn, company_id, current_user, "sync")
         row = await conn.fetchrow(
             "SELECT id, company_name, google_drive_folder_id FROM companies WHERE id = $1",
             company_id,
@@ -846,7 +931,7 @@ async def sync_company_drive_folder(
             raise HTTPException(status_code=400, detail="Company has no Google Drive folder linked")
 
     # Build Drive service using SA credentials
-    try:
+    def _build_drive_service() -> Any:
         from google.oauth2 import service_account
         from googleapiclient.discovery import build
 
@@ -869,7 +954,14 @@ async def sync_company_drive_folder(
             sa_path,
             scopes=["https://www.googleapis.com/auth/drive.readonly"],
         )
-        service = build("drive", "v3", credentials=creds)
+        return build("drive", "v3", credentials=creds)
+
+    # The Drive client is synchronous: reading the credentials, building the client
+    # and every listing call below block the thread they run on. This handler runs
+    # on the API's event loop, so they go to a worker thread; run inline, one slow
+    # Drive answer held every other request of the worker.
+    try:
+        service = await asyncio.to_thread(_build_drive_service)
     except Exception as e:
         logger.error("[sync-drive] Failed to build Drive service: %s", e)
         raise HTTPException(status_code=503, detail=f"Drive auth error: {e}")
@@ -904,7 +996,7 @@ async def sync_company_drive_folder(
 
     # Collect all files recursively
     try:
-        files = _list_files_recursive(folder_id)
+        files = await asyncio.to_thread(_list_files_recursive, folder_id)
     except Exception as e:
         logger.error("[sync-drive] Drive list error for folder %s: %s", folder_id, e)
         raise HTTPException(status_code=503, detail=f"Drive list error: {e}")

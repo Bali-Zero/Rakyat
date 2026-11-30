@@ -19,7 +19,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.dependencies import get_database_pool
-from backend.app.routers.portal import get_current_client
+from backend.app.routers.portal import (
+    VIEW_AS_READ_ONLY_DETAIL,
+    get_current_client,
+    is_viewing_as_client,
+)
 from backend.app.utils.logging_utils import get_logger
 
 logger = get_logger(__name__)
@@ -29,8 +33,10 @@ router = APIRouter(prefix="/api/portal/notifications/prefs", tags=["portal-notif
 _PREFS_UNAVAILABLE_DETAIL = "Notification preferences are temporarily unavailable"
 
 
-# E.164 without the leading '+' (up to 15 digits, first digit 1-9).
-_E164_RE = re.compile(r"^[1-9]\d{6,14}$")
+# E.164 without the leading '+' (up to 15 digits, first digit 1-9). Matched whole and in
+# ASCII digits: "$" also matches before a final newline, and "\d" takes the digits of
+# every script, so the page's own check refused values this one stored.
+_E164_RE = re.compile(r"[1-9][0-9]{6,14}")
 
 
 class NotificationPrefsIn(BaseModel):
@@ -43,7 +49,7 @@ class NotificationPrefsIn(BaseModel):
     def _validate_phone(cls, v: str | None) -> str | None:
         if v is None or v == "":
             return None
-        if not _E164_RE.match(v):
+        if not _E164_RE.fullmatch(v):
             raise ValueError("wa_phone must be E.164 digits only (no +)")
         return v
 
@@ -66,8 +72,24 @@ async def get_prefs(
     user_id = client.get("user_id")
     if not user_id:
         raise HTTPException(status_code=400, detail="missing user_id")
+    viewing = is_viewing_as_client(client)
     async with pool.acquire() as conn:
         try:
+            if viewing:
+                # Same rule as get_current_client / the portal login: the
+                # client's own login is role='client', active, portal_access.
+                # Never the viewer's own row; oldest account wins.
+                user_id = await conn.fetchval(
+                    "SELECT id FROM team_members "
+                    "WHERE linked_client_id = $1 AND role = 'client' "
+                    "AND active = true AND portal_access = true "
+                    "AND id::text <> $2 "
+                    "ORDER BY created_at, id LIMIT 1",
+                    client["client_id"],
+                    str(client["user_id"]),
+                )
+                if user_id is None:
+                    return _default_prefs()
             row = await conn.fetchrow(
                 """
                 SELECT email_enabled, wa_enabled, wa_phone
@@ -100,6 +122,8 @@ async def put_prefs(
     user_id = client.get("user_id")
     if not user_id:
         raise HTTPException(status_code=400, detail="missing user_id")
+    if is_viewing_as_client(client):
+        raise HTTPException(status_code=403, detail=VIEW_AS_READ_ONLY_DETAIL)
 
     if payload.wa_enabled and not payload.wa_phone:
         raise HTTPException(

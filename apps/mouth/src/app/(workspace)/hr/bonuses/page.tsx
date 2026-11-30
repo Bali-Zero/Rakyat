@@ -14,9 +14,11 @@ import * as hrApi from "@/lib/api/hr/hr";
 import type {
   Bonus,
   BonusHistoricalRecord,
+  BonusRun,
   BonusPracticeType,
   HREmployee,
 } from "@/types/hr";
+import { bonusDayLabel, bonusPaydayText } from "@/lib/hr/bonus-run-format";
 import {
   aggregateByMember,
   bonusesToCsv,
@@ -30,6 +32,7 @@ import {
 } from "@/lib/hr/bonus-aggregation";
 import { Money } from "@balizero/core";
 import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
+import { DeliveryReviews } from "./_components/delivery-reviews";
 import { AddBonusDialog } from "./_components/add-bonus-dialog";
 import { BonusRow } from "./_components/bonus-row";
 import { MemberTable } from "./_components/member-table";
@@ -65,9 +68,27 @@ function downloadCsv(filename: string, csv: string): void {
   URL.revokeObjectURL(url);
 }
 
+/** One chip per month that has a bonus run state (Nov 2026 on); none before, and none while the month is still open. */
+function BonusRunChip({ run }: { run: BonusRun | undefined }) {
+  if (!run || (run.status === "open" && !run.due)) return null;
+  const text =
+    run.status === "paid"
+      ? `Paid ${run.paid_at ? bonusDayLabel(run.paid_at) : ""}`.trim()
+      : run.status === "approved"
+        ? `Awaiting payment · ${bonusPaydayText(run.expected_payday, run.payday_salary_month)}`
+        : "Run to approve";
+  return (
+    <span className="text-xs px-2 py-0.5 rounded-full border border-[var(--bz-border)] text-[var(--bz-text-2)]">
+      {text}
+    </span>
+  );
+}
+
 export default function BonusesPage() {
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
   const [historical, setHistorical] = useState<BonusHistoricalRecord[]>([]);
+  // Bonus runs by YYYY-MM. A failed read leaves no chip; the page does not depend on it.
+  const [runs, setRuns] = useState<Map<string, BonusRun>>(new Map());
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState<string>(ALL);
   const [status, setStatus] = useState<string>(ALL);
@@ -84,18 +105,35 @@ export default function BonusesPage() {
   const [openMonths, setOpenMonths] = useState<Record<string, boolean>>({});
   const [openMembers, setOpenMembers] = useState<Record<string, boolean>>({});
 
+  // The ledger itself did not load. Nothing on the page may then be read as "this
+  // month is not in the ledger": an empty ledger and a failed load look the same.
+  const [ledgerFailed, setLedgerFailed] = useState(false);
+
   const loadBonuses = React.useCallback(async () => {
     try {
       const data = await hrApi.listBonuses();
-      setBonuses(data.bonuses || []);
+      // An answer that carries no list is not an empty ledger.
+      if (!Array.isArray(data?.bonuses)) {
+        throw new Error("The bonus ledger answer carries no list of bonuses");
+      }
+      setBonuses(data.bonuses);
+      setLedgerFailed(false);
     } catch {
-      /* keep the page usable — the empty state covers it */
+      // Nothing of an earlier load stays behind the alert.
+      setBonuses([]);
+      setLedgerFailed(true);
     }
   }, []);
 
   useEffect(() => {
     async function load() {
       await loadBonuses();
+      try {
+        const data = await hrApi.listBonusRuns();
+        setRuns(new Map(data.runs.map((r) => [r.bonus_month.slice(0, 7), r])));
+      } catch {
+        setRuns(new Map());
+      }
       try {
         // HR-admin only. Team members get a 403 and the reconciliation strip
         // simply stays hidden for them.
@@ -262,6 +300,8 @@ export default function BonusesPage() {
 
   const grandTotal = months.reduce((s, m) => s + m.total, 0);
   const grandPending = months.reduce((s, m) => s + m.pendingTotal, 0);
+  const memberGrandTotal = csvMonths.reduce((s, m) => s + m.total, 0);
+  const memberGrandPending = csvMonths.reduce((s, m) => s + m.pendingTotal, 0);
   const grandApproved = memberTotals.reduce(
     (s, m) => s + m.byStatus.approved,
     0,
@@ -323,6 +363,39 @@ export default function BonusesPage() {
           {[...Array(5)].map((_, i) => (
             <div key={i} className="h-16 rounded-lg" style={PANEL} />
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Without the ledger the page shows the alert and nothing else: no month, no
+  // total, no export, and no PDF recap read as "missing from the ledger".
+  if (ledgerFailed) {
+    return (
+      <div className="space-y-4">
+        <h1
+          className="text-2xl font-bold"
+          style={{ color: "var(--bz-text-1)" }}
+        >
+          Bonuses
+        </h1>
+        <div
+          role="alert"
+          className="border rounded-xl p-4 text-sm flex flex-wrap items-center justify-between gap-3"
+          style={{ ...PANEL, color: "var(--bz-text-1)" }}
+        >
+          <span>
+            The bonus ledger could not be loaded. This page is not showing the
+            ledger: do not pay from it until it loads.
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadBonuses()}
+            className="border rounded-lg px-3 py-1.5 text-sm font-medium"
+            style={{ borderColor: "var(--bz-border)" }}
+          >
+            Retry
+          </button>
         </div>
       </div>
     );
@@ -475,14 +548,21 @@ export default function BonusesPage() {
         })}
       </div>
 
+      {isAdmin && (
+        <DeliveryReviews
+          employees={employees}
+          onResolved={() => void loadBonuses()}
+        />
+      )}
       {displayMonths.length === 0 && (
         <div
           className="border rounded-xl p-8 text-center"
           style={{ ...PANEL, color: "var(--bz-text-2)" }}
         >
           <Gift size={20} className="mx-auto mb-2 opacity-50" />
-          No bonuses for this selection. Bonuses are created automatically when
-          practices are completed{isAdmin ? ", or add one by hand" : ""}.
+          No bonuses for this selection. New visas earn a bonus at Electronic
+          Visa issuance. Other services earn it at final delivery
+          {isAdmin ? ", or add one by hand" : ""}.
         </div>
       )}
 
@@ -490,11 +570,11 @@ export default function BonusesPage() {
       {memberRows.length > 0 && (
         <MemberTable
           rows={memberRows}
-          monthCount={months.length}
-          bonusCount={filtered.length}
-          grandPending={grandPending}
+          monthCount={csvMonths.length}
+          bonusCount={payrollFiltered.length}
+          grandPending={memberGrandPending}
           grandApproved={grandApproved}
-          grandTotal={grandTotal}
+          grandTotal={memberGrandTotal}
         />
       )}
 
@@ -560,6 +640,7 @@ export default function BonusesPage() {
                       </span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
+                      <BonusRunChip run={runs.get(month.key)} />
                       {month.pendingTotal > 0 && (
                         <span className="text-xs px-2 py-0.5 rounded-full border bg-[color-mix(in_srgb,var(--state-warning)_12%,transparent)] text-[var(--state-warning)] border-[color-mix(in_srgb,var(--state-warning)_30%,transparent)]">
                           <Money value={month.pendingTotal} /> pending

@@ -20,5 +20,9 @@
 # Public official document checklists (imigrasi.go.id page snapshot, no client data)
 !bali_zero_documentation_catalog_2026.json
 
+# Public house summary of what each visa allows and forbids (English, compiled from the official
+# immigration pages; the master of migration 401, no client data)
+!visa_house_activities_en.json
+
 # Keep this directory in git
 !.gitignore

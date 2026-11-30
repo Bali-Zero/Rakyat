@@ -1,5 +1,11 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WorkspaceLayout from "./layout";
 // Resolves to the mock below, which re-exports the REAL ApiError class — so
@@ -14,6 +20,7 @@ const {
   mockLocationReplace,
   mockRouterPush,
   mockLogger,
+  mockPathname,
 } = vi.hoisted(() => ({
   mockGetGateStatus: vi.fn(),
   mockGetUserProfile: vi.fn(),
@@ -30,6 +37,7 @@ const {
     warn: vi.fn(),
     error: vi.fn(),
   },
+  mockPathname: { current: "/dashboard" },
 }));
 
 // Level is the assertion, not "did it log": warn and error BOTH forward to
@@ -39,7 +47,7 @@ vi.mock("@/lib/logger", () => ({ logger: mockLogger }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockRouterPush }),
-  usePathname: () => "/dashboard",
+  usePathname: () => mockPathname.current,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -85,6 +93,15 @@ vi.mock("@/components/workspace/KitaCommandPalette", () => ({
   KitaCommandPalette: () => null,
 }));
 
+vi.mock("./GateScreen", () => ({
+  default: ({ onRefresh }: { onRefresh: () => void }) => (
+    <div>
+      <div>Gate wall</div>
+      <button onClick={onRefresh}>Refresh gate</button>
+    </div>
+  ),
+}));
+
 vi.mock("@/components/ui/toast", () => ({
   ToastProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -105,10 +122,19 @@ vi.mock("@/hooks/useDashboardData", () => ({
   removeDashboardQueries: vi.fn(),
 }));
 
+const { mockPrefetchClientDetail } = vi.hoisted(() => ({
+  mockPrefetchClientDetail: vi.fn(),
+}));
+vi.mock("./clients/[id]/prefetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./clients/[id]/prefetch")>()),
+  prefetchClientDetail: mockPrefetchClientDetail,
+}));
+
 describe("WorkspaceLayout CELL decommission", () => {
   const originalLocation = window.location;
 
   beforeEach(() => {
+    mockPathname.current = "/dashboard";
     delete (window as { location?: Location }).location;
     (window as unknown as { location: Partial<Location> }).location = {
       hostname: "kita.balizero.com",
@@ -325,5 +351,251 @@ describe("WorkspaceLayout CELL decommission", () => {
         expect(screen.getByText("Workspace content")).toBeInTheDocument();
       });
     });
+  });
+});
+
+describe("WorkspaceLayout early route data", () => {
+  const originalLocation = window.location;
+
+  function setPath(pathname: string) {
+    delete (window as { location?: Location }).location;
+    (window as unknown as { location: Partial<Location> }).location = {
+      hostname: "kita.balizero.com",
+      pathname,
+      href: `https://kita.balizero.com${pathname}`,
+      replace: mockLocationReplace,
+    };
+  }
+
+  beforeEach(() => {
+    mockGetUserProfile.mockReturnValue({
+      name: "Zero",
+      email: "zero@balizero.com",
+      role: "admin",
+      team: "Management",
+    });
+  });
+
+  afterEach(() => {
+    delete (window as { location?: Location }).location;
+    (window as unknown as { location: Location }).location = originalLocation;
+    vi.clearAllMocks();
+  });
+
+  it("starts a client page's data while the gate probe is still pending", async () => {
+    setPath("/clients/12714");
+    // The gate never answers: the page's data must not wait for it.
+    mockGetGateStatus.mockReturnValue(new Promise(() => {}));
+
+    render(
+      <WorkspaceLayout>
+        <div>Client page</div>
+      </WorkspaceLayout>,
+    );
+
+    await waitFor(() => {
+      expect(mockPrefetchClientDetail).toHaveBeenCalledWith(
+        expect.anything(),
+        12714,
+      );
+    });
+    expect(mockGetGateStatus).toHaveBeenCalled();
+    // ...and the gate still holds the page back until it answers.
+    expect(screen.queryByText("Client page")).not.toBeInTheDocument();
+  });
+
+  it("starts nothing for a portal client, who is sent away instead", async () => {
+    setPath("/clients/12714");
+    mockGetUserProfile.mockReturnValue({
+      name: "Portal Client",
+      email: "portal-client@example.test",
+      role: "client",
+      team: "Client",
+    });
+
+    render(
+      <WorkspaceLayout>
+        <div>Workspace must not render</div>
+      </WorkspaceLayout>,
+    );
+
+    await waitFor(() => expect(mockLocationReplace).toHaveBeenCalled());
+    expect(mockPrefetchClientDetail).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing on other routes", async () => {
+    setPath("/dashboard");
+    mockGetGateStatus.mockResolvedValue({ blocked: false });
+
+    render(
+      <WorkspaceLayout>
+        <div>Dashboard content</div>
+      </WorkspaceLayout>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("Dashboard content")).toBeInTheDocument(),
+    );
+    expect(mockPrefetchClientDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspaceLayout gate probe ordering", () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((nextResolve, nextReject) => {
+      resolve = nextResolve;
+      reject = nextReject;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function renderBlockedGate() {
+    mockPathname.current = "/dashboard";
+    mockGetUserProfile.mockReturnValue({
+      name: "Test Admin",
+      email: "test-admin@example.test",
+      role: "admin",
+      team: "Testing",
+    });
+    mockGetGateStatus.mockResolvedValueOnce({ blocked: true });
+    const view = render(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Gate wall")).toBeInTheDocument(),
+    );
+    return view;
+  }
+
+  beforeEach(() => {
+    mockPathname.current = "/dashboard";
+  });
+
+  afterEach(() => vi.clearAllMocks());
+
+  it("keeps the newer clear response when an older blocked refresh resolves last", async () => {
+    const first = deferred<{ blocked: boolean }>();
+    const second = deferred<{ blocked: boolean }>();
+    const view = await renderBlockedGate();
+    mockGetGateStatus
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh gate" }));
+    await waitFor(() => expect(mockGetGateStatus).toHaveBeenCalledTimes(2));
+    mockPathname.current = "/clients";
+    view.rerender(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() => expect(mockGetGateStatus).toHaveBeenCalledTimes(3));
+    second.resolve({ blocked: false });
+    await waitFor(() =>
+      expect(screen.getByText("Workspace content")).toBeInTheDocument(),
+    );
+    first.resolve({ blocked: true });
+    await waitFor(() =>
+      expect(screen.getByText("Workspace content")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Gate wall")).not.toBeInTheDocument();
+  });
+
+  it("keeps the newer blocked response when an older clear refresh resolves last", async () => {
+    const first = deferred<{ blocked: boolean }>();
+    const second = deferred<{ blocked: boolean }>();
+    const view = await renderBlockedGate();
+    mockGetGateStatus
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh gate" }));
+    await waitFor(() => expect(mockGetGateStatus).toHaveBeenCalledTimes(2));
+    mockPathname.current = "/clients";
+    view.rerender(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() => expect(mockGetGateStatus).toHaveBeenCalledTimes(3));
+    second.resolve({ blocked: true });
+    await waitFor(() =>
+      expect(screen.getByText("Gate wall")).toBeInTheDocument(),
+    );
+    first.resolve({ blocked: false });
+    await waitFor(() =>
+      expect(screen.getByText("Gate wall")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Workspace content")).not.toBeInTheDocument();
+  });
+
+  it("ignores an older refresh failure after a newer blocked response", async () => {
+    const first = deferred<{ blocked: boolean }>();
+    const second = deferred<{ blocked: boolean }>();
+    const view = await renderBlockedGate();
+    mockGetGateStatus
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh gate" }));
+    await waitFor(() => expect(mockGetGateStatus).toHaveBeenCalledTimes(2));
+    mockPathname.current = "/clients";
+    view.rerender(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() => expect(mockGetGateStatus).toHaveBeenCalledTimes(3));
+    second.resolve({ blocked: true });
+    await waitFor(() =>
+      expect(screen.getByText("Gate wall")).toBeInTheDocument(),
+    );
+    await act(async () => {
+      first.reject(new Error("synthetic older failure"));
+    });
+    expect(screen.getByText("Gate wall")).toBeInTheDocument();
+    expect(screen.queryByText("Workspace content")).not.toBeInTheDocument();
+  });
+
+  it("keeps the review exemption and latest-probe fail-open behavior", async () => {
+    const view = await renderBlockedGate();
+    mockGetGateStatus.mockResolvedValueOnce({ blocked: true });
+    mockPathname.current = "/review";
+    view.rerender(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Workspace content")).toBeInTheDocument(),
+    );
+
+    mockGetGateStatus.mockResolvedValueOnce({ blocked: true });
+    mockPathname.current = "/dashboard";
+    view.rerender(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Gate wall")).toBeInTheDocument(),
+    );
+
+    mockGetGateStatus.mockRejectedValueOnce(
+      new Error("synthetic latest failure"),
+    );
+    mockPathname.current = "/clients";
+    view.rerender(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Workspace content")).toBeInTheDocument(),
+    );
   });
 });

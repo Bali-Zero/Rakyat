@@ -38,6 +38,104 @@ def _cc_of(*args, **kwargs):
     return _enforce_balizero_cc(*args, **kwargs)[0]
 
 
+def _brevo_response(status_code: int, body: object = None) -> MagicMock:
+    response = MagicMock(status_code=status_code)
+    response.json.return_value = body
+    return response
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status_code", "body"),
+    [
+        (408, {}),
+        (429, {}),
+        (302, {}),
+        (204, {}),
+        (400, ValueError("truncated body")),
+    ],
+)
+async def test_keyed_brevo_ambiguous_response_is_delivery_uncertain(monkeypatch, status_code, body):
+    monkeypatch.setenv("SENDGRID_API_KEY", "xkeysib-synthetic-test-key")
+    response = _brevo_response(status_code)
+    if isinstance(body, Exception):
+        response.json.side_effect = body
+    else:
+        response.json.return_value = body
+    client = MagicMock()
+    client.post = AsyncMock(return_value=response)
+    request = SendEmailRequest(
+        to="recipient@example.test",
+        subject="Synthetic",
+        body="Body",
+        idempotency_key="12345678-1234-5678-1234-567812345678",
+    )
+    with patch(
+        "backend.app.modules.notifications.router.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        result = await send_direct_email(request, _auth={})
+    assert result.success is False
+    assert result.delivery_uncertain is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status_code", "body"),
+    [(401, {}), (400, {"code": "invalid_parameter"})],
+)
+async def test_keyed_brevo_refusal_is_not_delivery_uncertain(monkeypatch, status_code, body):
+    monkeypatch.setenv("SENDGRID_API_KEY", "xkeysib-synthetic-test-key")
+    client = MagicMock()
+    client.post = AsyncMock(return_value=_brevo_response(status_code, body))
+    request = SendEmailRequest(
+        to="recipient@example.test",
+        subject="Synthetic",
+        body="Body",
+        idempotency_key="12345678-1234-5678-1234-567812345678",
+    )
+    with patch(
+        "backend.app.modules.notifications.router.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        result = await send_direct_email(request, _auth={})
+    assert result.success is False
+    assert result.delivery_uncertain is False
+
+
+@pytest.mark.asyncio
+async def test_keyed_brevo_201_is_accepted(monkeypatch):
+    monkeypatch.setenv("SENDGRID_API_KEY", "xkeysib-synthetic-test-key")
+    client = MagicMock()
+    client.post = AsyncMock(return_value=_brevo_response(201, {}))
+    request = SendEmailRequest(
+        to="recipient@example.test",
+        subject="Synthetic",
+        body="Body",
+        idempotency_key="12345678-1234-5678-1234-567812345678",
+    )
+    with patch(
+        "backend.app.modules.notifications.router.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        result = await send_direct_email(request, _auth={})
+    assert result.success is True
+    assert result.delivery_uncertain is False
+
+
+@pytest.mark.asyncio
+async def test_unkeyed_brevo_429_still_returns_false(monkeypatch):
+    monkeypatch.setenv("SENDGRID_API_KEY", "xkeysib-synthetic-test-key")
+    client = MagicMock()
+    client.post = AsyncMock(return_value=_brevo_response(429, {}))
+    with patch(
+        "backend.app.modules.notifications.router.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        result = await _send_via_brevo("recipient@example.test", "Synthetic", "Body", None)
+    assert result is False
+
+
 class TestEnforceBalizeroCc:
     """Hard rule (Antonello 2026-06-17): a client never gets an email
     without a @balizero.com address copied in. Contextual CC:
@@ -176,6 +274,28 @@ async def test_external_brevo_succeeds_no_fallback(req_external):
     brevo.assert_called_once()
     resend.assert_not_called()
     zoho.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_external_success_response_does_not_expose_recipient(req_external):
+    with patch(
+        "backend.app.modules.notifications.router._send_via_brevo",
+        new=AsyncMock(return_value=True),
+    ):
+        resp = await send_direct_email(req_external, _auth={})
+    assert req_external.to not in resp.message
+    assert req_external.to.split("@", 1)[0] not in resp.message
+
+
+@pytest.mark.asyncio
+async def test_external_success_response_identifies_provider(req_external):
+    with patch(
+        "backend.app.modules.notifications.router._send_via_brevo",
+        new=AsyncMock(return_value=True),
+    ):
+        resp = await send_direct_email(req_external, _auth={})
+    assert resp.success is True
+    assert resp.message == "Email sent via brevo"
 
 
 @pytest.mark.asyncio
@@ -614,7 +734,7 @@ class TestRecipientRedirectAtTheChokePoint:
         assert resp.success is True
         assert zoho.call_args.args[0] == "angel.tax@balizero.com"
         assert zoho.call_args.args[3] is None
-        assert "angel.tax@balizero.com" in resp.message
+        assert resp.message == "Email sent via zoho"
 
     @pytest.mark.asyncio
     async def test_cc_retired_address_on_a_client_email_becomes_cc_the_tax_supervisor(self):

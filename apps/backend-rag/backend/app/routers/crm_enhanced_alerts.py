@@ -15,6 +15,8 @@ from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.auth import require_team_member
 from backend.app.deps.crm_access import get_practices_user_filter
+from backend.app.deps.process_access import process_assignees, process_session
+from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import can_view_all_practices, is_crm_admin
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.practice_state_machine import (
@@ -91,8 +93,7 @@ WITH duties AS (
            p.id, pt.name, p.status,
            p.created_at, EXTRACT(DAY FROM (CURRENT_TIMESTAMP - p.created_at))::integer,
            NULL::date, NULL::integer, NULLIF(LOWER(p.assigned_to), ''),
-           COALESCE($2::boolean OR c.assigned_to = $1 OR p.created_by = $1
-                    OR LOWER(p.assigned_to) = $1, FALSE),
+           TRUE,
            (p.created_at + INTERVAL '14 days')::date
       FROM practices p
       JOIN clients c ON c.id = p.client_id
@@ -101,7 +102,9 @@ WITH duties AS (
        AND isfinite(p.created_at)
        AND p.created_at < CURRENT_TIMESTAMP - INTERVAL '14 days'
 ), visible AS (
-    SELECT * FROM duties WHERE ($3::text IS NULL OR assigned_to = $3)
+    SELECT * FROM duties
+     WHERE (kind = 'process' AND ($2::boolean OR assigned_to = ANY($1::text[])))
+        OR (kind = 'passport' AND ($3::text[] IS NULL OR assigned_to = ANY($3::text[])))
 ), filtered AS (
     SELECT * FROM visible
      WHERE ($4::text IS NULL OR assigned_to = $4
@@ -117,9 +120,10 @@ async def get_member_obligations(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     pool: Any = Depends(get_database_pool),
-    current_user: dict = Depends(require_team_member),
+    current_user: dict = Depends(process_session),
 ) -> MemberObligationsOut:
     """Personal duties from CRM records; team overview is a separate read grant."""
+    require_team_member(current_user)
     email = str(current_user.get("email") or "").strip().lower()
     if not email:
         raise HTTPException(status_code=401, detail="Authenticated team identity required")
@@ -128,13 +132,23 @@ async def get_member_obligations(
     owner = (assigned_to or "").strip().lower() or None
     if scope == "team" and not can_view_team:
         raise HTTPException(status_code=403, detail="Team overview access required")
-    if scope == "mine" and owner and owner != email:
+    peers = caller_pool_peers(current_user)
+    if scope == "mine" and owner and owner not in peers:
         raise HTTPException(
             status_code=403, detail="Personal obligations are limited to your assignments"
         )
 
-    args = (email, full_view, None if scope == "team" else email, owner, _ACTIVE_PRACTICE_STATES)
     async with pool.acquire() as conn:
+        practice_owners = await process_assignees(conn, current_user)
+        if scope == "mine" and practice_owners != []:
+            practice_owners = [email]
+        args = (
+            practice_owners,
+            practice_owners is None,
+            None if scope == "team" else sorted(peers),
+            owner,
+            _ACTIVE_PRACTICE_STATES,
+        )
         counts = await conn.fetchrow(
             _MEMBER_OBLIGATIONS_CTE
             + "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE kind = 'passport') "
@@ -194,8 +208,17 @@ async def get_all_expiry_alerts(
     async with pool.acquire() as conn:
         # RBAC: non-admin users only see their own assigned alerts
         user_filter = get_practices_user_filter(current_user)
-        if user_filter and not assigned_to:
-            assigned_to = user_filter
+        owners = user_filter
+        if user_filter is not None and assigned_to:
+            owners = [
+                owner
+                for owner in user_filter
+                if owner.strip().lower() == assigned_to.strip().lower()
+            ]
+            if not owners:
+                return []
+        elif user_filter is None and assigned_to:
+            owners = [assigned_to]
 
         query = """
             SELECT
@@ -207,10 +230,10 @@ async def get_all_expiry_alerts(
         params = []
         param_num = 1
 
-        # Optional filter by assigned_to (user choice, not RBAC enforcement)
-        if assigned_to:
-            query += f" AND assigned_to = ${param_num}"
-            params.append(assigned_to)
+        # Owner condition applies the caller's permitted ownership scope.
+        if owners:
+            query += f" AND assigned_to = ANY(${param_num}::text[])"
+            params.append(owners)
             param_num += 1
 
         query += f"""
@@ -241,7 +264,7 @@ async def get_expiry_alerts_summary(
         rbac_clause = ""
         params: list = []
         if user_filter:
-            rbac_clause = "WHERE LOWER(assigned_to) = $1"
+            rbac_clause = "WHERE LOWER(assigned_to) = ANY($1::text[])"
             params.append(user_filter)
 
         summary = await conn.fetchrow(
@@ -260,7 +283,7 @@ async def get_expiry_alerts_summary(
         # Get top 5 urgent alerts
         urgent_where = "WHERE alert_color IN ('expired', 'red')"
         if user_filter:
-            urgent_where += " AND LOWER(assigned_to) = $1"
+            urgent_where += " AND LOWER(assigned_to) = ANY($1::text[])"
 
         urgent = await conn.fetch(
             f"""

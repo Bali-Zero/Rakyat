@@ -9,12 +9,17 @@ via is_crm_admin(). Money is IDR. See migration 238_accounting_asya.sql.
 
 from __future__ import annotations
 
+import asyncio
+import datetime as dt
 import logging
 import os
+import re
 import tempfile
+import uuid
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -23,19 +28,67 @@ from pydantic import BaseModel, Field
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.accounting import (
+    bank_import_service,
+    cash_receipts,
     cashout_import_service,
     cashout_service,
     reconcile_service,
 )
-from backend.services.accounting.matcher import OpenInvoice, rank_candidates
-from backend.services.accounting.reconcile_service import ReconcileError
+from backend.services.accounting.bank_import_service import BankImportError
+from backend.services.accounting.bank_parser import BankParseError
+from backend.services.accounting.bank_pdf_readers import (
+    parse_and_preview_statement,
+    preview_statement,
+)
+from backend.services.accounting.companies import (
+    OTHER_KEY,
+    account_key_for_account,
+    company_key_for_account,
+    company_key_for_issuer,
+    load_companies,
+)
+from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
+from backend.services.accounting.lights import classify_transfer
+from backend.services.accounting.matcher import (
+    MatchCandidate,
+    OpenInvoice,
+    extract_payer_name,
+    rank_candidates,
+)
+from backend.services.accounting.outgoing_justify import (
+    BATCH_LIMIT,
+    OutgoingError,
+    justify_outgoing,
+    justify_pnbp_batch,
+    undo_batch,
+    undo_justification,
+)
+from backend.services.accounting.outgoings import load_outgoings
+from backend.services.accounting.period import month_condition
+from backend.services.accounting.reconcile_service import TRANSFER_APPLIED_SQL, ReconcileError
 
 # 8 MB is generous for a digital cashout worksheet PDF (Asya's are < 1 MB).
 _MAX_CASHOUT_PDF_BYTES = 8 * 1024 * 1024
 
+# A full year of the real CIMB export is under 1 MB; 2 MB is twice that (spec S8).
+_MAX_BANK_STATEMENT_BYTES = 2 * 1024 * 1024
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/crm/accounting", tags=["crm-accounting"])
+
+
+def _parse_cashout_pdf_bytes_sync(pdf_bytes: bytes) -> list[Any]:
+    """Write PDF bytes to a private temp file for pdfplumber and clean up."""
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+            tmp.write(pdf_bytes)
+            tmp_path = Path(tmp.name)
+        return cashout_import_service.parse_cashout_pdf_with_weeks(tmp_path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def _require_accounting_access(current_user: dict[str, Any]) -> None:
@@ -51,12 +104,13 @@ async def get_cashout(
     limit: int = Query(200, ge=1, le=1000),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
 ) -> list[dict[str, Any]]:
     """Weekly cashout rows (mirrors Asya's sheet), newest first."""
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
         return await cashout_service.list_cashout(
-            conn, week_label=week_label, type_filter=type_filter, limit=limit
+            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month
         )
 
 
@@ -68,6 +122,7 @@ async def get_bank_transactions(
     limit: int = Query(200, ge=1, le=1000),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
 ) -> list[dict[str, Any]]:
     """Parsed bank statement transactions, newest first."""
     _require_accounting_access(current_user)
@@ -80,7 +135,7 @@ async def get_bank_transactions(
         raise HTTPException(status_code=422, detail="invalid reconciled_status")
     async with db_pool.acquire() as conn:
         return await cashout_service.list_bank_transactions(
-            conn, reconciled_status=reconciled_status, limit=limit
+            conn, reconciled_status=reconciled_status, limit=limit, month=month
         )
 
 
@@ -124,7 +179,11 @@ async def import_cashout_pdf(
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=422, detail="only .pdf cashout worksheets are accepted")
 
-    data = await file.read()
+    raw_size = getattr(file, "size", None)
+    if isinstance(raw_size, int) and raw_size > _MAX_CASHOUT_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="file too large (max 8 MB)")
+
+    data = await file.read(_MAX_CASHOUT_PDF_BYTES + 1)
     if not data:
         raise HTTPException(status_code=422, detail="empty file")
     if len(data) > _MAX_CASHOUT_PDF_BYTES:
@@ -132,32 +191,22 @@ async def import_cashout_pdf(
 
     imported_by = (current_user.get("email") or "unknown").lower()
 
-    # pdfplumber needs a real path; write to a private temp file and clean up.
-    tmp_path: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-            tmp.write(data)
-            tmp_path = Path(tmp.name)
+        rows = await asyncio.to_thread(_parse_cashout_pdf_bytes_sync, data)
+    except ValueError as exc:
+        # undated / non-cashout PDF — loud, not a silent empty import (superscar #2)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        try:
-            rows = cashout_import_service.parse_cashout_pdf_with_weeks(tmp_path)
-        except ValueError as exc:
-            # undated / non-cashout PDF — loud, not a silent empty import (superscar #2)
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not rows:
+        raise HTTPException(
+            status_code=422,
+            detail="no cashout rows found in the PDF (parsed 0 client rows)",
+        )
 
-        if not rows:
-            raise HTTPException(
-                status_code=422,
-                detail="no cashout rows found in the PDF (parsed 0 client rows)",
-            )
-
-        async with db_pool.acquire() as conn:
-            result = await cashout_import_service.persist_cashout_rows(
-                conn, rows, imported_by=imported_by, source_filename=filename
-            )
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
+    async with db_pool.acquire() as conn:
+        result = await cashout_import_service.persist_cashout_rows(
+            conn, rows, imported_by=imported_by, source_filename=filename
+        )
 
     # Cashout log changed → drop the same CRM caches the confirm path drops.
     try:
@@ -175,7 +224,187 @@ async def import_cashout_pdf(
     }
 
 
+# ── Bank statement preview (CIMB CSV, Mandiri PDF, Permata PDF) — read-only ───────────────────
+
+
+async def _read_statement_upload(file: UploadFile) -> bytes:
+    """The upload checks shared by the preview and the import handler (spec I8), in order:
+    `.csv` or `.pdf` filename, read up to the limit plus one byte, empty, 413 over the limit.
+    The format is then detected from the bytes, not the name. Nothing of the file or its
+    name goes into an error."""
+    # No default name: an empty filename is refused like any other name without the suffix.
+    filename = (file.filename or "").lower()
+    if not filename.endswith((".csv", ".pdf")):
+        raise HTTPException(status_code=422, detail="only .csv or .pdf bank statements are accepted")
+
+    # limit + 1 byte: enough to detect an oversized upload without loading it whole
+    data = await file.read(_MAX_BANK_STATEMENT_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=422, detail="empty file")
+    if len(data) > _MAX_BANK_STATEMENT_BYTES:
+        raise HTTPException(status_code=413, detail="file too large (max 2 MB)")
+    return data
+
+
+@router.post("/bank-statement/preview")
+async def preview_bank_statement(
+    file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Parse a bank statement and return a summary report. Writes nothing."""
+    _require_accounting_access(current_user)
+    data = await _read_statement_upload(file)
+
+    try:
+        # off the event loop: parse + report in one total call
+        return await asyncio.to_thread(preview_statement, data)
+    except BankParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/bank-statement/import")
+async def import_bank_statement(
+    file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Store a bank statement: the preview report plus the import result.
+
+    All or nothing, and a transaction is never stored twice (see bank_import_service).
+    The only database write goes through `import_statement`.
+    """
+    _require_accounting_access(current_user)
+    data = await _read_statement_upload(file)
+
+    try:
+        statement, report = await asyncio.to_thread(parse_and_preview_statement, data)
+    except BankParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        async with db_pool.acquire() as conn:
+            result = await bank_import_service.import_statement(
+                conn,
+                statement,
+                uploaded_by=(current_user.get("email") or "unknown").lower(),
+                source_filename=file.filename,
+            )
+    except BankImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # total: the driver's own text can quote the statement's values
+        logger.error("accounting bank import: storing failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="bank statement could not be stored") from None
+
+    return {
+        **report,
+        "import": {
+            "statement_id": result.statement_id,
+            "rows_inserted": result.rows_inserted,
+            "rows_duplicate": result.rows_duplicate,
+            "history_segments": result.history_segments,
+            "nothing_new": result.nothing_new,
+        },
+    }
+
+
 # ── P1: reconciliation ──────────────────────────────────────────────────────
+
+
+# An invoice is OPEN while its practice's payment status is not `paid`, RECORDED once it is.
+_OPEN_POOL_SQL = "COALESCE(p.payment_status, 'unpaid') <> 'paid'"
+_RECORDED_POOL_SQL = """COALESCE(p.payment_status, 'unpaid') = 'paid'
+    AND NOT EXISTS (
+        SELECT 1 FROM weekly_cashout wc
+        WHERE wc.linked_practice_id=p.id AND wc.direction='in' AND wc.type='invoice_payment'
+          AND wc.reversed_by_id IS NULL
+        GROUP BY wc.linked_practice_id
+        HAVING bool_or(wc.payment_method='cash')
+           AND sum(wc.amount_idr) >= i.amount_idr - COALESCE(i.pph_expected_idr, 0)
+    )"""
+
+
+def _finite_int(value: Any) -> int:
+    """A stored amount as an int; NULL, NaN and Infinity become 0 (the matcher never matches 0)."""
+    if value is None:
+        return 0
+    try:
+        number = value if isinstance(value, Decimal) else Decimal(value)
+    except (ArithmeticError, TypeError, ValueError):
+        return 0
+    return int(number) if number.is_finite() else 0
+
+
+def _iso(value: Any) -> str | None:
+    """An ISO 8601 string when the stored value has `isoformat`, else None."""
+    iso = getattr(value, "isoformat", None)
+    return iso() if callable(iso) else None
+
+
+async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> list[OpenInvoice]:
+    """The invoices of one pool (a SELECT; the predicate is one of the two constants above)."""
+    rows = await conn.fetch(
+        f"""
+        SELECT i.id AS invoice_id, i.practice_id, i.amount_idr,
+               i.generated_at, COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr,
+               c.full_name AS client_name, billed.company_name AS bill_to_company,
+               i.invoice_number, pt.name AS service_name, i.issuer_entity_key,
+               GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0)) AS paid_idr
+        FROM invoices i
+        JOIN practices p ON i.practice_id = p.id
+        LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
+        LEFT JOIN clients c ON p.client_id = c.id
+        LEFT JOIN companies billed ON billed.id = p.invoice_company_id
+        WHERE {_RECORDED_POOL_SQL if recorded else _OPEN_POOL_SQL}
+        """
+    )
+    return [
+        OpenInvoice(
+            invoice_id=r["invoice_id"],
+            practice_id=r["practice_id"],
+            client_name=r["client_name"] or "",
+            amount_idr=_finite_int(r["amount_idr"]),
+            generated_at=r["generated_at"].date() if r["generated_at"] else None,
+            pph_expected_idr=_finite_int(r["pph_expected_idr"]),
+            invoice_number=r.get("invoice_number"),
+            invoice_issued_at=_iso(r["generated_at"]),
+            service_name=r.get("service_name"),
+            issuer_entity_key=r.get("issuer_entity_key"),
+            bill_to_company=r.get("bill_to_company"),
+            # A recorded invoice is already paid: the transfer is matched against the payment that
+            # was recorded, so the whole invoice, never a balance of zero.
+            paid_idr=0 if recorded else _finite_int(r.get("paid_idr")),
+        )
+        for r in rows
+    ]
+
+
+def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[OpenInvoice]:
+    """The invoices issued by the company that owns the receiving account (owner rule d).
+
+    A transfer into one company's account never settles another company's invoice, and a
+    transfer into an account no company owns settles none.
+    """
+    if company_key is None:
+        return []
+    return [i for i in invoices if company_key_for_issuer(i.issuer_entity_key) == company_key]
+
+
+def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
+    return {
+        "invoice_id": c.invoice_id,
+        "practice_id": c.practice_id,
+        "client_name": c.client_name,
+        "invoice_amount_idr": c.invoice_amount_idr,
+        "confidence": c.confidence,
+        "reasons": c.reasons,
+        "amount_delta_idr": c.amount_delta_idr,
+        "likely_withheld": c.likely_withheld,
+        "invoice_number": c.invoice_number,
+        "invoice_issued_at": c.invoice_issued_at,
+        "service_name": c.service_name,
+        "paid_idr": c.paid_idr,
+        "balance_idr": c.balance_idr,
+    }
 
 
 @router.get("/match-candidates/{txn_id}")
@@ -191,7 +420,13 @@ async def match_candidates(
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
         tx = await conn.fetchrow(
-            "SELECT id, txn_date, amount_idr, direction, description FROM bank_transactions WHERE id = $1",
+            f"""
+            SELECT bt.id, bt.txn_date, bt.amount_idr, bt.direction, bt.description,
+                   bs.account_number, {TRANSFER_APPLIED_SQL} AS applied_idr
+            FROM bank_transactions bt
+            LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
+            WHERE bt.id = $1
+            """,
             txn_id,
         )
         if tx is None:
@@ -199,52 +434,71 @@ async def match_candidates(
         if tx["direction"] != "credit":
             raise HTTPException(status_code=422, detail="only incoming (credit) transactions are matched")
 
-        # open invoices = invoices whose practice is not yet fully paid
-        rows = await conn.fetch(
-            """
-            SELECT i.id AS invoice_id, i.practice_id, i.amount_idr,
-                   i.generated_at, COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr,
-                   c.full_name AS client_name
-            FROM invoices i
-            JOIN practices p ON i.practice_id = p.id
-            LEFT JOIN clients c ON p.client_id = c.id
-            WHERE COALESCE(p.payment_status, 'unpaid') <> 'paid'
-            """
-        )
-        open_invoices = [
-            OpenInvoice(
-                invoice_id=r["invoice_id"],
-                practice_id=r["practice_id"],
-                client_name=r["client_name"] or "",
-                amount_idr=int(r["amount_idr"] or 0),
-                generated_at=r["generated_at"].date() if r["generated_at"] else None,
-                pph_expected_idr=int(r["pph_expected_idr"] or 0),
-            )
-            for r in rows
-        ]
+        company_key = company_key_for_account(tx["account_number"])
+        open_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=False), company_key)
+        recorded_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=True), company_key)
+        # What is left of the transfer: a partly applied one is matched on its remainder.
+        remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
         candidates = rank_candidates(
-            transfer_amount_idr=int(tx["amount_idr"]),
+            transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=open_invoices,
         )
+        recorded_candidates = rank_candidates(
+            transfer_amount_idr=remaining,
+            transfer_date=tx["txn_date"],
+            payer_memo=tx["description"] or "",
+            open_invoices=recorded_invoices,
+        )
         return {
             "txn_id": txn_id,
-            "transfer_amount_idr": int(tx["amount_idr"]),
-            "candidates": [
-                {
-                    "invoice_id": c.invoice_id,
-                    "practice_id": c.practice_id,
-                    "client_name": c.client_name,
-                    "invoice_amount_idr": c.invoice_amount_idr,
-                    "confidence": c.confidence,
-                    "reasons": c.reasons,
-                    "amount_delta_idr": c.amount_delta_idr,
-                    "likely_withheld": c.likely_withheld,
-                }
-                for c in candidates
-            ],
+            "transfer_amount_idr": remaining,
+            "candidates": [_candidate_json(c) for c in candidates],
+            "recorded_candidates": [_candidate_json(c) for c in recorded_candidates],
         }
+
+
+class CashReceiptRequest(BaseModel):
+    company_key: str = Field(min_length=1, max_length=80)
+    invoice_id: int = Field(gt=0)
+    amount_idr: int = Field(gt=0, le=9_007_199_254_740_991, strict=True)
+    movement_date: date
+    reference: str | None = Field(default=None, max_length=120)
+    request_id: uuid.UUID
+
+
+@router.get("/cash-invoices")
+async def list_cash_invoices(
+    company_key: str,
+    q: str = Query("", max_length=120),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    _require_accounting_access(current_user)
+    async with db_pool.acquire() as conn:
+        try:
+            return {"items": await cash_receipts.cash_invoices(conn, company_key, q)}
+        except ReconcileError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/cash-receipts")
+async def record_cash_receipt(
+    payload: CashReceiptRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    _require_accounting_access(current_user)
+    async with db_pool.acquire() as conn:
+        try:
+            result = await cash_receipts.record_cash(
+                conn, **payload.model_dump(), confirmed_by=current_user["email"].lower(),
+            )
+        except ReconcileError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await _invalidate_payment_caches()
+    return result
 
 
 class ConfirmRequest(BaseModel):
@@ -262,6 +516,9 @@ class ConfirmRequest(BaseModel):
     rptka_imta_idr: int = 0
     margin_idr: int = 0
     movement_date: date | None = None
+    # Historical mode: a payment that arrived in the past, reconciled now. The same rows are
+    # written; the practice listener sends no email to the client or the team for it.
+    historical: bool = False
 
 
 @router.post("/confirm")
@@ -272,8 +529,9 @@ async def confirm_reconciliation(
 ) -> dict[str, Any]:
     """Confirm a payment match. Single writer of payment_status (superscar #9).
 
-    Does NOT auto-transition the practice to on_process — Zero's decision #1:
-    Asya moves it with a second explicit click.
+    Paid in full, a case in sending_invoice moves to on_process in the same transaction (owner
+    rule a, 2026-11-18, replacing the earlier "second explicit click"); historical
+    confirmations never move it.
     """
     _require_accounting_access(current_user)
     confirmed_by = (current_user.get("email") or "unknown").lower()
@@ -296,19 +554,12 @@ async def confirm_reconciliation(
                 rptka_imta_idr=payload.rptka_imta_idr,
                 margin_idr=payload.margin_idr,
                 movement_date=payload.movement_date,
+                historical=payload.historical,
             )
         except ReconcileError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    # Same cache keys the CRM uses (superscar #9) — payment_status changed.
-    try:
-        from backend.core.cache import invalidate_cache
-
-        await invalidate_cache("zantara:crm_practices_stats:*")
-        await invalidate_cache("zantara:crm_clients_stats:*")
-    except Exception as cache_exc:  # cache failure must not fail the write
-        logger.warning("accounting confirm cache invalidation failed: %s", cache_exc)
-
+    await _invalidate_payment_caches()
     return {
         "practice_id": result.practice_id,
         "invoice_id": result.invoice_id,
@@ -316,7 +567,430 @@ async def confirm_reconciliation(
         "reconciliation_log_id": result.reconciliation_log_id,
         "status_before": result.status_before,
         "status_after": result.status_after,
+        "historical": payload.historical,
     }
+
+
+async def _invalidate_payment_caches() -> None:
+    # Same cache keys the CRM uses (superscar #9) — payment_status changed.
+    try:
+        from backend.core.cache import invalidate_cache
+
+        await invalidate_cache("zantara:crm_practices_stats:*")
+        await invalidate_cache("zantara:crm_clients_stats:*")
+        # actual_price can be filled by the confirm: the revenue report reads it.
+        from backend.app.routers.crm_practices import REVENUE_GROWTH_CACHE_NAMESPACE
+
+        await invalidate_cache(f"zantara:{REVENUE_GROWTH_CACHE_NAMESPACE}:*")
+    except Exception as cache_exc:  # cache failure must not fail the write
+        logger.warning("accounting confirm cache invalidation failed: %s", cache_exc)
+
+# ── Lights: the reconciliation inbox and the three actions that move no money ───────────
+
+
+# The payer patterns backtrack on a long run of spaces (16 000 spaces took seconds). The inbox
+# names the payer from the first 256 characters only: the longest bank line in production is
+# 112, so every real line is read whole. Matching (classify_transfer) still reads the whole line.
+PAYER_LINE_CHARS = 256
+# A token of four or more digits is a payment code, not a name: one sending bank puts
+# "PY<8 digits> 261" in the BI-FAST name slot (5 inbox rows on 2026-11-22). Display only:
+# the matcher reads the line as it always did.
+_PAYMENT_CODE_TOKEN = re.compile(r"\d{4,}")
+
+
+def _display_payer(name: str) -> str:
+    """The payer name the inbox shows, or "" when the name slot carries a payment code."""
+    return "" if _PAYMENT_CODE_TOKEN.search(name) else name
+
+
+def _classify_inbox(
+    txns: list[dict[str, Any]],
+    open_invoices: list[OpenInvoice],
+    recorded_invoices: list[OpenInvoice],
+) -> list[dict[str, Any]]:
+    """Pure CPU work over in-memory rows; run off the event loop.
+
+    Each transfer is classified against the invoices of the company that owns its account only.
+    """
+    pools: dict[str, tuple[list[OpenInvoice], list[OpenInvoice]]] = {}
+    items: list[dict[str, Any]] = []
+    for tx in txns:
+        key = tx["company_key"]
+        if key not in pools:
+            owner = None if key == OTHER_KEY else key
+            pools[key] = (
+                _own_company(open_invoices, owner),
+                _own_company(recorded_invoices, owner),
+            )
+        own_open, own_recorded = pools[key]
+        res = classify_transfer(
+            # What is left of the transfer, not its whole amount: a partly applied one is
+            # matched on its remainder.
+            transfer_amount_idr=tx["amount_idr"] - tx.get("applied_idr", 0),
+            transfer_date=tx["txn_date"],
+            payer_memo=tx["description"],
+            open_invoices=own_open,
+            recorded_invoices=own_recorded,
+        )
+        items.append(
+            {
+                "txn_id": tx["id"],
+                "txn_date": tx["txn_date"],
+                "amount_idr": tx["amount_idr"],
+                # Already applied by standing confirmations; the rest is still to match.
+                "applied_idr": tx.get("applied_idr", 0),
+                "description": tx["description"],
+                # The payer the bank line names ("" when it names none), for the list to show.
+                "payer_name": _display_payer(
+                    extract_payer_name((tx["description"] or "")[:PAYER_LINE_CHARS])
+                ),
+                "company_key": tx["company_key"],
+                "light": res.light,
+                "open_candidates": res.open_candidates,
+                "open_strong": res.open_strong,
+                "recorded_candidates": res.recorded_candidates,
+                "recorded_strong": res.recorded_strong,
+                "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
+            }
+        )
+    return items
+
+
+@router.get("/reconciliation-inbox")
+async def reconciliation_inbox(
+    limit: int = Query(200, ge=1, le=1000),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+) -> list[dict[str, Any]]:
+    """Unmatched incoming transfers, newest first, each with its light and company. Advice only."""
+    _require_accounting_access(current_user)
+    async with db_pool.acquire() as conn:
+        params = [limit]
+        period = month_condition("bt.txn_date", month, params)
+        rows = await conn.fetch(
+            f"""
+            SELECT bt.id, bt.txn_date, bt.amount_idr, bt.description, bs.account_number,
+                   {TRANSFER_APPLIED_SQL} AS applied_idr
+            FROM bank_transactions bt
+            LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
+            WHERE bt.direction = 'credit' AND bt.reconciled_status = 'unmatched'{period}
+            ORDER BY bt.txn_date DESC, bt.id DESC
+            LIMIT $1
+            """,
+            *params,
+        )
+        open_invoices = await _fetch_invoice_pool(conn, recorded=False)
+        recorded_invoices = await _fetch_invoice_pool(conn, recorded=True)
+    txns = [
+        {
+            "id": r["id"],
+            "txn_date": r["txn_date"],
+            "amount_idr": int(r["amount_idr"]),
+            "applied_idr": int(r.get("applied_idr") or 0),
+            "description": r["description"] or "",
+            "company_key": company_key_for_account(r["account_number"])
+            or account_key_for_account(r["account_number"])
+            or OTHER_KEY,
+        }
+        for r in rows
+    ]
+    return await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+
+
+@router.get("/outgoings")
+async def outgoings(
+    company_key: str | None = Query(None, min_length=1),
+    limit: int = Query(1000, ge=1, le=5000),
+    state: Literal["to_justify", "justified", "all"] = Query("to_justify"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+) -> dict[str, Any]:
+    """Debits newest first, each with its state and justification, bank text read apart."""
+    _require_accounting_access(current_user)
+    async with db_pool.acquire() as conn:
+        try:
+            kwargs: dict[str, Any] = {"limit": limit, "state": state, "month": month}
+            if company_key is not None:
+                kwargs["company_key"] = company_key
+            return await load_outgoings(conn, **kwargs)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class JustifyLine(BaseModel):
+    amount_idr: int = Field(gt=0)
+    category: str
+    note: str
+    practice_id: int | None = Field(None, gt=0)
+
+
+class JustifyOutgoingRequest(BaseModel):
+    category: str
+    practice_id: int | None = Field(None, gt=0)
+    recipient: str | None = None
+    note: str | None = None
+    lines: list[JustifyLine] | None = None
+
+
+@router.post("/outgoings/{txn_id}/justify")
+async def justify_outgoing_route(
+    txn_id: int,
+    payload: JustifyOutgoingRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Justify one bank debit (append-only log). Writes nothing to the cash-out."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            return await justify_outgoing(
+                conn,
+                txn_id=txn_id,
+                category=payload.category,
+                practice_id=payload.practice_id,
+                recipient=payload.recipient,
+                note=payload.note,
+                lines=[ln.model_dump() for ln in payload.lines] if payload.lines else None,
+                justified_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except OutgoingError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    except asyncpg.UniqueViolationError as exc:  # a parallel justify won the race
+        raise HTTPException(
+            status_code=409, detail="this debit is already justified: undo it first"
+        ) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+
+
+@router.post("/outgoings/{txn_id}/undo")
+async def undo_outgoing_justification(
+    txn_id: int,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Take back a justification made today (WITA), as undo-confirmation does. Deletes nothing."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            return await undo_justification(
+                conn, txn_id=txn_id, undone_by=(current_user.get("email") or "unknown").lower()
+            )
+    except OutgoingError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+
+
+class PnbpBatchRequest(BaseModel):
+    # JSON integers only (A8), as every other id here: a boolean or a string is a 422.
+    txn_ids: list[_StrictBigId] = Field(min_length=1, max_length=BATCH_LIMIT)
+
+
+@router.post("/outgoings/pnbp-batch")
+async def justify_pnbp_batch_route(
+    payload: PnbpBatchRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Justify the listed PNBP debits in one go (no case), all or nothing. No cash-out write."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            return await justify_pnbp_batch(
+                conn,
+                txn_ids=payload.txn_ids,
+                justified_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except OutgoingError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    except asyncpg.UniqueViolationError as exc:  # a parallel justify won the race
+        raise HTTPException(
+            status_code=409, detail="a debit is already justified: reload the list"
+        ) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+
+
+@router.post("/outgoings/batches/{batch_id}/undo")
+async def undo_outgoing_batch(
+    batch_id: uuid.UUID,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Take back what is still active of a batch made today (WITA). Deletes nothing."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            return await undo_batch(
+                conn,
+                batch_id=batch_id,
+                undone_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except OutgoingError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+
+
+@router.get("/companies")
+async def companies(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+) -> list[dict[str, Any]]:
+    """The issuing companies with bank, account and how far their imported statements reach."""
+    _require_accounting_access(current_user)
+    async with db_pool.acquire() as conn:
+        return await load_companies(conn, month=month)
+
+
+def _wita_now() -> dt.datetime:
+    return dt.datetime.now(BUSINESS_TZ)
+
+
+@router.get("/done-today")
+async def done_today(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+) -> dict[str, Any]:
+    """Transfers handled today (WITA): counts by action and the latest items. Read-only."""
+    _require_accounting_access(current_user)
+    now = _wita_now()
+    async with db_pool.acquire() as conn:
+        return await load_done_today(conn, now, month=month)
+
+
+# JSON integers only (A8): a boolean, a string or a number with a fraction is a 422.
+_StrictId = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
+_StrictBigId = Annotated[int, Field(strict=True, ge=1, le=9_223_372_036_854_775_807)]
+
+
+class LinkRecordedRequest(BaseModel):
+    bank_txn_id: _StrictBigId
+    practice_id: _StrictId
+    invoice_id: _StrictId
+
+
+class IgnoreTransactionRequest(BaseModel):
+    bank_txn_id: _StrictBigId
+    # No length or pattern here on purpose: the framework echoes a constrained value that
+    # fails, and the service refuses an unfit reason with fixed text instead.
+    reason: str
+
+
+class ReopenTransactionRequest(BaseModel):
+    bank_txn_id: _StrictBigId
+
+
+_ACTION_FAILED = "reconciliation action could not be completed"
+
+
+def _fail_action(exc: Exception) -> NoReturn:
+    logger.error("accounting reconciliation action failed (%s)", type(exc).__name__)
+    raise HTTPException(status_code=500, detail=_ACTION_FAILED) from None
+
+
+def _action_json(result: reconcile_service.ActionResult) -> dict[str, Any]:
+    return {
+        "bank_txn_id": result.bank_txn_id,
+        "reconciled_status": result.reconciled_status,
+        "reconciliation_log_id": result.reconciliation_log_id,
+    }
+
+
+@router.post("/link-recorded")
+async def link_recorded(
+    payload: LinkRecordedRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Link an unmatched credit to a payment its practice already records; it enters the cash-out."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            result = await reconcile_service.link_recorded(
+                conn,
+                bank_txn_id=payload.bank_txn_id,
+                practice_id=payload.practice_id,
+                invoice_id=payload.invoice_id,
+                linked_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except ReconcileError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+    return _action_json(result)
+
+
+@router.post("/ignore-transaction")
+async def ignore_transaction(
+    payload: IgnoreTransactionRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Mark an unmatched transfer as not a client payment. Moves no money."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            result = await reconcile_service.ignore_transaction(
+                conn,
+                bank_txn_id=payload.bank_txn_id,
+                reason=payload.reason,
+                ignored_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except ReconcileError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+    return _action_json(result)
+
+
+@router.post("/reopen-transaction")
+async def reopen_transaction(
+    payload: ReopenTransactionRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Put a linked or ignored transfer back to unmatched. Never reopens a confirmed one."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            result = await reconcile_service.reopen_transaction(
+                conn,
+                bank_txn_id=payload.bank_txn_id,
+                reopened_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except ReconcileError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+    return _action_json(result)
+
+
+@router.post("/undo-confirmation")
+async def undo_confirmation(
+    payload: ReopenTransactionRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Owner rule (b): take back a payment confirmed today (WITA). Sends no email."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            result = await reconcile_service.undo_confirmation(
+                conn,
+                bank_txn_id=payload.bank_txn_id,
+                undone_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except ReconcileError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+    return _action_json(result)
 
 
 # ── P3: Google Sheets export ────────────────────────────────────────────────
@@ -384,7 +1058,7 @@ async def export_to_sheet(
     except FileNotFoundError as exc:
         # SA credentials not present in this environment.
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — surface the Sheets API failure as 502
+    except Exception as exc:  # surface the Sheets API failure as 502
         logger.error("accounting export-sheet failed: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=502,

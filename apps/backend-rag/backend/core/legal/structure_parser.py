@@ -5,6 +5,7 @@ Recognizes hierarchical structure of Indonesian legal documents
 
 import logging
 import re
+from bisect import bisect_left
 from typing import Any
 
 from backend.core.legal.constants import (
@@ -134,9 +135,9 @@ class LegalStructureParser:
         # Find end of Konsiderans (start of Batang Tubuh)
         # Usually marked by "MEMUTUSKAN:" or first "BAB" or first "Pasal"
         end_markers = [
-            r"^MEMUTUSKAN:",
-            r"^BAB\s+",
-            r"^Pasal\s+\d+",
+            r"^[^\S\n]*MEMUTUSKAN:",
+            r"^[^\S\n]*BAB\s+",
+            r"^[^\S\n]*Pasal\s+\d+",
         ]
 
         for marker in end_markers:
@@ -166,8 +167,11 @@ class LegalStructureParser:
                 break
 
         if konsiderans_end is None:
-            # If no end marker, take first 2000 chars
-            konsiderans_end = konsiderans_start + 2000
+            # No end marker: the body starts at the first article after the
+            # preamble start, or at the start of the text when there is none,
+            # so that no article is skipped.
+            pasal_match = PASAL_PATTERN.search(text[konsiderans_start:])
+            konsiderans_end = (konsiderans_start + pasal_match.start()) if pasal_match else 0
 
         konsiderans_text = text[konsiderans_start:konsiderans_end].strip()
         return konsiderans_text, konsiderans_end
@@ -356,13 +360,17 @@ class LegalStructureParser:
         """
         pasal_list = []
         pasal_matches = list(PASAL_PATTERN.finditer(text))
+        # The chapter headings are found ONCE for the document. Looking them up
+        # again for every Pasal re-read the whole text each time: quadratic, a
+        # minute for a law of four thousand articles.
+        bab_starts, bab_labels = self._bab_index(text)
 
         for pasal_match in pasal_matches:
             pasal_num = pasal_match.group(1)
             pasal_text = pasal_match.group(2).strip()
 
             # Find which BAB this Pasal belongs to
-            bab_context = self._find_bab_context(text, pasal_match.start())
+            bab_context = self._bab_context_at(bab_starts, bab_labels, pasal_match.start())
 
             # Parse Ayat
             ayat_list = self._parse_ayat(pasal_text)
@@ -389,10 +397,23 @@ class LegalStructureParser:
         Returns:
             BAB number/title or None
         """
+        bab_starts, bab_labels = self._bab_index(text)
+        return self._bab_context_at(bab_starts, bab_labels, position)
+
+    @staticmethod
+    def _bab_index(text: str) -> tuple[list[int], list[str]]:
+        """Where each BAB heading starts, in document order, and its label."""
         bab_matches = list(BAB_PATTERN.finditer(text))
+        return (
+            [bab_match.start() for bab_match in bab_matches],
+            [
+                f"BAB {bab_match.group(1)} - {bab_match.group(2).strip()}"
+                for bab_match in bab_matches
+            ],
+        )
 
-        for bab_match in reversed(bab_matches):
-            if bab_match.start() < position:
-                return f"BAB {bab_match.group(1)} - {bab_match.group(2).strip()}"
-
-        return None
+    @staticmethod
+    def _bab_context_at(bab_starts: list[int], bab_labels: list[str], position: int) -> str | None:
+        """The last BAB that starts strictly before ``position``, or None."""
+        before = bisect_left(bab_starts, position)
+        return bab_labels[before - 1] if before else None

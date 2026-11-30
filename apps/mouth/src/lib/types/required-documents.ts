@@ -26,6 +26,38 @@ export interface RequiredDocumentCreate {
   is_required?: boolean;
 }
 
+/** Ask the client for one more document, and say why this case needs it (V2). */
+export interface DocumentRequestCreate {
+  document_label: string;
+  client_text: string;
+  reason: string;
+  /** Only when the typed name equals a suggestion; otherwise the server derives it. */
+  document_type?: string;
+}
+
+export interface DocumentRequestResult {
+  request_id: number;
+  document: RequiredDocument;
+}
+
+/** Where a request stands for the card reviewers (the request's `decision`). */
+export type DocumentRequestState = "pending" | "added_to_card" | "case_only";
+
+/** One request made on a practice: its state, never its text, reason or client. */
+export interface PracticeDocumentRequest {
+  id: number;
+  /** The slot the request created; null when the row has none. */
+  required_document_id: number | null;
+  state: DocumentRequestState;
+  requested_by: string;
+  requested_at: string;
+}
+
+/** The new text the client reads for a slot a request created. */
+export interface DocumentRequestTextCorrection {
+  client_text: string;
+}
+
 export interface RequiredDocumentUpdate {
   status?: DocumentStatus;
   team_member_notes?: string;
@@ -50,6 +82,8 @@ export interface ClientRequiredDocument {
   uploaded_by_client: boolean;
   status: DocumentStatus;
   client_notes: string | null;
+  /** Present only on a slot a consultant's request created: who added it, and when. */
+  case_request?: { added_by: string | null; added_at: string } | null;
 }
 
 // Predefined document types for selection

@@ -238,9 +238,9 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="Multiple Entry",
             purposes=frozenset({Purpose.INVESTOR}),
             duration_days=180,
-            extensions=(0, 0),  # 180 days per entry, non-extendable (ruling 2026-10-19)
+            extensions=(1, 180),  # one 180-day extension (ruling 2026-11-23)
             min_budget_idr=None,
-            notes="Scouting visa: evaluate market before committing to PT PMA. Up to 180 days per entry (non-extendable).",
+            notes="Scouting visa: evaluate market before committing to PT PMA. Up to 180 days per entry, extendable once for 180 days.",
             seed_source=SEED_NB2,
             duration_source=NB2,
             fit_tags=frozenset({FitTag.PRE_PMA, FitTag.MULTI_ENTRY}),
@@ -360,12 +360,12 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="KITAS/Limited Stay",
             purposes=frozenset({Purpose.RETIREMENT}),
             duration_days=365 * 5,
-            extensions=(0, 0),
+            extensions=(1, 365 * 5),
             min_budget_idr=500_000_000,
             budget_gate_is_ranking_only=True,
             notes=(
                 "Golden visa for 55+ retirees (USD 50,000 state-owned BUMN bank deposit "
-                "and >= USD 3,000/mo passive income). 5-year single block."
+                "and >= USD 3,000/mo income or allowance). 5-year initial stay, extendable."
             ),
             seed_source=SEED,
             duration_source=NB2,
@@ -379,7 +379,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             duration_days=365,
             extensions=(1, 365),
             min_budget_idr=None,
-            notes="Standard 55+ retirement. >= USD 3,000/mo passive income.",
+            notes="Standard 55+ retirement (sponsor required). >= USD 3,000/mo income or allowance.",
             seed_source=SEED,
             duration_source=NB2,
         ),

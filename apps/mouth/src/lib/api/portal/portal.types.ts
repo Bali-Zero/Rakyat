@@ -191,6 +191,9 @@ export interface PortalMessage {
   practiceName?: string;
   createdAt: string;
   readAt?: string;
+  /** An automatic notification (profile or status change, new document),
+   *  not a person writing. API field `is_system` (DAI-217). */
+  isSystem?: boolean;
 }
 
 export interface MessagesResponse {
@@ -321,6 +324,8 @@ export interface LKPMValidationAlert {
 
 export interface LKPMDraftSummary {
   id: number;
+  company_id?: number | null;
+  company_name?: string;
   quarter: string;
   year: number;
   status:
@@ -381,6 +386,7 @@ export interface LKPMReadyPack {
   company_name: string;
   quarter: string;
   year: number;
+  status?: string | null;
   realized: LKPMInvestmentRealization;
   cumulative: LKPMInvestmentRealization;
   employment: LKPMEmploymentData;

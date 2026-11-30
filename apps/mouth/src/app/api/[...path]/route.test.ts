@@ -1,11 +1,11 @@
 /**
- * Unit tests for the [...path] catch-all proxy — Bug A regression suite.
+ * Unit tests for the [...path] catch-all proxy.
  *
  * Scope:
- *  - POST/PUT/PATCH/DELETE with nz_csrf_token cookie → X-CSRF-Token header promoted
- *  - GET does NOT promote the header
+ *  - mutating requests forward the X-CSRF-Token header the caller sent
+ *  - GET does not add the header
  *  - DELETE with body still works (non-upload mutation regression guard)
- *  - No CSRF cookie present → no header added
+ *  - a CSRF cookie alone does not add the header
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,7 +145,7 @@ describe("Portal Champion streaming proxy", () => {
   });
 });
 
-describe("proxy catch-all route — CSRF header promotion (Bug A)", () => {
+describe("proxy catch-all route — CSRF header forwarding", () => {
   const CSRF_TOKEN = "test-csrf-token-abc123";
 
   beforeEach(() => {
@@ -166,7 +166,7 @@ describe("proxy catch-all route — CSRF header promotion (Bug A)", () => {
   // -------------------------------------------------------------------------
   // POST (primary upload path)
   // -------------------------------------------------------------------------
-  it("promotes nz_csrf_token cookie → X-CSRF-Token header on POST", async () => {
+  it("forwards no CSRF header on POST when the caller did not send one", async () => {
     const req = new MockNextRequest(
       "http://localhost/api/portal/documents/upload",
       {
@@ -180,30 +180,33 @@ describe("proxy catch-all route — CSRF header promotion (Bug A)", () => {
     await POST(req as never);
 
     const sentHeaders = capturedHeaders(vi.mocked(global.fetch));
-    expect(sentHeaders.get("X-CSRF-Token")).toBe(CSRF_TOKEN);
+    expect(sentHeaders.get("X-CSRF-Token")).toBeNull();
   });
 
   // -------------------------------------------------------------------------
   // PUT
   // -------------------------------------------------------------------------
-  it("promotes nz_csrf_token cookie → X-CSRF-Token header on PUT", async () => {
+  it("forwards the CSRF header the caller sent on PUT", async () => {
     const req = new MockNextRequest("http://localhost/api/portal/documents/1", {
       method: "PUT",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "X-CSRF-Token": "caller-csrf-token",
+      },
       cookies: { nz_csrf_token: CSRF_TOKEN },
     });
 
     await PUT(req as never);
 
     expect(capturedHeaders(vi.mocked(global.fetch)).get("X-CSRF-Token")).toBe(
-      CSRF_TOKEN,
+      "caller-csrf-token",
     );
   });
 
   // -------------------------------------------------------------------------
   // PATCH
   // -------------------------------------------------------------------------
-  it("promotes nz_csrf_token cookie → X-CSRF-Token header on PATCH", async () => {
+  it("forwards no CSRF header on PATCH when the caller did not send one", async () => {
     const req = new MockNextRequest("http://localhost/api/portal/documents/1", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -213,23 +216,24 @@ describe("proxy catch-all route — CSRF header promotion (Bug A)", () => {
     await PATCH(req as never);
 
     expect(capturedHeaders(vi.mocked(global.fetch)).get("X-CSRF-Token")).toBe(
-      CSRF_TOKEN,
+      null,
     );
   });
 
   // -------------------------------------------------------------------------
   // DELETE — non-upload mutation regression guard
   // -------------------------------------------------------------------------
-  it("promotes nz_csrf_token cookie → X-CSRF-Token header on DELETE", async () => {
+  it("forwards the CSRF header the caller sent on DELETE", async () => {
     const req = new MockNextRequest("http://localhost/api/portal/documents/5", {
       method: "DELETE",
+      headers: { "X-CSRF-Token": "delete-csrf-token" },
       cookies: { nz_csrf_token: CSRF_TOKEN },
     });
 
     await DELETE(req as never);
 
     expect(capturedHeaders(vi.mocked(global.fetch)).get("X-CSRF-Token")).toBe(
-      CSRF_TOKEN,
+      "delete-csrf-token",
     );
   });
 
@@ -621,6 +625,52 @@ describe("proxy catch-all route — public Visa Oracle boundary", () => {
     expect(errors.join("\n")).toContain("/api/crm/practices");
   });
 
+  it("never logs the secret segment of a credential route, whichever way the upstream call ends", async () => {
+    const secret = "tkfixture42zz"; // pragma: allowlist secret
+    const paths = [
+      `/api/portal/invite/validate/${secret}`,
+      `/api/auth/verify-magic/${secret}`,
+      `/api/funnel_email/unsubscribe/${secret}`,
+      `/api/visa/clock/${secret}`,
+      `/api/visa/match/${secret}`,
+      // an escaped letter in the route prefix: the upstream decodes it to the same route
+      `/api/visa/m%61tch/${secret}`,
+      `/api/portal/invite/v%61lidate/${secret}`,
+    ];
+    for (const path of paths) {
+      const makeRequest = () =>
+        new MockNextRequest(`http://localhost${path}`, { method: "GET" });
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response("rejected", { status: 401 }),
+      );
+      await POST(makeRequest() as never);
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response("unavailable", { status: 503 }),
+      );
+      await POST(makeRequest() as never);
+      vi.mocked(global.fetch).mockRejectedValueOnce(
+        new TypeError(`Failed to parse URL from http://backend.test${path}`),
+      );
+      await POST(makeRequest() as never);
+    }
+    const logs = JSON.stringify({
+      debug: vi.mocked(logger.debug).mock.calls.map((c) => c.slice(0, 2)),
+      error: vi
+        .mocked(logger.error)
+        .mock.calls.map((c) => [
+          c[0],
+          c[1],
+          (c[2] as Error | undefined)?.message,
+          (c[2] as Error | undefined)?.stack,
+        ]),
+      warn: vi.mocked(logger.warn).mock.calls,
+    });
+    expect(logs).not.toContain(secret);
+    // innocence: the route is still named, only its secret segment is gone
+    expect(logs).toContain("/api/visa/match/[REDACTED]");
+    expect(logs).toContain("Fetch error for GET");
+  });
+
   it("does not log identifying request context for an upstream auth rejection", async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce(
       new Response("rejected", { status: 401 }),
@@ -799,4 +849,177 @@ describe("proxy catch-all route — bodyless upstream statuses (204/205/304)", (
       expect(rawBody.byteLength).toBe(0);
     },
   );
+});
+
+describe("proxy catch-all route — manual redirect origin guard (RT-06)", () => {
+  beforeEach(() => {
+    process.env.NUZANTARA_API_URL = "https://nuzantara-rag.fly.dev";
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    "https://evil.example/steal",
+    "//evil.example/steal",
+    "http://evil.example/steal",
+    (() => {
+      const u = new URL("https://nuzantara-rag.fly.dev/api/crm/clients");
+      u.username = "spoof";
+      return u.href;
+    })(),
+  ])(
+    "refuses off-origin redirect %s with 502 without forwarding auth/cookie/csrf headers",
+    async (location) => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: { Location: location },
+        }),
+      );
+
+      const req = new MockNextRequest(
+        "http://localhost/api/crm/clients?limit=1",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer jwt-session-rt06",
+            "Content-Type": "application/json",
+          },
+          cookies: {
+            nz_access_token: "cookie-session-rt06",
+            nz_csrf_token: "csrf-session-rt06",
+          },
+          body: bodyArrayBuffer("{}"),
+        },
+      );
+
+      const response = await POST(req as never);
+
+      expect(response.status).toBe(502);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("follows same-origin redirects (including http->https upgrade on backend host) preserving auth and csrf", async () => {
+    vi.mocked(global.fetch)
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: {
+            Location: "http://nuzantara-rag.fly.dev/api/crm/clients/",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const req = new MockNextRequest("http://localhost/api/crm/clients", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer active-jwt",
+        "Content-Type": "application/json",
+        "X-CSRF-Token": "csrf-val-123",
+      },
+      cookies: {
+        nz_csrf_token: "csrf-val-123",
+      },
+      body: bodyArrayBuffer("{}"),
+    });
+
+    const response = await POST(req as never);
+
+    expect(response.status).toBe(200);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    const [secondUrl, secondInit] = vi.mocked(global.fetch).mock.calls[1] as [
+      string,
+      RequestInit,
+    ];
+    expect(secondUrl).toBe("https://nuzantara-rag.fly.dev/api/crm/clients/");
+    const sentHeaders = secondInit.headers as Headers;
+    expect(sentHeaders.get("authorization")).toBe("Bearer active-jwt");
+    expect(sentHeaders.get("x-csrf-token")).toBe("csrf-val-123");
+    expect(sentHeaders.get("cookie")).toContain("nz_csrf_token=csrf-val-123");
+  });
+
+  function sameOriginRedirect(step: number): Response {
+    return new Response(null, {
+      status: 307,
+      headers: {
+        Location: `https://nuzantara-rag.fly.dev/api/crm/clients/hop-${step}`,
+      },
+    });
+  }
+
+  function csrfPost(): unknown {
+    return new MockNextRequest("http://localhost/api/crm/clients", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer active-jwt",
+        "Content-Type": "application/json",
+      },
+      cookies: { nz_csrf_token: "csrf-val-123" },
+      body: bodyArrayBuffer("{}"),
+    });
+  }
+
+  it("fails closed when the chain is still redirecting after the limit, never returning the unchecked Location", async () => {
+    const fetchMock = vi.mocked(global.fetch);
+    for (let step = 1; step <= 5; step++) {
+      fetchMock.mockResolvedValueOnce(sameOriginRedirect(step));
+    }
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, {
+        status: 307,
+        headers: { Location: "https://attacker.invalid/collect" },
+      }),
+    );
+
+    const response = await POST(csrfPost() as never);
+
+    expect(response.status).toBe(502);
+    expect(response.headers.get("location")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    for (const [target] of fetchMock.mock.calls) {
+      expect(String(target)).not.toContain("attacker.invalid");
+    }
+  });
+
+  it("still answers when the last allowed same-origin redirect lands on content", async () => {
+    const fetchMock = vi.mocked(global.fetch);
+    for (let step = 1; step <= 5; step++) {
+      fetchMock.mockResolvedValueOnce(sameOriginRedirect(step));
+    }
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const response = await POST(csrfPost() as never);
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+
+  it("passes a 304 without Location through unchanged", async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      new Response(null, { status: 304 }),
+    );
+
+    const response = await GET(
+      new MockNextRequest("http://localhost/api/crm/clients", {
+        method: "GET",
+      }) as never,
+    );
+
+    expect(response.status).toBe(304);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
 });

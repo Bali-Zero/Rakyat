@@ -32,8 +32,10 @@ from pydantic import BaseModel, EmailStr, field_validator
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
 from backend.app.deps.crm_service_write import verify_crm_write_key
+from backend.app.deps.process_access import assignment_clause, process_assignees, process_session
 from backend.app.services.crm.audit_logger import audit_change, audit_logger
 from backend.app.services.crm.metrics import metrics_collector, track_client_creation
+from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import (
     AvatarUrl,
     is_crm_admin,
@@ -91,6 +93,24 @@ def _row_str(row: object, key: str) -> str | None:
     except (KeyError, TypeError):
         return None
     return value if isinstance(value, str) else None
+
+
+def _comparable(value: object) -> object:
+    """Normalise a stored or submitted value for "did it really change?":
+    blank and NULL are the same, surrounding spaces do not count."""
+    if isinstance(value, str):
+        value = value.strip()
+    return value if value not in ("", None) else None
+
+
+def _row_value(row: object, key: str) -> object:
+    """Subscript a DB row (asyncpg Record / dict), tolerating missing keys."""
+    if row is None:
+        return None
+    try:
+        return row[key]  # type: ignore[index]
+    except (KeyError, TypeError):
+        return None
 
 
 # Core-equivalence matcher for upsert-by-phone: matches every stored row whose
@@ -918,7 +938,8 @@ async def list_clients(
             # every team member. Unassigned clients stay admin-only until triaged.
             if rbac_filter is not None:
                 query_parts.append(
-                    f" AND (c.assigned_to = ${param_index} OR c.tax_consultant = ${param_index})",
+                    f" AND (c.assigned_to = ANY(${param_index}::text[])"
+                    f" OR c.tax_consultant = ANY(${param_index}::text[]))",
                 )
                 params.append(rbac_filter)
                 param_index += 1
@@ -1175,7 +1196,8 @@ async def upload_client_avatar(
         )
 
     async with db_pool.acquire() as conn:
-        await verify_client_access(client_id, current_user, conn, allow_assigned=True)
+        # A write: the avatar of the client's card is replaced.
+        await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
 
     # Content-addressed key so re-uploads get a fresh URL (no stale CDN bytes).
     sha8 = _hl.sha256(data).hexdigest()[:8]
@@ -1288,7 +1310,10 @@ async def ensure_drive_folder(
     async with db_pool.acquire() as conn:
         # RBAC: skip if authenticated via internal key (service-to-service call)
         if current_user is not None:
-            await verify_client_access(client_id, current_user, conn, allow_assigned=True)
+            # A write: it creates the client's folder and stores its id on the card.
+            await verify_client_access(
+                client_id, current_user, conn, allow_assigned=True, write=True
+            )
         row = await conn.fetchrow(
             "SELECT id, full_name, client_type, google_drive_folder_id "
             "FROM clients WHERE id = $1 AND deleted_at IS NULL",
@@ -1359,6 +1384,21 @@ def _name_is_better(new: str | None, current: str | None) -> bool:
     if not new or _name_is_junk(new):
         return False
     return _name_is_junk(current)
+
+
+# The WhatsApp auto-promote recap opens "WhatsApp conversation update, 2026-11-21: ".
+_WA_RECAP_HEADER_RE = re.compile(r"^WhatsApp conversation update, \d{4}-\d{2}-\d{2}: ")
+
+
+def _note_repeats_last(notes: str | None, addendum: str) -> bool:
+    """True when `addendum` is a WhatsApp recap that says what the card's last
+    paragraph, itself such a recap, already says: only the header date moved.
+    Any other last paragraph (a staff note, dated or not) never suppresses."""
+    last = (notes or "").replace("\r\n", "\n").rstrip().rsplit("\n\n", 1)[-1].strip()
+    new = addendum.replace("\r\n", "\n").strip()
+    if not (_WA_RECAP_HEADER_RE.match(last) and _WA_RECAP_HEADER_RE.match(new)):
+        return False
+    return _WA_RECAP_HEADER_RE.sub("", last, count=1) == _WA_RECAP_HEADER_RE.sub("", new, count=1)
 
 
 class ClientUpsertByPhone(BaseModel):
@@ -1488,6 +1528,8 @@ async def upsert_client_by_phone(
                 # Append notes at most once per `notes_append_min_age_hours` window
                 # (the cron fires every ~5min; without this gate enrich would bloat
                 # notes on every run). Gate on the authoritative Fly `updated_at`.
+                # A recap that repeats the last paragraph (only its date moved) is
+                # not appended: with no new message the daily recap is the same text.
                 _ua = row["updated_at"]
                 if _ua is not None and _ua.tzinfo is None:
                     _ua = _ua.replace(tzinfo=timezone.utc)
@@ -1495,7 +1537,11 @@ async def upsert_client_by_phone(
                     datetime.now(timezone.utc) - _ua
                     >= timedelta(hours=payload.notes_append_min_age_hours)
                 )
-                if payload.notes_append and _notes_stale:
+                if (
+                    payload.notes_append
+                    and _notes_stale
+                    and not _note_repeats_last(row["notes"], payload.notes_append)
+                ):
                     sep = "\n\n" if (row["notes"] or "").strip() else ""
                     set_parts.append(f"notes = COALESCE(NULLIF(notes, ''), '') || ${pi}")
                     params.append(sep + payload.notes_append)
@@ -1683,6 +1729,7 @@ async def update_client(
             # Fields that are allowed to be explicitly set to NULL (clearing a value).
             # Without this, the loop below would silently drop None values.
             nullable_fields = {"tax_consultant"}
+            written: dict[str, Any] = {}
 
             for field, value in updates.dict(exclude_unset=True).items():
                 if field not in field_mapping:
@@ -1721,9 +1768,33 @@ async def update_client(
                     update_fields.append(f"{column_name} = ${param_index}")
                     params.append(value)
                     param_index += 1
+                    written[field] = value
 
             if not update_fields:
                 raise HTTPException(status_code=400, detail="No fields to update")
+
+            # The Edit Client modal resubmits fields it did not change (status
+            # always), so the client used to get "Profile updated" for nothing.
+            # Read what the significant fields hold BEFORE the update; only
+            # those whose value really changes reach the portal (DAI-217).
+            from backend.services.portal.portal_notification_service import (
+                SIGNIFICANT_FIELDS,
+            )
+
+            _significant_written = [f for f in written if f in SIGNIFICANT_FIELDS]
+            _before: Any = None
+            if _significant_written:
+                # Column names are from the field_mapping whitelist
+                _cols = ", ".join(field_mapping[f] for f in _significant_written)
+                _before = await conn.fetchrow(
+                    f"SELECT {_cols} FROM clients WHERE id = $1",  # nosemgrep
+                    client_id,
+                )
+            changed_significant = {
+                f: written[f]
+                for f in _significant_written
+                if _comparable(_row_value(_before, field_mapping[f])) != _comparable(written[f])
+            }
 
             # If strategic_recap was edited by a human AND the value actually changed,
             # bump source -> 'manual' + timestamp. Guard against full-payload saves: the
@@ -1827,19 +1898,20 @@ async def update_client(
 
             # Notify client via portal about significant profile changes
             try:
-                updated_field_names = list(updates.dict(exclude_unset=True).keys())
                 from backend.services.portal.portal_notification_service import (
                     PortalNotificationService,
                 )
 
                 notif_service = PortalNotificationService(db_pool)
-                spawn(
-                    notif_service.notify_profile_updated(
-                        client_id=client_id,
-                        updated_fields=updated_field_names,
-                        sent_by=user_email,
-                    ),
-                )
+                if changed_significant:
+                    spawn(
+                        notif_service.notify_profile_updated(
+                            client_id=client_id,
+                            updated_fields=list(changed_significant),
+                            sent_by=user_email,
+                            new_values=changed_significant,
+                        ),
+                    )
             except Exception as e:
                 logger.error("Portal notification for profile update failed: %s", type(e).__name__)
 
@@ -1934,7 +2006,7 @@ async def delete_client(
 async def get_client_summary(
     client_id: int = Path(..., gt=0, description="Client ID"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> dict[str, Any]:
     """
     Get comprehensive client summary including:
@@ -1963,41 +2035,50 @@ async def get_client_summary(
             if not client_row:
                 raise HTTPException(status_code=404, detail="Client not found")
 
-            # Get practices
+            owners = await process_assignees(conn, current_user)
+            practice_params = [client_id]
+            scope = assignment_clause(owners, practice_params)
             practices_rows = await conn.fetch(
-                """
+                f"""
                 SELECT p.*, pt.name as practice_type_name, pt.category
                 FROM practices p
                 JOIN practice_types pt ON p.practice_type_id = pt.id
-                WHERE p.client_id = $1
+                WHERE p.client_id = $1{scope}
                 ORDER BY p.created_at DESC
                 """,
-                client_id,
+                *practice_params,
             )
+
+            # Client-level entries stay visible. Practice-linked entries follow the same scope.
+            related_params = [client_id]
+            related_scope = ""
+            if owners is not None:
+                related_params.append([row["id"] for row in practices_rows])
+                related_scope = " AND (practice_id IS NULL OR practice_id = ANY($2::integer[]))"
 
             # Get recent interactions
             interactions_rows = await conn.fetch(
-                """
+                f"""
                 SELECT id, client_id, practice_id, conversation_id, interaction_type, channel,
                        subject, summary, full_content, sentiment, team_member, direction,
                        duration_minutes, extracted_entities, action_items, interaction_date, created_at
                 FROM interactions
-                WHERE client_id = $1
+                WHERE client_id = $1{related_scope}
                 ORDER BY interaction_date DESC
                 LIMIT 10
                 """,
-                client_id,
+                *related_params,
             )
 
             # Get upcoming renewals
             renewals_rows = await conn.fetch(
-                """
+                f"""
                 SELECT *
                 FROM renewal_alerts
-                WHERE client_id = $1 AND status = 'pending'
+                WHERE client_id = $1 AND status = 'pending'{related_scope}
                 ORDER BY alert_date ASC
                 """,
-                client_id,
+                *related_params,
             )
 
             practices = [dict(row) for row in practices_rows]
@@ -2060,6 +2141,7 @@ async def get_clients_stats(
         # new_last_30_days query).
         user_email = current_user.get("email", "").lower() if isinstance(current_user, dict) else ""
         scoped = bool(user_email) and not is_crm_admin(current_user)
+        peers = sorted(caller_pool_peers(current_user))
 
         async with db_pool.acquire() as conn:
             # Total clients by status (exclude soft-deleted)
@@ -2067,10 +2149,10 @@ async def get_clients_stats(
                 f"""
                 SELECT status, COUNT(*) as count
                 FROM clients
-                WHERE deleted_at IS NULL{" AND (assigned_to = $1 OR tax_consultant = $1)" if scoped else ""}
+                WHERE deleted_at IS NULL{" AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))" if scoped else ""}
                 GROUP BY status
                 """,
-                *([user_email] if scoped else []),
+                *([peers] if scoped else []),
             )
 
             # Clients by assigned team member (exclude soft-deleted)
@@ -2079,12 +2161,14 @@ async def get_clients_stats(
                 SELECT assigned_to, COUNT(*) as count
                 FROM clients
                 WHERE assigned_to IS NOT NULL AND deleted_at IS NULL{
-                    " AND (assigned_to = $1 OR tax_consultant = $1)" if scoped else ""
+                    " AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))"
+                    if scoped
+                    else ""
                 }
                 GROUP BY assigned_to
                 ORDER BY count DESC
                 """,
-                *([user_email] if scoped else []),
+                *([peers] if scoped else []),
             )
 
             # New clients last N days
@@ -2093,10 +2177,10 @@ async def get_clients_stats(
                     """
                     SELECT COUNT(*) as count
                     FROM clients
-                    WHERE (assigned_to = $1 OR tax_consultant = $1)
+                    WHERE (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))
                         AND created_at >= NOW() - INTERVAL '1 day' * $2
                     """,
-                    user_email,
+                    peers,
                     STATS_DAYS_RECENT,
                 )
             else:
@@ -2115,11 +2199,11 @@ async def get_clients_stats(
                 SELECT pt.name as practice_type, COUNT(p.id) as count
                 FROM practices p
                 JOIN practice_types pt ON p.practice_type_id = pt.id
-                {"WHERE p.assigned_to = $1" if scoped else ""}
+                {"WHERE p.assigned_to = ANY($1::text[])" if scoped else ""}
                 GROUP BY pt.name
                 ORDER BY count DESC
                 """,
-                *([user_email] if scoped else []),
+                *([peers] if scoped else []),
             )
 
             # Passport health counts
@@ -2131,9 +2215,9 @@ async def get_clients_stats(
                     COUNT(*) FILTER (WHERE last_interaction_date < NOW() - INTERVAL '30 days' OR last_interaction_date IS NULL) as silent_30d
                 FROM clients
                 WHERE deleted_at IS NULL AND status != 'inactive'
-                    AND passport_expiry IS NOT NULL{" AND (assigned_to = $1 OR tax_consultant = $1)" if scoped else ""}
+                    AND passport_expiry IS NOT NULL{" AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))" if scoped else ""}
                 """,
-                *([user_email] if scoped else []),
+                *([peers] if scoped else []),
             )
 
             by_status = {row["status"]: row["count"] for row in by_status_rows}
@@ -2374,7 +2458,7 @@ async def get_client_ai_summary(
     start_time = time.time()
 
     # RBAC: enforce per-user filter unless admin
-    assigned_filter: str | None = None
+    assigned_filter: list[str] | None = None
     if not is_crm_admin(current_user):
         assigned_filter = get_crm_user_filter(current_user)
 
@@ -2388,7 +2472,7 @@ async def get_client_ai_summary(
                            ai_summary_schema_version, ai_summary_file_hash
                     FROM clients
                     WHERE id = $1
-                      AND (assigned_to = $2 OR tax_consultant = $2 OR assigned_to IS NULL)
+                      AND (assigned_to = ANY($2::text[]) OR tax_consultant = ANY($2::text[]) OR assigned_to IS NULL)
                     """,
                     client_id,
                     assigned_filter,

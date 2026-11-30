@@ -13,11 +13,16 @@ from datetime import date
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.services.hr.delivery_bonus import (
+    delivery_desk,
+    payroll_member,
+    resolve_delivery_bonus,
+)
 from backend.app.services.hr.hr_card_models import StaffCard, member_card
 from backend.app.services.hr.hr_leave_notifier import (
     notify_leave_request_pending,
@@ -31,13 +36,16 @@ from backend.app.services.hr.hr_overview_compose import (
 from backend.app.services.hr.hr_overview_models import MyHrOverview
 from backend.app.services.hr.hr_service import (
     BonusPeriodLockedError,
+    BonusRunRefusedError,
     HRCardError,
     HRService,
     OffPayrollError,
     PayrollBonusesChangedError,
     PayrollRosterChangedError,
     business_today,
+    list_bonus_runs,
 )
+from backend.app.services.hr.proof_reminders import proof_reminder_alert
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.hr_utils import (
     can_run_payroll,
@@ -110,6 +118,10 @@ class LeaveRequestCreate(BaseModel):
     def validate_date_range(self) -> LeaveRequestCreate:
         if self.start_date > self.end_date:
             msg = "start_date must be on or before end_date"
+            raise ValueError(msg)
+        calendar_days = (self.end_date - self.start_date).days + 1
+        if self.total_days > calendar_days:
+            msg = "total_days cannot exceed the calendar days from start_date to end_date"
             raise ValueError(msg)
         return self
 
@@ -385,6 +397,109 @@ async def upsert_bonus_rate(
     return {"success": True, "rate": result}
 
 
+class DeliveryGoal(BaseModel):
+    target: int = Field(ge=1, le=200)
+
+
+class DeliveryRateResolution(BaseModel):
+    employee_id: int | None = Field(default=None, gt=0)
+    amount_idr: int = Field(ge=0, le=100_000_000)
+    use_current_period: bool = False
+
+
+@router.get("/me/delivery-desk")
+async def my_delivery_desk(
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    async with db_pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            return await delivery_desk(conn, _get_user_id(current_user))
+
+
+@router.get("/me/proof-reminder")
+async def my_proof_reminder(
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    async with db_pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            emp = await payroll_member(conn, _get_user_id(current_user))
+            if not emp:
+                return {"bonus_month": None, "proofs_until": None, "practices": []}
+            return await proof_reminder_alert(conn, emp["id"])
+
+
+@router.put("/me/delivery-goal")
+async def save_delivery_goal(
+    data: DeliveryGoal,
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    member = _get_user_id(current_user)
+    async with db_pool.acquire() as conn:
+        async with conn.transaction():
+            emp = await payroll_member(conn, member)
+            if not emp:
+                raise HTTPException(403, "An eligible staff account is required")
+            await conn.execute(
+                """INSERT INTO hr_delivery_goals(employee_id,month,target) VALUES ($1,$2,$3)
+                   ON CONFLICT (employee_id,month) DO UPDATE SET target=EXCLUDED.target""",
+                emp["id"],
+                business_today().replace(day=1),
+                data.target,
+            )
+            return await delivery_desk(conn, member)
+
+
+@router.get("/delivery-bonus-reviews")
+async def delivery_bonus_reviews(
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    _require_hr_admin(current_user)
+    async with db_pool.acquire() as conn:
+        rows = await conn.fetch(
+            """SELECT e.practice_id, COALESCE(pt.name,e.service_code) AS service, e.earned_at,
+                      e.event_kind, e.employee_id, tm.full_name AS employee_name, e.amount_idr,
+                      hr_bonus_month_closed(date_trunc('month', e.awarded_at AT TIME ZONE 'Asia/Makassar')::date) AS month_closed
+               FROM hr_delivery_bonus_events e LEFT JOIN hr_employees emp ON emp.id=e.employee_id
+               LEFT JOIN team_members tm ON tm.id=COALESCE(emp.team_member_id, e.original_team_member_id)
+               LEFT JOIN practice_types pt ON pt.code=e.service_code
+               WHERE e.ledger_id IS NULL AND NOT e.payroll_ineligible AND NOT e.forfeited
+                 AND e.amount_idr IS DISTINCT FROM 0
+               ORDER BY e.earned_at, e.practice_id LIMIT 100"""
+        )
+    return {"viewer_team_member_id": _get_user_id(current_user), "items": [dict(r) for r in rows]}
+
+
+@router.post("/delivery-bonus-reviews/{practice_id}")
+async def resolve_delivery_rate(
+    practice_id: int,
+    data: DeliveryRateResolution,
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    _require_hr_admin(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                result = await resolve_delivery_bonus(
+                    conn,
+                    practice_id,
+                    data.amount_idr,
+                    _get_user_id(current_user),
+                    data.use_current_period,
+                    employee_id=data.employee_id,
+                )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (BonusPeriodLockedError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await invalidate_cache("zantara:hr_bonuses:*")
+    return {"bonus": result}
+
+
 # ─── BONUSES ─────────────────────────────────────────────────────────────
 
 
@@ -539,6 +654,10 @@ def _require_payroll_writer(current_user: dict[str, Any]) -> None:
         raise HTTPException(status_code=403, detail="Payroll write access required")
 
 
+# Texts of hr_enforce_period_lock (migration 068) for a period that is paid or approved.
+_PERIOD_LOCK_TEXTS = ("is paid and immutable", "only allows transition to paid")
+
+
 @router.post("/payroll/calculate")
 async def calculate_payroll(
     data: PayrollCalculateRequest,
@@ -548,11 +667,17 @@ async def calculate_payroll(
     """Calculate payroll for a month (admin only)."""
     _require_payroll_writer(current_user)
     service = _get_hr_service(db_pool)
-    result = await service.calculate_payroll(
-        data.month,
-        data.year,
-        _get_user_id(current_user),
-    )
+    try:
+        result = await service.calculate_payroll(
+            data.month,
+            data.year,
+            _get_user_id(current_user),
+        )
+    except asyncpg.exceptions.RaiseError as e:
+        # hr_enforce_period_lock refuses to reopen an approved or paid period
+        if not any(text in str(e) for text in _PERIOD_LOCK_TEXTS):
+            raise
+        raise HTTPException(status_code=409, detail="This payroll period is closed") from None
     await invalidate_cache("zantara:hr_payroll:*")
     return {"success": True, **result}
 
@@ -567,6 +692,10 @@ async def list_payroll_periods(
     service = _get_hr_service(db_pool)
     periods = await service.list_payroll_periods()
     return {"periods": periods, "count": len(periods)}
+
+
+# Period statuses from which a payslip is visible to someone other than an HR admin.
+_PAYSLIP_VISIBLE_STATUSES = ("approved", "paid")
 
 
 @router.get("/payslips")
@@ -586,6 +715,8 @@ async def list_payslips(
             return {"payslips": [], "count": 0}
 
     payslips = await service.get_payslips(employee_id, period_id)
+    if not is_hr_admin(current_user):  # a payslip is the member's only once its period is approved
+        payslips = [p for p in payslips if p.get("period_status") in _PAYSLIP_VISIBLE_STATUSES]
     return {"payslips": payslips, "count": len(payslips)}
 
 
@@ -603,6 +734,8 @@ async def get_payslip_detail(
 
     # Check access
     if not is_hr_admin(current_user):
+        if detail.get("period_status") not in _PAYSLIP_VISIBLE_STATUSES:
+            raise HTTPException(status_code=404, detail="Payslip not found")
         my_id = await _get_my_employee_id(service, current_user)
         if detail.get("employee_id") != my_id:
             raise HTTPException(status_code=403, detail="Access denied")
@@ -651,6 +784,82 @@ async def mark_payroll_paid(
         return {"success": True, "period": result}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ─── BONUS RUNS ──────────────────────────────────────────────────────────
+
+
+class BonusRunApproval(BaseModel):
+    """The figures the screen showed; a stale screen is refused (409 bonus_run_changed)."""
+
+    approved_total_idr: int = Field(ge=0)
+    pending_count: int = Field(ge=0)
+
+
+# 2000-2099, like PayrollCalculateRequest.year: a year outside it is a 422, never a 500
+_BONUS_MONTH = Path(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$", description="YYYY-MM")
+
+
+def _first_of(bonus_month: str) -> date:
+    return date(int(bonus_month[:4]), int(bonus_month[5:7]), 1)
+
+
+@router.get("/bonus-runs")
+async def get_bonus_runs(
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Every bonus month from Nov 2026 with its run state, figures and expected payday (gross only)."""
+    _require_hr_admin(current_user)
+    async with db_pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            return {"runs": await list_bonus_runs(conn, business_today())}
+
+
+@router.post("/bonus-runs/{bonus_month}/approve")
+async def approve_bonus_run(
+    data: BonusRunApproval,
+    bonus_month: str = _BONUS_MONTH,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Any:
+    """Close a bonus month: its approved rows are reserved to the run (payroll writers only)."""
+    _require_payroll_writer(current_user)
+    service = _get_hr_service(db_pool)
+    try:
+        result = await service.approve_bonus_run(
+            _first_of(bonus_month),
+            _get_user_id(current_user),
+            expected_approved_idr=data.approved_total_idr,
+            expected_pending=data.pending_count,
+        )
+    except BonusRunRefusedError as e:
+        return JSONResponse(status_code=409, content={"detail": str(e), "code": e.code})
+    await invalidate_cache("zantara:hr_bonuses:*")
+    await invalidate_cache("zantara:hr_payroll:*")
+    return {"success": True, **result}
+
+
+@router.post("/bonus-runs/{bonus_month}/mark-paid")
+async def mark_bonus_run_paid(
+    bonus_month: str = _BONUS_MONTH,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Any:
+    """Mark an approved bonus run paid, by hand, once finance has paid it (payroll writers only)."""
+    _require_payroll_writer(current_user)
+    service = _get_hr_service(db_pool)
+    try:
+        result = await service.mark_bonus_run_paid(
+            _first_of(bonus_month), _get_user_id(current_user)
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from None
+    except BonusRunRefusedError as e:
+        return JSONResponse(status_code=409, content={"detail": str(e), "code": e.code})
+    await invalidate_cache("zantara:hr_bonuses:*")
+    await invalidate_cache("zantara:hr_payroll:*")
+    return {"success": True, **result}
 
 
 # ─── LEAVE ───────────────────────────────────────────────────────────────

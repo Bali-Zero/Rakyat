@@ -29,6 +29,8 @@ export interface Article {
   id: string;
   slug: string;
   title: string;
+  /** Language of an inherited headline when it differs from the article body. */
+  titleLocale?: Article["locale"];
   subtitle?: string;
   excerpt: string;
   content: string; // MDX content
@@ -141,7 +143,7 @@ export interface NewsletterSubscriber {
   email: string;
   name?: string;
   categories: ArticleCategory[]; // Interessi
-  frequency: "daily" | "weekly" | "monthly";
+  frequency: "instant" | "daily" | "weekly" | "monthly";
   language: "en" | "id" | "it" | "ru" | "fr";
   subscribedAt: Date;
   confirmed: boolean;
@@ -152,7 +154,7 @@ export interface NewsletterSubscribeRequest {
   email: string;
   name?: string;
   categories: ArticleCategory[];
-  frequency: "daily" | "weekly" | "monthly";
+  frequency: "instant" | "daily" | "weekly" | "monthly";
   language: "en" | "id" | "it" | "ru" | "fr";
 }
 

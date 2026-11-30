@@ -18,6 +18,7 @@ import asyncpg
 
 from backend.app.services.hr.hr_leave_routing import SETUP_TEAM_EMAILS, TAX_TEAM_EMAILS
 from backend.app.services.hr.hr_overview_logic import aggregate_attendance, unambiguous_email
+from backend.app.services.hr.hr_payslip_status import PAYSLIP_VISIBLE_STATUSES
 from backend.app.utils.hr_utils import (
     calculate_bpjs,
     calculate_pph21_monthly,
@@ -43,13 +44,26 @@ def business_today() -> date:
     return (datetime.now(timezone.utc) + timedelta(hours=8)).date()
 
 
+def _next_month(month: date) -> date:
+    return date(month.year + month.month // 12, month.month % 12 + 1, 1)
+
+
+def bonus_run_opens_on(month: date) -> date:
+    """Approval of a month's run opens on the 6th of the next month: proofs count until the 5th."""
+    return _next_month(month).replace(day=6)
+
+
+def _prev(month: date) -> date:
+    return date(month.year - (month.month == 1), (month.month - 2) % 12 + 1, 1)
+
+
 #: What a manual bonus stores in practice_type_code when no service is named
 #: (the column is NOT NULL and has no foreign key).
 MANUAL_BONUS_CODE = "manual"
 
 
 class BonusPeriodLockedError(Exception):
-    """The payroll month of a bonus is already approved or paid."""
+    """The bonus month is closed: its payroll is approved or paid, or its bonus run is closed."""
 
 
 class PayrollBonusesChangedError(Exception):
@@ -62,6 +76,18 @@ class PayrollRosterChangedError(Exception):
 
 class OffPayrollError(Exception):
     """The employee's card says `on_payroll = false`: no payroll item may be created for them."""
+
+
+class BonusRunRefusedError(Exception):
+    """Closing or paying a bonus month refused. `code`: bonus_run_not_due|out_of_order|closed|changed|not_approved."""
+
+    def __init__(self, code: str, msg: str) -> None:
+        super().__init__(msg)
+        self.code = f"bonus_run_{code}"
+
+
+class SelfApprovalError(ValueError):
+    """The approver is the person the bonus is for: a bonus needs a second pair of eyes."""
 
 
 #: SQL predicate over `hr_employees AS e`: true unless the card holds the JSON boolean
@@ -87,6 +113,12 @@ def payroll_set_sql() -> str:
     )
 
 
+async def _lock_bonus_allocations(conn: Any, *, exclusive: bool) -> None:
+    """Take before any period or ledger lock. Opening an earlier payroll can move carry between months."""
+    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    await conn.execute(f"SELECT {fn}(hashtext('hr_bonus_payout_allocation'))")
+
+
 def payroll_month_lock_key(month: int, year: int) -> str:
     """The advisory-lock key of a payroll month (also what the tests lock on)."""
     return f"hr_payroll_month:{year:04d}-{month:02d}"
@@ -105,19 +137,290 @@ async def _lock_payroll_month(conn: Any, month: int, year: int, *, exclusive: bo
     await conn.execute(f"SELECT {fn}(hashtext($1))", payroll_month_lock_key(month, year))
 
 
-async def _refuse_if_payroll_closed(conn: Any, month: int, year: int) -> None:
-    """Raise BonusPeriodLockedError when the month's payroll is approved or paid.
+#: Owner rule 2026-11-27: from this Bali calendar month on, bonuses run in their own monthly cycle,
+#: separate from the salary payroll and paid after it. Mirrors hr_bonus_run_first_month() (393).
+BONUS_RUN_FIRST_MONTH = date(2026, 11, 1)
 
-    Only meaningful under the month lock, which makes this plain read race-free.
+
+def bonus_month_lock_key(month: int, year: int) -> str:
+    """Before the bonus cycle a bonus month IS its salary month: same key, so salary work still serialises."""
+    if date(year, month, 1) < BONUS_RUN_FIRST_MONTH:
+        return payroll_month_lock_key(month, year)
+    return f"hr_bonus_month:{year:04d}-{month:02d}"
+
+
+async def _lock_bonus_month(conn: Any, month: int, year: int, *, exclusive: bool) -> None:
+    """Adders hold it SHARED; whoever closes the month (salary before the cycle, the run from it) EXCLUSIVE.
+
+    Order: allocation lock, bonus row, this lock, then the period or run row.
     """
-    status = await conn.fetchval(
-        "SELECT status FROM hr_payroll_periods WHERE payroll_month = $1 AND payroll_year = $2",
-        month,
-        year,
-    )
-    if status in ("approved", "paid"):
-        msg = "That month's payroll is already approved"
+    fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    await conn.execute(f"SELECT {fn}(hashtext($1))", bonus_month_lock_key(month, year))
+
+
+async def _refuse_if_bonus_month_closed(conn: Any, month: int, year: int) -> None:
+    """Under _lock_bonus_month only. Raises BonusPeriodLockedError when the month takes no more bonus money."""
+    first_day = date(year, month, 1)
+    if await conn.fetchval("SELECT hr_bonus_month_closed($1::date)", first_day):
+        msg = (
+            "That month's payroll is already approved"
+            if first_day < BONUS_RUN_FIRST_MONTH
+            else "That month's bonus run is already closed"
+        )
         raise BonusPeriodLockedError(msg)
+
+
+def _run_set_sql() -> str:
+    """Rows (id, in_set) of the payroll set, to join a run's inputs to who is on payroll."""
+    return (
+        f"(SELECT e.id, {payroll_set_sql()} AS in_set FROM hr_employees e "
+        "JOIN team_members tm ON tm.id = e.team_member_id)"
+    )
+
+
+async def _run_figures(conn: Any, month: date, as_of: date) -> dict[str, int]:
+    """What approving run `month` would do now: the screen figures the stale-screen guard compares."""
+    row = await conn.fetchrow(
+        f"""SELECT
+              count(*) FILTER (WHERE i.status = 'approved' AND NOT i.held AND s.in_set IS TRUE) AS approved_count,
+              COALESCE(sum(i.amount_idr) FILTER (WHERE i.status = 'approved' AND NOT i.held
+                       AND s.in_set IS TRUE), 0)::bigint AS approved_idr,
+              count(*) FILTER (WHERE i.status = 'pending' AND NOT i.held) AS pending_count,
+              COALESCE(sum(i.amount_idr) FILTER (WHERE i.status = 'pending' AND NOT i.held), 0)::bigint AS pending_idr,
+              count(*) FILTER (WHERE i.held) AS held_count,
+              COALESCE(sum(i.amount_idr) FILTER (WHERE i.held), 0)::bigint AS held_idr,
+              count(*) FILTER (WHERE i.status = 'approved' AND NOT i.held AND s.in_set IS NOT TRUE) AS carried_count
+            FROM hr_bonus_run_inputs($1::date, $2::date) i
+            LEFT JOIN {_run_set_sql()} s ON s.id = i.employee_id""",
+        month,
+        as_of,
+    )
+    return dict(row)
+
+
+async def bonus_run_ledger_totals(conn: Any, month: date) -> dict[str, int]:
+    """Ledger totals of a run: `reserved_*` is what the run pays (rows with bonus_run_id = month);
+    `ever_deferred_*` is HISTORICAL: every row that was ever deferred out of `month` (deferred_from = month),
+    whether it is still held, reserved by a later run or already paid by it. The deferral mark is never
+    cleared, so this count does not shrink when a later run pays the row.
+    """
+    row = await conn.fetchrow(
+        """SELECT count(*) FILTER (WHERE bonus_run_id = $1) AS reserved_count,
+                  COALESCE(sum(amount_idr) FILTER (WHERE bonus_run_id = $1), 0)::bigint AS reserved_idr,
+                  count(*) FILTER (WHERE deferred_from = $1) AS ever_deferred_count,
+                  COALESCE(sum(amount_idr) FILTER (WHERE deferred_from = $1), 0)::bigint AS ever_deferred_idr
+           FROM hr_bonus_ledger WHERE bonus_run_id = $1 OR deferred_from = $1""",
+        month,
+    )
+    return dict(row)
+
+
+_WITA = timezone(timedelta(hours=8))
+
+
+def bonus_payday(month: date, periods: Any) -> tuple[date | None, date]:
+    """R13, display only: (expected payday of bonus `month`, the salary month it waits on).
+
+    The payday is the WITA paid date of the first salary paid after `month` ends, plus 7 days; None while
+    that salary is unpaid, and then the salary month is the earliest one from `month` on with no paid period.
+    """
+    paid = [p for p in periods if p["status"] == "paid" and p["paid_at"] is not None]
+    after = [
+        d for d in (p["paid_at"].astimezone(_WITA).date() for p in paid) if d >= _next_month(month)
+    ]
+    paid_months = {(p["payroll_year"], p["payroll_month"]) for p in paid}
+    waits_on = month
+    while (waits_on.year, waits_on.month) in paid_months:
+        waits_on = _next_month(waits_on)
+    return (min(after) + timedelta(days=7) if after else None), waits_on
+
+
+async def paid_salary_periods(conn: Any) -> list[Any]:
+    return await conn.fetch(
+        "SELECT payroll_month, payroll_year, status, paid_at FROM hr_payroll_periods WHERE status = 'paid'"
+    )
+
+
+async def list_bonus_runs(conn: Any, today: date) -> list[dict[str, Any]]:
+    """One entry per bonus month, Nov 2026 to the current WITA month (oldest first)."""
+    runs = {r["bonus_month"]: r for r in await conn.fetch("SELECT * FROM hr_bonus_runs")}
+    periods = await paid_salary_periods(conn)
+    entries, month = [], BONUS_RUN_FIRST_MONTH
+    while month <= today.replace(day=1):
+        run, ended = runs.get(month), today >= _next_month(month)
+        if run is None:
+            f = await _run_figures(conn, month, today)
+            figures = {
+                "approved_count": f["approved_count"],
+                "approved_total_idr": f["approved_idr"],
+                "pending_count": f["pending_count"],
+                "pending_total_idr": f["pending_idr"],
+                "held_count": f["held_count"],
+                "held_total_idr": f["held_idr"],
+            }
+        else:
+            t = await bonus_run_ledger_totals(conn, month)
+            pending = await conn.fetchrow(
+                """SELECT count(*) AS n, COALESCE(sum(amount_idr), 0)::bigint AS idr FROM hr_bonus_ledger
+                   WHERE status = 'pending' AND bonus_run_id IS NULL AND deferred_from IS NULL
+                     AND date_trunc('month', awarded_at AT TIME ZONE 'Asia/Makassar')::date = $1""",
+                month,
+            )
+            figures = {
+                "approved_count": t["reserved_count"],
+                "approved_total_idr": t["reserved_idr"],
+                "pending_count": pending["n"],
+                "pending_total_idr": pending["idr"],
+                "held_count": t["ever_deferred_count"],
+                "held_total_idr": t["ever_deferred_idr"],
+            }
+        payday, waits_on = bonus_payday(month, periods)
+        entries.append(
+            {
+                "bonus_month": month,
+                "status": run["status"] if run else "open",
+                "ended": ended,
+                "opens_on": bonus_run_opens_on(month),
+                "due": today >= bonus_run_opens_on(month),
+                "proofs_until": bonus_run_opens_on(month) - timedelta(days=1),
+                "can_approve": run is None
+                and today >= bonus_run_opens_on(month)
+                and (month == BONUS_RUN_FIRST_MONTH or _prev(month) in runs),
+                "approved_at": run["approved_at"] if run else None,
+                "approved_by": run["approved_by"] if run else None,
+                "paid_at": run["paid_at"] if run else None,
+                **figures,
+                "expected_payday": payday,
+                "payday_salary_month": waits_on,
+            }
+        )
+        month = _next_month(month)
+    return entries
+
+
+ANNUAL_LEAVE_CODE = "annual"
+
+
+async def _carry_annual_remainder(
+    conn: Any,
+    year: int,
+    employee_id: int | None = None,
+    employee_ids: list[int] | None = None,
+) -> None:
+    """Set each annual balance of `year` to carry what the year before left, plus or minus.
+
+    The remainder is allocated + carried_over - used of the year before; a year that ended
+    in debt carries a negative number. Pending days are left out: a pending request moves
+    the remainder only once approved, and approve_leave carries that forward again.
+    """
+    query = """
+        UPDATE hr_leave_balances AS cur
+        SET carried_over = prev.allocated_days + prev.carried_over - prev.used_days
+        FROM hr_leave_balances AS prev, hr_leave_types AS lt
+        WHERE cur.balance_year = $1::int
+          AND prev.balance_year = $1::int - 1
+          AND prev.employee_id = cur.employee_id
+          AND prev.leave_type_id = cur.leave_type_id
+          AND lt.id = cur.leave_type_id
+          AND lt.code = $2
+          AND cur.carried_over
+              <> prev.allocated_days + prev.carried_over - prev.used_days
+    """
+    params: list[Any] = [year, ANNUAL_LEAVE_CODE]
+    if employee_id is not None:
+        query += " AND cur.employee_id = $3::int"
+        params.append(employee_id)
+    elif employee_ids is not None:
+        query += " AND cur.employee_id = ANY($3::int[])"
+        params.append(employee_ids)
+    await conn.execute(query, *params)
+
+
+# The two-key advisory-lock namespace of leave balances: (HR_LEAVE_LOCK_NS, employee_id).
+# Two-key locks never share keys with one-key locks such as pg_advisory_xact_lock(hashtext(..)),
+# and no other two-key lock in the repository uses this first key.
+HR_LEAVE_LOCK_NS = 742030
+
+
+async def _lock_leave_balances(conn: Any, employee_id: int) -> None:
+    """Hold one employee's leave balances until the transaction ends.
+
+    Every leave request, approval and rejection, and every opening of a year, takes it before
+    reading a balance. A check then sees what the write before it left, and no year is carried
+    from a year another transaction is still changing. The database no longer stops a balance
+    below zero, so this is what keeps two requests from both spending the same days.
+    """
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock($1::int, $2::int)", HR_LEAVE_LOCK_NS, employee_id
+    )
+
+
+async def _lock_leave_balances_a_year_opens_from(conn: Any, year: int) -> list[int]:
+    """Take _lock_leave_balances for every employee `year` opens from, in id order.
+
+    Returns the ids it locked. The caller must open `year` for exactly those employees: an
+    employee whose prior-year row appears after this statement is not locked here.
+    """
+    rows = await conn.fetch(
+        """
+        SELECT prior.employee_id, pg_advisory_xact_lock($2::int, prior.employee_id)
+        FROM (
+            SELECT DISTINCT employee_id FROM hr_leave_balances
+            WHERE balance_year = $1::int - 1
+            ORDER BY employee_id
+        ) AS prior
+        """,
+        year,
+        HR_LEAVE_LOCK_NS,
+    )
+    return sorted(int(row["employee_id"]) for row in rows)
+
+
+async def _carry_forward(conn: Any, employee_id: int, from_year: int) -> None:
+    """Re-carry every later year already opened for one employee, oldest first."""
+    last_year = await conn.fetchval(
+        "SELECT MAX(balance_year) FROM hr_leave_balances WHERE employee_id = $1",
+        employee_id,
+    )
+    if last_year is None:
+        return
+    for year in range(from_year + 1, int(last_year) + 1):
+        await _carry_annual_remainder(conn, year, employee_id)
+
+
+async def _open_year_balances(
+    conn: Any,
+    year: int,
+    employee_id: int | None = None,
+    employee_ids: list[int] | None = None,
+) -> None:
+    """Open a year's balances from the prior year's tracked leave types.
+
+    Annual leave carries the signed remainder of the year before; every other type carries 0.
+    A year opened earlier (a December request for January leave) is re-carried here too.
+    `employee_ids` limits every insert and re-carry to the employees whose lock the caller
+    holds; an employee outside it is left for its own next access to open under its own lock.
+    """
+    query = """
+        INSERT INTO hr_leave_balances
+            (employee_id, leave_type_id, balance_year, allocated_days,
+             carried_over, used_days, pending_days)
+        SELECT employee_id, leave_type_id, $1::int, allocated_days, 0, 0, 0
+        FROM hr_leave_balances
+        WHERE balance_year = $1::int - 1
+    """
+    params: list[int] = [year]
+    if employee_id is not None:
+        query += " AND employee_id = $2::int"
+        params.append(employee_id)
+    elif employee_ids is not None:
+        query += " AND employee_id = ANY($2::int[])"
+        params.append(employee_ids)
+    query += """
+        ON CONFLICT (employee_id, leave_type_id, balance_year) DO NOTHING
+    """
+    await conn.execute(query, *params)
+    await _carry_annual_remainder(conn, year, employee_id, employee_ids)
 
 
 def department_of(email: str | None, stored: str | None = None) -> str:
@@ -685,13 +988,17 @@ class HRService:
             return [dict(r) for r in rows]
 
     async def approve_bonus(self, bonus_id: int, approved_by: str) -> dict[str, Any]:
-        """Approve a pending bonus, unless its payroll month is already approved or paid or its
-        employee is outside the payroll set (OffPayrollError)."""
+        """Approve a pending bonus, unless its payroll month is already approved or paid, its
+        employee is outside the payroll set (OffPayrollError) or the approver is the employee
+        it is for (SelfApprovalError, a ValueError)."""
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=False)
                 cur = await conn.fetchrow(
                     """
-                    SELECT status, employee_id,
+                    SELECT status, employee_id, deferred_from,
+                           (SELECT b.team_member_id FROM hr_employees b
+                             WHERE b.id = hr_bonus_ledger.employee_id) AS beneficiary,
                            EXTRACT(MONTH FROM (awarded_at AT TIME ZONE 'Asia/Makassar'))::int AS m,
                            EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar'))::int AS y
                     FROM hr_bonus_ledger WHERE id = $1 FOR UPDATE
@@ -701,8 +1008,9 @@ class HRService:
                 if not cur or cur["status"] != "pending":
                     msg = f"Bonus {bonus_id} not found or not pending"
                     raise ValueError(msg)
-                await _lock_payroll_month(conn, cur["m"], cur["y"], exclusive=False)
-                await _refuse_if_payroll_closed(conn, cur["m"], cur["y"])
+                await _lock_bonus_month(conn, cur["m"], cur["y"], exclusive=False)
+                if not cur.get("deferred_from"):
+                    await _refuse_if_bonus_month_closed(conn, cur["m"], cur["y"])
                 in_set = await conn.fetchval(
                     f"SELECT {payroll_set_sql()} FROM hr_employees e "
                     "JOIN team_members tm ON tm.id = e.team_member_id "
@@ -712,6 +1020,10 @@ class HRService:
                 if in_set is not True:
                     msg = "This person is not on payroll"
                     raise OffPayrollError(msg)
+                beneficiary = cur.get("beneficiary")  # the login the bonus is for, if it has a card
+                if beneficiary is not None and str(beneficiary) == str(approved_by):
+                    msg = "A bonus needs an approver other than the person it is for"
+                    raise SelfApprovalError(msg)
                 row = await conn.fetchrow(
                     """
                     UPDATE hr_bonus_ledger
@@ -768,6 +1080,7 @@ class HRService:
         awarded_at = datetime.combine(awarded_on, time(12, 0), tzinfo=ZoneInfo(BUSINESS_TZ))
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=False)
                 emp = await conn.fetchrow(
                     f"SELECT e.id, {payroll_set_sql()} AS on_payroll "
                     "FROM hr_employees e JOIN team_members tm ON tm.id = e.team_member_id "
@@ -787,8 +1100,8 @@ class HRService:
                     if not known:
                         msg = "Unknown or inactive service"
                         raise ValueError(msg)
-                await _lock_payroll_month(conn, awarded_on.month, awarded_on.year, exclusive=False)
-                await _refuse_if_payroll_closed(conn, awarded_on.month, awarded_on.year)
+                await _lock_bonus_month(conn, awarded_on.month, awarded_on.year, exclusive=False)
+                await _refuse_if_bonus_month_closed(conn, awarded_on.month, awarded_on.year)
                 row = await conn.fetchrow(
                     """
                     INSERT INTO hr_bonus_ledger (
@@ -816,22 +1129,24 @@ class HRService:
         exists but is not pending. The existence probe shares the UPDATE's snapshot.
         """
         async with self.db_pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                WITH upd AS (
-                    UPDATE hr_bonus_ledger
-                    SET status = 'rejected', approved_by = $2, approved_at = NOW(),
-                        notes = COALESCE($3, notes)
-                    WHERE id = $1 AND status = 'pending'
-                    RETURNING *
+            async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=False)
+                row = await conn.fetchrow(
+                    """
+                    WITH upd AS (
+                        UPDATE hr_bonus_ledger
+                        SET status = 'rejected', approved_by = $2, approved_at = NOW(),
+                            notes = COALESCE($3, notes)
+                        WHERE id = $1 AND status = 'pending'
+                        RETURNING *
+                    )
+                    SELECT upd.*, EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE id = $1) AS _existed
+                    FROM (SELECT 1) AS one LEFT JOIN upd ON TRUE
+                    """,
+                    bonus_id,
+                    rejected_by,
+                    note,
                 )
-                SELECT upd.*, EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE id = $1) AS _existed
-                FROM (SELECT 1) AS one LEFT JOIN upd ON TRUE
-                """,
-                bonus_id,
-                rejected_by,
-                note,
-            )
             if row is None or row["id"] is None:
                 if row is not None and row["_existed"]:
                     msg = f"Bonus {bonus_id} is not pending"
@@ -847,18 +1162,20 @@ class HRService:
         """Delete a pending manual bonus: 'deleted', 'missing' (no such id) or 'conflict'
         (exists but is not a pending manual bonus). One statement, one snapshot."""
         async with self.db_pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                WITH del AS (
-                    DELETE FROM hr_bonus_ledger
-                    WHERE id = $1 AND source = 'manual' AND status = 'pending'
-                    RETURNING id
+            async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=False)
+                row = await conn.fetchrow(
+                    """
+                    WITH del AS (
+                        DELETE FROM hr_bonus_ledger
+                        WHERE id = $1 AND source = 'manual' AND status = 'pending'
+                        RETURNING id
+                    )
+                    SELECT (SELECT id FROM del) AS deleted_id,
+                           EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE id = $1) AS existed
+                    """,
+                    bonus_id,
                 )
-                SELECT (SELECT id FROM del) AS deleted_id,
-                       EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE id = $1) AS existed
-                """,
-                bonus_id,
-            )
         if row["deleted_id"] is not None:
             return "deleted"
         return "conflict" if row["existed"] else "missing"
@@ -907,11 +1224,13 @@ class HRService:
         already approved or paid when this call found it.
         """
         period_start = date(year, month, 1)
+        as_of = business_today()
         last_day = calendar.monthrange(year, month)[1]
         period_end = date(year, month, last_day)
 
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=True)
                 await _lock_payroll_month(conn, month, year, exclusive=True)
                 prior_status = await conn.fetchval(
                     "SELECT status FROM hr_payroll_periods "
@@ -953,19 +1272,14 @@ class HRService:
                     emp_id = emp["id"]
                     ptkp = emp["ptkp_status"]
 
-                    # Sum approved bonuses for this month
                     bonus_row = await conn.fetchrow(
-                        """
-                        SELECT COALESCE(SUM(amount_idr), 0) as total
-                        FROM hr_bonus_ledger
-                        WHERE employee_id = $1
-                          AND status IN ('approved', 'paid')
-                          AND EXTRACT(MONTH FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2
-                          AND EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $3
-                    """,
+                        """SELECT COALESCE(SUM(amount_idr), 0) AS total
+                           FROM hr_payroll_bonus_inputs($2, $3, $4)
+                           WHERE employee_id=$1 AND status='approved' AND NOT held""",
                         emp_id,
-                        month,
-                        year,
+                        period_start,
+                        period_id,
+                        as_of,
                     )
                     # SUM(bigint) is numeric: asyncpg returns Decimal, which the float tax maths rejects.
                     bonus_total = int(bonus_row["total"])
@@ -1172,13 +1486,25 @@ class HRService:
     async def approve_payroll(self, period_id: int, approved_by: str) -> dict[str, Any]:
         """Approve a payroll period (locks it).
 
-        Order: read the period's month unlocked, take the month lock EXCLUSIVE (waits for
-        in-flight bonus inserts/approvals, blocks new ones), lock the period row, re-check
-        it, then compare bonuses. Refuses when the approved+paid bonuses of the month no
-        longer match what the payslips were calculated with.
+        Reserve payable bonuses and date each deferral on approval. If a rate, hold or
+        roster changed since calculation, the operator recalculates the open period.
         """
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                # Lock order: carry allocation, due obligations in practice-id order, month,
+                # then period. Archiving a permit can reopen a previously fulfilled obligation,
+                # so protect both directions through the drift check and payout allocation.
+                as_of = business_today()
+                await _lock_bonus_allocations(conn, exclusive=True)
+                await conn.execute(
+                    """SELECT f.practice_id FROM practice_visa_followups f
+                       JOIN hr_delivery_bonus_events e ON e.practice_id=f.practice_id
+                       WHERE f.due_on <= $1 OR EXISTS (
+                           SELECT 1 FROM hr_visa_bonus_hold_periods h WHERE h.practice_id=f.practice_id
+                       )
+                       ORDER BY f.practice_id FOR SHARE OF f, e""",
+                    as_of,
+                )
                 seen = await conn.fetchrow(
                     "SELECT payroll_month, payroll_year FROM hr_payroll_periods WHERE id = $1",
                     period_id,
@@ -1200,6 +1526,7 @@ class HRService:
                 ):
                     msg = f"Period {period_id} not found or not in 'calculated' status"
                     raise ValueError(msg)
+                target_month = date(period["payroll_year"], period["payroll_month"], 1)
                 drift = await conn.fetchval(
                     f"""
                     SELECT e.id FROM hr_employees e
@@ -1208,17 +1535,14 @@ class HRService:
                            ON ps.employee_id = e.id AND ps.payroll_period_id = $1
                     WHERE {payroll_set_sql()}
                       AND COALESCE(ps.bonus_total_idr, 0) <> COALESCE((
-                            SELECT SUM(b.amount_idr) FROM hr_bonus_ledger b
-                            WHERE b.employee_id = e.id
-                              AND b.status IN ('approved', 'paid')
-                              AND EXTRACT(MONTH FROM (b.awarded_at AT TIME ZONE 'Asia/Makassar')) = $2
-                              AND EXTRACT(YEAR FROM (b.awarded_at AT TIME ZONE 'Asia/Makassar')) = $3
+                            SELECT SUM(b.amount_idr) FROM hr_payroll_bonus_inputs($2,$1,$3) b
+                            WHERE b.employee_id=e.id AND b.status='approved' AND NOT b.held
                           ), 0)
                     LIMIT 1
                     """,
                     period_id,
-                    period["payroll_month"],
-                    period["payroll_year"],
+                    target_month,
+                    as_of,
                 )
                 if drift is not None:
                     msg = (
@@ -1239,6 +1563,44 @@ class HRService:
                 if {r["id"] for r in roster if r["in_set"]} != {r["employee_id"] for r in owners}:
                     msg = "The team changed since this payroll was calculated: calculate again"
                     raise PayrollRosterChangedError(msg)
+                await conn.execute(
+                    """INSERT INTO hr_visa_bonus_hold_periods(practice_id,payroll_period_id)
+                       SELECT h.practice_id,$1 FROM hr_visa_holds_for_period($2,$1,$3) h
+                       JOIN hr_payslips ps ON ps.payroll_period_id=$1 AND ps.employee_id=h.employee_id
+                       ON CONFLICT (practice_id) DO NOTHING""",
+                    period_id,
+                    target_month,
+                    as_of,
+                )
+                await conn.execute(
+                    """INSERT INTO hr_bonus_deferral_causes(bonus_id,practice_id)
+                       SELECT i.bonus_id,h.practice_id
+                       FROM hr_payroll_bonus_inputs($2,$1,$3) i
+                       JOIN hr_visa_holds_for_period($2,$1,$3) h USING(employee_id)
+                       JOIN hr_payslips ps ON ps.payroll_period_id=$1 AND ps.employee_id=i.employee_id
+                       WHERE NOT EXISTS (
+                           SELECT 1 FROM hr_bonus_deferral_causes c
+                           JOIN hr_visa_bonus_obligations o USING(practice_id)
+                           WHERE c.bonus_id=i.bonus_id AND o.bound_period_id <> $1
+                       ) ON CONFLICT DO NOTHING""",
+                    period_id,
+                    target_month,
+                    as_of,
+                )
+                # Reserve exactly the approved rows behind the slip. A held pending/approved
+                # row has no payout period and retains its original award date for HR reporting.
+                await conn.execute(
+                    """UPDATE hr_bonus_ledger b
+                       SET payroll_period_id=CASE WHEN i.held THEN NULL ELSE $1 END,
+                           deferred_from=CASE WHEN i.held THEN COALESCE(b.deferred_from,$2)
+                                              ELSE b.deferred_from END
+                       FROM hr_payroll_bonus_inputs($2,$1,$3) i
+                       JOIN hr_payslips ps ON ps.payroll_period_id=$1 AND ps.employee_id=i.employee_id
+                       WHERE b.id=i.bonus_id AND (i.held OR i.status='approved')""",
+                    period_id,
+                    target_month,
+                    as_of,
+                )
                 row = await conn.fetchrow(
                     """
                     UPDATE hr_payroll_periods
@@ -1256,6 +1618,7 @@ class HRService:
         """Mark payroll as paid."""
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=True)
                 seen = await conn.fetchrow(
                     "SELECT payroll_month, payroll_year FROM hr_payroll_periods WHERE id = $1",
                     period_id,
@@ -1290,17 +1653,177 @@ class HRService:
                 logger.info("Payroll period %s marked as paid", period_id)
                 return dict(row)
 
+    # ─── BONUS RUNS (a closed bonus month is approved and paid by its own run) ───
+
+    async def approve_bonus_run(
+        self, month: date, approved_by: str, *, expected_approved_idr: int, expected_pending: int
+    ) -> dict[str, Any]:
+        """Close bonus month `month`: reserve its approved, unheld, on-payroll rows to the run, bind its
+        holds, defer the held and off-payroll ones. Unheld pending rows stay unpayable (strict close)."""
+        as_of = business_today()
+        if month < BONUS_RUN_FIRST_MONTH or month.day != 1 or as_of < bonus_run_opens_on(month):
+            msg = "That bonus month is not closed yet"
+            if month >= BONUS_RUN_FIRST_MONTH and month.day == 1:
+                msg = f"Proofs count until {bonus_run_opens_on(month) - timedelta(days=1):%d %b %Y}: approval opens on {bonus_run_opens_on(month):%d %b %Y}"
+            raise BonusRunRefusedError("not_due", msg)
+        async with self.db_pool.acquire() as conn:
+            try:
+                async with conn.transaction():
+                    return await self._approve_bonus_run_tx(
+                        conn, month, as_of, approved_by, expected_approved_idr, expected_pending
+                    )
+            except asyncpg.UniqueViolationError:
+                msg = "That bonus month is already closed"
+                raise BonusRunRefusedError("closed", msg) from None
+
+    async def _approve_bonus_run_tx(
+        self,
+        conn: Any,
+        month: date,
+        as_of: date,
+        approved_by: str,
+        expected_approved_idr: int,
+        expected_pending: int,
+    ) -> dict[str, Any]:
+        await _lock_bonus_allocations(conn, exclusive=True)
+        await conn.execute(
+            """SELECT f.practice_id FROM practice_visa_followups f
+               JOIN hr_delivery_bonus_events e ON e.practice_id=f.practice_id
+               WHERE f.due_on <= $1 OR EXISTS (
+                   SELECT 1 FROM hr_visa_bonus_hold_periods h WHERE h.practice_id=f.practice_id
+               )
+               ORDER BY f.practice_id FOR SHARE OF f, e""",
+            as_of,
+        )
+        # EVERY employee row, not only the payroll set (as the salary roster check does): a concurrent card
+        # or login edit that puts someone on payroll after the figures compare would otherwise be reserved
+        # unconfirmed. The edit's row lock then waits for this commit.
+        await conn.execute(
+            "SELECT e.id FROM hr_employees e JOIN team_members tm ON tm.id = e.team_member_id "
+            "ORDER BY e.id FOR SHARE OF e, tm"
+        )
+        await _lock_bonus_month(conn, month.month, month.year, exclusive=True)
+        if await conn.fetchval("SELECT 1 FROM hr_bonus_runs WHERE bonus_month = $1", month):
+            msg = "That bonus month is already closed"
+            raise BonusRunRefusedError("closed", msg)
+        missing = await conn.fetchval(
+            """SELECT d::date FROM generate_series($1::timestamp, $2::timestamp - interval '1 month',
+                      interval '1 month') d
+               WHERE NOT EXISTS (SELECT 1 FROM hr_bonus_runs r WHERE r.bonus_month = d::date)
+               ORDER BY d LIMIT 1""",
+            BONUS_RUN_FIRST_MONTH,
+            month,
+        )
+        if missing is not None:
+            msg = f"Close {missing:%B %Y} first"
+            raise BonusRunRefusedError("out_of_order", msg)
+        figures = await _run_figures(conn, month, as_of)
+        if (figures["approved_idr"], figures["pending_count"]) != (
+            expected_approved_idr,
+            expected_pending,
+        ):
+            msg = "The month changed since this screen was loaded: review it again"
+            raise BonusRunRefusedError("changed", msg)
+        run = await conn.fetchrow(
+            "INSERT INTO hr_bonus_runs (bonus_month, status, approved_by) "
+            "VALUES ($1, 'approved', $2) RETURNING *",
+            month,
+            approved_by,
+        )
+        # Every hold binds (not only in-set employees'), so each cause below has its FK parent.
+        await conn.execute(
+            """INSERT INTO hr_visa_bonus_hold_periods (practice_id, bonus_run_id)
+               SELECT DISTINCT practice_id, $1::date FROM hr_bonus_run_holds($1::date, $2::date)
+               ON CONFLICT (practice_id) DO NOTHING""",
+            month,
+            as_of,
+        )
+        await conn.execute(
+            """INSERT INTO hr_bonus_deferral_causes (bonus_id, practice_id)
+               SELECT i.bonus_id, h.practice_id
+               FROM hr_bonus_run_inputs($1::date, $2::date) i
+               JOIN hr_bonus_run_holds($1::date, $2::date) h USING (employee_id)
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM hr_bonus_deferral_causes c
+                   JOIN hr_visa_bonus_obligations o USING (practice_id)
+                   WHERE c.bonus_id = i.bonus_id AND o.bound_run_month IS DISTINCT FROM $1::date
+               ) ON CONFLICT DO NOTHING""",
+            month,
+            as_of,
+        )
+        # Reserve the payable rows; defer the held and the off-payroll ones. No SET of practice_id or
+        # employee_id, so the ledger's validation triggers do not fire.
+        await conn.execute(
+            f"""UPDATE hr_bonus_ledger b
+                SET bonus_run_id = CASE WHEN i.held OR s.in_set IS NOT TRUE THEN NULL ELSE $1::date END,
+                    deferred_from = CASE WHEN i.held OR s.in_set IS NOT TRUE
+                                         THEN COALESCE(b.deferred_from, $1::date) ELSE b.deferred_from END
+                FROM hr_bonus_run_inputs($1::date, $2::date) i
+                JOIN {_run_set_sql()} s ON s.id = i.employee_id
+                WHERE b.id = i.bonus_id AND (i.held OR i.status = 'approved')""",
+            month,
+            as_of,
+        )
+        totals = await bonus_run_ledger_totals(conn, month)
+        logger.info("Bonus run %s approved: %s rows reserved", month, totals["reserved_count"])
+        return {
+            "run": dict(run),
+            **totals,
+            "unpayable_pending_count": figures["pending_count"],
+            "unpayable_pending_idr": figures["pending_idr"],
+        }
+
+    async def mark_bonus_run_paid(self, month: date, paid_by: str) -> dict[str, Any]:
+        """Mark an approved run paid, and exactly the rows reserved to it. No date or order gate."""
+        async with self.db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=True)
+                await _lock_bonus_month(conn, month.month, month.year, exclusive=True)
+                status = await conn.fetchval(
+                    "SELECT status FROM hr_bonus_runs WHERE bonus_month = $1 FOR UPDATE", month
+                )
+                if status is None:
+                    msg = f"No bonus run for {month:%Y-%m}"
+                    raise LookupError(msg)
+                if status != "approved":
+                    msg = "That bonus run is not waiting for payment"
+                    raise BonusRunRefusedError("not_approved", msg)
+                run = await conn.fetchrow(
+                    "UPDATE hr_bonus_runs SET status = 'paid', paid_by = $2 "
+                    "WHERE bonus_month = $1 RETURNING *",
+                    month,
+                    paid_by,
+                )
+                paid = await conn.fetchrow(
+                    """WITH p AS (UPDATE hr_bonus_ledger SET status = 'paid'
+                                  WHERE bonus_run_id = $1 AND status = 'approved' RETURNING amount_idr)
+                       SELECT count(*) AS paid_count, COALESCE(sum(amount_idr), 0)::bigint AS paid_idr FROM p""",
+                    month,
+                )
+                logger.info("Bonus run %s marked paid", month)
+                return {"run": dict(run), **dict(paid)}
+
     # ─── LEAVE ───────────────────────────────────────────────────────
+
+    @staticmethod
+    async def _lock_requesters_balances(conn: Any, request_id: int) -> None:
+        """Take _lock_leave_balances for the employee a leave request belongs to, if it exists."""
+        employee_id = await conn.fetchval(
+            "SELECT employee_id FROM hr_leave_requests WHERE id = $1", request_id
+        )
+        if employee_id is not None:
+            await _lock_leave_balances(conn, employee_id)
 
     async def request_leave(self, data: dict[str, Any]) -> dict[str, Any]:
         """Create a leave request."""
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await _lock_leave_balances(conn, data["employee_id"])
                 # Validate leave_type_id exists and is active (server-side guard
                 # against clients bypassing the dropdown filter).
                 leave_type = await conn.fetchrow(
                     """
-                    SELECT id FROM hr_leave_types
+                    SELECT id, code FROM hr_leave_types
                     WHERE id = $1 AND is_active = TRUE
                 """,
                     data["leave_type_id"],
@@ -1308,6 +1831,8 @@ class HRService:
                 if not leave_type:
                     msg = f"Leave type {data['leave_type_id']} not found or inactive"
                     raise ValueError(msg)
+
+                await _open_year_balances(conn, data["start_date"].year, data["employee_id"])
 
                 # Check balance
                 balance = await conn.fetchrow(
@@ -1323,13 +1848,16 @@ class HRService:
                 )
 
                 if balance:
+                    # Annual leave may go below zero: leave taken ahead of the allowance is
+                    # a debt the next year opens with, and approval is the control. Every
+                    # other tracked type keeps its allowance as a limit.
                     available = (
                         balance["allocated_days"]
                         + balance["carried_over"]
                         - balance["used_days"]
                         - balance["pending_days"]
                     )
-                    if data["total_days"] > available:
+                    if leave_type["code"] != ANNUAL_LEAVE_CODE and data["total_days"] > available:
                         msg = f"Insufficient leave balance: {available} days available, {data['total_days']} requested"
                         raise ValueError(msg)
 
@@ -1368,6 +1896,7 @@ class HRService:
         """Approve a leave request."""
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await self._lock_requesters_balances(conn, request_id)
                 req = await conn.fetchrow(
                     """
                     UPDATE hr_leave_requests
@@ -1397,6 +1926,8 @@ class HRService:
                     req["leave_type_id"],
                     req["start_date"].year,
                 )
+                # Days used in a year change what it leaves to the years already opened after it.
+                await _carry_forward(conn, req["employee_id"], req["start_date"].year)
 
                 logger.info("Leave request %s approved", request_id)
                 return dict(req)
@@ -1410,6 +1941,7 @@ class HRService:
         """Reject a leave request."""
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
+                await self._lock_requesters_balances(conn, request_id)
                 req = await conn.fetchrow(
                     """
                     UPDATE hr_leave_requests
@@ -1492,7 +2024,9 @@ class HRService:
         """Get leave balances for an employee."""
         if year is None:
             year = date.today().year
-        async with self.db_pool.acquire() as conn:
+        async with self.db_pool.acquire() as conn, conn.transaction():
+            await _lock_leave_balances(conn, employee_id)
+            await _open_year_balances(conn, year, employee_id)
             rows = await conn.fetch(
                 """
                 SELECT lb.*, lt.code, lt.name as leave_type_name, lt.is_paid
@@ -1510,10 +2044,17 @@ class HRService:
         self,
         year: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Get leave balance summary for all active employees."""
+        """Get leave balance summary for all active employees.
+
+        The year is opened only for the employees locked at the start of the call. One that
+        gains a prior-year row mid-call may be missing from this summary; its own next access
+        opens the year under its own lock.
+        """
         if year is None:
             year = date.today().year
-        async with self.db_pool.acquire() as conn:
+        async with self.db_pool.acquire() as conn, conn.transaction():
+            locked = await _lock_leave_balances_a_year_opens_from(conn, year)
+            await _open_year_balances(conn, year, employee_ids=locked)
             rows = await conn.fetch(
                 """
                 SELECT tm.full_name as employee_name, tm.email,
@@ -1731,7 +2272,8 @@ class HRService:
         """Personal dashboard for a team member.
 
         A person whose card says `on_payroll = false` gets `on_payroll: false` and no payroll
-        data at all (no payslip, no bonus totals); their leave balances stay.
+        data at all (no payslip, no bonus totals); their leave balances stay. `latest_payslip` is
+        the newest payslip of a period that is approved or paid, or None while there is none.
         """
         today = business_today()
         async with self.db_pool.acquire() as conn:
@@ -1753,17 +2295,20 @@ class HRService:
                 today.year,
             )
 
-            # Latest payslip
+            # Latest FINAL payslip: a period still in draft or calculated can be recalculated,
+            # so its payslip is not the member's take-home yet.
             latest_payslip = await conn.fetchrow(
                 """
                 SELECT ps.*, pp.payroll_month, pp.payroll_year
                 FROM hr_payslips ps
                 JOIN hr_payroll_periods pp ON pp.id = ps.payroll_period_id
                 WHERE ps.employee_id = $1
+                  AND pp.status = ANY($2::text[])
                 ORDER BY pp.payroll_year DESC, pp.payroll_month DESC
                 LIMIT 1
             """,
                 employee_id,
+                list(PAYSLIP_VISIBLE_STATUSES),
             )
 
             # Leave balance

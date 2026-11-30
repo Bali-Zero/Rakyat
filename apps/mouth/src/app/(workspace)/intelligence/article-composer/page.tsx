@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import {
   articlesApi,
+  ArticleComposerCategory,
+  ArticlePublishPosition,
   ComposeRequest,
   EnrichedArticle,
   PublishRequest,
@@ -34,21 +36,60 @@ import {
   Send,
 } from "lucide-react";
 
-const CATEGORIES = [
+const CATEGORIES: { value: ArticleComposerCategory; label: string }[] = [
   { value: "business", label: "Business & Company" },
-  { value: "visas", label: "Visas & Visas" },
+  { value: "immigration", label: "Immigration & Visas" },
   { value: "tax", label: "Taxes" },
   { value: "property", label: "Property & Real Estate" },
-  { value: "living", label: "Living" },
-  { value: "trends", label: "Trends & Insights" },
+  { value: "lifestyle", label: "Lifestyle & Living" },
+  { value: "tech", label: "Tech & Trends" },
   { value: "legal", label: "Legal Updates" },
 ];
 
-const POSITIONS = [
-  { value: "normal", label: "Normal Article" },
-  { value: "secondary", label: "Secondary Featured" },
-  { value: "main_featured", label: "Main Featured (Homepage Hero)" },
+const LEGACY_CATEGORY_MAP: Record<string, ArticleComposerCategory> = {
+  visas: "immigration",
+  living: "lifestyle",
+  trends: "tech",
+};
+
+const POSITIONS: { value: ArticlePublishPosition; label: string }[] = [
+  { value: "normal", label: "Normal Article (Unpinned)" },
+  { value: "latest", label: "Latest Feed (Unpinned)" },
+  { value: "hero_main", label: "Homepage Hero Main" },
+  { value: "hero_2", label: "Homepage Hero 2" },
+  { value: "hero_3", label: "Homepage Hero 3" },
+  { value: "hero_4", label: "Homepage Hero 4" },
+  { value: "hero_5", label: "Homepage Hero 5" },
+  { value: "insight_1", label: "Homepage Insight 1" },
+  { value: "insight_2", label: "Homepage Insight 2" },
+  { value: "insight_3", label: "Homepage Insight 3" },
+  { value: "secondary", label: "Secondary Featured (Legacy Unpinned)" },
+  { value: "main_featured", label: "Main Featured (Legacy Unpinned)" },
 ];
+
+function withoutEmptyEditorialFields(
+  article: EnrichedArticle,
+): EnrichedArticle {
+  return {
+    ...article,
+    ai_tags: article.ai_tags.map((tag) => tag.trim()).filter(Boolean),
+    next_steps: {
+      expat: article.next_steps.expat
+        .map((step) => step.trim())
+        .filter(Boolean),
+      investor: article.next_steps.investor
+        .map((step) => step.trim())
+        .filter(Boolean),
+      ...(article.next_steps.general === undefined
+        ? {}
+        : {
+            general: article.next_steps.general
+              .map((step) => step.trim())
+              .filter(Boolean),
+          }),
+    },
+  };
+}
 
 const DRAFT_KEY = "bz_composer_draft_v2";
 
@@ -71,6 +112,25 @@ const inputFocusStyle: React.CSSProperties = {
   ...inputBaseStyle,
   borderColor: "var(--bz-accent)",
 };
+
+interface SentForPublication {
+  headline: string;
+  url: string;
+}
+
+/**
+ * Publishing opens a pull request; the article is on the site only after the
+ * checks pass and the site is deployed.
+ */
+function sentForPublicationDetail(
+  headline: string,
+  pullRequestNumber: number | null | undefined,
+): string {
+  if (pullRequestNumber) {
+    return `"${headline}": pull request #${pullRequestNumber} opened. Not live yet: the article appears on the site after the checks pass and the site is deployed.`;
+  }
+  return `"${headline}". Not live yet: the article appears on the site after the next deploy.`;
+}
 
 export default function ArticleComposerPage() {
   const toast = useToast();
@@ -104,13 +164,21 @@ export default function ArticleComposerPage() {
   const [editedResult, setEditedResult] = useState<EnrichedArticle | null>(
     null,
   );
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [rawAiTags, setRawAiTags] = useState("");
+  const [rawNextSteps, setRawNextSteps] = useState<{
+    expat: string;
+    investor: string;
+  } | null>(null);
 
   // Publish State
-  const [position, setPosition] = useState<
-    "normal" | "secondary" | "main_featured"
-  >("normal");
+  const [position, setPosition] = useState<ArticlePublishPosition>("normal");
   const [customSlug, setCustomSlug] = useState("");
-  const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+  // What the last successful publish request of this visit carried and where
+  // it will be. It is a record of that request, not a mark on the article on
+  // screen: two articles can share a headline and a URL, and a later compose
+  // does not clear it.
+  const [lastSent, setLastSent] = useState<SentForPublication | null>(null);
 
   // Focus tracking for inputs
   const [focusedInput, setFocusedInput] = useState<string | null>(null);
@@ -151,7 +219,9 @@ export default function ArticleComposerPage() {
         const draft = JSON.parse(raw);
         if (draft.title) setTitle(draft.title);
         if (draft.content) setContent(draft.content);
-        if (draft.category) setCategory(draft.category);
+        if (draft.category) {
+          setCategory(LEGACY_CATEGORY_MAP[draft.category] || draft.category);
+        }
         if (draft.source) setSourceUrl(draft.source);
         if (draft.author) setAuthor(draft.author);
       }
@@ -216,6 +286,11 @@ export default function ArticleComposerPage() {
 
       if (res.success && res.article) {
         setResult(res.article);
+        setDraftId(crypto.randomUUID());
+        setIsEditing(false);
+        setEditedResult(null);
+        setRawAiTags("");
+        setRawNextSteps(null);
         setApiCost(res.api_cost_cents);
         toast.success(
           "Article Enriched!",
@@ -223,7 +298,11 @@ export default function ArticleComposerPage() {
         );
         localStorage.removeItem(DRAFT_KEY);
       } else {
-        throw new Error(res.error || "Unknown error");
+        const errMsg =
+          typeof res.error === "string"
+            ? res.error
+            : res.error?.message || "Unknown error";
+        throw new Error(errMsg);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
@@ -241,8 +320,11 @@ export default function ArticleComposerPage() {
 
   const handlePublish = async () => {
     if (!result) return;
+    if (!draftId) return;
     setPublishing(true);
-    const articleToPublish = isEditing && editedResult ? editedResult : result;
+    const articleToPublish = withoutEmptyEditorialFields(
+      isEditing && editedResult ? editedResult : result,
+    );
 
     try {
       logger.info("Publishing article", {
@@ -253,6 +335,7 @@ export default function ArticleComposerPage() {
         article: articleToPublish,
         position,
         slug: customSlug || undefined,
+        publication_key: `composer-${draftId}`,
       };
       if (coverImage) {
         req.cover_image_base64 = await fileToBase64(coverImage);
@@ -261,10 +344,15 @@ export default function ArticleComposerPage() {
 
       const res = await articlesApi.publish(req);
       if (res.success) {
-        setPublishedUrl(res.article_url || "#");
-        toast.success("Published!", "Article is live.");
+        // The request's own article, whatever is on screen by now.
+        const headline = articleToPublish.headline;
+        setLastSent({ headline, url: res.article_url || "#" });
+        toast.success(
+          "Sent for publication",
+          sentForPublicationDetail(headline, res.pull_request_number),
+        );
       } else {
-        throw new Error(res.error);
+        throw new Error(res.error || res.message || "Publish failed");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Publish failed";
@@ -273,7 +361,15 @@ export default function ArticleComposerPage() {
         { component: "ArticleComposerPage" },
         err as Error,
       );
-      toast.error("Publish Error", msg);
+      const fingerprintRefusals = [
+        "Existing publication pull request fingerprint does not match",
+        "Existing publication pull request head does not match its fingerprint",
+        "Existing publication branch fingerprint does not match",
+      ];
+      const detail = fingerprintRefusals.includes(msg)
+        ? `${msg} The existing GitHub publication for this composition could not be verified against this request (the publish date counts). Check its pull request or branch before publishing again.`
+        : msg;
+      toast.error("Publish Error", detail);
     } finally {
       setPublishing(false);
     }
@@ -304,14 +400,22 @@ export default function ArticleComposerPage() {
   const startEditing = () => {
     if (result) {
       setEditedResult(JSON.parse(JSON.stringify(result)));
+      setRawAiTags(result.ai_tags.join(", "));
+      setRawNextSteps({
+        expat: result.next_steps.expat.join("\n"),
+        investor: result.next_steps.investor.join("\n"),
+      });
       setIsEditing(true);
     }
   };
 
   const saveEdits = () => {
     if (editedResult) {
-      setResult(editedResult);
+      setResult(withoutEmptyEditorialFields(editedResult));
       setIsEditing(false);
+      setEditedResult(null);
+      setRawAiTags("");
+      setRawNextSteps(null);
       toast.success("Saved", "Changes updated locally.");
     }
   };
@@ -319,6 +423,8 @@ export default function ArticleComposerPage() {
   const cancelEditing = () => {
     setEditedResult(null);
     setIsEditing(false);
+    setRawAiTags("");
+    setRawNextSteps(null);
   };
 
   const updateEditedField = (path: string, value: unknown) => {
@@ -1074,15 +1180,24 @@ export default function ArticleComposerPage() {
                         </div>
                         {isEditing ? (
                           <AutoResizeTextarea
-                            value={activeArticle.next_steps[
-                              type as "expat" | "investor"
-                            ].join("\n")}
-                            onChange={(e) =>
+                            value={
+                              rawNextSteps?.[type as "expat" | "investor"] ?? ""
+                            }
+                            onChange={(e) => {
+                              const nextType = type as "expat" | "investor";
+                              setRawNextSteps((current) => ({
+                                expat: current?.expat ?? "",
+                                investor: current?.investor ?? "",
+                                [nextType]: e.target.value,
+                              }));
                               updateEditedField(
                                 `next_steps.${type}`,
-                                e.target.value.split("\n"),
-                              )
-                            }
+                                e.target.value
+                                  .split("\n")
+                                  .map((step) => step.trim())
+                                  .filter(Boolean),
+                              );
+                            }}
                             className={`${inputClass} min-h-[100px] resize-none`}
                             style={getInputStyle(`ns_${type}`)}
                             onFocus={() => setFocusedInput(`ns_${type}`)}
@@ -1130,14 +1245,18 @@ export default function ArticleComposerPage() {
                   </div>
                   {isEditing ? (
                     <input
-                      value={activeArticle.ai_tags.join(", ")}
+                      value={rawAiTags}
                       aria-label="AI Tags"
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setRawAiTags(e.target.value);
                         updateEditedField(
                           "ai_tags",
-                          e.target.value.split(",").map((s) => s.trim()),
-                        )
-                      }
+                          e.target.value
+                            .split(",")
+                            .map((tag) => tag.trim())
+                            .filter(Boolean),
+                        );
+                      }}
                       className={inputClass}
                       style={getInputStyle("ai_tags")}
                       onFocus={() => setFocusedInput("ai_tags")}
@@ -1194,9 +1313,7 @@ export default function ArticleComposerPage() {
                         <Select
                           value={position}
                           onValueChange={(v) =>
-                            setPosition(
-                              v as "normal" | "secondary" | "main_featured",
-                            )
+                            setPosition(v as ArticlePublishPosition)
                           }
                           disabled={isEditing}
                         >
@@ -1255,18 +1372,19 @@ export default function ArticleComposerPage() {
                       )}
                       {publishing ? "Publishing..." : "Publish Article"}
                     </button>
-                    {publishedUrl && (
+                    {lastSent && (
                       <div className="text-[11px]">
                         <span style={{ color: "var(--bz-text-2)" }}>
-                          Published:{" "}
+                          Last sent for publication: &quot;
+                          {lastSent.headline}&quot;. Live once deployed:{" "}
                         </span>
                         <a
-                          href={publishedUrl}
+                          href={lastSent.url}
                           target="_blank"
                           className="underline break-all"
                           style={{ color: "var(--state-success)" }}
                         >
-                          {publishedUrl}
+                          {lastSent.url}
                         </a>
                       </div>
                     )}

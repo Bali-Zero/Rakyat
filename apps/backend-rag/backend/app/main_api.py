@@ -13,6 +13,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI
 
@@ -211,129 +212,131 @@ _OP04_SWEEP_LIMIT = 200
 _ALARM_SEND_TIMEOUT_SECONDS = 20.0
 
 
-async def _send_outbox_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
-    """Best-effort page to the owner chat. NEVER raises.
-
-    RETURNS whether the page actually reached Telegram, and the caller MUST
-    gate `confirm_sent` on it. This returned `None` on every path — refused by
-    Telegram, no credentials, delivered fine — while its call site ran
-    `confirm_sent` unconditionally under a comment reading "A page that never
-    landed must not silence the next hour". The comment stated the invariant
-    the line broke. Found on the sibling inbox alarm first (kimi-code/k3,
-    cross-family council) and cured here in the same change, because the
-    concern is one — an alarm's delivery result is discarded and success
-    confirmed anyway — and the two definitions sit a dozen lines apart.
-
-    DESTINATION, and why it needs no SYMBIOSIS Law 2 derogation.
-    `TELEGRAM_OWNER_CHAT_ID` is Zero's own chat — the same destination the five
-    `staff_page_*` handlers already use. Nothing here carries applicant data:
-    the message names counts and `job_type` strings, never an order id, an
-    address or a name. That is not a promise this docstring makes on its own;
-    `test_the_page_names_only_counts_and_job_types` pins the shape.
-
-    A missing token or chat id is logged and swallowed. The caller is the drain
-    loop, and an unreachable Telegram must never stop customer emails going out.
-
-    The annotation is a STRING because `httpx` is imported inside the scheduler
-    rather than at module scope — `test_no_httpx_violators_outside_http_files`
-    only sanctions the `async with httpx.AsyncClient(...)` shape outside
-    `*_http.py`, and a module-level import here would be a new violation.
-    """
-
-    from backend.services.wa_copilot.telegram_notifier import (
-        is_credential_rejected,
-        send_telegram_message,
+def _admin_alarm_recipient(settings) -> str:
+    """The alarm recipient: a non-blank `ADMIN_NOTIFICATION_EMAIL` env value wins,
+    anything blank falls back to `settings.admin_notification_email`. A blank
+    value used to win and mute both alarms."""
+    from backend.services.garuda_orders.outbox_handlers import (
+        resolve_admin_notification_email,
     )
 
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    chat_id = os.getenv("TELEGRAM_OWNER_CHAT_ID", "")
-    if not token or not chat_id:
+    return resolve_admin_notification_email(settings)
+
+
+async def _send_outbox_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
+    """Best-effort internal operational page for GARUDA outbox backlogs. NEVER raises.
+
+    Telegram was retired by owner order (2026-11-07), so this sender checks
+    `telegram_is_retired()` first and routes the zero-PII operational summary
+    through the sanctioned internal email channel (`BrevoEmailSender` to
+    `ADMIN_NOTIFICATION_EMAIL` / `settings.admin_notification_email`), never
+    calling Telegram or reading `TELEGRAM_BOT_TOKEN`.
+
+    Returns ``True`` ONLY when delivery actually succeeded; caller MUST gate
+    `confirm_sent` on the return value so an undelivered alarm never starts
+    the suppression window. `test_the_page_names_only_counts_and_job_types`
+    pins that `text` carries only counts and `job_type` strings (zero PII).
+
+    The annotation is a STRING because `httpx` is imported inside the scheduler
+    rather than at module scope — `test_no_httpx_violators` bans a
+    module-level import here.
+    """
+
+    import html
+
+    from backend.app.core.config import settings
+    from backend.core.telegram_retirement import telegram_is_retired
+    from backend.services.garuda_orders.outbox_handlers import (
+        BrevoEmailSender,
+        EmailSendFailed,
+    )
+
+    if not telegram_is_retired():
         logger.error(
-            "GARUDA outbox alarm has something to report and NO WAY TO SEND IT: "
-            "TELEGRAM_BOT_TOKEN/TELEGRAM_OWNER_CHAT_ID unset. The log line above "
-            "is the only record."
+            "GARUDA outbox alarm skipped: telegram_is_retired() returned False; "
+            "refusing Telegram fallback."
         )
         return False
-    ok, err = await send_telegram_message(client, token, chat_id, text)
-    if not ok:
-        if is_credential_rejected(err):
-            # Same sentence as the unset branch above, on purpose: a token
-            # Telegram REFUSES leaves this alarm exactly as mute as no token
-            # at all, and a reader scanning for "NO WAY TO SEND IT" must find
-            # both. Until 2026-09-20 this branch said only "could not be
-            # delivered", which reads like one lost message.
-            logger.error(
-                "GARUDA outbox alarm has something to report and NO WAY TO SEND IT: "
-                "TELEGRAM_BOT_TOKEN is SET and Telegram REJECTS it (%s). Rotate it "
-                "with BotFather — until then the log line above is the only record.",
-                err,
-            )
-            return False
-        logger.error("GARUDA outbox alarm could not be delivered: %s", err)
+
+    recipient = _admin_alarm_recipient(settings)
+    api_key = os.getenv("NUZANTARA_API_KEY", "").strip()
+    if not recipient or not api_key:
+        logger.error(
+            "GARUDA outbox alarm has something to report and NO WAY TO SEND IT: "
+            "ADMIN_NOTIFICATION_EMAIL or NUZANTARA_API_KEY is unset. The log line "
+            "above is the only record."
+        )
+        return False
+
+    sender = BrevoEmailSender(client, api_key=api_key)
+    try:
+        await sender.send(
+            to=recipient,
+            subject="[GARUDA] Outbox backlog alarm",
+            html_body=f"<pre>{html.escape(text)}</pre>",
+        )
+    except EmailSendFailed as exc:
+        logger.error("GARUDA outbox alarm could not be delivered: %s", exc)
+        return False
+    except Exception as exc:
+        logger.error("GARUDA outbox alarm unexpected delivery error: %s", exc)
         return False
     return True
 
 
 async def _send_quarantine_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
-    """Best-effort page for a REFUSED payment callback. NEVER raises.
+    """Best-effort internal operational page for a REFUSED payment callback. NEVER raises.
 
-    RETURNS whether the page actually reached Telegram, and the caller MUST
-    gate `confirm_sent` on it. Returning `None` unconditionally — which this
-    did until a cross-family council seat caught it — hands the suppression
-    hour to a page that was never delivered: exactly the failure
-    `QuarantineAlarm.confirm_sent` exists to prevent, reintroduced one layer
-    up in the wiring where the class's own tests cannot see it.
+    Telegram was retired by owner order (2026-11-07), so this sender checks
+    `telegram_is_retired()` first and routes the zero-PII operational summary
+    through the sanctioned internal email channel (`BrevoEmailSender` to
+    `ADMIN_NOTIFICATION_EMAIL` / `settings.admin_notification_email`), never
+    calling Telegram or reading `TELEGRAM_BOT_TOKEN`.
 
-    DESTINATION, and why it needs no SYMBIOSIS Law 2 derogation. Both env var
-    NAMES are read here and never their values from anywhere else — no token
-    and no chat id is written in this repository (119 hardcoded fallbacks once
-    pointed at a mailbox nobody can open; this is not the 120th).
-    `TELEGRAM_OWNER_CHAT_ID` is Zero's own chat, the same destination the five
-    `staff_page_*` handlers and the outbox alarm already use. Nothing here
-    carries applicant data: the message names counts, the closed
-    `quarantine_reason` vocabulary, provider event ids and order ids — never a
-    name, email, phone or passport, none of which exist on
-    `garuda_payment_inbox` at all. `test_the_quarantine_page_carries_no_pii`
-    pins the shape rather than trusting this paragraph.
-
-    A DELIBERATE NEAR-TWIN of `_send_outbox_alarm` rather than a shared helper
-    it was refactored into: that function is the live money-page for a
-    different queue, and rewriting it inside a PR about the payment inbox
-    would put a working alarm at risk for a dozen saved lines. The one thing
-    that MUST not drift — the re-alert discipline — is shared for real, by
-    importing `REALERT_SECONDS` in `quarantine_alarm.py`.
+    Returns ``True`` ONLY when delivery actually succeeded; caller MUST gate
+    `confirm_sent` on the return value. `test_the_quarantine_page_carries_no_pii`
+    pins that `text` carries only counts, closed `quarantine_reason` codes,
+    provider event ids, and order ids (zero applicant PII).
     """
 
-    from backend.services.wa_copilot.telegram_notifier import (
-        is_credential_rejected,
-        send_telegram_message,
+    import html
+
+    from backend.app.core.config import settings
+    from backend.core.telegram_retirement import telegram_is_retired
+    from backend.services.garuda_orders.outbox_handlers import (
+        BrevoEmailSender,
+        EmailSendFailed,
     )
 
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    chat_id = os.getenv("TELEGRAM_OWNER_CHAT_ID", "")
-    if not token or not chat_id:
+    if not telegram_is_retired():
         logger.error(
-            "GARUDA payment quarantine alarm has something to report and NO WAY "
-            "TO SEND IT: TELEGRAM_BOT_TOKEN/TELEGRAM_OWNER_CHAT_ID unset. The "
-            "log line above is the only record."
+            "GARUDA payment quarantine alarm skipped: telegram_is_retired() "
+            "returned False; refusing Telegram fallback."
         )
         return False
-    ok, err = await send_telegram_message(client, token, chat_id, text)
-    if not ok:
-        if is_credential_rejected(err):
-            # See `_send_outbox_alarm`: a REFUSED token is the same entity as
-            # an unset one, and this alarm gates `confirm_sent`, so a caller
-            # reading the log must be able to tell "nothing will ever send"
-            # from "this one page bounced".
-            logger.error(
-                "GARUDA payment quarantine alarm has something to report and NO WAY "
-                "TO SEND IT: TELEGRAM_BOT_TOKEN is SET and Telegram REJECTS it (%s). "
-                "Rotate it with BotFather — until then the log line above is the only "
-                "record.",
-                err,
-            )
-            return False
-        logger.error("GARUDA payment quarantine alarm could not be delivered: %s", err)
+
+    recipient = _admin_alarm_recipient(settings)
+    api_key = os.getenv("NUZANTARA_API_KEY", "").strip()
+    if not recipient or not api_key:
+        logger.error(
+            "GARUDA payment quarantine alarm has something to report and NO WAY "
+            "TO SEND IT: ADMIN_NOTIFICATION_EMAIL or NUZANTARA_API_KEY is unset. "
+            "The log line above is the only record."
+        )
+        return False
+
+    sender = BrevoEmailSender(client, api_key=api_key)
+    try:
+        await sender.send(
+            to=recipient,
+            subject="[GARUDA] Payment quarantine alarm",
+            html_body=f"<pre>{html.escape(text)}</pre>",
+        )
+    except EmailSendFailed as exc:
+        logger.error("GARUDA payment quarantine alarm could not be delivered: %s", exc)
+        return False
+    except Exception as exc:
+        logger.error("GARUDA payment quarantine alarm unexpected delivery error: %s", exc)
         return False
     return True
 
@@ -386,7 +389,7 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
     from backend.services.garuda_orders.outbox_consumer import count_undrained, drain_once
     from backend.services.garuda_orders.outbox_handlers import (
         BrevoEmailSender,
-        TelegramStaffPageSender,
+        EmailStaffPageSender,
         build_handlers,
     )
     from backend.services.garuda_orders.payment_inbox_watch import count_quarantined
@@ -422,9 +425,8 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
             _probe_exc,
         )
     async with httpx.AsyncClient(timeout=30.0) as client:
-        # Same injected client as the email sender (Golden Rule #10) — a
-        # Telegram POST is just another HTTPS call, no reason for a second
-        # long-lived client here.
+        # Both customer emails and staff money-anomaly pages share the single
+        # injected `httpx.AsyncClient` and `BrevoEmailSender` (Golden Rule #10).
         #
         # WRAPPED, because this runs OUTSIDE the per-tick try below and a failure
         # here killed the whole drain in silence (cross-family seat, Kimi K3,
@@ -440,9 +442,8 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
         # The task still dies (there is no safe way to drain without handlers),
         # but it dies LOUDLY: one CRITICAL naming the cause, then the re-raise.
         try:
-            handlers = build_handlers(
-                pool, BrevoEmailSender(client), TelegramStaffPageSender(client)
-            )
+            email_sender = BrevoEmailSender(client)
+            handlers = build_handlers(pool, email_sender, EmailStaffPageSender(email_sender))
         except Exception:
             logger.critical(
                 "GARUDA outbox scheduler CANNOT START — build_handlers failed; "
@@ -686,7 +687,7 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     `lifespan_light` do: no new credential, no external installer, nothing
     to forget to `launchctl load`.
 
-    WHY THE `api` PROCESS GROUP AND NOT `rag`/`main_cloud`. `visa_oracle` is
+    WHY THE `api` PROCESS GROUP AND NOT `rag`/the union app. `visa_oracle` is
     registered `process_groups=_API` in `router_manifest.py` — it is the
     `api` process (this file, `main_api.py`) that actually serves
     `/api/visa-oracle`, and `api` is the always-on group in `fly.toml`
@@ -696,7 +697,7 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     a week — 2026-06-21 incident, see that function's own comment). The
     monolithic `initialize_services` / `_database_health_check_loop`
     (`service_initializer.py` ~L573/~L706) that a first read of "follow the
-    existing db-health-check pattern" points at belongs to `main_cloud.py`,
+    existing db-health-check pattern" points at belongs to the union app,
     which is not one of `fly.toml`'s three processes (`api`/`rag`/`drive`) —
     code that lives there would never run in production at all. The SHAPE
     (one `asyncio.create_task`, stored on `app.state`, cancelled in the same
@@ -784,6 +785,140 @@ def _spawn_visa_oracle_sessions_purge_task(app: FastAPI) -> asyncio.Task | None:
     return asyncio.create_task(_run_visa_oracle_sessions_purge_scheduler(app))
 
 
+def _first_proof_sweep_enabled() -> bool:
+    """Kill switch `FIRST_PROOF_SWEEP_ENABLED`: default on, "false"/"0" turns it off."""
+    return os.getenv("FIRST_PROOF_SWEEP_ENABLED", "true").strip().lower() not in {"false", "0"}
+
+
+def _spawn_first_proof_sweep_task(app: FastAPI) -> asyncio.Task | None:
+    """Spawn the sweep that completes practices an older machine left open on a first proof."""
+    pool = getattr(app.state, "db_pool", None)
+    if not _first_proof_sweep_enabled() or pool is None:
+        logger.info("first-proof sweep not started (disabled or db_pool unavailable)")
+        return None
+    from backend.services.crm.delivery_proof_sweep import run_first_proof_sweep_scheduler
+
+    return asyncio.create_task(run_first_proof_sweep_scheduler(pool))
+
+
+def _spawn_proof_reminders_task(app: FastAPI) -> asyncio.Task | None:
+    """Spawn the runner of the bonus-proof reminder emails (owner rule 2026-11-29)."""
+    pool = getattr(app.state, "db_pool", None)
+    from backend.app.services.hr.proof_reminders import (
+        proof_reminders_enabled,
+        run_proof_reminders_scheduler,
+    )
+
+    if not proof_reminders_enabled() or pool is None:
+        logger.info("proof reminders not started (disabled or db_pool unavailable)")
+        return None
+    return asyncio.create_task(run_proof_reminders_scheduler(pool))
+
+
+def _lead_intents_purge_enabled() -> bool:
+    """Kill switch for the lead-intent retention purge: `LEAD_INTENTS_PURGE_ENABLED`.
+
+    Same contract as `_visa_oracle_sessions_purge_enabled`: default ENABLED
+    (the table is written by a public endpoint, so bounding its growth is not an
+    opt-in feature); "false"/"0" disables; any other non-empty value is treated as
+    enabled with a warning."""
+
+    raw = os.getenv("LEAD_INTENTS_PURGE_ENABLED")
+    if raw is None:
+        return True
+    normalized = raw.strip().lower()
+    if normalized in {"false", "0"}:
+        return False
+    if normalized not in {"true", "1", ""}:
+        logger.warning(
+            "LEAD_INTENTS_PURGE_ENABLED=%r is not a recognised boolean — treating as enabled",
+            raw,
+        )
+    return True
+
+
+#: Same cadence and jitter shape as the visa purge above.
+_LEAD_INTENTS_PURGE_INITIAL_DELAY_MIN_SECONDS = 30.0
+_LEAD_INTENTS_PURGE_INITIAL_DELAY_MAX_SECONDS = 120.0
+_LEAD_INTENTS_PURGE_INTERVAL_SECONDS = 3600.0
+_LEAD_INTENTS_PURGE_JITTER_SECONDS = 300.0
+#: Rows per DELETE, and the cap on DELETEs per tick (so a tick removes at most
+#: batch x loops rows; any remainder waits for the next tick).
+_LEAD_INTENTS_PURGE_LIMIT = 500
+_LEAD_INTENTS_PURGE_MAX_LOOPS = 20
+#: Any row created this calendar month (<=31 days ago, expiring <=7 days later)
+#: survives, so the marketing widget's month-to-date `lead_nuovi` count is unchanged.
+_LEAD_INTENTS_PURGE_GRACE = timedelta(days=62)
+
+
+async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
+    """Hourly in-process TTL purge for `lead_intents`.
+
+    `/api/lead/capture` is a public writer into `lead_intents` and
+    `LeadIntentRepository.purge_expired` had no caller, so the table grew
+    without bound. Same shape as the visa purge above: runs in the
+    `api` process group that serves the route, reuses this process's pool,
+    and the DELETE is idempotent so several machines running it is fine.
+
+    Each tick calls the bounded purge until a call deletes fewer rows than the
+    batch, with `_LEAD_INTENTS_PURGE_MAX_LOOPS` as a hard cap. NEVER RAISES
+    past this function; logs only counts and the exception CLASS name (no PII).
+    """
+
+    import random
+
+    from backend.services.lead_capture.repository import LeadIntentRepository
+
+    pool = app.state.db_pool
+    initial_delay = random.uniform(
+        _LEAD_INTENTS_PURGE_INITIAL_DELAY_MIN_SECONDS,
+        _LEAD_INTENTS_PURGE_INITIAL_DELAY_MAX_SECONDS,
+    )
+    logger.info(
+        "✅ lead-intents purge scheduler started (first run in %.0fs, then ~%.0fs ± %.0fs)",
+        initial_delay,
+        _LEAD_INTENTS_PURGE_INTERVAL_SECONDS,
+        _LEAD_INTENTS_PURGE_JITTER_SECONDS,
+    )
+    await asyncio.sleep(initial_delay)
+    repo = LeadIntentRepository(pool)
+    while True:
+        try:
+            total = 0
+            for _ in range(_LEAD_INTENTS_PURGE_MAX_LOOPS):
+                deleted = await repo.purge_expired(
+                    limit=_LEAD_INTENTS_PURGE_LIMIT, grace=_LEAD_INTENTS_PURGE_GRACE
+                )
+                total += deleted
+                if deleted < _LEAD_INTENTS_PURGE_LIMIT:
+                    break
+            if total:
+                logger.info("lead-intents purge removed %d expired rows", total)
+        except asyncio.CancelledError:
+            logger.info("🛑 lead-intents purge scheduler cancelled")
+            raise
+        except Exception as exc:
+            logger.warning("lead-intents purge tick failed: %s", type(exc).__name__)
+        jitter = random.uniform(
+            -_LEAD_INTENTS_PURGE_JITTER_SECONDS,
+            _LEAD_INTENTS_PURGE_JITTER_SECONDS,
+        )
+        await asyncio.sleep(_LEAD_INTENTS_PURGE_INTERVAL_SECONDS + jitter)
+
+
+def _spawn_lead_intents_purge_task(app: FastAPI) -> asyncio.Task | None:
+    """The spawn decision `_background_light_init` calls: kill switch, then db_pool guard."""
+
+    if not _lead_intents_purge_enabled():
+        logger.info("lead-intents purge scheduler disarmed (LEAD_INTENTS_PURGE_ENABLED=false/0)")
+        return None
+    if getattr(app.state, "db_pool", None) is None:
+        logger.warning("⚠️ lead-intents purge scheduler NOT started — db_pool unavailable")
+        return None
+    logger.info("✅ lead-intents purge scheduler spawned")
+    return asyncio.create_task(_run_lead_intents_purge_scheduler(app))
+
+
 @asynccontextmanager
 async def lifespan_light(app: FastAPI):
     """
@@ -803,6 +938,10 @@ async def lifespan_light(app: FastAPI):
             app.state.db_pool = None
             return
 
+        from backend.app.utils.client_pools import validate_client_pools_on_pool
+
+        await validate_client_pools_on_pool(app.state.db_pool)
+
         # Background workers kill switch — see service_initializer.py note (2026-04-12 incident)
         if os.getenv("DISABLE_BACKGROUND_WORKERS") == "1":
             logger.warning(
@@ -812,6 +951,9 @@ async def lifespan_light(app: FastAPI):
             app.state.notification_scheduler = None
             app.state._wa_outbox_scheduler_tasks = []
             app.state._visa_oracle_sessions_purge_task = None
+            app.state._lead_intents_purge_task = None
+            app.state._first_proof_sweep_task = None
+            app.state._proof_reminders_task = None
         else:
             try:
                 from backend.app.modules.notifications.scheduler import init_scheduler
@@ -883,6 +1025,9 @@ async def lifespan_light(app: FastAPI):
             # of it (council finding F10, round 1: the mirror stayed green
             # even with the real spawn deleted).
             app.state._visa_oracle_sessions_purge_task = _spawn_visa_oracle_sessions_purge_task(app)
+            app.state._lead_intents_purge_task = _spawn_lead_intents_purge_task(app)
+            app.state._first_proof_sweep_task = _spawn_first_proof_sweep_task(app)
+            app.state._proof_reminders_task = _spawn_proof_reminders_task(app)
 
             # Portal Champion bomb/penalty takeover producer (Round 2). A task, so
             # it never delays startup; singleton per tick via a Redis lock inside.
@@ -952,6 +1097,30 @@ async def lifespan_light(app: FastAPI):
         except (asyncio.CancelledError, Exception):
             pass
 
+    sweep_task = getattr(app.state, "_first_proof_sweep_task", None)
+    if sweep_task is not None:
+        sweep_task.cancel()
+        try:
+            await sweep_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+    reminders_task = getattr(app.state, "_proof_reminders_task", None)
+    if reminders_task is not None:
+        reminders_task.cancel()
+        try:
+            await reminders_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+    lead_purge_task = getattr(app.state, "_lead_intents_purge_task", None)
+    if lead_purge_task is not None:
+        lead_purge_task.cancel()
+        try:
+            await lead_purge_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
     champion_task = getattr(app.state, "_champion_event_producer_task", None)
     if champion_task is not None:
         champion_task.cancel()
@@ -1007,6 +1176,15 @@ def create_api_app() -> FastAPI:
 
     register_middleware(api)
     include_light_routers(api)
+
+    # Setup rate limiter for article composer (must be after router inclusion, matching app_factory.py)
+    from slowapi import _rate_limit_exceeded_handler
+    from slowapi.errors import RateLimitExceeded
+
+    from backend.app.routers import article_composer
+
+    api.state.limiter = article_composer.limiter
+    api.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     # GARUDA VOA public router (`garuda_voa_public.py`) validates `result_id`
     # by hand, never as a Pydantic path constraint, so FastAPI's automatic

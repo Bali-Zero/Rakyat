@@ -49,6 +49,96 @@ class FakeStreamingManager:
             yield event
 
 
+def test_streaming_finalization_enums_include_fast_answer() -> None:
+    assert set(ProducerOrigin) == {
+        ProducerOrigin.QUERY_GATE,
+        ProducerOrigin.FAQ_CACHE,
+        ProducerOrigin.SEMANTIC_CACHE,
+        ProducerOrigin.MULTI_AGENT_COORDINATOR,
+        ProducerOrigin.SPECIALIZED_SERVICE_ROUTER,
+        ProducerOrigin.KNOWLEDGE_GRAPH,
+        ProducerOrigin.FAST_ANSWER,
+        ProducerOrigin.REACT_PIPELINE,
+        ProducerOrigin.UNKNOWN,
+    }
+    assert set(EvidenceProvenance) == {
+        EvidenceProvenance.FAQ_CACHE,
+        EvidenceProvenance.SEMANTIC_CACHE,
+        EvidenceProvenance.MULTI_AGENT_COORDINATOR,
+        EvidenceProvenance.SPECIALIZED_SERVICE_ROUTER,
+        EvidenceProvenance.KNOWLEDGE_GRAPH,
+        EvidenceProvenance.FAST_ANSWER,
+        EvidenceProvenance.REACT_PIPELINE,
+    }
+
+
+@pytest.mark.asyncio
+async def test_stream_query_core_fast_answer_streams_and_logs_once(monkeypatch) -> None:
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(orchestrator_streaming_core.asyncio, "sleep", no_sleep)
+    real_core = OrchestratorCore.__new__(OrchestratorCore)
+    real_core.reasoning_engine = SimpleNamespace(tool_map={"vector_search": object()})
+    real_core.db_pool = object()
+    real_core.prepare_query_context = AsyncMock(return_value=({"profile": None}, [], {}, "", None))
+    real_core.check_gates_and_cache = AsyncMock(return_value=None)
+    result = CoreResult(
+        answer="Synthetic fast answer",
+        sources=[{"collection": "legal_test", "title": "Synthetic source"}],
+        model_used="claude-sonnet-5-5",
+        route_used="fast_answer",
+        timings={"total": 0.25},
+    )
+    repository = SimpleNamespace(log_query=AsyncMock(return_value="synthetic-receipt"))
+    streaming_core = OrchestratorStreamingCore(
+        core=real_core,
+        streaming_manager=FakeStreamingManager(),
+    )
+
+    with (
+        patch.object(
+            orchestrator_streaming_core, "try_fast_answer", AsyncMock(return_value=result)
+        ),
+        patch(
+            "backend.db.repositories.query_analytics_repository.QueryAnalyticsRepository",
+            return_value=repository,
+        ),
+    ):
+        events = [
+            event
+            async for event in streaming_core.stream_query_core(
+                query="Synthetic streaming question",
+                user_id="synthetic-user",
+                conversation_history=None,
+                session_id=None,
+                images=None,
+                tool_execution_counter={"count": 0},
+                correlation_id="synthetic-correlation",
+            )
+        ]
+
+    fast_events = events[
+        next(
+            index
+            for index, event in enumerate(events)
+            if event["type"] == "metadata" and event["data"].get("route") == "fast_answer"
+        ) :
+    ]
+    assert [event["type"] for event in fast_events] == [
+        "metadata",
+        "token",
+        "token",
+        "token",
+        "sources",
+        "done",
+    ]
+    repository.log_query.assert_awaited_once()
+    analytics = repository.log_query.await_args.kwargs
+    assert analytics["model_used"] == "claude-sonnet-5-5"
+    assert analytics["stage_timings"] == {"total": 0.25}
+
+
 @pytest.mark.asyncio
 async def test_stream_core_result_yields_metadata_tokens_sources_and_done(monkeypatch) -> None:
     async def no_sleep(_seconds: float) -> None:
@@ -242,6 +332,117 @@ class _RawReactCore:
         return ("gemini-parent", False, state, "system prompt")
 
 
+class _ToolCallReactReasoningEngine:
+    def __init__(self, raw_event: dict) -> None:
+        self.raw_event = raw_event
+        self.tool_map: dict = {}
+
+    async def execute_react_loop_stream(self, **_kwargs):
+        yield self.raw_event
+
+
+class _ToolCallReactCore(_RawReactCore):
+    def __init__(self, raw_event: dict) -> None:
+        super().__init__("complete")
+        self.reasoning_engine = _ToolCallReactReasoningEngine(raw_event)
+
+
+@pytest.mark.asyncio
+async def test_stream_query_core_fast_answer_none_continues_existing_flow() -> None:
+    streaming_core = OrchestratorStreamingCore(
+        core=_RawReactCore("complete"),
+        streaming_manager=FakeStreamingManager(),
+    )
+
+    with (
+        patch.object(orchestrator_streaming_core, "try_fast_answer", AsyncMock(return_value=None)),
+        patch.object(streaming_core, "_mark_react_stream_unfinalized"),
+    ):
+        events = [
+            event
+            async for event in streaming_core.stream_query_core(
+                query="Synthetic fallback question",
+                user_id="synthetic-user",
+                conversation_history=None,
+                session_id=None,
+                images=None,
+                tool_execution_counter={"count": 0},
+                correlation_id="synthetic-correlation",
+            )
+        ]
+
+    assert any(event.get("data") == "raw-token" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_stream_query_core_names_tool_from_producer_tool_event() -> None:
+    streaming_core = OrchestratorStreamingCore(
+        core=_ToolCallReactCore(
+            {"type": "tool_call", "data": {"tool": "vector_search", "args": {}}}
+        ),
+        streaming_manager=FakeStreamingManager(),
+    )
+
+    events = [
+        event
+        async for event in streaming_core.stream_query_core(
+            query="raw stream contract",
+            user_id="contract-user",
+            conversation_history=None,
+            session_id=None,
+            images=None,
+            tool_execution_counter={"count": 0},
+            correlation_id="contract-correlation",
+        )
+    ]
+
+    tool_thinking_event = next(
+        event
+        for event in events
+        if event["type"] == "thinking" and event["phase"] == "tool_calling"
+    )
+    assert "vector_search" in tool_thinking_event["data"]
+    assert "unknown tool" not in tool_thinking_event["data"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("data", "expected_tool_name"),
+    [
+        ({"tool_name": "legacy_vector_search", "args": {}}, "legacy_vector_search"),
+        ({"args": {}}, "unknown tool"),
+    ],
+)
+async def test_stream_query_core_keeps_tool_name_fallbacks(
+    data: dict,
+    expected_tool_name: str,
+) -> None:
+    streaming_core = OrchestratorStreamingCore(
+        core=_ToolCallReactCore({"type": "tool_call", "data": data}),
+        streaming_manager=FakeStreamingManager(),
+    )
+
+    events = [
+        event
+        async for event in streaming_core.stream_query_core(
+            query="raw stream contract",
+            user_id="contract-user",
+            conversation_history=None,
+            session_id=None,
+            images=None,
+            tool_execution_counter={"count": 0},
+            correlation_id="contract-correlation",
+        )
+    ]
+
+    assert any(
+        event["type"] == "thinking"
+        and event["phase"] == "tool_calling"
+        and expected_tool_name in event["data"]
+        for event in events
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("outcome", "expect_error_event", "expect_cancel"),
@@ -425,7 +626,9 @@ async def test_crm_prefetch_skipped_for_no_principal_streaming_caller() -> None:
 @pytest.mark.asyncio
 async def test_crm_prefetch_fires_for_authenticated_staff_caller() -> None:
     """INNOCENCE: staff callers (agent_role set, /workspace-stream) keep the
-    existing CRM pre-call UX — no regression from the tourniquet."""
+    existing CRM pre-call UX — no regression from the tourniquet. The pre-call
+    asks as the signed-in desk user: the e-mail of the request and the desk role
+    stamped on its principal."""
     crm_tool = SimpleNamespace(execute=AsyncMock(return_value="42 active clients online"))
     fake_core = FakeCoreForCrmPrefetch(tool_map={"crm_query": crm_tool})
     streaming_core = OrchestratorStreamingCore(
@@ -435,13 +638,16 @@ async def test_crm_prefetch_fires_for_authenticated_staff_caller() -> None:
     await _drain_until_crm_prefetch(
         streaming_core,
         query="quanti clienti attivi abbiamo",
-        user_id="damar@balizero.com",
+        user_id="member.one@example.test",
         conversation_history=None,
         session_id=None,
         images=None,
         tool_execution_counter={"count": 0},
         correlation_id="cid-staff",
-        agent_role=SimpleNamespace(role_id="visa_specialist"),
+        agent_role=SimpleNamespace(role_id="visa_specialist", desk_role="consultant"),
     )
 
-    crm_tool.execute.assert_called_once_with(query_type="client_stats")
+    crm_tool.execute.assert_called_once_with(
+        query_type="client_stats",
+        _desk_user={"email": "member.one@example.test", "role": "consultant"},
+    )

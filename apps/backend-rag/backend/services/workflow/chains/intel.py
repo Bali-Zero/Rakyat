@@ -21,6 +21,7 @@ Pointer State Pattern:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, TypedDict
 
@@ -98,83 +99,22 @@ async def _fetch_pending(state: IntelReviewState, app_state: Any) -> IntelReview
 
 
 async def _assess_items(state: IntelReviewState, _app_state: Any) -> IntelReviewState:
-    """Score each item's significance using Gemini Flash — cheap, fast."""
-    import os
-
+    """Mark pending staging items for human review (Gemini auto-scoring retired in Wave 2 Stage 3)."""
     items = state["pending_items"]
     if not items:
         state["assessments"] = []
         return state
 
-    gemini_key = os.environ.get("GOOGLE_API_KEY") or os.environ.get("GOOGLEAISTUDIO_API_KEY", "")
-    assessments: list[dict[str, Any]] = []
-
-    for item in items:
-        title = item["title"]
-        item_id = item["id"]
-        item_type = item["type"]
-
-        if not gemini_key:
-            # No LLM key — mark everything as pending human review
-            assessments.append(
-                {
-                    "id": item_id,
-                    "type": item_type,
-                    "confidence": 0.0,
-                    "significant": False,
-                    "reason": "no_llm_key",
-                },
-            )
-            continue
-
-        try:
-            import json as _json
-            import urllib.request as _ur
-
-            prompt = (
-                "Is this news/regulation significant for foreign investors or expats in Bali?\n"
-                f"Title: {title}\n\n"
-                "Reply ONLY with JSON: "
-                '{"significant": true/false, "confidence": 0.0-1.0, "reason": "one sentence"}'
-            )
-            req = _ur.Request(
-                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}",
-                data=_json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
-                headers={"Content-Type": "application/json"},
-            )
-            resp = _ur.urlopen(req, timeout=15)
-            data = _json.loads(resp.read())
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-                .strip()
-                .strip("`")
-            )
-            if text.startswith("json"):
-                text = text[4:].strip()
-            result = _json.loads(text)
-            assessments.append(
-                {
-                    "id": item_id,
-                    "type": item_type,
-                    "confidence": float(result.get("confidence", 0)),
-                    "significant": bool(result.get("significant", False)),
-                    "reason": result.get("reason", ""),
-                },
-            )
-        except Exception as e:
-            logger.warning("intel.review: assessment failed for %s: %s", item_id, e)
-            assessments.append(
-                {
-                    "id": item_id,
-                    "type": item_type,
-                    "confidence": 0.0,
-                    "significant": False,
-                    "reason": f"error: {e}",
-                },
-            )
+    assessments: list[dict[str, Any]] = [
+        {
+            "id": item["id"],
+            "type": item["type"],
+            "confidence": 0.0,
+            "significant": False,
+            "reason": "no_llm_key",
+        }
+        for item in items
+    ]
 
     state["assessments"] = assessments
     min_c = state["min_confidence"]
@@ -214,7 +154,7 @@ async def _notify_team(state: IntelReviewState, _app_state: Any) -> IntelReviewS
         item_type = item["type"]
 
         try:
-            data = staging_svc.load_staging_item(item_type, item_id)
+            data = await asyncio.to_thread(staging_svc.load_staging_item, item_type, item_id)
             if data:
                 await approval_svc.send_approval_notification(item_type, item_id, data, None, None)
                 notified.append(item_id)

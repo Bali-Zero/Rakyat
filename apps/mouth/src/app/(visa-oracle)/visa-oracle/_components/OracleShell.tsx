@@ -17,7 +17,9 @@ import {
   useOracleFlow,
   type BlockedAnswer,
   type InterviewSnapshot,
+  type Language,
 } from "../_lib/flow";
+import { oracleInternalHref } from "../_lib/oracle-locale";
 import { CATEGORY_KEYS, QUESTIONS, getLane } from "../_lib/tree";
 import { translate, type I18nKey } from "../_lib/i18n";
 import { prepareEvaluationRequest } from "../_lib/evaluation-request";
@@ -40,6 +42,8 @@ import {
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
 import { VisaOracleResponseError } from "../_lib/engine-response";
+import { LivingLoop, LivingPrefetch } from "@/components/living/LivingLoop";
+import { livingAsset } from "@/lib/living/manifest";
 import { buildPreviewOutcome } from "../_lib/preview-adapter";
 import {
   buildClientGuardOutcome,
@@ -65,7 +69,7 @@ import {
   resolveVisaOracleMode,
   type VisaOracleMode,
 } from "../_lib/runtime-mode";
-import { shadowParityMatches } from "../_lib/shadow-parity";
+import { shadowParityVerdict } from "../_lib/shadow-parity";
 import type { OutcomeViewModel } from "../_lib/outcome-view-model";
 import type { VisaOracleEvaluateResponse } from "../_lib/visa-oracle-contract";
 import {
@@ -81,6 +85,7 @@ import { OutcomeSheet } from "./OutcomeSheet";
 import { ConsentHandoff, type ConsentHandoffProps } from "./ConsentHandoff";
 import { ThemeToggle, type OracleTheme } from "./ThemeToggle";
 import { LanguageToggle } from "./LanguageToggle";
+import { useOracleVisitLocale } from "./useOracleVisitLocale";
 import { AtlasBranchCaption, AtlasGlyph, OracleScenery } from "./OracleScenery";
 import { AtlasRoute, type AtlasRouteHandle } from "./AtlasRoute";
 
@@ -197,10 +202,18 @@ export interface OracleShellProps {
    * Defaults to the public experience.
    */
   internalMode?: boolean;
+  /** From the visit-scoped `?lang=id` query only — never stored server-side. */
+  initialLanguage?: Language;
 }
 
+/** Zantara reflecting while the verdict is computed (Linea 7, spec §2.1.1 Z2). */
+const ORACLE_Z2 = livingAsset("oracle-z2");
+
 /** Hydrate sessionStorage after mount so server and first client render match. */
-export function OracleShell({ internalMode = false }: OracleShellProps = {}) {
+export function OracleShell({
+  internalMode = false,
+  initialLanguage = "en",
+}: OracleShellProps = {}) {
   const [hydrated, setHydrated] = useState<HydratedShell | null>(null);
 
   useEffect(() => {
@@ -226,7 +239,7 @@ export function OracleShell({ internalMode = false }: OracleShellProps = {}) {
         data-scene-layout="stage"
       >
         <p className="oracle-subhead" role="status" aria-live="polite">
-          {SESSION_COPY.en.loading}
+          {SESSION_COPY[initialLanguage].loading}
         </p>
       </div>
     );
@@ -238,6 +251,7 @@ export function OracleShell({ internalMode = false }: OracleShellProps = {}) {
       restoreToday={hydrated.restoredAt}
       initialResumeExpiresAtIso={hydrated.resumeExpiresAtIso}
       internalMode={internalMode}
+      initialLanguage={initialLanguage}
     />
   );
 }
@@ -247,6 +261,7 @@ interface OracleShellRuntimeProps {
   restoreToday: Date;
   initialResumeExpiresAtIso: string | null;
   internalMode: boolean;
+  initialLanguage: Language;
 }
 
 /**
@@ -374,6 +389,7 @@ function OracleShellRuntime({
   restoreToday,
   initialResumeExpiresAtIso,
   internalMode,
+  initialLanguage,
 }: OracleShellRuntimeProps) {
   const [theme, setTheme] = useState<OracleTheme>("light");
   const [frozenToday, setFrozenToday] = useState<Date | null>(null);
@@ -480,6 +496,7 @@ function OracleShellRuntime({
   );
 
   const flow = useOracleFlow({
+    initialLanguage,
     initialSnapshot: initialSnapshot ?? undefined,
     onSnapshot: saveSnapshot,
     restoreToday,
@@ -502,6 +519,7 @@ function OracleShellRuntime({
     setLanguage,
   } = flow;
   const language = state.language;
+  useOracleVisitLocale(language, setLanguage);
   const sessionCopy = SESSION_COPY[language];
 
   const scene = useMemo(
@@ -760,15 +778,19 @@ function OracleShellRuntime({
 
               if (mode === "SHADOW") {
                 const preview = buildPreviewOutcome(state.facts, frozenToday);
-                emitVisaOracleTelemetry({
-                  event: shadowParityMatches(response, preview)
-                    ? "visa_oracle_v2_parity_match"
-                    : "visa_oracle_v2_parity_mismatch",
-                  state: response.decision.state,
-                  correlationHash: telemetryCorrelationHash,
-                  packHash: GOLD_ORACLE_PACK_HASH,
-                  frontendVersion: resolveFrontendVersion(),
-                });
+                const parity = shadowParityVerdict(response, preview);
+                if (parity !== "no_baseline") {
+                  emitVisaOracleTelemetry({
+                    event:
+                      parity === "match"
+                        ? "visa_oracle_v2_parity_match"
+                        : "visa_oracle_v2_parity_mismatch",
+                    state: response.decision.state,
+                    correlationHash: telemetryCorrelationHash,
+                    packHash: GOLD_ORACLE_PACK_HASH,
+                    frontendVersion: resolveFrontendVersion(),
+                  });
+                }
                 return buildShadowOutcome({
                   code: "SHADOW_VERIFICATION_ONLY",
                   assumptions,
@@ -1178,6 +1200,9 @@ function OracleShellRuntime({
                   onEdit={handleEdit}
                   onConfirm={revealVerdict}
                 />
+                {/* Z2 downloads now, while the network is idle, so it never
+                    competes with the evaluation request on the next screen. */}
+                <LivingPrefetch asset={ORACLE_Z2} enabled={motion} />
               </>
             )}
 
@@ -1191,7 +1216,20 @@ function OracleShellRuntime({
                     aria-live="polite"
                   >
                     <p className="oracle-subhead">{sessionCopy.evaluating}</p>
-                    <span className="oracle-atlas-orbit" aria-hidden="true" />
+                    {/* Zantara "reflecting" (Z2) replaces the spinner: one
+                        motion per viewport. Poster only under reduced motion,
+                        Save-Data, a slow network or the in-app Pause. */}
+                    <LivingLoop
+                      asset={ORACLE_Z2}
+                      paused={!motion}
+                      className="oracle-living-z2"
+                      fallback={
+                        <span
+                          className="oracle-atlas-orbit"
+                          aria-hidden="true"
+                        />
+                      }
+                    />
                   </div>
                 ) : (
                   <>
@@ -1296,7 +1334,7 @@ function OracleShellRuntime({
 
         <footer className="oracle-footer">
           <p>{translate(language, "footer.disclaimer")}</p>
-          <a href="/visa-oracle/privacy">
+          <a href={oracleInternalHref("/visa-oracle/privacy", language)}>
             {translate(language, "footer.privacy")}
           </a>
         </footer>

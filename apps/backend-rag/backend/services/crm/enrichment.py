@@ -221,6 +221,7 @@ def get_extractor(ai_client: Any = None) -> AICRMExtractor:
 OLLAMA_BASE_URL = settings.ollama_url
 OLLAMA_MODEL = "qwen3.5:9b"
 OLLAMA_TIMEOUT = 120.0
+OLLAMA_PROBE_TIMEOUT = 5.0
 BATCH_SIZE = 10
 
 
@@ -262,6 +263,8 @@ class BirthplaceEnrichmentService:
     async def call_ollama(self, prompt: str) -> str | None:
         try:
             client = self._get_client(timeout=OLLAMA_TIMEOUT)
+            # Per request: the shared client may have been created by the
+            # short availability probe, whose timeout must not apply here.
             response = await client.post(
                 f"{OLLAMA_BASE_URL}/api/generate",
                 json={
@@ -270,6 +273,7 @@ class BirthplaceEnrichmentService:
                     "stream": False,
                     "options": {"temperature": 0.7, "num_predict": 500},
                 },
+                timeout=OLLAMA_TIMEOUT,
             )
             if response.status_code == 200:
                 return response.json().get("response", "")
@@ -382,8 +386,8 @@ Return ONLY the JSON object, no additional text."""
             "failed": 0,
         }
         try:
-            client = self._get_client(timeout=5.0)
-            response = await client.get(f"{OLLAMA_BASE_URL}/api/tags")
+            client = self._get_client(timeout=OLLAMA_TIMEOUT)
+            response = await client.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=OLLAMA_PROBE_TIMEOUT)
             if response.status_code != 200:
                 logger.error("Ollama is not available")
                 stats["error"] = "Ollama not available"
@@ -425,7 +429,10 @@ Return ONLY the JSON object, no additional text."""
 async def run_birthplace_enrichment_task(db_pool: asyncpg.Pool) -> dict[str, Any]:
     """Task function for autonomous scheduler."""
     service = BirthplaceEnrichmentService(db_pool)
-    return await service.run_batch_enrichment()
+    try:
+        return await service.run_batch_enrichment()
+    finally:
+        await service.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -451,7 +458,7 @@ async def generate_conversation_title(
     first_user_message: str,
     max_length: int = 50,
 ) -> str | None:
-    """Generate concise title from first user message. Tries Ollama first, falls back to Gemini."""
+    """Generate concise title from first user message via local Ollama."""
     if not first_user_message or len(first_user_message.strip()) < 10:
         logger.info(
             f"Skipping title generation for conv {conversation_id}: "
@@ -462,10 +469,6 @@ async def generate_conversation_title(
     prompt = _TITLE_PROMPT.format(max_length=max_length, message=first_user_message[:200])
 
     title = await _generate_title_via_ollama(conversation_id, prompt, max_length)
-    if title:
-        return title
-
-    title = await _generate_title_via_gemini(conversation_id, prompt, max_length)
     if title:
         return title
 
@@ -500,42 +503,6 @@ async def _generate_title_via_ollama(
     except Exception as e:
         logger.warning(
             "Ollama title generation unexpected error for conv %s: %s",
-            conversation_id,
-            type(e).__name__,
-        )
-        return None
-
-
-async def _generate_title_via_gemini(
-    conversation_id: str, prompt: str, max_length: int
-) -> str | None:
-    try:
-        from backend.llm.genai_client import get_genai_client
-
-        client = get_genai_client()
-        if not client or not client.is_available:
-            logger.warning("GenAI client not available, skipping Gemini fallback")
-            return None
-        logger.info("Generating title for conv %s via Gemini Flash...", conversation_id)
-        result = await client.generate_content(
-            contents=prompt,
-            model="gemini-2.0-flash-lite",
-            max_output_tokens=30,
-            temperature=0.3,
-        )
-        if not result or not result.get("text"):
-            return None
-        title = _clean_title(result["text"], max_length)
-        logger.info("Generated title for conv %s via Gemini", conversation_id)
-        return title
-    except (httpx.HTTPError, ValueError, KeyError) as e:
-        logger.warning(
-            "Gemini title generation error for conv %s: %s", conversation_id, type(e).__name__
-        )
-        return None
-    except Exception as e:
-        logger.warning(
-            "Gemini title generation unexpected error for conv %s: %s",
             conversation_id,
             type(e).__name__,
         )

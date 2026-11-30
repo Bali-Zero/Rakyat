@@ -15,6 +15,7 @@ All endpoints require client authentication (role='client').
 Created: 2025-12-30
 """
 
+from collections.abc import Callable, Coroutine
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
@@ -22,7 +23,9 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from backend.app.core.config import settings
@@ -54,13 +57,22 @@ router = APIRouter(prefix="/api/portal", tags=["portal"])
 # ================================================
 
 
+# The widths of documents.document_type and portal_messages.subject. A longer value used to
+# fail at the INSERT: for an upload, after the file was already in the client's Drive folder.
+DOCUMENT_TYPE_MAX_LENGTH = 100
+MESSAGE_SUBJECT_MAX_LENGTH = 255
+# Not a product rule: a bound no typed message reaches, so that one request cannot store
+# megabytes that every later read of the thread returns.
+MESSAGE_CONTENT_MAX_LENGTH = 20_000
+
+
 class SendMessageRequest(BaseModel):
     """Request to send a message"""
 
     model_config = ConfigDict(populate_by_name=True)
 
-    content: str
-    subject: str | None = None
+    content: str = Field(max_length=MESSAGE_CONTENT_MAX_LENGTH)
+    subject: str | None = Field(default=None, max_length=MESSAGE_SUBJECT_MAX_LENGTH)
     practice_id: int | None = Field(
         default=None,
         validation_alias=AliasChoices("practice_id", "practiceId"),
@@ -129,6 +141,41 @@ async def _log_impersonation(
         )
     except Exception as e:  # never fail the request because audit broke
         logger.warning("impersonation audit log failed: %s", sanitize_for_log(e))
+
+
+VIEW_AS_READ_ONLY_DETAIL = "The portal is read-only while viewing as a client"
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+# Writes that stay open under view-as, as (METHOD, route template). Keep it
+# tiny: POST /messages/{id}/read answers its normal success shape and writes
+# nothing (the chat page fires it by itself), so it must not turn into a 403.
+VIEW_AS_WRITE_ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
+    {("POST", "/api/portal/messages/{message_id}/read")}
+)
+
+
+def is_viewing_as_client(client: dict) -> bool:
+    """True when a superuser looks at the portal as a client (?as_client=)."""
+    return bool(client.get("impersonating"))
+
+
+def _refuse_view_as_write(request: Request) -> None:
+    """Raise 403 unless this request is a read (or the one allowlisted write).
+
+    Fails closed: a method or route template that is not a string is refused
+    before any set membership, so an unhashable value cannot raise TypeError.
+    """
+    method = getattr(request, "method", None)
+    if not isinstance(method, str):
+        raise HTTPException(status_code=403, detail=VIEW_AS_READ_ONLY_DETAIL)
+    if method in SAFE_METHODS:
+        return
+    scope = getattr(request, "scope", None)
+    route = scope.get("route") if isinstance(scope, dict) else None
+    template = getattr(route, "path", None)
+    if not isinstance(template, str) or (method, template) not in VIEW_AS_WRITE_ALLOWLIST:
+        raise HTTPException(status_code=403, detail=VIEW_AS_READ_ONLY_DETAIL)
 
 
 async def get_current_client(
@@ -217,6 +264,12 @@ async def get_current_client(
                 target_client_id=as_client_id,
                 path=str(request.url.path),
             )
+
+        # The one place view-as is granted is the one place it is made
+        # read-only: every route that resolves its client here (as a
+        # dependency or in its body, under any prefix) is covered. The audit
+        # row above is written first, so a refused attempt is recorded.
+        _refuse_view_as_write(request)
 
         return {
             "client_id": target["id"],
@@ -608,7 +661,7 @@ async def get_documents(
 @router.post("/documents/upload")
 async def upload_document(
     file: UploadFile = File(...),
-    document_type: str = Form(...),
+    document_type: str = Form(..., max_length=DOCUMENT_TYPE_MAX_LENGTH),
     practice_id: int | None = Form(None),
     document_purpose: str | None = Form(None),
     client: dict = Depends(get_current_client),
@@ -895,6 +948,8 @@ async def send_message(
     """
     Send a message to the team.
     """
+    if is_viewing_as_client(client):
+        raise HTTPException(status_code=403, detail=VIEW_AS_READ_ONLY_DETAIL)
     try:
         message = await portal_service.send_message(
             client_id=client["client_id"],
@@ -931,6 +986,10 @@ async def mark_message_read(
     """
     Mark a message as read.
     """
+    if is_viewing_as_client(client):
+        # The chat page fires this by itself when it opens: answer the normal
+        # shape and leave the client's read state alone.
+        return {"success": True, "message": "Message marked as read"}
     try:
         result = await portal_service.mark_message_read(
             client["client_id"],
@@ -1110,6 +1169,50 @@ async def get_timeline(
 # ================================================
 
 
+# The statement of GET /process/required-documents, a module-level constant so the
+# Postgres test runs the very text the route sends.
+# The two LATERAL joins read staff data only to name who asked for a slot: the RESULT
+# carries the newest request's requested_at and the member's name, and no other column of
+# practice_document_requests or team_members (a staff address must never reach a client;
+# the request's requested_by is read inside the join only). LIMIT 1 on both means a second
+# request row on one slot, or two members with one address, cannot double a slot.
+REQUIRED_DOCUMENTS_SQL = """
+    SELECT
+        prd.id, prd.practice_id, prd.document_type, prd.document_label,
+        prd.description, prd.is_required, prd.uploaded_by_client,
+        -- team_member_notes is DELIBERATELY not selected: it is the
+        -- operator's internal note (authoring UI labels it "Team Notes"
+        -- / "Add notes for the team..."). The client-facing note is
+        -- `description`, which the portal already renders.
+        prd.status, prd.client_notes,
+        COALESCE(pt.name, p.practice_type_code) as process_name,
+        p.status as process_status,
+        cr.requested_at AS case_requested_at,
+        cm.name AS case_added_by_name
+    FROM practice_required_documents prd
+    JOIN practices p ON prd.practice_id = p.id
+    LEFT JOIN practice_types pt ON p.practice_type_id = pt.id
+    LEFT JOIN LATERAL (
+        SELECT r.requested_at, r.requested_by
+        FROM practice_document_requests r
+        WHERE r.practice_id = prd.practice_id AND r.required_document_id = prd.id
+        ORDER BY r.id DESC
+        LIMIT 1
+    ) cr ON TRUE
+    LEFT JOIN LATERAL (
+        SELECT tm.name
+        FROM team_members tm
+        WHERE lower(tm.email) = lower(cr.requested_by)
+          AND tm.role IS DISTINCT FROM 'client'
+        ORDER BY tm.id
+        LIMIT 1
+    ) cm ON TRUE
+    WHERE p.client_id = $1 AND p.status != 'cancelled'
+    ORDER BY (cr.requested_at IS NOT NULL AND prd.status IN ('pending', 'rejected')) DESC,
+             prd.is_required DESC, prd.created_at DESC
+"""
+
+
 @router.get("/process/required-documents")
 async def get_required_documents(
     client: dict = Depends(get_current_client),
@@ -1126,28 +1229,10 @@ async def get_required_documents(
     client_id = client["client_id"]
     try:
         async with db_pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT
-                    prd.id, prd.practice_id, prd.document_type, prd.document_label,
-                    prd.description, prd.is_required, prd.uploaded_by_client,
-                    -- team_member_notes is DELIBERATELY not selected: it is the
-                    -- operator's internal note (authoring UI labels it "Team Notes"
-                    -- / "Add notes for the team..."). The client-facing note is
-                    -- `description`, which the portal already renders.
-                    prd.status, prd.client_notes,
-                    COALESCE(pt.name, p.practice_type_code) as process_name,
-                    p.status as process_status
-                FROM practice_required_documents prd
-                JOIN practices p ON prd.practice_id = p.id
-                LEFT JOIN practice_types pt ON p.practice_type_id = pt.id
-                WHERE p.client_id = $1 AND p.status != 'cancelled'
-                ORDER BY prd.is_required DESC, prd.created_at DESC
-                """,
-                client_id,
-            )
-        items = [
-            {
+            rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, client_id)
+        items = []
+        for row in rows:
+            item = {
                 "id": row["id"],
                 "practice_id": row["practice_id"],
                 "process_name": row["process_name"],
@@ -1160,8 +1245,15 @@ async def get_required_documents(
                 "status": row["status"],
                 "client_notes": row["client_notes"],
             }
-            for row in rows
-        ]
+            asked_at = row.get("case_requested_at")
+            if asked_at is not None:
+                # Only the member's house name travels, never an address.
+                name = (row.get("case_added_by_name") or "").strip()
+                item["case_request"] = {
+                    "added_by": name if name and "@" not in name else None,
+                    "added_at": asked_at.isoformat(),
+                }
+            items.append(item)
         return {"success": True, "data": items}
     except Exception as e:
         logger.error(
@@ -1343,8 +1435,21 @@ async def reveal_profile_identity(
 
         from backend.services.security.audit_service import SecurityAuditService
 
+        # log_event never raises; this wrapper only observes whether its write failed,
+        # because a reveal with no audit row must not be answered.
+        audit_failed = False
+
+        class _AuditWriteProbe:
+            async def execute(self, *args: Any, **kwargs: Any) -> Any:
+                nonlocal audit_failed
+                try:
+                    return await conn.execute(*args, **kwargs)
+                except Exception:
+                    audit_failed = True
+                    raise
+
         await SecurityAuditService().log_event(
-            conn=conn,
+            conn=_AuditWriteProbe(),
             action="portal_identity_reveal",
             user_email=client.get("email"),
             user_id=client.get("user_id"),
@@ -1353,6 +1458,8 @@ async def reveal_profile_identity(
             success=True,
             details={"fields": list(_IDENTITY_FIELDS)},
         )
+        if audit_failed:
+            raise HTTPException(status_code=500, detail="Failed to reveal profile identity")
 
     dob = _coerce_date(row["date_of_birth"])
     return {
@@ -1370,16 +1477,41 @@ class UpdateProfileRequest(BaseModel):
     phone: str | None = None
     whatsapp: str | None = None
     address: str | None = None
-    language: str | None = None
 
 
-@router.patch("/profile")
+class _NoEchoProfileRoute(APIRoute):
+    """FastAPI's default 422 echoes the submitted value (`input`, `ctx`, `url`); on the profile
+    route that value can be a contact number. A validation error is answered with `loc`, `msg`
+    and `type` only; any other exception propagates unchanged."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                return await original(request)
+            except RequestValidationError as exc:
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "detail": [
+                            {"loc": list(err["loc"]), "msg": str(err["msg"]), "type": err["type"]}
+                            for err in exc.errors()
+                        ]
+                    },
+                )
+
+        return handler
+
+
 async def update_profile(
     request: UpdateProfileRequest,
     client: dict = Depends(get_current_client),
     portal_service: PortalService = Depends(get_portal_service),
 ) -> dict[str, Any]:
-    """Update client profile. Only phone, whatsapp, address, and language can be changed."""
+    """Update client profile. Address is saved; phone/whatsapp become change requests."""
+    from backend.services.portal._mixins.billing import ProfileContactRefused
+
     try:
         fields = {k: v for k, v in request.model_dump().items() if v is not None}
         result = await portal_service.update_profile(
@@ -1389,16 +1521,36 @@ async def update_profile(
         )
         if fields:
             await invalidate_cache("zantara:crm_clients_stats:*")
-        return {"success": True, "data": _mask_identity(result)}
+        requested = (result.pop("contact_change_requested", None) or []) if result else []
+        return {
+            "success": True,
+            "data": _mask_identity(result),
+            "contact_change_requested": requested,
+        }
+    except ProfileContactRefused as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except ValueError as e:
         # Client soft-deleted / gone (portal_service filters
         # `deleted_at IS NULL`) -> not-found, not a 500. Consistent
         # with get_dashboard (BUG C).
-        logger.warning(f"Client not found in update_profile for client {sanitize_for_log(client['client_id'])}: {sanitize_for_log(e)}")
+        # Class name only: asyncpg's argument-error text previews the request content.
+        logger.warning(
+            f"Client not found in update_profile for client {sanitize_for_log(client['client_id'])}: {type(e).__name__}"
+        )
         raise HTTPException(status_code=404, detail="Client not found") from e
     except Exception as e:
-        logger.error(f"Failed to update profile for client {sanitize_for_log(client['client_id'])}: {sanitize_for_log(e)}")
+        logger.error(
+            f"Failed to update profile for client {sanitize_for_log(client['client_id'])}: {type(e).__name__}"
+        )
         raise HTTPException(
             status_code=500,
             detail="Failed to update profile",
         ) from e
+
+
+router.add_api_route(
+    "/profile",
+    update_profile,
+    methods=["PATCH"],
+    route_class_override=_NoEchoProfileRoute,
+)

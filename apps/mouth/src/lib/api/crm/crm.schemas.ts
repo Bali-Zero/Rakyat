@@ -11,11 +11,12 @@ import { z } from "@/lib/zod";
 // SHARED ENUMS & CONSTANTS
 // ============================================
 
+// The statuses a client write may carry: WRITABLE_CLIENT_STATUSES in crm.types,
+// STATUS_VALUES in the backend crm_clients router (anything else is a 422).
 export const clientStatusEnum = z.enum([
   "lead",
+  "prospect",
   "active",
-  "completed",
-  "lost",
   "inactive",
 ]);
 export const clientTypeEnum = z.enum(["individual", "company"]);
@@ -127,19 +128,42 @@ export const createClientSchema = z
     avatar_url: z.string().optional(),
   })
   .superRefine((data, ctx) => {
-    // Minor check: block standalone profiles for under-18
+    // Minor check: block standalone profiles for under-18 (calendar dates)
     if (data.date_of_birth) {
-      const dob = new Date(data.date_of_birth);
-      const today = new Date();
-      const age = Math.floor(
-        (today.getTime() - dob.getTime()) / (365.25 * 24 * 60 * 60 * 1000),
-      );
-      if (age < 18) {
+      const [y, m, d] = data.date_of_birth.split("-").map(Number);
+      const parsed = new Date(Date.UTC(y, m - 1, d));
+      const isRealDate =
+        parsed.getUTCFullYear() === y &&
+        parsed.getUTCMonth() === m - 1 &&
+        parsed.getUTCDate() === d;
+      if (!isRealDate) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Client is ${age} years old. Minors cannot have a standalone profile — add them as a Family Member instead.`,
+          message: "Invalid date format (YYYY-MM-DD)",
           path: ["date_of_birth"],
         });
+      } else {
+        const now = new Date();
+        const ty = now.getFullYear();
+        const tm = now.getMonth() + 1;
+        const td = now.getDate();
+        if (y * 10000 + m * 100 + d > ty * 10000 + tm * 100 + td) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Date of birth cannot be in the future",
+            path: ["date_of_birth"],
+          });
+        } else {
+          let age = ty - y;
+          if (tm < m || (tm === m && td < d)) age -= 1;
+          if (age < 18) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Client is ${age} years old. Minors cannot have a standalone profile — add them as a Family Member instead.`,
+              path: ["date_of_birth"],
+            });
+          }
+        }
       }
     }
 
@@ -172,8 +196,8 @@ export const createPracticeSchema = z
     internal_notes: emptyToUndefined,
     quoted_price: z.number().nonnegative("Price cannot be negative").optional(),
     // Discount (added 2026-05-06, owner Q1=a/Q4=a/Q5=c). Cross-field check
-    // below enforces discount_amount <= quoted_price so the form catches
-    // an over-discount before the backend round-trip.
+    // below enforces discount_amount < quoted_price (DAI-177) so the form
+    // catches a full or over-discount before the backend round-trip.
     discount_amount: z
       .number()
       .nonnegative("Discount cannot be negative")
@@ -184,14 +208,18 @@ export const createPracticeSchema = z
   })
   .refine(
     (data) =>
-      data.discount_amount === undefined ||
+      !data.discount_amount ||
       data.quoted_price === undefined ||
-      data.discount_amount <= data.quoted_price,
+      data.discount_amount < data.quoted_price,
     {
-      message: "Discount cannot exceed quoted price",
+      message: "Discount harus lebih kecil dari Quoted Price",
       path: ["discount_amount"],
     },
-  );
+  )
+  .refine((data) => !data.discount_amount || data.quoted_price !== undefined, {
+    message: "Isi Quoted Price dulu sebelum mengisi Discount",
+    path: ["discount_amount"],
+  });
 
 export type CreatePracticeInput = z.input<typeof createPracticeSchema>;
 export type CreatePracticeOutput = z.output<typeof createPracticeSchema>;

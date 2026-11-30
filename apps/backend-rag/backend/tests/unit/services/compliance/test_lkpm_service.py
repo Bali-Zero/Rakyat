@@ -155,7 +155,7 @@ class TestGetClientConfig:
     @pytest.mark.asyncio
     async def test_returns_config_when_found(self, service, mock_db_pool):
         _, conn = mock_db_pool
-        conn.fetchrow.return_value = _make_config_row()
+        conn.fetch.return_value = [_make_config_row()]
 
         result = await service.get_client_config(1)
 
@@ -167,7 +167,7 @@ class TestGetClientConfig:
     @pytest.mark.asyncio
     async def test_returns_none_when_not_found(self, service, mock_db_pool):
         _, conn = mock_db_pool
-        conn.fetchrow.return_value = None
+        conn.fetch.return_value = []
 
         result = await service.get_client_config(999)
         assert result is None
@@ -295,12 +295,12 @@ class TestGenerateDraft:
             call_count += 1
             if call_count == 1:
                 return None  # _load_draft
-            elif call_count == 2:
-                return _make_config_row()  # get_client_config
             else:
                 return {"id": 99}  # _save_draft
 
         conn.fetchrow = smart_fetchrow
+        # get_client_config reads the client's rows, then _calculate_cumulative its sums
+        conn.fetch.side_effect = [[_make_config_row()], conn.fetch.return_value]
         result = await service.generate_draft(1, "Q1", 2026)
         assert result.id == 99
 
@@ -308,6 +308,7 @@ class TestGenerateDraft:
     async def test_raises_when_no_config(self, service, mock_db_pool):
         _, conn = mock_db_pool
         conn.fetchrow.return_value = None
+        conn.fetch.return_value = []
 
         with pytest.raises(ValueError, match="No LKPM config"):
             await service.generate_draft(999, "Q1", 2026)
@@ -322,9 +323,59 @@ class TestSubmissionTracking:
     @pytest.mark.asyncio
     async def test_mark_submitted(self, service, mock_db_pool):
         _, conn = mock_db_pool
+        conn.fetchrow.return_value = {"id": 1}
         result = await service.mark_submitted(1, "uxxx2@dxx1.com")
         assert result["success"] is True
         assert result["status"] == "submitted"
+
+    @pytest.mark.asyncio
+    async def test_mark_submitted_updates_only_an_approved_unsubmitted_report(
+        self, service, mock_db_pool
+    ):
+        _, conn = mock_db_pool
+        conn.fetchrow.return_value = {"id": 1}
+
+        await service.mark_submitted(1, "staff@example.test")
+
+        sql = conn.fetchrow.await_args.args[0]
+        assert "AND status = 'approved'" in sql
+        assert "AND oss_submitted IS NOT TRUE" in sql
+
+    @pytest.mark.asyncio
+    async def test_mark_submitted_missing_report_raises_lookup_error(self, service, mock_db_pool):
+        _, conn = mock_db_pool
+        conn.fetchrow.return_value = None
+
+        with pytest.raises(LookupError, match="LKPM draft not found"):
+            await service.mark_submitted(1, "staff@example.test")
+
+    @pytest.mark.asyncio
+    async def test_mark_submitted_rejects_report_not_approved(self, service, mock_db_pool):
+        from backend.services.compliance.lkpm_service import LKPMSubmissionConflict
+
+        _, conn = mock_db_pool
+        conn.fetchrow.return_value = {
+            "id": None,
+            "status": "client_review",
+            "oss_submitted": False,
+        }
+
+        with pytest.raises(LKPMSubmissionConflict, match="not approved"):
+            await service.mark_submitted(1, "staff@example.test")
+
+    @pytest.mark.asyncio
+    async def test_mark_submitted_rejects_report_already_submitted(self, service, mock_db_pool):
+        from backend.services.compliance.lkpm_service import LKPMSubmissionConflict
+
+        _, conn = mock_db_pool
+        conn.fetchrow.return_value = {
+            "id": None,
+            "status": "submitted",
+            "oss_submitted": True,
+        }
+
+        with pytest.raises(LKPMSubmissionConflict, match="already submitted"):
+            await service.mark_submitted(1, "staff@example.test")
 
     @pytest.mark.asyncio
     async def test_upload_receipt(self, service, mock_db_pool):
@@ -459,6 +510,7 @@ class TestGetReadyPack:
         result = await service.get_ready_pack(1)
         assert result.draft_id == 1
         assert result.company_name == "PT Test PMA"
+        assert result.status == "draft"
         assert isinstance(result.realization_percentage, float)
 
     @pytest.mark.asyncio
@@ -542,7 +594,7 @@ class TestSyncJurnal:
     @pytest.mark.asyncio
     async def test_no_config_raises(self, service, mock_db_pool):
         _, conn = mock_db_pool
-        conn.fetchrow.return_value = None
+        conn.fetch.return_value = []
 
         with pytest.raises(ValueError, match="No LKPM config"):
             await service.sync_jurnal(1, "Q1", 2026)
@@ -550,7 +602,7 @@ class TestSyncJurnal:
     @pytest.mark.asyncio
     async def test_no_api_key_raises(self, service, mock_db_pool):
         _, conn = mock_db_pool
-        conn.fetchrow.return_value = _make_config_row(jurnal_api_key=None)
+        conn.fetch.return_value = [_make_config_row(jurnal_api_key=None)]
 
         with pytest.raises(ValueError, match="No Jurnal API key"):
             await service.sync_jurnal(1, "Q1", 2026)

@@ -41,7 +41,7 @@ export async function generateMetadata({
       title:
         "Bali Visa Agency 2026 | KITAS, Visit & Working Visa Indonesia | Bali Zero",
       description:
-        "Trusted visa agency in Bali. KITAS, KITAP, Visit Visa, Investor Visa & Working Permits handled end-to-end. 1000+ expats served. Fast processing, transparent pricing.",
+        "Bali visas and KITAS handled end to end by a licensed Indonesian team: visit visas, investor, working, family and retirement KITAS, documents, timelines.",
       keywords: [
         "bali visa agency",
         "visa agent bali",
@@ -55,9 +55,9 @@ export async function generateMetadata({
       ],
     },
     company: {
-      title: "Business License in Indonesia (2026 Guide) | Bali Zero",
+      title: "PT PMA & Company Setup in Bali 2026 | Bali Zero",
       description:
-        "Need a business license in Indonesia? We handle PT PMA setup, OSS licensing, and NIB permits end-to-end. 5,000+ businesses registered.",
+        "Set up a PT PMA in Bali with a licensed Indonesian team: capital rules, KBLI choice, OSS licensing, notary deed, NPWP and bank account.",
       keywords: [
         "company registration bali",
         "business license indonesia",
@@ -72,7 +72,7 @@ export async function generateMetadata({
       title:
         "Indonesia Tax Compliance 2026 | NPWP, Tax Filing & Advisory | Bali Zero",
       description:
-        "Navigate Indonesia's tax system with expert guidance. NPWP registration, annual tax filing, tax planning for expats & businesses. Compliant, transparent, hassle-free.",
+        "Indonesia tax compliance for expats and companies in Bali: NPWP registration, monthly tax reporting, annual SPT filing and BPJS, by a licensed team.",
       keywords: [
         "indonesia tax compliance",
         "npwp registration bali",
@@ -143,7 +143,10 @@ export async function generateMetadata({
 const HEADING_OVERRIDES: Record<string, { h1?: string; includedH2?: string }> =
   {
     visa: { h1: "Bali Visa Agency: KITAS, Visit & Working Visas" },
-    company: { includedH2: "PT PMA Company Setup: What's Included" },
+    company: {
+      h1: "PT PMA & Company Setup in Bali",
+      includedH2: "PT PMA Company Setup: What's Included",
+    },
   };
 
 export default async function ServiceDetailPage({

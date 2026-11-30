@@ -61,7 +61,6 @@ def retry_qdrant(max_retries=3, delay=2):
 import asyncpg
 import httpx
 
-from backend.llm.genai_client import GenAIClient, get_genai_client
 from backend.llm.ollama_client import ollama_chat_kg
 
 try:
@@ -416,8 +415,11 @@ class KGIncrementalExtractor:
             if next_offset is not None:
                 scroll_data["offset"] = next_offset
 
-            result = self._qdrant_request(
-                "POST", f"/collections/{collection_name}/points/scroll", scroll_data
+            result = await asyncio.to_thread(
+                self._qdrant_request,
+                "POST",
+                f"/collections/{collection_name}/points/scroll",
+                scroll_data,
             )
 
             points = result.get("result", {}).get("points", [])
@@ -781,7 +783,7 @@ class KGIncrementalExtractor:
 
         # Get collections to process
         if not collections:
-            collections = self.get_qdrant_collections()
+            collections = await asyncio.to_thread(self.get_qdrant_collections)
         logger.info(f"Processing collections: {collections}")
 
         total_unprocessed = 0
@@ -793,7 +795,9 @@ class KGIncrementalExtractor:
 
             try:
                 # Get all chunks from collection
-                all_chunks = self.get_collection_chunks(collection, limit=limit)
+                all_chunks = await asyncio.to_thread(
+                    self.get_collection_chunks, collection, limit=limit
+                )
 
                 # Filter unprocessed
                 unprocessed = [c for c in all_chunks if c["id"] not in processed_ids]
@@ -926,19 +930,11 @@ async def main():
                 await db_pool.close()
                 return
         else:
-            try:
-                # Prefer a KG-dedicated key (KG_GOOGLE_API_KEY) so this feeder can
-                # be isolated from the WhatsApp bot's shared GOOGLE_API_KEY without
-                # touching bot code. Falls back to the shared settings chain (same
-                # as get_genai_client()) until KG_GOOGLE_API_KEY is set anywhere.
-                kg_api_key = os.environ.get("KG_GOOGLE_API_KEY")
-                gemini = GenAIClient(api_key=kg_api_key) if kg_api_key else get_genai_client()
-                if getattr(gemini, "is_available", True):
-                    logger.info("✅ GenAI Client initialized")
-                else:
-                    logger.warning("⚠️ GenAI Client initialized but not available")
-            except Exception as e:
-                logger.warning(f"Could not initialize Gemini: {e}")
+            logger.warning(
+                "Gemini KG extraction is retired (Wave 2 Stage 3); use --provider openai."
+            )
+            await db_pool.close()
+            return
 
     # Run extraction
     extractor = KGIncrementalExtractor(

@@ -31,17 +31,21 @@ stored. This product must never show a customer a fee/PNBP split (SM-G04: the
 price is written once at OP-00 and never recomputed or decomposed), so there is
 deliberately no arithmetic anywhere in this file.
 
-THE FIVE `staff_page_*` HANDLERS (added after the email/CRM/portal weld). Every
+THE SIX `staff_page_*` HANDLERS (added after the email/CRM/portal weld). Every
 money-anomaly page — a duplicate charge, a payment arriving after the order
-was already refunded or already terminal, a payment failure worth a human's
-attention, a refund issued before any charge existed — goes to **Telegram, to
-`TELEGRAM_OWNER_CHAT_ID`**, never WhatsApp. That is not a style choice: SYMBIOSIS
-Law 2's one named WhatsApp-to-assigned-team-member derogation caps its payload
-at name+initial, `client_id` and a deadline, and a money-anomaly page needs an
-order id, an amount and a provider charge id — it does not fit inside that cap.
-Telegram to the owner chat carries none of that name+initial shape and needs no
-derogation at all. See `_StaffPageHandler` below for the shared load/guard/send
-shape and each subclass's docstring for its own paging condition.
+was already refunded or already terminal, a charge detected without a webhook,
+a payment failure worth a human's attention, a refund issued before any charge
+existed — routes to the internal admin email recipient (`EmailStaffPageSender` ->
+`BrevoEmailSender` -> `ADMIN_NOTIFICATION_EMAIL` /
+`settings.admin_notification_email`) now that Telegram is retired, never
+WhatsApp. That is not a style choice: SYMBIOSIS Law 2's one named
+WhatsApp-to-assigned-team-member derogation caps its payload at name+initial,
+`client_id` and a deadline, and a money-anomaly page needs an order id, an
+amount and a provider charge id — it does not fit inside that cap. The internal
+admin email carries none of that applicant shape (order/journal facts only,
+HTML-escaped inside `<pre>`). See `_StaffPageHandler` below for the shared
+load/guard/send shape and each subclass's docstring for its own paging
+condition.
 """
 
 from __future__ import annotations
@@ -55,12 +59,13 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote
 
 import asyncpg
 import httpx
 
+from backend.core.telegram_retirement import telegram_is_retired
 from backend.services.garuda_ops.adapters_pg import (
     PostgresCrmWriter,
     PostgresOrderSnapshotProvider,
@@ -119,6 +124,18 @@ def _h(value: object) -> str:
 
 class EmailSendFailed(RuntimeError):
     """The send did not happen. Raised so the outbox records the attempt."""
+
+
+def resolve_admin_notification_email(settings_obj: Any = None) -> str:
+    """The internal admin recipient: a non-blank `ADMIN_NOTIFICATION_EMAIL`
+    env value wins; anything blank falls back to `settings.admin_notification_email`.
+    Shared by the GARUDA operational alarms and `EmailStaffPageSender`."""
+    if settings_obj is None:
+        from backend.app.core.config import settings as settings_obj
+    return (
+        os.environ.get("ADMIN_NOTIFICATION_EMAIL", "").strip()
+        or (getattr(settings_obj, "admin_notification_email", "") or "").strip()
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +202,15 @@ class BrevoEmailSender:
             raise EmailSendFailed(
                 f"notifications endpoint unreachable: {type(exc).__name__}"
             ) from exc
+
+        # The notifications endpoint reports provider refusal as HTTP 200.
+        # Keep its body out of exceptions because it can echo the recipient.
+        try:
+            result = response.json()
+        except ValueError:
+            raise EmailSendFailed("notifications endpoint returned invalid JSON") from None
+        if not isinstance(result, dict) or result.get("success") is not True:
+            raise EmailSendFailed("notifications endpoint did not confirm email acceptance")
 
 
 class PaymentPaidEmailHandler:
@@ -280,23 +306,10 @@ class PaymentPaidEmailHandler:
 
 
 class CheckoutReadyEmailHandler:
-    """Sends one "your payment link is ready" email per `checkout_ready_email` job.
+    """Notify the customer while the order still needs payment.
 
-    ENQUEUED FROM. `repository.py`'s OP-01 transition (`created -> awaiting_payment`)
-    enqueues this in the SAME transaction that writes the `checkout_url` into the
-    outbox `payload` — the URL is a provider capability, never persisted on
-    `garuda_orders` itself (see that call site's own comment), so the payload is
-    the ONLY place this handler can read it from.
-
-    STATE GUARD, AND WHY IT DIFFERS FROM THE PAID HANDLER'S. A checkout link is
-    true only while the order is still, in fact, awaiting payment: the session
-    it points at is provider-side and time-boxed (`checkout_expires_at`), and if
-    the order has already moved on — paid, failed, expired, refunded — the link
-    is either redundant (a `payment_paid_email` job for the same order is on its
-    way) or actively wrong (offering to pay something that can no longer be
-    paid). Unlike `PaymentPaidEmailHandler`, whose guard names the ONE state the
-    email is a durable receipt of, this guard names the ONE state during which
-    the invitation is still live.
+    New OP-01 jobs need only the order ID to link to the tracker. Queued jobs
+    from before the change can still carry the original provider link.
     """
 
     _STATES_WORTH_LINKING = frozenset({"awaiting_payment"})
@@ -321,13 +334,8 @@ class CheckoutReadyEmailHandler:
             return
 
         checkout_url = (job.payload or {}).get("checkout_url")
-        if not checkout_url:
-            # The enqueue call always carries this key (repository.py OP-01).
-            # Its absence means the payload was written or read wrong — raise
-            # rather than send a customer an email with no way to pay.
-            raise EmailSendFailed(
-                f"checkout_ready_email job for order {job.order_id} carries no checkout_url"
-            )
+        if not isinstance(checkout_url, str) or not checkout_url.startswith("https://"):
+            checkout_url = None
 
         await self._sender.send(
             to=facts.email,
@@ -358,17 +366,20 @@ class CheckoutReadyEmailHandler:
         )
 
     @staticmethod
-    def _body(facts: OrderEmailFacts, checkout_url: str) -> str:
+    def _body(facts: OrderEmailFacts, checkout_url: str | None) -> str:
         base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
         tracker = f"{base}/{facts.order_id}"
         amount = f"IDR {facts.price_idr:,}".replace(",", ".")
+        payment_link = (
+            f'<a href="{_h(checkout_url)}">Complete my payment</a><br><br>' if checkout_url else ""
+        )
         return (
             "Hello,<br><br>"
             "Your Bali Zero Visa on Arrival application "
             f"({_h(facts.case_type)}) is ready for payment.<br><br>"
             f"<b>Amount due: {amount}</b><br><br>"
-            f'<a href="{checkout_url}">Complete my payment</a><br><br>'
-            "You can also follow this order's status here:<br><br>"
+            f"{payment_link}"
+            "You can follow this order's status here:<br><br>"
             f'<a href="{tracker}">Track my application</a><br><br>'
             "— Bali Zero"
         )
@@ -1272,20 +1283,9 @@ class PracticeTransitionEmailHandler:
     NO PAYLOAD ON THE OUTBOX ROW, same privacy property `PracticeReceivedEmailHandler`
     documents above — `apply_transition` enqueues no payload, so this reads
     `garuda_practices` FRESH at send time rather than trusting anything
-    captured when the job was queued. That also means a later transition
-    overtaking a still-queued earlier one (retry backlog drains out of
-    order) sends the mail matching the practice's CURRENT state, never a
-    stale one describing a state the practice has already moved past.
-
-    NO STATE GUARD, unlike `PaymentPaidEmailHandler`'s `_STATES_WORTH_
-    CONFIRMING`: every state this handler can be asked to announce
-    (`In_review`/`Blocked`/`Submitted`/`Approved`/`Rejected`/`Delivered`) is
-    reached only through a staff-driven CAS transition on an already-`paid`
-    order (`garuda_practices` rows only exist for paid orders — `practice.py`'s
-    own module docstring), so there is no "order refunded out from under
-    this practice" race the way `PracticeReceivedEmailHandler` guards
-    against on intake — nothing in this codebase moves a practice's state
-    on refund.
+    captured when the job was queued. A later transition can overtake a
+    still-queued earlier job, so this handler resolves without sending when
+    the current state is no longer one this job announces.
     """
 
     def __init__(
@@ -1296,12 +1296,14 @@ class PracticeTransitionEmailHandler:
         job_type: str,
         subject: str,
         body: Callable[[PracticeTransitionEmailFacts], str],
+        announced_states: frozenset[str] | None = None,
     ) -> None:
         self._pool = pool
         self._sender = sender
         self._job_type = job_type
         self._subject = subject
         self._body = body
+        self._announced_states = announced_states
 
     async def __call__(self, job: OutboxJob) -> None:
         facts = await self._load(job.order_id)
@@ -1309,6 +1311,15 @@ class PracticeTransitionEmailHandler:
             raise EmailSendFailed(
                 f"order {job.order_id} (or its practice) not found for a queued {self._job_type}"
             )
+        if self._announced_states is not None and facts.state not in self._announced_states:
+            logger.warning(
+                "outbox %s resolved WITHOUT sending for order %s: announced states %s, current state %s",
+                self._job_type,
+                facts.order_id,
+                sorted(self._announced_states),
+                facts.state,
+            )
+            return
         await self._sender.send(to=facts.email, subject=self._subject, html_body=self._body(facts))
         # order id only — never the address, the name or the passport number.
         logger.info("outbox %s sent for order %s", self._job_type, facts.order_id)
@@ -1357,56 +1368,115 @@ def _practice_transition_body(message: str) -> Callable[[PracticeTransitionEmail
     return _body
 
 
-#: (job_type, subject, message) — the message completes "...application
+#: (job_type, subject, message, announced_states) — the message completes "...application
 #: (<case_type>) {message}". Order matches `staff_transitions.py::
 #: apply_transition`'s if/elif chain (PR-02, PR-03/05/08, PR-04, PR-06,
 #: PR-07, PR-09/10, PR-11).
-_PRACTICE_TRANSITION_EMAILS: tuple[tuple[str, str, str], ...] = (
+_PRACTICE_TRANSITION_EMAILS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (
         "practice_in_review_email",
         "Your VOA application is now in review",
         "is now being reviewed by our team.",
+        ("In_review",),
     ),
     (
         "practice_blocked_email",
         "Action needed on your VOA application",
         "needs your attention before we can continue — please check your tracker for details.",
+        ("Blocked",),
     ),
     (
         "practice_submitted_email",
         "Your VOA application has been submitted",
         "has been submitted to immigration.",
+        ("Submitted",),
     ),
     (
         "practice_approved_email",
         "Your VOA application has been approved",
         "has been approved.",
+        ("Approved",),
     ),
     (
         "practice_rejected_email",
         "Update on your VOA application",
         "was not approved — please check your tracker for details.",
+        ("Rejected",),
     ),
     (
         "practice_resumed_email",
         "Your VOA application is moving again",
         "is being processed again.",
+        ("In_review", "Submitted"),
     ),
     (
         "practice_delivered_email",
         "Your VOA document is ready",
         "is complete — your document is ready.",
+        ("Delivered",),
     ),
 )
 
 
 # ---------------------------------------------------------------------------
-# staff_page_* — money-anomaly pages, Telegram to the owner chat
+# staff_page_* — money-anomaly pages, internal email to ADMIN_NOTIFICATION_EMAIL
 # ---------------------------------------------------------------------------
 
 
 class StaffPageSendFailed(RuntimeError):
-    """The page did not reach Telegram. Raised so the outbox records the attempt."""
+    """The page did not reach the staff channel. Raised so the outbox records the attempt."""
+
+
+class StaffPageSender(Protocol):
+    async def send(self, *, text: str) -> None: ...
+
+
+class EmailStaffPageSender:
+    """Posts one money-anomaly page through `BrevoEmailSender` to the internal
+    admin notification recipient. Raises `StaffPageSendFailed` on any failure so
+    `drain_once` records the failed attempt and never marks an undelivered page
+    dispatched."""
+
+    def __init__(
+        self,
+        email_sender: BrevoEmailSender,
+        *,
+        recipient: str | Callable[[], str] | None = None,
+    ) -> None:
+        self._email_sender = email_sender
+        self._recipient = recipient
+
+    def _resolve_recipient(self) -> str:
+        if self._recipient is None:
+            return resolve_admin_notification_email()
+        if callable(self._recipient):
+            return (self._recipient() or "").strip()
+        return self._recipient.strip()
+
+    @staticmethod
+    def _subject_for(text: str) -> str:
+        if "\n\n" in text:
+            headline = text.split("\n\n", 1)[0].strip()
+            if headline and "\n" not in headline and len(headline) <= 80:
+                return f"[GARUDA] {headline}"
+        return "[GARUDA] Staff money-anomaly page"
+
+    async def send(self, *, text: str) -> None:
+        if not telegram_is_retired():
+            raise StaffPageSendFailed(
+                "telegram_is_retired() returned False; refusing unexpected non-retired path"
+            )
+        to = self._resolve_recipient()
+        if not to:
+            raise StaffPageSendFailed("ADMIN_NOTIFICATION_EMAIL is empty; refusing to page nowhere")
+        try:
+            await self._email_sender.send(
+                to=to,
+                subject=self._subject_for(text),
+                html_body=f"<pre>{html.escape(text)}</pre>",
+            )
+        except EmailSendFailed as exc:
+            raise StaffPageSendFailed(f"staff page email send failed: {exc}") from exc
 
 
 class StaffPageOrderMissing(RuntimeError):
@@ -1470,14 +1540,21 @@ class TelegramStaffPageSender:
         chat_id: str | None = None,
     ) -> None:
         self._client = client
-        self._bot_token = (
-            bot_token if bot_token is not None else os.getenv(TELEGRAM_BOT_TOKEN_ENV, "")
-        )
-        self._chat_id = (
-            chat_id if chat_id is not None else os.getenv(TELEGRAM_OWNER_CHAT_ID_ENV, "")
-        )
+        if telegram_is_retired():
+            # Zero Telegram env reads on the retired path.
+            self._bot_token = bot_token or ""
+            self._chat_id = chat_id or ""
+        else:
+            self._bot_token = (
+                bot_token if bot_token is not None else os.getenv(TELEGRAM_BOT_TOKEN_ENV, "")
+            )
+            self._chat_id = (
+                chat_id if chat_id is not None else os.getenv(TELEGRAM_OWNER_CHAT_ID_ENV, "")
+            )
 
     async def send(self, *, text: str) -> None:
+        if telegram_is_retired():
+            raise StaffPageSendFailed("Telegram is retired; staff pages route via internal email")
         if not self._bot_token or not self._chat_id:
             # Raising beats sending nowhere: an unset destination is a
             # deployment fault that should surface as an exhausted job, not
@@ -1678,7 +1755,7 @@ class _StaffPageHandler:
     #: log call.
     job_type: str = ""
 
-    def __init__(self, pool: asyncpg.Pool, sender: TelegramStaffPageSender) -> None:
+    def __init__(self, pool: asyncpg.Pool, sender: StaffPageSender) -> None:
         self._pool = pool
         self._sender = sender
 
@@ -1863,8 +1940,10 @@ class StaffPageDuplicateChargeHandler(_StaffPageHandler):
     `late_case_charge_id = $2` UNCONDITIONALLY and OP-08 passes `None`, so at
     page time the column is always EMPTY — it cannot name the live payment or
     anything else. The instruction stands on the true reason instead: a refund
-    through `resolveLateOrder` has nothing to target, and `honoured` walks into
-    the practice weld. A justification that is false in the safe direction is
+    through `resolveLateOrder` has nothing to target, and `honoured` closes the
+    case without refunding the duplicate (the order's `payment.paid` exists,
+    so the release it enqueues is the one already there). A justification that
+    is false in the safe direction is
     still false, and staff calibrate on reasons, not only on orders.
 
     GUARD: `late_case_open`. `repository.py`'s OP-08 branch sets it TRUE the
@@ -1919,8 +1998,9 @@ class StaffPageDuplicateChargeHandler(_StaffPageHandler):
             "OP-08 case writes that column as NULL when it opens — so the "
             "automated refund has nothing to target and raises instead, which "
             "is the safe direction but leaves the case open. Its `honoured` "
-            "resolution closes the case and then fails on every drain "
-            "(PracticeNotMinted), delivering nothing. Refund the duplicate "
+            "resolution closes the case and refunds nothing: the first "
+            "payment already started the practice, so it starts nothing new "
+            "and the duplicate money stays where it is. Refund the duplicate "
             "through the provider, then leave the case OPEN and escalate: a "
             "correct automated close for OP-08 does not exist yet.\n\n"
             f"Order: {self._tracker_link(facts.order_id)}"
@@ -1994,9 +2074,10 @@ class StaffPageLatePaidAfterRefundHandler(_StaffPageHandler):
     closing move, because both are wrong here — `resolveLateOrder`'s
     `refunded_in_full` calls `provider.refund(late_case_charge_id)`
     (`repository.py`, and by then the ROW holds the replayed charge, i.e. the
-    refunded one), while `honoured` walks into the practice weld described in
-    `StaffPageChargeWithoutWebhookHandler`'s docstring. A page that cannot
-    offer a safe close says so rather than inventing one.
+    refunded one), while `honoured` is refused: an order that came here
+    through a refunded OP-F08 case never recorded a `payment.paid`
+    (`HonouredWithoutPaidPayment`, a 409). A page that cannot offer a safe
+    close says so rather than inventing one.
     """
 
     job_type = "staff_page_late_paid_after_refund"
@@ -2014,11 +2095,11 @@ class StaffPageLatePaidAfterRefundHandler(_StaffPageHandler):
                 "delivered the SAME charge as a late payment. The money is "
                 "already with the customer; there is nothing further to "
                 "return.\n\n"
-                "Neither resolveLateOrder outcome is safe on this case: "
-                "`refunded_in_full` asks the provider to refund this same "
-                "charge a SECOND time, and `honoured` closes the case and "
-                "then fails on every drain (PracticeNotMinted), delivering "
-                "nothing. Leave the case OPEN and escalate."
+                "Neither resolveLateOrder outcome is a way out of this "
+                "case: `refunded_in_full` asks the provider to refund this "
+                "same charge a SECOND time, and `honoured` is refused (409) "
+                "because this order never recorded a payment to honour. "
+                "Leave the case OPEN and escalate."
             )
         else:
             instruction = (
@@ -2082,15 +2163,15 @@ class StaffPageChargeWithoutWebhookHandler(_StaffPageHandler):
     would have staff read a sentence that is false about the case in front of
     them.
 
-    THE COPY DOES NOT OFFER "honour" AS A MANUAL ACTION, and that is a
-    finding, not a style choice. `resolve_late_order`'s `honoured` branch
-    enqueues `practice_release` against the RESOLUTION journal event, while
-    `PracticeReleaseHandler` looks a practice up by
-    `source_paid_journal_event_id` — which only ever holds a `payment.paid`
-    event id. Honouring a case by hand therefore closes it and raises
-    `PracticeNotMinted` on every drain: case shut, service never started.
-    That weld predates OP-F08 (it is reachable from OP-F04/F05 too) and is
-    logged for its own PR; what this page can do is not send staff down it.
+    THE COPY DOES NOT OFFER "honour" AS A MANUAL ACTION, because the code
+    refuses it. `resolve_late_order`'s `honoured` branch enqueues
+    `practice_release` against the order's `payment.paid` event, and an OP-F08
+    order has none until a signed webhook arrives: the call raises
+    `HonouredWithoutPaidPayment` (a 409) and leaves the order, the journal
+    and the outbox unchanged. It used to
+    enqueue against the RESOLUTION event instead, which closed the case and
+    raised `PracticeNotMinted` on every drain; the page said so until the copy
+    was brought in line with the refusal.
     The replayed webhook is the route that both closes the case (OP-02 now
     resolves an open case as honoured in the paying transaction) and mints
     the practice.
@@ -2126,8 +2207,9 @@ class StaffPageChargeWithoutWebhookHandler(_StaffPageHandler):
             "customer who never paid — and replay the signed callback. A "
             "replayed webhook reconciles the order itself and closes this "
             "case as honoured, which is the only route that also starts the "
-            "practice. Resolving it as honoured BY HAND does not: it closes "
-            "the case and the customer is left paid with nothing running. "
+            "practice. Resolving it as honoured BY HAND is refused (409): "
+            "the order has no recorded payment until the webhook arrives, "
+            "and the case stays open. "
             "Use resolveLateOrder here only to refund.\n\n"
             "REPLAY ONLY IF YOU HAVE NOT REFUNDED. The two moves on this page "
             "are alternatives, not a sequence. Once this case is refunded the "
@@ -2226,7 +2308,7 @@ class StaffPageRefundOutOfOrderHandler(_StaffPageHandler):
 def build_handlers(
     pool: asyncpg.Pool,
     sender: BrevoEmailSender,
-    staff_page_sender: TelegramStaffPageSender | None = None,
+    staff_page_sender: StaffPageSender | None = None,
 ) -> dict[str, object]:
     """The registry `drain_once` consumes.
 
@@ -2274,15 +2356,14 @@ def build_handlers(
     invites an import cycle through the router package. Binding it here, inside
     the function, keeps the dependency at call time where it is harmless.
 
-    THE FIVE `staff_page_*` JOB TYPES ARE ROUTED ONLY WHEN `staff_page_sender`
-    IS GIVEN — the remaining five of the thirteen, the money anomalies (OP-08
-    duplicate charge, OP-F04/OP-F05 late payment, OP-03 failure, OP-05
-    out-of-order refund). It defaults to `None` so a caller that does not wire
-    it keeps the previous behaviour exactly: those five report as `unroutable`,
-    are logged by name, keep their full attempt budget, and are picked up
-    unharmed once a sender is passed. Pass a `TelegramStaffPageSender` (e.g.
-    from `_run_garuda_outbox_scheduler` in `main_api.py`, reusing the SAME
-    injected `httpx.AsyncClient` the email sender already owns) to arm them.
+    THE SIX `staff_page_*` JOB TYPES ARE ROUTED ONLY WHEN `staff_page_sender`
+    IS GIVEN — the money anomalies (OP-08 duplicate charge, OP-F04/OP-F05 late
+    payment, OP-F08 charge without webhook, OP-03 failure, OP-05 out-of-order
+    refund). It defaults to `None` so a caller that does not wire it keeps
+    reporting them as `unroutable`, logged by name, keeping their full attempt
+    budget until a sender is passed. Pass an `EmailStaffPageSender` (e.g. from
+    `_run_garuda_outbox_scheduler` in `main_api.py`, reusing the SAME
+    `BrevoEmailSender` / injected `httpx.AsyncClient`) to arm them.
 
     THE CATEGORY OF DELIBERATELY-UNHANDLED JOB TYPES IS NOW EMPTY, and that is
     what finally makes the alarm simple. While one known type was unrouted, an
@@ -2327,13 +2408,14 @@ def build_handlers(
             portal_base_url=settings.frontend_portal_url,
         ),
     }
-    for job_type, subject, message in _PRACTICE_TRANSITION_EMAILS:
+    for job_type, subject, message, announced_states in _PRACTICE_TRANSITION_EMAILS:
         handlers[job_type] = PracticeTransitionEmailHandler(
             pool,
             sender,
             job_type=job_type,
             subject=subject,
             body=_practice_transition_body(message),
+            announced_states=frozenset(announced_states),
         )
     if staff_page_sender is not None:
         handlers.update(
@@ -2367,6 +2449,7 @@ __all__ = [
     "CheckoutReadyEmailHandler",
     "CrmPracticeNotWrittenYet",
     "EmailSendFailed",
+    "EmailStaffPageSender",
     "LateRefundConfirmationEmailHandler",
     "LateRefundFacts",
     "OrderAnomalyFacts",
@@ -2391,6 +2474,8 @@ __all__ = [
     "StaffPagePaymentFailureHandler",
     "StaffPageRefundOutOfOrderHandler",
     "StaffPageSendFailed",
+    "StaffPageSender",
     "TelegramStaffPageSender",
     "build_handlers",
+    "resolve_admin_notification_email",
 ]

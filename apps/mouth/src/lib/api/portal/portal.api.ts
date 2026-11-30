@@ -53,6 +53,7 @@ type RawPortalMessage = {
   readAt?: string | null;
   read_at?: string | null;
   is_read?: boolean;
+  is_system?: boolean;
 };
 
 type RawMessagesResponse = {
@@ -108,6 +109,7 @@ function normalizePortalMessage(message: RawPortalMessage): PortalMessage {
         ? (message.createdAt ?? message.created_at)
         : undefined) ??
       undefined,
+    isSystem: message.is_system === true ? true : undefined,
   };
 }
 
@@ -120,6 +122,11 @@ function normalizeMessagesResponse(
     unreadCount: response.unreadCount ?? response.unread_count ?? 0,
   };
 }
+
+/** The stored profile plus the contact fields filed as change requests. */
+export type ProfileUpdateResult = PortalProfile & {
+  contactChangeRequested: string[];
+};
 
 export class PortalApi {
   constructor(private client: ApiClientBase) {}
@@ -223,8 +230,10 @@ export class PortalApi {
   // Profile Update
   // ============================================================================
 
-  async updateProfile(data: UpdateProfileRequest): Promise<PortalProfile> {
-    const response = await this.client.request<PortalApiResponse<any>>(
+  async updateProfile(data: UpdateProfileRequest): Promise<ProfileUpdateResult> {
+    const response = await this.client.request<
+      PortalApiResponse<any> & { contact_change_requested?: string[] }
+    >(
       "/api/portal/profile",
       { method: "PATCH", body: JSON.stringify(data) },
     );
@@ -251,6 +260,7 @@ export class PortalApi {
             avatarUrl: d.assigned_to.avatar_url,
           }
         : undefined,
+      contactChangeRequested: response.contact_change_requested ?? [],
     };
   }
 

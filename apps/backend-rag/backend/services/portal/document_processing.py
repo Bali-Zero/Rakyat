@@ -9,6 +9,7 @@ Extracted from portal_service.py (Wave 1 refactor, PR #?):
 All three classes are stateless (classmethod-only) and safe to import directly.
 """
 
+import asyncio
 import io
 import re
 from typing import Any
@@ -16,6 +17,8 @@ from typing import Any
 from backend.app.utils.logging_utils import get_logger
 
 logger = get_logger(__name__)
+
+_MAX_TEXT_LAYER_PAGES = 100
 
 # Optional imports for advanced features (graceful degradation if not installed)
 try:
@@ -172,9 +175,83 @@ class DocumentOCR:
         mime, _ = mimetypes.guess_type(file_name)
         return mime or "application/octet-stream"
 
+    # PyMuPDF (fitz) is not thread-safe: concurrent use from several threads can
+    # return wrong results or crash the process. Every fitz call in this class
+    # stays on the event-loop thread and is never handed to asyncio.to_thread.
+
+    @classmethod
+    def _encode_image_bytes_base64_sync(cls, file_content: bytes) -> str:
+        from PIL import Image
+
+        image = Image.open(io.BytesIO(file_content))
+        return cls._image_to_base64(image)
+
+    @classmethod
+    def _extract_pdf_text_layer_sync(cls, file_content: bytes) -> dict[str, Any]:
+        """Read a PDF text layer with pypdf, then pdfplumber (no PyMuPDF needed)."""
+        result: dict[str, Any] = {"text": "", "pages": 0, "success": False, "error": None}
+        failures = 0
+
+        limit_errors: tuple[type[BaseException], ...] = ()
+        try:
+            from pypdf.errors import LimitReachedError
+
+            limit_errors = (LimitReachedError,)
+        except ImportError:  # no pypdf: nothing to tell apart, pdfplumber still runs
+            pass
+
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(file_content))
+            page_count = len(reader.pages)
+            if page_count > _MAX_TEXT_LAYER_PAGES:
+                result["error"] = (
+                    f"PDF has too many pages to read ({page_count} > {_MAX_TEXT_LAYER_PAGES})"
+                )
+                return result
+            texts = [page.extract_text() or "" for page in reader.pages]
+            text = "\n".join(texts)
+            if text.strip():
+                result.update(text=text, pages=len(texts), success=True)
+                return result
+        except limit_errors:
+            # pdfminer, under pdfplumber, does not bound FlateDecode output: the same
+            # bytes must not reach it once pypdf has refused them on a limit.
+            result["error"] = "PDF exceeds a decompression limit"
+            return result
+        except Exception as e:
+            failures += 1
+            logger.warning("pypdf text-layer extraction failed: %s", type(e).__name__)
+
+        try:
+            import pdfplumber
+
+            with pdfplumber.open(io.BytesIO(file_content)) as pdf:
+                page_count = len(pdf.pages)
+                if page_count > _MAX_TEXT_LAYER_PAGES:
+                    result["error"] = (
+                        f"PDF has too many pages to read ({page_count} > {_MAX_TEXT_LAYER_PAGES})"
+                    )
+                    return result
+                texts = [page.extract_text() or "" for page in pdf.pages]
+            text = "\n".join(texts)
+            if text.strip():
+                result.update(text=text, pages=len(texts), success=True)
+                return result
+        except Exception as e:
+            failures += 1
+            logger.warning("pdfplumber text-layer extraction failed: %s", type(e).__name__)
+
+        if failures == 2:
+            result["error"] = "PDF text-layer extraction failed (pypdf and pdfplumber)"
+        else:
+            result["error"] = "PDF has no text layer and image OCR is unavailable (scanned PDF)"
+        return result
+
     @classmethod
     async def _extract_from_pdf(cls, file_content: bytes) -> dict[str, Any]:
-        """Extract text from PDF using Gemini Vision (same as passport box)."""
+        """Extract text from PDF using Gemini Vision, else PyMuPDF, else the pypdf/pdfplumber text layer."""
         result = {"text": "", "pages": 0, "success": False, "error": None}
 
         if not PDF_VISION_AVAILABLE:
@@ -194,8 +271,8 @@ class DocumentOCR:
                     result["error"] = f"PyMuPDF extraction failed: {e}"
                     return result
             else:
-                result["error"] = "PDF Vision service not available"
-                return result
+                # No PyMuPDF in the image: read the text layer with pypdf / pdfplumber.
+                return await asyncio.to_thread(cls._extract_pdf_text_layer_sync, file_content)
 
         try:
             # Use PDFVisionService (same as passport box)
@@ -269,10 +346,7 @@ class DocumentOCR:
             return result
 
         try:
-            from PIL import Image
-
-            image = Image.open(io.BytesIO(file_content))
-            img_base64 = cls._image_to_base64(image)
+            img_base64 = await asyncio.to_thread(cls._encode_image_bytes_base64_sync, file_content)
 
             vision_service = PDFVisionService()
             text = await cls._gemini_vision_ocr(img_base64, vision_service)
@@ -295,48 +369,16 @@ class DocumentOCR:
         return base64.b64encode(buffered.getvalue()).decode()
 
     @classmethod
-    async def _gemini_vision_ocr(cls, image_base64: str, vision_service: Any) -> str:
-        """Use Gemini Vision to extract text from image.
+    async def _gemini_vision_ocr(
+        cls,
+        image_base64: str,  # noqa: ARG003
+        vision_service: Any,  # noqa: ARG003
+    ) -> str:
+        """Permanently disabled cloud Gemini Vision OCR path (local-only OCR)."""
+        from backend.services.multimodal.cloud_vision_gate import note_cloud_ocr_blocked
 
-        PII-sovereignty gated (SYMBIOSIS Law 2 / UU PDP Art. 56): the document
-        image goes to Google. Blocked unless OCR_ALLOW_CLOUD_VISION=true; when
-        blocked, returns "" so the caller degrades locally.
-        """
-        from backend.services.multimodal.cloud_vision_gate import (
-            cloud_vision_allowed,
-            note_cloud_ocr_blocked,
-        )
-
-        if not cloud_vision_allowed():
-            note_cloud_ocr_blocked("portal.document_processing.DocumentOCR._gemini_vision_ocr")
-            return ""
-        try:
-            client = vision_service._get_genai_client()
-            if not client or not client.is_available:
-                return ""
-
-            prompt = """
-            Extract all text from this document image.
-            Preserve the layout and structure as much as possible.
-            Return only the extracted text, no additional commentary.
-            """
-
-            contents = [
-                {"text": prompt},
-                {"inline_data": {"mime_type": "image/png", "data": image_base64}},
-            ]
-
-            response = await client.generate_content(
-                contents=contents,
-                model="gemini-2.0-flash-lite",
-                max_output_tokens=4096,
-            )
-
-            return response.get("text", "")
-
-        except Exception as e:
-            logger.error("Gemini Vision OCR failed: %s", e)
-            return ""
+        note_cloud_ocr_blocked("portal.document_processing.DocumentOCR._gemini_vision_ocr")
+        return ""
 
 
 class ExpiryDetector:

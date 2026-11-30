@@ -18,6 +18,7 @@ import {
   normalizeCategory,
 } from "./categories";
 import { isPublishedFrontmatter } from "./publication";
+import { stripImports } from "./strip-imports";
 
 // gray-matter caches by content string when called without options, so a file with broken YAML
 // throws on the first parse and returns empty data from the cache on the second. An options object
@@ -133,7 +134,9 @@ export function normalizeTags(raw: unknown): string[] {
 export function resolveCategoryAlias(
   rawCategory: string,
 ): ArticleCategory | null {
-  return CATEGORY_MAP[rawCategory] ?? null;
+  return Object.prototype.hasOwnProperty.call(CATEGORY_MAP, rawCategory)
+    ? CATEGORY_MAP[rawCategory]
+    : null;
 }
 
 /** Strip markdown headings and formatting from excerpt text (used for frontmatter/backend strings) */
@@ -245,6 +248,19 @@ export function extractBodyExcerpt(body: string): string {
   }
 
   return "";
+}
+
+/** A translation's first, plain Markdown H1 is an editorial headline, not text to infer. */
+function translatedBodyHeadline(content: string): string | undefined {
+  const [firstLine] = stripImports(content).split("\n", 1);
+  const match = firstLine?.match(/^#\s+(.+)$/);
+  const headline = match?.[1]?.trim();
+  // Keep this intentionally narrow: no JSX, links, interpolation, or Markdown
+  // decoration is promoted into the document title.
+  if (!headline || headline.length > 180 || /[<>{}\[\]`*_]/.test(headline)) {
+    return undefined;
+  }
+  return headline;
 }
 
 /** Default cover images per normalized category (files that actually exist in public/static/blog/) */
@@ -560,7 +576,21 @@ const CATEGORY_FOLDERS: Record<ArticleCategory, string[]> = {
   trends: ["emerging_trends", "tech", "social_media"],
 };
 
-async function getAllMdxSlugs(): Promise<
+/** Enumerate each content folder once, including its translation files. */
+function articleFilesByFolder(): Map<ArticleFolderName, Set<string>> {
+  const folders = new Map<ArticleFolderName, Set<string>>();
+  for (const folder of ARTICLE_FOLDER_NAMES) {
+    const dir = articleFolderPath(folder);
+    if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+      folders.set(folder, new Set(fs.readdirSync(dir)));
+    }
+  }
+  return folders;
+}
+
+async function getAllMdxSlugs(
+  filesByFolder = articleFilesByFolder(),
+): Promise<
   { folderCategory: string; category: ArticleCategory; slug: string }[]
 > {
   const slugs: {
@@ -569,28 +599,10 @@ async function getAllMdxSlugs(): Promise<
     slug: string;
   }[] = [];
 
-  if (!fs.existsSync(ARTICLES_PATH)) return slugs;
-
-  const categories = ARTICLE_FOLDER_NAMES.filter((item) => {
-    const itemPath = articleFolderPath(item);
-    return fs.existsSync(itemPath) && fs.statSync(itemPath).isDirectory();
-  });
-
-  for (const folderCategory of categories) {
-    const categoryPath = articleFolderPath(folderCategory);
-    const files = fs
-      .readdirSync(categoryPath)
-      .filter(
-        (file) =>
-          file.endsWith(".mdx") &&
-          !file.endsWith(".id.mdx") &&
-          !file.endsWith(".it.mdx") &&
-          !file.endsWith(".ru.mdx") &&
-          !file.endsWith(".fr.mdx") &&
-          !file.includes(".sync-conflict-"),
-      );
-
+  for (const [folderCategory, files] of filesByFolder) {
     for (const file of files) {
+      if (!file.endsWith(".mdx") || !isArticleFileSlug(file.slice(0, -4)))
+        continue;
       slugs.push({
         folderCategory,
         category: normalizeCategory(folderCategory),
@@ -641,6 +653,18 @@ export function isArticleHidden(category: string, slug: string): boolean {
   if (!filePath) return false;
   const parsed = readMdxFile(filePath);
   return !parsed || !isPublishedFrontmatter(parsed.data);
+}
+
+/**
+ * True when any category folder holds <slug>.mdx. The reviewed file is the
+ * artifact: a backend row for such a slug is never listed, whatever its own
+ * category says, and the file loop decides (its category, draft, noIndex).
+ */
+function hasArticleFile(slug: string): boolean {
+  if (!isArticleFileSlug(slug)) return false;
+  return ARTICLE_FOLDER_NAMES.some((folder) =>
+    fs.existsSync(articleMdxPath(folder, slug)),
+  );
 }
 
 const PIN_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -752,7 +776,7 @@ async function getMdxArticleBySlug(
 
   return {
     id: frontmatter.id || slug,
-    slug: frontmatter.slug || slug,
+    slug,
     title: frontmatter.title || "Untitled",
     subtitle: frontmatter.subtitle,
     excerpt: frontmatter.excerpt
@@ -761,14 +785,14 @@ async function getMdxArticleBySlug(
     content: content,
     coverImage: resolveCoverImage(
       frontmatter.coverImage || frontmatter.image?.src,
-      normalizeCategory(frontmatter.category || category),
+      normalizeCategory(category),
     ),
     cardImage:
       frontmatter.cardImage ||
       deriveCardImage(frontmatter.coverImage || frontmatter.image?.src),
     coverImageAlt:
       frontmatter.coverImageAlt || frontmatter.image?.alt || frontmatter.title,
-    category: normalizeCategory(frontmatter.category || category),
+    category: normalizeCategory(category),
     tags: normalizeTags(frontmatter.tags),
     author,
     createdAt: new Date(frontmatter.publishedAt || Date.now()),
@@ -829,11 +853,17 @@ export async function getArticleBySlug(
   if (mdxArticle) {
     return mdxArticle;
   }
-  if (isArticleHidden(category, slug)) return null;
+  // A slug with a reviewed file in any category folder is never served from its
+  // backend row: not under another category, and not when the file is hidden.
+  if (hasArticleFile(slug)) return null;
 
-  // Fallback to backend API (news_items) when no local MDX exists.
+  // Fallback to backend API (news_items) when no local MDX exists, and only
+  // under the row's own category: the page of another category is not this one.
   const backendItem = await fetchBackendArticleBySlug(slug);
-  if (backendItem) {
+  if (
+    backendItem &&
+    normalizeCategory(backendItem.category) === normalizeCategory(category)
+  ) {
     return backendToArticle(backendItem);
   }
 
@@ -857,92 +887,113 @@ export async function getArticleByLocale(
   if (!isArticleTranslationLocale(locale) || !isArticleFileSlug(slug)) {
     return getArticleBySlug(category, slug);
   }
-  // A hidden English article hides its translations too.
-  if (isArticleHidden(category, slug)) return null;
+  const basePath = findMdxFile(category, slug);
+  const base = basePath ? readMdxFile(basePath) : null;
+  if (basePath && (!base || !isPublishedFrontmatter(base.data))) return null;
 
-  // Try locale-specific MDX file
-  const normalizedCategory = normalizeCategory(category);
-  const possibleFolders = CATEGORY_FOLDERS[normalizedCategory] || [category];
-
-  for (const folder of possibleFolders) {
+  // An English file owns its sibling's folder. Legacy translation-only links
+  // can still be read directly, but never create an English alternate.
+  const folders = basePath
+    ? [path.basename(path.dirname(basePath))]
+    : CATEGORY_FOLDERS[normalizeCategory(category)] || [category];
+  let translation;
+  for (const folder of folders) {
     if (!isArticleFolderName(folder)) continue;
-    const localePath = articleLocaleMdxPath(folder, slug, locale);
-    if (fs.existsSync(localePath)) {
-      // Skip unreadable and unpublished locale files.
-      const parsed = readMdxFile(localePath);
-      if (!parsed || !isPublishedFrontmatter(parsed.data)) continue;
-      const frontmatter = parsed.data;
-      const content = parsed.content;
-
-      const author =
-        typeof frontmatter.author === "object"
-          ? frontmatter.author
-          : {
-              id: "zantara-ai",
-              name: "Zantara AI",
-              avatar: "/static/zantara-avatar.png",
-              role: "AI Research Assistant",
-              isAI: true,
-            };
-
-      return {
-        id: frontmatter.id || slug,
-        slug: frontmatter.slug || slug,
-        title: frontmatter.title || "Untitled",
-        subtitle: frontmatter.subtitle,
-        excerpt: frontmatter.excerpt
-          ? cleanExcerpt(frontmatter.excerpt)
-          : extractBodyExcerpt(content),
-        content,
-        coverImage: resolveCoverImage(
-          frontmatter.coverImage || frontmatter.image?.src,
-          normalizeCategory(frontmatter.category || category),
-        ),
-        cardImage:
-          frontmatter.cardImage ||
-          deriveCardImage(frontmatter.coverImage || frontmatter.image?.src),
-        coverImageAlt:
-          frontmatter.coverImageAlt ||
-          frontmatter.image?.alt ||
-          frontmatter.title,
-        category: normalizeCategory(frontmatter.category || category),
-        tags: normalizeTags(frontmatter.tags),
-        author,
-        createdAt: new Date(frontmatter.publishedAt || Date.now()),
-        updatedAt: new Date(
-          frontmatter.updatedAt || frontmatter.publishedAt || Date.now(),
-        ),
-        publishedAt: frontmatter.publishedAt
-          ? new Date(frontmatter.publishedAt)
-          : undefined,
-        status: frontmatter.status || "published",
-        featured: frontmatter.featured || false,
-        trending: frontmatter.trending || false,
-        seoTitle: frontmatter.seoTitle,
-        seoDescription: frontmatter.seoDescription,
-        readingTime:
-          frontmatter.readingTime ||
-          Math.ceil(content.split(/\s+/).length / 200),
-        viewCount: frontmatter.viewCount || 0,
-        shareCount: frontmatter.shareCount || 0,
-        likeCount: frontmatter.likeCount || 0,
-        commentCount: frontmatter.commentCount || 0,
-        aiGenerated: frontmatter.aiGenerated || false,
-        aiConfidenceScore: frontmatter.aiConfidenceScore,
-        aiOptimization: frontmatter.aiOptimization || undefined,
-        faq: frontmatter.faq || undefined,
-        contentStructure: frontmatter.contentStructure || undefined,
-        relatedArticleIds: frontmatter.relatedArticles || [],
-        locale:
-          (frontmatter.locale as "en" | "id" | "it" | "ru" | "fr") ||
-          (locale as "en" | "id" | "it" | "ru" | "fr"),
-        noIndex: frontmatter.noIndex || false,
-      };
+    const file = articleLocaleMdxPath(folder, slug, locale);
+    if (!fs.existsSync(file)) continue;
+    const parsed = readMdxFile(file);
+    if (parsed && isPublishedLocaleFrontmatter(parsed.data, locale)) {
+      translation = { ...parsed, folder };
+      break;
     }
   }
+  if (!translation) return getArticleBySlug(category, slug);
+  const { data: frontmatter, content, folder } = translation;
+  const canonicalCategory = normalizeCategory(folder);
+  const baseHeadlines = new Set(
+    [
+      base?.data.title,
+      base?.data.seoTitle,
+      base && translatedBodyHeadline(base.content),
+    ]
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim()),
+  );
+  function localized(value: unknown): string | undefined {
+    if (typeof value !== "string") return undefined;
+    const headline = value.trim();
+    return headline && !baseHeadlines.has(headline) ? headline : undefined;
+  }
+  const localizedSeoTitle = localized(frontmatter.seoTitle);
+  const localizedTitle =
+    localized(frontmatter.title) ??
+    localizedSeoTitle ??
+    localized(translatedBodyHeadline(content));
+  const title = localizedTitle ?? base?.data.title ?? "Untitled";
+  const seoTitle = localizedSeoTitle ?? localizedTitle ?? base?.data.seoTitle;
 
-  // Fallback to English
-  return getArticleBySlug(category, slug);
+  const author =
+    typeof frontmatter.author === "object"
+      ? frontmatter.author
+      : {
+          id: "zantara-ai",
+          name: "Zantara AI",
+          avatar: "/static/zantara-avatar.png",
+          role: "AI Research Assistant",
+          isAI: true,
+        };
+
+  return {
+    id: frontmatter.id || slug,
+    slug,
+    title,
+    ...(!localizedTitle && base && { titleLocale: base.data.locale || "en" }),
+    subtitle: frontmatter.subtitle,
+    excerpt: frontmatter.excerpt
+      ? cleanExcerpt(frontmatter.excerpt)
+      : extractBodyExcerpt(content),
+    content,
+    coverImage: resolveCoverImage(
+      frontmatter.coverImage || frontmatter.image?.src,
+      canonicalCategory,
+    ),
+    cardImage:
+      frontmatter.cardImage ||
+      deriveCardImage(frontmatter.coverImage || frontmatter.image?.src),
+    coverImageAlt:
+      frontmatter.coverImageAlt || frontmatter.image?.alt || frontmatter.title,
+    category: canonicalCategory,
+    tags: normalizeTags(frontmatter.tags),
+    author,
+    createdAt: new Date(frontmatter.publishedAt || Date.now()),
+    updatedAt: new Date(
+      frontmatter.updatedAt || frontmatter.publishedAt || Date.now(),
+    ),
+    publishedAt: frontmatter.publishedAt
+      ? new Date(frontmatter.publishedAt)
+      : undefined,
+    status: frontmatter.status || "published",
+    featured: frontmatter.featured || false,
+    trending: frontmatter.trending || false,
+    seoTitle,
+    seoDescription: frontmatter.seoDescription,
+    readingTime:
+      frontmatter.readingTime || Math.ceil(content.split(/\s+/).length / 200),
+    viewCount: frontmatter.viewCount || 0,
+    shareCount: frontmatter.shareCount || 0,
+    likeCount: frontmatter.likeCount || 0,
+    commentCount: frontmatter.commentCount || 0,
+    aiGenerated: frontmatter.aiGenerated || false,
+    aiConfidenceScore: frontmatter.aiConfidenceScore,
+    aiOptimization: frontmatter.aiOptimization || undefined,
+    faq: frontmatter.faq || undefined,
+    contentStructure: frontmatter.contentStructure || undefined,
+    relatedArticleIds: frontmatter.relatedArticles || [],
+    locale:
+      (frontmatter.locale as "en" | "id" | "it" | "ru" | "fr") ||
+      (locale as "en" | "id" | "it" | "ru" | "fr"),
+    noIndex: Boolean(frontmatter.noIndex) || Boolean(base?.data.noIndex),
+  };
 }
 
 /**
@@ -971,6 +1022,121 @@ export function getAvailableLocales(category: string, slug: string): string[] {
   return locales;
 }
 
+type IndexableLocalArticle = {
+  folder: ArticleFolderName;
+  category: ArticleCategory;
+};
+
+function isPublishedLocaleFrontmatter(
+  data: Record<string, any>,
+  locale: ArticleTranslationLocale,
+): boolean {
+  return (
+    isPublishedFrontmatter(data) && (!data.locale || data.locale === locale)
+  );
+}
+
+/**
+ * Resolve the reviewed English file that owns this public route. This is kept
+ * deliberately local and route-scoped: SSR language metadata must never need
+ * to enumerate the corpus to answer for one article.
+ */
+function getIndexableLocalArticle(
+  category: string,
+  slug: string,
+): IndexableLocalArticle | null {
+  const filePath = findMdxFile(category, slug);
+  if (!filePath) return null;
+
+  const parsed = readMdxFile(filePath);
+  if (!parsed || !isPublishedFrontmatter(parsed.data) || parsed.data.noIndex) {
+    return null;
+  }
+  if (parsed.data.locale && parsed.data.locale !== "en") return null;
+  const folder = path.basename(path.dirname(filePath));
+  if (!isArticleFolderName(folder)) return null;
+  const canonicalCategory = normalizeCategory(folder);
+  if (normalizeCategory(category) !== canonicalCategory) return null;
+  return { folder, category: canonicalCategory };
+}
+
+function indexableLocalesForLocalArticle(
+  slug: string,
+  base: IndexableLocalArticle,
+  files?: ReadonlySet<string>,
+): string[] {
+  const locales = ["en"];
+  for (const locale of ARTICLE_TRANSLATION_LOCALES) {
+    const file = articleLocaleMdxPath(base.folder, slug, locale);
+    if (files ? !files.has(`${slug}.${locale}.mdx`) : !fs.existsSync(file))
+      continue;
+    const parsed = readMdxFile(file);
+    if (
+      !parsed ||
+      !isPublishedLocaleFrontmatter(parsed.data, locale) ||
+      parsed.data.noIndex
+    ) {
+      continue;
+    }
+    locales.push(locale);
+  }
+  return locales;
+}
+
+/**
+ * Public, indexable local variants for one canonical article route. Backend
+ * articles intentionally return no variants: their English URL is handled by
+ * the caller without making a filesystem inventory scan.
+ */
+export function getIndexableArticleLocales(
+  category: string,
+  slug: string,
+): string[] {
+  if (!isArticleFileSlug(slug)) return [];
+  const base = getIndexableLocalArticle(category, slug);
+  return base ? indexableLocalesForLocalArticle(slug, base) : [];
+}
+
+export type IndexableArticleLocaleInventory = ReadonlyMap<
+  string,
+  readonly string[]
+>;
+
+function articleLocaleInventoryKey(category: string, slug: string): string {
+  return `${category}/${slug}`;
+}
+
+// A Vercel deployment has an immutable MDX corpus. Key persistent cache
+// entries by its commit so a new release cannot inherit the old inventory.
+const corpusRevision = process.env.VERCEL_GIT_COMMIT_SHA;
+const getIndexableArticleLocaleInventoryCached = unstable_cache(
+  async (): Promise<[string, string[]][]> => {
+    const inventory = new Map<string, readonly string[]>();
+    const seen = new Set<string>();
+    const folders = articleFilesByFolder();
+    for (const { category, slug } of await getAllMdxSlugs(folders)) {
+      const key = articleLocaleInventoryKey(category, slug);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const base = getIndexableLocalArticle(category, slug);
+      if (base) {
+        inventory.set(
+          articleLocaleInventoryKey(base.category, slug),
+          indexableLocalesForLocalArticle(slug, base, folders.get(base.folder)),
+        );
+      }
+    }
+    return Array.from(inventory, ([key, locales]) => [key, [...locales]]);
+  },
+  ["indexable-article-locale-inventory-v1", corpusRevision || "local"],
+  { revalidate: corpusRevision ? false : 60 },
+);
+
+/** One cached full-corpus snapshot for bulk consumers such as the sitemap. */
+export async function getIndexableArticleLocaleInventory(): Promise<IndexableArticleLocaleInventory> {
+  return new Map(await getIndexableArticleLocaleInventoryCached());
+}
+
 /**
  * Get all articles with optional filtering
  * Merges backend API articles + local MDX articles, deduped by slug
@@ -980,12 +1146,10 @@ export type ArticleListItemWithUpdated = ArticleListItem & {
   updatedAt?: Date;
 };
 
-export const getAllArticles = unstable_cache(
+const listAllArticles = unstable_cache(
   async (options?: {
     category?: string;
     featured?: boolean;
-    limit?: number;
-    offset?: number;
   }): Promise<{ articles: ArticleListItemWithUpdated[]; total: number }> => {
     const allArticles: ArticleListItemWithUpdated[] = [];
     const seenSlugs = new Set<string>();
@@ -1012,7 +1176,7 @@ export const getAllArticles = unstable_cache(
     if (backendResult) {
       for (const item of backendResult.items) {
         const listItem = backendToArticleListItem(item);
-        if (isArticleHidden(listItem.category, item.slug)) continue;
+        if (hasArticleFile(item.slug)) continue;
         if (
           options?.featured !== undefined &&
           listItem.featured !== options.featured
@@ -1033,7 +1197,19 @@ export const getAllArticles = unstable_cache(
     for (const { folderCategory, slug } of filteredSlugs) {
       if (seenSlugs.has(slug)) continue;
 
-      const article = await getMdxArticleBySlug(folderCategory, slug);
+      // One file that cannot be built is skipped alone; the listing, the feed
+      // and the sitemap keep the others. Its content is never logged.
+      let article: Article | null;
+      try {
+        article = await getMdxArticleBySlug(folderCategory, slug);
+      } catch (error) {
+        console.error(
+          `[articles] skipped unbuildable article file ${folderCategory}/${slug}.mdx: ${
+            error instanceof Error ? error.name : typeof error
+          }`,
+        );
+        continue;
+      }
       if (!article) continue;
 
       // noIndex articles leave every listing/feed surface (sitemap/robots
@@ -1077,18 +1253,7 @@ export const getAllArticles = unstable_cache(
       );
     });
 
-    const total = allArticles.length;
-
-    // Apply pagination
-    let result = allArticles;
-    if (options?.offset) {
-      result = result.slice(options.offset);
-    }
-    if (options?.limit) {
-      result = result.slice(0, options.limit);
-    }
-
-    return { articles: result, total };
+    return { articles: allArticles, total: allArticles.length };
   },
   ["articles"],
   {
@@ -1096,6 +1261,38 @@ export const getAllArticles = unstable_cache(
     revalidate: 60,
   },
 );
+
+export async function getAllArticles(options?: {
+  category?: string;
+  featured?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<{ articles: ArticleListItemWithUpdated[]; total: number }> {
+  // A category filter is a category or one of its aliases (immigration lists
+  // as visas). It is resolved before the cached list is asked, so an alias
+  // shares its category's entry and its local files, and a name that is no
+  // category asks nothing: no cache entry, no backend call, an empty list.
+  let category: ArticleCategory | undefined;
+  if (options?.category) {
+    const canonical = resolveCategoryAlias(options.category);
+    if (canonical === null) return { articles: [], total: 0 };
+    category = canonical;
+  }
+  // The cached list is keyed by category/featured only; pagination happens
+  // here so distinct limit/offset values never create cache entries.
+  const { articles, total } = await listAllArticles({
+    category,
+    featured: options?.featured,
+  });
+  let result = articles;
+  if (options?.offset) {
+    result = result.slice(options.offset);
+  }
+  if (options?.limit) {
+    result = result.slice(0, options.limit);
+  }
+  return { articles: result, total };
+}
 
 /**
  * Get featured articles
@@ -1177,7 +1374,7 @@ export async function searchArticles(
   if (backendResult && backendResult.items.length > 0) {
     return backendResult.items
       .map(backendToArticleListItem)
-      .filter((article) => !isArticleHidden(article.category, article.slug));
+      .filter((article) => !hasArticleFile(article.slug));
   }
 
   // Fallback to in-memory MDX search
@@ -1217,14 +1414,17 @@ export interface HomepageLayoutValidation {
 
 /**
  * Pure validator: assert every curated slug in `layout` resolves to a real
- * article slug in `knownSlugs`. No I/O — feed it a fixture in tests or the
- * real MDX slug index (via {@link validateHomepageLayoutFromDisk}) in CI.
+ * article slug in `knownSlugs`. When supplied, `pinnableSlugs` is used for
+ * `insight_` keys. No I/O — feed it a fixture in tests or the real MDX index
+ * (via {@link validateHomepageLayoutFromDisk}) in CI.
  */
 export function validateHomepageLayout(
   layout: Record<string, unknown>,
   knownSlugs: Iterable<string>,
+  pinnableSlugs?: Iterable<string>,
 ): HomepageLayoutValidation {
   const slugSet = new Set(knownSlugs);
+  const pinnableSlugSet = pinnableSlugs ? new Set(pinnableSlugs) : undefined;
   const missing: { key: string; slug: string }[] = [];
   let checked = 0;
 
@@ -1232,7 +1432,10 @@ export function validateHomepageLayout(
     if (!isCuratedSlugKey(key)) continue;
     if (typeof value !== "string" || value.length === 0) continue;
     checked += 1;
-    if (!slugSet.has(value)) {
+    const allowedSlugs = key.startsWith("insight_")
+      ? (pinnableSlugSet ?? slugSet)
+      : slugSet;
+    if (!allowedSlugs.has(value)) {
       missing.push({ key, slug: value });
     }
   }
@@ -1242,16 +1445,43 @@ export function validateHomepageLayout(
 
 /**
  * Offline/deterministic CI helper: validate `layout` against the canonical
- * MDX slug index on disk (no network, no backend). Throws with a readable
- * message listing every drifted slug so a build/test fails loudly.
+ * MDX articles the homepage can show on disk (no network, no backend). Throws
+ * with a readable message listing every unavailable slug so a build/test fails
+ * loudly.
  */
 export async function validateHomepageLayoutFromDisk(
   layout: Record<string, unknown>,
 ): Promise<HomepageLayoutValidation> {
-  const slugs = await getAllMdxSlugs();
+  const curated = Object.entries(layout).filter(
+    (entry): entry is [string, string] =>
+      isCuratedSlugKey(entry[0]) &&
+      typeof entry[1] === "string" &&
+      entry[1].length > 0,
+  );
+  const isInsight = ([key]: [string, string]) => key.startsWith("insight_");
+  const feedSlugs = new Set(
+    curated.filter((entry) => !isInsight(entry)).map(([, slug]) => slug),
+  );
+  // The rule of the MDX loop of getAllArticles: some file of the slug reads,
+  // is published and is not kept out of search.
+  const knownSlugs = new Set<string>();
+  for (const { folderCategory, slug } of await getAllMdxSlugs()) {
+    if (!feedSlugs.has(slug) || knownSlugs.has(slug)) continue;
+    let article: Article | null;
+    try {
+      article = await getMdxArticleBySlug(folderCategory, slug);
+    } catch {
+      article = null;
+    }
+    if (article && !article.noIndex) knownSlugs.add(slug);
+  }
+  const pins = await getPinnedMdxArticles(
+    curated.filter(isInsight).map(([, slug]) => slug),
+  );
   const result = validateHomepageLayout(
     layout,
-    slugs.map((s) => s.slug),
+    knownSlugs,
+    pins.map((pin) => pin.slug),
   );
   if (!result.ok) {
     const detail = result.missing
@@ -1259,7 +1489,7 @@ export async function validateHomepageLayoutFromDisk(
       .join("\n");
     throw new Error(
       `homepage-layout.json references ${result.missing.length} ` +
-        `slug(s) that no longer resolve to a real article:\n${detail}\n` +
+        `slug(s) the homepage cannot show (no article file, unpublished, kept out of search, or unreadable):\n${detail}\n` +
         `Fix the slug(s) in apps/mouth/src/content/homepage-layout.json.`,
     );
   }

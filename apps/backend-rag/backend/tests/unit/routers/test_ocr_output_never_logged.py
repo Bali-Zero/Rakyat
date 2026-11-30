@@ -131,6 +131,18 @@ COMPLETION_LOG = {
 }
 
 
+@pytest.mark.asyncio
+async def test_passport_without_document_is_safe_and_does_not_log_raw_ocr(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from backend.app.routers.crm_enhanced import _auto_ocr_passport
+
+    caplog.set_level(logging.DEBUG)
+    result = await _auto_ocr_passport(MagicMock(), 42, "file-1")
+    assert result == {"success": False, "status": "missing_document"}
+    assert _leaks(caplog) == []
+
+
 def _ocr_patches(response_text: str, extracted: dict[str, Any] | None) -> list[Any]:
     return [
         patch(
@@ -157,7 +169,7 @@ async def _run_ocr(name: str, pool: MagicMock, patches: list[Any]) -> dict[str, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", [case[0] for case in OCR_CASES])
+@pytest.mark.parametrize("name", [case[0] for case in OCR_CASES if case[0] != "_auto_ocr_passport"])
 async def test_parse_failure_never_logs_the_raw_response(
     name: str,
     mock_db_pool: MagicMock,
@@ -176,7 +188,9 @@ async def test_parse_failure_never_logs_the_raw_response(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("name", "extracted"), OCR_CASES)
+@pytest.mark.parametrize(
+    ("name", "extracted"), [case for case in OCR_CASES if case[0] != "_auto_ocr_passport"]
+)
 async def test_extracted_fields_and_response_never_reach_a_log(
     name: str,
     extracted: dict[str, Any],
@@ -249,6 +263,68 @@ async def test_classifier_logs_only_known_labels(caplog: pytest.LogCaptureFixtur
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider_response, expected",
+    [
+        (
+            '{"full_name":"QQSENTINEL7731 Holder","passport_number":"QQSENTINEL7731-ID",'
+            '"expiry_date":"2030-01-01","date_of_birth":"1990-01-01","gender":"F",'
+            '"birthplace":"QQSENTINEL7731 Place","nationality":"QQSENTINEL7731 Nation",'
+            '"provider_trace":"provider-output-QQSENTINEL7731"}',
+            {"success": True, "status": "completed"},
+        ),
+        ("provider-output-QQSENTINEL7731", {"success": False, "status": "review"}),
+    ],
+)
+async def test_passport_ocr_processing_never_logs_passport_or_provider_output(
+    caplog: pytest.LogCaptureFixture, provider_response: str, expected: dict[str, object]
+) -> None:
+    """The processing worker must keep successful and rejected OCR payloads out of logs."""
+    from backend.services.documents import passport_ocr_processing as processing
+
+    caplog.set_level(logging.DEBUG)
+    job = {
+        "document_id": 9,
+        "client_id": 7,
+        "file_id": "QQSENTINEL7731-drive-file",
+        "full_name": "QQSENTINEL7731 Holder",
+    }
+    image = b"synthetic-passport"
+    metadata = {
+        "id": job["file_id"],
+        "trashed": False,
+        "mimeType": "image/jpeg",
+        "size": str(len(image)),
+        "modifiedTime": "v1",
+        "parents": ["p1"],
+    }
+    drive = AsyncMock()
+    drive.get_file_metadata.side_effect = [metadata, metadata]
+    drive.download_file_content.return_value = image
+    pool = MagicMock()
+    with (
+        patch.object(processing.jobs, "claim", new=AsyncMock(return_value=job)),
+        patch(
+            "backend.app.routers.documents_proxy.assert_drive_file_belongs_to_client",
+            new=AsyncMock(),
+        ),
+        patch.object(processing, "ServiceAccountDriveService", return_value=drive),
+        patch.object(processing, "_image_for_vision", return_value=(b"image", "image/jpeg")),
+        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value=provider_response)),
+        patch.object(
+            processing.jobs,
+            "finish",
+            new=AsyncMock(return_value=expected["status"]),
+        ),
+    ):
+        result = await processing.process_one(pool, doc_id=9, client_id=7, file_id=job["file_id"])
+
+    assert result["success"] is expected["success"]
+    assert result["status"] == expected["status"]
+    assert _leaks(caplog) == []
+
+
+@pytest.mark.asyncio
 async def test_classifier_keeps_a_known_label_readable(caplog: pytest.LogCaptureFixture) -> None:
     from backend.app.routers.crm_enhanced import _auto_classify_content
 
@@ -271,31 +347,23 @@ async def test_classifier_keeps_a_known_label_readable(caplog: pytest.LogCapture
 
 
 @pytest.mark.asyncio
-async def test_gemini_cli_failure_logs_rc_and_length_not_stderr(
+async def test_crm_enhanced_ocr_never_invokes_gemini_cli_or_logs_prompt_pii(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     from backend.app.routers import crm_enhanced
 
-    process = MagicMock()
-    process.returncode = 1
-    process.communicate = AsyncMock(return_value=(b"", f"echo of input {SENTINEL}".encode()))
-    genai = MagicMock()
-    genai.is_available = False
     caplog.set_level(logging.DEBUG)
     with (
         patch("backend.llm.ollama_client.is_ollama_available", new=AsyncMock(return_value=False)),
+        patch("shutil.which", side_effect=AssertionError("Gemini CLI must never be looked up")),
         patch(
-            "backend.services.multimodal.cloud_vision_gate.cloud_vision_allowed",
-            return_value=True,
+            "asyncio.create_subprocess_exec",
+            new=AsyncMock(side_effect=AssertionError("Gemini CLI must never be spawned")),
         ),
-        patch("shutil.which", return_value="/usr/local/bin/gemini"),
-        patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=process)),
-        patch("backend.llm.genai_client.get_genai_client", return_value=genai),
-        pytest.raises(RuntimeError),
+        pytest.raises(RuntimeError, match="PII sovereignty"),
     ):
-        await crm_enhanced._gemini_ocr(b"\xff\xd8\xff", "image/jpeg", "extract")
+        await crm_enhanced._gemini_ocr(b"\xff\xd8\xff", "image/jpeg", f"extract {SENTINEL}")
 
-    assert any("Gemini CLI failed (rc=1" in r.getMessage() for r in caplog.records)
     assert _leaks(caplog) == []
 
 
@@ -339,23 +407,15 @@ async def test_birthplace_enrichment_never_logs_the_birthplace_or_the_response(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["ollama", "gemini"])
 async def test_generated_title_is_never_logged(
-    provider: str, caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     from backend.services.crm import enrichment
 
     caplog.set_level(logging.DEBUG)
     title = f"{SENTINEL} visa question"
-    if provider == "ollama":
-        with patch("backend.llm.ollama_client.ollama_chat", new=AsyncMock(return_value=title)):
-            result = await enrichment._generate_title_via_ollama("conv-1", "prompt", 50)
-    else:
-        genai = MagicMock()
-        genai.is_available = True
-        genai.generate_content = AsyncMock(return_value={"text": title})
-        with patch("backend.llm.genai_client.get_genai_client", return_value=genai):
-            result = await enrichment._generate_title_via_gemini("conv-1", "prompt", 50)
+    with patch("backend.llm.ollama_client.ollama_chat", new=AsyncMock(return_value=title)):
+        result = await enrichment._generate_title_via_ollama("conv-1", "prompt", 50)
 
     assert result == title
     assert any("Generated title for conv conv-1" in r.getMessage() for r in caplog.records)
@@ -363,7 +423,9 @@ async def test_generated_title_is_never_logged(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("name", "extracted"), OCR_CASES)
+@pytest.mark.parametrize(
+    ("name", "extracted"), [case for case in OCR_CASES if case[0] != "_auto_ocr_passport"]
+)
 async def test_a_failure_echoing_a_document_value_is_logged_by_type_only(
     name: str,
     extracted: dict[str, Any],
@@ -458,10 +520,6 @@ async def test_ollama_vision_json_error_never_logs_the_response(
     with (
         patch("backend.llm.ollama_client.is_ollama_available", new=AsyncMock(return_value=True)),
         patch("httpx.AsyncClient", _Client),
-        patch(
-            "backend.services.multimodal.cloud_vision_gate.cloud_vision_allowed",
-            return_value=False,
-        ),
         pytest.raises(RuntimeError),
     ):
         await crm_enhanced._gemini_ocr(b"\xff\xd8\xff", "image/jpeg", "extract")
@@ -569,24 +627,16 @@ def httpx_error(message: str) -> Exception:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["ollama", "gemini"])
 @pytest.mark.parametrize("error", [ValueError, RuntimeError])
 async def test_title_provider_error_is_logged_by_type_only(
-    provider: str, error: type[Exception], caplog: pytest.LogCaptureFixture
+    error: type[Exception], caplog: pytest.LogCaptureFixture
 ) -> None:
     from backend.services.crm import enrichment
 
     caplog.set_level(logging.DEBUG)
     failure = error(f"provider echoed the message: {SENTINEL}")
-    if provider == "ollama":
-        with patch("backend.llm.ollama_client.ollama_chat", new=AsyncMock(side_effect=failure)):
-            result = await enrichment._generate_title_via_ollama("conv-1", "prompt", 50)
-    else:
-        genai = MagicMock()
-        genai.is_available = True
-        genai.generate_content = AsyncMock(side_effect=failure)
-        with patch("backend.llm.genai_client.get_genai_client", return_value=genai):
-            result = await enrichment._generate_title_via_gemini("conv-1", "prompt", 50)
+    with patch("backend.llm.ollama_client.ollama_chat", new=AsyncMock(side_effect=failure)):
+        result = await enrichment._generate_title_via_ollama("conv-1", "prompt", 50)
 
     assert result is None
     assert _leaks(caplog) == []

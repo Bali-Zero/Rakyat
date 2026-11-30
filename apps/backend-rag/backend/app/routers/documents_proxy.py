@@ -31,11 +31,67 @@ router = APIRouter(prefix="/api/documents", tags=["Documents Proxy"])
 # `https://www.googleapis.com/drive/v3/files/{file_id}`, so a value carrying
 # `/`, `?` or `..` does not address a FILE — it rewrites the API path and can
 # reach other Drive endpoints entirely (CodeQL py/partial-ssrf).
-_DRIVE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,256}$")
+_DRIVE_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,256}\Z")
 
 # Fields the metadata call must return. `parents` is load-bearing: it is what
 # ties a file to the client folder that authorises reading it.
 _METADATA_FIELDS = "mimeType,name,size,parents"
+
+_MAX_PROXY_DOWNLOAD_BYTES = 25 * 1024 * 1024  # 25 MB memory/OOM bound
+_SAFE_INLINE_MIMES: frozenset[str] = frozenset(
+    {
+        "application/pdf",
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+    }
+)
+_SAFE_FILENAME_CHAR_RE = re.compile(r"[^A-Za-z0-9._ -]")
+
+
+def _sanitize_disposition_filename(raw_name: str | None) -> str:
+    """Return an ASCII-safe basename stripped of Content-Disposition injection chars."""
+    base = (raw_name or "").replace("\\", "/").split("/")[-1]
+    cleaned = ["_" if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in base]
+    safe = _SAFE_FILENAME_CHAR_RE.sub("_", "".join(cleaned)).strip(" .")
+    return safe[:150] or "document"
+
+
+def _resolve_proxy_content_headers(
+    mime_type: str | None,
+    file_name: str | None,
+) -> tuple[str, dict[str, str]]:
+    """Force active/unknown MIME types to download as attachment with nosniff."""
+    essence = (mime_type or "application/octet-stream").split(";", 1)[
+        0
+    ].strip().lower() or "application/octet-stream"
+    safe_name = _sanitize_disposition_filename(file_name)
+    if essence in _SAFE_INLINE_MIMES:
+        media_type = essence
+        disposition = f'inline; filename="{safe_name}"'
+    else:
+        media_type = "application/octet-stream"
+        disposition = f'attachment; filename="{safe_name}"'
+
+    headers = {
+        "Cache-Control": "private, max-age=3600",
+        "Content-Disposition": disposition,
+        "X-Content-Type-Options": "nosniff",
+    }
+    return media_type, headers
+
+
+def _parse_positive_int(raw_value: Any) -> int | None:
+    """Best-effort conversion of Drive size / Content-Length header to non-negative int."""
+    if raw_value is None:
+        return None
+    try:
+        parsed = int(raw_value)
+        return parsed if parsed >= 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _assert_file_id_shape(file_id: str) -> None:
@@ -57,13 +113,11 @@ def _assert_file_id_shape(file_id: str) -> None:
 # carry `google_drive_file_id` — the registry is the surface that actually
 # answers.
 #
-# The URL branches cover the 10 `documents` rows whose ID survives only inside a
-# URL, and they are ANCHORED to `/d/` and `id=` — the two forms the frontend
-# itself parses. A bare `strpos(url, $1)` would authorise any ID that merely
-# occurs inside a stored URL, which is a shorter ID passing on the strength of a
-# longer one. (Anchored `strpos`, never `LIKE '%'||$1||'%'`: a Drive ID
-# legitimately contains `_`, which LIKE reads as a single-character wildcard.)
-# Verified on live data: all 10 rows still authorise under the anchored form.
+# The URL branches cover the rows whose ID survives only inside a URL. They
+# read the address's exact Drive id token (`/d/<id>` or `?id=<id>` / `&id=<id>`),
+# the same tokens `_CLIENT_FILE_OWNERSHIP_SQL` uses, and compare it whole.
+# (Never `LIKE '%'||$1||'%'`: a Drive ID legitimately contains `_`, which LIKE
+# reads as a single-character wildcard.)
 _REGISTERED_FILE_SQL = """
     SELECT 1
     WHERE EXISTS (SELECT 1 FROM documents WHERE file_id = $1)
@@ -73,15 +127,15 @@ _REGISTERED_FILE_SQL = """
        OR EXISTS (SELECT 1 FROM weekly_cashout WHERE receipt_drive_file_id = $1)
        OR EXISTS (
             SELECT 1 FROM documents
-             WHERE strpos(coalesce(google_drive_file_url, ''), '/d/' || $1) > 0
-                OR strpos(coalesce(google_drive_file_url, ''), 'id=' || $1) > 0
-                OR strpos(coalesce(file_url, ''), '/d/' || $1) > 0
-                OR strpos(coalesce(file_url, ''), 'id=' || $1) > 0
+             WHERE substring(google_drive_file_url from '/d/([A-Za-z0-9_-]+)') = $1
+                OR substring(google_drive_file_url from '[?&]id=([A-Za-z0-9_-]+)') = $1
+                OR substring(file_url from '/d/([A-Za-z0-9_-]+)') = $1
+                OR substring(file_url from '[?&]id=([A-Za-z0-9_-]+)') = $1
           )
        OR EXISTS (
             SELECT 1 FROM company_documents
-             WHERE strpos(coalesce(google_drive_file_url, ''), '/d/' || $1) > 0
-                OR strpos(coalesce(google_drive_file_url, ''), 'id=' || $1) > 0
+             WHERE substring(google_drive_file_url from '/d/([A-Za-z0-9_-]+)') = $1
+                OR substring(google_drive_file_url from '[?&]id=([A-Za-z0-9_-]+)') = $1
           )
 """
 
@@ -221,7 +275,14 @@ async def _assert_folder_ancestry_is_ours(
     raise HTTPException(status_code=403, detail="File is not in a known client folder")
 
 
-def _drive_parent_fetcher(client: httpx.AsyncClient, access_token: str) -> Any:
+def _mark_transient_drive_failure(status: int, retry_unavailable: bool) -> None:
+    if retry_unavailable and (status in (408, 429) or status >= 500):
+        raise HTTPException(status_code=503, detail="Drive ownership lookup unavailable")
+
+
+def _drive_parent_fetcher(
+    client: httpx.AsyncClient, access_token: str, *, retry_unavailable: bool = False
+) -> Any:
     """Return an `async (folder_id) -> list[str]` that asks Drive for a folder's
     parents. Any failure answers "no parents", so the walk fails CLOSED rather
     than treating an API error as permission."""
@@ -236,8 +297,10 @@ def _drive_parent_fetcher(client: httpx.AsyncClient, access_token: str) -> Any:
                 headers={"Authorization": f"Bearer {access_token}"},
             )
         except httpx.HTTPError:
+            _mark_transient_drive_failure(503, retry_unavailable)
             return []
         if response.status_code != 200:
+            _mark_transient_drive_failure(response.status_code, retry_unavailable)
             return []
         return response.json().get("parents") or []
 
@@ -258,9 +321,7 @@ async def _get_drive_access_token() -> str:
     # google-auth's `credentials.refresh()` is sync — offload to a thread
     # so we don't block the event loop on the TLS handshake to oauth2.googleapis.com.
     if not drive_service.credentials.token:
-        await asyncio.to_thread(
-            drive_service.credentials.refresh, google_auth_requests.Request()
-        )
+        await asyncio.to_thread(drive_service.credentials.refresh, google_auth_requests.Request())
     token = drive_service.credentials.token
     if not token:
         raise HTTPException(
@@ -344,6 +405,7 @@ async def _assert_file_descends_from_owner(
     *,
     owner_sql: str,
     owner_id: int,
+    retry_unavailable: bool = False,
 ) -> None:
     """Refuse to authorise `file_id` unless it (or an ancestor folder, within the
     same hop/lookup budget as the read guard) resolves to the folder registered
@@ -386,32 +448,28 @@ async def _assert_file_descends_from_owner(
                 headers={"Authorization": f"Bearer {access_token}"},
             )
         except httpx.HTTPError:
+            _mark_transient_drive_failure(503, retry_unavailable)
             # Same fail-closed posture as `_drive_parent_fetcher`: a transport
             # error is never permission, and must not surface as a raw 500.
-            logger.warning(
-                "[PROXY-WRITE] denied: file %s metadata fetch raised a transport error",
-                file_id,
-            )
+            logger.warning("[PROXY-WRITE] denied: file metadata fetch raised a transport error")
             raise HTTPException(
                 status_code=403, detail="Drive file could not be verified"
             ) from None
         if meta_response.status_code != 200:
+            _mark_transient_drive_failure(meta_response.status_code, retry_unavailable)
             # Same fail-closed posture as `_drive_parent_fetcher`: an API error
             # or a file the service account cannot see is never permission.
             logger.warning(
-                "[PROXY-WRITE] denied: file %s metadata fetch returned %s",
-                file_id,
+                "[PROXY-WRITE] denied: file metadata fetch returned %s",
                 meta_response.status_code,
             )
-            raise HTTPException(
-                status_code=403, detail="Drive file could not be verified"
-            )
+            raise HTTPException(status_code=403, detail="Drive file could not be verified")
 
         parents = meta_response.json().get("parents") or []
         if parents and await _owned(parents):
             return
 
-        fetch_parents = _drive_parent_fetcher(client, access_token)
+        fetch_parents = _drive_parent_fetcher(client, access_token, retry_unavailable=retry_unavailable)
         frontier = [p for p in parents if p]
         seen: set[str] = set()
         lookups = 0
@@ -433,9 +491,7 @@ async def _assert_file_descends_from_owner(
                 return
 
     logger.warning(
-        "[PROXY-WRITE] denied: file %s does not descend from owner_id=%s within "
-        "%d hops",
-        file_id,
+        "[PROXY-WRITE] denied: file does not descend from owner_id=%s within %d hops",
         owner_id,
         _MAX_ANCESTOR_HOPS,
     )
@@ -446,7 +502,7 @@ async def _assert_file_descends_from_owner(
 
 
 async def assert_drive_file_belongs_to_client(
-    file_id: str, client_id: int, conn: Any
+    file_id: str, client_id: int, conn: Any, *, require_ancestry: bool = False
 ) -> None:
     """Write-time guard for `POST .../clients/{client_id}/documents` (+ bulk
     twin) and `PATCH .../clients/{client_id}/documents/{doc_id}`: refuse a
@@ -462,16 +518,15 @@ async def assert_drive_file_belongs_to_client(
         raise HTTPException(
             status_code=403, detail="Drive file has incompatible registered ownership"
         )
-    if ownership["owned"]:
+    if ownership["owned"] and not require_ancestry:
         return
     await _assert_file_descends_from_owner(
-        file_id, conn, owner_sql=_CLIENT_OWNS_FOLDER_SQL, owner_id=client_id
+        file_id, conn, owner_sql=_CLIENT_OWNS_FOLDER_SQL, owner_id=client_id,
+        retry_unavailable=require_ancestry,
     )
 
 
-async def assert_drive_file_belongs_to_company(
-    file_id: str, company_id: int, conn: Any
-) -> None:
+async def assert_drive_file_belongs_to_company(file_id: str, company_id: int, conn: Any) -> None:
     """Write-time guard for `POST .../companies/{company_id}/documents`: refuse
     a `file_id` that does not descend from THIS company's own registered Drive
     folder. Takes the caller's ALREADY-OPEN connection — see
@@ -489,10 +544,10 @@ _CLIENT_REGISTERED_FILE_SQL = f"""
                AND {document_visibility_clause("d")}
                AND (
                    d.file_id = $1
-                   OR strpos(coalesce(d.google_drive_file_url, ''), '/d/' || $1) > 0
-                   OR strpos(coalesce(d.google_drive_file_url, ''), 'id=' || $1) > 0
-                   OR strpos(coalesce(d.file_url, ''), '/d/' || $1) > 0
-                   OR strpos(coalesce(d.file_url, ''), 'id=' || $1) > 0
+                   OR substring(d.google_drive_file_url from '/d/([A-Za-z0-9_-]+)') = $1
+                   OR substring(d.google_drive_file_url from '[?&]id=([A-Za-z0-9_-]+)') = $1
+                   OR substring(d.file_url from '/d/([A-Za-z0-9_-]+)') = $1
+                   OR substring(d.file_url from '[?&]id=([A-Za-z0-9_-]+)') = $1
                )
           )
        OR EXISTS (
@@ -501,16 +556,45 @@ _CLIENT_REGISTERED_FILE_SQL = f"""
           )
 """
 
+# A portal caller is resolved by its login id alone, never by the address its session
+# carries: an address can be reused by another login, a login id cannot.
 _RESOLVE_PORTAL_CLIENT_ID_SQL = """
     SELECT tm.linked_client_id
       FROM team_members tm
       JOIN clients c ON c.id = tm.linked_client_id AND c.deleted_at IS NULL
-     WHERE (tm.id::text = $1 OR LOWER(tm.email) = LOWER($2))
+     WHERE tm.id::text = $1
        AND tm.role = 'client'
        AND tm.active = true
        AND tm.portal_access = true
      LIMIT 1
 """
+
+
+_MAX_CLIENT_ID = 2_147_483_647
+_CLIENT_ID_TEXT = re.compile(r"[1-9][0-9]{0,9}")
+
+
+def _claimed_client_id(current_user: dict[str, Any]) -> tuple[bool, int | None]:
+    """Read the context's `client_id` claim as (well_formed, value).
+
+    No key, or None, is no claim: (True, None). A claim is an int that is not a bool, or a
+    string of digits with no leading zero, between 1 and 2147483647; anything else is
+    malformed: (False, None).
+    """
+    claim = current_user.get("client_id")
+    if claim is None:
+        return True, None
+    if isinstance(claim, bool):
+        return False, None
+    if isinstance(claim, int):
+        value = claim
+    elif isinstance(claim, str) and _CLIENT_ID_TEXT.fullmatch(claim):
+        value = int(claim)
+    else:
+        return False, None
+    if not 1 <= value <= _MAX_CLIENT_ID:
+        return False, None
+    return True, value
 
 
 async def _assert_portal_caller_owns_file(
@@ -537,15 +621,18 @@ async def _assert_portal_caller_owns_file(
             detail="This account type cannot access this resource",
         )
 
-    client_id = current_user.get("client_id")
+    # The database is the authority for the caller's client, always. A claim in the context
+    # can only narrow it: it must be well formed and equal to the client the login resolves to.
+    well_formed, claimed = _claimed_client_id(current_user)
+    login_id = str(current_user.get("user_id") or current_user.get("id") or "")
+    if not well_formed or not login_id:
+        raise HTTPException(status_code=403, detail="File is not in a known client folder")
     async with db_pool.acquire() as conn:
-        if client_id is None:
-            user_id = str(current_user.get("user_id") or current_user.get("id") or "")
-            email = str(current_user.get("email") or "")
-            row = await conn.fetchrow(_RESOLVE_PORTAL_CLIENT_ID_SQL, user_id, email)
-            if row is not None:
-                client_id = row[0] if isinstance(row, tuple) else row.get("linked_client_id")
-        if client_id is None:
+        row = await conn.fetchrow(_RESOLVE_PORTAL_CLIENT_ID_SQL, login_id)
+        client_id = None
+        if row is not None:
+            client_id = row[0] if isinstance(row, tuple) else row.get("linked_client_id")
+        if client_id is None or (claimed is not None and int(client_id) != claimed):
             raise HTTPException(status_code=403, detail="File is not in a known client folder")
         owns = await conn.fetchrow(_CLIENT_REGISTERED_FILE_SQL, file_id, int(client_id))
         if owns is None:
@@ -617,24 +704,72 @@ async def proxy_drive_file(
                     _drive_parent_fetcher(client, access_token),
                 )
 
-            # Download file content
-            download_response = await client.get(
-                f"https://www.googleapis.com/drive/v3/files/{file_id}",
-                params={"alt": "media"},
-                headers={"Authorization": f"Bearer {access_token}"},
+            meta_size = _parse_positive_int(metadata.get("size"))
+            if meta_size is not None and meta_size > _MAX_PROXY_DOWNLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="File exceeds maximum proxy size (25 MB)",
+                )
+
+            # Download file content with streaming byte bound to prevent worker OOM
+            if hasattr(type(client), "stream") and callable(type(client).stream):
+                async with client.stream(
+                    "GET",
+                    f"https://www.googleapis.com/drive/v3/files/{file_id}",
+                    params={"alt": "media"},
+                    headers={"Authorization": f"Bearer {access_token}"},
+                ) as download_response:
+                    if download_response.status_code != 200:
+                        logger.error(f"[PROXY] Download failed: {download_response.status_code}")
+                        raise HTTPException(status_code=500, detail="Failed to download file")
+
+                    content_length = _parse_positive_int(
+                        download_response.headers.get("Content-Length")
+                    )
+                    if content_length is not None and content_length > _MAX_PROXY_DOWNLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail="File exceeds maximum proxy size (25 MB)",
+                        )
+
+                    chunks: list[bytes] = []
+                    total_bytes = 0
+                    async for chunk in download_response.aiter_bytes():
+                        if not chunk:
+                            continue
+                        total_bytes += len(chunk)
+                        if total_bytes > _MAX_PROXY_DOWNLOAD_BYTES:
+                            raise HTTPException(
+                                status_code=413,
+                                detail="File exceeds maximum proxy size (25 MB)",
+                            )
+                        chunks.append(chunk)
+                    content_bytes = b"".join(chunks)
+            else:
+                download_response = await client.get(
+                    f"https://www.googleapis.com/drive/v3/files/{file_id}",
+                    params={"alt": "media"},
+                    headers={"Authorization": f"Bearer {access_token}"},
+                )
+
+                if download_response.status_code != 200:
+                    logger.error(f"[PROXY] Download failed: {download_response.status_code}")
+                    raise HTTPException(status_code=500, detail="Failed to download file")
+
+                content_bytes = download_response.content
+                if len(content_bytes) > _MAX_PROXY_DOWNLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="File exceeds maximum proxy size (25 MB)",
+                    )
+
+            response_media_type, response_headers = _resolve_proxy_content_headers(
+                mime_type, file_name
             )
-
-            if download_response.status_code != 200:
-                logger.error(f"[PROXY] Download failed: {download_response.status_code}")
-                raise HTTPException(status_code=500, detail="Failed to download file")
-
             return Response(
-                content=download_response.content,
-                media_type=mime_type,
-                headers={
-                    "Cache-Control": "private, max-age=3600",
-                    "Content-Disposition": f'inline; filename="{file_name}"',
-                },
+                content=content_bytes,
+                media_type=response_media_type,
+                headers=response_headers,
             )
 
     except httpx.TimeoutException:
@@ -724,11 +859,18 @@ async def get_drive_thumbnail(
             if thumb_response.status_code != 200:
                 raise HTTPException(status_code=500, detail="Failed to fetch thumbnail")
 
+            if len(thumb_response.content) > _MAX_PROXY_DOWNLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Thumbnail exceeds maximum proxy size (25 MB)",
+                )
+
             return Response(
                 content=thumb_response.content,
                 media_type="image/jpeg",
                 headers={
                     "Cache-Control": "private, max-age=3600",
+                    "X-Content-Type-Options": "nosniff",
                 },
             )
 

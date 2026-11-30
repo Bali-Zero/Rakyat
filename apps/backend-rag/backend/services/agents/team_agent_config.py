@@ -34,6 +34,11 @@ class AgentRole:
     # then awaits ConfirmationService.request_and_wait. Empty list = no
     # confirmation needed for any tool (admin default).
     requires_confirmation: list[str] = field(default_factory=list)
+    # The desk role of the signed-in person, as their session carries it. Stamped per
+    # request on a COPY of the registry's role, never on the shared object; None on a
+    # principal that no desk session produced. The assistant's CRM reads answer within
+    # what the desk gives the same e-mail and role.
+    desk_role: str | None = None
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -98,11 +103,10 @@ ROLE_VISA_SPECIALIST = AgentRole(
         "list_telegram_conversations",
         # Phase 2 v8: path Z runtime tools
         "vector_search",
-        "pricing",
+        "get_pricing",
         "team_knowledge",
-        "knowledge_graph",
+        "knowledge_graph_search",
         "calculator",
-        "vision",
         "web_search",
         "crm_query",
     ],
@@ -115,7 +119,7 @@ ROLE_VISA_SPECIALIST = AgentRole(
         "federation_send",
         "federation_mark_read",
         "save_episode",
-        "image_generation",
+        "generate_image",
         "timesheet",
         # Content & Marketing
         "compose_article",
@@ -137,7 +141,7 @@ ROLE_VISA_SPECIALIST = AgentRole(
         "get_admin_logs",
     ],
     client_scope="assigned",
-    requires_confirmation=["image_generation"],
+    requires_confirmation=["generate_image"],
 )
 
 ROLE_EXECUTIVE_CONSULTANT = AgentRole(
@@ -185,11 +189,10 @@ ROLE_EXECUTIVE_CONSULTANT = AgentRole(
         # Same gap analysis as ROLE_VISA_SPECIALIST — see
         # VASSAL_PHASE2_HANDOFF.md (a)1-2.
         "vector_search",
-        "pricing",
+        "get_pricing",
         "team_knowledge",
-        "knowledge_graph",
+        "knowledge_graph_search",
         "calculator",
-        "vision",
         "web_search",
         "crm_query",
     ],
@@ -206,7 +209,7 @@ ROLE_EXECUTIVE_CONSULTANT = AgentRole(
         "federation_send",
         "federation_mark_read",
         "save_episode",
-        "image_generation",
+        "generate_image",
         "timesheet",  # Own HR timesheet
     ],
     blocked_tools=[
@@ -218,7 +221,7 @@ ROLE_EXECUTIVE_CONSULTANT = AgentRole(
         "get_admin_logs",
     ],
     client_scope="assigned",
-    requires_confirmation=["image_generation"],
+    requires_confirmation=["generate_image"],
 )
 
 ROLE_ADMIN = AgentRole(
@@ -264,18 +267,17 @@ ROLE_HR_MANAGER = AgentRole(
         "list_team_members",
         # Runtime tools
         "vector_search",
-        "pricing",
+        "get_pricing",
         "team_knowledge",
-        "knowledge_graph",
+        "knowledge_graph_search",
         "calculator",
-        "vision",
         "web_search",
     ],
     allowed_write_tools=[
         "log_interaction",
         "update_practice_status",
         "timesheet",
-        "image_generation",
+        "generate_image",
         "save_episode",
     ],
     blocked_tools=[
@@ -296,6 +298,7 @@ ROLE_HR_MANAGER = AgentRole(
         "approve_staging_item",
     ],
     client_scope="all",
+    requires_confirmation=["generate_image"],
 )
 
 ROLE_CRM_FULL = AgentRole(
@@ -343,11 +346,10 @@ ROLE_CRM_FULL = AgentRole(
         "search_drive",
         # Runtime tools
         "vector_search",
-        "pricing",
+        "get_pricing",
         "team_knowledge",
-        "knowledge_graph",
+        "knowledge_graph_search",
         "calculator",
-        "vision",
         "web_search",
     ],
     allowed_write_tools=[
@@ -363,7 +365,7 @@ ROLE_CRM_FULL = AgentRole(
         "federation_send",
         "federation_mark_read",
         "save_episode",
-        "image_generation",
+        "generate_image",
     ],
     blocked_tools=[
         "execute_plan",
@@ -376,6 +378,7 @@ ROLE_CRM_FULL = AgentRole(
         "approve_staging_item",
     ],
     client_scope="all",
+    requires_confirmation=["generate_image"],
 )
 
 ROLE_TAX_SPECIALIST = AgentRole(
@@ -426,11 +429,10 @@ ROLE_TAX_SPECIALIST = AgentRole(
         "get_lkpm_deadlines",
         # Runtime tools
         "vector_search",
-        "pricing",
+        "get_pricing",
         "team_knowledge",
-        "knowledge_graph",
+        "knowledge_graph_search",
         "calculator",
-        "vision",
         "web_search",
     ],
     allowed_write_tools=[
@@ -444,7 +446,7 @@ ROLE_TAX_SPECIALIST = AgentRole(
         "federation_send",
         "federation_mark_read",
         "save_episode",
-        "image_generation",
+        "generate_image",
         # Own timesheet
         "timesheet",
         # LKPM
@@ -462,6 +464,7 @@ ROLE_TAX_SPECIALIST = AgentRole(
         "approve_staging_item",
     ],
     client_scope="all",
+    requires_confirmation=["generate_image"],
 )
 
 
@@ -536,7 +539,7 @@ ROLE_FINANCE_VIEWER = replace(
         "send_portal_message",
         "federation_send",
         "federation_mark_read",
-        "image_generation",
+        "generate_image",
     ],
 )
 

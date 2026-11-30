@@ -19,16 +19,21 @@ Depends on PortalService for:
 """
 
 import asyncio
+import html
 import re
 from datetime import date, datetime, timezone
 from typing import Any
 
 import asyncpg
+from fastapi import HTTPException
 
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
 from backend.services.common.background import spawn
 from backend.services.common.cache import cache_invalidating
+from backend.services.crm.admin_document_visibility import (
+    admin_document_not_team_deleted_clause,
+)
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.drive_taxonomy import (
     canonical_folders,
@@ -50,6 +55,10 @@ from backend.services.portal.required_slots import fill_matching_pending_slot
 from backend.services.portal.upload_validation import DuplicateDocumentError
 
 logger = get_logger(__name__)
+
+# The stamp both upload paths put before a file's name in Drive: UTC
+# ``%Y%m%d_%H%M%S`` and an underscore.
+_UPLOAD_STAMP = re.compile(r"[0-9]{8}_[0-9]{6}_")
 
 
 class PortalDocumentsMixin:
@@ -133,11 +142,17 @@ class PortalDocumentsMixin:
         ):
             return "personal"
 
+        # Family. "lahir" also reaches "kelahiran" and a filename whose spaces the
+        # upload path has already turned into underscores ("akta_lahir").
+        if any(k in combined for k in ("lahir", "birth", "nikah", "marriage")):
+            return "family"
+
         # Company / PMA
         if any(
             k in combined
             for k in (
                 "akta",
+                "deed",
                 "pendirian",
                 "perubahan",
                 "nib",
@@ -157,10 +172,6 @@ class PortalDocumentsMixin:
         # Tax
         if any(k in combined for k in ("tax", "pajak", "spt", "efin", "pph", "ppn")):
             return "tax"
-
-        # Family
-        if any(k in combined for k in ("akte lahir", "akta lahir", "birth", "nikah", "marriage")):
-            return "family"
 
         return "other"
 
@@ -203,6 +214,8 @@ class PortalDocumentsMixin:
                 SELECT d.id, d.document_type, d.file_name, d.status,
                        d.expiry_date, d.file_url, d.file_id, d.file_size_kb, d.created_at,
                        d.document_purpose,
+                       NOT EXISTS (SELECT 1 FROM practice_delivery_slots s
+                                   WHERE s.practice_id=d.practice_id AND s.document_id=d.id) AS can_remove,
                        p.id as practice_id, pt.name as practice_name
                 FROM documents d
                 LEFT JOIN practices p ON p.id = d.practice_id
@@ -231,6 +244,7 @@ class PortalDocumentsMixin:
                     "practice_id": d["practice_id"],
                     "practice_name": d["practice_name"],
                     "downloadable": d["file_url"] is not None or d["file_id"] is not None,
+                    "can_remove": d["can_remove"],
                     "created_at": d["created_at"].isoformat(),
                     "purpose": d["document_purpose"],
                 }
@@ -291,9 +305,24 @@ class PortalDocumentsMixin:
 
         return {
             "content": drive_file.content,
-            "file_name": drive_file.file_name,
+            "file_name": self._name_without_upload_stamp(drive_file.file_name, row["file_name"]),
             "mime_type": drive_file.mime_type,
         }
+
+    @staticmethod
+    def _name_without_upload_stamp(drive_name: str, listed_name: str | None) -> str:
+        """The name a download carries.
+
+        A portal upload is stored in Drive as ``<YYYYMMDD_HHMMSS>_<name>`` (see the two
+        upload paths below), while its row, and so the vault, keeps ``<name>``. When the
+        Drive name is exactly that stamp followed by the listed name, the client gets the
+        listed name back: the stamp is ours, not theirs. Any other Drive name, a file the
+        team renamed for instance, is kept as it is.
+        """
+        stamp = _UPLOAD_STAMP.match(drive_name)
+        if listed_name and stamp and drive_name[stamp.end() :] == listed_name:
+            return listed_name
+        return drive_name
 
     async def _record_timeline_event(
         self,
@@ -360,6 +389,17 @@ class PortalDocumentsMixin:
         # and silently rolled the UPDATE back while returning 200 "deleted: true".)
         async with self.pool.acquire() as conn:
             async with conn.transaction():
+                # The staff delivery writer locks the same document before
+                # assigning it. Check slot membership in a fresh snapshot after
+                # acquiring the lock, including a concurrent publication.
+                owned = await conn.fetchrow(
+                    f"""SELECT id FROM documents WHERE id=$1 AND client_id=$2
+                        AND {document_visibility_clause()} FOR UPDATE""",
+                    document_id,
+                    client_id,
+                )
+                if owned is None:
+                    return None
                 row = await conn.fetchrow(
                     f"""
                     UPDATE documents
@@ -367,6 +407,8 @@ class PortalDocumentsMixin:
                     WHERE id = $1
                       AND client_id = $2
                       AND {document_visibility_clause()}
+                      AND NOT EXISTS (SELECT 1 FROM practice_delivery_slots s
+                                      WHERE s.practice_id=documents.practice_id AND s.document_id=documents.id)
                     RETURNING id, file_name, document_type
                     """,
                     document_id,
@@ -374,7 +416,10 @@ class PortalDocumentsMixin:
                     deleted_by,
                 )
                 if not row:
-                    return None
+                    raise HTTPException(
+                        409,
+                        "The team maintains this final practice document. Contact your consultant for a correction.",
+                    )
 
         # Audit log — separate connection, after the delete has committed.
         await self._record_timeline_event(
@@ -416,7 +461,7 @@ class PortalDocumentsMixin:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 row = await conn.fetchrow(
-                    """
+                    f"""
                     UPDATE documents
                     SET deleted_at = NULL, deleted_by = NULL
                     WHERE id = $1
@@ -424,6 +469,7 @@ class PortalDocumentsMixin:
                       AND client_visible = true
                       AND deleted_at IS NOT NULL
                       AND COALESCE(is_archived, FALSE) = FALSE
+                      AND {admin_document_not_team_deleted_clause()}
                     RETURNING id, file_name, document_type
                     """,
                     document_id,
@@ -1252,23 +1298,23 @@ class PortalDocumentsMixin:
                 # Build email content
                 doc_type_display = document_type.replace("_", " ").title()
 
-                subject = f"📄 New Document Uploaded - {client['full_name']}"
+                subject_name = re.sub(r"[\r\n\u2028\u2029]+", " ", str(client["full_name"]))
+                subject = f"📄 New Document Uploaded - {subject_name}"
 
-                # Build extra info section
-                extra_info = ""
-                if expiry_date:
-                    extra_info += f"• Detected Expiry Date: {expiry_date}\n"
-                if drive_url:
-                    extra_info += f"• Drive Link: {drive_url}\n"
+                def _render(esc: Any) -> str:
+                    extra_info = ""
+                    if expiry_date:
+                        extra_info += f"• Detected Expiry Date: {esc(expiry_date)}\n"
+                    if drive_url:
+                        extra_info += f"• Drive Link: {esc(drive_url)}\n"
+                    return f"""Hello,
 
-                body = f"""Hello,
-
-Client {client["full_name"]} has uploaded a new document to the portal.
+Client {esc(client["full_name"])} has uploaded a new document to the portal.
 
 Details:
-• File: {document_name}
-• Type: {doc_type_display}
-• Client: {client["full_name"]}
+• File: {esc(document_name)}
+• Type: {esc(doc_type_display)}
+• Client: {esc(client["full_name"])}
 {extra_info}
 Open the workspace to review and verify the document:
 https://kita.balizero.com/clients/{client_id}
@@ -1277,13 +1323,17 @@ https://kita.balizero.com/clients/{client_id}
 This is an automated notification from Bali Zero CRM.
 """
 
+                body = _render(str)
+                # Values from the client or a form are escaped for the HTML part only.
+                html_body = _render(lambda v: html.escape(str(v))).replace("\n", "<br>")
+
                 # Primary: Brevo
                 sent = False
                 if gate_notice_adapter is not None:
                     await gate_notice_adapter.send_document_notification(
                         recipient=lead_email,
                         subject=subject,
-                        html_body=body.replace("\n", "<br>"),
+                        html_body=html_body,
                     )
                     sent = True
                     logger.info("Document upload notification captured by the portal QA sink")
@@ -1298,7 +1348,6 @@ This is an automated notification from Bali Zero CRM.
                             "https://nuzantara-rag.fly.dev/api/notifications/send-email",
                         )
                         _api_key = os.getenv("NUZANTARA_API_KEY", "")
-                        html_body = body.replace("\n", "<br>")
                         async with httpx.AsyncClient(timeout=30.0) as http_client:
                             resp = await http_client.post(
                                 _api_url,

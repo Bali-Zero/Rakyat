@@ -266,6 +266,12 @@ const en = {
     "That extension would take your stay past the maximum the Visa on Arrival allows.",
   "decline.EXTENSION_EXCEEDS_MAX_STAY.alternative":
     "Our Visa Match tool can find the right visa for the length of stay you actually need.",
+  "decline.EXTENSION_DATES_INCONSISTENT.mirror":
+    "You told us you want to {case}.",
+  "decline.EXTENSION_DATES_INCONSISTENT.forbids":
+    "The dates you gave do not fit together: an extension needs an entry date that is not in the future and a printed expiry date on or after it.",
+  "decline.EXTENSION_DATES_INCONSISTENT.alternative":
+    "Check your entry date and the expiry date printed on your Visa on Arrival, then try again.",
   "decline.FEEDBACK_REQUIRED.mirror":
     "Something in your answers needs a closer look.",
   "decline.FEEDBACK_REQUIRED.forbids":
@@ -335,6 +341,16 @@ const en = {
    */
   "lead.context.pageLabel": "Page",
   "lead.context.pageValue": "Visa on Arrival — eligibility wizard",
+  /**
+   * The failed/expired order panel on the tracker. `safetyBody` carries the
+   * safety instruction (money may already have left: talk to us BEFORE paying
+   * again) and must keep that meaning in both columns.
+   */
+  "order.closed.failed.heading": "This checkout couldn't be completed.",
+  "order.closed.expired.heading": "This checkout session expired.",
+  "order.closed.safetyBody":
+    "If money has already left your account, contact us first: a consultant can verify your payment status before you try again. Otherwise you can start a new checkout from the same check.",
+  "order.closed.payAgain": "Pay again",
 } as const;
 
 export type VoaCopyKey = keyof typeof en;
@@ -591,6 +607,12 @@ const id: Record<VoaCopyKey, string> = {
     "Perpanjangan itu akan membuat masa tinggal Anda melewati batas maksimum yang diizinkan Visa on Arrival.",
   "decline.EXTENSION_EXCEEDS_MAX_STAY.alternative":
     "Alat Visa Match kami dapat menemukan visa yang tepat untuk lama tinggal yang benar-benar Anda perlukan.",
+  "decline.EXTENSION_DATES_INCONSISTENT.mirror":
+    "Anda memberi tahu kami bahwa Anda ingin {case}.",
+  "decline.EXTENSION_DATES_INCONSISTENT.forbids":
+    "Tanggal yang Anda berikan tidak konsisten: perpanjangan memerlukan tanggal masuk yang tidak di masa depan dan tanggal kedaluwarsa tercetak yang sama dengan atau setelah tanggal masuk.",
+  "decline.EXTENSION_DATES_INCONSISTENT.alternative":
+    "Periksa tanggal masuk Anda dan tanggal kedaluwarsa yang tercetak pada Visa on Arrival Anda, lalu coba lagi.",
   "decline.FEEDBACK_REQUIRED.mirror":
     "Ada bagian dari jawaban Anda yang perlu ditinjau lebih dekat.",
   "decline.FEEDBACK_REQUIRED.forbids":
@@ -659,6 +681,11 @@ const id: Record<VoaCopyKey, string> = {
     "Konsultan dapat memastikan kasus Anda secara manual segera.",
   "lead.context.pageLabel": "Page",
   "lead.context.pageValue": "Visa on Arrival — eligibility wizard",
+  "order.closed.failed.heading": "Pembayaran ini tidak dapat diselesaikan.",
+  "order.closed.expired.heading": "Sesi pembayaran ini telah kedaluwarsa.",
+  "order.closed.safetyBody":
+    "Jika uang sudah keluar dari rekening Anda, hubungi kami terlebih dahulu: konsultan dapat memeriksa status pembayaran Anda sebelum Anda mencoba lagi. Jika belum, Anda dapat memulai pembayaran baru dari pengecekan yang sama.",
+  "order.closed.payAgain": "Bayar lagi",
 };
 
 export const VOA_COPY: Record<VoaLocale, Record<VoaCopyKey, string>> = {

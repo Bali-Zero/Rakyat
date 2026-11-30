@@ -519,6 +519,12 @@ def main() -> int:
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS google_drive_file_url TEXT",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS uploaded_source VARCHAR(50) DEFAULT 'team'",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash VARCHAR(32)",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS subfolder VARCHAR(100)",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS ocr_status VARCHAR(20)",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS ocr_extracted_data JSONB",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS ocr_completed_at TIMESTAMPTZ",
+            "ALTER TABLE clients ADD COLUMN IF NOT EXISTS passport_ocr_data JSONB DEFAULT '{}'::jsonb",
         ):
             conn.execute(text(stmt))
     print(
@@ -596,10 +602,58 @@ def main() -> int:
         )
     print("[bootstrap] hr_employees legacy table ensured (for Migration 354)")
 
-    # hr_bonus_ledger: same story (legacy migration_068). Migration 357 alters it
-    # with plain ALTERs that must fail loudly when the table is missing. DDL mirrors
-    # migration_068 except that payroll_period_id / bonus_rate_id are bare integers
-    # (their parent tables hr_payroll_periods / hr_bonus_rates are not bootstrapped).
+    # Migration 384 and its payroll writer consume the legacy 068 rate and
+    # payroll-period tables. Materialise both before their foreign keys.
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS hr_bonus_rates (
+                    id              SERIAL PRIMARY KEY,
+                    practice_type_code VARCHAR(50) NOT NULL UNIQUE,
+                    amount_idr      BIGINT NOT NULL CHECK (amount_idr >= 0),
+                    effective_from  DATE NOT NULL DEFAULT CURRENT_DATE,
+                    effective_to    DATE,
+                    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                    notes           TEXT,
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    CONSTRAINT ck_hr_bonus_rates_window CHECK (
+                        effective_to IS NULL OR effective_to >= effective_from
+                    )
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS hr_payroll_periods (
+                    id              SERIAL PRIMARY KEY,
+                    payroll_month   SMALLINT NOT NULL CHECK (payroll_month BETWEEN 1 AND 12),
+                    payroll_year    SMALLINT NOT NULL CHECK (payroll_year BETWEEN 2000 AND 2100),
+                    period_start    DATE NOT NULL,
+                    period_end      DATE NOT NULL,
+                    status          VARCHAR(20) NOT NULL DEFAULT 'draft',
+                    locked_at       TIMESTAMPTZ,
+                    created_by      VARCHAR(36) REFERENCES team_members(id) ON DELETE SET NULL,
+                    approved_by     VARCHAR(36) REFERENCES team_members(id) ON DELETE SET NULL,
+                    approved_at     TIMESTAMPTZ,
+                    paid_at         TIMESTAMPTZ,
+                    notes           TEXT,
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    CONSTRAINT uq_hr_payroll_period UNIQUE (payroll_month, payroll_year),
+                    CONSTRAINT ck_hr_payroll_dates CHECK (period_end >= period_start),
+                    CONSTRAINT ck_hr_payroll_status CHECK (
+                        status IN ('draft', 'calculated', 'approved', 'paid')
+                    )
+                )
+                """
+            )
+        )
+
+    # Migration 357 alters the legacy bonus ledger; mirror its 068 shape.
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -608,8 +662,8 @@ def main() -> int:
                     id              BIGSERIAL PRIMARY KEY,
                     practice_id     INTEGER NOT NULL REFERENCES practices(id) ON DELETE RESTRICT,
                     employee_id     INTEGER NOT NULL REFERENCES hr_employees(id) ON DELETE RESTRICT,
-                    payroll_period_id INTEGER,
-                    bonus_rate_id   INTEGER,
+                    payroll_period_id INTEGER REFERENCES hr_payroll_periods(id) ON DELETE SET NULL,
+                    bonus_rate_id   INTEGER REFERENCES hr_bonus_rates(id) ON DELETE SET NULL,
                     practice_type_code VARCHAR(50) NOT NULL,
                     amount_idr      BIGINT NOT NULL CHECK (amount_idr >= 0),
                     status          VARCHAR(20) NOT NULL DEFAULT 'pending',
@@ -629,6 +683,85 @@ def main() -> int:
             )
         )
     print("[bootstrap] hr_bonus_ledger legacy table ensured (for Migration 357)")
+
+    # Migration 395 drops two CHECKs of the legacy leave balances table with a plain
+    # ALTER that must fail loudly when the table is missing; mirror its 068 shape.
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS hr_leave_types (
+                    id              SERIAL PRIMARY KEY,
+                    code            VARCHAR(50) NOT NULL UNIQUE,
+                    name            VARCHAR(100) NOT NULL,
+                    description     TEXT,
+                    default_days    INTEGER NOT NULL CHECK (default_days >= 0),
+                    is_paid         BOOLEAN NOT NULL DEFAULT TRUE,
+                    requires_document BOOLEAN NOT NULL DEFAULT FALSE,
+                    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS hr_leave_balances (
+                    id              SERIAL PRIMARY KEY,
+                    employee_id     INTEGER NOT NULL REFERENCES hr_employees(id) ON DELETE CASCADE,
+                    leave_type_id   INTEGER NOT NULL REFERENCES hr_leave_types(id) ON DELETE RESTRICT,
+                    balance_year    SMALLINT NOT NULL CHECK (balance_year BETWEEN 2000 AND 2100),
+                    allocated_days  INTEGER NOT NULL DEFAULT 0 CHECK (allocated_days >= 0),
+                    carried_over    INTEGER NOT NULL DEFAULT 0 CHECK (carried_over >= 0),
+                    used_days       INTEGER NOT NULL DEFAULT 0 CHECK (used_days >= 0),
+                    pending_days    INTEGER NOT NULL DEFAULT 0 CHECK (pending_days >= 0),
+                    notes           TEXT,
+                    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    CONSTRAINT uq_hr_leave_bal UNIQUE (employee_id, leave_type_id, balance_year),
+                    CONSTRAINT ck_hr_leave_bal_nonneg CHECK (
+                        (allocated_days + carried_over) >= (used_days + pending_days)
+                    )
+                )
+                """
+            )
+        )
+    print("[bootstrap] hr_leave_balances legacy table ensured (for Migration 395)")
+
+    # 068 also gives the leave tables an updated_at trigger and the balances an index; production
+    # keeps them after Migration 395, so CI carries them too. The same function and trigger names
+    # as 068 (hr_leave_requests is not created here, so it gets none).
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE OR REPLACE FUNCTION hr_set_updated_at()
+                RETURNS TRIGGER AS $$
+                BEGIN
+                    NEW.updated_at = NOW();
+                    RETURN NEW;
+                END;
+                $$ LANGUAGE plpgsql
+                """
+            )
+        )
+        for table in ("hr_leave_types", "hr_leave_balances"):
+            conn.execute(text(f"DROP TRIGGER IF EXISTS trg_{table}_updated_at ON {table}"))
+            conn.execute(
+                text(
+                    f"CREATE TRIGGER trg_{table}_updated_at BEFORE UPDATE ON {table} "
+                    "FOR EACH ROW EXECUTE FUNCTION hr_set_updated_at()"
+                )
+            )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS idx_hr_leave_bal_emp "
+                "ON hr_leave_balances(employee_id, balance_year)"
+            )
+        )
+    print("[bootstrap] hr leave updated_at triggers and balance index ensured")
 
     # practice_types prod-only divergence.
     #
@@ -662,6 +795,24 @@ def main() -> int:
             "ALTER TABLE practice_types ALTER COLUMN created_at SET DEFAULT NOW()",
         ):
             conn.execute(text(stmt))
+        # SQLModel `required_documents` uses `Column(JSON)` whereas prod stores `text[]`
+        # (verified via \d practice_types). Align CI to `text[]` before `migrations_v2`
+        # runs `ARRAY[...]` and `cardinality(required_documents)`.
+        req_docs_type = conn.execute(
+            text(
+                "SELECT data_type FROM information_schema.columns "
+                "WHERE table_schema = current_schema() "
+                "AND table_name = 'practice_types' "
+                "AND column_name = 'required_documents'"
+            )
+        ).scalar()
+        if req_docs_type in ("json", "jsonb"):
+            conn.execute(
+                text(
+                    "ALTER TABLE practice_types "
+                    "ALTER COLUMN required_documents TYPE TEXT[] USING NULL::text[]"
+                )
+            )
     print("[bootstrap] practice_types prod-only columns ensured (typical_duration_days + is_active + updated_at + active default + created_at default)")
 
     # companies prod-only divergence.

@@ -11,10 +11,12 @@ Experiments:
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 import traceback
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -43,6 +45,7 @@ from backend.services.agents.team_agent_config import (
 )
 from backend.services.rag.agentic import AgenticRAGOrchestrator
 from backend.services.rag.agentic._memory_identity import derive_wa_memory_subject
+from backend.services.rag.agentic.lex_scope import scoped_stream
 from backend.services.rag.evaluation import ABTestManager, MetricsTracker
 from backend.services.whatsapp_identity import resolve_sender_identity
 
@@ -662,14 +665,21 @@ async def query_agentic_rag(
         # Langfuse POC: wrap the heavy orchestrator call. Anthropic SDK calls
         # made inside are auto-traced via OpenInference instrumentation, so
         # this span becomes the parent of the full LLM chain.
-        result = await _process_query_traced(
-            orchestrator=orchestrator,
-            query_kwargs=query_kwargs,
-            authenticated_user_id=authenticated_user_id,
+        from backend.services.rag.agentic.lex_scope import lex_request
+        from backend.services.rag.agentic.voyage_scope import canary_request
+
+        with canary_request(
+            request.query, enabled=settings.voyage_shadow_observe, current_user=current_user,
             session_id=request.session_id,
-            query_id=query_id,
-            ab_variants=ab_variants,
-        )
+        ) as voyage_witness, lex_request(current_user):
+            result = await _process_query_traced(
+                orchestrator=orchestrator,
+                query_kwargs=query_kwargs,
+                authenticated_user_id=authenticated_user_id,
+                session_id=request.session_id,
+                query_id=query_id,
+                ab_variants=ab_variants,
+            )
 
         # Calculate response time
         response_time = time.time() - query_start_time
@@ -723,6 +733,12 @@ async def query_agentic_rag(
             debug_info={
                 "model": result.model_used,
                 "cache_hit": result.cache_hit,
+                **({"voyage_shadow": {
+                    **voyage_witness,
+                    "worker_build_sha": os.getenv("GIT_SHA", "unknown"),
+                    "request_id": query_id,
+                    "probe_nonce_sha256": hashlib.sha256(request.session_id.encode()).hexdigest(),
+                }} if voyage_witness and result.cache_hit is False else {}),
                 "ab_config": {
                     "hybrid": hybrid_config,
                     # HONESTY FIX (2026-07-18): `rerank_config` is the A/B
@@ -1054,13 +1070,16 @@ async def stream_agentic_rag(
                     f"🖼️ Vision enabled with {len(images_for_vision)} images (correlation_id={correlation_id})",
                 )
 
-            async for event in orchestrator.stream_query(
-                query=request_body.query,
-                user_id=authenticated_user_id,
-                conversation_history=conversation_history if conversation_history else None,
-                session_id=request_body.session_id,
-                images=images_for_vision,
-                channel=request_body.channel,
+            async for event in scoped_stream(
+                orchestrator.stream_query(
+                    query=request_body.query,
+                    user_id=authenticated_user_id,
+                    conversation_history=conversation_history if conversation_history else None,
+                    session_id=request_body.session_id,
+                    images=images_for_vision,
+                    channel=request_body.channel,
+                ),
+                current_user,
             ):
                 try:
                     # Validate event
@@ -1411,6 +1430,9 @@ async def stream_workspace_agent(
             status_code=403,
             detail="User is not registered as a team agent",
         )
+    # The role of this desk session rides on a copy of the principal made for this
+    # request: the registry's object is shared by every request and is never changed.
+    agent_role = replace(agent_role, desk_role=str(current_user.get("role") or ""))
 
     # 3) Build agent context server-side (no client metadata trusted)
     agent_context = build_agent_context(email=user_email, full_name=user_email)
@@ -1501,19 +1523,22 @@ async def stream_workspace_agent(
                     {"base64": img.base64, "name": img.name} for img in request_body.images
                 ]
 
-            async for event in orchestrator.stream_query(
-                query=enriched_query,
-                user_id=user_email,
-                conversation_history=conversation_history or None,
-                session_id=session_id,
-                images=images_for_vision,
-                channel="workspace",
-                # VASSAL Phase 2: forward the JWT-derived AgentRole so the
-                # downstream tool_authorizer (called from reasoning.py via
-                # tool_executor.execute_tool) enforces per-role tool RBAC.
-                # agent_role is non-None here because we 403'd above for
-                # users not in TEAM_AGENTS.
-                agent_role=agent_role,
+            async for event in scoped_stream(
+                orchestrator.stream_query(
+                    query=enriched_query,
+                    user_id=user_email,
+                    conversation_history=conversation_history or None,
+                    session_id=session_id,
+                    images=images_for_vision,
+                    channel="workspace",
+                    # VASSAL Phase 2: forward the JWT-derived AgentRole so the
+                    # downstream tool_authorizer (called from reasoning.py via
+                    # tool_executor.execute_tool) enforces per-role tool RBAC.
+                    # agent_role is non-None here because we 403'd above for
+                    # users not in TEAM_AGENTS.
+                    agent_role=agent_role,
+                ),
+                current_user,
             ):
                 if event is None or not isinstance(event, dict):
                     continue

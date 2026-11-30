@@ -7,6 +7,11 @@
       "price": "25.000.000 IDR",
       "icon_id": "company-pma"
     },
+    "company-close": {
+      "name": "Dissolving Company",
+      "price": "13.000.000 IDR",
+      "icon_id": "company-close"
+    },
     "company-virtual": {
       "name": "Virtual Office",
       "price": "5.000.000 IDR",
@@ -285,6 +290,18 @@
         "description_en": "Multiple-entry business investigation visa valid 2 years, for investors and business representatives exploring opportunities in Indonesia.",
         "icon_id": "visa-investigation",
         "tier_range": null
+      },
+      "D12 Extension": {
+        "category": "multiple_entry_visas",
+        "key": "D12 Extension",
+        "name": "D12 Business Investigation — Extension",
+        "price": "3.750.000 IDR",
+        "duration": "180 days",
+        "validity": "Extension only",
+        "notes": "",
+        "description_en": "One extension of the D12 Business Investigation stay permit for a further 180 days.",
+        "icon_id": "visa-extension",
+        "tier_range": null
       }
     },
     "kitas_permits": {
@@ -292,7 +309,7 @@
         "category": "kitas_permits",
         "key": "Working KITAS (Altus/Onshore)",
         "name": "Working KITAS (Altus/Onshore)",
-        "price": "36.000.000 IDR",
+        "price": "36.500.000 IDR",
         "duration": "",
         "validity": "1 year",
         "notes": "",
@@ -968,6 +985,92 @@
         "tier_range": null
       }
     },
+    "tax_accounting.standalone_services": {
+      "NPWP Personal + Coretax Activation (without KITAS)": {
+        "category": "tax_accounting.standalone_services",
+        "key": "NPWP Personal + Coretax Activation (without KITAS)",
+        "name": "NPWP Personal + Coretax Activation (without KITAS)",
+        "price": "1.500.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "Per person.",
+        "description_en": "Personal Indonesian tax ID (NPWP) issuance with activation on the Coretax platform, for a person without a KITAS.",
+        "icon_id": "consultant-npwp",
+        "tier_range": null
+      },
+      "Electronic Certificate (SERTEL)": {
+        "category": "tax_accounting.standalone_services",
+        "key": "Electronic Certificate (SERTEL)",
+        "name": "Electronic Certificate (SERTEL)",
+        "price": "1.000.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Issuance of the electronic certificate (SERTEL) used to sign tax filings on Coretax.",
+        "icon_id": "consultant-update",
+        "tier_range": null
+      },
+      "Coretax Activation — Personal": {
+        "category": "tax_accounting.standalone_services",
+        "key": "Coretax Activation — Personal",
+        "name": "Coretax Activation — Personal",
+        "price": "1.000.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Stand-alone Coretax activation for an existing personal NPWP.",
+        "icon_id": "consultant-update",
+        "tier_range": null
+      },
+      "Coretax Activation — Company": {
+        "category": "tax_accounting.standalone_services",
+        "key": "Coretax Activation — Company",
+        "name": "Coretax Activation — Company",
+        "price": "1.000.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Stand-alone Coretax activation for an existing company NPWP.",
+        "icon_id": "consultant-update",
+        "tier_range": null
+      },
+      "Tax Office (KPP) Accompaniment": {
+        "category": "tax_accounting.standalone_services",
+        "key": "Tax Office (KPP) Accompaniment",
+        "name": "Tax Office (KPP) Accompaniment",
+        "price": "1.000.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Accompaniment to the tax office (KPP) for a visit or a filing at the counter.",
+        "icon_id": "consultant-update",
+        "tier_range": null
+      },
+      "Groundwater Tax (ABT) Registration": {
+        "category": "tax_accounting.standalone_services",
+        "key": "Groundwater Tax (ABT) Registration",
+        "name": "Groundwater Tax (ABT) Registration",
+        "price": "2.500.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Registration of a site for the groundwater tax (ABT) with the regional tax authority.",
+        "icon_id": "consultant-npwpd",
+        "tier_range": null
+      },
+      "Tax Meeting": {
+        "category": "tax_accounting.standalone_services",
+        "key": "Tax Meeting",
+        "name": "Tax Meeting",
+        "price": "1.000.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Tax meeting with a tax consultant, with a written summary.",
+        "icon_id": "consultant-update",
+        "tier_range": null
+      }
+    },
     "company_services": {
       "New Company (PT PMA)": {
         "category": "company_services",
@@ -979,6 +1082,18 @@
         "notes": "",
         "description_en": "Full incorporation of a new Indonesian foreign-owned limited company (PT PMA), including notarial deed, BKPM/OSS registration and tax ID issuance.",
         "icon_id": "company-pma",
+        "tier_range": null
+      },
+      "Dissolving Company": {
+        "category": "company_services",
+        "key": "Dissolving Company",
+        "name": "Dissolving Company",
+        "price": "13.000.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Dissolution and liquidation of an existing Indonesian limited company, including the notarial dissolution deed and deregistration with the tax and licensing authorities.",
+        "icon_id": "company-close",
         "tier_range": null
       },
       "Virtual Office": {
@@ -1045,11 +1160,35 @@
         "category": "company_services",
         "key": "SLHS (Sertifikat Laik Higiene Sanitasi)",
         "name": "SLHS (Sertifikat Laik Higiene Sanitasi)",
-        "price": "Depend (Contact for quote)",
-        "duration": "",
+        "price": "10.000.000 IDR",
+        "duration": "3-4 weeks",
         "validity": "",
-        "notes": "",
-        "description_en": "Food hygiene and sanitation certificate for restaurants, cafés and other food businesses. Price on consultation.",
+        "notes": "Government filing fee (Rp 0) included; third-party KAN lab testing, PKP food-safety training and staff medical checks are pass-through costs.",
+        "description_en": "Food hygiene and sanitation certificate (SLHS) for restaurants, cafés and other food and beverage businesses.",
+        "icon_id": "other-skck",
+        "tier_range": null
+      },
+      "SLS — Villa & Boutique Accommodation": {
+        "category": "company_services",
+        "key": "SLS — Villa & Boutique Accommodation",
+        "name": "SLS — Villa & Boutique Accommodation",
+        "price": "6.000.000 IDR",
+        "duration": "2-4 weeks",
+        "validity": "",
+        "notes": "For standalone villas and boutique stays without a commercial restaurant (up to 5-6 rooms). Third-party KAN water lab testing is a pass-through cost.",
+        "description_en": "Healthworthiness certificate (Sertifikat Laik Sehat) for standalone villas and boutique tourist accommodations without a commercial restaurant.",
+        "icon_id": "other-skck",
+        "tier_range": null
+      },
+      "SLS — Hotel & Resort": {
+        "category": "company_services",
+        "key": "SLS — Hotel & Resort",
+        "name": "SLS — Hotel & Resort",
+        "price": "12.000.000 IDR",
+        "duration": "3-6 weeks",
+        "validity": "",
+        "notes": "For hotels, resorts and accommodations with a commercial kitchen or restaurant. Third-party KAN lab testing and staff health checks are pass-through costs.",
+        "description_en": "Healthworthiness certificate (Sertifikat Laik Sehat) for hotels, resorts and tourist accommodations operating a commercial kitchen or restaurant.",
         "icon_id": "other-skck",
         "tier_range": null
       },
@@ -1133,12 +1272,12 @@
       "NPWP Personal + Coretax Activation": {
         "category": "consultant_services",
         "key": "NPWP Personal + Coretax Activation",
-        "name": "NPWP Personal + Coretax Activation",
+        "name": "NPWP Personal + Coretax Activation (with KITAS)",
         "price": "1.000.000 IDR",
         "duration": "",
         "validity": "",
         "notes": "Per person.",
-        "description_en": "Personal Indonesian tax ID (NPWP) issuance with activation on the Coretax platform.",
+        "description_en": "Personal Indonesian tax ID (NPWP) issuance with activation on the Coretax platform, for a person with a KITAS. For a person without a KITAS see \"NPWP Personal + Coretax Activation (without KITAS)\".",
         "icon_id": "consultant-npwp",
         "tier_range": null
       },
@@ -1372,6 +1511,18 @@
         "icon_id": "other-cancel",
         "tier_range": null
       },
+      "Driving License": {
+        "category": "other_process",
+        "key": "Driving License",
+        "name": "Driving License",
+        "price": "1.600.000 IDR",
+        "duration": "",
+        "validity": "",
+        "notes": "",
+        "description_en": "Indonesian driving license (SIM) issuance for foreign nationals.",
+        "icon_id": "other-driving",
+        "tier_range": null
+      },
       "EPO (Exit Permit Only)": {
         "category": "other_process",
         "key": "EPO (Exit Permit Only)",
@@ -1387,7 +1538,7 @@
       "ERP (Exit Re-entry Permit)": {
         "category": "other_process",
         "key": "ERP (Exit Re-entry Permit)",
-        "name": "ERP (Exit Permit Only — Offshore)",
+        "name": "TSP (Termination Stay Permit)",
         "price": "800.000 IDR",
         "duration": "",
         "validity": "",

@@ -7,7 +7,7 @@ import logging
 import os
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,7 +59,6 @@ class Settings(BaseSettings):
         default=None,
         description="OpenAI API key - REQUIRED for embeddings. Set via OPENAI_API_KEY env var",
     )
-    google_api_key: str | None = None  # Set via GOOGLE_API_KEY env var (for Gemini AI)
     google_credentials_json: str | None = Field(
         default=None,
         description="Google Service Account JSON credentials. Set via GOOGLE_CREDENTIALS_JSON, GOOGLE_SERVICE_ACCOUNT_JSON, GOOGLE_SERVICE_ACCOUNT, or GEMINI_SA_TOKEN env var",
@@ -86,19 +85,21 @@ class Settings(BaseSettings):
             return gemini_token
         return None
 
-    google_imagen_api_key: str | None = (
-        None  # Set via GOOGLE_IMAGEN_API_KEY env var (for Imagen image generation)
-    )
-    google_ai_studio_key: str | None = (
-        None  # Set via GOOGLE_AI_STUDIO_KEY env var (Google AI Studio with Ultra tier)
-    )
-    imagineart_api_key: str | None = None  # Set via IMAGINEART_API_KEY env var (for ImagineArt)
     stability_api_key: str | None = None  # Set via STABILITY_API_KEY env var (for Stability AI)
     brave_api_key: str | None = None  # Set via BRAVE_API_KEY env var (for Brave Web Search)
     tavily_api_key: str | None = (
         None  # Set via TAVILY_API_KEY env var (for Tavily AI Search - preferred)
     )
     embedding_model: str = "text-embedding-3-small"
+    voyage_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    voyage_public_index_sha256: str | None = None
+    voyage_shadow_observe: bool = False
+    voyage_public_manifest: str | None = None
+    voyage_public_manifest_sha256: str | None = None
+    legal_lex_v1_mode: str = "off"  # off | founder | on (env LEGAL_LEX_V1_MODE)
+    legal_lex_v1_supersedes: str | None = None  # path of the pinned supersedes JSON
+    legal_lex_v1_supersedes_sha256: str | None = None
+    legal_lex_v1_federated: str = "merge"  # merge | share (env LEGAL_LEX_V1_FEDERATED)
     embedding_dimensions: int = 1536  # Matches migrated collections
 
     @field_validator("openai_api_key", mode="before")
@@ -141,15 +142,17 @@ class Settings(BaseSettings):
     # ========================================
     # ZANTARA AI CONFIGURATION (PRIMARY)
     # ========================================
-    zantara_ai_model: str = "gemini-2.5-flash"  # Set via ZANTARA_AI_MODEL
-    zantara_ai_cost_input: float = 0.00  # Preview is free? Or check updated pricing.
-    zantara_ai_cost_output: float = 0.00  # Preview is free? Or check updated pricing.
-    openrouter_api_key: str | None = None  # Set via OPENROUTER_API_KEY env var (free AI fallback)
-    # COS-LAW-013 (ratified 2026-07-11): OpenRouter egress is OFF by default.
-    # Client-channel content (WhatsApp/IG/webchat) reaches OpenRouter only as
-    # quota fallback — a third-party endpoint with no DPA = PII hole. Flip via
-    # OPENROUTER_ENABLED=true only with Zero's explicit authorization.
-    openrouter_enabled: bool = False
+    zantara_ai_model: str = "claude-sonnet-5-5"  # Set via ZANTARA_AI_MODEL
+    zantara_ai_cost_input: float = 0.00
+    zantara_ai_cost_output: float = 0.00
+    fast_answer_enabled: bool = Field(
+        default=False,
+        description="Enable the single-search Claude answer path",
+    )
+    fast_answer_model: str = Field(
+        default="claude-sonnet-5-5",
+        description="Claude model used by the fast answer path",
+    )
 
     # Autonomous outbound WhatsApp to real clients (client_value_predictor
     # nurturing). Case OS R3: a machine talking to a client with no human in
@@ -157,6 +160,20 @@ class Settings(BaseSettings):
     # does NOT by itself arm the outbound — flipping this flag does, and that
     # is Zero's decision. Flip via CLIENT_NURTURING_OUTBOUND_ENABLED=true.
     client_nurturing_outbound_enabled: bool = False
+
+    # Service cards feed the practice checklist (spec BLOCK-1-VISA). Empty = off: every
+    # new practice is seeded from practice_types.required_documents as before.
+    # Comma-separated practice type codes, or "*" for every active card.
+    # Set via SERVICE_CARDS_SEEDING_CODES.
+    service_cards_seeding_codes: str = ""
+
+    # Reviewers of the service cards: each gets one email when a consultant asks a client for a
+    # document outside the card (spec BLOCK-1-VISA, V2). Comma-separated `address` or
+    # `address:lang`, lang `en` or `id` (default `id`). Empty = nobody is told; the request
+    # still succeeds. A listed address may also decide the requests (list, add to the card,
+    # keep for one case, reopen) when its login is a person on the team; with the setting empty
+    # only CRM admins decide. Set via SERVICE_CARD_REVIEWER_EMAILS; never write an address in code.
+    service_card_reviewer_emails: str = ""
 
     deepseek_api_key: str | None = Field(default=None, description="DeepSeek API Key")
     ollama_url: str = Field(
@@ -326,7 +343,7 @@ class Settings(BaseSettings):
     # ========================================
     reranker_backend: str = Field(
         default="cross-encoder",
-        description="Reranker backend: 'cross-encoder' (local, free) or 'zerank2' (external API). "
+        description="Reranker backend: 'cross-encoder' (local, free) (the external ZeroEntropy backend was removed). "
         "Set via RERANKER_BACKEND env var. Default: cross-encoder (MiniLM-L-6-v2, ~75MB).",
     )
     enable_reranker: bool = False  # DISABLED: Saves ~5GB Docker image size
@@ -341,16 +358,6 @@ class Settings(BaseSettings):
     reranker_rate_limit_per_hour: int = 1000
     reranker_overfetch_count: int = 20
     reranker_return_count: int = 5
-
-    # ZeroEntropy Re-ranker Configuration (External API)
-    zerank_api_key: str | None = Field(
-        default=None,
-        description="ZeroEntropy API Key - Set via ZERANK_API_KEY env var",
-    )
-    zerank_api_url: str = Field(
-        default="https://api.zeroentropy.dev/v1/models/rerank",
-        description="ZeroEntropy Re-ranker API URL - Set via ZERANK_API_URL env var",
-    )
 
     # ========================================
     # SEARCH CONFIGURATION
@@ -673,13 +680,6 @@ class Settings(BaseSettings):
     enable_collective_memory: bool = False  # Set via ENABLE_COLLECTIVE_MEMORY env var
     enable_advanced_analytics: bool = False  # Set via ENABLE_ADVANCED_ANALYTICS env var
     enable_tool_execution: bool = False  # Set via ENABLE_TOOL_EXECUTION env var
-    # PII sovereignty (SYMBIOSIS Law 2 / UU PDP Art. 56): OCR of client documents
-    # (passport/KTP/NPWP/akta/visa) must NOT fall back to cloud Vision (Gemini) —
-    # that would send the document image to Google (cross-border). Default FALSE =
-    # local-only OCR; when Ollama is down the OCR degrades locally + alerts instead
-    # of sending PII to the cloud. Set OCR_ALLOW_CLOUD_VISION=true ONLY for
-    # non-PII document flows where cloud OCR is acceptable. Set via env var.
-    ocr_allow_cloud_vision: bool = False  # Set via OCR_ALLOW_CLOUD_VISION env var
     # GARUDA VOA owner-only archive and internal-support switch. The historical
     # API remains authenticated for owner audit access; the public funnel and
     # public result pages are retired.
@@ -823,17 +823,6 @@ class Settings(BaseSettings):
             "validation for every recipient (default)."
         ),
     )
-    whatsapp_openclaw_bridge_url: str | None = Field(
-        default=None,
-        description=(
-            "HTTPS URL for the local OpenClaw WhatsApp reply bridge. "
-            "Set via WHATSAPP_OPENCLAW_BRIDGE_URL env var."
-        ),
-    )
-    whatsapp_openclaw_agent: str = Field(
-        default="wa",
-        description="OpenClaw agent id for WhatsApp replies. Set via WHATSAPP_OPENCLAW_AGENT env var.",
-    )
     whatsapp_openclaw_model: str = Field(
         default="openai/gpt-5.5",
         description=(
@@ -859,28 +848,6 @@ class Settings(BaseSettings):
         description=(
             "Autonomy mode sent to the OpenClaw WhatsApp bridge. "
             "Set via WHATSAPP_OPENCLAW_AUTONOMY_MODE env var."
-        ),
-    )
-    whatsapp_openclaw_timeout_seconds: float = Field(
-        default=90.0,
-        description=(
-            "Timeout for WhatsApp -> OpenClaw bridge calls. "
-            "Set via WHATSAPP_OPENCLAW_TIMEOUT_SECONDS env var."
-        ),
-    )
-    whatsapp_openclaw_bridge_secret: str | None = Field(
-        default=None,
-        description=(
-            "Shared secret for the WhatsApp OpenClaw bridge. "
-            "Set via WHATSAPP_OPENCLAW_BRIDGE_SECRET env var."
-        ),
-    )
-    whatsapp_openclaw_send_stored_context: bool = Field(
-        default=False,
-        description=(
-            "Send the stored conversation history and client profile to the OpenClaw "
-            "WhatsApp bridge. Off by default: those come from the conversations row. "
-            "Set via WHATSAPP_OPENCLAW_SEND_STORED_CONTEXT env var."
         ),
     )
     openclaw_webhook_secret: str | None = Field(
@@ -1119,6 +1086,16 @@ class Settings(BaseSettings):
         ),
     )
 
+    @field_validator("admin_notification_email", mode="before")
+    @classmethod
+    def blank_admin_notification_email_keeps_default(cls, v: Any) -> Any:
+        """A blank `ADMIN_NOTIFICATION_EMAIL` (e.g. an empty Fly secret) would
+        otherwise replace the default with "" and silently mute every consumer:
+        the GARUDA alarms, the stale-practice digest and the welcome BCC."""
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return cls.model_fields["admin_notification_email"].default
+        return v.strip() if isinstance(v, str) else v
+
     # Historical default preserved when ADMIN_EMAILS is unset. The intent is that
     # ADMIN_EMAILS should always be set explicitly in production; this fallback
     # only matters for local dev where the routers still need to start.
@@ -1323,10 +1300,6 @@ class Settings(BaseSettings):
     # ========================================
     # EXTERNAL SERVICE URLS
     # ========================================
-    indexnow_api_url: str = Field(
-        default="https://api.indexnow.org/indexnow",
-        description="IndexNow API URL for search engine indexing. Set via INDEXNOW_API_URL env var",
-    )
     google_indexing_api_url: str = Field(
         default="https://indexing.googleapis.com/v3/urlNotifications:publish",
         description="Google Indexing API URL for search console notifications. Set via GOOGLE_INDEXING_API_URL env var",

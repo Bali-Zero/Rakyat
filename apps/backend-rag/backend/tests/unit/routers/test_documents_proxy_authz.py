@@ -248,15 +248,15 @@ def test_the_folder_query_includes_the_tax_department_folder(mod):
     assert "drive_folder_id" in mod._FOLDER_REGISTERED_SQL
 
 
-def test_the_url_fallback_is_anchored_to_a_drive_url_boundary(mod):
-    """A bare `strpos(url, $1)` authorises any id that merely OCCURS inside a
-    stored URL — a shorter id riding on a longer one. Anchoring to the two forms
-    the frontend itself parses removes that. And never LIKE: a Drive id contains
-    `_`, which LIKE reads as a single-character wildcard."""
-    sql = mod._REGISTERED_FILE_SQL
-    assert "'/d/' || $1" in sql and "'id=' || $1" in sql
-    assert "), $1)" not in sql, "an unanchored substring branch is still present"
-    assert "LIKE" not in sql.upper()
+def test_the_url_fallback_reads_the_exact_drive_id_token(mod):
+    """The registries compare the requested id with the address's whole Drive id
+    token (`/d/<id>` or `?id=<id>` / `&id=<id>`), never a substring of the
+    address. And never LIKE: a Drive id contains `_`, which LIKE reads as a
+    single-character wildcard."""
+    for sql in (mod._REGISTERED_FILE_SQL, mod._CLIENT_REGISTERED_FILE_SQL):
+        assert "strpos" not in sql
+        assert "'/d/([A-Za-z0-9_-]+)'" in sql and "'[?&]id=([A-Za-z0-9_-]+)'" in sql
+        assert "LIKE" not in sql.upper()
 
 
 # --- no existence oracle -----------------------------------------------------
@@ -366,7 +366,13 @@ async def test_twin_innocence_a_real_looking_id_gets_past_the_shape_check(monkey
 
     monkeypatch.setattr(crm_enhanced, "ServiceAccountDriveService", _reached)
     with pytest.raises(_Marker):
-        await crm_enhanced._download_drive_file("1MUzGL73pcbY")
+        try:
+            await crm_enhanced._download_drive_file("1MUzGL73pcbY")
+        except RuntimeError as exc:
+            # The twin refuses with RuntimeError; refusing this id is the defect.
+            if str(exc) == "Malformed Drive file id":
+                pytest.fail("the shape check refused a real-looking Drive id")
+            raise
 
 
 def test_twin_does_not_block_the_event_loop_on_a_cold_token(monkeypatch):
@@ -588,6 +594,22 @@ async def test_write_guard_guilt_a_failed_metadata_fetch_denies_rather_than_perm
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failed_id", "status", "expected"),
+    [("fileA0001Z", 503, 503), ("subfolder1", 429, 503), ("fileA0001Z", 404, 403)],
+)
+async def test_durable_worker_distinguishes_unavailable_ancestry_from_denial(
+    mod, monkeypatch, failed_id, status, expected
+):
+    client = _FakeDriveFileClient({"fileA0001Z": ["subfolder1"]}, statuses={failed_id: status})
+    _patch_drive_client(monkeypatch, mod, client)
+    pool = _FakeOwnerPool(mod, client_folders={1: {"client-1-folder"}})
+    with pytest.raises(HTTPException) as exc:
+        await mod.assert_drive_file_belongs_to_client("fileA0001Z", 1, pool, require_ancestry=True)
+    assert exc.value.status_code == expected
+
+
+@pytest.mark.asyncio
 async def test_write_guard_guilt_a_transport_error_denies_rather_than_500s(mod, monkeypatch):
     """The top-level metadata fetch previously had no `try/except` around it
     (unlike `_drive_parent_fetcher._fetch`, which already caught
@@ -693,7 +715,9 @@ def test_write_guard_is_actually_wired_into_all_four_call_sites():
     from backend.app.routers import crm_enhanced_documents
 
     client_src = inspect.getsource(crm_enhanced_documents)
-    assert client_src.count("await assert_drive_file_belongs_to_client(") >= 3
+    assert client_src.count("await _assert_document_drive_files(") == 4
+    helper_src = inspect.getsource(crm_enhanced_documents._assert_document_drive_files)
+    assert "await assert_drive_file_belongs_to_client(" in helper_src
 
     company_src = inspect.getsource(company_router)
     assert "await assert_drive_file_belongs_to_company(" in company_src

@@ -28,6 +28,7 @@ Plus helper functions:
 """
 
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -289,9 +290,7 @@ class TestListPractices:
 
         mock_db_conn.fetch = AsyncMock(return_value=[{"id": 1, "status": "inquiry"}])
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await list_practices(
                 client_id=None,
                 status=None,
@@ -311,9 +310,9 @@ class TestListPractices:
     @pytest.mark.parametrize(
         ("smart", "available", "expect_in", "expect_not_in", "expect_params"),
         [
-            ("clause", True, "AND SMART($2::text)", "ILIKE", "acme"),
-            (None, True, "c.full_name ILIKE $2", "SMART", "%5\\%%"),
-            ("unused", False, "c.full_name ILIKE $2", "SMART", "%5\\%%"),
+            ("clause", True, "AND SMART($3::text)", "ILIKE", "acme"),
+            (None, True, "c.full_name ILIKE $3", "SMART", "%5\\%%"),
+            ("unused", False, "c.full_name ILIKE $3", "SMART", "%5\\%%"),
         ],
     )
     async def test_list_search_paths(
@@ -331,10 +330,10 @@ class TestListPractices:
         from backend.services.crm.entity_search import EntitySearch
 
         mock_db_conn.fetch = AsyncMock(return_value=[])
-        built = EntitySearch(" AND SMART($2::text)", ["acme"], 3) if smart == "clause" else None
+        built = EntitySearch(" AND SMART($3::text)", ["acme"], 4) if smart == "clause" else None
         build = AsyncMock(return_value=built)
         with (
-            patch("backend.app.routers.crm_practices.get_practices_user_filter", return_value=None),
+            patch("backend.app.routers.crm_practices.process_assignees", return_value=None),
             patch(
                 "backend.app.routers.crm_practices.smart_search_available",
                 AsyncMock(return_value=available),
@@ -361,7 +360,7 @@ class TestListPractices:
         sql, *params = mock_db_conn.fetch.await_args.args
         assert expect_in in sql
         assert expect_not_in not in sql
-        assert params[:2] == ["inquiry", expect_params]
+        assert params[1:3] == ["inquiry", expect_params]
 
     @pytest.mark.asyncio
     async def test_list_blank_search_adds_no_clause(
@@ -372,7 +371,7 @@ class TestListPractices:
         mock_db_conn.fetch = AsyncMock(return_value=[])
         build = AsyncMock()
         with (
-            patch("backend.app.routers.crm_practices.get_practices_user_filter", return_value=None),
+            patch("backend.app.routers.crm_practices.process_assignees", return_value=None),
             patch("backend.app.routers.crm_practices.build_practice_search", build),
         ):
             await list_practices(
@@ -400,9 +399,7 @@ class TestListPractices:
 
         mock_db_conn.fetch = AsyncMock(return_value=[])
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await list_practices(
                 client_id=1,
                 status="inquiry",
@@ -432,9 +429,7 @@ class TestListPractices:
             ]
         )
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await list_practices(
                 client_id=None,
                 status=None,
@@ -460,8 +455,8 @@ class TestListPractices:
         mock_db_conn.fetch = AsyncMock(return_value=[])
 
         with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter",
-            return_value="team@balizero.com",
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
         ):
             result = await list_practices(
                 client_id=None,
@@ -487,9 +482,7 @@ class TestListPractices:
 
         mock_db_conn.fetch = AsyncMock(return_value=[])
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await list_practices(
                 client_id=None,
                 status=None,
@@ -506,38 +499,14 @@ class TestListPractices:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_list_with_pool_param(
+    async def test_direct_list_without_staff_identity_cannot_see_records(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
     ) -> None:
-        """When pool parameter is provided, it overrides db_pool."""
         from backend.app.routers.crm_practices import list_practices
 
-        mock_db_conn.fetch = AsyncMock(return_value=[])
-
-        other_pool = MagicMock()
-        other_conn = AsyncMock()
-        other_conn.fetch = AsyncMock(return_value=[])
-        acm = MagicMock()
-        acm.__aenter__ = AsyncMock(return_value=other_conn)
-        acm.__aexit__ = AsyncMock(return_value=False)
-        other_pool.acquire = MagicMock(return_value=acm)
-
-        result = await list_practices(
-            client_id=None,
-            status=None,
-            assigned_to=None,
-            practice_type=None,
-            priority=None,
-            month=None,
-            include_history=False,
-            limit=50,
-            offset=0,
-            db_pool=mock_db_pool,
-            current_user="not-a-dict",
-            pool=other_pool,
-        )
-        assert result == []
-        other_conn.fetch.assert_called()
+        mock_db_conn.fetch.return_value = []
+        assert await list_practices(db_pool=mock_db_pool, current_user=None) == []
+        assert [] in mock_db_conn.fetch.call_args.args
 
 
 # ---------------------------------------------------------------------------
@@ -554,9 +523,7 @@ class TestGetActivePractices:
 
         mock_db_conn.fetch = AsyncMock(return_value=[{"id": 1, "status": "on_process"}])
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await get_active_practices(
                 request=MagicMock(),
                 assigned_to=None,
@@ -574,8 +541,8 @@ class TestGetActivePractices:
         mock_db_conn.fetch = AsyncMock(return_value=[])
 
         with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter",
-            return_value="team@balizero.com",
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
         ):
             result = await get_active_practices(
                 request=MagicMock(),
@@ -593,9 +560,7 @@ class TestGetActivePractices:
 
         mock_db_conn.fetch = AsyncMock(return_value=[])
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await get_active_practices(
                 request=MagicMock(),
                 assigned_to="specific@balizero.com",
@@ -619,9 +584,7 @@ class TestUpcomingRenewals:
 
         mock_db_conn.fetch = AsyncMock(return_value=[{"id": 1, "days_until_expiry": 30}])
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await get_upcoming_renewals(
                 request=MagicMock(),
                 days=90,
@@ -639,8 +602,8 @@ class TestUpcomingRenewals:
         mock_db_conn.fetch = AsyncMock(return_value=[])
 
         with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter",
-            return_value="team@balizero.com",
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
         ):
             result = await get_upcoming_renewals(
                 request=MagicMock(),
@@ -750,9 +713,7 @@ class TestGetPractice:
 
         mock_db_conn.fetchrow = AsyncMock(return_value=practice_row)
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             result = await get_practice(
                 request=MagicMock(),
                 practice_id=1,
@@ -771,9 +732,7 @@ class TestGetPractice:
 
         mock_db_conn.fetchrow = AsyncMock(return_value=None)
 
-        with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter", return_value=None
-        ):
+        with patch("backend.app.routers.crm_practices.process_assignees", return_value=None):
             with pytest.raises(HTTPException) as exc_info:
                 await get_practice(
                     request=MagicMock(),
@@ -795,8 +754,8 @@ class TestGetPractice:
         mock_db_conn.fetchrow = AsyncMock(return_value=None)
 
         with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter",
-            return_value="team@balizero.com",
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
         ):
             with pytest.raises(HTTPException) as exc_info:
                 await get_practice(
@@ -807,8 +766,8 @@ class TestGetPractice:
                 )
             assert exc_info.value.status_code == 404
         query = mock_db_conn.fetchrow.await_args.args[0]
-        assert "c.assigned_to = $2 OR p.created_by = $2" in query
-        assert "p.assigned_to = $2" not in query
+        assert "LOWER(BTRIM(p.assigned_to)) = ANY($3::text[])" in query
+        assert "OR p.created_by" not in query
 
     @pytest.mark.asyncio
     async def test_get_practice_strips_client_contact_fields_defensively(
@@ -829,8 +788,8 @@ class TestGetPractice:
         )
 
         with patch(
-            "backend.app.routers.crm_practices.get_practices_user_filter",
-            return_value="team@balizero.com",
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
         ):
             result = await get_practice(
                 request=MagicMock(),
@@ -1572,13 +1531,13 @@ class TestUpdatePractice:
         }
         mock_db_conn.fetchrow = AsyncMock(return_value=old_row)
 
-        updates = PracticeUpdate(status="completed")
+        updates = PracticeUpdate(status="sending_invoice")
 
         with (
             patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True),
             patch(
                 "backend.app.routers.crm_practices.validate_transition",
-                side_effect=InvalidTransitionError("inquiry", "completed", "bad"),
+                side_effect=InvalidTransitionError("inquiry", "sending_invoice", "bad"),
             ),
         ):
             with pytest.raises(HTTPException) as exc_info:
@@ -2409,6 +2368,7 @@ class TestRouterErrorLogsCarryNoPII:
 
         from backend.app.routers import crm_practices
 
+        mock_db_conn.fetchval.return_value = 1
         mock_db_conn.fetch = AsyncMock(
             side_effect=RuntimeError("Key (email)=(zyxwv@example.com) amount 987654")
         )
@@ -2769,6 +2729,456 @@ class TestUploadClientDocument:
             )
         return canonical_upload
 
+    @staticmethod
+    async def _upload_with_practice_owners(
+        crm_practices: Any,
+        mock_db_pool: MagicMock,
+        mock_db_conn: AsyncMock,
+        current_user: dict[str, Any],
+        *,
+        practice_created_by: str | None,
+        practice_assigned_to: str | None,
+        slot_created_by: str = "slot-owner@example.test",
+        client_row: dict[str, Any] | None = None,
+        visible_process: AsyncMock | None = None,
+    ) -> tuple[dict[str, Any], AsyncMock, AsyncMock, AsyncMock]:
+        req_doc = {
+            "id": 11,
+            "practice_id": 7,
+            "client_id": 42,
+            "client_name": "Test Client",
+            "document_type": "passport",
+            "created_by": slot_created_by,
+            "practice_created_by": practice_created_by,
+            "practice_assigned_to": practice_assigned_to,
+        }
+        mock_db_conn.fetchrow = AsyncMock(side_effect=[req_doc, client_row])
+        mock_db_conn.execute = AsyncMock(return_value="UPDATE 1")
+        canonical_upload = AsyncMock(return_value={"success": True, "document_id": 501})
+        mark_uploaded = AsyncMock()
+        visible_process = visible_process or AsyncMock()
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+
+        with (
+            patch.object(crm_practices, "upload_document_base64", canonical_upload),
+            patch.object(crm_practices, "mark_required_slot_uploaded", mark_uploaded),
+            patch.object(crm_practices, "require_visible_process", visible_process),
+            patch.object(crm_practices, "invalidate_cache", new=AsyncMock()),
+        ):
+            result = await crm_practices.upload_client_document(
+                practice_id=7,
+                request=request,
+                current_user=current_user,
+                db_pool=mock_db_pool,
+            )
+        return result, canonical_upload, mark_uploaded, visible_process
+
+    @staticmethod
+    @contextmanager
+    def _nothing_written(crm_practices: Any):
+        """Patch the handler's two writes; when the block ends, neither was awaited."""
+        upload = AsyncMock()
+        marked = AsyncMock()
+        with (
+            patch.object(crm_practices, "upload_document_base64", upload),
+            patch.object(crm_practices, "mark_required_slot_uploaded", marked),
+        ):
+            yield
+        upload.assert_not_awaited()
+        marked.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_non_admin_human_assignee_uploads_as_team_after_visibility_check(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        assignee = {"email": "assignee@example.test", "role": "consultant"}
+        result, upload, marked, visible = await self._upload_with_practice_owners(
+            crm_practices,
+            mock_db_pool,
+            mock_db_conn,
+            assignee,
+            practice_created_by="creator@example.test",
+            practice_assigned_to="assignee@example.test",
+        )
+
+        assert result["success"] is True
+        visible.assert_awaited_once_with(mock_db_conn, 7, assignee)
+        assert upload.await_args.kwargs["uploaded_source"] == "team"
+        marked.assert_awaited_once_with(mock_db_conn, slot_id=11, document_id=501, notes=None)
+
+    @pytest.mark.asyncio
+    async def test_non_admin_human_creator_uploads_after_visibility_check(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        """A creator reaches the upload only after visibility is explicitly granted."""
+        from backend.app.routers import crm_practices
+
+        creator = {"email": "creator@example.test", "role": "consultant"}
+        result, upload, marked, visible = await self._upload_with_practice_owners(
+            crm_practices,
+            mock_db_pool,
+            mock_db_conn,
+            creator,
+            practice_created_by="creator@example.test",
+            practice_assigned_to="assignee@example.test",
+        )
+
+        assert result["success"] is True
+        visible.assert_awaited_once_with(mock_db_conn, 7, creator)
+        upload.assert_awaited_once()
+        assert upload.await_args.kwargs["uploaded_source"] == "team"
+        marked.assert_awaited_once_with(mock_db_conn, slot_id=11, document_id=501, notes=None)
+
+    @pytest.mark.asyncio
+    async def test_non_admin_human_without_practice_ownership_is_denied_through_mutation_guard(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        stranger = {"email": "stranger@example.test", "role": "consultant"}
+        denied = MagicMock(wraps=crm_practices._deny_practice_mutation)
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "id": 11,
+                    "client_id": 42,
+                    "document_type": "passport",
+                    "practice_created_by": "creator@example.test",
+                    "practice_assigned_to": "assignee@example.test",
+                },
+                None,
+            ]
+        )
+        upload = AsyncMock()
+        marked = AsyncMock()
+
+        with (
+            patch.object(crm_practices, "_deny_practice_mutation", denied),
+            patch.object(crm_practices, "upload_document_base64", upload),
+            patch.object(crm_practices, "mark_required_slot_uploaded", marked),
+        ):
+            with pytest.raises(HTTPException, match="Not authorized") as exc_info:
+                await crm_practices.upload_client_document(7, request, stranger, mock_db_pool)
+
+        assert exc_info.value.status_code == 403
+        denied.assert_called_once_with(7, stranger, "Not authorized")
+        upload.assert_not_awaited()
+        marked.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_client_role_creator_is_denied_through_mutation_guard(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        client_creator = {"email": "creator@example.test", "role": "client"}
+        denied = MagicMock(wraps=crm_practices._deny_practice_mutation)
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "id": 11,
+                    "client_id": 42,
+                    "document_type": "passport",
+                    "practice_created_by": "creator@example.test",
+                    "practice_assigned_to": "assignee@example.test",
+                },
+                None,
+            ]
+        )
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+
+        with (
+            self._nothing_written(crm_practices),
+            patch.object(crm_practices, "_deny_practice_mutation", denied),
+        ):
+            with pytest.raises(HTTPException, match="Not authorized") as exc_info:
+                await crm_practices.upload_client_document(7, request, client_creator, mock_db_pool)
+
+        assert exc_info.value.status_code == 403
+        denied.assert_called_once_with(7, client_creator, "Not authorized")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("role", ["partner", "unknown-role", None])
+    async def test_non_human_assignee_roles_are_denied_through_mutation_guard(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, role: str | None
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        caller = {"email": "assignee@example.test", "role": role}
+        denied = MagicMock(wraps=crm_practices._deny_practice_mutation)
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "id": 11,
+                    "client_id": 42,
+                    "document_type": "passport",
+                    "practice_created_by": "creator@example.test",
+                    "practice_assigned_to": "assignee@example.test",
+                },
+                None,
+            ]
+        )
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+
+        with (
+            self._nothing_written(crm_practices),
+            patch.object(crm_practices, "_deny_practice_mutation", denied),
+        ):
+            with pytest.raises(HTTPException, match="Not authorized") as exc_info:
+                await crm_practices.upload_client_document(7, request, caller, mock_db_pool)
+
+        assert exc_info.value.status_code == 403
+        denied.assert_called_once_with(7, caller, "Not authorized")
+
+    @pytest.mark.asyncio
+    async def test_non_owner_admin_uploads_after_visibility_check(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        admin = {"email": "admin@example.test", "role": "admin"}
+        result, upload, _, visible = await self._upload_with_practice_owners(
+            crm_practices,
+            mock_db_pool,
+            mock_db_conn,
+            admin,
+            practice_created_by="creator@example.test",
+            practice_assigned_to="assignee@example.test",
+        )
+
+        assert result["success"] is True
+        visible.assert_awaited_once_with(mock_db_conn, 7, admin)
+        upload.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("current_user", "practice_created_by", "practice_assigned_to"),
+        [
+            (
+                {"email": "assignee@example.test", "role": "consultant"},
+                "creator@example.test",
+                "assignee@example.test",
+            ),
+            (
+                {"email": "creator@example.test", "role": "consultant"},
+                "creator@example.test",
+                "assignee@example.test",
+            ),
+            (
+                {"email": "admin@example.test", "role": "admin"},
+                "creator@example.test",
+                "assignee@example.test",
+            ),
+        ],
+    )
+    async def test_admitted_non_client_callers_stop_before_upload_when_visibility_is_not_found(
+        self,
+        mock_db_pool: MagicMock,
+        mock_db_conn: AsyncMock,
+        current_user: dict[str, Any],
+        practice_created_by: str,
+        practice_assigned_to: str,
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        visibility_missing = AsyncMock(
+            side_effect=HTTPException(status_code=404, detail="Practice not found")
+        )
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "id": 11,
+                    "client_id": 42,
+                    "document_type": "passport",
+                    "practice_created_by": practice_created_by,
+                    "practice_assigned_to": practice_assigned_to,
+                },
+                None,
+            ]
+        )
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+        upload = AsyncMock()
+
+        with (
+            patch.object(crm_practices, "require_visible_process", visibility_missing),
+            patch.object(crm_practices, "upload_document_base64", upload),
+        ):
+            with pytest.raises(HTTPException) as exc_info:
+                await crm_practices.upload_client_document(7, request, current_user, mock_db_pool)
+
+        assert exc_info.value.status_code == 404
+        visibility_missing.assert_awaited_once_with(mock_db_conn, 7, current_user)
+        upload.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "current_user",
+        [
+            {"email": "admin@example.test", "role": "admin"},
+            {"email": "stranger@example.test", "role": "consultant"},
+            {"email": "someone@example.test", "role": "client"},
+        ],
+    )
+    async def test_foreign_slot_is_not_found_before_authorization_or_upload(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, current_user: dict[str, Any]
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        denied = MagicMock(wraps=crm_practices._deny_practice_mutation)
+        mock_db_conn.fetchrow = AsyncMock(return_value=None)
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+        visibility = AsyncMock()
+        upload = AsyncMock()
+
+        with (
+            patch.object(crm_practices, "_deny_practice_mutation", denied),
+            patch.object(crm_practices, "require_visible_process", visibility),
+            patch.object(crm_practices, "upload_document_base64", upload),
+        ):
+            with pytest.raises(HTTPException) as exc_info:
+                await crm_practices.upload_client_document(7, request, current_user, mock_db_pool)
+
+        assert exc_info.value.status_code == 404
+        denied.assert_not_called()
+        visibility.assert_not_awaited()
+        upload.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_slot_creator_without_practice_ownership_is_denied(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        slot_creator = {"email": "slot-owner@example.test", "role": "consultant"}
+        denied = MagicMock(wraps=crm_practices._deny_practice_mutation)
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "id": 11,
+                    "client_id": 42,
+                    "document_type": "passport",
+                    "created_by": "slot-owner@example.test",
+                    "practice_created_by": "creator@example.test",
+                    "practice_assigned_to": "assignee@example.test",
+                },
+                None,
+            ]
+        )
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+
+        with (
+            self._nothing_written(crm_practices),
+            patch.object(crm_practices, "_deny_practice_mutation", denied),
+        ):
+            with pytest.raises(HTTPException, match="Not authorized"):
+                await crm_practices.upload_client_document(7, request, slot_creator, mock_db_pool)
+
+        denied.assert_called_once_with(7, slot_creator, "Not authorized")
+
+    @pytest.mark.asyncio
+    async def test_required_document_query_reads_practice_owners_under_aliases(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+
+        assignee = {"email": "assignee@example.test", "role": "consultant"}
+        await self._upload_with_practice_owners(
+            crm_practices,
+            mock_db_pool,
+            mock_db_conn,
+            assignee,
+            practice_created_by="creator@example.test",
+            practice_assigned_to="assignee@example.test",
+        )
+
+        query = mock_db_conn.fetchrow.await_args_list[0].args[0]
+        assert "p.created_by AS practice_created_by" in query
+        assert "p.assigned_to AS practice_assigned_to" in query
+
+    @pytest.mark.asyncio
+    async def test_validated_pool_peer_of_assignee_passes_the_rule_and_uploads_once_visible(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        """The peer passes the RULE. Visibility is patched: under the grant "own" the real
+        check answers 404 to a peer who is not the assignee, as on the sibling routes."""
+        from backend.app.routers import crm_practices
+        from backend.app.utils import client_pools
+
+        peer = {"email": "peer@example.test", "role": "consultant"}
+        with patch.object(
+            client_pools,
+            "_VALIDATED",
+            (frozenset({"peer@example.test", "assignee@example.test"}),),
+        ):
+            result, upload, _, visible = await self._upload_with_practice_owners(
+                crm_practices,
+                mock_db_pool,
+                mock_db_conn,
+                peer,
+                practice_created_by="creator@example.test",
+                practice_assigned_to="assignee@example.test",
+            )
+
+        assert result["success"] is True
+        visible.assert_awaited_once_with(mock_db_conn, 7, peer)
+        assert upload.await_args.kwargs["uploaded_source"] == "team"
+
+    @pytest.mark.asyncio
+    async def test_client_role_pool_peer_of_assignee_is_denied(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
+    ) -> None:
+        from backend.app.routers import crm_practices
+        from backend.app.utils import client_pools
+
+        client_peer = {"email": "peer@example.test", "role": "client"}
+        denied = MagicMock(wraps=crm_practices._deny_practice_mutation)
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "id": 11,
+                    "client_id": 42,
+                    "document_type": "passport",
+                    "practice_created_by": "creator@example.test",
+                    "practice_assigned_to": "assignee@example.test",
+                },
+                None,
+            ]
+        )
+        request = crm_practices.ClientDocumentUploadRequest(
+            required_doc_id=11, file="ZmlsZQ==", file_name="scan.pdf"
+        )
+
+        with (
+            patch.object(
+                client_pools,
+                "_VALIDATED",
+                (frozenset({"peer@example.test", "assignee@example.test"}),),
+            ),
+            self._nothing_written(crm_practices),
+            patch.object(crm_practices, "_deny_practice_mutation", denied),
+        ):
+            with pytest.raises(HTTPException, match="Not authorized"):
+                await crm_practices.upload_client_document(7, request, client_peer, mock_db_pool)
+
+        denied.assert_called_once_with(7, client_peer, "Not authorized")
+
     @pytest.mark.asyncio
     async def test_portal_client_upload_is_attributed_to_the_client(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock
@@ -2792,6 +3202,7 @@ class TestUploadClientDocument:
     ) -> None:
         from backend.app.routers import crm_practices
 
+        mock_db_conn.fetchval.return_value = 1
         upload = await self._upload_as(crm_practices, mock_db_pool, mock_db_conn, admin_user, None)
 
         kwargs = upload.await_args.kwargs

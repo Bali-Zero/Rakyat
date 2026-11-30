@@ -329,6 +329,48 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/crm/related-subjects/documents/register",
+        "related-subject documents registry (slice 2) — same X-CRM-Write-Key + "
+        "RELATED_SUBJECT_REGISTRY_ENABLED gate as register, checked in-router "
+        "(crm_related_subjects.py); flag off = 503.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/related-subjects/names/register",
+        "related-subject names registry (slice 4A) — same X-CRM-Write-Key + "
+        "RELATED_SUBJECT_REGISTRY_ENABLED gate as register, checked in-router "
+        "(crm_related_subjects.py); flag off = 503.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/related-subjects/links/register",
+        "related-subject links registry (slice 4B) — same X-CRM-Write-Key + "
+        "RELATED_SUBJECT_REGISTRY_ENABLED gate as register, checked in-router "
+        "(crm_related_subjects.py); flag off = 503.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/related-subjects/merges/register",
+        "related-subject merges registry (slice 4C) — same X-CRM-Write-Key + "
+        "RELATED_SUBJECT_REGISTRY_ENABLED gate as register, checked in-router "
+        "(crm_related_subjects.py); flag off = 503.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/related-subjects/identifiers/detach",
+        "related-subject detach registry (slice 4D) — same X-CRM-Write-Key + "
+        "RELATED_SUBJECT_REGISTRY_ENABLED gate as register, checked in-router "
+        "(crm_related_subjects.py); flag off = 503.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/related-subjects/birth-date/register",
+        "related-subject birth date registry (slice 4E) — same X-CRM-Write-Key + "
+        "RELATED_SUBJECT_REGISTRY_ENABLED gate as register, checked in-router "
+        "(crm_related_subjects.py); flag off = 503.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/crm/internal/clients/{client_id}/documents/upload",
         "wa-mirror intake document upload — same X-CRM-Write-Key gate as upsert-by-phone.",
     ),
@@ -386,12 +428,6 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "POST",
         "/api/funnel/session/touch",
         "Pre-auth lead cookie touch — anonymous UUID, no PII.",
-    ),
-    IntentionalPublicMutation(
-        "POST",
-        "/api/funnel/session/convert",
-        "Lead->client conversion bridge invoked by the portal login flow "
-        "itself (session_id + client_id only).",
     ),
     IntentionalPublicMutation(
         "POST",
@@ -592,13 +628,6 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "/api/knowledge/visa/{visa_id}",
         "Same Depends(get_admin_user) verified chain as POST /api/knowledge/visa/.",
     ),
-    IntentionalPublicMutation(
-        "POST",
-        "/preview/upload",
-        "Docstring says scraper-only — VERIFIED: Depends(verify_internal_api_key) "
-        "(preview.py:46) is a real in-router dependency, independent of the "
-        "middleware's public-path skip.",
-    ),
     # ── GARUDA VOA L2/L3 (PR #4946 allowlist additions) — reviewed 2026-08-26,
     #    against the handlers in garuda_voa_public.py / garuda_orders_router.py,
     #    NOT copied from either module's own docstrings. ──
@@ -687,6 +716,19 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "`record_browser_return_observation(order_id=..., result_id=actor, "
         "...)`; an order that is not the caller's raises `OrderNotFound` -> "
         "404, never written.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/visa/voa/orders/{order_id}/checkout-session",
+        "Tracker 'Pay now' (garuda_orders_router.py::resume_order_checkout). "
+        "Same `_require_magic_session_actor` in-router gate as the two "
+        "/api/visa/voa/orders rows above, and the same ownership scope: "
+        "`repository.resume_checkout(order_id=..., result_id=actor)` raises "
+        "`OrderNotFound` -> 404 for an order that is not the caller's. POST "
+        "by contract, but it mutates nothing: it reads the order's own "
+        "provider session and returns its URL in this response only. No "
+        "order, journal, outbox or idempotency row is written and no "
+        "provider session is ever created.",
     ),
     IntentionalPublicMutation(
         "POST",

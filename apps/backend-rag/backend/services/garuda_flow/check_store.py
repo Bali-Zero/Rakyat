@@ -112,6 +112,17 @@ def _outcome_from_row(row: asyncpg.Record) -> EligibilityCheckOutcome:
     )
 
 
+# garuda_voa_check_results.travellers is an int4 column (migration 286) while the
+# public contract admits any integer from 1. Only "one" against "more than one"
+# decides a verdict, so a larger count is stored at the column's maximum; the
+# payload digest above is taken on the request as sent, so a replay still matches.
+_TRAVELLERS_COLUMN_MAX = 2**31 - 1
+
+
+def _stored_travellers(value: object) -> int:
+    return min(int(value), _TRAVELLERS_COLUMN_MAX)
+
+
 class PostgresCheckStore:
     """Real ``CheckStore`` over ``garuda_voa_check_results``."""
 
@@ -119,9 +130,10 @@ class PostgresCheckStore:
         self._pool = pool
         self._environment = environment
 
-    async def _policy_available(self, *, created_at: datetime) -> bool:
-        return await retention.active_garuda_check_policy_available(
-            self._pool, environment=self._environment, created_at=created_at
+    async def _policy_available(self, conn: asyncpg.Connection, *, created_at: datetime) -> bool:
+        # On the connection `create` already holds, never a second one from the pool.
+        return await retention.active_garuda_check_policy_available_on(
+            conn, environment=self._environment, created_at=created_at
         )
 
     async def create(
@@ -168,7 +180,7 @@ class PostgresCheckStore:
                 )
 
             now = datetime.now(UTC)
-            if not await self._policy_available(created_at=now):
+            if not await self._policy_available(conn, created_at=now):
                 raise PersistencePolicyUnavailable("no active GARUDA_CHECK retention policy")
 
             result_id = secrets.token_urlsafe(_RESULT_ID_BYTES)
@@ -233,7 +245,7 @@ class PostgresCheckStore:
                 voa_expiry_date,
                 bool(canonical_request.get("extension_already_used", False)),
                 purpose.value,
-                int(canonical_request["travellers"]),
+                _stored_travellers(canonical_request["travellers"]),
                 bool(canonical_request["self_pay"]),
                 "ACCEPT" if outcome.accepted else "DECLINE",
                 reason_codes_list,

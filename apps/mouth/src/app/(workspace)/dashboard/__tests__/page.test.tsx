@@ -12,7 +12,6 @@ import {
   type DashboardData,
 } from "@/lib/api/dashboard/dashboard.api";
 import { useDashboardData } from "@/hooks/useDashboardData";
-import { getComplianceAlerts, getSystemPulse } from "../_lib/opsAdapters";
 import { logger } from "@/lib/logger";
 import { api } from "@/lib/api";
 
@@ -28,10 +27,6 @@ vi.mock("@/hooks/useDashboardData", () => ({
   useDashboardData: vi.fn(),
 }));
 vi.mock("@/lib/logger");
-vi.mock("../_lib/opsAdapters", () => ({
-  getSystemPulse: vi.fn(),
-  getComplianceAlerts: vi.fn(),
-}));
 vi.mock("@/lib/realtime", () => ({
   useRealtime: () => ({
     isConnected: false,
@@ -41,13 +36,6 @@ vi.mock("@/lib/realtime", () => ({
     sendDashboardUpdate: vi.fn(),
   }),
 }));
-vi.mock("@/hooks/useRoleMetrics", () => ({
-  useRoleMetrics: vi.fn(() => ({
-    data: undefined,
-    isLoading: false,
-    isError: true,
-  })),
-}));
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -56,34 +44,6 @@ vi.mock("next/link", () => ({
     children: React.ReactNode;
     href: string;
   }) => <a href={href}>{children}</a>,
-}));
-// Mock dashboard components
-vi.mock("@/components/dashboard", () => ({
-  AiPulseWidget: () => <div data-testid="ai-pulse-widget">AI Pulse</div>,
-  FinancialRealityWidget: ({
-    revenue,
-  }: {
-    revenue: { total_revenue: number };
-  }) => (
-    <div data-testid="financial-widget">Revenue: {revenue.total_revenue}</div>
-  ),
-  NusantaraHealthWidget: () => <div data-testid="nusantara-widget">Health</div>,
-  GrafanaWidget: () => <div data-testid="grafana-widget">Grafana</div>,
-  FeaturedArticlesWidget: () => (
-    <div data-testid="featured-articles-widget">Featured Articles</div>
-  ),
-  HomepagePreviewWidget: () => (
-    <div data-testid="homepage-preview-widget">Homepage Preview</div>
-  ),
-  CaseDistribution: ({ segments }: { segments: unknown[] }) => (
-    <div data-testid="case-distribution">{segments?.length ?? 0} segments</div>
-  ),
-  MiniSparkline: ({ data }: { data: unknown[] }) => (
-    <div data-testid="mini-sparkline">{data?.length ?? 0} points</div>
-  ),
-  RoleWidget: ({ role }: { role: string }) => (
-    <div data-testid="role-widget">{role}</div>
-  ),
 }));
 
 // Create a wrapper with QueryClientProvider for tests
@@ -194,25 +154,6 @@ describe("DashboardPage - Unit Tests", () => {
       total: 1,
     });
     vi.mocked(useDashboardData).mockReturnValue(mockUseDashboardData());
-    // Ops panel adapters (WS2 slice 2) — default to live, healthy data
-    vi.mocked(getSystemPulse).mockResolvedValue([
-      {
-        id: "postgres",
-        label: "PostgreSQL",
-        status: "ok",
-        latencyMs: 12,
-        detail: "Connected",
-      },
-    ]);
-    vi.mocked(getComplianceAlerts).mockResolvedValue([
-      {
-        id: "a1",
-        title: "KITAS expiry < 30 days",
-        detail: "CLI-2207 · visa expiry",
-        severity: "critical",
-        timeLeft: "6d",
-      },
-    ]);
   });
 
   afterEach(() => {
@@ -227,6 +168,16 @@ describe("DashboardPage - Unit Tests", () => {
     });
     expect(screen.queryByTestId("role-widget")).not.toBeInTheDocument();
     expect(screen.queryByText("My role")).not.toBeInTheDocument();
+  });
+
+  it("still renders the dashboard when the proof-reminder call rejects", async () => {
+    vi.spyOn(api, "request").mockRejectedValue(new Error("down"));
+    render(<DashboardPage />, { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("dashboard-news-carousel")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("proof-reminder-banner")).toBeNull();
   });
 
   it("should handle loading state", async () => {
@@ -283,6 +234,4 @@ describe("DashboardPage - Unit Tests", () => {
     expect(screen.queryByText("Compliance Radar")).not.toBeInTheDocument();
     expect(screen.queryByText("Process pipeline")).not.toBeInTheDocument();
   });
-
 });
-

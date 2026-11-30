@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { DeliveryBonusDesk } from "@/components/hr/DeliveryBonusDesk";
 import { RefreshCw } from "lucide-react";
 import { DashboardErrorBoundary } from "@/components/ErrorBoundary";
 import { dashboardQueryKey, useDashboardData } from "@/hooks/useDashboardData";
@@ -19,6 +20,7 @@ import {
   type DashboardNewsArticle,
 } from "./DashboardNewsCarousel";
 import { VisaOracleTestingBanner } from "./VisaOracleTestingBanner";
+import { ProofReminderBanner } from "./ProofReminderBanner";
 
 // ── Intel feed (latest 6 published articles) ──────────────
 function useIntelFeed(identity: string) {
@@ -126,6 +128,10 @@ export default function DashboardPage() {
             </Link>
           }
         />
+
+        <DeliveryBonusDesk />
+
+        <ProofReminderBanner identity={authIdentity} />
 
         {/* Visa Oracle testing campaign (T01-T06) — silent unless the viewer
             is an assigned tester with cases still open today. */}

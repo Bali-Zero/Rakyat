@@ -1,11 +1,18 @@
 import React from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { casesMetrics } from "@/lib/metrics/cases-metrics";
 import { clientDetailQueryKey } from "@/hooks/useClientDetail";
 import { ApiError } from "@/lib/api/error-handler";
+import { api } from "@/lib/api";
 
 const {
   mockPush,
@@ -18,8 +25,12 @@ const {
   mockSearch,
   mockGetClients,
   mockToastError,
+  mockToastSuccess,
+  mockToastWarning,
+  mockCreateReferral,
   mockRefetchClientProfile,
   stableSearchParams,
+  teamOptions,
 } = vi.hoisted(() => ({
   mockPush: vi.fn(),
   mockGetPracticeTypesCatalog: vi.fn(),
@@ -31,10 +42,16 @@ const {
   mockSearch: vi.fn(),
   mockGetClients: vi.fn(),
   mockToastError: vi.fn(),
+  mockToastSuccess: vi.fn(),
+  mockToastWarning: vi.fn(),
+  mockCreateReferral: vi.fn(),
   mockRefetchClientProfile: vi.fn(),
   stableSearchParams: {
     get: vi.fn((key: string) => (key === "client_id" ? "7" : null)),
   },
+  teamOptions: [
+    { value: "synthetic.team@example.test", label: "Synthetic Team Member" },
+  ],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -63,28 +80,28 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/hooks/useTeamMembers", () => ({
   useTeamMemberOptions: () => ({
-    options: [
-      {
-        value: "synthetic.team@example.test",
-        label: "Synthetic Team Member",
-      },
-    ],
+    options: teamOptions,
   }),
 }));
 
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({
-    success: vi.fn(),
+    success: mockToastSuccess,
     error: mockToastError,
+    warning: mockToastWarning,
   }),
 }));
 
 vi.mock("@/components/partners/ReferrerDropdown", () => ({
-  ReferrerDropdown: () => <div data-testid="referrer-dropdown" />,
+  ReferrerDropdown: ({ onChange }: { onChange: (id: number) => void }) => (
+    <button type="button" onClick={() => onChange(42)}>
+      Choose synthetic referrer
+    </button>
+  ),
 }));
 
 vi.mock("@/lib/api/partners/partners", () => ({
-  createReferral: vi.fn(),
+  createReferral: mockCreateReferral,
 }));
 
 vi.mock("@/lib/metrics/cases-metrics", () => ({
@@ -133,6 +150,10 @@ vi.mock("@/lib/logger", () => ({
 
 describe("NewPracticePage", () => {
   beforeEach(() => {
+    teamOptions.splice(0, teamOptions.length, {
+      value: "synthetic.team@example.test",
+      label: "Synthetic Team Member",
+    });
     setterTrap.armed = false;
     setterTrap.calls = 0;
     setterTrap.stacks = [];
@@ -167,6 +188,7 @@ describe("NewPracticePage", () => {
     mockGetFamilyMembers.mockResolvedValue([]);
     mockGetClientPractices.mockResolvedValue([]);
     mockCreatePractice.mockResolvedValue({ id: 71 });
+    mockCreateReferral.mockResolvedValue(undefined);
     mockSuggest.mockResolvedValue({
       autofill: true,
       suggested_company_id: null,
@@ -232,6 +254,63 @@ describe("NewPracticePage", () => {
     await screen.findByText("Synthetic Process Client");
   }
 
+  async function submitStandardProcess(
+    user: ReturnType<typeof userEvent.setup>,
+  ) {
+    const selects = await screen.findAllByRole("combobox");
+    await user.selectOptions(selects[0], "visa");
+    await user.selectOptions(selects[1], "SYNTHETIC_VISA");
+    await user.click(screen.getByRole("button", { name: "Create Process" }));
+  }
+
+  it("warns instead of showing success when saving the selected referral fails", async () => {
+    const user = userEvent.setup();
+    mockCreateReferral.mockRejectedValueOnce(
+      new Error("synthetic referral failure"),
+    );
+    await renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Choose synthetic referrer" }),
+    );
+
+    await submitStandardProcess(user);
+
+    await waitFor(() =>
+      expect(mockToastWarning).toHaveBeenCalledWith(
+        "Case created, but the partner referral was not saved.",
+      ),
+    );
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("shows success when saving the selected referral succeeds", async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Choose synthetic referrer" }),
+    );
+
+    await submitStandardProcess(user);
+
+    await waitFor(() => expect(mockCreateReferral).toHaveBeenCalled());
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      "Process Created",
+      "Synthetic Visa Process created successfully.",
+    );
+    expect(mockToastWarning).not.toHaveBeenCalled();
+  });
+
+  it("does not create a referral and shows success when no referrer is selected", async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await submitStandardProcess(user);
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+    expect(mockCreateReferral).not.toHaveBeenCalled();
+    expect(mockToastWarning).not.toHaveBeenCalled();
+  });
+
   it("sends the prefilled company with the new process", async () => {
     const user = userEvent.setup();
     mockSuggest.mockResolvedValue({
@@ -261,6 +340,73 @@ describe("NewPracticePage", () => {
     expect(mockCreatePractice.mock.calls[0][0]).toMatchObject({
       client_id: 7,
       invoice_company_id: 21,
+    });
+  });
+
+  describe("PPh withholding (DAI-168)", () => {
+    const selfEmail = "synthetic.team@example.test";
+
+    async function submitAs(role: string, fill?: [string, string]) {
+      vi.mocked(api.isAdmin).mockReturnValue(false);
+      vi.mocked(api.getProfile).mockResolvedValue({
+        email: selfEmail,
+        role,
+      } as Awaited<ReturnType<typeof api.getProfile>>);
+      const user = userEvent.setup();
+      await renderPage();
+      if (role === "tax lead") {
+        await screen.findByRole("combobox", { name: "PPh type" });
+      }
+      const selects = await screen.findAllByRole("combobox");
+      await user.selectOptions(selects[0], "visa");
+      await user.selectOptions(selects[1], "SYNTHETIC_VISA");
+      if (fill) {
+        const type = screen.getByRole("combobox", { name: "PPh type" });
+        await user.selectOptions(type, fill[0]);
+        const rate = screen.getByRole("textbox", { name: "PPh rate percent" });
+        await user.type(rate, fill[1]);
+      }
+      await user.click(screen.getByRole("button", { name: "Create Process" }));
+    }
+
+    afterEach(() => {
+      vi.mocked(api.isAdmin).mockReturnValue(true);
+      vi.mocked(api.getProfile).mockResolvedValue({
+        email: selfEmail,
+      } as Awaited<ReturnType<typeof api.getProfile>>);
+    });
+
+    it("sends pph when the tax team fills the field", async () => {
+      await submitAs("tax lead", ["PPH23", "2"]);
+      await waitFor(() => expect(mockCreatePractice).toHaveBeenCalled());
+      expect(mockCreatePractice.mock.calls[0][0].pph).toEqual({
+        type: "PPH23",
+        rate_percent: 2,
+      });
+    });
+
+    it("sends no pph key when the field stays empty", async () => {
+      await submitAs("tax lead");
+      await waitFor(() => expect(mockCreatePractice).toHaveBeenCalled());
+      expect(mockCreatePractice.mock.calls[0][0]).not.toHaveProperty("pph");
+    });
+
+    it("blocks the create on an invalid rate", async () => {
+      await submitAs("tax lead", ["PPH23", "11"]);
+      await waitFor(() =>
+        expect(mockToastError).toHaveBeenCalledWith(
+          "PPh withholding",
+          expect.stringContaining("at most 10%"),
+        ),
+      );
+      expect(mockCreatePractice).not.toHaveBeenCalled();
+    });
+
+    it("hides the field from a role the API would refuse", async () => {
+      await submitAs("consultant");
+      await waitFor(() => expect(mockCreatePractice).toHaveBeenCalled());
+      expect(screen.queryByRole("combobox", { name: "PPh type" })).toBeNull();
+      expect(mockCreatePractice.mock.calls[0][0]).not.toHaveProperty("pph");
     });
   });
 
@@ -917,6 +1063,66 @@ describe("NewPracticePage", () => {
       await user.type(input, "{Backspace}");
       await waitFor(() => expect(mockGetClients).toHaveBeenCalledTimes(2));
       expect(screen.queryByText("Synthetic Alpha")).toBeNull();
+    });
+  });
+  describe("assignee options by role", () => {
+    const selfEmail = "synthetic.team@example.test";
+
+    function useRole(isAdmin: boolean, role: string) {
+      teamOptions.push(
+        { value: "colleague.one@example.test", label: "Colleague One" },
+        { value: "colleague.two@example.test", label: "Colleague Two" },
+      );
+      vi.mocked(api.isAdmin).mockReturnValue(isAdmin);
+      vi.mocked(api.getProfile).mockResolvedValue({
+        email: selfEmail,
+        role,
+      } as Awaited<ReturnType<typeof api.getProfile>>);
+    }
+
+    async function assigneeSelect() {
+      await renderPage();
+      const select = (await screen.findAllByRole("combobox")).find((el) =>
+        within(el).queryByText("— unassigned —"),
+      ) as HTMLSelectElement;
+      return select;
+    }
+
+    afterEach(() => {
+      vi.mocked(api.isAdmin).mockReturnValue(true);
+      vi.mocked(api.getProfile).mockResolvedValue({
+        email: selfEmail,
+      } as Awaited<ReturnType<typeof api.getProfile>>);
+    });
+
+    it("a Board Member can pick any team member and starts unassigned", async () => {
+      useRole(false, "Board Member");
+      const select = await assigneeSelect();
+      await waitFor(() => expect(select.options.length).toBe(4));
+      expect(Array.from(select.options).map((o) => o.value)).toEqual([
+        "",
+        selfEmail,
+        "colleague.one@example.test",
+        "colleague.two@example.test",
+      ]);
+      expect(select.value).toBe("");
+    });
+
+    it("a non-admin, non-board role sees only self, preselected", async () => {
+      useRole(false, "Consultant");
+      const select = await assigneeSelect();
+      await waitFor(() => expect(select.value).toBe(selfEmail));
+      expect(Array.from(select.options).map((o) => o.value)).toEqual([
+        "",
+        selfEmail,
+      ]);
+    });
+
+    it("an admin still sees every team member", async () => {
+      useRole(true, "Consultant");
+      const select = await assigneeSelect();
+      await waitFor(() => expect(select.options.length).toBe(4));
+      expect(select.value).toBe("");
     });
   });
 });

@@ -2,7 +2,8 @@
 
 Implements exactly the operations `products/garuda-voa/LANES.md` scopes to
 L3: `createOrderFromCheck`, `getOrderAndPractice`, `observePaymentBrowserReturn`,
-`receivePaymentWebhook`, `resolveLateOrder`.
+`receivePaymentWebhook`, `resolveLateOrder`, plus `resumeOrderCheckout` (the
+tracker's "Pay now", owner decision 2026-11-18).
 
 `getOrderAndPractice`'s `practice` field is served by L4's
 `PracticeRepository` (services/garuda_portal/practice.py) — the order half
@@ -27,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -34,7 +36,9 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from backend.services.garuda_orders.errors import (
+    CheckoutNotResumable,
     HonouredWithoutPaidPayment,
+    InvalidStateTransition,
     NoOpenLateCase,
     OrderNotFound,
     OrderNotReady,
@@ -58,6 +62,11 @@ from backend.services.payments.port import (
 )
 
 _FLAG_ENV_VAR = "GARUDA_PUBLIC_ENABLED"
+
+# The form of an order id, as the orders table's own CHECK states it
+# (migration 284). The payment webhook reads an order id from the body BEFORE
+# the signature is verified, and hands it to the database only in this form.
+_ORDER_ID_FORM = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 
 def _flag_enabled() -> bool:
@@ -195,6 +204,7 @@ _ERROR_CATALOG: dict[str, tuple[int, bool, str]] = {
     "ORDER_NOT_FOUND": (404, False, "garuda_voa.error.order_not_found"),
     "WEBHOOK_SIGNATURE_INVALID": (401, False, "garuda_voa.error.webhook_signature_invalid"),
     "INVALID_STATE_TRANSITION": (409, False, "garuda_voa.error.invalid_state_transition"),
+    "CHECKOUT_NOT_RESUMABLE": (409, False, "garuda_voa.error.checkout_not_resumable"),
 }
 
 
@@ -293,6 +303,49 @@ async def _require_staff_actor(request: Request, authorization: str | None) -> s
     return actor
 
 
+#: `openapi.yaml#/components/schemas/Applicant`: exactly these four keys, each
+#: a string of (minLength, maxLength) code points; `email` has no minLength
+#: there, and its format below needs one character on each side of the `@`.
+_APPLICANT_LENGTHS: dict[str, tuple[int, int]] = {
+    "full_name": (1, 200),
+    "email": (0, 320),
+    "phone": (3, 32),
+    "passport_number": (1, 64),
+}
+
+#: The contract's `format: email`, read as the "valid email address" of the
+#: HTML standard: the rule the checkout form's `type="email"` field already
+#: applies, so the server refuses no address that form lets a customer send.
+_EMAIL_FORMAT = re.compile(
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
+)
+
+
+def _applicant(raw: object) -> Applicant:
+    """The request's applicant, held to its frozen contract before anything is
+    reserved: a value of another type used to reach the order INSERT and answer
+    500 with the idempotency key already taken, and an empty or malformed value
+    was stored on a payable order."""
+    if not isinstance(raw, dict) or raw.keys() != _APPLICANT_LENGTHS.keys():
+        raise HTTPException(status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False})
+    for name, (shortest, longest) in _APPLICANT_LENGTHS.items():
+        value = raw[name]
+        if not isinstance(value, str) or not shortest <= len(value) <= longest:
+            raise HTTPException(
+                status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False}
+            )
+    if not _EMAIL_FORMAT.fullmatch(raw["email"]):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False})
+    return Applicant(
+        full_name=raw["full_name"],
+        email=raw["email"],
+        phone=raw["phone"],
+        passport_number=raw["passport_number"],
+    )
+
+
 def _idempotency_key(idempotency_key: str | None) -> str:
     if not idempotency_key or len(idempotency_key) < 16 or len(idempotency_key) > 200:
         raise HTTPException(
@@ -341,6 +394,7 @@ _OPERATION_STATUS_CODES: dict[str, tuple[int, ...]] = {
     "observePaymentBrowserReturn": (400, 401, 404, 422, 500, 503),
     "receivePaymentWebhook": (401, 404, 422, 500, 503),
     "resolveLateOrder": (400, 401, 404, 409, 422, 500, 503),
+    "resumeOrderCheckout": (401, 404, 409, 429, 500, 503),
 }
 
 
@@ -393,17 +447,7 @@ async def create_order_from_check(
         raise HTTPException(
             status_code=404, detail={"code": "RESULT_NOT_FOUND", "retryable": False}
         )
-    try:
-        applicant = Applicant(
-            full_name=applicant_raw["full_name"],
-            email=applicant_raw["email"],
-            phone=applicant_raw["phone"],
-            passport_number=applicant_raw["passport_number"],
-        )
-    except (KeyError, TypeError) as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False}
-        ) from exc
+    applicant = _applicant(applicant_raw)
 
     key_digest = scoped_key_sha256(actor=actor, operation="createOrderFromCheck", raw_key=key)
     payload_digest = canonical_payload_sha256({"result_id": result_id, "applicant": applicant_raw})
@@ -503,6 +547,49 @@ async def get_order_and_practice(
 
 
 @router.post(
+    "/orders/{order_id}/checkout-session",
+    operation_id="resumeOrderCheckout",
+    responses=_status_responses("resumeOrderCheckout"),
+)
+async def resume_order_checkout(
+    order_id: str,
+    request: Request,
+    response: Response,
+    repository: GarudaOrderRepository = Depends(get_repository),
+) -> dict:
+    """Tracker "Pay now": the order's bound provider session URL, fetched
+    from the provider NOW and returned only in this response — never in the
+    tracker's GET, never persisted, never logged (#455). Same authority as
+    `getOrderAndPractice`: magic session + `result_id_ref` ownership.
+
+    No Idempotency-Key: it writes nothing and never creates a provider
+    session, so a reload storm costs provider reads, not sessions. A closed
+    session is refused (409 CHECKOUT_NOT_RESUMABLE), never replaced.
+    """
+    _privacy_headers(response)
+    actor = await _require_magic_session_actor(request)
+    try:
+        checkout_url = await repository.resume_checkout(order_id=order_id, result_id=actor)
+    except OrderNotFound as exc:
+        raise HTTPException(
+            status_code=404, detail={"code": "ORDER_NOT_FOUND", "retryable": False}
+        ) from exc
+    except InvalidStateTransition as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": "INVALID_STATE_TRANSITION", "retryable": False}
+        ) from exc
+    except CheckoutNotResumable as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": "CHECKOUT_NOT_RESUMABLE", "retryable": False}
+        ) from exc
+    except PaymentProviderUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail={"code": "PAYMENT_PROVIDER_UNAVAILABLE", "retryable": True}
+        ) from exc
+    return {"checkout_url": checkout_url}
+
+
+@router.post(
     "/orders/{order_id}/browser-return-observations",
     status_code=204,
     operation_id="observePaymentBrowserReturn",
@@ -576,9 +663,16 @@ async def receive_payment_webhook(
             routing_order_id = _routing_body.get("order_id") or _routing_body.get(
                 "external_id"
             )
-        except (ValueError, UnicodeDecodeError, AttributeError):
+        except (ValueError, UnicodeDecodeError, AttributeError, RecursionError):
+            # RecursionError: a deeply nested body. This parse runs BEFORE the
+            # signature check, so it must not be able to raise.
             routing_order_id = None
-        if isinstance(routing_order_id, str) and routing_order_id:
+        # Only an id in the form the orders table accepts is looked up. No
+        # other string can be an order of ours, and one that the driver or
+        # the server cannot take as text (a lone surrogate, a NUL) must not
+        # be able to fail the request before the signature check. Anything
+        # else is an unknown order: it stays with the selected provider.
+        if isinstance(routing_order_id, str) and _ORDER_ID_FORM.fullmatch(routing_order_id):
             order_provider = await repository.provider_name_for_order(routing_order_id)
             if order_provider and order_provider in providers:
                 provider = providers[order_provider]

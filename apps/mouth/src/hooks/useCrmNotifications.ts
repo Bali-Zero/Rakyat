@@ -8,7 +8,7 @@
  * - Nuovi clienti
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type {
@@ -73,7 +73,15 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
   } = options;
 
   const queryClient = useQueryClient();
-  const [unreadCount, setUnreadCount] = useState(0);
+  // Ids the user marked read, with the item's createdAt at that moment; kept
+  // for the life of the hook so a poll that returns the same items does not
+  // bring them back as unread. A portal item counts as read only while its
+  // polled createdAt is the remembered one: a re-armed alert moves created_at
+  // and shows unread again. Expiry items regenerate createdAt on every poll,
+  // so they are remembered by id alone.
+  const [readAcks, setReadAcks] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
 
   // Use expiry alerts + portal upload alerts as notifications
   const query = useQuery({
@@ -89,7 +97,9 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
       // Map expiry alerts to notifications
       const expiryNotifs: Notification[] = alerts.map(
         (alert: ExpiryAlert): Notification => ({
-          id: `expiry-${alert.entity_id}-${alert.document_type}`,
+          // entity_type is part of the id: clients, family members and
+          // documents each number their rows from their own sequence.
+          id: `expiry-${alert.entity_type}-${alert.entity_id}-${alert.document_type}`,
           type: "expiry",
           title: `${alert.entity_name} - ${alert.document_type}`,
           message:
@@ -142,25 +152,47 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
     staleTime: 60 * 1000, // 1 minute
   });
 
-  // Update unread count
-  useEffect(() => {
-    if (query.data) {
-      setUnreadCount(query.data.filter((n) => !n.read).length);
-    }
+  const notifications = useMemo(
+    () =>
+      (query.data || []).map((n) => {
+        if (n.read) return n;
+        const ack = readAcks.get(n.id);
+        if (ack === undefined) return n;
+        if (n.type === "portal_upload" && ack !== n.createdAt) return n;
+        return { ...n, read: true };
+      }),
+    [query.data, readAcks],
+  );
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications],
+  );
+
+  const markAsRead = useCallback(
+    (notificationId: string) => {
+      const item = (query.data || []).find((n) => n.id === notificationId);
+      const createdAt = item?.createdAt ?? "";
+      setReadAcks((prev) => {
+        if (prev.get(notificationId) === createdAt) return prev;
+        const next = new Map(prev);
+        next.set(notificationId, createdAt);
+        return next;
+      });
+    },
+    [query.data],
+  );
+
+  const markAllAsRead = useCallback(() => {
+    setReadAcks((prev) => {
+      const next = new Map(prev);
+      for (const n of query.data || []) next.set(n.id, n.createdAt);
+      return next;
+    });
   }, [query.data]);
 
-  // Mark as read (mock - just removes from count)
-  const markAsRead = useCallback((notificationId: string) => {
-    setUnreadCount((prev) => Math.max(0, prev - 1));
-  }, []);
-
-  // Mark all as read
-  const markAllAsRead = useCallback(() => {
-    setUnreadCount(0);
-  }, []);
-
   return {
-    notifications: query.data || [],
+    notifications,
     unreadCount,
     isLoading: query.isLoading,
     isError: query.isError,

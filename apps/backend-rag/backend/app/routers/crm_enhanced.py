@@ -9,20 +9,21 @@ Provides endpoints for:
 """
 
 import asyncio
-import base64
 import logging
 import re as regex
 from datetime import datetime, timezone
-from difflib import SequenceMatcher
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, field_validator
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.utils.client_pools import can_manage_client_tax_documents, can_write_client
 from backend.app.utils.crm_utils import (
     AvatarUrl,
+    can_create_company,
     extract_json_from_llm_response,
     verify_client_access,
 )
@@ -31,7 +32,6 @@ from backend.core.cache import invalidate_cache
 from backend.services.crm.admin_document_visibility import admin_document_not_team_deleted_clause
 from backend.services.crm.client_attention import build_client_attention, today_wita
 from backend.services.crm.documents import validate_client_document_date
-from backend.services.crm.gender import normalize_gender_lenient
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
@@ -147,17 +147,12 @@ async def _download_drive_file(file_id: str) -> tuple[bytes, str]:
 
 async def _gemini_ocr(image_data: bytes, mime_type: str, prompt: str) -> str:
     """
-    Run OCR on image data.
-    Strategy:
-      1. Ollama qwen2.5vl:7b (local, free, confirmed working for passports)
-      2. Gemini CLI (free via Ultra subscription)
-      3. Gemini API (paid, fast fallback)
+    Run OCR on image data, LOCAL ONLY (Ollama qwen2.5vl:7b).
+    The Gemini CLI and Gemini API tiers were removed (owner order 2026-11-27):
+    when local vision is unavailable the call raises and the caller degrades.
     Returns raw text response from the model.
     """
-    import asyncio
     import base64 as _base64
-    import shutil
-    import tempfile
 
     # --- Attempt 1: Ollama qwen2.5vl:7b (local, free) ---
     try:
@@ -192,271 +187,36 @@ async def _gemini_ocr(image_data: bytes, mime_type: str, prompt: str) -> str:
                         f"OCR via Ollama {_OLLAMA_VISION_MODEL} (local): {len(content)} chars",
                     )
                     return content
-                logger.warning("Ollama vision returned empty, falling back to Gemini")
+                logger.warning("Ollama vision returned empty; cloud OCR fallback is permanently disabled")
     except Exception as _e:
-        logger.warning("Ollama vision error: %s, falling back to Gemini", type(_e).__name__)
+        logger.warning("Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__)
 
-    # --- PII sovereignty gate (SYMBIOSIS Law 2 / UU PDP Art. 56) ---
-    # Both fallback tiers below (Gemini CLI + Gemini API) send the document image
-    # (passport/KTP/NPWP/akta/visa) to Google = cross-border PII transfer. Block
-    # unless OCR_ALLOW_CLOUD_VISION=true (default false). When blocked, degrade to
-    # the no-result path so the caller falls back to local/manual handling — never
-    # send the document to the cloud.
-    from backend.services.multimodal.cloud_vision_gate import (
-        cloud_vision_allowed,
-        note_cloud_ocr_blocked,
+    # Cloud Gemini OCR is permanently disabled (SYMBIOSIS Law 2 / UU PDP Art. 56):
+    # record the degradation and raise so the caller falls back to manual handling.
+    from backend.services.multimodal.cloud_vision_gate import note_cloud_ocr_blocked
+
+    note_cloud_ocr_blocked("crm_enhanced._gemini_ocr")
+    raise RuntimeError(
+        "Cloud OCR fallback blocked for PII sovereignty (cloud Gemini OCR disabled); "
+        "local Ollama vision unavailable",
     )
 
-    if not cloud_vision_allowed():
-        note_cloud_ocr_blocked("crm_enhanced._gemini_ocr")
-        raise RuntimeError(
-            "Cloud OCR fallback blocked for PII sovereignty (OCR_ALLOW_CLOUD_VISION=false); "
-            "local Ollama vision unavailable",
-        )
 
-    # --- Attempt 2: Gemini CLI (free via Ultra subscription) ---
-    gemini_path = shutil.which("gemini")
-    if gemini_path:
-        try:
-            # Determine file extension from mime type
-            ext_map = {
-                "image/jpeg": ".jpg",
-                "image/png": ".png",
-                "image/webp": ".webp",
-                "application/pdf": ".pdf",
-            }
-            ext = ext_map.get(mime_type, ".jpg")
+async def _auto_ocr_passport(
+    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
+) -> dict:
+    """Process the pending job for this exact CRM document."""
+    from backend.services.documents.passport_ocr_jobs import review_untyped
+    from backend.services.documents.passport_ocr_processing import process_one
 
-            with tempfile.NamedTemporaryFile(suffix=ext, delete=False, dir="/tmp") as f:
-                f.write(image_data)
-                tmp_path = f.name
-
-            try:
-                cli_prompt = (
-                    f"Use read_file to read the image at {tmp_path}. "
-                    f"{prompt} Return JSON only, null for missing fields."
-                )
-                process = await asyncio.create_subprocess_exec(
-                    gemini_path,
-                    "-p",
-                    cli_prompt,
-                    "-o",
-                    "text",
-                    "--yolo",
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    cwd="/tmp",
-                )
-                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=90)
-
-                if process.returncode == 0 and stdout:
-                    response_text = stdout.decode("utf-8", errors="replace").strip()
-                    # Remove the "Shell cwd was reset" line if present
-                    lines = [
-                        line
-                        for line in response_text.split("\n")
-                        if not line.startswith("Shell cwd was reset")
-                    ]
-                    response_text = "\n".join(lines).strip()
-                    if response_text:
-                        logger.info(f"OCR via Gemini CLI (free): {len(response_text)} chars")
-                        return response_text
-                    logger.warning("Gemini CLI returned empty response, falling back to API")
-                else:
-                    logger.warning(
-                        "Gemini CLI failed (rc=%s, stderr %d bytes)",
-                        process.returncode,
-                        len(stderr or b""),
-                    )
-            finally:
-                import os
-
-                os.unlink(tmp_path)
-
-        except asyncio.TimeoutError:
-            logger.warning("Gemini CLI timed out (90s), falling back to API")
-            try:
-                import os
-
-                os.unlink(tmp_path)
-            except Exception as e:
-                logger.debug("Could not remove temp file %s: %s", tmp_path, type(e).__name__)
-        except Exception as e:
-            logger.warning("Gemini CLI error: %s, falling back to API", type(e).__name__)
-
-    # --- Attempt 2: Gemini API (paid, fast) ---
-    from backend.llm.genai_client import GENAI_AVAILABLE, get_genai_client
-
-    if not GENAI_AVAILABLE:
-        raise RuntimeError("Neither Gemini CLI nor Gemini API available")
-
-    genai_client = get_genai_client()
-    if not genai_client.is_available:
-        raise RuntimeError("Gemini not configured")
-
-    contents = [
-        prompt,
-        {
-            "inline_data": {
-                "mime_type": mime_type,
-                "data": base64.b64encode(image_data).decode(),
-            },
-        },
-    ]
-
-    result = await genai_client.generate_content(
-        contents=contents,
-        model="gemini-2.5-flash",
-        max_output_tokens=4096,
-    )
-
-    response_text = result.get("text", "")
-    logger.info(f"OCR via Gemini API (paid): {len(response_text)} chars")
-    return response_text
-
-
-async def _auto_ocr_passport(db_pool: Any, client_id: int, file_id: str) -> dict:
-    """
-    Automatically run OCR on passport image and update client record.
-    Runs in background after document upload.
-    Uses the shared app-level pool passed in to avoid connection churn.
-    """
-    try:
-        # Get client name for verification
-        async with db_pool.acquire() as conn:
-            client = await conn.fetchrow(
-                "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL", client_id
-            )
-            if not client:
-                return {"success": False, "error": "Client not found"}
-            existing_name = client["full_name"]
-
-        # Download from Drive + OCR (CLI free → API fallback)
-        image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this passport: passport_number, expiry_date (YYYY-MM-DD), full_name, gender (M/F), date_of_birth (YYYY-MM-DD), birthplace, nationality, confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info(
-            "Auto OCR passport response for client %s: %d chars", client_id, len(response_text)
-        )
-
-        # Parse JSON (handles code fences and chain-of-thought)
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error(
-                "Auto OCR JSON parsing failed for client %s (%d chars)",
-                client_id,
-                len(response_text),
-            )
-            return {"success": False, "error": "Could not parse OCR response"}
-
-        # Normalize date formats (DD-MM-YYYY → YYYY-MM-DD)
-        for date_field in ["expiry_date", "date_of_birth"]:
-            if extracted.get(date_field):
-                date_str = extracted[date_field]
-                if regex.match(r"\d{2}-\d{2}-\d{4}", date_str):
-                    parts = date_str.split("-")
-                    extracted[date_field] = f"{parts[2]}-{parts[1]}-{parts[0]}"
-
-        # Normalize gender (MALE/FEMALE → M/F)
-        if "gender" in extracted:
-            extracted["gender"] = normalize_gender_lenient(extracted.get("gender"))
-
-        # Name match verification
-        name_match_ratio = None
-        if extracted.get("full_name") and existing_name:
-            ratio = SequenceMatcher(
-                None,
-                existing_name.upper().replace(",", " ").split(),
-                extracted["full_name"].upper().replace(",", " ").split(),
-            ).ratio()
-            name_match_ratio = ratio
-
-        # Prepare OCR data
-        ocr_data = {
-            "extracted_at": datetime.now(timezone.utc).isoformat(),
-            "auto_triggered": True,
-            "raw_response": extracted,
-            "file_id": file_id,
-            "confidence": extracted.get("confidence", 0.0),
-            "name_match_ratio": name_match_ratio,
-        }
-
-        # Update client record
-        async with db_pool.acquire() as conn:
-            update_parts = ["passport_ocr_data = $1::text::jsonb"]
-            # Use to_jsonb for asyncpg JSONB compatibility (handles Decimal, datetime, UUID)
-            params = [to_jsonb(ocr_data)]
-            param_idx = 2
-
-            if extracted.get("passport_number"):
-                update_parts.append(f"passport_number = ${param_idx}")
-                params.append(extracted["passport_number"])
-                param_idx += 1
-
-            if extracted.get("expiry_date"):
-                try:
-                    expiry = datetime.strptime(extracted["expiry_date"], "%Y-%m-%d").date()
-                    validate_client_document_date(expiry)
-                    update_parts.append(f"passport_expiry = ${param_idx}")
-                    params.append(expiry)
-                    param_idx += 1
-                except ValueError:
-                    logger.debug(
-                        "Skipping invalid passport expiry_date format for client %s", client_id
-                    )
-
-            ocr_gender = normalize_gender_lenient(extracted.get("gender"))
-            if ocr_gender:
-                update_parts.append(f"gender = ${param_idx}")
-                params.append(ocr_gender)
-                param_idx += 1
-
-            if extracted.get("date_of_birth"):
-                try:
-                    dob = datetime.strptime(extracted["date_of_birth"], "%Y-%m-%d").date()
-                    update_parts.append(f"date_of_birth = ${param_idx}")
-                    params.append(dob)
-                    param_idx += 1
-                except ValueError:
-                    logger.debug("Skipping invalid date_of_birth format for client %s", client_id)
-
-            if extracted.get("birthplace"):
-                update_parts.append(f"birthplace = ${param_idx}")
-                params.append(extracted["birthplace"])
-                param_idx += 1
-
-            if extracted.get("nationality"):
-                update_parts.append(f"nationality = ${param_idx}")
-                params.append(extracted["nationality"])
-                param_idx += 1
-
-            params.append(client_id)
-            update_sql = f"""
-                UPDATE clients SET {", ".join(update_parts)}, updated_at = NOW()
-                WHERE id = ${param_idx}
-            """
-            await conn.execute(update_sql, *params)
-
-        # The passport NUMBER used to be interpolated here. It is a UU PDP
-        # identity document field, and a log line is not a private surface:
-        # Sentry's LoggingIntegration turns every `logger.info` into a
-        # breadcrumb, and an unlabelled `": X1234567"` has nothing for the
-        # `_redact_string` hook to anchor on (pinned by
-        # `test_known_gap_an_unlabelled_passport_number_has_no_anchor`).
-        # What the operator actually needs from this line is whether the OCR
-        # found the field, not what it said.
-        logger.info(
-            "Auto OCR completed for client %s (passport_number extracted: %s)",
-            client_id,
-            bool(extracted.get("passport_number")),
-        )
-        return {"success": True, "extracted": extracted}
-
-    except Exception as e:
-        logger.error("Auto OCR failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+    if doc_id is None:
+        return {"success": False, "status": "missing_document"}
+    result = await process_one(db_pool, doc_id=doc_id, client_id=client_id, file_id=file_id)
+    if result["status"] == "not_claimed" and await review_untyped(
+        db_pool, doc_id=doc_id, client_id=client_id, file_id=file_id
+    ):
+        return {"success": False, "status": "review"}
+    return result
 
 
 async def _auto_ocr_visa(
@@ -464,7 +224,8 @@ async def _auto_ocr_visa(
 ) -> dict:
     """
     OCR on visa/KITAS/KITAP document → extract visa_type, expiry, number.
-    Updates documents.expiry_date and documents.ocr_extracted_data.
+    Updates documents.expiry_date and documents.ocr_extracted_data, then syncs
+    the client's visa fields unless the document belongs to a family member.
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
@@ -572,18 +333,32 @@ async def _auto_ocr_visa(
                 sync_idx += 1
 
             if sync_parts:
-                sync_params.append(client_id)
-                await conn.execute(
-                    f"UPDATE clients SET {', '.join(sync_parts)}, updated_at = NOW() WHERE id = ${sync_idx}",
+                # The client's visa fields describe the client's OWN permit. A
+                # document of a family member (`family_member_id` set) keeps its
+                # OCR on the document only: the guard sits in the same statement,
+                # so it holds whichever caller ran the OCR. No doc_id (NULL)
+                # matches no document and keeps the client sync as before.
+                sync_params.extend([client_id, doc_id])
+                result = await conn.execute(
+                    f"UPDATE clients SET {', '.join(sync_parts)}, updated_at = NOW() "
+                    f"WHERE id = ${sync_idx} AND NOT EXISTS ("
+                    f"SELECT 1 FROM documents WHERE id = ${sync_idx + 1} "
+                    "AND family_member_id IS NOT NULL)",
                     *sync_params,
                 )
-                logger.info(
-                    "Synced visa OCR to client %s: type=%s, expiry=%s, sponsor=%s",
-                    client_id,
-                    bool(visa_type),
-                    bool(expiry_date_parsed),
-                    bool(sponsor),
-                )
+                if result == "UPDATE 0":
+                    logger.info(
+                        "Visa OCR not synced to client %s: family member document or no client row",
+                        client_id,
+                    )
+                else:
+                    logger.info(
+                        "Synced visa OCR to client %s: type=%s, expiry=%s, sponsor=%s",
+                        client_id,
+                        bool(visa_type),
+                        bool(expiry_date_parsed),
+                        bool(sponsor),
+                    )
 
         logger.info(
             "Auto OCR visa completed for client %s (visa_type extracted: %s)",
@@ -683,7 +458,8 @@ async def _auto_ocr_npwp(
 ) -> dict:
     """
     OCR on NPWP (tax ID) document → extract NPWP number, address, KPP.
-    Updates clients or companies table.
+    Fills the linked company's empty NPWP, or the client's custom_fields when
+    there is no company; a family member's document updates neither.
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
@@ -720,35 +496,63 @@ async def _auto_ocr_npwp(
                     doc_id,
                 )
 
-            # Update client NPWP fields
+            # Update client NPWP fields. A family member's document carries the
+            # family member's NPWP, so its OCR stays on the document only: each
+            # write below skips a document with `family_member_id`, in the same
+            # statement, whichever caller ran the OCR. No doc_id (NULL) matches
+            # no document and keeps the write as before.
             if extracted.get("npwp_number"):
                 # Check if this is a company NPWP (linked company exists)
                 company = await conn.fetchrow(
                     """SELECT c.id FROM companies c
                     JOIN client_company_links ccl ON ccl.company_id = c.id
-                    WHERE ccl.client_id = $1 LIMIT 1""",
+                    WHERE ccl.client_id = $1 ORDER BY c.id LIMIT 1""",
                     client_id,
                 )
                 if company:
-                    update_parts = ["npwp_company = $1"]
-                    params: list[Any] = [extracted["npwp_number"]]
-                    param_idx = 2
-                    params.append(company["id"])
-                    await conn.execute(
-                        f"UPDATE companies SET {', '.join(update_parts)}, updated_at = NOW() WHERE id = ${param_idx}",
-                        *params,
-                    )
+                    # Fill an empty company NPWP; never replace one already set.
+                    try:
+                        result = await conn.execute(
+                            """UPDATE companies SET npwp_company = $1, updated_at = NOW()
+                            WHERE id = $2
+                              AND (npwp_company IS NULL OR npwp_company = '')
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM documents
+                                  WHERE id = $3 AND family_member_id IS NOT NULL
+                              )""",
+                            extracted["npwp_number"],
+                            company["id"],
+                            doc_id,
+                        )
+                        if result == "UPDATE 0":
+                            logger.info(
+                                "NPWP OCR not written to company %s: family member document "
+                                "or NPWP already set",
+                                company["id"],
+                            )
+                    except asyncpg.UniqueViolationError:
+                        # npwp_company is unique: another company already holds
+                        # this NPWP. The value stays out of the log.
+                        logger.warning(
+                            "NPWP OCR not written to company %s: NPWP already used by another company",
+                            company["id"],
+                        )
                 else:
                     # Personal NPWP → update clients custom_fields
                     await conn.execute(
                         """UPDATE clients
                         SET custom_fields = COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb,
                             updated_at = NOW()
-                        WHERE id = $2""",
+                        WHERE id = $2
+                          AND NOT EXISTS (
+                              SELECT 1 FROM documents
+                              WHERE id = $3 AND family_member_id IS NOT NULL
+                          )""",
                         to_jsonb(
                             {"npwp": extracted["npwp_number"], "kpp": extracted.get("kpp_name")},
                         ),
                         client_id,
+                        doc_id,
                     )
 
         logger.info(
@@ -1126,11 +930,27 @@ class ClientProfileUpdate(BaseModel):
 # ============================================
 
 
+def _optional_request_auth_method(request: Request) -> str | None:
+    """Read HybridAuthMiddleware's auth_method/auth_type when present on the HTTP request."""
+    state_user = getattr(request.state, "user", None)
+    if isinstance(state_user, dict):
+        method = state_user.get("auth_method")
+        if isinstance(method, str) and method.strip():
+            return method.strip()
+        # Middleware authenticated this request without a recognized auth_method: fail closed.
+        return "unknown"
+    auth_type = getattr(request.state, "auth_type", None)
+    if isinstance(auth_type, str) and auth_type.strip():
+        return auth_type.strip()
+    return None
+
+
 @router.get("/clients/{client_id}/profile")
 async def get_client_profile(
     client_id: int,
     pool: Any = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
+    request_auth_method: str | None = Depends(_optional_request_auth_method),
 ) -> dict[str, Any]:
     """
     Get enhanced client profile with family members, documents, and expiry alerts.
@@ -1148,7 +968,7 @@ async def get_client_profile(
                 assigned_to, tax_consultant, address, notes, tags, custom_fields,
                 first_contact_date, last_interaction_date,
                 birthplace, npwp, nib, lead_source,
-                created_at, updated_at
+                created_at, updated_at, created_by
             FROM clients
             WHERE id = $1 AND deleted_at IS NULL
             """,
@@ -1157,6 +977,23 @@ async def get_client_profile(
 
         if not client:
             raise HTTPException(status_code=404, detail="Client not found")
+
+        viewer_can_write = can_write_client(
+            current_user, client.get("assigned_to"), client.get("created_by")
+        )
+        # Direct unit tests omit `request_auth_method` and receive the unresolved Depends marker.
+        tax_doc_user = (
+            {**current_user, "auth_method": request_auth_method}
+            if isinstance(request_auth_method, str)
+            else current_user
+        )
+        viewer_can_manage_tax_documents = can_manage_client_tax_documents(
+            tax_doc_user,
+            client.get("assigned_to"),
+            client.get("created_by"),
+            client.get("tax_consultant"),
+        )
+        client = {k: v for k, v in dict(client).items() if k != "created_by"}
 
         # Get family members
         family_members = await conn.fetch(
@@ -1394,6 +1231,9 @@ async def get_client_profile(
 
         return {
             "client": dict(client),
+            "viewer_can_write": viewer_can_write,
+            "viewer_can_create_company": can_create_company(current_user),
+            "viewer_can_manage_tax_documents": viewer_can_manage_tax_documents,
             "family_members": [dict(fm) for fm in family_members],
             "documents": documents_out,
             "expiry_alerts": [dict(a) for a in expiry_alerts],

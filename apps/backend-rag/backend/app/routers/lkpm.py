@@ -63,6 +63,9 @@ LKPM_ASSIGNEES: set[str] = {
     # handover ("Handle BY: Krisna"). He doesn't have a .tax@ sub-alias,
     # so we whitelist his main inbox.
     "krisna@balizero.com",
+    # Owner decision 2026-11-18: Dea and Candra join the LKPM team (main inbox, no .tax@ alias, like Krisna).
+    "dea@balizero.com",
+    "candra@balizero.com",
 }
 
 
@@ -353,7 +356,10 @@ async def get_draft(
     else:
         raise HTTPException(status_code=404, detail="Draft not found")
 
-    draft = await service.get_draft(client_id, quarter, year)
+    if role == "client":
+        draft = await service.get_draft_for_portal_client(client_id, quarter, year)
+    else:
+        draft = await service.get_draft(client_id, quarter, year)
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
     return {"success": True, "draft": draft.model_dump()}
@@ -488,6 +494,8 @@ async def mark_submitted(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
     """Team marks LKPM as submitted to OSS."""
+    from backend.services.compliance.lkpm_service import LKPMSubmissionConflict
+
     actor = _require_lkpm_staff(current_user)
     actor_email = str(actor.get("email") or "").strip().lower()
     service = _get_service(db_pool)
@@ -496,6 +504,8 @@ async def mark_submitted(
         # for audit attribution: the authenticated principal owns the mutation.
         _ = submitted_by
         return await service.mark_submitted(draft_id, actor_email)
+    except LKPMSubmissionConflict as e:
+        raise HTTPException(status_code=409, detail=e.detail) from e
     except LookupError as e:
         raise HTTPException(status_code=404, detail="LKPM draft not found") from e
     except Exception as e:
@@ -787,7 +797,7 @@ async def assign_lkpm_report(
     """
     Assign (or unassign) an LKPM report to a tax consultant.
 
-    RBAC: any CRM admin OR any of the 5 tax consultants in LKPM_ASSIGNEES.
+    RBAC: any CRM admin OR anyone in LKPM_ASSIGNEES.
     The tax team is collaborative — Veronika/Kadek/Dewa Ayu/Angel/Faisha
     can re-route reports between themselves without going through an admin.
     Users outside both groups get 403.
@@ -841,6 +851,7 @@ async def assign_lkpm_report(
 @router.get("/credentials/{client_id}", response_model=dict)
 async def get_oss_credentials(
     client_id: int,
+    company_id: int | None = Query(None, description="The company whose OSS login is asked for"),
     current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
@@ -862,7 +873,7 @@ async def get_oss_credentials(
     is_admin = is_crm_admin(current_user)
     is_tax_consultant = user_email in LKPM_ASSIGNEES
 
-    # The tax team is collaborative: any of the 5 tax consultants can read
+    # The tax team is collaborative: anyone in LKPM_ASSIGNEES can read
     # credentials for any PMA, regardless of who is assigned to a specific
     # report. Avoids the catch-22 where consultants couldn't read until an
     # admin assigned them. Admins also pass.
@@ -872,23 +883,50 @@ async def get_oss_credentials(
             detail="Not authorized to view OSS credentials",
         )
 
+    # One client can report for several companies, each with its own OSS login
+    # (the config is unique per client AND company): the row is chosen by company,
+    # never left to the order the database returns rows in.
     async with db_pool.acquire() as conn:
-        cfg = await conn.fetchrow(
+        configs = await conn.fetch(
             """
-            SELECT oss_username, oss_password, oss_creds_updated_at, oss_creds_updated_by, company_name
+            SELECT company_id, oss_username, oss_password, oss_creds_updated_at,
+                   oss_creds_updated_by, company_name
             FROM lkpm_client_config
             WHERE client_id = $1
+            ORDER BY company_id NULLS FIRST
             """,
             client_id,
         )
-        if not cfg:
+    if not configs:
+        raise HTTPException(
+            status_code=404, detail=f"LKPM config for client_id={client_id} not found"
+        )
+    unnamed = [row for row in configs if row["company_id"] is None]
+    if company_id is not None:
+        cfg = next((row for row in configs if row["company_id"] == company_id), None)
+        if cfg is None and len(configs) == 1 and unnamed:
+            # The client's only config names no company: it is that client's one login.
+            cfg = configs[0]
+        if cfg is None:
             raise HTTPException(
-                status_code=404, detail=f"LKPM config for client_id={client_id} not found"
+                status_code=404,
+                detail=f"LKPM config for client_id={client_id} and company_id={company_id} not found",
             )
+    elif len(configs) == 1:
+        cfg = configs[0]
+    elif len(unnamed) == 1:
+        # A report with no company is paired with the config that names none.
+        cfg = unnamed[0]
+    else:
+        raise HTTPException(
+            status_code=409,
+            detail="This client has LKPM configurations for several companies: name the company",
+        )
 
     return {
         "success": True,
         "client_id": client_id,
+        "company_id": cfg["company_id"],
         "company_name": cfg["company_name"],
         "oss_username": cfg["oss_username"],
         "oss_password": cfg["oss_password"],

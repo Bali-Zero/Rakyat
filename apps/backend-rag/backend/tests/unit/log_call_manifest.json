@@ -347,6 +347,29 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "correct_document_request_text",
+   "target": "logger.info",
+   "message": "'Document request %s text corrected on practice %s'",
+   "args": [
+    "request_id",
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "correct_document_request_text",
+   "target": "logger.error",
+   "message": "'Failed to correct a document request text: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "create_practice",
    "target": "log_database_operation",
    "message": "'CREATE'",
@@ -394,6 +417,29 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "decide_document_request",
+   "target": "logger.info",
+   "message": "'Document request %s decided: %s'",
+   "args": [
+    "request_id",
+    "payload.decision"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "decide_document_request",
+   "target": "logger.error",
+   "message": "'Failed to decide a document request: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "delete_practice",
    "target": "log_success",
    "message": "'Deleted (soft) practice'",
@@ -436,6 +482,17 @@
    "message": "'RBAC: Practice %s not visible to caller'",
    "args": [
     "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "get_practice_document_requests",
+   "target": "logger.error",
+   "message": "'Failed to get document requests: %s'",
+   "args": [
+    "type(e).__name__"
    ],
    "fields": {},
    "exc_info": null
@@ -494,6 +551,75 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "reopen_document_request",
+   "target": "logger.info",
+   "message": "'Document request %s reopened (card row removed: %s)'",
+   "args": [
+    "request_id",
+    "answer['card_document_removed']"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "reopen_document_request",
+   "target": "logger.error",
+   "message": "'Failed to reopen a document request: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "request_additional_document",
+   "target": "logger.info",
+   "message": "'Document request %s made on practice %s'",
+   "args": [
+    "created.request_id",
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "request_additional_document",
+   "target": "logger.warning",
+   "message": "'Document request %s: stats cache not invalidated (%s)'",
+   "args": [
+    "created.request_id",
+    "type(cache_error).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "request_additional_document",
+   "target": "logger.error",
+   "message": "'Failed to request a document: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "review_document_requests",
+   "target": "logger.error",
+   "message": "'Failed to list document requests: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "update_practice",
    "target": "logger.warning",
    "message": "'Discount audit append failed for practice %s: %s'",
@@ -509,17 +635,6 @@
    "function": "update_practice",
    "target": "logger.info",
    "message": "'🚀 Invoice automation triggered for practice %s'",
-   "args": [
-    "practice_id"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
-   "function": "update_practice",
-   "target": "logger.info",
-   "message": "'🚀 Process completion automation triggered for practice %s'",
    "args": [
     "practice_id"
    ],
@@ -637,6 +752,18 @@
   },
   {
    "file": "app/services/hr/hr_service.py",
+   "function": "HRService._approve_bonus_run_tx",
+   "target": "logger.info",
+   "message": "'Bonus run %s approved: %s rows reserved'",
+   "args": [
+    "month",
+    "totals['reserved_count']"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/services/hr/hr_service.py",
    "function": "HRService._my_attendance",
    "target": "logger.warning",
    "message": "'my overview: clock-in view unreadable (%s)'",
@@ -707,6 +834,17 @@
    "args": [
     "row['id']",
     "employee_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/services/hr/hr_service.py",
+   "function": "HRService.mark_bonus_run_paid",
+   "target": "logger.info",
+   "message": "'Bonus run %s marked paid'",
+   "args": [
+    "month"
    ],
    "fields": {},
    "exc_info": null

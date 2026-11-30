@@ -4,7 +4,6 @@ Integrates with AutonomousScheduler for automatic incremental KG updates
 """
 
 import asyncio
-import hashlib
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -59,43 +58,7 @@ class KGIncrementalBuilder:
         self._gemini_client: Any | None = None
 
     def _get_gemini_client(self) -> Any | None:
-        """Get or create Gemini client using Google AI Studio"""
-        if self._gemini_client is None:
-            try:
-                from google import genai
-
-                # Prefer a KG-dedicated key (KG_GOOGLE_API_KEY) so this feeder can
-                # be moved to an isolated Gemini project/key without touching the
-                # WhatsApp bot's shared GOOGLE_API_KEY. Falls back to the shared
-                # settings chain until KG_GOOGLE_API_KEY is set anywhere (additive,
-                # no behavior change until then).
-                api_key = (
-                    os.environ.get("KG_GOOGLE_API_KEY")
-                    or settings.google_api_key
-                    or settings.google_ai_studio_key
-                    or settings.google_imagen_api_key
-                )
-
-                if not api_key:
-                    logger.warning("⚠️ GOOGLE_API_KEY not set - KG extraction will be skipped")
-                    return None
-
-                # Initialize with Google AI Studio API key
-                self._gemini_client = genai.Client(api_key=api_key)
-                # Log a non-reversible fingerprint, never the key material, so we can
-                # still verify (e.g. against the WhatsApp bot's key) WHICH key is in
-                # use without leaking it in clear text (CodeQL #4019).
-                key_fp = hashlib.sha256(api_key.encode()).hexdigest()[:8] if api_key else "none"
-                logger.info(
-                    "✅ Gemini client initialized with Google AI Studio (key fp=%s)", key_fp
-                )
-            except ImportError:
-                logger.warning("⚠️ google-genai SDK not available")
-                return None
-            except Exception as e:
-                logger.error("❌ Failed to initialize Gemini client: %s", e)
-                return None
-
+        """Gemini KG extraction is retired (Wave 2 Stage 3). Returns injected client or None."""
         return self._gemini_client
 
     async def get_processed_chunk_ids(self) -> set[str]:
@@ -330,9 +293,17 @@ async def _persist_kg_verdict(db_pool: asyncpg.Pool, stats: dict[str, Any]) -> N
     """Upsert the last-run verdict so liveness is a DB probe, not a log grep."""
     import json
 
+    status = stats.get("status")
+    if (
+        status is None
+        and stats.get("collections_failed")
+        and not stats.get("collections_processed")
+    ):
+        status = "failed"
+
     payload = {
         "ran_at": datetime.now(timezone.utc).isoformat(),
-        "status": stats.get("status", "ok"),
+        "status": status or "ok",
         "collections_processed": stats.get("collections_processed"),
         "total_chunks": stats.get("total_chunks"),
         "total_entities": stats.get("total_entities"),
@@ -350,6 +321,33 @@ async def _persist_kg_verdict(db_pool: asyncpg.Pool, stats: dict[str, Any]) -> N
     )
 
 
+# A verdict with one of these statuses records a run that did no work: it is
+# stored for whoever reads the row, and it does not count for the cadence.
+_KG_RUN_DID_NOT_WORK = frozenset({"skipped", "error", "failed"})
+
+
+def _verdict_status(raw: Any) -> str | None:
+    """Status of a stored verdict, whatever shape the driver hands the value in.
+
+    The column comes back as text, as a dict when the pool has a JSON codec,
+    or as text encoded twice. A value that cannot be read has no status, and a
+    verdict without a status counts as a run: an unreadable row must never
+    turn the daily build into an hourly one.
+    """
+    import json
+
+    value = raw
+    for _ in range(2):
+        if not isinstance(value, str):
+            break
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    status = value.get("status") if isinstance(value, dict) else None
+    return status if isinstance(status, str) else None
+
+
 async def _get_last_kg_run_ts(db_pool: asyncpg.Pool) -> datetime | None:
     """Read the cadence-driving timestamp: when did a run last persist a verdict?
 
@@ -359,13 +357,22 @@ async def _get_last_kg_run_ts(db_pool: asyncpg.Pool) -> datetime | None:
     Returns None if no verdict has ever been persisted, or if the read
     itself fails (fail-open: treated as "never ran" by the caller, same
     fail-open philosophy as `_acquire_task_lock` on Redis errors).
+    A verdict of a run that did no work (skipped, error, failed) is not a run.
     """
     try:
         async with db_pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT updated_at FROM system_settings WHERE key = 'kg_incremental_last'",
+                "SELECT value, updated_at FROM system_settings WHERE key = 'kg_incremental_last'",
             )
-            return row["updated_at"] if row else None
+            if not row:
+                return None
+            try:
+                raw = row["value"]
+            except KeyError:
+                raw = None
+            if _verdict_status(raw) in _KG_RUN_DID_NOT_WORK:
+                return None
+            return row["updated_at"]
     except Exception as e:
         logger.error("[kg-incremental] failed to read last-run timestamp: %s", e)
         return None

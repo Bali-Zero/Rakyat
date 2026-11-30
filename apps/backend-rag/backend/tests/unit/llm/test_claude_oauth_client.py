@@ -10,7 +10,6 @@ wherever a test needs a cascade.
 from __future__ import annotations
 
 import asyncio
-import importlib
 import time
 from typing import Any
 
@@ -785,19 +784,96 @@ async def test_complete_async_argv_is_hardened(
         await mod.complete_async("ping", model="--evil-flag")
 
 
+@pytest.mark.asyncio
+async def test_complete_async_max_output_tokens_reaches_the_child_env(
+    monkeypatch: pytest.MonkeyPatch,
+    clear_oauth_env: None,
+) -> None:
+    from backend.llm import claude_oauth_client as mod
+
+    _seat(monkeypatch, 1, "tok1")
+    monkeypatch.delenv("CLAUDE_CODE_MAX_OUTPUT_TOKENS", raising=False)
+    envs: list[dict[str, str]] = []
+
+    async def fake_create(*args: Any, **kwargs: Any) -> Any:
+        envs.append(dict(kwargs["env"]))
+        return _fake_proc(stdout=b"ok", returncode=0)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+
+    await mod.complete_async("ping", max_output_tokens=8192)
+    await mod.complete_async("ping")
+
+    assert envs[0].get("CLAUDE_CODE_MAX_OUTPUT_TOKENS") == "8192"
+    assert "CLAUDE_CODE_MAX_OUTPUT_TOKENS" not in envs[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [0, -1, True, "8192", 128001])
+async def test_complete_async_rejects_a_bad_max_output_tokens_before_any_subprocess(
+    monkeypatch: pytest.MonkeyPatch,
+    clear_oauth_env: None,
+    bad: Any,
+) -> None:
+    from backend.llm import claude_oauth_client as mod
+
+    _seat(monkeypatch, 1, "tok1")
+    started: list[Any] = []
+
+    async def fake_create(*args: Any, **kwargs: Any) -> Any:
+        started.append(args)
+        return _fake_proc(stdout=b"ok", returncode=0)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+
+    with pytest.raises(ValueError):
+        await mod.complete_async("ping", max_output_tokens=bad)
+    assert started == []
+
+
 def test_module_imports_without_anthropic_sdk() -> None:
     """Integrity test: the OAuth client must not import the Anthropic SDK.
 
     The entire point of this module is to remove the SDK dependency for
-    Claude calls.
+    Claude calls. The import runs in a fresh interpreter with the SDK
+    blocked, so this test never re-executes the module the other tests
+    hold: a reload here gave it new exception classes, and code that had
+    bound the old ones stopped catching what it raised.
     """
-    import backend.llm.claude_oauth_client as mod
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
 
-    importlib.reload(mod)
+    backend_root = Path(__file__).resolve().parents[4]
+    script = "import sys\nsys.modules['anthropic'] = None\nimport backend.llm.claude_oauth_client\n"
+    # The timeout is a failure ceiling, not a performance assertion.
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=backend_root,
+        env={**os.environ, "PYTHONPATH": "."},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
 
-    src = open(mod.__file__).read()
+    src = (backend_root / "backend" / "llm" / "claude_oauth_client.py").read_text(encoding="utf-8")
     assert "import anthropic" not in src
     assert "from anthropic" not in src
+
+
+def test_the_import_check_leaves_the_loaded_client_as_it_found_it() -> None:
+    from backend.llm import claude_oauth_client as mod
+
+    held = (mod.ClaudeOAuthError, mod.ClaudeOAuthNotAvailable, mod.ClaudeOAuthResponse)
+
+    test_module_imports_without_anthropic_sdk()
+
+    assert mod.ClaudeOAuthError is held[0]
+    assert mod.ClaudeOAuthNotAvailable is held[1]
+    assert mod.ClaudeOAuthResponse is held[2]
 
 
 # ---------------------------------------------------------------------------
@@ -832,6 +908,55 @@ _SCHEMA = {
     "properties": {"domain": {"type": "string"}, "confidence": {"type": "number"}},
     "required": ["domain", "confidence"],
 }
+
+
+def test_json_schema_probe_exception_retries_on_next_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A transient probe failure must not disable structured output forever."""
+    import subprocess
+
+    from backend.llm import claude_oauth_client as mod
+
+    monkeypatch.setattr(mod, "_JSON_SCHEMA_SUPPORTED", None)
+    calls = 0
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise subprocess.TimeoutExpired(argv, 0.01)
+        return subprocess.CompletedProcess(argv, 0, "--json-schema", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    assert mod._cli_supports_json_schema("synthetic-claude") is False
+    assert mod._cli_supports_json_schema("synthetic-claude") is True
+    assert calls == 2
+
+
+@pytest.mark.parametrize(("help_text", "expected"), [("--json-schema", True), ("", False)])
+def test_json_schema_completed_probe_is_memoized(
+    monkeypatch: pytest.MonkeyPatch,
+    help_text: str,
+    expected: bool,
+) -> None:
+    """A completed capability probe, positive or negative, stays memoized."""
+    import subprocess
+
+    from backend.llm import claude_oauth_client as mod
+
+    monkeypatch.setattr(mod, "_JSON_SCHEMA_SUPPORTED", None)
+    calls = 0
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        return subprocess.CompletedProcess(argv, 0, help_text, "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    assert mod._cli_supports_json_schema("synthetic-claude") is expected
+    assert mod._cli_supports_json_schema("synthetic-claude") is expected
+    assert calls == 1
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,5 @@
 import logging
+import traceback
 from datetime import date, datetime
 from typing import Any
 
@@ -103,30 +104,6 @@ class DuplicatePhoneError(Exception):
 logger = logging.getLogger(__name__)
 
 
-def _infer_lead_source(client_data: dict[str, Any]) -> str | None:
-    """Infer CRM lead_source from explicit field or UTM params on landing_page.
-
-    Priority:
-      1. Explicit ``lead_source`` field (caller already classified)
-      2. UTM medium ``whatsapp_cta`` OR utm_source ``whatsapp`` → ``whatsapp_inbound``
-      3. ``landing_page`` present without UTM → ``website_organic``
-      4. Otherwise None (caller must decide)
-
-    Used by Plan A SEO Cell pre-natal Sprint 0 to differentiate web→WhatsApp
-    leads from organic web→form leads. Migration 118 added the supporting
-    ``referrer_url`` and ``landing_page`` columns.
-    """
-    if client_data.get("lead_source"):
-        return client_data["lead_source"]
-
-    landing = client_data.get("landing_page") or ""
-    if "utm_medium=whatsapp_cta" in landing or "utm_source=whatsapp" in landing:
-        return "whatsapp_inbound"
-    if landing:
-        return "website_organic"
-    return None
-
-
 def _normalize_email(value: str | None) -> str | None:
     """Normalize client email before storing it in the CRM table."""
     if value is None:
@@ -144,12 +121,17 @@ def _parse_date(value: str | date | None) -> date | None:
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except (ValueError, TypeError) as exc:
-        # UU PDP audit: malformed date from upstream client payload. Returning
-        # None is safe (column accepts NULL) but the original value must be
-        # traceable for data-quality investigation.
+        # A malformed date from the upstream payload is stored as NULL (the column
+        # accepts it). The value is a birth date or a passport expiry: the line
+        # records that it happened, what kind of value arrived and how long it
+        # was, never the value, in the message or in a structured field.
         logger.debug(
             "client_repository.parse_date_failed",
-            extra={"error_type": type(exc).__name__, "raw": str(value)[:32]},
+            extra={
+                "error_type": type(exc).__name__,
+                "value_type": type(value).__name__,
+                "value_length": len(str(value)),
+            },
         )
         return None
 
@@ -234,18 +216,6 @@ class ClientRepository(BaseRepository):
             # anche il cliente venga rimosso, evitando dati orfani.
             try:
                 # Inserimento del Cliente — tutti i campi dalla tabella clients
-                # SEO attribution (migration 118): referrer_url, landing_page,
-                # first_touch_at populated when present in payload. lead_source
-                # inferred from UTM params on landing_page if caller did not set
-                # it explicitly. See _infer_lead_source above.
-                inferred_lead_source = _infer_lead_source(client_data)
-                first_touch_at = client_data.get("first_touch_at")
-                if first_touch_at and not isinstance(first_touch_at, datetime):
-                    try:
-                        first_touch_at = datetime.fromisoformat(str(first_touch_at))
-                    except (ValueError, TypeError):
-                        first_touch_at = None
-
                 client_query = """
                     INSERT INTO clients (
                         full_name, email, phone, status, client_type,
@@ -254,7 +224,6 @@ class ClientRepository(BaseRepository):
                         tags, custom_fields, created_by,
                         lead_source, service_interest, tax_id,
                         passport_expiry, date_of_birth, company_name,
-                        referrer_url, landing_page, first_touch_at,
                         gender,
                         created_at, updated_at
                     ) VALUES (
@@ -264,8 +233,7 @@ class ClientRepository(BaseRepository):
                         $13, $14, $15,
                         $16, $17, $18,
                         $19, $20, $21,
-                        $22, $23, $24,
-                        $25,
+                        $22,
                         NOW(), NOW()
                     )
                     RETURNING *
@@ -311,15 +279,12 @@ class ClientRepository(BaseRepository):
                     client_data.get("tags", []),
                     client_data.get("custom_fields", {}),
                     client_data.get("created_by"),
-                    inferred_lead_source,
+                    client_data.get("lead_source") or None,
                     client_data.get("service_interest", []),
                     client_data.get("tax_id"),
                     _parse_document_date(client_data.get("passport_expiry")),
                     _parse_date(client_data.get("date_of_birth")),
                     client_data.get("company_name"),
-                    client_data.get("referrer_url"),
-                    client_data.get("landing_page"),
-                    first_touch_at,
                     client_data.get("gender"),
                 )
 
@@ -379,23 +344,29 @@ class ClientRepository(BaseRepository):
                 return client_record
 
             # 3) LOGGING STRUTTURATO PER ECCEZIONI SPECIFICHE
+            # The text of a database error ends with the DETAIL line, which quotes the
+            # stored value, and a traceback ends with that same text: a line names the
+            # kind of failure, the constraint and the place in the code, never a value.
+            except DuplicatePhoneError:
+                # An expected refusal: the router answers it and logs it.
+                raise
             except asyncpg.UniqueViolationError as e:
                 logger.error(
-                    f"Violazione constraint di unicità (es. email duplicata) per {client_data.get('email')}: {e}",
-                    exc_info=True,
+                    "Violazione constraint di unicità nella creazione cliente (vincolo %s)",
+                    getattr(e, "constraint_name", None) or "non indicato",
                 )
                 raise
             except asyncpg.ForeignKeyViolationError as e:
                 logger.error(
-                    "Violazione Foreign Key durante la creazione cliente/compagnia: %s",
-                    e,
-                    exc_info=True,
+                    "Violazione Foreign Key durante la creazione cliente/compagnia (vincolo %s)",
+                    getattr(e, "constraint_name", None) or "non indicato",
                 )
                 raise
             except Exception as e:
                 logger.error(
-                    "Fallimento critico e rollback nella transazione create_client_with_details: %s",
-                    e,
-                    exc_info=True,
+                    "Fallimento critico e rollback nella transazione "
+                    "create_client_with_details (%s)\n%s",
+                    type(e).__name__,
+                    "".join(traceback.format_tb(e.__traceback__)),
                 )
                 raise

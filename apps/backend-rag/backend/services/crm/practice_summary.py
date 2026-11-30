@@ -1,0 +1,247 @@
+"""Whose turn a practice is, computed once from its status and its document slots.
+
+``turn_of`` is a pure function. ``practice_summary`` reads at most two statements, both read-only
+and both filtered on the practice id only, and never selects ``practice_status_log.changed_by``
+(it holds addresses). The answer carries no name, address, note, amount or document label.
+``facts`` is the verified law card of the visa the practice type is linked to, and nothing else
+of that card (``visa_facts``), plus the house's English reading of what its holder may and may not
+do, when the text stored on the visa row is bound to the card that row holds. The first statement
+reads that text through the row as JSON, never by naming the column, so it also runs on a database
+where the column is not there yet.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+STAGE_KEYS = {
+    "inquiry": "inquiry",
+    "waiting_documents": "documents",
+    "sending_invoice": "invoice",
+    "on_process": "processing",
+    "completed": "done",
+    "cancelled": "cancelled",
+}
+ANSWER_COUNTS = ("total", "ready", "to_check", "to_send", "to_prepare")
+_OPEN = ("inquiry", "waiting_documents", "on_process")
+
+PRACTICE_SQL = """
+    SELECT p.id, p.status, s.since,
+           CASE WHEN s.since IS NULL THEN NULL
+                ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - s.since)) / 86400))::int
+           END AS days,
+           sc.active AS card_active, sc.stage AS card_stage,
+           vt.code AS vt_code, vt.verification_status AS vt_status,
+           vt.superseded_by AS vt_superseded_by,
+           vt.valid_until < CURRENT_DATE AS vt_ended,
+           vt.valid_from > CURRENT_DATE AS vt_not_yet,
+           vt.initial_stay_days AS vt_initial_days, vt.extendable AS vt_extendable,
+           vt.max_total_days AS vt_max_days, vt.max_total_months AS vt_max_months,
+           vt.stay_options AS vt_stay_options, vt.entry_type AS vt_entry,
+           vt.sponsor AS vt_sponsor, vt.processing_time_normal AS vt_usual_time,
+           to_jsonb(vt) -> 'house_activities' AS vt_house_activities,
+           ((to_jsonb(vt) -> 'house_activities') ->> 'card_sha256' = vt.card_sha256)
+               IS TRUE AS vt_house_current
+    FROM practices p
+    LEFT JOIN LATERAL (
+        SELECT MAX(l.changed_at) AS since
+        FROM practice_status_log l
+        WHERE l.practice_id = $1 AND l.new_status = p.status
+    ) s ON TRUE
+    LEFT JOIN service_cards sc ON sc.practice_type_id = p.practice_type_id
+    LEFT JOIN visa_types vt ON vt.code = sc.visa_type_code
+    WHERE p.id = $1
+"""
+
+COUNTS_SQL = """
+    SELECT
+        COUNT(*) FILTER (WHERE is_req) AS total,
+        COUNT(*) FILTER (WHERE is_req AND status IN ('uploaded', 'verified')) AS ready,
+        COUNT(*) FILTER (WHERE status = 'uploaded') AS to_check,
+        COUNT(*) FILTER (WHERE is_req AND is_open AND client_own) AS to_send,
+        COUNT(*) FILTER (
+            WHERE is_req AND is_open AND client_own AND (asked OR status = 'rejected')
+        ) AS to_send_live,
+        COUNT(*) FILTER (
+            WHERE is_req AND is_open AND NOT asked AND provider IN ('us', 'sponsor')
+        ) AS to_prepare
+    FROM (
+        SELECT prd.status,
+               COALESCE(prd.is_required, FALSE) AS is_req,
+               COALESCE(prd.status IN ('pending', 'rejected'), FALSE) AS is_open,
+               scd.provider,
+               EXISTS (
+                   SELECT 1 FROM practice_document_requests r
+                   WHERE r.required_document_id = prd.id AND r.practice_id = $1
+               ) AS asked,
+               (
+                   EXISTS (
+                       SELECT 1 FROM practice_document_requests r
+                       WHERE r.required_document_id = prd.id AND r.practice_id = $1
+                   )
+                   OR scd.provider IS NULL OR scd.provider = 'client'
+               ) AS client_own
+        FROM practice_required_documents prd
+        JOIN practices p ON p.id = prd.practice_id
+        LEFT JOIN service_card_documents scd
+               ON scd.practice_type_id = p.practice_type_id
+              AND scd.document_type = prd.document_type
+        WHERE prd.practice_id = $1
+    ) slots
+"""
+
+
+_UNITS = {"DAY": "day", "MONTH": "month", "YEAR": "year"}
+_ENTRY = {"SINGLE": "single", "MULTIPLE": "multiple"}
+_SPONSOR = {"REQUIRED": "required", "NOT_REQUIRED": "not_required", "CONDITIONAL": "conditional"}
+
+
+def _stay_options(raw: Any) -> list[dict[str, Any]]:
+    """The stay options as a list: the pool hands jsonb over decoded, a bare connection as text."""
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        unit = _UNITS.get(item.get("unit")) if isinstance(item.get("unit"), str) else None
+        value = item.get("value")
+        if unit is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        out.append({"unit": unit, "value": int(value)})
+    return out
+
+
+def _enum(raw: Any, table: dict[str, str]) -> str | None:
+    return table.get(raw) if isinstance(raw, str) else None
+
+
+def _house_object(raw: Any) -> dict[str, Any] | None:
+    """The stored object: the pool hands jsonb over decoded, a bare connection as text."""
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _house_cell(stored: dict[str, Any] | None, key: str) -> dict[str, Any] | None:
+    cell = stored.get(key) if stored is not None else None
+    if not isinstance(cell, dict):
+        return None
+    main = cell.get("main")
+    main = main.strip() if isinstance(main, str) else ""
+    if not main:
+        return None
+    detail = cell.get("detail")
+    detail = detail.strip() if isinstance(detail, str) else ""
+    return {"main": main, "detail": detail or None}
+
+
+def visa_facts(row: Any) -> dict[str, Any] | None:
+    """The facts of the visa a practice type is linked to, or None. Pure: no clock, no I/O.
+
+    ``vt_ended`` and ``vt_not_yet`` are computed by the statement; NULL (no date) counts as in force.
+    """
+    if row["card_active"] is not True or row["vt_code"] is None:
+        return None
+    if row["vt_status"] != "VERIFIED":
+        return None
+    if row["vt_superseded_by"] is not None or row["vt_ended"] is True or row["vt_not_yet"] is True:
+        return None
+    usual = row["vt_usual_time"]
+    usual = usual.strip() if isinstance(usual, str) else None
+    # Absent counts as NULL; a text that is not bound to the row's card is never shown.
+    current = row.get("vt_house_current") is True
+    stored = _house_object(row.get("vt_house_activities")) if current else None
+    return {
+        "code": row["vt_code"],
+        "stage": row["card_stage"],
+        "stay": {
+            "initial_days": row["vt_initial_days"],
+            "options": _stay_options(row["vt_stay_options"]),
+            "extendable": row["vt_extendable"],
+            "max_total_days": row["vt_max_days"],
+            "max_total_months": row["vt_max_months"],
+        },
+        "entry": _enum(row["vt_entry"], _ENTRY),
+        "sponsor": _enum(row["vt_sponsor"], _SPONSOR),
+        "usual_time": usual or None,
+        "allowed": _house_cell(stored, "allowed"),
+        "not_allowed": _house_cell(stored, "not_allowed"),
+    }
+
+
+def _documents(n: int) -> str:
+    return f"{n} document" if n == 1 else f"{n} documents"
+
+
+def turn_of(status: str | None, counts: dict[str, int], view: str) -> dict[str, Any] | None:
+    """First match of the table wins; a status outside the six has no turn."""
+    if view not in ("staff", "client"):
+        raise ValueError(f"unknown view {view!r}")
+    staff = view == "staff"
+    if status == "completed":
+        return {"who": "done", "label": "Done", "detail": None}
+    if status == "cancelled":
+        return {"who": "done", "label": "Cancelled", "detail": None}
+    if status == "sending_invoice":
+        who, label = ("accounting", "Accounting's turn") if staff else ("ours", "Our turn")
+        return {"who": who, "label": label, "detail": None}
+    live = None
+    if status == "waiting_documents" and counts["to_send"] > 0:
+        live = counts["to_send"]
+    elif status == "on_process" and counts["to_send_live"] > 0:
+        live = counts["to_send_live"]
+    if live is not None:
+        if staff:
+            return {
+                "who": "client",
+                "label": "Client's turn",
+                "detail": f"{_documents(live)} missing",
+            }
+        return {"who": "client", "label": "Your turn", "detail": f"{_documents(live)} to send"}
+    if status not in _OPEN:
+        return None
+    if counts["to_check"] > 0:
+        n = _documents(counts["to_check"])
+        detail = f"{n} to check" if staff else f"We are checking {n}"
+        return {"who": "ours", "label": "Our turn", "detail": detail}
+    if staff and counts["to_prepare"] > 0:
+        return {
+            "who": "ours",
+            "label": "Our turn",
+            "detail": f"{_documents(counts['to_prepare'])} to prepare",
+        }
+    return {"who": "ours", "label": "Our turn", "detail": None}
+
+
+async def practice_summary(conn: Any, practice_id: int, view: str) -> dict[str, Any] | None:
+    """The summary of one practice, or None when the practice row is not there."""
+    row = await conn.fetchrow(PRACTICE_SQL, practice_id)
+    if row is None:
+        return None
+    status = row["status"]
+    agg = await conn.fetchrow(COUNTS_SQL, practice_id)
+    counts = {k: int(agg[k] or 0) for k in (*ANSWER_COUNTS, "to_send_live")}
+    key = STAGE_KEYS.get(status) if isinstance(status, str) else None
+    since = row["since"] if key is not None else None
+    return {
+        "practice_id": row["id"],
+        "status": status,
+        "stage": {
+            "key": key,
+            "since": since.isoformat() if since is not None else None,
+            "days": row["days"] if since is not None else None,
+        },
+        "turn": turn_of(status, counts, view),
+        "counts": {k: counts[k] for k in ANSWER_COUNTS},
+        "facts": visa_facts(row),
+    }

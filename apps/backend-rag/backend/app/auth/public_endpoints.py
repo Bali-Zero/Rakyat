@@ -327,6 +327,57 @@ _INFRA = (
         "related-subject registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
         match="exact",
     ),
+    # Slice 2 (documents by reference): the same flag and key, checked by the same in-router
+    # dependency. Scoped to POST, so a GET on this path is not public. The slice-1 entry above
+    # is unchanged and still matches every method.
+    PublicEndpoint(
+        "/api/crm/related-subjects/documents/register",
+        Category.INFRA,
+        "related-subject documents registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    # Slice 4A (recorded names): the same flag and key, checked by the same in-router
+    # dependency, POST only. The two entries above are unchanged.
+    PublicEndpoint(
+        "/api/crm/related-subjects/names/register",
+        Category.INFRA,
+        "related-subject names registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    # Slice 4B (proposed client links): the same flag and key, POST only.
+    PublicEndpoint(
+        "/api/crm/related-subjects/links/register",
+        Category.INFRA,
+        "related-subject links registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    # Slice 4C (merges): the same flag and key, POST only.
+    PublicEndpoint(
+        "/api/crm/related-subjects/merges/register",
+        Category.INFRA,
+        "related-subject merges registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    # Slice 4D (detachments): the same flag and key, POST only.
+    PublicEndpoint(
+        "/api/crm/related-subjects/identifiers/detach",
+        Category.INFRA,
+        "related-subject detach registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    # Slice 4E (birth dates): the same flag and key, POST only.
+    PublicEndpoint(
+        "/api/crm/related-subjects/birth-date/register",
+        Category.INFRA,
+        "related-subject birth date registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED auth in-router",
+        match="exact",
+        methods=("POST",),
+    ),
     PublicEndpoint(
         "/api/crm/internal/clients/{client_id}/documents/upload",
         Category.INFRA,
@@ -605,11 +656,6 @@ _MARKETING = (
 )
 
 _PREVIEW = (
-    PublicEndpoint(
-        "/preview/",
-        Category.PREVIEW,
-        "Article preview pages for Telegram approval — no indexing, public preview",
-    ),
     # REMOVED 2026-08-12 (P0, measured live): "/api/dashboard/map/" was a PREFIX
     # entry, so every route the dashboard router ever mounts inherited public
     # access — including `GET /api/dashboard/map/clients/geo`, which ran
@@ -682,11 +728,7 @@ _FUNNEL = (
         Category.FUNNEL,
         "Pre-auth lead cookie bz_session touch — anonymous UUID, no PII. "
         "Required for cross-funnel session attribution.",
-    ),
-    PublicEndpoint(
-        "/api/funnel/session/convert",
-        Category.FUNNEL,
-        "Lead→client conversion bridge called by portal login flow. Takes session_id + client_id.",
+        match="exact",
     ),
     PublicEndpoint(
         "/api/analytics/funnel-event",
@@ -924,6 +966,13 @@ _VISA_ORACLE = (
         Category.VISA_ORACLE,
         "GARUDA VOA observePaymentBrowserReturn (L3) — same magic-link session "
         "gate as the two entries above",
+        match="template",
+    ),
+    PublicEndpoint(
+        "/api/visa/voa/orders/{order_id}/checkout-session",
+        Category.VISA_ORACLE,
+        "GARUDA VOA resumeOrderCheckout (L3, tracker Pay now) — same magic-link "
+        "session gate and result_id_ref ownership predicate as getOrderAndPractice",
         match="template",
     ),
     PublicEndpoint(

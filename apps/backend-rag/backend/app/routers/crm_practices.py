@@ -5,27 +5,56 @@ Endpoints for managing practices (KITAS, PT PMA, Visas, etc.)
 Refactored: Migrated to asyncpg with connection pooling (2025-12-07)
 """
 
+import hashlib
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_practices_user_filter
+from backend.app.deps.process_access import (
+    assignment_clause,
+    process_assignees,
+    process_session,
+    require_visible_process,
+    visible_process_target,
+)
 from backend.app.routers.crm_enhanced_documents import DocumentUploadBase64, upload_document_base64
 from backend.app.services.internal_email import send_internal_email
-from backend.app.utils.crm_utils import is_crm_admin, verify_client_access
+from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.crm_utils import COMPANY_CREATE_ROLES, is_crm_admin, verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
 from backend.app.utils.logging_utils import get_logger, log_database_operation, log_success
-from backend.app.utils.service_accounts import CLIENT_ROLES, normalize_role
+from backend.app.utils.service_accounts import (
+    CLIENT_ROLES,
+    TEAM_ROLES,
+    is_human_team_member,
+    normalize_role,
+)
 from backend.core.cache import cached, invalidate_cache
 from backend.services.common.background import spawn
+from backend.services.crm.document_requests import (
+    DOCUMENT_TYPE_PATTERN,
+    DocumentRequestRefused,
+    correct_client_text,
+    create_document_request,
+    decide_request,
+    derive_document_type,
+    is_card_reviewer,
+    list_practice_requests,
+    list_requests,
+    notify_reviewers_after_commit,
+    reopen_request,
+)
 from backend.services.crm.entity_search import (
     build_practice_search,
     escape_like,
@@ -35,18 +64,24 @@ from backend.services.crm.practice_state_machine import (
     OPEN_INQUIRY_TYPE_CODE,
     STATES_WITHOUT_SERVICE,
     InvalidTransitionError,
+    PracticeWorkflowActionRequired,
     QuotedPriceRequiredError,
+    discount_covers_price,
     normalize_state,
+    require_editable_status,
     validate_quoted_price_for_invoice,
     validate_service_selected,
     validate_transition,
 )
+from backend.services.crm.service_cards import seed_required_documents_from_card
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
 from backend.services.invoicing.client_email_outcome import (
     client_email_outcome,
     regenerated_message,
 )
+from backend.services.invoicing.invoice_service import INVOICE_AMOUNT_ERROR_CODES
+from backend.services.invoicing.pph import PphWithholding, validate_pph
 from backend.services.portal._mixins.documents import PortalDocumentsMixin
 from backend.services.portal.required_slots import mark_required_slot_uploaded
 
@@ -87,6 +122,7 @@ PRACTICE_CLEARABLE_FIELDS = {
     "client_summary",
 }
 REVENUE_GROWTH_CACHE_NAMESPACE = "crm_practices_revenue_growth"
+DISCOUNT_NEEDS_PRICE_DETAIL = "Fill Quoted Price before adding a discount"
 
 
 async def _attach_invoice_company_name(conn: asyncpg.Connection, practice: dict) -> None:
@@ -103,6 +139,14 @@ async def _attach_invoice_company_name(conn: asyncpg.Connection, practice: dict)
     )
 
 
+def _may_name_invoice_company(current_user: dict) -> bool:
+    """CRM admins and the tax team, who may name the company on a new process (DAI-156)."""
+    return (
+        is_crm_admin(current_user)
+        or (current_user.get("role") or "").lower().strip() in COMPANY_CREATE_ROLES
+    )
+
+
 async def _resolve_invoice_company_http(
     conn: asyncpg.Connection,
     client_id: int,
@@ -111,10 +155,19 @@ async def _resolve_invoice_company_http(
     name: str | None,
     npwp: str | None,
     current_user: dict,
+    allow_tax_create: bool = False,
 ) -> int:
     # Creating a company and linking it mutates the client, so it takes the same
     # write permission as the client link route (admin, or the client's owner).
-    await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
+    # Exception (DAI-156): on a NEW process (``allow_tax_create=True``, passed by
+    # create_practice only) the tax team (``COMPANY_CREATE_ROLES``) may name the
+    # invoice company for a client it does not own; the client must still exist.
+    # PATCH keeps the owner/admin rule. Deliberately a role check, not
+    # ``can_create_company``: that helper may grow beyond the tax team (pools).
+    tax_create = allow_tax_create and _may_name_invoice_company(current_user)
+    await verify_client_access(
+        client_id, current_user, conn, allow_assigned=True, write=not tax_create
+    )
     try:
         async with conn.transaction():
             return await invoice_company_service.resolve_invoice_company(
@@ -155,9 +208,9 @@ def _practice_ownership_flags(
     client-contact-field scrub, never a *write* pathway.
     """
     user_is_admin = is_crm_admin(current_user)
-    user_email_lower = (current_user.get("email") or "").lower()
-    created_by_match = bool(created_by and created_by.lower() == user_email_lower)
-    assigned_to_match = bool(assigned_to and assigned_to.lower() == user_email_lower)
+    peers = caller_pool_peers(current_user)
+    created_by_match = bool(created_by and created_by.lower() in peers)
+    assigned_to_match = bool(assigned_to and assigned_to.lower() in peers)
     return user_is_admin, created_by_match, assigned_to_match
 
 
@@ -379,6 +432,84 @@ STATUS_TIMELINE_EVENTS: dict[str, tuple[str, str, str]] = {
 }
 
 
+class PphSelection(BaseModel):
+    """PPh withholding the tax team picks for a process (K127); stored in metadata.pph."""
+
+    type: str
+    rate_percent: Decimal
+
+    @model_validator(mode="after")
+    def _allowed(self) -> "PphSelection":
+        validate_pph(self.type, self.rate_percent)
+        return self
+
+    def to_withholding(self) -> PphWithholding:
+        return validate_pph(self.type, self.rate_percent)
+
+
+def _same_instant(new: datetime | None, old: datetime | None) -> bool:
+    if new is None or old is None:
+        return new is old
+    # A naive value is read the way asyncpg writes it to timestamptz (local time).
+    new = new if new.tzinfo else new.astimezone()
+    old = old if old.tzinfo else old.astimezone()
+    return new == old
+
+
+def _same_assignee(new: str | None, old: str | None) -> bool:
+    # The same identity every reader uses (LOWER(BTRIM(...))): BTRIM drops spaces, nothing else.
+    return (new or "").strip(" ").lower() == (old or "").strip(" ").lower()
+
+
+_COMPLETED_ANCHOR_FIELDS = frozenset({"completion_date", "assigned_to", "practice_type_code"})
+
+
+def _refuse_completed_anchor_edit(updates: "PracticeUpdate", old_row: Any) -> None:
+    """A completed practice anchors the delivery bonus: only an admin may move its date or owner,
+    or change its service (a later proof upload prices the bonus by the current service)."""
+    fields = updates.model_fields_set
+    if "completion_date" in fields and not _same_instant(
+        updates.completion_date, old_row.get("completion_date")
+    ):
+        changed = "completion_date"
+    elif "assigned_to" in fields and not _same_assignee(
+        updates.assigned_to, old_row.get("assigned_to")
+    ):
+        changed = "assigned_to"
+    elif "practice_type_code" in fields and updates.practice_type_code != old_row.get(
+        "practice_type_code"
+    ):
+        changed = "practice_type_code"
+    else:
+        return
+    raise HTTPException(
+        status_code=409,
+        detail=(
+            f"A completed practice's {changed} can only be changed by an admin: "
+            "it decides who earns the delivery bonus."
+        ),
+    )
+
+
+def _require_pph_role(current_user: dict) -> None:
+    """Only the tax team and CRM admins may set or clear a process's PPh (K127)."""
+    if is_crm_admin(current_user) or (
+        (current_user.get("role") or "").lower().strip() in COMPANY_CREATE_ROLES
+    ):
+        return
+    raise HTTPException(status_code=403, detail="Only the tax team can set PPh on a process")
+
+
+def _pph_log_entry(old: dict | None, new: dict | None, actor: str, event: str) -> dict[str, Any]:
+    return {
+        "previous": old,
+        "value": new,
+        "changed_by": actor,
+        "changed_at": datetime.now(tz=timezone.utc).isoformat(),
+        "event": event,
+    }
+
+
 class PracticeCreate(BaseModel):
     client_id: int
     # Optional since 2026-09-11 (Ari): an inquiry may be opened without a
@@ -402,6 +533,8 @@ class PracticeCreate(BaseModel):
     invoice_company_id: int | None = None
     invoice_company_name: str | None = None
     invoice_company_npwp: str | None = None
+    # K127: optional PPh withholding; tax team / admins only (403 otherwise).
+    pph: PphSelection | None = None
 
     @model_validator(mode="after")
     def _invoice_company_id_or_name(self) -> "PracticeCreate":
@@ -476,6 +609,8 @@ class PracticeUpdate(BaseModel):
     client_summary: str | None = None
     documents: list[dict] | None = None
     missing_documents: list[str] | None = None
+    # K127: object sets the PPh, null clears it, absent leaves it untouched.
+    pph: PphSelection | None = None
 
     @field_validator("status")
     @classmethod
@@ -533,9 +668,190 @@ class PracticeResponse(BaseModel):
     invoice_company_id: int | None = None
 
 
+class HistoricalTaxCompletionCreate(BaseModel):
+    """Evidence-backed historical filing; deliberately separate from normal sales flow."""
+
+    client_id: int
+    company_id: int
+    assigned_to: str
+    service: Literal["lkpm_quarterly", "spt_annual_company"]
+    fiscal_year: int
+    fiscal_period: str
+    issuer_entity_key: str
+    completed_at: datetime
+    evidence_references: list[str]
+    source: str
+
+    @field_validator("fiscal_year")
+    @classmethod
+    def _year_is_finite(cls, value: int) -> int:
+        if not 2000 <= value <= 2100:
+            raise ValueError("fiscal_year must be between 2000 and 2100")
+        return value
+
+    @field_validator("issuer_entity_key", "source")
+    @classmethod
+    def _required_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("value is required")
+        return value
+
+    @field_validator("evidence_references")
+    @classmethod
+    def _evidence_is_explicit(cls, value: list[str]) -> list[str]:
+        value = [reference.strip() for reference in value if reference.strip()]
+        if not value:
+            raise ValueError("at least one evidence reference is required")
+        return value
+
+    @model_validator(mode="after")
+    def _scope_is_supported(self) -> "HistoricalTaxCompletionCreate":
+        if self.service == "lkpm_quarterly" and self.fiscal_period not in {"Q1", "Q2", "Q3", "Q4"}:
+            raise ValueError("LKPM fiscal_period must be Q1, Q2, Q3, or Q4")
+        if self.service == "spt_annual_company" and self.fiscal_period != "ANNUAL":
+            raise ValueError("annual SPT fiscal_period must be ANNUAL")
+        if self.issuer_entity_key != "permata_bali_nol_konsultan":
+            raise ValueError("issuer_entity_key must be permata_bali_nol_konsultan")
+        if self.completed_at.tzinfo is None or self.completed_at.utcoffset() is None:
+            raise ValueError("completed_at must include an offset (WITA is +08:00)")
+        self.completed_at = self.completed_at.astimezone(ZoneInfo("Asia/Makassar"))
+        quarter = 4 if self.fiscal_period == "ANNUAL" else int(self.fiscal_period[1])
+        first_filing_day = date(self.fiscal_year + (quarter == 4), 1 if quarter == 4 else 3 * quarter + 1, 1)
+        if self.completed_at.date() < first_filing_day or self.completed_at > datetime.now(timezone.utc):
+            raise ValueError("completion date must fall after the filing period and cannot be in the future")
+        return self
+
+
+def _historical_tax_result(row: asyncpg.Record, filing: HistoricalTaxCompletionCreate) -> PracticeResponse:
+    data = dict(row)
+    meta = data["metadata"]
+    if isinstance(meta, str):
+        meta = json.loads(meta)
+    evidence = meta["historical_tax_completion"]
+    if (
+        data["client_id"] != filing.client_id
+        or data["assigned_to"] != filing.assigned_to.lower()
+        or data["completion_date"] != filing.completed_at
+        or data["status"] != "completed"
+        or evidence["source"] != filing.source
+        or set(evidence["evidence_references"]) != set(filing.evidence_references)
+    ):
+        raise HTTPException(status_code=409, detail="historical filing already exists with different details")
+    if data.get("uuid"):
+        data["uuid"] = str(data["uuid"])
+    return PracticeResponse.model_validate(data)
+
+
+def _can_import_historical_tax_completion(user: dict) -> bool:
+    role = (user.get("role") or "").lower().strip()
+    return is_crm_admin(user) or role in {"accounting", "tax supervisor", "tax lead", "tax responsible"}
+
+
 # ================================================
 # ENDPOINTS
 # ================================================
+
+
+@router.post("/historical-tax-completions", response_model=PracticeResponse, status_code=201)
+async def create_historical_tax_completion(
+    completion: HistoricalTaxCompletionCreate,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(get_current_user),
+) -> PracticeResponse:
+    """Register a proved historical tax filing without any sales or completion automation."""
+    if not _can_import_historical_tax_completion(current_user):
+        raise HTTPException(status_code=403, detail="Tax supervisor or CRM/accounting admin required")
+
+    service_code = {
+        "lkpm_quarterly": "tax_lkpm_quarterly_historical",
+        "spt_annual_company": "tax_annual_company",
+    }[completion.service]
+    identity_material = "|".join(
+        (completion.issuer_entity_key, str(completion.company_id), service_code,
+         str(completion.fiscal_year), completion.fiscal_period)
+    )
+    identity = "historical-tax:" + hashlib.sha256(identity_material.encode()).hexdigest()
+    operator = (current_user.get("email") or "").lower().strip()
+
+    async with db_pool.acquire() as conn:
+        async with conn.transaction():
+            lookup = "SELECT * FROM practices WHERE historical_completion_identity = $1"
+            existing = await conn.fetchrow(lookup, identity)
+            if existing:
+                return _historical_tax_result(existing, completion)
+
+            assignee = await conn.fetchval(
+                """
+                SELECT 1 FROM team_members
+                WHERE LOWER(email) = $1 AND active = TRUE AND LOWER(department) = 'tax'
+                """,
+                completion.assigned_to.lower(),
+            )
+            if not assignee:
+                raise HTTPException(status_code=422, detail="assigned_to must be an active team member")
+            linked = await conn.fetchval(
+                "SELECT 1 FROM client_company_links WHERE client_id = $1 AND company_id = $2",
+                completion.client_id,
+                completion.company_id,
+            )
+            if not linked:
+                raise HTTPException(status_code=422, detail="company must be linked to client")
+            type_id = await conn.fetchval(
+                "SELECT id FROM practice_types WHERE code = $1",
+                service_code,
+            )
+            if type_id is None:
+                raise HTTPException(status_code=503, detail="historical tax catalog is not seeded")
+
+            # A legacy record for this company/service without an explicit period
+            # cannot safely be distinguished from this import: leave it for review.
+            ambiguous = await conn.fetchval(
+                """
+                SELECT 1 FROM practices
+                WHERE invoice_company_id = $1 AND practice_type_id = $2
+                  AND historical_completion_identity IS NULL
+                LIMIT 1
+                """,
+                completion.company_id,
+                type_id,
+            )
+            if ambiguous:
+                raise HTTPException(
+                    status_code=409,
+                    detail="existing tax practice has no historical scope; review before import",
+                )
+
+            metadata = {
+                "historical_tax_completion": {
+                    "issuer_entity_key": completion.issuer_entity_key,
+                    "evidence_authority": "OSS" if completion.service == "lkpm_quarterly" else "DJP",
+                    "fiscal_year": completion.fiscal_year,
+                    "fiscal_period": completion.fiscal_period,
+                    "evidence_references": completion.evidence_references,
+                    "source": completion.source,
+                    "completed_at_wita": completion.completed_at.isoformat(),
+                    "operator": operator,
+                }
+            }
+            row = await conn.fetchrow(
+                """
+                INSERT INTO practices (
+                    client_id, practice_type_id, status, priority, assigned_to,
+                    completion_date, invoice_company_id, metadata, created_by,
+                    historical_completion_identity, client_visible
+                ) VALUES ($1, $2, 'completed', 'normal', $3, $4, $5, $6::text::jsonb, $7, $8, false)
+                ON CONFLICT (historical_completion_identity) WHERE historical_completion_identity IS NOT NULL
+                DO NOTHING RETURNING *
+                """,
+                completion.client_id, type_id, completion.assigned_to.lower(),
+                completion.completed_at, completion.company_id, to_jsonb(metadata), operator, identity,
+            )
+            if row is None:
+                row = await conn.fetchrow(lookup, identity)
+            if row is None:
+                raise HTTPException(status_code=500, detail="historical completion was not recorded")
+            return _historical_tax_result(row, completion)
 
 
 @router.post("/", response_model=PracticeResponse)
@@ -557,6 +873,8 @@ async def create_practice(
     """
     # Extract created_by from current user
     created_by = current_user.get("email", "").lower()
+    if "pph" in practice.model_fields_set:
+        _require_pph_role(current_user)
 
     # No service picked → open inquiry against the placeholder type. Only an
     # inquiry-stage practice may start without a service.
@@ -569,13 +887,17 @@ async def create_practice(
             status_code=400,
             detail=f"practice_type_code is required to create a practice in status '{practice.status}'",
         )
+    try:
+        require_editable_status(practice.status)
+    except PracticeWorkflowActionRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     practice.practice_type_code = practice_type_code
 
     try:
         async with db_pool.acquire() as conn:
             # Get practice_type_id from code
             practice_type_row = await conn.fetchrow(
-                "SELECT id, base_price, category, name FROM practice_types"
+                "SELECT id, base_price, category, name, required_documents FROM practice_types"
                 " WHERE code = $1 AND is_active = true",
                 practice_type_code,
             )
@@ -622,7 +944,9 @@ async def create_practice(
 
             # A practice cannot be CREATED straight into Sending Invoice without a price either.
             try:
-                validate_quoted_price_for_invoice(practice.status, quoted_price)
+                validate_quoted_price_for_invoice(
+                    practice.status, quoted_price, practice.discount_amount
+                )
             except QuotedPriceRequiredError as e:
                 raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -672,11 +996,13 @@ async def create_practice(
             # applied which discount when, even if discount_amount is later
             # changed via PATCH.
             if practice.discount_amount is not None:
-                if quoted_price is not None and practice.discount_amount > quoted_price:
+                if practice.discount_amount > 0 and quoted_price is None:
+                    raise HTTPException(status_code=400, detail=DISCOUNT_NEEDS_PRICE_DETAIL)
+                if discount_covers_price(practice.discount_amount, quoted_price):
                     raise HTTPException(
                         status_code=400,
                         detail=(
-                            f"discount_amount ({practice.discount_amount}) cannot exceed "
+                            f"discount_amount ({practice.discount_amount}) must be lower than "
                             f"quoted_price ({quoted_price})"
                         ),
                     )
@@ -685,18 +1011,23 @@ async def create_practice(
             if practice.discount_reason is not None and practice.discount_reason.strip():
                 insert_columns.append("discount_reason")
                 insert_values.append(practice.discount_reason.strip())
+            create_metadata: dict[str, Any] = {}
             if practice.discount_amount is not None and practice.discount_amount > 0:
-                discount_audit = {
-                    "discount_log": [
-                        {
-                            "amount": str(practice.discount_amount),
-                            "reason": (practice.discount_reason or "").strip() or None,
-                            "applied_by": created_by,
-                            "applied_at": datetime.now(tz=timezone.utc).isoformat(),
-                            "event": "create",
-                        }
-                    ]
-                }
+                create_metadata["discount_log"] = [
+                    {
+                        "amount": str(practice.discount_amount),
+                        "reason": (practice.discount_reason or "").strip() or None,
+                        "applied_by": created_by,
+                        "applied_at": datetime.now(tz=timezone.utc).isoformat(),
+                        "event": "create",
+                    }
+                ]
+            if practice.pph is not None:
+                # K127: same jsonb, same audit idea as discount_log.
+                pph_meta = practice.pph.to_withholding().as_metadata()
+                create_metadata["pph"] = pph_meta
+                create_metadata["pph_log"] = [_pph_log_entry(None, pph_meta, created_by, "create")]
+            if create_metadata:
                 insert_columns.append("metadata")
                 # Pass the dict directly — the api pool registers a jsonb
                 # codec (service_initializer._light_init_connection) so
@@ -705,7 +1036,7 @@ async def create_practice(
                 # land the value as a JSONB string scalar (the bug shipped
                 # in PR #485 / #492 — observed 2026-05-06 on practice_id=390
                 # where metadata::text was '"{\"discount_log\": ...}"').
-                insert_values.append(discount_audit)
+                insert_values.append(create_metadata)
 
             # Cast jsonb columns explicitly. asyncpg does not register a
             # JSON codec for `jsonb` by default, so a `json.dumps()` value
@@ -739,6 +1070,21 @@ async def create_practice(
                     raise HTTPException(status_code=500, detail="Failed to create practice")
 
                 new_practice = dict(practice_row)
+                if (
+                    await seed_required_documents_from_card(
+                        conn,
+                        new_practice["id"],
+                        dict(practice_type_row).get("id"),
+                        created_by,
+                    )
+                    is None
+                ):
+                    await _seed_practice_required_documents(
+                        conn,
+                        new_practice["id"],
+                        dict(practice_type_row).get("required_documents"),
+                        created_by,
+                    )
                 if practice.invoice_company_id is not None or practice.invoice_company_name:
                     new_practice["invoice_company_id"] = await _resolve_invoice_company_http(
                         conn,
@@ -747,6 +1093,7 @@ async def create_practice(
                         name=practice.invoice_company_name,
                         npwp=practice.invoice_company_npwp,
                         current_user=current_user,
+                        allow_tax_create=True,
                     )
                     await conn.execute(
                         "UPDATE practices SET invoice_company_id = $1 WHERE id = $2",
@@ -880,6 +1227,21 @@ def _build_status_transitions(rows: list[dict]) -> dict[int, list[dict]]:
     return result
 
 
+def _process_roster_join(role_parameter: int) -> str:
+    # Assign the color before filtering by caller, date or active status. Existing staff keep
+    # their color when they change roles within the team or a colleague is deactivated.
+    return f"""LEFT JOIN (
+        SELECT DISTINCT ON (email_key) * FROM (
+            SELECT LOWER(BTRIM(tm.email)) AS email_key, tm.id::text AS member_id,
+                   COALESCE(NULLIF(tm.full_name, ''), tm.name) AS name, tm.active,
+                   CASE WHEN LOWER(BTRIM(tm.department)) IN ('setup', 'tax')
+                        THEN LOWER(BTRIM(tm.department)) END AS department,
+                   ROW_NUMBER() OVER (ORDER BY tm.created_at ASC NULLS FIRST, tm.id) - 1 AS color_index
+            FROM team_members tm WHERE LOWER(BTRIM(tm.role)) = ANY(${role_parameter}::text[])
+        ) ranked ORDER BY email_key, active DESC NULLS LAST, color_index
+    ) assignee ON assignee.email_key = LOWER(BTRIM(p.assigned_to))"""
+
+
 @router.get("/", response_model=list[dict])
 async def list_practices(
     request: Any = None,
@@ -898,29 +1260,9 @@ async def list_practices(
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     offset: int = Query(0, ge=0),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
-    # Support for direct calls from dashboard_summary.py
-    user_id: str | None = None,
-    pool: Any | None = None,
+    current_user: dict = Depends(process_session),
 ) -> list[Any]:
-    """
-    List practices with optional filtering.
-
-    Access Control:
-    - Admin users (zero@balizero.com, role=admin): See ALL practices
-    - Team members: See only practices where they are the Lead (client.assigned_to = user email)
-
-    Returns practices with client and practice type information joined
-    """
-    # Use provided pool if called directly
-    if pool:
-        db_pool = pool
-
-    # FIX: Resolve Depends/Query objects when called directly (not via HTTP)
-    # FastAPI doesn't resolve these defaults for direct function calls
-    # When current_user is still a Depends object (direct call), skip RBAC filtering
-    if not isinstance(current_user, dict):
-        current_user = None  # Will skip RBAC filtering safely
+    """List practices visible to the authenticated staff member, then apply requested filters."""
 
     client_id = resolve_query_param(client_id)
     status = resolve_query_param(status)
@@ -935,11 +1277,13 @@ async def list_practices(
 
     try:
         async with db_pool.acquire() as conn:
-            # Build query dynamically
+            # Apply permissions before querying, pagination, and the history batch.
             query_parts = [
-                """
+                f"""
                 SELECT
                     p.*,
+                    assignee.member_id AS assignee_member_id, assignee.name AS assignee_name,
+                    assignee.department AS assignee_department, assignee.color_index AS assignee_color_index,
                     c.full_name as client_name,
                     c.email as client_email,
                     c.phone as client_phone,
@@ -953,11 +1297,12 @@ async def list_practices(
                 JOIN clients c ON p.client_id = c.id
                 JOIN practice_types pt ON p.practice_type_id = pt.id
                 LEFT JOIN client_family_members fm ON p.family_member_id = fm.id
+                {_process_roster_join(1)}
                 WHERE 1=1
                 """,
             ]
-            params: list[Any] = []
-            param_index = 1
+            params: list[Any] = [sorted(TEAM_ROLES)]
+            param_index = 2
 
             if client_id:
                 query_parts.append(f" AND p.client_id = ${param_index}")
@@ -970,8 +1315,8 @@ async def list_practices(
                 param_index += 1
 
             if assigned_to:
-                query_parts.append(f" AND p.assigned_to = ${param_index}")
-                params.append(assigned_to)
+                query_parts.append(f" AND LOWER(BTRIM(p.assigned_to)) = ${param_index}")
+                params.append(assigned_to.strip().lower())
                 param_index += 1
 
             if practice_type:
@@ -984,15 +1329,11 @@ async def list_practices(
                 params.append(priority)
                 param_index += 1
 
-            # RBAC: non-admin users only see practices assigned to them
-            # When current_user is None (direct call), use assigned_to param for filtering
-            if current_user:
-                practices_filter = get_practices_user_filter(current_user)
-                if practices_filter:
-                    query_parts.append(f" AND p.assigned_to = ${param_index}")
-                    params.append(practices_filter)
-                    param_index += 1
-                    logger.info("RBAC: Filtering practices by p.assigned_to")
+            owners = await process_assignees(conn, current_user)
+            if owners is not None:
+                logger.info("RBAC: Filtering practices by p.assigned_to")
+            query_parts.append(assignment_clause(owners, params))
+            param_index = len(params) + 1
 
             # Smart search (same behaviour as the client search; legacy substring fallback)
             if isinstance(search, str) and search.strip():
@@ -1026,15 +1367,18 @@ async def list_practices(
                 )
                 query_parts.append(
                     f" AND p.status != 'cancelled'"
-                    f" AND ((p.created_at >= ${param_index} AND p.created_at < ${param_index + 1})"
-                    f" OR (al.performed_at >= ${param_index} AND al.performed_at < ${param_index + 1}))",
+                    f" AND CASE WHEN p.metadata ? 'historical_tax_completion' THEN"
+                    f" p.completion_date >= (${param_index}::timestamptz AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Makassar')"
+                    f" AND p.completion_date < (${param_index + 1}::timestamptz AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Makassar')"
+                    f" ELSE ((p.created_at >= ${param_index} AND p.created_at < ${param_index + 1})"
+                    f" OR (al.performed_at >= ${param_index} AND al.performed_at < ${param_index + 1})) END",
                 )
                 params.extend([month_start, month_end])
                 param_index += 2
                 query_parts[0] = query_parts[0].replace("SELECT\n", "SELECT DISTINCT\n", 1)
 
             query_parts.append(
-                f" ORDER BY p.created_at DESC LIMIT ${param_index} OFFSET ${param_index + 1}",
+                f" ORDER BY p.created_at DESC, p.id DESC LIMIT ${param_index} OFFSET ${param_index + 1}",
             )
             params.extend([limit, offset])
 
@@ -1042,6 +1386,12 @@ async def list_practices(
             rows = await conn.fetch(query, *params)
 
             practices = [dict(row) for row in rows]
+            for item in practices:
+                item["can_edit_process"] = any(
+                    _practice_ownership_flags(
+                        current_user, item.get("created_by"), item.get("assigned_to")
+                    )
+                )
 
             # Enrich with status transitions if requested
             if include_history and practices:
@@ -1075,34 +1425,21 @@ async def get_active_practices(
     request: Request,
     assigned_to: str | None = Query(None),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> list[Any]:
-    """
-    Get all active practices (in progress, not completed/cancelled)
-
-    Access Control:
-    - Admin users: Can view all active practices
-    - Team members: Can only view practices assigned to them
-    """
+    """Active practices in the caller's scope; an assignee filter can only narrow it."""
     try:
-        # RBAC: non-admin users can only see their own practices
-        practices_filter = get_practices_user_filter(current_user)
-        if practices_filter and not assigned_to:
-            assigned_to = practices_filter
-
         async with db_pool.acquire() as conn:
-            query_parts = ["SELECT * FROM active_practices_view WHERE 1=1"]
             params: list[Any] = []
-            param_index = 1
-
-            if assigned_to:
-                query_parts.append(f" AND assigned_to = ${param_index}")
-                params.append(assigned_to)
-
-            query_parts.append(" ORDER BY priority DESC, start_date ASC")
-            query = " ".join(query_parts)
-
-            rows = await conn.fetch(query, *params)
+            query = "SELECT * FROM active_practices_view WHERE TRUE"
+            owners = await process_assignees(conn, current_user)
+            if owner := resolve_query_param(assigned_to):
+                owner = owner.strip().lower()
+                if owners is not None and owner not in owners:
+                    return []
+                owners = [owner]
+            query += assignment_clause(owners, params, "assigned_to")
+            rows = await conn.fetch(query + " ORDER BY priority DESC, start_date ASC", *params)
             return [dict(row) for row in rows]
 
     except Exception as e:
@@ -1119,27 +1456,16 @@ async def get_upcoming_renewals(
         description="Days to look ahead",
     ),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> list[Any]:
-    """
-    Get practices with upcoming renewal dates
-
-    Access Control:
-    - Admin users: Can view all upcoming renewals
-    - Team members: Can only view renewals for practices assigned to them
-
-    Default: next 90 days
-    """
+    """Upcoming renewals in the caller's Process scope."""
     try:
-        # RBAC: non-admin users can only see their own renewals
-        practices_filter = get_practices_user_filter(current_user)
-
         async with db_pool.acquire() as conn:
             query = "SELECT * FROM upcoming_renewals_view WHERE days_until_expiry <= $1"
             params: list[Any] = [days]
-            if practices_filter:
-                query += " AND assigned_to = $2"
-                params.append(practices_filter)
+            query += assignment_clause(
+                await process_assignees(conn, current_user), params, "assigned_to"
+            )
             rows = await conn.fetch(query, *params)
             return [dict(row) for row in rows]
 
@@ -1233,17 +1559,28 @@ async def get_practice_types_catalog(
 async def _require_visible_client(
     conn: asyncpg.Connection, current_user: dict, client_id: int
 ) -> None:
-    filter_email = get_practices_user_filter(current_user)
+    """Gate of the invoice-company lookups, which follows the create rule (DAI-178).
+
+    Whoever may name the company on a new process passes for any client that exists.
+    Every other role keeps the ownership filter.
+    """
+    filter_email = (
+        None if _may_name_invoice_company(current_user) else get_practices_user_filter(current_user)
+    )
     if filter_email:
         visible = await conn.fetchval(
-            "SELECT 1 FROM clients WHERE id = $1 AND (assigned_to = $2"
+            "SELECT 1 FROM clients WHERE id = $1 AND (assigned_to = ANY($2::text[])"
             " OR EXISTS (SELECT 1 FROM practices WHERE client_id = $1"
-            " AND (created_by = $2 OR LOWER(assigned_to) = $2)))",
+            " AND (created_by = ANY($2::text[]) OR LOWER(assigned_to) = ANY($2::text[]))))",
             client_id,
             filter_email,
         )
-        if not visible:
-            raise HTTPException(status_code=404, detail="Client not found")
+    else:
+        visible = await conn.fetchval(
+            "SELECT 1 FROM clients WHERE id = $1 AND deleted_at IS NULL", client_id
+        )
+    if not visible:
+        raise HTTPException(status_code=404, detail="Client not found")
 
 
 @router.get("/invoice-company/suggestion")
@@ -1312,22 +1649,17 @@ async def get_practice(
     request: Request,
     practice_id: int = Path(..., gt=0, description="Practice ID"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> Any:
-    """
-    Get practice details by ID with full client and type info.
-
-    Access Control:
-    - Admin users: Can view any practice
-    - Team members: Can only view practices where they are assigned_to or created_by
-    """
+    """Get a visible practice and the actions available to this viewer."""
     try:
         async with db_pool.acquire() as conn:
-            # RBAC: non-admin users only see practices they own
-            practices_filter = get_practices_user_filter(current_user)
-            base_query = """
+            owners = await process_assignees(conn, current_user)
+            base_query = f"""
                     SELECT
                         p.*,
+                        assignee.member_id AS assignee_member_id, assignee.name AS assignee_name,
+                        assignee.department AS assignee_department, assignee.color_index AS assignee_color_index,
                         c.full_name as client_name,
                         c.email as client_email,
                         c.phone as client_phone,
@@ -1339,28 +1671,35 @@ async def get_practice(
                     FROM practices p
                     JOIN clients c ON p.client_id = c.id
                     JOIN practice_types pt ON p.practice_type_id = pt.id
+                    {_process_roster_join(2)}
                     WHERE p.id = $1
             """
-            if practices_filter:
-                base_query += (
-                    " AND (c.assigned_to = $2 OR p.created_by = $2 OR LOWER(p.assigned_to) = $2)"
-                )
-                row = await conn.fetchrow(base_query, practice_id, practices_filter)
-                if not row:
-                    logger.info("RBAC: Practice %s not visible to caller", practice_id)
-            else:
-                row = await conn.fetchrow(base_query, practice_id)
-
+            params: list[Any] = [practice_id, sorted(TEAM_ROLES)]
+            row = await conn.fetchrow(base_query + assignment_clause(owners, params), *params)
             if not row:
+                if owners is not None:
+                    logger.info("RBAC: Practice %s not visible to caller", practice_id)
                 raise HTTPException(status_code=404, detail="Practice not found")
 
             practice = dict(row)
             await _attach_invoice_company_name(conn, practice)
-            if practices_filter:
-                user_email = str(current_user.get("email") or "").lower()
-                created_by_match = str(practice.get("created_by") or "").lower() == user_email
-                client_lead_match = str(practice.get("client_lead") or "").lower() == user_email
-                if not (created_by_match or client_lead_match):
+            practice["can_edit_process"] = any(
+                _practice_ownership_flags(
+                    current_user, practice.get("created_by"), practice.get("assigned_to")
+                )
+            )
+            from backend.services.crm.practice_delivery import can_manage_delivery
+
+            practice["can_manage_delivery"] = can_manage_delivery(
+                current_user, practice.get("assigned_to")
+            )
+            if owners is not None:
+                # Viewing a colleague's practice does not grant their client-contact privileges.
+                caller = (current_user.get("email") or "").strip().lower()
+                if caller not in {
+                    (practice.get("created_by") or "").strip().lower(),
+                    (practice.get("client_lead") or "").strip().lower(),
+                }:
                     for field in PRACTICE_CLIENT_CONTACT_FIELDS:
                         practice.pop(field, None)
             return practice
@@ -1377,7 +1716,7 @@ async def update_practice(
     practice_id: int = Path(..., gt=0, description="Practice ID"),
     updates: PracticeUpdate = Body(...),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> Any:
     """
     Update practice information.
@@ -1396,6 +1735,9 @@ async def update_practice(
     user_email = current_user.get("email", "unknown")
     try:
         async with db_pool.acquire() as conn:
+            owners = await process_assignees(conn, current_user)
+            read_params = [practice_id]
+            read_scope = assignment_clause(owners, read_params)
             # Fetch old state for timeline events (status changes)
             old_status: str | None = None
             practice_client_id: int | None = None
@@ -1403,15 +1745,13 @@ async def update_practice(
             practice_created_by: str | None = None
             practice_assigned_to: str | None = None
             practice_client_lead: str | None = None
-            old_start_date: Any = None
-            old_completion_date: Any = None
             old_discount_amount: Decimal | None = None
             old_metadata: dict | None = None
             old_quoted_price: Decimal | None = None
             old_practice_type_code: str | None = None
             try:
                 old_row = await conn.fetchrow(
-                    """
+                    f"""
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
                            p.discount_amount, p.metadata, p.quoted_price,
@@ -1420,9 +1760,9 @@ async def update_practice(
                     FROM practices p
                     LEFT JOIN clients c ON p.client_id = c.id
                     LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
-                    WHERE p.id = $1
+                    WHERE p.id = $1{read_scope}
                     """,
-                    practice_id,
+                    *read_params,
                 )
                 if old_row:
                     old_status = old_row["status"]
@@ -1435,8 +1775,6 @@ async def update_practice(
                     practice_created_by = old_row.get("created_by", "")
                     practice_assigned_to = old_row.get("assigned_to", "")
                     practice_client_lead = old_row.get("client_lead", "")
-                    old_start_date = old_row.get("start_date")
-                    old_completion_date = old_row.get("completion_date")
                     old_discount_amount = old_row.get("discount_amount")
                     raw_meta = old_row.get("metadata")
                     if isinstance(raw_meta, str):
@@ -1452,7 +1790,7 @@ async def update_practice(
                 # Backward compatibility: client_visible column may not exist yet.
                 if getattr(e, "sqlstate", None) == "42703":
                     old_row = await conn.fetchrow(
-                        """
+                        f"""
                         SELECT p.status, p.client_id, p.created_by, p.assigned_to,
                                p.start_date, p.completion_date, p.quoted_price,
                                c.assigned_to AS client_lead,
@@ -1460,9 +1798,9 @@ async def update_practice(
                         FROM practices p
                         LEFT JOIN clients c ON p.client_id = c.id
                         LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
-                        WHERE p.id = $1
+                        WHERE p.id = $1{read_scope}
                         """,
-                        practice_id,
+                        *read_params,
                     )
                     if old_row:
                         old_status = old_row["status"]
@@ -1471,32 +1809,48 @@ async def update_practice(
                         practice_created_by = old_row.get("created_by", "")
                         practice_assigned_to = old_row.get("assigned_to", "")
                         practice_client_lead = old_row.get("client_lead", "")
-                        old_start_date = old_row.get("start_date")
-                        old_completion_date = old_row.get("completion_date")
                         old_quoted_price = old_row.get("quoted_price")
                         old_practice_type_code = old_row.get("practice_type_code")
                 else:
                     raise
 
+            if old_row is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+
             # RBAC: Check ownership or admin status
             user_is_admin = is_crm_admin(current_user)
-            user_email_lower = user_email.lower()
+            user_peers = caller_pool_peers(current_user)
             created_by_match = bool(
-                practice_created_by and practice_created_by.lower() == user_email_lower
+                practice_created_by and practice_created_by.lower() in user_peers
             )
             client_lead_match = bool(
-                practice_client_lead and practice_client_lead.lower() == user_email_lower
+                practice_client_lead and practice_client_lead.lower() in user_peers
             )
             if not user_is_admin:
                 # Check if user is creator or assigned to this practice
                 assigned_to_match = (
-                    practice_assigned_to and practice_assigned_to.lower() == user_email_lower
+                    practice_assigned_to and practice_assigned_to.lower() in user_peers
                 )
                 if not (created_by_match or assigned_to_match):
                     raise HTTPException(
                         status_code=403,
                         detail="You don't have permission to update this practice",
                     )
+            if not user_is_admin and normalize_state(old_status or "") == "completed":
+                _refuse_completed_anchor_edit(updates, old_row)
+            pph_touched = "pph" in updates.model_fields_set
+            if pph_touched:
+                _require_pph_role(current_user)
+
+            for field in ("payment_status", "paid_amount"):
+                if field in updates.model_fields_set and getattr(updates, field) is None:
+                    raise HTTPException(status_code=400, detail=f"{field} cannot be null")
+            if {"payment_status", "paid_amount"} & updates.model_fields_set:
+                raise HTTPException(status_code=409, detail="Record the payment in Accounting.")
+            try:
+                require_editable_status(updates.status)
+            except PracticeWorkflowActionRequired as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
 
             # Validate state machine transition if status is being changed
             if updates.status and updates.status != old_status:
@@ -1533,9 +1887,11 @@ async def update_practice(
             invoice_company_name_in = update_set.pop("invoice_company_name", None)
             invoice_company_npwp_in = update_set.pop("invoice_company_npwp", None)
             new_practice_type_code = update_set.pop("practice_type_code", None)
+            update_set.pop("pph", None)  # written into metadata below, not a column
             if "practice_type_code" in updates.model_fields_set and not new_practice_type_code:
                 raise HTTPException(status_code=400, detail="practice_type_code cannot be null")
             service_base_price = None  # base price a chosen service back-fills into a NULL price
+            new_type_row = None
             if new_practice_type_code:
                 # A live practice may not be regressed to the placeholder: the
                 # status gate above only fires on a status CHANGE, so a PATCH
@@ -1554,7 +1910,8 @@ async def update_practice(
                         ),
                     )
                 new_type_row = await conn.fetchrow(
-                    "SELECT id, base_price FROM practice_types WHERE code = $1 AND is_active = true",
+                    "SELECT id, base_price, required_documents FROM practice_types"
+                    " WHERE code = $1 AND is_active = true",
                     new_practice_type_code,
                 )
                 if not new_type_row:
@@ -1642,6 +1999,7 @@ async def update_practice(
                         else (
                             old_quoted_price if old_quoted_price is not None else service_base_price
                         ),
+                        update_set.get("discount_amount", old_discount_amount),
                     )
                 except QuotedPriceRequiredError as e:
                     raise HTTPException(status_code=422, detail=str(e)) from e
@@ -1666,66 +2024,74 @@ async def update_practice(
                 params.append(service_base_price)
                 param_index += 1
 
-            # Autoset date fields on status transitions (only if not already in DB
-            # and caller did not pass an explicit value). Uses NOW() server-side,
-            # no parameter binding required.
-            if (
-                updates.status == "completed"
-                and "completion_date" not in update_set
-                and old_completion_date is None
-            ):
-                update_fields.append("completion_date = NOW()")
-            if (
-                updates.status == "on_process"
-                and "start_date" not in update_set
-                and old_start_date is None
-            ):
-                update_fields.append("start_date = NOW()")
+            # K127: PPh lives in metadata.pph (no column); every change appends to
+            # metadata.pph_log. Written in the same UPDATE as the other fields.
+            pph_metadata: dict | None = None
+            if pph_touched:
+                pph_metadata = dict(old_metadata or {})
+                old_pph = pph_metadata.get("pph")
+                new_pph = updates.pph.to_withholding().as_metadata() if updates.pph else None
+                if new_pph is None:
+                    pph_metadata.pop("pph", None)
+                else:
+                    pph_metadata["pph"] = new_pph
+                if new_pph != old_pph:
+                    pph_log = pph_metadata.get("pph_log")
+                    pph_metadata["pph_log"] = [
+                        *(pph_log if isinstance(pph_log, list) else []),
+                        _pph_log_entry(
+                            old_pph,
+                            new_pph,
+                            (current_user.get("email") or "system").lower(),
+                            "update" if new_pph else "clear",
+                        ),
+                    ]
+                update_fields.append(f"metadata = ${param_index}::jsonb")
+                params.append(pph_metadata)
+                param_index += 1
 
             if not update_fields:
                 raise HTTPException(status_code=400, detail="No fields to update")
+            update_fields.append("updated_at = NOW()")
 
-            # Cutoff rule: completed after 28th → practice shows as next month
-            today = date.today()
-            if updates.status == "completed" and today.day > 28:
-                if today.month == 12:
-                    next_month_1st = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
-                else:
-                    next_month_1st = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
-                update_fields.append(f"updated_at = ${param_index}")
-                params.append(next_month_1st)
-                param_index += 1
-            else:
-                update_fields.append("updated_at = NOW()")
-
-            # Discount vs quoted_price sanity (owner Q4=a): if both quoted_price
-            # and discount_amount end up touched in this PATCH, the new discount
-            # must not exceed the new quoted_price. Use the post-update value
-            # for each field (fall back to the value already on the row).
-            if updates.discount_amount is not None:
+            # Discount vs quoted_price sanity (owner Q4=a, DAI-177): any PATCH that
+            # changes the price or the discount is checked on the values the row
+            # will hold afterwards, so lowering the price under a stored discount
+            # is refused too. A PATCH that touches neither is not gated.
+            if (
+                "quoted_price" in update_set
+                or "discount_amount" in update_set
+                or service_base_price is not None
+            ):
+                effective_discount = update_set.get("discount_amount", old_discount_amount)
                 effective_quoted = (
-                    updates.quoted_price if updates.quoted_price is not None else old_quoted_price
+                    update_set["quoted_price"]
+                    if "quoted_price" in update_set
+                    else (old_quoted_price if old_quoted_price is not None else service_base_price)
                 )
-                if effective_quoted is not None and Decimal(updates.discount_amount) > Decimal(
-                    effective_quoted
-                ):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            f"discount_amount ({updates.discount_amount}) cannot exceed "
-                            f"quoted_price ({effective_quoted})"
-                        ),
-                    )
+                if effective_discount:
+                    if effective_quoted is None:
+                        raise HTTPException(status_code=400, detail=DISCOUNT_NEEDS_PRICE_DETAIL)
+                    if discount_covers_price(effective_discount, effective_quoted):
+                        raise HTTPException(
+                            status_code=400,
+                            detail=(
+                                f"discount_amount ({effective_discount}) must be lower than "
+                                f"quoted_price ({effective_quoted})"
+                            ),
+                        )
 
             update_fields_str = ", ".join(update_fields)
 
             # Column names are from a whitelist (field_mapping), values are parameterized
             # nosemgrep: sqlalchemy-execute-raw-query
+            params.append(practice_id)
+            write_scope = assignment_clause(owners, params, "assigned_to")
             query = f"""
                 WITH updated AS (
                     UPDATE practices
                     SET {update_fields_str}
-                    WHERE id = ${param_index}
+                    WHERE id = ${param_index}{write_scope}
                     RETURNING *
                 )
                 SELECT
@@ -1742,15 +2108,54 @@ async def update_practice(
                 LEFT JOIN clients c ON updated.client_id = c.id
                 LEFT JOIN practice_types pt ON updated.practice_type_id = pt.id
             """
-            params.append(practice_id)
 
             async with conn.transaction():
+                anchor_gate = not user_is_admin and bool(
+                    _COMPLETED_ANCHOR_FIELDS & updates.model_fields_set
+                )
+                company_resolves = invoice_company_pos is not None and (
+                    invoice_company_id_in is not None or invoice_company_name_in
+                )
+                if anchor_gate or company_resolves:
+                    # Lock order for every PATCH: the practice row first, then the company link
+                    # (practice_delivery.complete locks the row first too). The gate above ran on
+                    # a read taken before this transaction, so decide on the LOCKED values.
+                    locked_anchor = await conn.fetchrow(
+                        "SELECT p.status, p.completion_date, p.assigned_to,"
+                        " pt.code AS practice_type_code FROM practices p"
+                        " LEFT JOIN practice_types pt ON pt.id = p.practice_type_id"
+                        " WHERE p.id = $1 FOR UPDATE OF p",
+                        practice_id,
+                    )
+                    if (
+                        anchor_gate
+                        and locked_anchor
+                        and normalize_state(locked_anchor["status"] or "") == "completed"
+                    ):
+                        _refuse_completed_anchor_edit(updates, locked_anchor)
+                if new_practice_type_code and new_practice_type_code != old_practice_type_code:
+                    # Serialise with a first delivery upload that may have gone to storage
+                    # while this editor was open. An issued visa keeps its service identity.
+                    await conn.fetchval(
+                        "SELECT id FROM practices WHERE id = $1 FOR UPDATE", practice_id
+                    )
+                    has_delivery = await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM practice_delivery_slots WHERE practice_id=$1) "
+                        "OR EXISTS(SELECT 1 FROM practice_delivery_titles WHERE practice_id=$1)",
+                        practice_id,
+                    )
+                    if has_delivery:
+                        raise HTTPException(
+                            status_code=409, detail="Service already has delivery records."
+                        )
                 if updates.status and normalize_state(updates.status) == "sending_invoice":
                     # The gate above ran on values read before this transaction. Lock the row
-                    # and decide on the LOCKED status and price: a concurrent commit (price
-                    # to 0/NULL, or a move out of sending_invoice) cannot slip a move in.
+                    # and decide on the LOCKED status, price and discount: a concurrent commit
+                    # (price to 0/NULL, a full discount, or a move out of sending_invoice)
+                    # cannot slip a move in.
                     locked = await conn.fetchrow(
-                        "SELECT status, quoted_price FROM practices WHERE id = $1 FOR UPDATE",
+                        "SELECT status, quoted_price, discount_amount FROM practices"
+                        " WHERE id = $1 FOR UPDATE",
                         practice_id,
                     )
                     if locked and normalize_state(locked["status"] or "") != "sending_invoice":
@@ -1764,6 +2169,7 @@ async def update_practice(
                                     if locked["quoted_price"] is not None
                                     else service_base_price
                                 ),
+                                update_set.get("discount_amount", locked.get("discount_amount")),
                             )
                         except QuotedPriceRequiredError as e:
                             raise HTTPException(status_code=422, detail=str(e)) from e
@@ -1784,6 +2190,25 @@ async def update_practice(
 
                 if not row:
                     raise HTTPException(status_code=404, detail="Practice not found")
+
+                if new_type_row is not None and new_practice_type_code != old_practice_type_code:
+                    seeded_by = (
+                        current_user.get("email", "system")
+                        if isinstance(current_user, dict)
+                        else "system"
+                    ).lower()
+                    if (
+                        await seed_required_documents_from_card(
+                            conn, practice_id, dict(new_type_row).get("id"), seeded_by
+                        )
+                        is None
+                    ):
+                        await _seed_practice_required_documents(
+                            conn,
+                            practice_id,
+                            dict(new_type_row).get("required_documents"),
+                            seeded_by,
+                        )
 
                 updated_practice = dict(row)
                 await _attach_invoice_company_name(conn, updated_practice)
@@ -1828,7 +2253,9 @@ async def update_practice(
                             if old_discount_amount is not None
                             else None,
                         }
-                        new_meta = dict(old_metadata or {})
+                        new_meta = dict(
+                            pph_metadata if pph_metadata is not None else (old_metadata or {})
+                        )
                         log = new_meta.get("discount_log") or []
                         if not isinstance(log, list):
                             log = []
@@ -1904,8 +2331,8 @@ async def update_practice(
                 changes_json = to_jsonb(updates.dict(exclude_unset=True))
                 await conn.execute(
                     """
-                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description, changes)
-                    VALUES ($1, $2, $3, $4, $5, $6::text::jsonb)
+                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description, changes, performed_at)
+                    VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, clock_timestamp())
                     """,
                     "practice",
                     practice_id,
@@ -1997,31 +2424,6 @@ async def update_practice(
             # NOTE: on_process automation handled by PracticeStatusListener (M5)
             # via PG NOTIFY trigger — no need to duplicate here.
 
-            # 🚀 Process Completion Automation: Trigger when status changes to 'completed'
-            if updates.status == "completed" and old_status != "completed":
-                from backend.services.crm.completed_process_service import CompletedProcessService
-
-                completion_service = CompletedProcessService(db_pool)
-                spawn(
-                    completion_service.trigger_on_completed(
-                        practice_id=practice_id,
-                        triggered_by=user_email,
-                    ),
-                )
-                logger.info(
-                    "🚀 Process completion automation triggered for practice %s",
-                    practice_id,
-                )
-
-                # 🎯 HR Bonus Auto-Creation: create bonus ledger entry for assigned team member
-                spawn(
-                    _create_hr_bonus_on_completed(
-                        db_pool,
-                        practice_id,
-                        updated_practice.get("assigned_to"),
-                    ),
-                )
-
             log_success(
                 logger,
                 "Updated practice",
@@ -2038,7 +2440,7 @@ async def update_practice(
         raise handle_database_error(e)
 
 
-@router.delete("/{practice_id}")
+@router.delete("/{practice_id}", dependencies=[Depends(visible_process_target)])
 async def delete_practice(
     request: Request,
     practice_id: int = Path(..., gt=0, description="Practice ID"),
@@ -2076,8 +2478,9 @@ async def delete_practice(
             if not user_is_admin:
                 created_by = (practice_row.get("created_by") or "").lower()
                 assigned_to = (practice_row.get("assigned_to") or "").lower()
-                created_by_match = created_by == user_email
-                assigned_to_match = assigned_to == user_email
+                peers = caller_pool_peers(current_user)
+                created_by_match = created_by in peers
+                assigned_to_match = assigned_to in peers
                 if not (created_by_match or assigned_to_match):
                     raise HTTPException(
                         status_code=403,
@@ -2126,7 +2529,7 @@ async def delete_practice(
         raise handle_database_error(e)
 
 
-@router.post("/{practice_id}/documents/add")
+@router.post("/{practice_id}/documents/add", dependencies=[Depends(visible_process_target)])
 async def add_document_to_practice(
     request: Request,
     practice_id: int = Path(..., gt=0, description="Practice ID"),
@@ -2208,53 +2611,26 @@ async def add_document_to_practice(
         raise handle_database_error(e)
 
 
-@router.get("/stats/overview")
-@cached(ttl=CACHE_TTL_STATS_SECONDS, prefix="crm_practices_stats")
 async def get_practices_stats(
-    request: Any = None,
-    db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
-    # Support for direct calls from dashboard_summary.py
-    user_id: str | None = None,
-    pool: Any | None = None,
-    is_admin: bool = False,
+    db_pool: asyncpg.Pool,
+    current_user: dict,
 ) -> dict[str, Any]:
-    """
-    Get overall practice statistics
+    if not current_user:
+        logger.debug("get_practices_stats called without user context (internal call)")
+    async with db_pool.acquire() as conn:
+        owners = await process_assignees(conn, current_user)
+    return await _scoped_practices_stats(db_pool=db_pool, owners=owners)
 
-    - Counts by status
-    - Counts by practice type
-    - Revenue metrics
 
-    Access Control:
-    - Admin: sees global stats across all practices
-    - Team member: sees only stats for practices assigned to them
-
-    Performance: Cached for 5 minutes to reduce database load.
-    """
-    # Use provided pool if called directly
-    if pool:
-        db_pool = pool
-
+@cached(ttl=CACHE_TTL_STATS_SECONDS, prefix="crm_practices_stats")
+async def _scoped_practices_stats(
+    db_pool: asyncpg.Pool, owners: list[str] | None
+) -> dict[str, Any]:
+    """Counts by status and type, active cases and revenue within the caller's scope."""
     try:
-        # Resolve effective user and admin status
-        effective_user: str | None = None
-        if user_id:
-            effective_user = user_id.lower()
-        elif isinstance(current_user, dict):
-            effective_user = current_user.get("email", "").lower()
-            is_admin = is_admin or not get_practices_user_filter(current_user)
-        else:
-            logger.debug("get_practices_stats called without user context (internal call)")
-
-        # Build RBAC filter: non-admins see only their assigned practices
-        rbac_where = ""
-        rbac_params: list[Any] = []
-        if not is_admin and effective_user:
-            rbac_where = " AND assigned_to = $1"
-            rbac_params = [effective_user]
-
         async with db_pool.acquire() as conn:
+            rbac_params: list[Any] = []
+            rbac_where = assignment_clause(owners, rbac_params, "assigned_to")
             # By status (filtered by user for non-admins)
             by_status_rows = await conn.fetch(
                 f"""
@@ -2319,50 +2695,29 @@ async def get_practices_stats(
         raise handle_database_error(e)
 
 
-@router.get("/stats/revenue-growth")
-@cached(ttl=CACHE_TTL_STATS_SECONDS, prefix=REVENUE_GROWTH_CACHE_NAMESPACE)
-async def get_practices_revenue_growth(
-    request: Any = None,
+@router.get("/stats/overview")
+async def get_practices_stats_route(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> dict[str, Any]:
-    """
-    Month-over-month revenue growth for the practices book.
+    """HTTP entry: the caller's identity comes from the session, never from the query string."""
+    return await get_practices_stats(db_pool=db_pool, current_user=current_user)
 
-    Contract consumed by the frontend (crm.api.ts::getRevenueGrowth →
-    useDashboardStats). The FE runs this inside a Promise.all with practice
-    stats + expiry alerts and has NO catch, so a 404 here previously rejected
-    the whole dashboard stats block on every workspace page. The route MUST
-    exist and return the shape below.
 
-    Response shape:
-        {
-          "current_month":  {total_revenue, paid_revenue, outstanding_revenue},
-          "previous_month": {total_revenue, paid_revenue, outstanding_revenue},
-          "growth_percentage": float,   # (curr - prev) / prev * 100, 0 if prev==0
-          "monthly_breakdown": [ {month, total_revenue}, ... ]  # last 6 months
-        }
+@router.get("/stats/revenue-growth")
+async def get_practices_revenue_growth(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict[str, Any]:
+    async with db_pool.acquire() as conn:
+        owners = await process_assignees(conn, current_user)
+    return await _scoped_revenue_growth(db_pool=db_pool, owners=owners)
 
-    Access Control:
-    - Admin (full view): revenue across all practices.
-    - Team member: revenue only for practices assigned to them.
 
-    Performance: cached for 5 minutes (CACHE_TTL_STATS_SECONDS).
-    """
+@cached(ttl=CACHE_TTL_STATS_SECONDS, prefix=REVENUE_GROWTH_CACHE_NAMESPACE)
+async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None) -> dict[str, Any]:
+    """Cache aggregates by resolved assignments so roster changes take effect immediately."""
     try:
-        # RBAC: None for admins (full view), else the user's email.
-        user_filter = get_practices_user_filter(current_user)
-
-        # Build the optional RBAC clause; placeholder indices are DERIVED from
-        # params length (PR #2142 class) so the admin path (empty params) and
-        # the team-member path (one leading param) both bind without an
-        # IndeterminateDatatypeError.
-        params: list[Any] = []
-        rbac_where = ""
-        if user_filter:
-            params.append(user_filter)
-            rbac_where = f" AND assigned_to = ${len(params)}"
-
         # Month boundaries (UTC), computed in Python so the SQL only binds dates.
         now = datetime.now(timezone.utc)
         current_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -2384,6 +2739,8 @@ async def get_practices_revenue_growth(
         )
 
         async with db_pool.acquire() as conn:
+            params: list[Any] = []
+            rbac_where = assignment_clause(owners, params, "assigned_to")
             # Current month.
             cur_start_idx = len(params) + 1
             cur_end_idx = len(params) + 2
@@ -2481,7 +2838,7 @@ async def regenerate_invoice(
     request: Request,
     practice_id: int = Path(..., gt=0, description="Practice ID"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> dict[str, Any]:
     """
     Manually regenerate and resend invoice for a practice.
@@ -2503,13 +2860,21 @@ async def regenerate_invoice(
 
         # Verify practice exists and check status
         async with db_pool.acquire() as conn:
+            params = [practice_id]
+            scope = assignment_clause(await process_assignees(conn, current_user), params)
             practice_row = await conn.fetchrow(
-                "SELECT status FROM practices WHERE id = $1",
-                practice_id,
+                "SELECT p.status, p.created_by, p.assigned_to FROM practices p WHERE p.id = $1"
+                + scope,
+                *params,
             )
-
             if not practice_row:
                 raise HTTPException(status_code=404, detail="Practice not found")
+            if not any(
+                _practice_ownership_flags(
+                    current_user, practice_row.get("created_by"), practice_row.get("assigned_to")
+                )
+            ):
+                raise HTTPException(status_code=403, detail="You cannot regenerate this invoice")
 
             if practice_row["status"] != "sending_invoice":
                 raise HTTPException(
@@ -2523,6 +2888,9 @@ async def regenerate_invoice(
             practice_id=practice_id,
             triggered_by=user_email,
         )
+
+        if result.get("error_code") in INVOICE_AMOUNT_ERROR_CODES:
+            raise HTTPException(status_code=422, detail=result["error"])
 
         if not result.get("success"):
             raise HTTPException(
@@ -2565,6 +2933,70 @@ async def regenerate_invoice(
 # ================================================
 
 
+def _normalize_required_doc_slot(raw: str) -> tuple[str, str] | None:
+    """Normalize a practice_types.required_documents item into (document_type, document_label).
+
+    Respects practice_required_documents widths: document_type <= 50, document_label <= 100.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if ":" in text:
+        raw_type, raw_label = text.split(":", 1)
+        slug_src = raw_type.strip()
+        label = raw_label.strip() or slug_src
+    else:
+        slug_src = text
+        label = text.replace("_", " ").title() if "_" in text and " " not in text else text
+    slug = re.sub(r"[^a-z0-9]+", "_", slug_src.lower()).strip("_")[:50]
+    if not slug:
+        return None
+    return slug, label[:100]
+
+
+async def _seed_practice_required_documents(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    required_documents: list[str] | tuple[str, ...] | None,
+    created_by: str,
+) -> int:
+    """Seed default required document slots from practice_types.required_documents.
+
+    Uses ON CONFLICT (practice_id, document_type) DO NOTHING so existing or already-uploaded
+    slots are never overwritten. No-ops without touching the connection when the service
+    defines no default checklist.
+    """
+    if not required_documents:
+        return 0
+    seen: set[str] = set()
+    doc_types: list[str] = []
+    doc_labels: list[str] = []
+    for item in required_documents:
+        slot = _normalize_required_doc_slot(str(item))
+        if slot is None or slot[0] in seen:
+            continue
+        seen.add(slot[0])
+        doc_types.append(slot[0])
+        doc_labels.append(slot[1])
+    if not doc_types:
+        return 0
+    await conn.execute(
+        """
+        INSERT INTO practice_required_documents (
+            practice_id, document_type, document_label, is_required, created_by
+        )
+        SELECT $1, doc_type, doc_label, true, $4
+        FROM UNNEST($2::varchar[], $3::varchar[]) AS t(doc_type, doc_label)
+        ON CONFLICT (practice_id, document_type) DO NOTHING
+        """,
+        practice_id,
+        doc_types,
+        doc_labels,
+        created_by or "system",
+    )
+    return len(doc_types)
+
+
 class RequiredDocumentCreate(BaseModel):
     document_type: str
     document_label: str
@@ -2604,12 +3036,13 @@ class ClientDocumentUploadRequest(BaseModel):
 @router.get("/{practice_id}/required-documents", response_model=list[RequiredDocumentResponse])
 async def get_required_documents(
     practice_id: int = Path(..., gt=0),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> list[Any]:
     """Get all required documents for a practice (for team members)."""
     try:
         async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
             rows = await conn.fetch(
                 """
                 SELECT
@@ -2642,12 +3075,18 @@ async def get_required_documents(
                 }
                 for row in rows
             ]
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Failed to get required documents: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
-@router.post("/{practice_id}/required-documents", response_model=RequiredDocumentResponse)
+@router.post(
+    "/{practice_id}/required-documents",
+    response_model=RequiredDocumentResponse,
+    dependencies=[Depends(visible_process_target)],
+)
 async def add_required_document(
     practice_id: int = Path(..., gt=0),
     doc: RequiredDocumentCreate = Body(...),
@@ -2745,7 +3184,342 @@ async def add_required_document(
         raise handle_database_error(e)
 
 
-@router.delete("/{practice_id}/required-documents/{doc_id}")
+_Stripped = StringConstraints(strip_whitespace=True, min_length=1)
+
+
+class DocumentRequestCreate(BaseModel):
+    """Ask the client for one more document, and say why this case needs it (V2)."""
+
+    document_label: Annotated[str, _Stripped, Field(max_length=100)]
+    client_text: Annotated[str, _Stripped, Field(max_length=2000)]
+    reason: Annotated[str, _Stripped, Field(max_length=1000)]
+    document_type: str | None = Field(default=None, pattern=DOCUMENT_TYPE_PATTERN.pattern)
+
+
+class DocumentRequestResponse(BaseModel):
+    request_id: int
+    document: RequiredDocumentResponse
+
+
+@router.post(
+    "/{practice_id}/document-requests",
+    response_model=DocumentRequestResponse,
+    status_code=201,
+    dependencies=[Depends(visible_process_target)],
+)
+async def request_additional_document(
+    practice_id: int = Path(..., gt=0),
+    payload: DocumentRequestCreate = Body(...),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Ask the client for one more document on an open practice (admin, creator or assignee).
+
+    The slot and the request row are written in one transaction; each configured card reviewer
+    is emailed after it commits. An email failure never fails the request.
+    """
+    requester = current_user.get("email", "system")
+    document_type = payload.document_type or derive_document_type(payload.document_label)
+    try:
+        async with db_pool.acquire() as conn:
+            practice = await conn.fetchrow(
+                "SELECT id, created_by, assigned_to FROM practices WHERE id = $1",
+                practice_id,
+            )
+            if not practice:
+                raise HTTPException(status_code=404, detail="Practice not found")
+
+            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                current_user, practice.get("created_by"), practice.get("assigned_to")
+            )
+            if not user_is_admin and not (created_by_match or assigned_to_match):
+                _deny_practice_mutation(
+                    practice_id,
+                    current_user,
+                    "You don't have permission to ask for documents on this practice",
+                )
+
+            try:
+                created = await create_document_request(
+                    conn,
+                    practice_id=practice_id,
+                    requested_by=requester,
+                    document_label=payload.document_label,
+                    client_text=payload.client_text,
+                    reason=payload.reason,
+                    document_type=document_type,
+                )
+            except DocumentRequestRefused as refused:
+                if refused.code == "practice_not_found":
+                    raise HTTPException(status_code=404, detail="Practice not found") from refused
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": refused.code, "message": refused.message},
+                ) from refused
+
+        # The transaction has committed: tell the reviewers on a fresh connection. This never
+        # raises and takes no connection when nobody is to be told.
+        await notify_reviewers_after_commit(
+            db_pool,
+            practice_id=practice_id,
+            created=created,
+            requested_by=requester,
+            document_label=payload.document_label,
+            client_text=payload.client_text,
+            reason=payload.reason,
+        )
+
+        row = created.slot
+        logger.info("Document request %s made on practice %s", created.request_id, practice_id)
+        try:
+            await invalidate_cache("zantara:crm_practices_stats:*")
+        except Exception as cache_error:
+            # The request is written: a cache that cannot be cleared must not answer 500.
+            logger.warning(
+                "Document request %s: stats cache not invalidated (%s)",
+                created.request_id,
+                type(cache_error).__name__,
+            )
+        return {
+            "request_id": created.request_id,
+            "document": {
+                "id": row["id"],
+                "practice_id": row["practice_id"],
+                "document_type": row["document_type"],
+                "document_label": row["document_label"],
+                "description": row["description"],
+                "is_required": row["is_required"],
+                "uploaded_by_client": row["uploaded_by_client"],
+                "uploaded_file_id": row["uploaded_file_id"],
+                "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
+                "client_notes": row["client_notes"],
+                "team_member_notes": row["team_member_notes"],
+                "status": row["status"],
+                "created_at": row["created_at"].isoformat(),
+                "updated_at": row["updated_at"].isoformat(),
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to request a document: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class DocumentRequestDecision(BaseModel):
+    """What a card reviewer decides about one request (V2, second cut)."""
+
+    decision: Literal["added_to_card", "case_only"]
+    condition: str | None = None
+    client_text: str | None = None
+
+    @field_validator("condition")
+    @classmethod
+    def _condition(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        if len(value) > 500:
+            raise ValueError("condition is at most 500 characters")
+        return value or None
+
+    @field_validator("client_text")
+    @classmethod
+    def _client_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not 1 <= len(value) <= 2000:
+            raise ValueError("client_text is 1 to 2000 characters")
+        return value
+
+    @model_validator(mode="after")
+    def _case_only_carries_nothing(self) -> "DocumentRequestDecision":
+        if self.decision == "case_only" and (
+            self.condition is not None or self.client_text is not None
+        ):
+            raise ValueError("case_only takes no condition and no client_text")
+        return self
+
+
+# The id and the offset travel to Postgres as bigint: a larger number is a 422, not a 500.
+_BIGINT_MAX = 2**63 - 1
+
+
+def _refused_to_http(refused: DocumentRequestRefused) -> HTTPException:
+    return HTTPException(
+        status_code=404 if refused.code == "request_not_found" else 409,
+        detail={"code": refused.code, "message": refused.message},
+    )
+
+
+def _require_card_reviewer(current_user: dict) -> None:
+    # First, before any connection is taken: a non-reviewer never touches the database.
+    if not is_card_reviewer(current_user):
+        raise HTTPException(status_code=403, detail="Card reviewers only")
+
+
+class DocumentRequestTextCorrection(BaseModel):
+    """The new text the client reads for a slot a request created (V2, third cut)."""
+
+    client_text: Annotated[str, _Stripped, Field(max_length=2000)]
+
+
+@router.get("/{practice_id}/document-requests")
+async def get_practice_document_requests(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> list[dict[str, Any]]:
+    """Where each document request made on this practice stands (same readers as its documents)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            return await list_practice_requests(conn, practice_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get document requests: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.patch(
+    "/{practice_id}/document-requests/{request_id}",
+    response_model=DocumentRequestResponse,
+    dependencies=[Depends(visible_process_target)],
+)
+async def correct_document_request_text(
+    practice_id: int = Path(..., gt=0),
+    request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
+    payload: DocumentRequestTextCorrection = Body(...),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Correct the client text of the slot a request created (admin, creator or assignee).
+
+    Writes the slot and the request in one transaction; sends nothing and decides nothing.
+    """
+    try:
+        async with db_pool.acquire() as conn:
+            practice = await conn.fetchrow(
+                "SELECT id, created_by, assigned_to FROM practices WHERE id = $1",
+                practice_id,
+            )
+            if not practice:
+                raise HTTPException(status_code=404, detail="Practice not found")
+
+            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                current_user, practice.get("created_by"), practice.get("assigned_to")
+            )
+            if not user_is_admin and not (created_by_match or assigned_to_match):
+                _deny_practice_mutation(
+                    practice_id,
+                    current_user,
+                    "You don't have permission to correct documents on this practice",
+                )
+
+            try:
+                document = await correct_client_text(
+                    conn,
+                    practice_id=practice_id,
+                    request_id=request_id,
+                    client_text=payload.client_text,
+                )
+            except DocumentRequestRefused as refused:
+                if refused.code == "practice_not_found":
+                    raise HTTPException(status_code=404, detail="Practice not found") from refused
+                raise _refused_to_http(refused) from refused
+
+        logger.info("Document request %s text corrected on practice %s", request_id, practice_id)
+        return {"request_id": request_id, "document": document}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to correct a document request text: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/document-requests/review")
+async def review_document_requests(
+    state: Literal["pending", "decided"] = Query("pending"),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=_BIGINT_MAX),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The documents consultants asked outside a service card, for the card reviewers."""
+    _require_card_reviewer(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            return await list_requests(conn, state=state, limit=limit, offset=offset)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to list document requests: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/document-requests/{request_id}/decision")
+async def decide_document_request(
+    request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
+    payload: DocumentRequestDecision = Body(...),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Add the document to the card of its service, or keep it for that case only."""
+    _require_card_reviewer(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            try:
+                answer = await decide_request(
+                    conn,
+                    request_id,
+                    decision=payload.decision,
+                    condition=payload.condition,
+                    client_text=payload.client_text,
+                    reviewer=str(current_user.get("email") or "system"),
+                )
+            except DocumentRequestRefused as refused:
+                raise _refused_to_http(refused) from refused
+        logger.info("Document request %s decided: %s", request_id, payload.decision)
+        return answer
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decide a document request: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/document-requests/{request_id}/reopen")
+async def reopen_document_request(
+    request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Put a decided request back to pending; clears the card row it created, if any."""
+    _require_card_reviewer(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            try:
+                answer = await reopen_request(
+                    conn, request_id, reviewer=str(current_user.get("email") or "system")
+                )
+            except DocumentRequestRefused as refused:
+                raise _refused_to_http(refused) from refused
+        logger.info(
+            "Document request %s reopened (card row removed: %s)",
+            request_id,
+            answer["card_document_removed"],
+        )
+        return answer
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to reopen a document request: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete(
+    "/{practice_id}/required-documents/{doc_id}", dependencies=[Depends(visible_process_target)]
+)
 async def delete_required_document(
     practice_id: int = Path(..., gt=0),
     doc_id: int = Path(..., gt=0),
@@ -2808,7 +3582,11 @@ async def delete_required_document(
         raise handle_database_error(e)
 
 
-@router.patch("/{practice_id}/required-documents/{doc_id}", response_model=RequiredDocumentResponse)
+@router.patch(
+    "/{practice_id}/required-documents/{doc_id}",
+    response_model=RequiredDocumentResponse,
+    dependencies=[Depends(visible_process_target)],
+)
 async def update_required_document(
     practice_id: int = Path(..., gt=0),
     doc_id: int = Path(..., gt=0),
@@ -2925,7 +3703,9 @@ async def upload_client_document(
             # Get required document info
             req_doc = await conn.fetchrow(
                 """
-                SELECT prd.*, p.client_id, c.full_name as client_name
+                SELECT prd.*, p.client_id, c.full_name as client_name,
+                       p.created_by AS practice_created_by,
+                       p.assigned_to AS practice_assigned_to
                 FROM practice_required_documents prd
                 JOIN practices p ON prd.practice_id = p.id
                 JOIN clients c ON p.client_id = c.id
@@ -2947,8 +3727,17 @@ async def upload_client_document(
             owns_client = bool(client) and client["id"] == req_doc["client_id"]
             if not owns_client:
                 # Allow team members to upload on behalf of client
-                if not is_crm_admin(current_user):
-                    raise HTTPException(status_code=403, detail="Not authorized")
+                user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                    current_user,
+                    req_doc.get("practice_created_by"),
+                    req_doc.get("practice_assigned_to"),
+                )
+                team_owns_practice = is_human_team_member(current_user.get("role")) and (
+                    created_by_match or assigned_to_match
+                )
+                if not (user_is_admin or team_owns_practice):
+                    _deny_practice_mutation(practice_id, current_user, "Not authorized")
+                await require_visible_process(conn, practice_id, current_user)
 
         # Champion Round 2 scores uploaded_source='client': only a portal client
         # session uploading for its own practice earns it, never a staff session.

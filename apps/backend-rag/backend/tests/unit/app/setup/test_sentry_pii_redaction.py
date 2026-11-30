@@ -523,8 +523,8 @@ def test_before_send_handles_scrub_exception(monkeypatch, capsys):
     assert "extra" not in result
     # Failure surfaced to stderr so fly logs catch it.
     captured = capsys.readouterr()
-    assert "scrubber exploded" in captured.err
-    assert "_before_send raised" in captured.err
+    assert "scrubber exploded" not in captured.err
+    assert "_before_send raised RuntimeError" in captured.err
 
 
 # --------------------------------------------------------------------------- #
@@ -569,6 +569,8 @@ FREE_TEXT_GUILTY: dict[str, tuple[str, str]] = {
         PII_SAMPLES["phone_jid"],
     ),
     "phone intl parenthesised": ("callback to +62 (812) 3456-7890 failed", "3456-7890"),
+    "phone national hyphenated": ("phone=202-555-0148", "202-555-0148"),
+    "phone national parenthesised": ("contact (202) 555-0147", "(202) 555-0147"),
     "phone local 08": (
         f"Empty text body from {PII_SAMPLES['phone_local']}",
         PII_SAMPLES["phone_local"],
@@ -649,7 +651,7 @@ def test_known_gap_a_bare_personal_name_in_free_text_is_not_redactable():
 
     `logger.info(f"Created client {id}: {client.full_name}")` produces a name in
     a sentence, and a name has no regex-recognisable shape — catching it needs
-    NER (`backend/middleware/pii_scanner.py`, Presidio), which cannot live on
+    NER, which cannot live on
     the error path of a hook that must never itself raise. The only real fix is
     the call site: do not log the value. Flip this test the day the hook grows
     a name detector.

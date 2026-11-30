@@ -34,6 +34,34 @@ worker, giving each worker a different generated test ID for the same
 logical test — pytest-xdist refuses the entire run with "Different tests
 were collected between gwN and gwM" before executing a single test. See
 `_NONDETERMINISTIC_NAMES` below for the guard's own docstring on this half.
+
+What "in a decorator" covers (2026-11-28): the decorator expression itself; a
+lambda called on the spot, and the default values of any lambda or def, which
+run when they are built; the module-level functions it calls by name and the
+functions those define and call, at any depth; and the module-level names it
+reads, with what their assignment computed at import.
+
+Known limits, as found by review (what is known, not a proof that nothing
+else escapes). The guard does not see:
+- a helper imported from another module, an attribute or method call
+  (`obj.helper()`), `functools.partial`, or a helper passed by reference or
+  through an alias, including a lambda bound to a module name and then
+  called (`make = lambda: now()`, then `[make()]`);
+- a bare `@helper` decorator, and class attributes;
+- a lambda handed to something that calls it at once (`map`,
+  `sorted(key=...)`): it is treated as deferred;
+- module-level names bound other than by a plain top-level `NAME = ...` or
+  `NAME: T = ...`: tuple unpacking (`A, B = now(), x`), and names or helpers
+  bound inside a module-level `if`, `try`, `with` or `for`. A name assigned
+  more than once is read from its LAST assignment, wherever the decorator is;
+- a nested def that calls a sibling nested def: that call is resolved
+  against the module-level helpers only;
+- module-level constants read in test BODIES (frozen at collection too, but
+  outside a decorator, so outside this guard).
+Local scope is read only in part: a comprehension variable in a decorator,
+a called lambda's parameters, and a nested def's closure over its helper's
+locals are not treated as local, so a name they share with a clock constant
+resolves to the module constant (an over-match, not a miss).
 """
 
 from __future__ import annotations
@@ -53,9 +81,7 @@ _TEST_ROOTS = (
 # `datetime.now()` / `datetime.utcnow()` / `date.today()` / `time.time()` /
 # `time.monotonic()` / `time.perf_counter()`. Matched on the attribute name so a
 # renamed import (`import datetime as dt`) is still caught.
-_CLOCK_ATTRS = frozenset(
-    {"now", "utcnow", "today", "time", "monotonic", "perf_counter"}
-)
+_CLOCK_ATTRS = frozenset({"now", "utcnow", "today", "time", "monotonic", "perf_counter"})
 
 # The clock's twin (2026-07-27, found while probing pytest-xdist): a decorator
 # argument that mints a RANDOM value is non-deterministic in the same way a
@@ -90,47 +116,144 @@ _NONDETERMINISTIC_NAMES = frozenset(
 )
 
 
-def _nondeterministic_calls_in_decorators(source: str) -> list[int]:
-    """Line numbers of random-value reads inside any decorator expression."""
+def _module_scope(tree: ast.Module) -> tuple[dict[str, ast.AST], dict[str, ast.AST]]:
+    """Module-level functions, and module-level names bound by a plain assignment,
+    each by name. A decorator that calls such a function runs its body at
+    collection; a decorator that names such a value reads what the module
+    computed at import, which is collection too."""
+    helpers: dict[str, ast.AST] = {}
+    values: dict[str, ast.AST] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            helpers[node.name] = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    values[target.id] = node.value
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and isinstance(node.target, ast.Name)
+        ):
+            values[node.target.id] = node.value
+    return helpers, values
+
+
+def _built_now(function: ast.AST) -> list[ast.AST]:
+    """What Python evaluates when a lambda or a def is BUILT: its default values,
+    and a def's decorators. Its body runs only when it is called."""
+    args = function.args
+    built = [*args.defaults, *(default for default in args.kw_defaults if default is not None)]
+    return built + list(getattr(function, "decorator_list", []))
+
+
+def _eager_nodes(roots: list[ast.AST]) -> tuple[list[ast.AST], dict[str, ast.AST]]:
+    """The nodes that run when their roots are evaluated, and the functions they
+    define, by name. The body of a lambda or a nested def runs later, when a test
+    calls it, so it is left out, except for a lambda called on the spot."""
+    nodes: list[ast.AST] = []
+    defined: dict[str, ast.AST] = {}
+    stack = list(roots)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Lambda):
+            stack.extend(_built_now(node))
+            continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defined[node.name] = node
+            stack.extend(_built_now(node))
+            continue
+        nodes.append(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Lambda):
+            stack.append(node.func.body)
+        stack.extend(ast.iter_child_nodes(node))
+    return nodes, defined
+
+
+def _local_names(function: ast.AST, nodes: list[ast.AST]) -> frozenset[str]:
+    """Names local to a function: its parameters and every name it assigns."""
+    args = function.args
+    params = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    params += [arg for arg in (args.vararg, args.kwarg) if arg is not None]
+    stored = {
+        node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
+    return frozenset({param.arg for param in params} | stored)
+
+
+def _called_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    return None
+
+
+def _reads_the_clock(call: ast.Call) -> bool:
+    return isinstance(call.func, ast.Attribute) and call.func.attr in _CLOCK_ATTRS
+
+
+def _reads_a_random_value(call: ast.Call) -> bool:
+    return _called_name(call) in _NONDETERMINISTIC_NAMES
+
+
+def _function_reads(function: ast.AST, module, reads, seen: set) -> bool:
+    """Whether calling `function` reads a source `reads` matches, at any depth."""
+    if id(function) in seen:
+        return False
+    seen.add(id(function))
+    nodes, defined = _eager_nodes(list(function.body))
+    local = _local_names(function, nodes) | defined.keys()
+    return any(_node_reads(node, module, reads, seen, defined, local) for node in nodes)
+
+
+def _node_reads(node: ast.AST, module, reads, seen: set, defined, local) -> bool:
+    """Whether evaluating one eager node reads a source `reads` matches: the call
+    itself, a function it calls by name (defined in the same function, or at
+    module level), or a module-level value it names."""
+    helpers, values = module
+    if isinstance(node, ast.Call):
+        if reads(node):
+            return True
+        if not isinstance(node.func, ast.Name):
+            return False
+        name = node.func.id
+        target = defined.get(name) or (None if name in local else helpers.get(name))
+        return target is not None and _function_reads(target, module, reads, seen)
+    if not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)):
+        return False
+    if node.id in local or node.id not in values or ("value", node.id) in seen:
+        return False
+    seen.add(("value", node.id))
+    nodes, defined_here = _eager_nodes([values[node.id]])
+    return any(_node_reads(sub, module, reads, seen, defined_here, frozenset()) for sub in nodes)
+
+
+def _decorator_reads(source: str, reads) -> list[int]:
+    """Line numbers of the calls and names in any decorator expression that read
+    a source `reads` matches when the decorator is evaluated, i.e. at collection."""
     tree = ast.parse(source)
+    module = _module_scope(tree)
     found: list[int] = []
     for node in ast.walk(tree):
-        if not isinstance(
-            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-        ):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         for decorator in node.decorator_list:
-            for sub in ast.walk(decorator):
-                if not isinstance(sub, ast.Call):
-                    continue
-                name = None
-                if isinstance(sub.func, ast.Attribute):
-                    name = sub.func.attr
-                elif isinstance(sub.func, ast.Name):
-                    name = sub.func.id
-                if name in _NONDETERMINISTIC_NAMES:
+            nodes, defined = _eager_nodes([decorator])
+            for sub in nodes:
+                if _node_reads(sub, module, reads, set(), defined, frozenset()):
                     found.append(sub.lineno)
     return sorted(set(found))
+
+
+def _nondeterministic_calls_in_decorators(source: str) -> list[int]:
+    """Line numbers of random-value reads inside any decorator expression."""
+    return _decorator_reads(source, _reads_a_random_value)
 
 
 def _clock_calls_in_decorators(source: str) -> list[int]:
     """Line numbers of clock reads inside any decorator expression."""
-    tree = ast.parse(source)
-    found: list[int] = []
-    for node in ast.walk(tree):
-        if not isinstance(
-            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-        ):
-            continue
-        for decorator in node.decorator_list:
-            for sub in ast.walk(decorator):
-                if (
-                    isinstance(sub, ast.Call)
-                    and isinstance(sub.func, ast.Attribute)
-                    and sub.func.attr in _CLOCK_ATTRS
-                ):
-                    found.append(sub.lineno)
-    return sorted(set(found))
+    return _decorator_reads(source, _reads_the_clock)
 
 
 def _iter_test_sources() -> list[Path]:
@@ -163,6 +286,298 @@ def test_guard_flags_a_frozen_timestamp_in_parametrize() -> None:
         """
     )
     assert _clock_calls_in_decorators(guilty) == [8]
+
+
+def test_guard_flags_a_parametrize_helper_that_reads_the_clock() -> None:
+    """GUILT: a module helper does not make collection-time clock reads safe."""
+    guilty = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def live_deadline():
+            return datetime.now(timezone.utc)
+
+        @pytest.mark.parametrize("deadline", live_deadline())
+        def test_deadline(deadline):
+            assert deadline
+        """
+    )
+    assert _clock_calls_in_decorators(guilty) == [9]
+
+
+def test_guard_flags_a_parametrize_helper_that_reads_a_random_value() -> None:
+    guilty = textwrap.dedent(
+        """
+        import uuid
+
+        import pytest
+
+        def tokens():
+            return [uuid.uuid4()]
+
+        @pytest.mark.parametrize("token", tokens())
+        def test_token(token):
+            assert token
+        """
+    )
+    assert _nondeterministic_calls_in_decorators(guilty) == [9]
+
+
+def test_guard_follows_a_helper_that_reads_the_clock_through_another_helper() -> None:
+    """GUILT: the clock read two helpers down still happens at collection."""
+    guilty = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def soon():
+            return datetime.now(timezone.utc)
+
+        def deadlines():
+            return [soon().date().isoformat()]
+
+        @pytest.mark.parametrize("deadline", deadlines())
+        def test_deadline(deadline):
+            assert deadline
+        """
+    )
+    assert _clock_calls_in_decorators(guilty) == [12]
+
+
+def test_guard_ends_on_helpers_that_call_each_other() -> None:
+    """INNOCENCE: mutually recursive helpers that read no clock are not flagged."""
+    innocent = textwrap.dedent(
+        """
+        import pytest
+
+        def even(n):
+            return n == 0 or odd(n - 1)
+
+        def odd(n):
+            return n != 0 and even(n - 1)
+
+        @pytest.mark.parametrize("flag", [even(4)])
+        def test_flag(flag):
+            assert flag
+        """
+    )
+    assert _clock_calls_in_decorators(innocent) == []
+    assert _nondeterministic_calls_in_decorators(innocent) == []
+
+
+def test_guard_allows_a_static_parametrize_helper_and_a_body_clock_helper() -> None:
+    innocent = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def deadline_shapes():
+            return ["naive", "aware"]
+
+        def live_deadline():
+            return datetime.now(timezone.utc)
+
+        @pytest.mark.parametrize("shape", deadline_shapes())
+        def test_deadline(shape):
+            deadline = live_deadline()
+            assert shape and deadline
+        """
+    )
+    assert _clock_calls_in_decorators(innocent) == []
+    assert _nondeterministic_calls_in_decorators(innocent) == []
+
+
+def test_guard_allows_a_helper_whose_clock_read_is_deferred_to_the_test() -> None:
+    """INNOCENCE: a helper that returns factories reads no clock at collection."""
+    innocent = textwrap.dedent(
+        """
+        import uuid
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def factories():
+            def later():
+                return uuid.uuid4()
+            return [lambda: datetime.now(timezone.utc), later]
+
+        @pytest.mark.parametrize("make", factories())
+        def test_deadline(make):
+            assert make()
+        """
+    )
+    assert _clock_calls_in_decorators(innocent) == []
+    assert _nondeterministic_calls_in_decorators(innocent) == []
+
+
+def test_guard_allows_a_lambda_in_the_decorator_that_reads_the_clock_later() -> None:
+    """INNOCENCE: a lambda in the parametrize list runs inside the test body."""
+    innocent = textwrap.dedent(
+        """
+        import uuid
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def live():
+            return datetime.now(timezone.utc)
+
+        @pytest.mark.parametrize(
+            "make", [lambda: datetime.now(timezone.utc), lambda: live(), lambda: uuid.uuid4()]
+        )
+        def test_deadline(make):
+            assert make()
+        """
+    )
+    assert _clock_calls_in_decorators(innocent) == []
+    assert _nondeterministic_calls_in_decorators(innocent) == []
+
+
+def test_guard_flags_a_lambda_called_on_the_spot_or_a_lambda_default() -> None:
+    """GUILT (F1): a lambda called in the decorator, or in a helper the decorator
+    calls, runs at collection; so does the default value of a lambda."""
+    guilty = textwrap.dedent(
+        """
+        import uuid
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def tokens():
+            return [(lambda: uuid.uuid4())()]
+
+        @pytest.mark.parametrize("now", [(lambda: datetime.now(timezone.utc))()])
+        @pytest.mark.parametrize("make", [lambda at=datetime.now(timezone.utc): at])
+        @pytest.mark.parametrize("token", tokens())
+        def test_deadline(now, make, token):
+            assert now and make() and token
+        """
+    )
+    assert _clock_calls_in_decorators(guilty) == [10, 11]
+    assert _nondeterministic_calls_in_decorators(guilty) == [12]
+
+
+def test_guard_flags_a_nested_def_a_helper_calls_by_name() -> None:
+    """GUILT (F2): a def nested in a helper and called there runs at collection."""
+    guilty = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def cases():
+            def one():
+                return datetime.now(timezone.utc)
+            return [one()]
+
+        @pytest.mark.parametrize("deadline", cases())
+        def test_deadline(deadline):
+            assert deadline
+        """
+    )
+    assert _clock_calls_in_decorators(guilty) == [11]
+
+
+def test_guard_allows_a_nested_def_a_helper_only_returns() -> None:
+    """INNOCENCE (F2): a nested def handed to the test runs in the test body."""
+    innocent = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        def cases():
+            def one():
+                return datetime.now(timezone.utc)
+            return [one]
+
+        @pytest.mark.parametrize("make", cases())
+        def test_deadline(make):
+            assert make()
+        """
+    )
+    assert _clock_calls_in_decorators(innocent) == []
+
+
+def test_guard_flags_a_module_constant_read_by_a_decorator() -> None:
+    """GUILT (F3): a module constant is computed at import, i.e. at collection,
+    whether the decorator names it, a helper returns it, or another constant does."""
+    guilty = textwrap.dedent(
+        """
+        import uuid
+        from datetime import datetime, timezone
+
+        import pytest
+
+        NOW = datetime.now(timezone.utc)
+        CASES = [NOW]
+        TOKENS: list = [uuid.uuid4()]
+
+        def cases():
+            return CASES
+
+        @pytest.mark.parametrize("deadline", CASES)
+        @pytest.mark.parametrize("again", cases())
+        @pytest.mark.parametrize("token", TOKENS)
+        def test_deadline(deadline, again, token):
+            assert deadline and again and token
+        """
+    )
+    assert _clock_calls_in_decorators(guilty) == [14, 15]
+    assert _nondeterministic_calls_in_decorators(guilty) == [16]
+
+
+def test_guard_allows_a_static_constant_a_local_shadow_and_a_constant_used_in_a_body() -> None:
+    """INNOCENCE (F3): a constant that reads nothing; a helper whose local name
+    shadows a clock constant; a clock constant read only in a test body."""
+    innocent = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        SHAPES = ["naive", "aware"]
+        CASES = [datetime.now(timezone.utc)]
+
+        def cases():
+            CASES = ["fixed"]
+            return CASES
+
+        @pytest.mark.parametrize("shape", SHAPES)
+        @pytest.mark.parametrize("case", cases())
+        def test_deadline(shape, case):
+            assert shape and case and CASES
+        """
+    )
+    assert _clock_calls_in_decorators(innocent) == []
+
+
+def test_guard_ends_on_module_constants_that_name_each_other() -> None:
+    """The value walk stops on a cycle of module constants: a cycle that reaches
+    the clock is flagged, one that reaches nothing is not, and both end."""
+    source = textwrap.dedent(
+        """
+        from datetime import datetime, timezone
+
+        import pytest
+
+        A = [B]
+        B = [A]
+        C = [D]
+        D = [C, datetime.now(timezone.utc)]
+
+        @pytest.mark.parametrize("still", A)
+        @pytest.mark.parametrize("ages", C)
+        def test_cycle(still, ages):
+            assert still and ages
+        """
+    )
+    assert _clock_calls_in_decorators(source) == [12]
+    assert _nondeterministic_calls_in_decorators(source) == []
 
 
 def test_guard_does_not_flag_the_clock_inside_a_test_or_fixture() -> None:
@@ -324,6 +739,5 @@ def test_no_test_decorator_reads_a_random_value() -> None:
         "generated test ID) in every process, which is exactly what makes "
         "pytest-xdist refuse the run with 'Different tests were collected "
         "between gwN and gwM'. Use a fixed constant in parametrize and mint "
-        "the real random value inside the test body:\n  "
-        + "\n  ".join(offenders)
+        "the real random value inside the test body:\n  " + "\n  ".join(offenders)
     )

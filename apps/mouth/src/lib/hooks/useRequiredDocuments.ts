@@ -15,6 +15,10 @@ import {
   RequiredDocument,
   RequiredDocumentCreate,
   RequiredDocumentUpdate,
+  DocumentRequestCreate,
+  DocumentRequestResult,
+  DocumentRequestTextCorrection,
+  PracticeDocumentRequest,
   ClientDocumentUpload,
   ClientRequiredDocument,
 } from "@/lib/types/required-documents";
@@ -22,37 +26,66 @@ import {
 interface UseRequiredDocumentsOptions {
   practiceId?: number;
   clientId?: number;
+  onDocumentsChanged?: () => void;
 }
 
 export function useRequiredDocuments(
   options: UseRequiredDocumentsOptions = {},
 ) {
-  const { practiceId, clientId } = options;
+  const { practiceId, clientId, onDocumentsChanged } = options;
   const [documents, setDocuments] = useState<RequiredDocument[]>([]);
   const [clientDocuments, setClientDocuments] = useState<
     ClientRequiredDocument[]
   >([]);
+  const [requests, setRequests] = useState<PracticeDocumentRequest[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch required documents for a practice (CRM view)
-  const fetchPracticeDocuments = useCallback(async () => {
+  // Where each document request of the practice stands. Asked only after the documents
+  // answered; a failure leaves the rows and the states as they were and says nothing.
+  const fetchRequestStates = useCallback(async () => {
     if (!practiceId) return;
-
-    setIsLoading(true);
-    setError(null);
-
     try {
-      const result = await api.get<RequiredDocument[]>(
-        `/api/crm/practices/${practiceId}/required-documents`,
+      const result = await api.get<PracticeDocumentRequest[]>(
+        `/api/crm/practices/${practiceId}/document-requests`,
       );
-      setDocuments(result || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load documents");
-    } finally {
-      setIsLoading(false);
+      setRequests(Array.isArray(result) ? result : []);
+    } catch {
+      // swallowed on purpose: the documents of the practice must keep showing
     }
   }, [practiceId]);
+
+  // Read the practice's documents. A quiet read (after an upload) keeps the list drawn:
+  // `isLoading` stays as it is, so no spinner replaces the rows.
+  const loadPracticeDocuments = useCallback(
+    async (quiet: boolean) => {
+      if (!practiceId) return;
+
+      if (!quiet) setIsLoading(true);
+      setError(null);
+
+      try {
+        const result = await api.get<RequiredDocument[]>(
+          `/api/crm/practices/${practiceId}/required-documents`,
+        );
+        setDocuments(result || []);
+        void fetchRequestStates();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Failed to load documents",
+        );
+      } finally {
+        if (!quiet) setIsLoading(false);
+      }
+    },
+    [practiceId, fetchRequestStates],
+  );
+
+  // Fetch required documents for a practice (CRM view)
+  const fetchPracticeDocuments = useCallback(
+    () => loadPracticeDocuments(false),
+    [loadPracticeDocuments],
+  );
 
   // Fetch client's required documents across all practices (Portal view)
   const fetchClientDocuments = useCallback(async () => {
@@ -96,13 +129,61 @@ export function useRequiredDocuments(
             index === existingIndex ? created : document,
           );
         });
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
+  );
+
+  // Ask the client for one more document, with the reason (team member)
+  const requestDocument = useCallback(
+    async (data: DocumentRequestCreate) => {
+      if (!practiceId) throw new Error("Practice ID required");
+
+      setIsLoading(true);
+      try {
+        const result = await api.post<DocumentRequestResult>(
+          `/api/crm/practices/${practiceId}/document-requests`,
+          data,
+        );
+        setDocuments((current) =>
+          current.some((document) => document.id === result.document.id)
+            ? current
+            : [...current, result.document],
+        );
+        void fetchRequestStates();
+        onDocumentsChanged?.();
+        return result;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [practiceId, fetchRequestStates, onDocumentsChanged],
+  );
+
+  // Correct the text the client reads for a slot a request created (team member).
+  const correctRequestText = useCallback(
+    async (requestId: number, clientText: string) => {
+      if (!practiceId) throw new Error("Practice ID required");
+
+      const body: DocumentRequestTextCorrection = { client_text: clientText };
+      const result = await api.patch<DocumentRequestResult>(
+        `/api/crm/practices/${practiceId}/document-requests/${requestId}`,
+        body,
+      );
+      setDocuments((current) =>
+        current.map((document) =>
+          document.id === result.document.id ? result.document : document,
+        ),
+      );
+      onDocumentsChanged?.();
+      return result;
+    },
+    [practiceId, onDocumentsChanged],
   );
 
   // Update a required document (team member review)
@@ -121,13 +202,14 @@ export function useRequiredDocuments(
             document.id === updated.id ? updated : document,
           ),
         );
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
   // Delete a required document
@@ -143,34 +225,30 @@ export function useRequiredDocuments(
         setDocuments((current) =>
           current.filter((document) => document.id !== docId),
         );
+        onDocumentsChanged?.();
       } catch (err) {
         throw err;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId],
+    [practiceId, onDocumentsChanged],
   );
 
-  // Client uploads a document
+  // Upload a file into a slot. Neither the request nor the reload after it raises
+  // `isLoading`: the caller keeps the rows drawn and shows its own busy state.
   const uploadClientDocument = useCallback(
     async (data: ClientDocumentUpload) => {
       if (!practiceId) throw new Error("Practice ID required");
 
-      setIsLoading(true);
-      try {
-        await api.post<RequiredDocument>(
-          `/api/crm/practices/${practiceId}/upload-client-document`,
-          data,
-        );
-        await fetchPracticeDocuments();
-      } catch (err) {
-        throw err;
-      } finally {
-        setIsLoading(false);
-      }
+      await api.post<RequiredDocument>(
+        `/api/crm/practices/${practiceId}/upload-client-document`,
+        data,
+      );
+      await loadPracticeDocuments(true);
+      onDocumentsChanged?.();
     },
-    [practiceId, fetchPracticeDocuments],
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
   );
 
   // Auto-fetch on mount
@@ -185,6 +263,18 @@ export function useRequiredDocuments(
       fetchClientDocuments();
     }
   }, [clientId, fetchClientDocuments]);
+
+  // The newest request of each slot (the list comes newest first; the id decides anyway)
+  const requestsBySlot = useMemo(() => {
+    const bySlot: Record<number, PracticeDocumentRequest> = {};
+    for (const request of requests) {
+      const slot = request.required_document_id;
+      if (slot === null || slot === undefined) continue;
+      const known = bySlot[slot];
+      if (!known || request.id > known.id) bySlot[slot] = request;
+    }
+    return bySlot;
+  }, [requests]);
 
   // Stats - optimized with useMemo
   const stats = useMemo(
@@ -213,6 +303,9 @@ export function useRequiredDocuments(
     error,
     stats,
     addDocument,
+    requestDocument,
+    requestsBySlot,
+    correctRequestText,
     updateDocument,
     deleteDocument,
     uploadClientDocument,

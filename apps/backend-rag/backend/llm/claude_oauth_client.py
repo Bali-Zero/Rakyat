@@ -24,8 +24,8 @@ usage (cache reads and writes included) and the model that actually answered,
 which is what the cost ledger records.
 
 Kept intentionally minimal — no streaming, no tool-use — because every backend
-consumer (``article_composer``, ``coreference``, ``multi_ai_adapter``,
-``mail_loop.draft``, …) does the same thing: one-shot prompt → one-shot
+consumer (``article_composer``, ``coreference``, ``mail_loop.draft``, …)
+does the same thing: one-shot prompt → one-shot
 completion. Module and class names keep their ``OAuth`` spelling on purpose:
 they are the public API of a dozen call sites and the ledger history; only the
 credential behind them changed.
@@ -687,6 +687,8 @@ def _cli_supports_json_schema(claude_cli: str, timeout_s: float = 10) -> bool:
     misread as a generic error and burn every token before failing. We check
     ``--help`` up front and route to the plain text path when absent, instead of
     trial-and-erroring on real model calls.
+    A probe failure returns False for that call without memoizing, so a later
+    call can retry the capability check.
     """
     global _JSON_SCHEMA_SUPPORTED
     if _JSON_SCHEMA_SUPPORTED is not None:
@@ -702,8 +704,8 @@ def _cli_supports_json_schema(claude_cli: str, timeout_s: float = 10) -> bool:
         )
         _JSON_SCHEMA_SUPPORTED = "--json-schema" in (out.stdout + out.stderr)
     except Exception:
-        # If we can't even probe, assume unsupported and fall back to text.
-        _JSON_SCHEMA_SUPPORTED = False
+        # A failed probe falls back to text now but must be retried later.
+        return False
     return _JSON_SCHEMA_SUPPORTED
 
 
@@ -976,6 +978,7 @@ async def complete_async(
     endpoint: str | None = None,
     request_id: str | None = None,
     json_schema: dict[str, Any] | None = None,
+    max_output_tokens: int | None = None,
 ) -> ClaudeOAuthResponse:
     """Run ``claude -p`` across the Console seats and return the completion.
 
@@ -1006,6 +1009,8 @@ async def complete_async(
         endpoint: Caller identifier for cost attribution. Strongly
             recommended.
         request_id: HTTP correlation id if available.
+        max_output_tokens: Optional per-request output cap (1..128000), passed
+            to the CLI as ``CLAUDE_CODE_MAX_OUTPUT_TOKENS``; None leaves it unset.
 
     Returns:
         :class:`ClaudeOAuthResponse` with the completion text and the label
@@ -1023,6 +1028,12 @@ async def complete_async(
         raise ValueError("timeout_s must be positive")
     if total_timeout_s <= 0:
         raise ValueError("total_timeout_s must be positive")
+    if max_output_tokens is not None and (
+        isinstance(max_output_tokens, bool)
+        or not isinstance(max_output_tokens, int)
+        or not 1 <= max_output_tokens <= 128000
+    ):
+        raise ValueError(f"max_output_tokens must be an int in 1..128000: {max_output_tokens!r}")
 
     seats = collect_seats()
     if not seats:
@@ -1161,6 +1172,8 @@ async def complete_async(
         cmd.append(prompt)
 
         env = build_seat_env(seat)
+        if max_output_tokens is not None:
+            env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(max_output_tokens)
 
         try:
             proc = await asyncio.wait_for(

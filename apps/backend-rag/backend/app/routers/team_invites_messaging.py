@@ -23,10 +23,15 @@ from pydantic import BaseModel, EmailStr
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
+from backend.app.routers.portal_invite import (
+    _ONLY_THE_ADDRESS_ON_RECORD,
+    _stored_invite_address,
+)
 from backend.app.utils.crm_utils import verify_client_access
 from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
 from backend.services.portal._rbac import ClientContext
+from backend.services.portal.invite_service import InvitationAddressNotOnRecord
 from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
 from backend.services.portal.portal_reply_service import get_pending_replies
 
@@ -286,7 +291,9 @@ async def send_portal_invite(
     """
     Send portal invitation to a client from CRM.
 
-    If email not provided, uses client's email from the clients table.
+    The invitation goes only to the e-mail on the client record: a different
+    address in the request is refused with 422, and so is a client with no
+    e-mail on the record, whether or not the request names an address.
 
     B1 (SPEC-p0-invite.md, 2026-08-23): this is a fourth invitation-minting
     path — `write=True` requires the caller's email to match the client's
@@ -297,21 +304,10 @@ async def send_portal_invite(
         await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
 
     try:
-        # Get client email if not provided
-        email = request.email if request else None
-
-        if not email:
-            async with db_pool.acquire() as conn:
-                client = await conn.fetchrow(
-                    "SELECT email FROM clients WHERE id = $1",
-                    client_id,
-                )
-                if not client or not client["email"]:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Client has no email address. Please provide one.",
-                    )
-                email = client["email"]
+        async with db_pool.acquire() as conn:
+            email = await _stored_invite_address(
+                client_id, request.email if request else None, conn
+            )
 
         result = await invite_service.create_invitation(
             client_id=client_id,
@@ -327,6 +323,8 @@ async def send_portal_invite(
             "data": _invitation_public_view(result),
         }
 
+    except InvitationAddressNotOnRecord as e:
+        raise HTTPException(status_code=422, detail=_ONLY_THE_ADDRESS_ON_RECORD) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except HTTPException:
@@ -391,7 +389,7 @@ async def get_portal_preview(
 @router.get("/messages/unread-count")
 async def get_unread_messages_count(
     _current_user: dict = Depends(require_team_auth),
-    assigned_filter: str | None = Depends(get_crm_user_filter),
+    assigned_filter: list[str] | None = Depends(get_crm_user_filter),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """
@@ -402,7 +400,7 @@ async def get_unread_messages_count(
     B3 (SPEC-p0-invite.md, 2026-08-23): scoped to the caller's assignment,
     same pattern as `get_recent_portal_activity` below — `assigned_filter`
     is None for admins (no filter, full book) and the caller's lowercased
-    email otherwise. Applied to BOTH queries: a total count that ignored
+    email plus its client-pool peers otherwise. Applied to BOTH queries: a total count that ignored
     the filter would still leak the volume of a client the caller cannot
     otherwise see.
     """
@@ -416,10 +414,10 @@ async def get_unread_messages_count(
               AND pm.read_at IS NULL
               AND c.deleted_at IS NULL
         """
-        total_params: list[str] = []
+        total_params: list[list[str]] = []
 
         if assigned_filter is not None:
-            total_query += " AND LOWER(c.assigned_to) = $1"
+            total_query += " AND LOWER(c.assigned_to) = ANY($1::text[])"
             total_params.append(assigned_filter)
 
         total = await conn.fetchval(total_query, *total_params)
@@ -436,10 +434,10 @@ async def get_unread_messages_count(
               AND pm.read_at IS NULL
               AND c.deleted_at IS NULL
         """
-        by_client_params: list[str] = []
+        by_client_params: list[list[str]] = []
 
         if assigned_filter is not None:
-            by_client_query += " AND LOWER(c.assigned_to) = $1"
+            by_client_query += " AND LOWER(c.assigned_to) = ANY($1::text[])"
             by_client_params.append(assigned_filter)
 
         by_client_query += """
@@ -491,6 +489,7 @@ async def get_client_messages(
             limit=limit,
             offset=offset,
             current_user=ctx,
+            team_view=True,
         )
         return {
             "success": True,
@@ -625,7 +624,7 @@ async def mark_client_message_read(
 async def get_recent_portal_activity(
     limit: int = Query(10, ge=1, le=50),
     _current_user: dict = Depends(require_team_auth),
-    assigned_filter: str | None = Depends(get_crm_user_filter),
+    assigned_filter: list[str] | None = Depends(get_crm_user_filter),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """
@@ -651,10 +650,10 @@ async def get_recent_portal_activity(
             JOIN clients c ON c.id = pm.client_id
             WHERE pm.direction = 'client_to_team'
         """
-        params: list[int | str] = [limit]
+        params: list[int | list[str]] = [limit]
 
         if assigned_filter is not None:
-            query += " AND LOWER(c.assigned_to) = $2"
+            query += " AND LOWER(c.assigned_to) = ANY($2::text[])"
             params.append(assigned_filter)
 
         query += " ORDER BY pm.created_at DESC LIMIT $1"
