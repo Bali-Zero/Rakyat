@@ -1481,6 +1481,13 @@ export class CrmApi {
       client_name: string;
       pending_count: number;
     }[];
+    team_total_pending?: number;
+    team_pending_by_client?: {
+      client_id: number;
+      client_name: string;
+      pending_count: number;
+      assigned_to_name: string | null;
+    }[];
     by_client: {
       client_id: number;
       client_name: string;
@@ -1496,6 +1503,13 @@ export class CrmApi {
           client_id: number;
           client_name: string;
           pending_count: number;
+        }[];
+        team_total_pending?: number;
+        team_pending_by_client?: {
+          client_id: number;
+          client_name: string;
+          pending_count: number;
+          assigned_to_name: string | null;
         }[];
         by_client: {
           client_id: number;
