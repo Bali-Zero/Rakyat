@@ -569,4 +569,43 @@ describe("PracticeCockpitCards", () => {
       screen.getByRole("button", { name: /Normal.*cycle priority/ }),
     ).not.toHaveClass(styles.textButton);
   });
+
+  it("keeps the text-action class on Change, Edit notes and the history toggle", () => {
+    const entries = Array.from({ length: 7 }, (_, index) => ({
+      at: `2026-11-${String(20 - index).padStart(2, "0")}T12:00:00.000Z`,
+      by: `Member ${index}`,
+      from: "waiting_documents",
+      to: "sending_invoice",
+    }));
+    render(
+      <>
+        {money({ canEdit: true, onToggleInvoicePicker: vi.fn() })}
+        <PracticeNotesCard
+          canEdit
+          isEditing={false}
+          isSaving={false}
+          notes="Saved note"
+          onCancel={vi.fn()}
+          onChange={vi.fn()}
+          onSave={vi.fn()}
+          onStartEdit={vi.fn()}
+          value="Saved note"
+        />
+        <PracticeStatusHistoryCard entries={entries} />
+      </>,
+    );
+
+    expect(screen.getByRole("button", { name: "Change" })).toHaveClass(
+      styles.textButton,
+    );
+    expect(screen.getByRole("button", { name: "Edit notes" })).toHaveClass(
+      styles.textButton,
+    );
+    const showAll = screen.getByRole("button", { name: "Show all 7" });
+    expect(showAll).toHaveClass(styles.textButton);
+    fireEvent.click(showAll);
+    expect(screen.getByRole("button", { name: "Show fewer" })).toHaveClass(
+      styles.textButton,
+    );
+  });
 });
