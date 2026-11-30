@@ -12,10 +12,12 @@ import {
   Settings,
   LayoutDashboard,
   Users,
+  Newspaper,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
 import { isOwner } from "@/lib/auth/owner";
+import { useEditorialAccess } from "@/lib/hr/use-editorial-access";
 import { SubNav, type SubNavItem } from "@balizero/core";
 
 type NavItem = SubNavItem & {
@@ -24,6 +26,8 @@ type NavItem = SubNavItem & {
   peopleOnly?: boolean;
   accountingOnly?: boolean;
   ownerOnly?: boolean;
+  /** Enabled editorial contributors and reviewers. */
+  editorialOnly?: boolean;
 };
 
 // "My HR" is the personal page for everyone. "People" is the HR console: everyone's Pay,
@@ -40,6 +44,13 @@ const allNavItems: NavItem[] = [
     peopleOnly: true,
   },
   { href: "/hr/bonuses", label: "Bonuses", icon: Gift, adminOnly: true },
+  {
+    href: "/hr/editorial",
+    label: "Editorial",
+    icon: Newspaper,
+    adminOnly: false,
+    editorialOnly: true,
+  },
   { href: "/hr/payroll", label: "Payroll", icon: Banknote, adminOnly: true },
   { href: "/hr/leave", label: "Leave", icon: Calendar, adminOnly: true },
   { href: "/hr/settings", label: "Settings", icon: Settings, adminOnly: true },
@@ -63,6 +74,9 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { capabilities } = useHrCapabilities();
   const [isOwnerUser, setIsOwnerUser] = useState(false);
+  const { access: editorial, loaded: editorialLoaded } = useEditorialAccess();
+  const showEditorial =
+    editorialLoaded && (editorial.can_contribute || editorial.can_review);
 
   useEffect(() => {
     api
@@ -77,6 +91,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
     if (item.peopleOnly && !capabilities.people_scope) return false;
     if (item.accountingOnly && !capabilities.accounting_admin) return false;
     if (item.ownerOnly && !isOwnerUser) return false;
+    if (item.editorialOnly && !showEditorial) return false;
     return true;
   });
 
