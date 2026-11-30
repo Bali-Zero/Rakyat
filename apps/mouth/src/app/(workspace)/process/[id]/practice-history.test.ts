@@ -116,6 +116,34 @@ describe("practice history helpers", () => {
     ).toEqual({ tone: "wait", label: "Not invoiced yet" });
   });
 
+  it.each(["inquiry", "waiting_documents"])(
+    "marks an unpaid %s practice as awaiting payment when history starts at invoicing",
+    (status) => {
+      expect(
+        paymentPill(status, "unpaid", [
+          entry({ from: "sending_invoice", to: status }),
+        ]),
+      ).toEqual({ tone: "need", label: "Awaiting payment" });
+    },
+  );
+
+  it("uses the viewer's local day in a history line", () => {
+    const getDate = vi.spyOn(Date.prototype, "getDate").mockReturnValue(27);
+    try {
+      expect(historyLine(entry({ at: "2026-03-10T12:00:00Z" })).date).toMatch(
+        /^27 Mar$/,
+      );
+    } finally {
+      getDate.mockRestore();
+    }
+  });
+
+  it("labels only exact lower-case stage keys", () => {
+    expect(statusLabel("ON_PROCESS")).toBe("ON PROCESS");
+    expect(statusLabel("Inquiry")).toBe("Inquiry");
+    expect(statusLabel("inquiry")).toBe("Inquiry");
+  });
+
   it("uses ceiling day arithmetic for expiry notes", () => {
     const now = Date.parse("2026-06-15T12:00:00Z");
     const dateAfter = (days: number) =>

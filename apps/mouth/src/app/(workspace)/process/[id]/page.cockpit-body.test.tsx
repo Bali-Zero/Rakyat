@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { Practice } from "@/lib/api/crm/crm.types";
+import { formatLongSpan } from "@/lib/utils/format-date";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -190,6 +191,22 @@ describe("CaseDetailPage cockpit body", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("passes the practice phone to the Client card's own contact value", async () => {
+    await renderCockpit(practice({ client_phone: " +62 812 555 0101 " }));
+    const card = screen.getByTestId("practice-client-card");
+    const phone = within(card).getByRole("link", { name: "+62 812 555 0101" });
+    expect(phone.closest("dd")).toHaveTextContent("+62 812 555 0101");
+  });
+
+  it("uses the practice client name as the client-page link text", async () => {
+    await renderCockpit(practice({ client_name: "Maya Example" }));
+    expect(
+      within(screen.getByTestId("practice-client-card")).getByRole("link", {
+        name: "Maya Example",
+      }),
+    ).toHaveAttribute("href", "/clients/7");
+  });
+
   it("passes the expiry date to the Details card and omits an absent expiry", async () => {
     const now = vi
       .spyOn(Date, "now")
@@ -211,6 +228,24 @@ describe("CaseDetailPage cockpit body", () => {
         { exact: true },
       ),
     ).not.toBeInTheDocument();
+  });
+
+  it("uses the page's long-span formatter for expiries beyond a year", async () => {
+    const now = new Date("2026-12-13T00:00:00.000Z").getTime();
+    const days = 366;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      await renderCockpit(
+        practice({
+          expiry_date: new Date(now + days * 86_400_000).toISOString(),
+        }),
+      );
+      const card = screen.getByTestId("practice-details-card");
+      expect(card).toHaveTextContent(`${formatLongSpan(days)} left`);
+      expect(card).not.toHaveTextContent(`${days}d left`);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("toggles the company picker only inside its empty slot", async () => {
@@ -435,6 +470,15 @@ describe("CaseDetailPage cockpit body", () => {
         exact: true,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it("omits a lead with no local part and never exposes its address", async () => {
+    await renderCockpit(
+      practice({ client_email: undefined, client_lead: "@example.test" }),
+    );
+    const card = screen.getByTestId("practice-client-card");
+    expect(within(card).queryByText("Lead", { exact: true })).toBeNull();
+    expect(card.textContent).not.toContain("@");
   });
 
   it("keeps the newest saved status history over a later older response", async () => {

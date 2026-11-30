@@ -228,7 +228,10 @@ export function PracticeMoneyCard({
           {editing && canEditPrices ? (
             editor(label, field, (event) => {
               if (event.key === "Escape") onCancelPriceEdit?.();
-              if (event.key === "Enter") save(field);
+              if (event.key === "Enter") {
+                event.preventDefault();
+                save(field);
+              }
             })
           ) : canEditPrices ? (
             <button

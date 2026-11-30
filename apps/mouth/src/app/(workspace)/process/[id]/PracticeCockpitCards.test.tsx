@@ -172,6 +172,56 @@ describe("PracticeCockpitCards", () => {
     expect(screen.getByLabelText("Saving")).toBeInTheDocument();
   });
 
+  it.each([
+    ["quoted", "Quoted price", "", "quoted_price"],
+    ["quoted", "Quoted price", "222", "quoted_price"],
+    ["actual", "Final price", "", "actual_price"],
+    ["actual", "Final price", "444", "actual_price"],
+  ])(
+    "prevents Enter's default action for a %s price editor with %s",
+    (kind, label, priceValue, field) => {
+      const cancel = vi.fn();
+      const save = vi.fn();
+      render(
+        money({
+          editingPrice: kind as "quoted" | "actual",
+          onCancelPriceEdit: cancel,
+          onSavePrice: save,
+          priceValue,
+        }),
+      );
+
+      expect(
+        fireEvent.keyDown(screen.getByLabelText(label), { key: "Enter" }),
+      ).toBe(false);
+      if (priceValue) {
+        expect(save).toHaveBeenCalledWith(field);
+        expect(cancel).not.toHaveBeenCalled();
+      } else {
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(save).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("keeps price editors unavailable without edit permission or a price callback", () => {
+    const { rerender } = render(
+      money({ canEdit: false, editingPrice: "quoted" }),
+    );
+    expect(screen.queryByLabelText("Quoted price")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+    rerender(
+      money({
+        canEdit: true,
+        editingPrice: "actual",
+        onSavePrice: undefined,
+      }),
+    );
+    expect(screen.queryByLabelText("Final price")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
   it("cancels each non-empty price editor with Escape instead of saving", () => {
     const cancel = vi.fn();
     const save = vi.fn();
@@ -424,6 +474,25 @@ describe("PracticeCockpitCards", () => {
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
+  it("collapses the full status history after showing all seven entries", () => {
+    const entries = Array.from({ length: 7 }, (_, index) => ({
+      at: `2026-11-${String(20 - index).padStart(2, "0")}T12:00:00.000Z`,
+      by: null,
+      from: "waiting_documents",
+      to: "sending_invoice",
+    }));
+    render(<PracticeStatusHistoryCard entries={entries} />);
+
+    const showAll = screen.getByRole("button", { name: "Show all 7" });
+    fireEvent.click(showAll);
+    expect(screen.getAllByRole("listitem")).toHaveLength(7);
+    const showFewer = screen.getByRole("button", { name: "Show fewer" });
+    fireEvent.click(showFewer);
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    const collapsed = screen.getByRole("button", { name: "Show all 7" });
+    expect(collapsed).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("states when no history exists", () => {
     render(<PracticeStatusHistoryCard />);
     expect(screen.getByText("No change recorded yet.")).toBeInTheDocument();
@@ -589,6 +658,20 @@ describe("PracticeCockpitCards", () => {
     );
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/--state-danger|--bz-red/);
+  });
+
+  it("pins each grid column and wraps unbroken note text within its own rule", () => {
+    const css = readFileSync(
+      "src/app/(workspace)/process/[id]/PracticeCockpitCards.module.css",
+      "utf8",
+    );
+    const rule = (selector: string) =>
+      css.match(new RegExp(`${selector}\\s*\\{([\\s\\S]*?)\\}`))?.[1] ?? "";
+
+    expect(rule("\\.main")).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(rule("\\.side")).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(rule("\\.noteText")).toContain("overflow-wrap: anywhere");
+    expect(rule("\\.noteText")).toContain("white-space: pre-wrap");
   });
 
   it("uses the contract payment marks for each pill tone", () => {

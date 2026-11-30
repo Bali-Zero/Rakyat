@@ -7,12 +7,14 @@
 
 .main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 28px;
   min-width: 0;
 }
 
 .side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
@@ -286,6 +288,7 @@
   margin: 10px 0 0;
   color: var(--bz-text-2);
   font-size: 14px;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

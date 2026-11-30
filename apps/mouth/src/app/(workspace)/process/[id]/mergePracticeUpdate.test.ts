@@ -201,4 +201,61 @@ describe("mergePracticeUpdate", () => {
       }).status_history,
     ).toBe(held.status_history);
   });
+
+  it("uses length when exactly one leading history date cannot be parsed", () => {
+    const heldWithDate = [
+      {
+        from: "inquiry",
+        to: "waiting_documents",
+        at: "2026-11-20T12:00:00Z",
+        by: null,
+      },
+    ];
+    const answerWithBadDate = [
+      {
+        from: "waiting_documents",
+        to: "sending_invoice",
+        at: "not a date",
+        by: null,
+      },
+      {
+        from: "inquiry",
+        to: "waiting_documents",
+        at: "2026-11-19T12:00:00Z",
+        by: null,
+      },
+    ];
+    expect(
+      mergePracticeUpdate(
+        { ...base, status_history: heldWithDate },
+        { ...base, status_history: answerWithBadDate },
+      ).status_history,
+    ).toBe(answerWithBadDate);
+
+    const heldLonger = [...heldWithDate, heldWithDate[0]];
+    const answerNotLonger = [answerWithBadDate[0]];
+    expect(
+      mergePracticeUpdate(
+        { ...base, status_history: heldLonger },
+        { ...base, status_history: answerNotLonger },
+      ).status_history,
+    ).toBe(heldLonger);
+
+    const heldWithBadDate = [answerWithBadDate[0]];
+    const answerWithDate = [
+      heldWithDate[0],
+      {
+        from: "waiting_documents",
+        to: "sending_invoice",
+        at: "2026-11-21T12:00:00Z",
+        by: null,
+      },
+    ];
+    expect(
+      mergePracticeUpdate(
+        { ...base, status_history: heldWithBadDate },
+        { ...base, status_history: answerWithDate },
+      ).status_history,
+    ).toBe(answerWithDate);
+  });
 });
