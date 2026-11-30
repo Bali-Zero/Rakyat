@@ -16,6 +16,11 @@ const ARTICLES = [
   "immigration/kitas-renewal-denied-common-reasons.mdx",
   "immigration/indonesia-visa-timeline-comparison.mdx",
   "immigration/e25b-director-kitas-guide.mdx",
+  "immigration/e28a-investor-kitas-guide.mdx",
+  "immigration/e23-employee-kitas-guide.mdx",
+  "immigration/director-vs-employee-kitas.mdx",
+  "immigration/e31b-spouse-dependent-kitas-guide.mdx",
+  "immigration/golden-visa-indonesia-complete-guide.mdx",
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/visa)";
