@@ -8,10 +8,15 @@ when absent, and everything lives in the rolled-back transaction. Invented names
 
 from __future__ import annotations
 
+import asyncio
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 import asyncpg
 import pytest
+import pytest_asyncio
 
 from backend.app.core.config import settings
 from backend.app.routers.crm_practices import REQUIRED_DOCUMENTS_SQL
@@ -328,10 +333,13 @@ async def test_the_staff_list_follows_the_card_and_never_doubles_a_slot(db_tx, m
         await _slot(db_tx, practice, "own_extra", "Ab own extra"),
         await _slot(db_tx, practice, "own_zzz", "Aaa own other"),
         await _slot(db_tx, practice, "yy_when_a", "Zz optional", required=False),
+        # The card row of this key is retired: it still gives the slot its place on the card.
+        await _slot(db_tx, practice, "xx_retired", "Dd retired but placed"),
     ]
     rows = await db_tx.fetch(REQUIRED_DOCUMENTS_SQL, practice)
     assert [r["document_type"] for r in rows] == [
         "zz_always_one",
+        "xx_retired",
         "ww_always_two",
         "vv_when_b",
         "own_zzz",
@@ -355,3 +363,114 @@ async def test_the_staff_list_follows_the_card_and_never_doubles_a_slot(db_tx, m
         "Aa label",
         "Zz label",
     ]
+
+
+RACE_SQL = """
+CREATE TABLE practice_types (id serial PRIMARY KEY, code varchar UNIQUE, name text);
+CREATE TABLE practices (
+    id integer PRIMARY KEY, status text, practice_type_id integer,
+    client_notification_sent boolean DEFAULT false, updated_at timestamptz DEFAULT now()
+);
+"""
+RACE_CODE, RACE_KEY = "zz_race_card", "zz_race_doc"
+
+
+@pytest_asyncio.fixture
+async def race_pool(monkeypatch):
+    """Committed data in a schema of its own, with a pool: the close race needs two real sessions."""
+    dsn = os.environ.get("TEST_DATABASE_URL", "")
+    url = urlsplit(dsn)
+    if not dsn or url.hostname not in {"localhost", "127.0.0.1", "::1"} or "test" not in url.path:
+        pytest.skip("Requires a local test database, provided by the backend CI shard")
+    schema = "zz_cardrace_" + uuid4().hex
+    admin = await asyncpg.connect(dsn)
+    await admin.execute(f"CREATE SCHEMA {schema}")
+    db = None
+    try:
+        db = await asyncpg.create_pool(
+            dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
+        )
+        forward, _rollback = MIGRATION.read_text(encoding="utf-8").split(MARK)
+        async with db.acquire() as conn:
+            await conn.execute(RACE_SQL)
+            await conn.execute(PRD_DDL)
+            await conn.execute(forward)
+            await conn.execute(
+                "INSERT INTO practice_types (id, code, name) VALUES (1, $1::varchar, $1::text)",
+                RACE_CODE,
+            )
+            await conn.execute(
+                "INSERT INTO service_cards (practice_type_id, block, active) VALUES (1, 'visa', true)"
+            )
+            await conn.execute(
+                """INSERT INTO service_card_documents
+                   (practice_type_id, document_type, label, client_text, provider, condition_text,
+                    reuse, source, sort_order)
+                   VALUES (1, $1, 'Zz Race Label', 'Zz race text', 'client', 'only when R',
+                           'fresh', 'house', 1)""",
+                RACE_KEY,
+            )
+            await conn.execute(
+                "INSERT INTO practices (id, status, practice_type_id) VALUES (1, 'in_progress', 1)"
+            )
+        monkeypatch.setattr(settings, "service_cards_seeding_codes", RACE_CODE)
+        yield db
+    finally:
+        if db is not None:
+            await db.close()
+        await admin.execute(f"DROP SCHEMA {schema} CASCADE")
+        await admin.close()
+
+
+async def _wait_until_blocked(observer: asyncpg.Connection, pid: int) -> str:
+    """The query of backend ``pid`` once it waits on a lock: observed, not slept for."""
+    for _ in range(500):
+        blocked = await observer.fetchrow(
+            "SELECT query FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'", pid
+        )
+        if blocked:
+            return blocked["query"]
+        await asyncio.sleep(0.01)
+    raise AssertionError("the add never waited on a lock")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["commit", "rollback"])
+async def test_an_add_waits_for_a_close_in_flight_and_then_follows_its_outcome(
+    race_pool, finish: str
+) -> None:
+    async with race_pool.acquire() as closer, race_pool.acquire() as adder:
+        async with race_pool.acquire() as observer:
+            adder_pid = await adder.fetchval("SELECT pg_backend_pid()")
+            closing = closer.transaction()
+            await closing.start()
+            try:
+                # The close holds the practice row, uncommitted, before the add starts.
+                await closer.execute("UPDATE practices SET status = 'completed' WHERE id = 1")
+                adding = asyncio.create_task(add_card_document(adder, 1, RACE_KEY, "staff"))
+                waiting_on = await asyncio.wait_for(_wait_until_blocked(observer, adder_pid), 20)
+                assert not adding.done()
+                assert "FOR UPDATE" in waiting_on, "the add must wait at its lock on the practice"
+                assert (
+                    await observer.fetchval("SELECT count(*) FROM practice_required_documents") == 0
+                )
+            finally:
+                if finish == "commit":
+                    await closing.commit()
+                else:
+                    await closing.rollback()
+            if finish == "commit":
+                with pytest.raises(CardDocumentRefused) as refused:
+                    await asyncio.wait_for(adding, 20)
+                assert refused.value.code == "practice_closed"
+                assert (
+                    await observer.fetchval("SELECT count(*) FROM practice_required_documents") == 0
+                )
+            else:
+                slot = await asyncio.wait_for(adding, 20)
+                assert (
+                    slot["document_type"] == RACE_KEY and slot["document_label"] == "Zz Race Label"
+                )
+                assert (
+                    await observer.fetchval("SELECT count(*) FROM practice_required_documents") == 1
+                )
