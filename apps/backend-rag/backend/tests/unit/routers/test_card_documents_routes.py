@@ -14,7 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from backend.app.core.config import settings
@@ -68,6 +68,10 @@ class FakeConn:
     async def fetchval(self, sql: str, *args: Any) -> Any:
         self.queries.append((sql, args))
         if "FROM practices p WHERE p.id" in sql:
+            # The assignment clause binds the owners the caller may see: an empty list sees none.
+            owners = args[1] if len(args) > 1 else None
+            if owners is not None and not owners:
+                return None
             return 1 if self.visible else None
         return None
 
@@ -140,12 +144,20 @@ class World:
         self.conn = FakeConn()
         self.user = _user(CREATOR)
         self.cache = AsyncMock()
+        self.auth_type: str | None = None
 
     def client(self) -> TestClient:
         from backend.app.routers.crm_practices import router
 
         app = FastAPI()
         app.include_router(router)
+        if self.auth_type is not None:
+
+            @app.middleware("http")
+            async def _channel(request: Request, call_next):
+                request.state.auth_type = self.auth_type
+                return await call_next(request)
+
         app.dependency_overrides[get_current_user] = lambda: self.user
         app.dependency_overrides[get_database_pool] = lambda: FakePool(self.conn)
         return TestClient(app)
@@ -201,6 +213,20 @@ def test_get_is_200_for_a_member_who_neither_created_nor_is_assigned(world: Worl
     assert response.status_code == 200, response.text
     assert response.json() == {"available": True, "documents": world.conn.offers}
     assert world.conn.writes() == []
+
+
+@pytest.mark.parametrize("auth_type", ["api_key", "service_token", "unknown_channel"])
+def test_get_is_404_when_the_request_is_not_a_human_session(world: World, auth_type: str) -> None:
+    world.auth_type = auth_type
+    response = world.get()
+    assert response.status_code == 404 and response.json()["detail"] == "Practice not found"
+    assert world.conn.sql_like("service_card_documents") == []
+
+
+@pytest.mark.parametrize("auth_type", ["jwt_header", "jwt_cookie", "jwt_stateless"])
+def test_get_is_200_for_each_human_session_channel(world: World, auth_type: str) -> None:
+    world.auth_type = auth_type
+    assert world.get().status_code == 200
 
 
 # ---------------------------------------------------------------- POST: who may
