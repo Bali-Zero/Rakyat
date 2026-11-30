@@ -169,6 +169,15 @@ def derive_status(decision: str | None, ledger_status: str | None) -> str:
     return str(ledger_status)
 
 
+def _storable(text: str) -> bool:
+    """Postgres takes it: valid UTF-8 (no lone surrogate) and no NUL."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return "\x00" not in text
+
+
 def _clean_entry(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Validate one submitted entry and attach its canonical URL."""
     try:
@@ -198,8 +207,8 @@ def _clean_fields(published_on: Any, kind: Any, title: Any, proof_url: Any) -> d
         msg = "kind must be article or carousel"
         raise EditorialValidationError(msg)
     title = title.strip() if isinstance(title, str) else ""
-    if not 1 <= len(title) <= 2000 or "\x00" in title:
-        msg = "Title must be 1 to 2000 characters"
+    if not 1 <= len(title) <= 2000 or not _storable(title):
+        msg = "Title must be 1 to 2000 characters of valid text"
         raise EditorialValidationError(msg)
     return {
         "published_on": published_on,
@@ -691,8 +700,8 @@ class HREditorialService:
             msg = "Unknown decision"
             raise EditorialValidationError(msg)
         note = (note or "").strip() or None
-        if note is not None and (len(note) > 300 or "\x00" in note):
-            msg = "The note must be at most 300 characters"
+        if note is not None and (len(note) > 300 or not _storable(note)):
+            msg = "The note must be at most 300 characters of valid text"
             raise EditorialValidationError(msg)
         if amount_idr is not None:
             _check_amount(amount_idr)
@@ -795,6 +804,9 @@ class HREditorialService:
             raise EditorialValidationError(msg)
         first, after = _month_run_range(month) if month else (None, None)
         needle = (q or "").strip()
+        if not _storable(needle):
+            msg = "The search text is not valid text"
+            raise EditorialValidationError(msg)
         pattern = None
         if needle:
             escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

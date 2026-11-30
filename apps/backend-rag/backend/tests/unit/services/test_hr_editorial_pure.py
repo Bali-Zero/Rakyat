@@ -149,6 +149,9 @@ def test_other_balizero_paths_follow_the_general_rule() -> None:
         "https://example.com/a\x00",
         "https://example.com/a\x7f",
         "https://example.com\\a",
+        "https://example.com/\ud800",
+        "https://example.com/a?q=\udfff",
+        "https://\ud800.example.com/a",
         "https://example.com:port/a",
         "https://example.com:99999/a",
         "https://[bad/a",
@@ -236,6 +239,9 @@ def test_the_date_bounds_are_inclusive(today, day) -> None:
         {"title": "   "},
         {"title": "x" * 2001},
         {"title": "a\x00b"},
+        {"title": "a\ud800b"},
+        {"title": "\udfff"},
+        {"proof_url": "https://example.com/\ud800"},
         {"id": "not-a-uuid"},
         {"proof_url": "not a url"},
     ],
@@ -243,6 +249,21 @@ def test_the_date_bounds_are_inclusive(today, day) -> None:
 def test_out_of_bounds_input_is_refused(today, over) -> None:
     with pytest.raises(EditorialValidationError):
         ed._clean_entry(_raw(**over))
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("plain", True),
+        ("é 🌴", True),
+        ("", True),
+        ("\ud800", False),
+        ("a\udcffb", False),
+        ("\x00", False),
+    ],
+)
+def test_only_text_postgres_takes_is_storable(text, ok) -> None:
+    assert ed._storable(text) is ok
 
 
 @pytest.mark.parametrize("amount", [0, -1, 100_000_001, 1.5, True, None])

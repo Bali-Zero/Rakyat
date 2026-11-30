@@ -456,6 +456,26 @@ async def test_bulk_size_and_row_validation(book: Ed) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["a\ud800b", "a\x00b"])
+async def test_unstorable_text_is_a_validation_error_never_a_driver_error(book: Ed, bad) -> None:
+    entry = await _create(book)
+    for call in (
+        _create(book, 2, title=bad),
+        _create(book, 3, proof_url=f"https://example.com/{bad}"),
+        book.svc.create_entries_bulk(team_member_id="tm-a", entries=[_payload(4, title=bad)]),
+        book.svc.update_entry(**_edit(entry, title=bad)),
+        book.svc.update_entry(**_edit(entry, proof_url=f"https://example.com/{bad}")),
+        _review(book, entry, note=bad),
+        _review(book, entry, "rejected", note=bad),
+        book.svc.list_historical(q=bad),
+    ):
+        with pytest.raises(EditorialValidationError):
+            await call
+    assert await _count(book, "hr_editorial_entries", "decision IS NULL AND version = 1") == 1
+    assert await _count(book, "hr_bonus_ledger") == 0
+
+
+@pytest.mark.asyncio
 async def test_edit_and_delete_are_owner_pending_and_versioned(book: Ed) -> None:
     entry = await _create(book)
     stranger = _edit(entry, team_member_id="tm-b")
