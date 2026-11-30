@@ -1,0 +1,803 @@
+{
+ "generated_on": "2026-12-01",
+ "rows": [
+  {
+   "code": "kitas_spouse_1yr_onshore",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your Indonesian spouse's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_spouse_1yr_extend",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your Indonesian spouse's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_spouse_2yr_onshore",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your Indonesian spouse's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_spouse_2yr_extend",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your Indonesian spouse's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "other_born_report",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if you have a sponsor: a copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)"
+   },
+   "new": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)"
+   }
+  },
+  {
+   "code": "other_lapor_lahir_under",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if you have a sponsor: a copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)"
+   },
+   "new": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)"
+   }
+  },
+  {
+   "code": "other_lapor_lahir_up",
+   "document_type": "sponsor_id",
+   "old": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if you have a sponsor: a copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)"
+   },
+   "new": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)"
+   }
+  },
+  {
+   "code": "kitas_dependent_1yr_offshore",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate or marriage book: your own if you are joining your spouse, your parents' if you are joining a parent. A translation into Indonesian by a sworn translator is needed unless it is in Indonesian or English.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. It must be translated into Indonesian by a sworn translator unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_dependent_2yr_offshore",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate or marriage book: your own if you are joining your spouse, your parents' if you are joining a parent. A translation into Indonesian by a sworn translator is needed unless it is in Indonesian or English.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. It must be translated into Indonesian by a sworn translator unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_dependent_1yr_onshore",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate: your own if you are joining your spouse, your parents' if you are joining a parent. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_dependent_1yr_extend",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate: your own if you are joining your spouse, your parents' if you are joining a parent. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_dependent_2yr_onshore",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate: your own if you are joining your spouse, your parents' if you are joining a parent. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_dependent_2yr_extend",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate: your own if you are joining your spouse, your parents' if you are joining a parent. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitap_dependent_merp",
+   "document_type": "marriage_certificate",
+   "old": {
+    "label": "Marriage certificate: your own (spouse) or your parents' (child)",
+    "client_text": "The marriage certificate: your own if you are joining your spouse, your parents' if you are joining a parent. We need it in its original language and, unless it is in Indonesian or English, translated into Indonesian by a sworn translator.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Marriage certificate: the couple's, or the child's parents'",
+    "client_text": "The marriage certificate or marriage book of the applicant and the spouse they are joining, or of the child's parents. Provide it in its original language, with a sworn Indonesian translation unless it is in Indonesian or English.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "other_epo",
+   "document_type": "current_stay_permit",
+   "old": {
+    "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
+    "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Stay permit document (ITAS/ITAP), e-visa and permit page if any",
+    "client_text": "Your stay permit document or card (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa. If your latest stay permit appears in your passport, also provide that page.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "other_erp",
+   "document_type": "current_stay_permit",
+   "old": {
+    "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
+    "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Stay permit document (ITAS/ITAP), e-visa and permit page if any",
+    "client_text": "Your stay permit document or card (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa. If your latest stay permit appears in your passport, also provide that page.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "other_mutation_address",
+   "document_type": "current_stay_permit",
+   "old": {
+    "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
+    "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Stay permit document (ITAS/ITAP), e-visa and permit page if any",
+    "client_text": "Your stay permit document or card (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa. If your latest stay permit appears in your passport, also provide that page.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "other_mutation_address_2_kanim",
+   "document_type": "current_stay_permit",
+   "old": {
+    "label": "Latest stay-permit page, ITAS/ITAP and e-visa",
+    "client_text": "The page of your passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Stay permit document (ITAS/ITAP), e-visa and permit page if any",
+    "client_text": "Your stay permit document or card (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa. If your latest stay permit appears in your passport, also provide that page.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "other_mutation_passport",
+   "document_type": "current_stay_permit",
+   "old": {
+    "label": "Latest permit page in old passport, ITAS/ITAP and e-visa",
+    "client_text": "The page of your old passport that carries your latest stay permit, your stay permit card or document (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Stay permit document (ITAS/ITAP), e-visa, old-passport page if any",
+    "client_text": "Your stay permit document or card (ITAS for a limited stay, ITAP for a permanent stay) and your e-visa. If your latest stay permit appears in your old passport, also provide that page.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c2_business",
+   "document_type": "return_ticket",
+   "old": {
+    "label": "Return or onward ticket",
+    "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed for transport crew.",
+    "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew)"
+   },
+   "new": {
+    "label": "Return or onward ticket",
+    "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed if you are transport crew stopping over to join your vessel, aircraft or other transport and continuing to another country.",
+    "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew stopping over to join their vessel, aircraft or other transport and continuing to another country)"
+   }
+  },
+  {
+   "code": "visa_c10_speaker",
+   "document_type": "return_ticket",
+   "old": {
+    "label": "Return or onward ticket",
+    "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed for transport crew.",
+    "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew)"
+   },
+   "new": {
+    "label": "Return or onward ticket",
+    "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed if you are transport crew stopping over to join your vessel, aircraft or other transport and continuing to another country.",
+    "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew stopping over to join their vessel, aircraft or other transport and continuing to another country)"
+   }
+  },
+  {
+   "code": "visa_c18_work_trial",
+   "document_type": "return_ticket",
+   "old": {
+    "label": "Return or onward ticket",
+    "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed for transport crew.",
+    "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew)"
+   },
+   "new": {
+    "label": "Return or onward ticket",
+    "client_text": "Only if you are stateless or applying with a travel document that is not a national passport: your ticket out of Indonesia. Not needed if you are transport crew stopping over to join your vessel, aircraft or other transport and continuing to another country.",
+    "condition_text": "only when the applicant is stateless or holds a non-national travel document (not for transport crew stopping over to join their vessel, aircraft or other transport and continuing to another country)"
+   }
+  },
+  {
+   "code": "kitas_dependent_1yr_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_dependent_2yr_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_freelance_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_investor_2yr_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_remote_worker_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_retirement_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_spouse_1yr_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_spouse_2yr_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "kitas_working_offshore",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_b1_voa",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c10_speaker",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c18_work_trial",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c1_tourism",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c2_business",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d12_business_1yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d12_business_2yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d1_tourism_1yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d1_tourism_2yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d1_tourism_5yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d2_business_1yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d2_business_2yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d2_business_5yr",
+   "document_type": "photo",
+   "old": {
+    "label": "Colour photo",
+    "client_text": "A recent colour photo.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Colour photo",
+    "client_text": "A colour photo taken within the last year.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c10_speaker",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c18_work_trial",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c1_tourism",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_c2_business",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d12_business_1yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d12_business_2yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12 months.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d1_tourism_1yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d1_tourism_2yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d1_tourism_5yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d2_business_1yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d2_business_2yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_d2_business_5yr",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; a temporary or emergency passport, or another travel document, for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. A national passport must be valid for at least 6 more months; if you hold another travel document, we will confirm validity and eligibility before filing.",
+    "condition_text": null
+   }
+  },
+  {
+   "code": "visa_b1_voa",
+   "document_type": "passport",
+   "old": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. It must be valid for at least 6 more months; a temporary or emergency passport for at least 12.",
+    "condition_text": null
+   },
+   "new": {
+    "label": "Passport bio page, valid 6+ months",
+    "client_text": "Your passport photo page. It must be valid for at least 6 more months; a temporary or emergency passport for at least 12 months.",
+    "condition_text": null
+   }
+  }
+ ]
+}
