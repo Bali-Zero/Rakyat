@@ -9,7 +9,7 @@
  * @ai_onboarding - Strict TypeScript, useMemo for stats, proper error handling
  */
 
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { api } from "@/lib/api";
 import {
   RequiredDocument,
@@ -18,10 +18,38 @@ import {
   DocumentRequestCreate,
   DocumentRequestResult,
   DocumentRequestTextCorrection,
+  CardDocumentOffer,
+  CardDocumentsResult,
   PracticeDocumentRequest,
   ClientDocumentUpload,
   ClientRequiredDocument,
 } from "@/lib/types/required-documents";
+
+const OFFER_PROVIDERS = ["client", "us", "sponsor"];
+
+function isCardOffer(entry: unknown): entry is CardDocumentOffer {
+  if (typeof entry !== "object" || entry === null) return false;
+  const offer = entry as Record<string, unknown>;
+  return (
+    typeof offer.document_type === "string" &&
+    offer.document_type !== "" &&
+    typeof offer.label === "string" &&
+    offer.label !== "" &&
+    typeof offer.client_text === "string" &&
+    (offer.condition_text === null ||
+      typeof offer.condition_text === "string") &&
+    typeof offer.provider === "string" &&
+    OFFER_PROVIDERS.includes(offer.provider)
+  );
+}
+
+/** The offers of a body, or none: one invalid entry invalidates the whole body. */
+function parseCardOffers(result: CardDocumentsResult | undefined) {
+  if (result?.available !== true || !Array.isArray(result.documents)) return [];
+  if (!result.documents.every(isCardOffer)) return [];
+  const keys = new Set(result.documents.map((d) => d.document_type));
+  return keys.size === result.documents.length ? result.documents : [];
+}
 
 interface UseRequiredDocumentsOptions {
   practiceId?: number;
@@ -38,6 +66,7 @@ export function useRequiredDocuments(
     ClientRequiredDocument[]
   >([]);
   const [requests, setRequests] = useState<PracticeDocumentRequest[]>([]);
+  const [cardOffers, setCardOffers] = useState<CardDocumentOffer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,30 +84,76 @@ export function useRequiredDocuments(
     }
   }, [practiceId]);
 
+  // Only the newest read of the offers may set them; a change of practice and the
+  // unmount make whatever is in flight stale.
+  const offersGeneration = useRef(0);
+  const practiceEpoch = useRef(0);
+  useEffect(
+    () => () => {
+      offersGeneration.current += 1;
+      practiceEpoch.current += 1;
+    },
+    [practiceId],
+  );
+
+  // The rows of the service card that are not on the practice. Any failure, or a body
+  // that is not the expected shape, gives no offers and says nothing.
+  const fetchCardOffers = useCallback(async () => {
+    if (!practiceId) return;
+    const generation = ++offersGeneration.current;
+    let offers: CardDocumentOffer[] = [];
+    try {
+      offers = parseCardOffers(
+        await api.get<CardDocumentsResult>(
+          `/api/crm/practices/${practiceId}/card-documents`,
+        ),
+      );
+    } catch {
+      // no offers: the documents of the practice must keep showing
+    }
+    if (generation === offersGeneration.current) setCardOffers(offers);
+  }, [practiceId]);
+
   // Read the practice's documents. A quiet read (after an upload) keeps the list drawn:
-  // `isLoading` stays as it is, so no spinner replaces the rows.
+  // `isLoading` stays as it is, so no spinner replaces the rows. The offers read it
+  // launches is detached, unless the caller asks to wait for it.
   const loadPracticeDocuments = useCallback(
-    async (quiet: boolean) => {
+    async (quiet: boolean, settleOffers = false) => {
       if (!practiceId) return;
 
       if (!quiet) setIsLoading(true);
       setError(null);
 
+      const epoch = practiceEpoch.current;
       try {
         const result = await api.get<RequiredDocument[]>(
           `/api/crm/practices/${practiceId}/required-documents`,
         );
         setDocuments(result || []);
         void fetchRequestStates();
+        const offersRead =
+          epoch === practiceEpoch.current
+            ? fetchCardOffers()
+            : Promise.resolve();
+        if (settleOffers) await offersRead;
+        else void offersRead;
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to load documents",
         );
+        if (settleOffers && epoch === practiceEpoch.current)
+          await fetchCardOffers();
       } finally {
         if (!quiet) setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates],
+    [practiceId, fetchRequestStates, fetchCardOffers],
+  );
+
+  // The same read without a spinner, which also re-reads the offers
+  const refreshQuietly = useCallback(
+    () => loadPracticeDocuments(true),
+    [loadPracticeDocuments],
   );
 
   // Fetch required documents for a practice (CRM view)
@@ -251,6 +326,23 @@ export function useRequiredDocuments(
     [practiceId, loadPracticeDocuments, onDocumentsChanged],
   );
 
+  // Put one row of the service card on the practice. The reload is quiet and also
+  // re-reads the offers; a failure is rethrown for the card to word.
+  const addCardDocument = useCallback(
+    async (documentType: string) => {
+      if (!practiceId) throw new Error("Practice ID required");
+
+      const created = await api.post<RequiredDocument>(
+        `/api/crm/practices/${practiceId}/card-documents`,
+        { document_type: documentType },
+      );
+      await loadPracticeDocuments(true, true);
+      onDocumentsChanged?.();
+      return created;
+    },
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
+  );
+
   // Auto-fetch on mount
   useEffect(() => {
     if (practiceId) {
@@ -305,6 +397,9 @@ export function useRequiredDocuments(
     addDocument,
     requestDocument,
     requestsBySlot,
+    cardOffers,
+    addCardDocument,
+    refreshQuietly,
     correctRequestText,
     updateDocument,
     deleteDocument,
