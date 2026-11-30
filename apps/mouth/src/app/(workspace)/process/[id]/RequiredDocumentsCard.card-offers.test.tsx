@@ -484,6 +484,22 @@ describe.each(LOOKS)(
       await waitFor(() => expect(document.activeElement).toBe(first));
     });
 
+    it("moves the focus to the nearest previous row, not the first, when the last of three is added", async () => {
+      serve([offer(1), offer(2), offer(3)]);
+      apiMock.post.mockResolvedValue({ ...slot(), id: 9 });
+      mount();
+      const third = await screen.findByRole("button", {
+        name: "Add Offer label 3 to this practice",
+      });
+      third.focus();
+      serve([offer(1), offer(2)]);
+      fireEvent.click(third);
+      const second = await screen.findByRole("button", {
+        name: "Add Offer label 2 to this practice",
+      });
+      await waitFor(() => expect(document.activeElement).toBe(second));
+    });
+
     it("keeps what the consultant did by hand when the count crosses four", async () => {
       const five = [1, 2, 3, 4, 5].map((n) => offer(n));
       const four = five.slice(1);
