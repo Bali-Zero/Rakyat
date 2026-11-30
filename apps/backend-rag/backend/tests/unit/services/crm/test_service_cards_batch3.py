@@ -25,7 +25,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
 BATCH_SHA256 = (
-    "7020d85b70af1b4d9a38a649b6ceac3660114f8e522fee344bb9afee12e32163"  # pragma: allowlist secret
+    "fa839a5408cd3cd86039c8871b309926121b9239d739e4302b9a1afe0890f488"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 
