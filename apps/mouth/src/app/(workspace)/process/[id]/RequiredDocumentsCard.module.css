@@ -262,6 +262,38 @@
   font-size: 13px;
 }
 
+.offers {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bz-border);
+}
+
+.offersSummary {
+  color: var(--bz-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.offersNote {
+  margin: 4px 0 0;
+  color: var(--bz-text-2);
+  font-size: 13px;
+}
+
+.offer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--bz-border);
+}
+
+.offersNote + .offer {
+  margin-top: 8px;
+}
+
 .foot {
   display: flex;
   flex-wrap: wrap;

@@ -53,6 +53,21 @@ export interface PracticeDocumentRequest {
   requested_at: string;
 }
 
+/** A row of the service card that is not on the practice. */
+export interface CardDocumentOffer {
+  document_type: string;
+  label: string;
+  client_text: string;
+  /** Null for a row asked of every applicant. */
+  condition_text: string | null;
+  provider: "client" | "us" | "sponsor";
+}
+
+export interface CardDocumentsResult {
+  available: boolean;
+  documents: CardDocumentOffer[];
+}
+
 /** The new text the client reads for a slot a request created. */
 export interface DocumentRequestTextCorrection {
   client_text: string;

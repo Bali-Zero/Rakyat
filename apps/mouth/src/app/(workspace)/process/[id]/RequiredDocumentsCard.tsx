@@ -44,6 +44,7 @@ import {
 import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
 import styles from "./RequiredDocumentsCard.module.css";
 import {
+  CardDocumentOffer,
   RequiredDocument,
   DocumentRequestCreate,
   DocumentRequestState,
@@ -252,6 +253,141 @@ function AddDocumentModal({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const PROVIDER_TEXT: Record<CardDocumentOffer["provider"], string> = {
+  client: "From the client",
+  us: "We prepare it",
+  sponsor: "From the sponsor",
+};
+
+function offerErrorCode(err: unknown): string | undefined {
+  if (!(err instanceof ApiError) || err.status !== 409) return undefined;
+  const code = (err.data as { detail?: { code?: unknown } } | undefined)?.detail
+    ?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** The message a failed add from the card shows; a 409 is picked from `detail.code`. */
+function offerErrorMessage(err: unknown): string {
+  const code = offerErrorCode(err);
+  if (code === "already_on_practice")
+    return "This document is already on the practice.";
+  if (code === "practice_closed")
+    return "This practice is closed: no document can be added.";
+  if (code === "no_card" || code === "not_on_card")
+    return "The card of this service changed. Reload the page.";
+  if (err instanceof ApiError && err.status === 403)
+    return "You cannot add documents to this practice.";
+  return "The document was not added. Try again.";
+}
+
+/** The rows of the service card that are not on this practice, one click to add. */
+function CardOffers({
+  offers,
+  onAdd,
+  onAlreadyOnPractice,
+  cockpit,
+}: {
+  offers: CardDocumentOffer[];
+  onAdd: (documentType: string) => Promise<unknown>;
+  onAlreadyOnPractice?: () => unknown;
+  cockpit: boolean;
+}) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const busy = useRef(false);
+
+  const add = async (offer: CardDocumentOffer) => {
+    if (busy.current) return;
+    busy.current = true;
+    setAdding(offer.document_type);
+    try {
+      await onAdd(offer.document_type);
+      toast.success(`${offer.label} added.`);
+    } catch (err) {
+      toast.error(offerErrorMessage(err));
+      if (offerErrorCode(err) === "already_on_practice")
+        void onAlreadyOnPractice?.();
+    } finally {
+      busy.current = false;
+      setAdding(null);
+    }
+  };
+
+  const cx = (quiet: string, utility: string) => (cockpit ? quiet : utility);
+
+  return (
+    <details
+      className={cx(styles.offers, "border-t p-3")}
+      data-testid="card-offers"
+      open={offers.length <= 4}
+    >
+      <summary
+        className={cx(
+          styles.offersSummary,
+          "cursor-pointer text-sm font-medium",
+        )}
+      >
+        {`The card also has ${offers.length} ${offers.length === 1 ? "document" : "documents"}`}
+      </summary>
+      <p
+        className={cx(styles.offersNote, "text-xs text-muted-foreground mt-1")}
+      >
+        Documents of this service that are not on this practice. Add the ones
+        this case needs.
+      </p>
+      {offers.map((offer) => {
+        const condition = offer.condition_text
+          ? offer.condition_text.charAt(0).toUpperCase() +
+            offer.condition_text.slice(1)
+          : "Asked of every applicant";
+        return (
+          <div
+            key={offer.document_type}
+            className={cx(
+              styles.offer,
+              "flex items-start justify-between gap-2 py-2",
+            )}
+            data-testid="card-offer"
+          >
+            <div className={cx(styles.text, "flex-1 min-w-0")}>
+              <span className={cx(styles.label, "font-medium")}>
+                {offer.label}
+              </span>
+              <p
+                className={cx(
+                  styles.description,
+                  "text-xs text-muted-foreground",
+                )}
+              >
+                {condition}
+              </p>
+              <p
+                className={cx(
+                  styles.description,
+                  "text-xs text-muted-foreground",
+                )}
+              >
+                {`Client reads: ${offer.client_text}`}
+              </p>
+              <p className={cx(styles.added, "text-xs text-muted-foreground")}>
+                {PROVIDER_TEXT[offer.provider]}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={adding !== null}
+              aria-label={`Add ${offer.label} to this practice`}
+              onClick={() => void add(offer)}
+            >
+              {adding === offer.document_type ? "Adding…" : "Add"}
+            </Button>
+          </div>
+        );
+      })}
+    </details>
   );
 }
 
@@ -497,11 +633,26 @@ export function RequiredDocumentsCard({
     uploadClientDocument,
     requestsBySlot,
     correctRequestText: correctRequestTextOrAbsent,
+    cardOffers: cardOffersOrAbsent,
+    addCardDocument: addCardDocumentOrAbsent,
+    refetch,
   } = useRequiredDocuments({ practiceId, onDocumentsChanged });
   // A test may mock the hook with its base shape: absent means no states and no button.
   const requestStates = requestsBySlot ?? {};
   const correctRequestText = correctRequestTextOrAbsent as
     typeof correctRequestTextOrAbsent | undefined;
+  const cardOffers = cardOffersOrAbsent ?? [];
+  const addCardDocument = addCardDocumentOrAbsent as
+    typeof addCardDocumentOrAbsent | undefined;
+  const offersBlock = (look: boolean) =>
+    !readOnly && addCardDocument && cardOffers.length > 0 ? (
+      <CardOffers
+        offers={cardOffers}
+        onAdd={addCardDocument}
+        onAlreadyOnPractice={refetch}
+        cockpit={look}
+      />
+    ) : null;
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [reviewDoc, setReviewDoc] = useState<RequiredDocument | null>(null);
@@ -736,6 +887,8 @@ export function RequiredDocumentsCard({
             This list may be out of date. Reload the page.
           </p>
         )}
+
+        {offersBlock(true)}
 
         <footer className={styles.foot}>
           {!readOnly && (
@@ -990,6 +1143,8 @@ export function RequiredDocumentsCard({
           })
         )}
       </div>
+
+      {offersBlock(false)}
 
       {canUpload && (
         <input

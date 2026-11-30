@@ -18,6 +18,8 @@ import {
   DocumentRequestCreate,
   DocumentRequestResult,
   DocumentRequestTextCorrection,
+  CardDocumentOffer,
+  CardDocumentsResult,
   PracticeDocumentRequest,
   ClientDocumentUpload,
   ClientRequiredDocument,
@@ -38,6 +40,7 @@ export function useRequiredDocuments(
     ClientRequiredDocument[]
   >([]);
   const [requests, setRequests] = useState<PracticeDocumentRequest[]>([]);
+  const [cardOffers, setCardOffers] = useState<CardDocumentOffer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +55,24 @@ export function useRequiredDocuments(
       setRequests(Array.isArray(result) ? result : []);
     } catch {
       // swallowed on purpose: the documents of the practice must keep showing
+    }
+  }, [practiceId]);
+
+  // The rows of the service card that are not on the practice. Any failure, or a body
+  // that is not the expected shape, gives no offers and says nothing.
+  const fetchCardOffers = useCallback(async () => {
+    if (!practiceId) return;
+    try {
+      const result = await api.get<CardDocumentsResult>(
+        `/api/crm/practices/${practiceId}/card-documents`,
+      );
+      setCardOffers(
+        result?.available === true && Array.isArray(result.documents)
+          ? result.documents
+          : [],
+      );
+    } catch {
+      setCardOffers([]);
     }
   }, [practiceId]);
 
@@ -70,6 +91,7 @@ export function useRequiredDocuments(
         );
         setDocuments(result || []);
         void fetchRequestStates();
+        void fetchCardOffers();
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to load documents",
@@ -78,7 +100,7 @@ export function useRequiredDocuments(
         if (!quiet) setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates],
+    [practiceId, fetchRequestStates, fetchCardOffers],
   );
 
   // Fetch required documents for a practice (CRM view)
@@ -251,6 +273,23 @@ export function useRequiredDocuments(
     [practiceId, loadPracticeDocuments, onDocumentsChanged],
   );
 
+  // Put one row of the service card on the practice. The reload is quiet and also
+  // re-reads the offers; a failure is rethrown for the card to word.
+  const addCardDocument = useCallback(
+    async (documentType: string) => {
+      if (!practiceId) throw new Error("Practice ID required");
+
+      const created = await api.post<RequiredDocument>(
+        `/api/crm/practices/${practiceId}/card-documents`,
+        { document_type: documentType },
+      );
+      await loadPracticeDocuments(true);
+      onDocumentsChanged?.();
+      return created;
+    },
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
+  );
+
   // Auto-fetch on mount
   useEffect(() => {
     if (practiceId) {
@@ -305,6 +344,8 @@ export function useRequiredDocuments(
     addDocument,
     requestDocument,
     requestsBySlot,
+    cardOffers,
+    addCardDocument,
     correctRequestText,
     updateDocument,
     deleteDocument,
