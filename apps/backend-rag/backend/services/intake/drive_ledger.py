@@ -10,6 +10,7 @@ import os
 import stat
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from backend.services.intake.drive_adapter import _CURSOR_KEY, _failure_summary, _parse_cursor
 
@@ -51,7 +52,7 @@ async def record(pool, drive, scope, path: Path):
     seen = set()
     with _create(path) as out:
 
-        def write(obj):
+        def write(obj: dict[str, Any]) -> None:
             line = _line(obj)
             out.write(line)
             digest.update(line)
@@ -130,7 +131,7 @@ async def record(pool, drive, scope, path: Path):
     return {"pages": pages, "changes": changes, "t1": end}
 
 
-def verify(path: Path):
+def verify(path: Path) -> dict[str, Any]:
     digest = hashlib.sha256()
     header = footer = None
     pages = count = removed = native = 0

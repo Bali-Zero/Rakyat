@@ -3,6 +3,14 @@
 
 Stop the Drive drain before applying a skip or restore. Record creates a ledger;
 skip and restore are dry runs unless --apply is supplied.
+
+Never restore once any file of the ledger has been re-enqueued under another
+pipeline tag: intake_key includes pipeline_version, so re-draining from T0 would
+queue the same files again under the drain's tag. Record and skip never
+overwrite: an existing ledger, a partial one, or a leftover FILE.skip.json
+(after a restore, or a crash between the receipt and the cursor update) blocks
+the next record or skip on that path; use a new --out, and resolve a leftover
+receipt by reading the cursor first.
 """
 
 import argparse
