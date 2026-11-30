@@ -138,6 +138,63 @@ describe("practice history helpers", () => {
     }
   });
 
+  describe("for a viewer eight hours ahead of UTC", () => {
+    const EIGHT_HOURS = 8 * 60 * 60 * 1000;
+    let restore: () => void;
+
+    beforeEach(() => {
+      const local = (date: Date) => new Date(date.getTime() + EIGHT_HOURS);
+      const spies = [
+        vi.spyOn(Date.prototype, "getDate").mockImplementation(function (
+          this: Date,
+        ) {
+          return local(this).getUTCDate();
+        }),
+        vi.spyOn(Date.prototype, "getMonth").mockImplementation(function (
+          this: Date,
+        ) {
+          return local(this).getUTCMonth();
+        }),
+        vi.spyOn(Date.prototype, "getFullYear").mockImplementation(function (
+          this: Date,
+        ) {
+          return local(this).getUTCFullYear();
+        }),
+      ];
+      restore = () => spies.forEach((spy) => spy.mockRestore());
+    });
+
+    afterEach(() => restore());
+
+    it("reads the month of a change made in the last hours of a UTC month", () => {
+      expect(historyLine(entry({ at: "2026-10-31T20:00:00Z" })).date).toBe(
+        "1 Nov",
+      );
+    });
+
+    it("reads the year of a change made in the last hours of a UTC year", () => {
+      expect(historyLine(entry({ at: "2025-12-31T20:00:00Z" })).date).toBe(
+        "1 Jan",
+      );
+      expect(historyLine(entry({ at: "2025-12-31T15:00:00Z" })).date).toBe(
+        "31 Dec 2025",
+      );
+      expect(historyLine(entry({ at: "2024-12-31T20:00:00Z" })).date).toBe(
+        "1 Jan 2025",
+      );
+    });
+
+    it("reads the viewer's own year in the last hours of a UTC year", () => {
+      vi.setSystemTime(new Date("2026-12-31T20:00:00Z"));
+      expect(historyLine(entry({ at: "2026-12-31T19:00:00Z" })).date).toBe(
+        "1 Jan",
+      );
+      expect(historyLine(entry({ at: "2026-12-31T10:00:00Z" })).date).toBe(
+        "31 Dec 2026",
+      );
+    });
+  });
+
   it("labels only exact lower-case stage keys", () => {
     expect(statusLabel("ON_PROCESS")).toBe("ON PROCESS");
     expect(statusLabel("Inquiry")).toBe("Inquiry");
