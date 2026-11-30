@@ -556,6 +556,163 @@ describe("CaseDetailPage cockpit body", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("passes the practice facts to their own cockpit card rows", async () => {
+    const email = "case.contact@example.test";
+    await renderCockpit(
+      practice({
+        actual_price: 242000,
+        client_email: email,
+        completion_date: "2026-03-13T12:00:00.000Z",
+        created_at: "2026-01-11T12:00:00.000Z",
+        payment_status: "paid",
+        priority: "urgent",
+        quoted_price: 121000,
+        start_date: "2026-02-12T12:00:00.000Z",
+      }),
+    );
+    const valueAfter = (card: HTMLElement, label: string) => {
+      const term = within(card).getByText(label, { exact: true });
+      expect(term.tagName).toBe("DT");
+      const definition = term.nextElementSibling;
+      expect(definition?.tagName).toBe("DD");
+      return definition as HTMLElement;
+    };
+
+    const details = screen.getByTestId("practice-details-card");
+    expect(valueAfter(details, "Created")).toHaveTextContent(
+      "January 11, 2026",
+    );
+    expect(valueAfter(details, "Started")).toHaveTextContent(
+      "February 12, 2026",
+    );
+    expect(valueAfter(details, "Completed")).toHaveTextContent(
+      "March 13, 2026",
+    );
+    expect(
+      within(details).getByRole("button", {
+        name: /Urgent.*cycle priority/,
+      }),
+    ).toHaveTextContent("Urgent");
+
+    const client = screen.getByTestId("practice-client-card");
+    const emailRow = valueAfter(client, "Email");
+    expect(within(emailRow).getByRole("link", { name: email })).toHaveAttribute(
+      "href",
+      `mailto:${email}`,
+    );
+
+    const money = screen.getByTestId("practice-money-card");
+    expect(valueAfter(money, "Quoted price")).toHaveTextContent("121.000");
+    expect(valueAfter(money, "Final price")).toHaveTextContent("242.000");
+    expect(valueAfter(money, "Payment")).toHaveTextContent("Paid");
+
+    cleanup();
+    await renderCockpit(practice({ payment_status: "partial" }));
+    expect(
+      valueAfter(screen.getByTestId("practice-money-card"), "Payment"),
+    ).toHaveTextContent("Partly paid");
+  });
+
+  it("disables note actions and shows saving while a note save is pending", async () => {
+    let resolveUpdate!: (updated: Practice) => void;
+    const pendingUpdate = new Promise<Practice>((resolve) => {
+      resolveUpdate = resolve;
+    });
+    mocks.updatePractice.mockReturnValueOnce(pendingUpdate);
+    await renderCockpit();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+    fireEvent.change(screen.getByLabelText("Notes"), {
+      target: { value: "Saved after wait" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        notes: "Saved after wait",
+      }),
+    );
+
+    const notes = screen.getByTestId("practice-notes-card");
+    expect(within(notes).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(
+      within(notes).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    expect(
+      within(notes).getByTestId("notes-saving-spinner"),
+    ).toBeInTheDocument();
+
+    resolveUpdate(practice({ notes: "Saved after wait" }));
+    await waitFor(() =>
+      expect(within(notes).queryByLabelText("Notes")).not.toBeInTheDocument(),
+    );
+    expect(notes).toHaveTextContent("Saved after wait");
+  });
+
+  it("disables priority cycling while its update is pending and then shows the new priority", async () => {
+    let resolveUpdate!: (updated: Practice) => void;
+    const pendingUpdate = new Promise<Practice>((resolve) => {
+      resolveUpdate = resolve;
+    });
+    mocks.updatePractice.mockReturnValueOnce(pendingUpdate);
+    await renderCockpit();
+
+    const priority = screen.getByRole("button", {
+      name: /Normal.*cycle priority/,
+    });
+    fireEvent.click(priority);
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        priority: "high",
+      }),
+    );
+    expect(priority).toBeDisabled();
+
+    resolveUpdate(practice({ priority: "high" }));
+    await waitFor(() => expect(priority).toBeEnabled());
+    expect(
+      screen.getByRole("button", { name: /High.*cycle priority/ }),
+    ).toHaveTextContent("High");
+  });
+
+  it("shows price saving in place of Save until the saved price closes its editor", async () => {
+    let resolveUpdate!: (updated: Practice) => void;
+    const pendingUpdate = new Promise<Practice>((resolve) => {
+      resolveUpdate = resolve;
+    });
+    mocks.updatePractice.mockReturnValueOnce(pendingUpdate);
+    await renderCockpit(
+      practice({ actual_price: 242000, quoted_price: 121000 }),
+    );
+
+    fireEvent.click(screen.getAllByTitle("Click to edit", { exact: true })[0]);
+    fireEvent.change(screen.getByLabelText("Quoted price"), {
+      target: { value: "123000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.updatePractice).toHaveBeenCalledWith(42, {
+        quoted_price: 123000,
+      }),
+    );
+
+    const money = screen.getByTestId("practice-money-card");
+    expect(within(money).getByLabelText("Saving")).toBeInTheDocument();
+    expect(
+      within(money).queryByRole("button", { name: "Save" }),
+    ).not.toBeInTheDocument();
+
+    resolveUpdate(practice({ actual_price: 242000, quoted_price: 123000 }));
+    await waitFor(() =>
+      expect(
+        within(money).queryByLabelText("Quoted price"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(
+      within(money).getByText("Quoted price", { exact: true })
+        .nextElementSibling,
+    ).toHaveTextContent("123.000");
+  });
+
   it("keeps the base API calls when the cockpit is not shown", async () => {
     render(<CaseDetailPage />);
     await screen.findByText("Client Information");
