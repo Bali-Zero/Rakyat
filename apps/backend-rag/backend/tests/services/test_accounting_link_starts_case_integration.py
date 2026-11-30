@@ -48,9 +48,7 @@ async def _second(conn, amount: int) -> int:
 
 
 def _link(conn, pid, iid, txid):
-    return link_recorded(
-        conn, bank_txn_id=txid, practice_id=pid, invoice_id=iid, linked_by=WHO
-    )
+    return link_recorded(conn, bank_txn_id=txid, practice_id=pid, invoice_id=iid, linked_by=WHO)
 
 
 async def test_a_link_of_the_whole_invoice_starts_a_case_marked_paid_by_hand(db) -> None:  # noqa: F811
@@ -66,12 +64,14 @@ async def test_a_link_of_the_whole_invoice_starts_a_case_marked_paid_by_hand(db)
         (t["practice_id"], t["title"], t["description"], t["client_visible"], t["created_by"])
         for t in timeline
     ] == [(pid, "Application in process", "Visa contoh", True, WHO)]
-    assert [(a["entity_id"], a["performed_by"], a["description"], a["changes"]) for a in activity] == [
-        (pid, WHO, "Updated: status", {"status": "on_process"})
-    ]
+    assert [
+        (a["entity_id"], a["performed_by"], a["description"], a["changes"]) for a in activity
+    ] == [(pid, WHO, "Updated: status", {"status": "on_process"})]
 
 
-@pytest.mark.parametrize("status", ["inquiry", "waiting_documents", "on_process", "completed", None])
+@pytest.mark.parametrize(
+    "status", ["inquiry", "waiting_documents", "on_process", "completed", None]
+)
 async def test_a_case_not_waiting_for_payment_is_never_moved(db, status) -> None:  # noqa: F811
     pid, iid, txid = await _paid_case(db, status)
     before = dict(await db.fetchrow("SELECT * FROM practices WHERE id = $1", pid))
@@ -104,7 +104,10 @@ async def test_a_link_of_one_part_waits_and_the_last_part_starts_the_case(db) ->
     ],
 )
 async def test_the_transfer_must_cover_the_invoice_net_of_its_pph(
-    db, pph, amount, status  # noqa: F811
+    db,
+    pph,
+    amount,
+    status,  # noqa: F811
 ) -> None:
     pid, iid, txid = await _paid_case(db)
     await db.execute("UPDATE invoices SET pph_expected_idr = $1 WHERE id = $2", pph, iid)
