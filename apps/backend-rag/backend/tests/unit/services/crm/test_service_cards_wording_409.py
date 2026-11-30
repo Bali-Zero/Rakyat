@@ -1,0 +1,206 @@
+"""Service cards, wording corrections (migration 409): the file against its reviewed list.
+
+Parsed, not executed: the executed form is ``tests/db/test_service_cards_wording_409_pg.py``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).parent
+FIXTURES = HERE / "fixtures"
+FIXTURE = FIXTURES / "visa_cards_wording_409.json"
+EARLIER = (
+    "visa_cards_seed.json",
+    "visa_cards_batch1.json",
+    "visa_cards_batch1_followup.json",
+    "visa_cards_batch2.json",
+)
+MIGRATION = (
+    Path(__file__).resolve().parents[4] / "db" / "migrations_v2" / "409_service_cards_wording.sql"
+)
+MARK = "-- === ROLLBACK ==="
+# sha256 of the reviewed list of this migration, not a credential.
+LIST_SHA256 = (
+    "b88e29b16d319a3c6965b5b1706eea060a1cfa34c704e4a4010d265faaf3e0e7"  # pragma: allowlist secret
+)
+FIELDS = ("label", "client_text", "condition_text")
+
+_TOKEN = re.compile(r"'(?:[^']|'')*'|NULL|\d+")
+
+
+def _rows() -> list[dict]:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))["rows"]
+
+
+def _halves() -> tuple[str, str]:
+    forward, rollback = MIGRATION.read_text(encoding="utf-8").split(MARK)
+    return forward, rollback
+
+
+def _statements(half: str) -> list[str]:
+    code = "\n".join(line for line in half.splitlines() if not line.lstrip().startswith("--"))
+    return [s.strip() for s in code.split(";\n") if s.strip()]
+
+
+def _parse_row(line: str) -> list:
+    values: list = []
+    for tok in _TOKEN.findall(line.strip().rstrip(",")[1:-1]):
+        if tok == "NULL":
+            values.append(None)
+        elif tok[0] == "'":
+            values.append(tok[1:-1].replace("''", "'"))
+        else:
+            values.append(int(tok))
+    return values
+
+
+def _value_rows(half: str) -> list[list]:
+    return [_parse_row(line) for line in half.splitlines() if line.startswith("    ('")]
+
+
+def _state(*, applied: bool = False) -> dict[str, dict]:
+    """The cards as the earlier fixtures leave them, in order; optionally with the list applied."""
+    cards: dict[str, dict] = {}
+    for name in EARLIER:
+        for card in json.loads((FIXTURES / name).read_text(encoding="utf-8"))["cards"]:
+            cards[card["code"]] = json.loads(json.dumps(card))
+    if applied:
+        for row in _rows():
+            doc = _document(cards, row)
+            doc.update(row["new"])
+    return cards
+
+
+def _document(cards: dict[str, dict], row: dict) -> dict:
+    found = [
+        d for d in cards[row["code"]]["documents"] if d["document_type"] == row["document_type"]
+    ]
+    assert len(found) == 1, (row["code"], row["document_type"])
+    return found[0]
+
+
+def _always(card: dict) -> list[str]:
+    return [d["document_type"] for d in card["documents"] if d["condition_text"] is None]
+
+
+def test_the_reviewed_list_is_the_one_the_migration_names() -> None:
+    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == LIST_SHA256
+    assert f"(sha256 {LIST_SHA256})" in MIGRATION.read_text(encoding="utf-8")
+
+
+def test_forward_rows_equal_the_list_and_the_rollback_exchanges_old_and_new() -> None:
+    forward, rollback = _halves()
+    rows = _rows()
+    assert len(rows) == 57 and len({r["code"] for r in rows}) == 39
+    want = [
+        [
+            r["code"],
+            r["document_type"],
+            *(r["old"][k] for k in FIELDS),
+            *(r["new"][k] for k in FIELDS),
+        ]
+        for r in rows
+    ]
+    assert _value_rows(forward) == want
+    assert _value_rows(rollback) == [row[:2] + row[5:] + row[2:5] for row in want]
+    keys = [(r["code"], r["document_type"]) for r in rows]
+    assert len(keys) == len(set(keys))
+
+
+def test_the_migration_is_two_guarded_updates_of_the_documents_and_nothing_else() -> None:
+    forward, rollback = _halves()
+    assert MIGRATION.read_text(encoding="utf-8").startswith("-- depends: 408\n")
+    statements = _statements(forward) + _statements(rollback)
+    assert len(_statements(forward)) == len(_statements(rollback)) == 1
+    for statement in statements:
+        assert statement.startswith("UPDATE service_card_documents d\n"), statement[:60]
+        assert "AND d.source <> 'request'" in statement
+        for guard in (
+            "d.label = v.old_label",
+            "d.client_text = v.old_client_text",
+            "d.condition_text IS NOT DISTINCT FROM v.old_condition_text::text",
+        ):
+            assert guard in statement, guard
+        assert "SET label = v.new_label, client_text = v.new_client_text" in statement
+        assert "JOIN practice_types pt ON pt.code = v.code" in statement
+    body = "\n".join(
+        line for s in statements for line in s.splitlines() if not line.startswith("    ('")
+    ).upper()
+    for word in ("INSERT", "DELETE", "CREATE", "ALTER", "DROP", "TRUNCATE", "GRANT"):
+        assert not re.search(rf"\b{word}\b", body), word
+    assert "UPDATE SERVICE_CARDS" not in body
+
+
+def test_old_is_the_repository_record_of_every_row() -> None:
+    state = _state()
+    for row in _rows():
+        doc = _document(state, row)
+        assert {k: doc[k] for k in FIELDS} == row["old"], (row["code"], row["document_type"])
+
+
+def test_the_change_is_in_the_words_only() -> None:
+    for row in _rows():
+        where = (row["code"], row["document_type"])
+        assert row["old"] != row["new"], where
+        assert (row["old"]["condition_text"] is None) is (row["new"]["condition_text"] is None), (
+            where
+        )
+    after, before = _state(applied=True), _state()
+    for code, card in after.items():
+        for new, old in zip(card["documents"], before[code]["documents"], strict=True):
+            for key in new:
+                if key not in FIELDS:
+                    assert new[key] == old[key], (code, new["document_type"], key)
+
+
+def test_the_rules_of_a_card_hold_on_every_new_row() -> None:
+    for row in _rows():
+        where = (row["code"], row["document_type"])
+        new = row["new"]
+        assert 1 <= len(new["label"]) <= 75, where
+        assert new["client_text"].strip(), where
+        if new["condition_text"] is not None:
+            assert new["condition_text"].startswith("only when "), where
+            assert new["client_text"].startswith("Only if "), where
+        else:
+            assert not new["client_text"].lstrip().startswith("Only if"), where
+
+
+def test_one_paper_one_text_across_the_cards() -> None:
+    texts: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for row in _rows():
+        texts[(row["document_type"], row["old"]["client_text"])].add(row["new"]["client_text"])
+    drifting = {key: found for key, found in texts.items() if len(found) > 1}
+    assert not drifting, [key[0] for key in drifting]
+
+
+def test_after_the_migration_the_one_year_and_two_year_cards_ask_the_same_documents() -> None:
+    cards = _state(applied=True)
+    pairs = [
+        (code, code.replace("_1yr_", "_2yr_"))
+        for code in cards
+        if "_1yr_" in code and code.replace("_1yr_", "_2yr_") in cards
+    ]
+    assert pairs
+    for one, two in pairs:
+        assert cards[one]["documents"] == cards[two]["documents"], (one, two)
+
+
+def test_after_the_migration_the_two_family_products_stay_apart() -> None:
+    cards = _state(applied=True)
+    spouse = [c for c in cards if c.startswith("kitas_spouse_")]
+    dependent = [
+        c for c in cards if c.startswith("kitas_dependent_") or c == "kitap_dependent_merp"
+    ]
+    assert spouse and dependent
+    for code in spouse:
+        # Spouse: the foreign spouse of an Indonesian citizen, and nobody else.
+        assert "family_member_permit" not in [d["document_type"] for d in cards[code]["documents"]]
+    for code in dependent:
+        # Dependent: the family of a foreigner who holds a stay permit.
+        assert {"family_member_permit", "marriage_certificate"} <= set(_always(cards[code])), code
