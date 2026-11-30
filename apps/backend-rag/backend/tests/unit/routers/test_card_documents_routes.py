@@ -44,6 +44,7 @@ class FakeConn:
         self.card: dict[str, Any] | None = {"code": "zz_card", "active": True}
         self.offered: dict[str, Any] | None = {"label": CARD_LABEL, "client_text": CARD_TEXT}
         self.duplicate = False
+        self.fail_on: str | None = None
         self.offers = [
             {
                 "document_type": "other_doc",
@@ -72,6 +73,8 @@ class FakeConn:
 
     async def fetchrow(self, sql: str, *args: Any) -> Any:
         self.queries.append((sql, args))
+        if self.fail_on and self.fail_on in sql:
+            raise RuntimeError(f"boom {CARD_LABEL} {ADMIN} {CARD_TEXT}")
         if "FOR UPDATE" in sql:
             if not self.exists:
                 return None
@@ -159,6 +162,21 @@ class World:
 def world(monkeypatch) -> World:
     monkeypatch.setattr(settings, "service_cards_seeding_codes", "zz_card")
     return World()
+
+
+STANDARD_FIELDS = set(logging.LogRecord("n", 0, "p", 0, "m", (), None).__dict__) | {
+    "message",
+    "asctime",
+}
+
+
+def _log_blob(caplog: pytest.LogCaptureFixture) -> str:
+    """The message and every non-standard attribute (what ``extra=`` adds) of each record."""
+    parts = []
+    for record in caplog.records:
+        extras = {k: v for k, v in record.__dict__.items() if k not in STANDARD_FIELDS}
+        parts.append(record.getMessage() + " " + repr(sorted(extras.items(), key=str)))
+    return "\n".join(parts)
 
 
 # ---------------------------------------------------------------- GET
@@ -327,23 +345,72 @@ def test_the_label_and_text_of_the_caller_are_ignored(world: World) -> None:
 
 # ---------------------------------------------------------------- no label, no address in logs
 
+FORBIDDEN_IN_LOGS = (CARD_LABEL, CARD_TEXT, OTHER_LABEL, "@example.test", "zz_doc")
 
-def test_the_response_and_the_logs_carry_no_other_label_and_no_address(
+
+def _only_ids_are_logged(caplog: pytest.LogCaptureFixture) -> None:
+    assert caplog.records
+    blob = _log_blob(caplog)
+    for forbidden in FORBIDDEN_IN_LOGS:
+        assert forbidden not in blob, forbidden
+
+
+def test_a_201_logs_the_ids_and_nothing_else(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
     world.user = _user(ASSIGNEE)
     with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
-        ok = world.post({"document_type": "zz_doc"})
-        world.conn.duplicate = True
-        refused = world.post({"document_type": "zz_doc"})
-        world.cache.side_effect = RuntimeError("cache down")
-        world.conn.duplicate = False
-        cache_down = world.post({"document_type": "zz_doc"})
-    assert ok.status_code == 201 and refused.status_code == 409
-    assert cache_down.status_code == 201, "a cache that cannot be cleared must not answer 500"
-    assert OTHER_LABEL not in ok.text
-    mine = [r for r in caplog.records if r.name == "backend.app.routers.crm_practices"]
-    assert mine
-    blob = "\n".join(r.getMessage() + repr(r.__dict__.get("extra", "")) for r in mine)
-    for forbidden in (CARD_LABEL, CARD_TEXT, OTHER_LABEL, "@example.test", "zz_doc"):
-        assert forbidden not in blob, forbidden
+        response = world.post({"document_type": "zz_doc"})
+    assert response.status_code == 201
+    assert "@example.test" not in response.text
+    assert "Card document 55 added on practice 7" in _log_blob(caplog)
+    _only_ids_are_logged(caplog)
+
+
+def test_a_cache_that_cannot_be_cleared_still_answers_201_and_logs_no_text(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.cache.side_effect = RuntimeError(f"cache down {CARD_LABEL} {ADMIN}")
+    with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
+        response = world.post({"document_type": "zz_doc"})
+    assert response.status_code == 201
+    _only_ids_are_logged(caplog)
+
+
+def test_a_403_logs_no_label_and_no_address(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    world.user = _user(OUTSIDER)
+    with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
+        response = world.post({"document_type": "zz_doc"})
+    assert response.status_code == 403
+    _only_ids_are_logged(caplog)
+
+
+def test_a_500_on_the_write_logs_no_label_and_no_address(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.conn.fail_on = "INSERT INTO practice_required_documents"
+    with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
+        response = world.post({"document_type": "zz_doc"})
+    assert response.status_code == 500
+    assert CARD_LABEL not in response.text and "@example.test" not in response.text
+    _only_ids_are_logged(caplog)
+
+
+def test_a_500_on_the_read_logs_no_label_and_no_address(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.conn.fail_on = "LEFT JOIN service_cards"
+    with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
+        response = world.get()
+    assert response.status_code == 500
+    assert CARD_LABEL not in response.text and "@example.test" not in response.text
+    _only_ids_are_logged(caplog)
+
+
+def test_the_offers_carry_the_other_label_in_the_response_but_not_in_the_logs(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
+        response = world.get()
+    assert response.status_code == 200 and OTHER_LABEL in response.text
+    assert OTHER_LABEL not in _log_blob(caplog)
