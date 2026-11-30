@@ -8,8 +8,10 @@
 -- born at status 'on_process', payment_status 'paid', so the only step left is the assignee's first proof upload in
 -- Final delivery, which completes it and books the bonus through the existing code. Nothing else is written: no
 -- invoice, no cash-out and no reconciliation row, and no client message is sent by the INSERT (the practices
--- triggers fire AFTER UPDATE only). client_visible FALSE also keeps the completion mail, the portal message and the
--- timeline event of the completion away from the client side.
+-- triggers fire AFTER UPDATE only). client_visible FALSE keeps the uploaded document, the portal message and the
+-- timeline event of the completion away from the client side. It does NOT gate the completion mail: the status
+-- listener mails any client record that has an address, so at the first proof the linked record receives the
+-- completion mail in its NEUTRAL wording ("process is complete", no document named). The owner was told.
 --
 -- created_at = inquiry_date = 2026-11-30 18:15 WITA (owner decision for every October row): a first proof uploaded
 -- on December 1-5 counts for the November bonus month under the proof-grace rule of 2026-11-29. created_by stays
