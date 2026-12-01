@@ -1,0 +1,99 @@
+{
+ "generated_on": "2026-12-01",
+ "rows": [
+  {
+   "kind": "add",
+   "code": "company_sls_hotel",
+   "document_type": "food_handler_health_briefing_letter",
+   "sort_order": 9,
+   "new": {
+    "label": "Attendance letter, food-handler capacity session",
+    "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your food handlers attended a food-handling capacity-building session.",
+    "provider": "client",
+    "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+    "reuse": "client_file",
+    "source": "official",
+    "active": true
+   }
+  },
+  {
+   "kind": "add",
+   "code": "company_sls_hotel",
+   "document_type": "accommodation_cleanliness_briefing_letter",
+   "sort_order": 10,
+   "new": {
+    "label": "Attendance letter, accommodation-cleanliness session",
+    "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your staff attended an accommodation-cleanliness briefing session.",
+    "provider": "client",
+    "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+    "reuse": "client_file",
+    "source": "official",
+    "active": true
+   }
+  },
+  {
+   "kind": "add",
+   "code": "company_sls_villa",
+   "document_type": "food_safety_training_certificate_handlers",
+   "sort_order": 9,
+   "new": {
+    "label": "Food-safety training certificates, at least 50% of food handlers",
+    "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: food-safety training certificates for at least 50% of your food handlers.",
+    "provider": "client",
+    "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+    "reuse": "client_file",
+    "source": "official",
+    "active": true
+   }
+  },
+  {
+   "kind": "add",
+   "code": "company_sls_villa",
+   "document_type": "accommodation_cleaning_staff_training_certificate",
+   "sort_order": 10,
+   "new": {
+    "label": "Training certificate of your cleaning staff",
+    "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: a training certificate for your cleaning (housekeeping) staff.",
+    "provider": "client",
+    "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+    "reuse": "client_file",
+    "source": "official",
+    "active": true
+   }
+  },
+  {
+   "kind": "reword",
+   "code": "company_revision",
+   "document_type": "shareholders_resolution",
+   "old": {
+    "label": "Shareholders' resolution approving the change",
+    "client_text": "Only if your revision amends the articles of association, or records the annual general meeting of shareholders (RUPST): we prepare the shareholders' resolution for the required signatures.",
+    "condition_text": "only when the revision amends the articles of association or records the annual general meeting of shareholders (RUPST)",
+    "active": true
+   },
+   "new": {
+    "label": "Shareholders' resolution (decision of the general meeting)",
+    "client_text": "Only if your revision amends the articles of association, changes the directors or commissioners, or records the annual general meeting of shareholders (RUPST): we prepare the shareholders' resolution for the required signatures.",
+    "condition_text": "only when the revision amends the articles of association, changes the directors or commissioners, or records the annual general meeting of shareholders (RUPST)",
+    "active": true
+   }
+  },
+  {
+   "kind": "reword",
+   "code": "company_revision_akta",
+   "document_type": "shareholders_resolution",
+   "old": {
+    "label": "Shareholders' resolution approving the change",
+    "client_text": "Only if your revision amends the articles of association, or records the annual general meeting of shareholders (RUPST): we prepare the shareholders' resolution for the required signatures.",
+    "condition_text": "only when the revision amends the articles of association or records the annual general meeting of shareholders (RUPST)",
+    "active": true
+   },
+   "new": {
+    "label": "Shareholders' resolution (decision of the general meeting)",
+    "client_text": "Only if your revision amends the articles of association, changes the directors or commissioners, or records the annual general meeting of shareholders (RUPST): we prepare the shareholders' resolution for the required signatures.",
+    "condition_text": "only when the revision amends the articles of association, changes the directors or commissioners, or records the annual general meeting of shareholders (RUPST)",
+    "active": true
+   }
+  }
+ ]
+}

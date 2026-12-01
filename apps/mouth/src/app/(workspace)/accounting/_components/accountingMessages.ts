@@ -1,0 +1,312 @@
+/**
+ * What the accounting screens tell the accountant, in plain English: the line before a click,
+ * and the sentence after a refusal. No id, table name or env name ever reaches a reader.
+ */
+
+export const IGNORE_NOTE =
+  "Only for money that is not a client's payment (a refund, a move between our accounts). A client's payment left here keeps the case waiting. You can put it back from Done today \u203A Linked and ignored.";
+
+export const LINK_NOTE =
+  "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can reopen it later.";
+
+export const CONFIRM_EMAIL_NOTE =
+  "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
+
+export const NO_EMAIL_NOTE = "No email will be sent.";
+
+export const CASH_EMAIL_NOTE =
+  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
+
+export const PART_PAYMENT_EMAIL_NOTE =
+  "No email yet: the 'payment received' email goes out when the invoice is paid in full.";
+
+export const HISTORICAL_LABEL = "Record without emails (old payments)";
+
+export const GENERIC_ERROR =
+  "Something went wrong. Reload the page and try again; if it happens again, tell Zero.";
+
+const ASK_ZERO = "Ask Zero.";
+
+const BY_CODE: Record<string, string> = {
+  not_confirmed:
+    "This payment is not confirmed, so there is nothing to undo. Reload the page to see where it stands.",
+  nothing_to_undo:
+    "There is nothing to undo here. Reload the page to see where it stands.",
+  newer_entry_first:
+    "A newer change was recorded on this case after this payment. Undo the newer change first, then this one.",
+  link_reopened_since: `A linked transfer on this case was reopened after this payment, so it can no longer be undone here. ${ASK_ZERO}`,
+  case_moved_on: `The case has moved on since this payment started it, so it can no longer be undone here. ${ASK_ZERO}`,
+  undo_not_recordable: `This payment was confirmed before undo was available, so it can't be undone here. ${ASK_ZERO}`,
+  not_unmatched:
+    "This transfer was already handled. Reload the page to see where it is now.",
+  started_case: `This payment started the case and the team is working on it, so it can't be undone here. ${ASK_ZERO}`,
+  started_case_moved_on: `This payment started the case and the case has moved on since, so it can't be undone here. ${ASK_ZERO}`,
+  not_found:
+    "That item was not found any more. Reload the page to see the current list.",
+  practice_not_found:
+    "The case of this payment was not found any more. Reload the page to see the current list.",
+  not_undoable_here: `This payment was recorded in a way that can't be undone from here. ${ASK_ZERO}`,
+  nested_transaction:
+    "The action could not start safely. Reload the page and try again.",
+  bad_request:
+    "The request does not fit what is on screen. Reload the page and try again.",
+};
+
+const PLAIN_CASHOUT =
+  "This PDF could not be read as a weekly cashout worksheet (GABUNGAN). Check that it is the right, complete file and upload it again.";
+export const PLAIN_STATEMENT =
+  "This bank statement could not be read, or its numbers do not add up. Upload the original, complete file from the bank (CSV or PDF) for one account; if it fails again, tell Zero.";
+const GONE =
+  "That item was not found any more. Reload the page to see the current list.";
+const BY_HAND = "Justify it by hand instead.";
+
+// Today's detail texts of the accounting routers and services, for a backend that does not send
+// a code. First match wins; the order matters (specific before broad).
+const BY_TEXT: Array<[RegExp, string]> = [
+  // undo / reopen
+  [/this payment started the case on/i, BY_CODE.started_case],
+  [/has a newer confirmation/i, BY_CODE.newer_entry_first],
+  [
+    /recorded neither against a transfer nor as cash/i,
+    BY_CODE.not_undoable_here,
+  ],
+  [
+    /send bank_txn_id or log_id|name the transfer or the confirmation to undo/i,
+    "Choose one payment to undo, not two. Reload the page and try again.",
+  ],
+  [/had a link reopened after this confirmation/i, BY_CODE.link_reopened_since],
+  [/has moved on since this confirmation/i, BY_CODE.case_moved_on],
+  [/before its undo could be recorded/i, BY_CODE.undo_not_recordable],
+  [/has changed since this confirmation/i, BY_CODE.newer_entry_first],
+  [
+    /confirmed before today|justified before today/i,
+    `This was done on an earlier day, so it can't be undone here. ${ASK_ZERO}`,
+  ],
+  [/has no confirmation to undo/i, BY_CODE.nothing_to_undo],
+  [
+    /no justification to undo|batch has nothing to undo/i,
+    BY_CODE.nothing_to_undo,
+  ],
+  [/is not confirmed/i, BY_CODE.not_confirmed],
+  [/is not unmatched/i, BY_CODE.not_unmatched],
+  [
+    /is not manual or ignored/i,
+    "This transfer is already back in the inbox. Reload the page to see it.",
+  ],
+  [
+    /has confirmations: undo its confirmations first/i,
+    "Payments were confirmed on this transfer. Undo those first (Done today), then reopen it.",
+  ],
+  // confirm / link
+  [
+    /issued by another company than the owner of the account/i,
+    "This invoice belongs to another company than the one whose bank account received the transfer. Pick an invoice of the same company.",
+  ],
+  [
+    /reached an account no issuing company owns/i,
+    `This transfer reached a bank account that none of our companies owns. ${ASK_ZERO}`,
+  ],
+  [
+    /would exceed the amount of invoice/i,
+    "This transfer would pass the allowed amount for this invoice. Pick another invoice or leave it for now.",
+  ],
+  [
+    /Cash is already recorded/i,
+    "Cash was already recorded on this invoice, so this payment is more than what is left. Check the invoice first.",
+  ],
+  [
+    /has only .* left to apply/i,
+    "This transfer has less money left to match than the amount you tried. Reload the page and check what remains.",
+  ],
+  [
+    /is not a credit|only incoming \(credit\)/i,
+    "Only money received can be matched to an invoice; this transfer is a payment out.",
+  ],
+  [
+    /does not belong to practice/i,
+    "That invoice does not belong to this case. Pick the invoice again.",
+  ],
+  [
+    /BankConfig has no usable amount mode/i,
+    `This bank statement format isn't set up yet. ${ASK_ZERO}`,
+  ],
+  [/has no usable amount/i, `That invoice has no usable amount. ${ASK_ZERO}`],
+  [
+    /has no invoice for bank transaction/i,
+    `This case has no invoice to settle with this transfer. ${ASK_ZERO}`,
+  ],
+  [
+    /has no recorded payment/i,
+    "This case has no recorded payment to link to. Pick another invoice.",
+  ],
+  [
+    /new_status must be/i,
+    "The payment status is not valid. Reload the page and try again.",
+  ],
+  [
+    /reason must be/i,
+    "Write a reason of a few words, in plain letters and numbers: not too short and not a whole paragraph.",
+  ],
+  [/not found$|no such debit/i, GONE],
+  [
+    /reconciliation action could not be completed/i,
+    "The action could not be completed. Reload the page to see whether it went through, then try again.",
+  ],
+  // outgoings
+  [
+    /category other needs a note/i,
+    'Write a note: the category "Other" needs one.',
+  ],
+  [
+    /a cash withdrawal needs a recipient/i,
+    "A cash withdrawal needs a recipient, a note and at least one line.",
+  ],
+  [
+    /a cash withdrawal is justified as a cash withdrawal/i,
+    "This debit is a cash withdrawal: justify it as a cash withdrawal, with a recipient, a note and lines.",
+  ],
+  [
+    /lines are only for a cash withdrawal/i,
+    "Lines are only for a cash withdrawal. Remove them or choose Cash withdrawal.",
+  ],
+  [
+    /category must be one of|line category must be one of/i,
+    "Choose a category from the list.",
+  ],
+  [/every line needs a note/i, "Every line needs a note."],
+  [
+    /every line amount must be above zero/i,
+    "Every line needs an amount above zero.",
+  ],
+  [
+    /lines must sum to the withdrawal/i,
+    "The lines do not add up to the withdrawal. Check the amounts so they match the total.",
+  ],
+  [
+    /a transfer fee follows its transfer/i,
+    "A transfer fee is justified together with its transfer. Justify the transfer instead.",
+  ],
+  [
+    /case id does not exist/i,
+    "One of the cases chosen no longer exists. Choose the case again.",
+  ],
+  [
+    /only PNBP debits are justified in one go/i,
+    "Only PNBP debits can be justified together. Take the others out of the selection.",
+  ],
+  [
+    /without an e-billing code is justified by hand/i,
+    `A PNBP debit without an e-billing code can't be justified together. ${BY_HAND}`,
+  ],
+  [
+    /e-billing code on more than one debit/i,
+    `The same e-billing code is on more than one debit. ${BY_HAND}`,
+  ],
+  [/no debit to justify/i, "Select at least one debit first."],
+  [
+    /debit is listed twice/i,
+    "A debit was selected twice. Reload the page and select again.",
+  ],
+  [
+    /at most .* debits in one go/i,
+    "Too many debits at once. Select fewer and try again.",
+  ],
+  [
+    /already justified/i,
+    "This debit is already justified. Reload the page; to change it, undo it first.",
+  ],
+  [
+    /state must be one of|company_key must identify one bank account/i,
+    "Reload the page and choose the company again.",
+  ],
+  // uploads, export
+  [
+    /only \.pdf cashout worksheets are accepted/i,
+    "Only PDF cashout worksheets can be imported.",
+  ],
+  [
+    /only \.csv or \.pdf bank statements are accepted/i,
+    "Only CSV or PDF bank statements can be uploaded.",
+  ],
+  [/^empty file$/i, "The file is empty. Choose the right file."],
+  [
+    /file too large/i,
+    "The file is too large. Upload the original bank file without other pages.",
+  ],
+  [
+    /bank statement could not be stored/i,
+    "The statement could not be saved. Try again; if it happens again, tell Zero.",
+  ],
+  [
+    /in a different order than the statement already stored/i,
+    `This statement lists a day in a different order than the one already uploaded, so nothing was imported. Upload the bank's original PDF for the whole period, or ask Zero.`,
+  ],
+  [
+    /statement already stored/i,
+    "This statement was already stored, so nothing was imported.",
+  ],
+  [
+    /disagrees with rows already stored/i,
+    `This statement does not agree with rows already stored for the same period. Check it is the right file. ${ASK_ZERO}`,
+  ],
+  [/cashout|GABUNGAN|week title/i, PLAIN_CASHOUT],
+  [
+    /is not configured|SHEET|service account|Google Sheets|credentials/i,
+    `Export to Google Sheets is not ready. ${ASK_ZERO}`,
+  ],
+  [
+    /statement|Permata|CIMB|file line|unreadable as CSV|not a readable PDF|valid UTF-8|byte order mark|Post Date|bank_code|Balance column|rows do not add up|opening balance does not follow|opening balance|closing balance|posting (date|time)|transaction history|cannot parse|not a plain decimal|header|no transactions|row has both|delimiter/i,
+    PLAIN_STATEMENT,
+  ],
+  // access, session, network
+  [
+    /Accounting access denied/i,
+    `You do not have access to accounting. ${ASK_ZERO}`,
+  ],
+  [
+    /Authentication required/i,
+    "Your session ended. Sign in again, then retry.",
+  ],
+  [
+    /runs in a transaction of its own/i,
+    "The action could not start safely. Reload the page and try again.",
+  ],
+  [
+    /invalid reconciled_status/i,
+    "That list filter is not valid. Reload the page and try again.",
+  ],
+  [
+    /Request timeout/i,
+    "The server took too long to answer. Reload the page to see whether it went through before you try again.",
+  ],
+];
+
+// Texts the cash receipt already writes in plain words with the next step: shown as they are.
+const AS_WRITTEN =
+  /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
+
+/**
+ * The sentence for a failed accounting call: by its code, else by today's text, else the
+ * fallback (the generic sentence unless the caller knows better for its own screen).
+ */
+export function accountingMessage(
+  err: unknown,
+  fallback: string = GENERIC_ERROR,
+): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (
+    typeof code === "string" &&
+    Object.prototype.hasOwnProperty.call(BY_CODE, code)
+  )
+    return BY_CODE[code];
+  const status = err as { statusCode?: unknown; status?: unknown } | null;
+  if (status?.statusCode === 401 || status?.status === 401)
+    return "Your session expired. Sign in again.";
+  const text = err instanceof Error ? err.message : "";
+  if (AS_WRITTEN.test(text)) return text;
+  for (const [pattern, sentence] of BY_TEXT) {
+    if (pattern.test(text)) return sentence;
+  }
+  // Unknown server text is never shown: it may carry anything internal.
+  return fallback;
+}

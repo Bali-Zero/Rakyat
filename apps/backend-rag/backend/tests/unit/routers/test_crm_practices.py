@@ -2100,12 +2100,14 @@ class TestAddRequiredDocument:
         }
         mock_db_conn.fetchrow = AsyncMock(side_effect=[practice_row, doc_row])
         mock_db_conn.execute = AsyncMock(return_value=None)
+        mock_db_conn.fetchval = AsyncMock(return_value=1)  # the visibility recheck sees it
 
         with patch("backend.app.routers.crm_practices.invalidate_cache", new=AsyncMock()):
             result = await add_required_document(
                 practice_id=1,
                 doc=RequiredDocumentCreate(document_type="passport", document_label="Passport"),
                 current_user=admin_user,
+                session_user=admin_user,
                 db_pool=mock_db_pool,
             )
         assert result["document_type"] == "passport"
@@ -2144,12 +2146,14 @@ class TestAddRequiredDocument:
         }
         mock_db_conn.fetchrow = AsyncMock(side_effect=[practice_row, doc_row])
         mock_db_conn.execute = AsyncMock(return_value=None)
+        mock_db_conn.fetchval = AsyncMock(return_value=1)  # the visibility recheck sees it
 
         with patch("backend.app.routers.crm_practices.invalidate_cache", new=AsyncMock()):
             result = await add_required_document(
                 practice_id=1,
                 doc=RequiredDocumentCreate(document_type="passport", document_label="Passport"),
                 current_user=team_user,
+                session_user=team_user,
                 db_pool=mock_db_pool,
             )
         assert result["document_type"] == "passport"
@@ -2188,12 +2192,14 @@ class TestAddRequiredDocument:
         }
         mock_db_conn.fetchrow = AsyncMock(side_effect=[practice_row, doc_row])
         mock_db_conn.execute = AsyncMock(return_value=None)
+        mock_db_conn.fetchval = AsyncMock(return_value=1)  # the visibility recheck sees it
 
         with patch("backend.app.routers.crm_practices.invalidate_cache", new=AsyncMock()):
             result = await add_required_document(
                 practice_id=1,
                 doc=RequiredDocumentCreate(document_type="passport", document_label="Passport"),
                 current_user=team_user,
+                session_user=team_user,
                 db_pool=mock_db_pool,
             )
         assert result["document_type"] == "passport"
@@ -2222,6 +2228,7 @@ class TestAddRequiredDocument:
         }
         mock_db_conn.fetchrow = AsyncMock(return_value=practice_row)
         mock_db_conn.execute = AsyncMock(return_value=None)
+        mock_db_conn.fetchval = AsyncMock(return_value=1)  # the visibility recheck sees it
 
         with caplog.at_level(logging.WARNING, logger="backend.app.routers.crm_practices"):
             with pytest.raises(HTTPException) as exc_info:
@@ -2229,6 +2236,7 @@ class TestAddRequiredDocument:
                     practice_id=1,
                     doc=RequiredDocumentCreate(document_type="passport", document_label="Passport"),
                     current_user=team_user,
+                    session_user=team_user,
                     db_pool=mock_db_pool,
                 )
         assert exc_info.value.status_code == 403
@@ -2255,6 +2263,7 @@ class TestAddRequiredDocument:
                 practice_id=999,
                 doc=RequiredDocumentCreate(document_type="passport", document_label="Passport"),
                 current_user=admin_user,
+                session_user=admin_user,
                 db_pool=mock_db_pool,
             )
         assert exc_info.value.status_code == 404

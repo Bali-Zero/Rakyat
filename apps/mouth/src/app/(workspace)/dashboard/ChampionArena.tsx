@@ -3,7 +3,14 @@
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, Award, ChevronDown, Crown, Crosshair, Sparkles } from "lucide-react";
+import {
+  ArrowUpRight,
+  Award,
+  ChevronDown,
+  Crown,
+  Crosshair,
+  Sparkles,
+} from "lucide-react";
 import { formatIDR } from "@balizero/core/utils";
 import { ChampionPortrait } from "@/components/workspace/ChampionPortrait";
 import type {
@@ -107,8 +114,9 @@ export function ChampionArena({
     (acc, e) => acc + (e.total_prize_idr ?? 0),
     0,
   );
-  const asyaBonusTotal =
-    data.asya_mission?.reached ? (data.asya_mission.prize_idr ?? 0) : 0;
+  const asyaBonusTotal = data.asya_mission?.reached
+    ? (data.asya_mission.prize_idr ?? 0)
+    : 0;
   const grandTotalBonusIdr = r2BonusTotal + asyaBonusTotal;
   const sprintPassedCount = entries.filter((e) => e.sprint_reached).length;
   const contenderR2Bonus = contender?.total_prize_idr ?? 0;
@@ -269,7 +277,9 @@ export function ChampionArena({
                       aria-hidden="true"
                       className="text-[11px] font-bold uppercase tracking-widest text-[var(--bz-kita-ink-panel-copper)]"
                     >
-                      {isClosed ? `Juara ${entry.rank} · #${entry.rank}` : `#${entry.rank}`}
+                      {isClosed
+                        ? `Juara ${entry.rank} · #${entry.rank}`
+                        : `#${entry.rank}`}
                       {entry.is_me ? " · Kamu" : ""}
                     </span>
                     <span

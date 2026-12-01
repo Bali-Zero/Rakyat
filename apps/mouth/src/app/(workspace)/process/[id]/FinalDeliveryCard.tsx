@@ -143,6 +143,7 @@ function StaffDeliveryCard({
   const [titles, setTitles] = useState("");
   const [waiveKey, setWaiveKey] = useState("");
   const [waiver, setWaiver] = useState("");
+  const [removeId, setRemoveId] = useState<number | null>(null);
   const [chooseCompany, setChooseCompany] = useState(false);
   const [companyId, setCompanyId] = useState("");
   const { data: companies, error: companyError } = useSWR(
@@ -191,6 +192,15 @@ function StaffDeliveryCard({
     );
   }
 
+  // A multi-file slot of a delivered practice: filled, and still open to the next file.
+  function addable(slot?: Slot): boolean {
+    return (
+      practice.can_manage_delivery === true &&
+      data?.status === "completed" &&
+      slot?.can_add === true
+    );
+  }
+
   async function change(
     request: () => Promise<Delivery>,
     message: string,
@@ -202,6 +212,7 @@ function StaffDeliveryCard({
     const allowed =
       writable ||
       repairable(repairSlot) ||
+      addable(repairSlot) ||
       ((legacyOpen || completedManager) && repairSlot === undefined);
     if (pending.current || !allowed) return;
     pending.current = true;
@@ -216,6 +227,7 @@ function StaffDeliveryCard({
       window.dispatchEvent(new Event("kita:delivery-changed"));
       setWaiveKey("");
       setWaiver("");
+      setRemoveId(null);
       if (completed) onComplete();
     } catch (e) {
       setFailure(
@@ -259,7 +271,7 @@ function StaffDeliveryCard({
     );
   }
 
-  function attach(slot: Slot, file: File) {
+  function attach(slot: Slot, files: File[]) {
     if (pending.current) return;
     if (needsIssueDate(slot) && !validIssueDate) {
       setFailure(
@@ -268,9 +280,12 @@ function StaffDeliveryCard({
       return;
     }
     if (
-      !file.size ||
-      file.size > BASE64_UPLOAD_MAX_BYTES ||
-      !isAllowedUploadMime(file.type)
+      files.some(
+        (file) =>
+          !file.size ||
+          file.size > BASE64_UPLOAD_MAX_BYTES ||
+          !isAllowedUploadMime(file.type),
+      )
     ) {
       setFailure(
         `Choose a PDF, JPG, PNG or DOCX file up to ${BASE64_UPLOAD_MAX_LABEL}.`,
@@ -278,22 +293,41 @@ function StaffDeliveryCard({
       return;
     }
     setUploadingKey(slot.key);
+    const send = async (file: File, repair: boolean) =>
+      post<Delivery>(
+        `${url}/slots/${encodeURIComponent(slot.key)}${repair ? "/repair" : ""}`,
+        {
+          file_name: file.name,
+          ...(needsIssueDate(slot) ? { issued_on: issueDate } : {}),
+          file_content: await fileToBase64(file).catch(() => {
+            throw new NotSent("The file could not be read. Choose it again.");
+          }),
+          mime_type: file.type,
+          ...(writable && chooseCompany && companyId
+            ? { company_id: Number(companyId) }
+            : {}),
+        },
+      );
+    // Files go one at a time. Once one is saved, a later failure must not read as "nothing saved".
+    let partial = "";
+    const sendAll = async () => {
+      let saved = await send(files[0], repairable(slot));
+      for (const [index, file] of files.slice(1).entries()) {
+        try {
+          saved = await send(file, false);
+        } catch (e) {
+          const reason =
+            e instanceof ApiError || e instanceof NotSent
+              ? e.message
+              : UPLOAD_UNCONFIRMED;
+          partial = `${index + 1} of ${files.length} files saved. ${file.name}: ${reason}`;
+          break;
+        }
+      }
+      return saved;
+    };
     void change(
-      async () =>
-        post<Delivery>(
-          `${url}/slots/${encodeURIComponent(slot.key)}${repairable(slot) ? "/repair" : ""}`,
-          {
-            file_name: file.name,
-            ...(needsIssueDate(slot) ? { issued_on: issueDate } : {}),
-            file_content: await fileToBase64(file).catch(() => {
-              throw new NotSent("The file could not be read. Choose it again.");
-            }),
-            mime_type: file.type,
-            ...(writable && chooseCompany && companyId
-              ? { company_id: Number(companyId) }
-              : {}),
-          },
-        ),
+      sendAll,
       repairable(slot) && !legacyOpen
         ? data?.delivery_recorded
           ? "Document added."
@@ -303,7 +337,31 @@ function StaffDeliveryCard({
           : "Document saved.",
       slot,
       { unconfirmed: UPLOAD_UNCONFIRMED },
-    ).finally(() => setUploadingKey(null));
+    ).finally(() => {
+      setUploadingKey(null);
+      if (!partial) return;
+      setFeedback("");
+      setFailure(partial);
+      void mutate().catch(() => undefined);
+    });
+  }
+
+  function removeFile(slot: Slot, documentId: number) {
+    void change(
+      () =>
+        post<Delivery>(`${url}/slots/${encodeURIComponent(slot.key)}/remove`, {
+          document_id: documentId,
+        }),
+      "File removed.",
+      slot,
+      {
+        confirmed: (next) =>
+          next.slots.find((s) => s.key === slot.key)?.documents !== undefined &&
+          !next.slots
+            .find((s) => s.key === slot.key)
+            ?.documents?.some((d) => d.document_id === documentId),
+      },
+    );
   }
 
   async function followupAction(action: FollowupAction, note: string) {
@@ -394,22 +452,26 @@ function StaffDeliveryCard({
             <ul className={styles.slots}>
               {displayedSlots.map((slot) => {
                 const title = deliveryDocumentTitle(slot);
-                const editable = writable || repairable(slot);
+                const editable = writable || repairable(slot) || addable(slot);
+                const files = slot.multi_file ? (slot.documents ?? []) : [];
+                const adds = editable && slot.can_add === true;
                 const saved = slot.document_id != null;
                 const waived = Boolean(slot.condition && slot.waiver_reason);
                 const disabled =
                   working ||
                   !canUpload ||
                   (needsIssueDate(slot) && !validIssueDate);
-                const action = legacyOpen
-                  ? "Upload"
-                  : repairable(slot)
-                    ? data.delivery_recorded
-                      ? "Upload"
-                      : "Restore"
-                    : saved
-                      ? "Replace"
-                      : "Upload";
+                const action = adds
+                  ? "Add file to"
+                  : legacyOpen
+                    ? "Upload"
+                    : repairable(slot)
+                      ? data.delivery_recorded
+                        ? "Upload"
+                        : "Restore"
+                      : saved
+                        ? "Replace"
+                        : "Upload";
                 const timing = slot.label.split(" · ").slice(1).join(" · ");
                 return (
                   <li
@@ -437,7 +499,9 @@ function StaffDeliveryCard({
                       <strong>{title}</strong>
                       <span className={styles.fileName}>
                         {saved
-                          ? slot.file_name || "File saved"
+                          ? files.length > 1
+                            ? `${files.length} files saved`
+                            : slot.file_name || "File saved"
                           : waived
                             ? "Not applicable"
                             : uploadingKey === slot.key
@@ -451,23 +515,82 @@ function StaffDeliveryCard({
                           className="sr-only"
                           type="file"
                           accept={UPLOAD_ACCEPT}
+                          multiple={slot.multi_file === true}
                           aria-label={`${action} ${title}`}
                           aria-describedby={`${controlId}-format-${slot.key}`}
                           disabled={disabled}
                           onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
+                            const chosen = Array.from(
+                              event.currentTarget.files ?? [],
+                            );
                             event.currentTarget.value = "";
-                            if (file) attach(slot, file);
+                            if (chosen.length)
+                              attach(
+                                slot,
+                                slot.multi_file ? chosen : chosen.slice(0, 1),
+                              );
                           }}
                         />
                       )}
                       {saved && editable && (
                         <span className={styles.replace} aria-hidden>
-                          Click to replace
+                          {adds ? "Click to add files" : "Click to replace"}
                         </span>
                       )}
                     </label>
                     <div className={styles.slotDetails}>
+                      {files.length > 0 && (
+                        <ul
+                          className={styles.files}
+                          aria-label={`Files in ${title}`}
+                        >
+                          {files.map((file) => {
+                            const name = file.file_name || "File saved";
+                            return (
+                              <li key={file.document_id}>
+                                <span>{name}</span>
+                                {adds &&
+                                  (removeId === file.document_id ? (
+                                    <span className={styles.confirm}>
+                                      <button
+                                        type="button"
+                                        className={actionStyle}
+                                        disabled={working}
+                                        aria-label={`Confirm removal of ${name}`}
+                                        onClick={() =>
+                                          removeFile(slot, file.document_id)
+                                        }
+                                      >
+                                        Confirm removal
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={actionStyle}
+                                        disabled={working}
+                                        aria-label={`Keep ${name}`}
+                                        onClick={() => setRemoveId(null)}
+                                      >
+                                        Keep
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className={actionStyle}
+                                      disabled={working}
+                                      aria-label={`Remove ${name}`}
+                                      onClick={() =>
+                                        setRemoveId(file.document_id)
+                                      }
+                                    >
+                                      Remove
+                                    </button>
+                                  ))}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                       {editable && (
                         <p
                           id={`${controlId}-format-${slot.key}`}

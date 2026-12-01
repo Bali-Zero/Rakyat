@@ -227,13 +227,16 @@ class VectorSearchTool(BaseTool):
                 canonicalize_collection_name(c) == "legal_unified" for c in target_collections
             )
             lex_single = len(target_collections) == 1
+            share_rule = lex_on and not lex_single and lex_scope.federated_rule() == "share"
 
             # Structured concurrency (Python 3.11+); _search_collection swallows exceptions.
             async with asyncio.TaskGroup() as tg:
                 col_tasks = [tg.create_task(_search_collection(col)) for col in target_collections]
                 # fetch() turns every failure into a fallback, so it cannot cancel the siblings.
                 lex_task = (
-                    tg.create_task(lex_scope.fetch(query, min(5, top_k) if lex_single else 5))
+                    tg.create_task(
+                        lex_scope.fetch(query, lex_scope.fetch_limit(lex_single, top_k, share_rule))
+                    )
                     if lex_on
                     else None
                 )
@@ -246,7 +249,7 @@ class VectorSearchTool(BaseTool):
                     hit["_source_collection"] = "legal_lex_v1"
                 if lex_hits:
                     lex_old = await lex_scope.old_copy_ids(lex_hits)
-                    share = not lex_single and lex_scope.federated_rule() == "share"
+                    share = share_rule
                     if not lex_single and not share:
                         search_results.append(("legal_lex_v1", lex_hits))
 

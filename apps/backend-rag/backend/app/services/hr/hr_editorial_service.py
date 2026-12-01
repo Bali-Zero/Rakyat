@@ -54,6 +54,8 @@ MAX_BULK_ROWS = 200
 T = TypeVar("T")
 DEADLOCK_ATTEMPTS = 3
 CANONICAL_INDEX = "uq_hr_editorial_entries_canonical_url"
+#: A carousel draft without a topic still lists, under a title the form can show and store.
+CAROUSEL_TITLE_FALLBACK = "Instagram carousel"
 CANDIDATE_SINCE_SQL = "GREATEST(NOW() - INTERVAL '45 days', TIMESTAMPTZ '2026-11-01 00:00:00+08')"
 
 
@@ -235,7 +237,10 @@ def _same_payload(row: Mapping[str, Any], team_member_id: str, entry: Mapping[st
 
 
 class _Rerun(Exception):
-    """Internal: a race after the snapshot. `cause` is "id" (primary key) or "url" (live claim)."""
+    """Internal: a race after the snapshot.
+
+    `cause`: "id" (primary key), "url" (live claim) or "gone" (a replay row deleted since).
+    """
 
     def __init__(self, cause: str, rows: list[int] | None = None) -> None:
         super().__init__(cause)
@@ -285,9 +290,17 @@ def _entry(row: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-async def _fetch_entry(conn: Any, entry_id: UUID) -> dict[str, Any]:
+async def _find_entry(conn: Any, entry_id: UUID) -> dict[str, Any] | None:
     row = await conn.fetchrow(f"{_ENTRY_SELECT} WHERE e.id = $1", entry_id)
-    return _entry(row)
+    return None if row is None else _entry(row)
+
+
+async def _fetch_entry(conn: Any, entry_id: UUID) -> dict[str, Any]:
+    found = await _find_entry(conn, entry_id)
+    if found is None:
+        msg = "Editorial entry not found"
+        raise EditorialNotFoundError(msg)
+    return found
 
 
 async def _run_info(conn: Any, month: date) -> dict[str, Any]:
@@ -487,29 +500,28 @@ class HREditorialService:
     ) -> tuple[list[dict[str, Any]], int]:
         """Run the submission again from its month locks when it lost a race after its snapshot.
 
-        A primary-key race or a deadlock gets three attempts in all; a live-URL race gets one more
-        attempt, so that the snapshot can tell an identical replay from a rival's claim.
+        ONE budget: at most DEADLOCK_ATTEMPTS transaction attempts in all, whatever the causes.
+        A live-URL race gets one rerun only. The terminal code follows the LAST cause: a primary-key
+        race or a vanished replay row is id_conflict, a deadlock or a URL race is duplicate_url.
         """
         attempts, url_reruns = 0, 0
         while True:
+            attempts += 1
+            rows: list[int] | None = None
             try:
                 return await self._create_once(team_member_id, cleaned)
             except asyncpg.DeadlockDetectedError:
-                attempts += 1
+                cause = "deadlock"
                 logger.warning("Editorial write deadlocked, attempt %s", attempts)
-                if attempts >= DEADLOCK_ATTEMPTS:
-                    msg = "Another submission is claiming the same published piece: try again"
-                    raise EditorialConflictError("duplicate_url", msg) from None
             except _Rerun as race:
-                if race.cause == "id":
-                    attempts += 1
-                    if attempts >= DEADLOCK_ATTEMPTS:
-                        msg = "An entry with this id already exists with other data"
-                        raise EditorialConflictError("id_conflict", msg) from None
-                else:
-                    url_reruns += 1
-                    if url_reruns > 1:
-                        raise _duplicate(race.rows) from None
+                cause, rows = race.cause, race.rows
+            if cause == "url":
+                url_reruns += 1
+            if attempts >= DEADLOCK_ATTEMPTS or url_reruns > 1:
+                if cause in ("id", "gone"):
+                    msg = "An entry with this id already exists with other data"
+                    raise EditorialConflictError("id_conflict", msg, rows)
+                raise _duplicate(rows)
 
     async def _create_once(
         self, team_member_id: str, cleaned: list[dict[str, Any]]
@@ -569,8 +581,13 @@ class HREditorialService:
                             c["canonical_proof_url"],
                         )
                         if inserted is None:  # the same id committed after the snapshot
-                            raise _Rerun("id")
-                    items = [await _fetch_entry(conn, c["id"]) for c in cleaned]
+                            raise _Rerun("id", [index])
+                    items = []
+                    for index, c in enumerate(cleaned):
+                        item = await _find_entry(conn, c["id"])
+                        if item is None:  # a replayed row deleted since the snapshot: read again
+                            raise _Rerun("gone", [index])
+                        items.append(item)
         except asyncpg.UniqueViolationError as e:
             if e.constraint_name != CANONICAL_INDEX:
                 raise
@@ -667,7 +684,8 @@ class HREditorialService:
     async def _carousel_candidates(self, conn: Any) -> list[dict[str, Any]]:
         try:
             rows = await conn.fetch(
-                f"""SELECT left(d.topic, 2000) AS title, p.post_url AS proof_url,
+                f"""SELECT left(COALESCE(NULLIF(btrim(d.topic), ''), '{CAROUSEL_TITLE_FALLBACK}'), 2000)
+                               AS title, p.post_url AS proof_url,
                            (p.published_at AT TIME ZONE 'Asia/Makassar')::date AS published_on
                     FROM war_room_posts p JOIN war_room_drafts d ON d.id = p.draft_id
                     WHERE p.platform = 'instagram' AND p.post_url IS NOT NULL
@@ -689,7 +707,7 @@ class HREditorialService:
                            (COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Makassar')::date
                                AS published_on
                     FROM post_publish_queue
-                    WHERE status = 'done'
+                    WHERE status = 'done' AND NULLIF(btrim(slug), '') IS NOT NULL
                       AND COALESCE(completed_at, created_at) >= {CANDIDATE_SINCE_SQL}"""
             )
         except asyncpg.UndefinedTableError:

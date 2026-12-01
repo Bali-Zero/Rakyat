@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import backend.app.routers.accounting as accounting_module
+from backend.services.accounting.outgoing_justify import OutgoingError
 from backend.services.accounting.reconcile_service import ActionResult, ReconcileError
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.routers.test_accounting import _build_app  # noqa: F401  (shared app builder)
@@ -133,6 +134,19 @@ def test_link_passes_the_ids_and_the_lowercased_jwt_identity(mock_db_pool) -> No
     )
 
 
+def test_a_link_drops_the_payment_caches_and_a_refused_one_does_not(mock_db_pool) -> None:
+    """K140: a link can start the case, so the CRM counts that a confirmation drops go too."""
+    drop = AsyncMock()
+    link = AsyncMock(side_effect=[ActionResult(1, "manual", 77), ReconcileError("refused")])
+    with (
+        patch.object(accounting_module.reconcile_service, "link_recorded", link),
+        patch.object(accounting_module, "_invalidate_payment_caches", drop),
+    ):
+        for expected in (200, 422):
+            resp = _client(mock_db_pool).post(f"{BASE}/link-recorded", json=ACTIONS[0][1])
+            assert (resp.status_code, drop.await_count) == (expected, 1)
+
+
 def test_ignore_passes_the_reason_and_identity(mock_db_pool) -> None:
     ign = AsyncMock(return_value=ActionResult(1, "ignored", 8))
     with patch.object(accounting_module.reconcile_service, "ignore_transaction", ign):
@@ -194,7 +208,7 @@ def test_the_real_service_refusal_through_the_router_is_422_and_never_echoes_the
             f"{BASE}/ignore-transaction", json={"bank_txn_id": 41, "reason": sentinel}
         )
     assert resp.status_code == 422
-    assert resp.json() == {"detail": "bank transaction 41 not found"}
+    assert resp.json() == {"detail": "bank transaction 41 not found", "code": "not_found"}
     assert sentinel not in resp.text
     assert sentinel not in caplog.text
     conn.execute.assert_not_called()  # a refusal wrote nothing
@@ -365,6 +379,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
         "service_name",
         "paid_idr",
         "balance_idr",
+        "fx_tolerance_idr",
     }
     assert (
         recorded["recorded_candidates"],
@@ -448,7 +463,22 @@ def test_inbox_classification_runs_off_the_event_loop(mock_db_pool, monkeypatch)
 # ── A7: what exists does not change ──────────────────────────────────────────────────────
 
 
-def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db_pool) -> None:
+def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
+    mock_db_pool, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
+        assert (invoice_id, practice_id, transfer_idr) == (21, 210, 4_000_000)
+        return SimpleNamespace(
+            allowed=True,
+            fx_idr=1_459,
+            excess_idr=None,
+            attached_idr=Decimal("1500000"),
+            cash_idr=Decimal("250000"),
+        )
+
+    monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(
         return_value={
@@ -481,10 +511,20 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db
             "service_name": None,
             "paid_idr": 0,
             "balance_idr": 4_000_000,
+            "fx_tolerance_idr": 80_000,
         }
     ]
     assert body["recorded_candidates"] == [
-        {**body["candidates"][0], "invoice_id": 21, "practice_id": 210}
+        {
+            **body["candidates"][0],
+            "invoice_id": 21,
+            "practice_id": 210,
+            # what linking this transfer would do, from the calculation link_recorded runs
+            "link_allowed": True,
+            "link_fx_idr": 1_459,
+            "link_excess_idr": None,
+            "link_attached_idr": 1_750_000,
+        }
     ]
     sqls = [c.args[0] for c in conn.fetch.await_args_list]
     assert "<> 'paid'" in sqls[0] and "= 'paid'" in sqls[1] and "<> 'paid'" not in sqls[1]
@@ -993,6 +1033,64 @@ def test_undo_refusal_is_422_with_the_services_text(mock_db_pool) -> None:
     assert (resp.status_code, resp.json()) == (
         422,
         {"detail": "bank transaction 1 is not confirmed"},
+    )
+
+
+def test_undo_refusal_with_a_code_carries_it_beside_the_unchanged_text(mock_db_pool) -> None:
+    boom = AsyncMock(side_effect=ReconcileError("this payment started the case on 2026-11-20", "started_case"))
+    with patch.object(accounting_module.reconcile_service, "undo_confirmation", boom):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json={"log_id": 9})
+    assert (resp.status_code, resp.json()) == (
+        422,
+        {"detail": "this payment started the case on 2026-11-20", "code": "started_case"},
+    )
+    assert boom.await_args.kwargs == {"log_id": 9, "undone_by": "admin@example.test"}
+
+
+@pytest.mark.parametrize("body", [{}, {"bank_txn_id": 1, "log_id": 2}, {"log_id": True}])
+def test_undo_names_the_transfer_or_the_confirmation_not_both_and_not_neither(
+    mock_db_pool, body
+) -> None:
+    with patch.object(accounting_module.reconcile_service, "undo_confirmation", AsyncMock()) as u:
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 422
+    assert not u.called
+
+
+@pytest.mark.parametrize("body", [{"bank_txn_id": 1}, {"log_id": 9}])
+def test_a_successful_undo_invalidates_the_payment_caches_a_refused_one_does_not(
+    mock_db_pool, body
+) -> None:
+    with (
+        patch.object(
+            accounting_module.reconcile_service,
+            "undo_confirmation",
+            AsyncMock(return_value=ActionResult(None if "log_id" in body else 1, "unmatched", 12)),
+        ),
+        patch.object(accounting_module, "_invalidate_payment_caches", AsyncMock()) as invalidate,
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 200
+    invalidate.assert_awaited_once()
+    refused = AsyncMock(side_effect=ReconcileError("x", "started_case"))
+    with (
+        patch.object(accounting_module.reconcile_service, "undo_confirmation", refused),
+        patch.object(accounting_module, "_invalidate_payment_caches", AsyncMock()) as invalidate,
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 422
+    invalidate.assert_not_awaited()
+
+
+def test_an_outgoing_undo_refusal_carries_its_code(mock_db_pool) -> None:
+    boom = AsyncMock(
+        side_effect=OutgoingError(409, "this debit has no justification to undo", "nothing_to_undo")
+    )
+    with patch.object(accounting_module, "undo_justification", boom):
+        resp = _client(mock_db_pool).post(f"{BASE}/outgoings/1/undo")
+    assert (resp.status_code, resp.json()) == (
+        409,
+        {"detail": "this debit has no justification to undo", "code": "nothing_to_undo"},
     )
 
 

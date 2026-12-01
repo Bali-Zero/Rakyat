@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, memo } from "react";
+import { useEffect, useRef, useState, memo } from "react";
 import {
   FileText,
   Plus,
@@ -44,13 +44,16 @@ import {
 import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
 import styles from "./RequiredDocumentsCard.module.css";
 import {
+  CardDocumentOffer,
   RequiredDocument,
   DocumentRequestCreate,
   DocumentRequestState,
   DocumentStatus,
   PracticeDocumentRequest,
+  SituationQuestion,
   DOCUMENT_TYPE_OPTIONS,
 } from "@/lib/types/required-documents";
+import { CaseQuestions } from "./CaseQuestions";
 
 interface RequiredDocumentsCardProps {
   readOnly?: boolean;
@@ -252,6 +255,195 @@ function AddDocumentModal({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const PROVIDER_TEXT: Record<CardDocumentOffer["provider"], string> = {
+  client: "From the client",
+  us: "We prepare it",
+  sponsor: "From the sponsor",
+};
+
+function offerErrorCode(err: unknown): string | undefined {
+  if (!(err instanceof ApiError) || err.status !== 409) return undefined;
+  const code = (err.data as { detail?: { code?: unknown } } | undefined)?.detail
+    ?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** A refusal that means the block is stale: the list is read again. */
+const STALE_CODES = [
+  "already_on_practice",
+  "practice_closed",
+  "no_card",
+  "not_on_card",
+];
+
+/** The message a failed add from the card shows; a 409 is picked from `detail.code`. */
+function offerErrorMessage(err: unknown): string {
+  const code = offerErrorCode(err);
+  if (code === "already_on_practice")
+    return "This document is already on the practice.";
+  if (code === "practice_closed")
+    return "This practice is closed: no document can be added.";
+  if (code === "no_card" || code === "not_on_card")
+    return "The card of this service changed. The list is being refreshed.";
+  if (err instanceof ApiError && err.status === 403)
+    return "You cannot add documents to this practice.";
+  if (err instanceof ApiError && err.status === 404)
+    return "This practice is no longer available.";
+  return "The document was not added. Try again.";
+}
+
+const NO_OFFERS: CardDocumentOffer[] = [];
+const NO_QUESTIONS: SituationQuestion[] = [];
+
+/** Where the focus goes when the row that had it leaves the block. */
+interface FocusPlan {
+  gone: string;
+  candidates: string[];
+  /** The add was refused: the row stays, the clicked button gets the focus back. */
+  refused: boolean;
+}
+
+/** The rows of the service card that are not on this practice, one click to add. */
+function CardOffers({
+  offers,
+  onAdd,
+  onStale,
+  cockpit,
+  buttons,
+  focusPlan,
+  adding,
+  setAdding,
+}: {
+  offers: CardDocumentOffer[];
+  onAdd: (documentType: string) => Promise<unknown>;
+  onStale?: () => unknown;
+  cockpit: boolean;
+  buttons: React.MutableRefObject<Map<string, HTMLButtonElement>>;
+  focusPlan: React.MutableRefObject<FocusPlan | null>;
+  adding: string | null;
+  setAdding: (documentType: string | null) => void;
+}) {
+  const [open, setOpen] = useState(offers.length <= 4);
+  const busy = useRef(false);
+
+  const add = async (offer: CardDocumentOffer) => {
+    if (busy.current) return;
+    busy.current = true;
+    setAdding(offer.document_type);
+    const at = offers.findIndex((o) => o.document_type === offer.document_type);
+    const plan: FocusPlan = {
+      gone: offer.document_type,
+      candidates: [
+        ...offers.slice(at + 1),
+        ...offers.slice(0, at).reverse(),
+      ].map((o) => o.document_type),
+      refused: false,
+    };
+    focusPlan.current = plan;
+    try {
+      await onAdd(offer.document_type);
+      toast.success(`${offer.label} added.`);
+    } catch (err) {
+      plan.refused = true;
+      toast.error(offerErrorMessage(err));
+      const code = offerErrorCode(err);
+      if (code && STALE_CODES.includes(code)) await onStale?.();
+    } finally {
+      busy.current = false;
+      setAdding(null);
+    }
+  };
+
+  const cx = (quiet: string, utility: string) => (cockpit ? quiet : utility);
+
+  return (
+    <details
+      className={cx(styles.offers, "border-t p-3")}
+      data-testid="card-offers"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className={cx(
+          styles.offersSummary,
+          "cursor-pointer text-sm font-medium",
+        )}
+      >
+        {`The card also has ${offers.length} ${offers.length === 1 ? "document" : "documents"}`}
+      </summary>
+      <p
+        className={cx(styles.offersNote, "text-xs text-muted-foreground mt-1")}
+      >
+        Documents of this service that are not on this practice. An older
+        practice may already hold one under another name: check the list before
+        adding.
+      </p>
+      {offers.map((offer) => {
+        const condition = offer.condition_text
+          ? offer.condition_text.charAt(0).toUpperCase() +
+            offer.condition_text.slice(1)
+          : "Asked of every applicant";
+        return (
+          <div
+            key={offer.document_type}
+            className={cx(
+              styles.offer,
+              "flex items-start justify-between gap-2 py-2",
+            )}
+            data-testid="card-offer"
+          >
+            <div
+              className={cx(
+                styles.text,
+                "flex-1 min-w-0 [overflow-wrap:anywhere]",
+              )}
+            >
+              <span className={cx(styles.label, "font-medium")}>
+                {offer.label}
+              </span>
+              <p
+                className={cx(
+                  styles.description,
+                  "text-xs text-muted-foreground",
+                )}
+              >
+                {condition}
+              </p>
+              <p
+                className={cx(
+                  styles.description,
+                  "text-xs text-muted-foreground",
+                )}
+              >
+                {`Client reads: ${offer.client_text}`}
+              </p>
+              <p className={cx(styles.added, "text-xs text-muted-foreground")}>
+                {PROVIDER_TEXT[offer.provider]}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              ref={(element) => {
+                if (element) buttons.current.set(offer.document_type, element);
+                else buttons.current.delete(offer.document_type);
+              }}
+              disabled={adding !== null}
+              aria-busy={adding === offer.document_type || undefined}
+              aria-label={`${
+                adding === offer.document_type ? "Adding" : "Add"
+              } ${offer.label} to this practice`}
+              onClick={() => void add(offer)}
+            >
+              {adding === offer.document_type ? "Adding…" : "Add"}
+            </Button>
+          </div>
+        );
+      })}
+    </details>
   );
 }
 
@@ -497,11 +689,53 @@ export function RequiredDocumentsCard({
     uploadClientDocument,
     requestsBySlot,
     correctRequestText: correctRequestTextOrAbsent,
+    cardOffers: cardOffersOrAbsent,
+    addCardDocument: addCardDocumentOrAbsent,
+    situationQuestions: situationQuestionsOrAbsent,
+    answerSituation: answerSituationOrAbsent,
+    refetch,
+    refreshQuietly: refreshQuietlyOrAbsent,
   } = useRequiredDocuments({ practiceId, onDocumentsChanged });
   // A test may mock the hook with its base shape: absent means no states and no button.
   const requestStates = requestsBySlot ?? {};
   const correctRequestText = correctRequestTextOrAbsent as
     typeof correctRequestTextOrAbsent | undefined;
+  const cardOffers = cardOffersOrAbsent ?? NO_OFFERS;
+  const addCardDocument = addCardDocumentOrAbsent as
+    typeof addCardDocumentOrAbsent | undefined;
+  const refreshQuietly = refreshQuietlyOrAbsent as
+    typeof refreshQuietlyOrAbsent | undefined;
+  const situationQuestions = situationQuestionsOrAbsent ?? NO_QUESTIONS;
+  const answerSituation = answerSituationOrAbsent as
+    typeof answerSituationOrAbsent | undefined;
+  const offerButtons = useRef(new Map<string, HTMLButtonElement>());
+  const focusPlan = useRef<FocusPlan | null>(null);
+  const [addingOffer, setAddingOffer] = useState<string | null>(null);
+  const addDocumentButton = useRef<HTMLButtonElement>(null);
+  const offersBlock = (look: boolean) =>
+    !readOnly && addCardDocument && cardOffers.length > 0 ? (
+      <CardOffers
+        offers={cardOffers}
+        onAdd={addCardDocument}
+        onStale={() => (refreshQuietly ? refreshQuietly(true) : refetch())}
+        cockpit={look}
+        buttons={offerButtons}
+        focusPlan={focusPlan}
+        adding={addingOffer}
+        setAdding={setAddingOffer}
+      />
+    ) : null;
+  const caseBlock = (look: boolean) =>
+    !readOnly && answerSituation ? (
+      <CaseQuestions
+        key={practiceId}
+        practiceId={practiceId}
+        questions={situationQuestions}
+        onAnswer={answerSituation}
+        onStale={() => (refreshQuietly ? refreshQuietly(true) : refetch())}
+        cockpit={look}
+      />
+    ) : null;
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [reviewDoc, setReviewDoc] = useState<RequiredDocument | null>(null);
@@ -509,6 +743,25 @@ export function RequiredDocumentsCard({
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
   const uploadBusy = useRef(false);
+  useEffect(() => {
+    const plan = focusPlan.current;
+    // The add still runs: this effect may even belong to a commit before the click
+    if (!plan || addingOffer !== null) return;
+    const active = document.activeElement;
+    const onBody = !active || active === document.body;
+    // The plan lives until its row has left the block (or the add was refused):
+    // the focus moves only if the consultant has not put it somewhere else
+    if (!cardOffers.some((o) => o.document_type === plan.gone)) {
+      focusPlan.current = null;
+      const next = plan.candidates
+        .map((type) => offerButtons.current.get(type))
+        .find((button) => button);
+      if (onBody) (next ?? addDocumentButton.current)?.focus();
+    } else if (plan.refused) {
+      focusPlan.current = null;
+      if (onBody) offerButtons.current.get(plan.gone)?.focus();
+    }
+  }, [cardOffers, addingOffer]);
   const uploadTarget = useRef<RequiredDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canUpload = staffUpload && !readOnly;
@@ -604,6 +857,8 @@ export function RequiredDocumentsCard({
             </span>
           )}
         </header>
+
+        {caseBlock(true)}
 
         {hasRows ? (
           <div className={styles.list}>
@@ -737,9 +992,12 @@ export function RequiredDocumentsCard({
           </p>
         )}
 
+        {offersBlock(true)}
+
         <footer className={styles.foot}>
           {!readOnly && (
             <Button
+              ref={addDocumentButton}
               variant="outline"
               size="sm"
               onClick={() => setShowAddModal(true)}
@@ -816,7 +1074,11 @@ export function RequiredDocumentsCard({
             </Badge>
           </div>
           {!readOnly && (
-            <Button size="sm" onClick={() => setShowAddModal(true)}>
+            <Button
+              ref={addDocumentButton}
+              size="sm"
+              onClick={() => setShowAddModal(true)}
+            >
               <Plus className="w-4 h-4 mr-1" />
               Add
             </Button>
@@ -839,6 +1101,8 @@ export function RequiredDocumentsCard({
           </div>
         )}
       </div>
+
+      {caseBlock(false)}
 
       {/* Document List */}
       <div className="divide-y">
@@ -990,6 +1254,8 @@ export function RequiredDocumentsCard({
           })
         )}
       </div>
+
+      {offersBlock(false)}
 
       {canUpload && (
         <input

@@ -8,6 +8,8 @@ Refactored: Migrated to asyncpg with connection pooling (2025-12-07)
 import hashlib
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -21,6 +23,7 @@ from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_practices_user_filter
 from backend.app.deps.process_access import (
+    MAX_PRACTICE_ID,
     assignment_clause,
     process_assignees,
     process_session,
@@ -42,6 +45,11 @@ from backend.app.utils.service_accounts import (
 )
 from backend.core.cache import cached, invalidate_cache
 from backend.services.common.background import spawn
+from backend.services.crm.card_documents import (
+    CardDocumentRefused,
+    add_card_document,
+    card_documents_for_practice,
+)
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
     DocumentRequestRefused,
@@ -60,6 +68,17 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.practice_cases import (
+    CaseRefused,
+    Viewer,
+    case_of_practice,
+    create_case,
+    decline_case,
+    join_case,
+    leave_case,
+    lock_practices,
+)
+from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 from backend.services.crm.practice_state_machine import (
     OPEN_INQUIRY_TYPE_CODE,
     STATES_WITHOUT_SERVICE,
@@ -266,6 +285,38 @@ def _deny_practice_mutation(practice_id: int, current_user: dict[str, Any], deta
         },
     )
     raise HTTPException(status_code=403, detail=detail)
+
+
+@asynccontextmanager
+async def _practice_locked_for_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    denial_message: str,
+) -> AsyncIterator[asyncpg.Record]:
+    """One transaction in which the practice is locked BEFORE access is decided.
+
+    Visibility and ownership are read on the locked row, so a reassignment committed while the
+    request waited for the lock is seen. Yields the locked row; leaving the block commits, an
+    exception inside rolls back. Anything that is not a database write belongs after the block.
+    """
+    async with conn.transaction():
+        practice = await conn.fetchrow(
+            "SELECT id, created_by, assigned_to FROM practices WHERE id = $1 FOR UPDATE",
+            practice_id,
+        )
+        if not practice:
+            raise HTTPException(status_code=404, detail="Practice not found")
+
+        await require_visible_process(conn, practice_id, session_user)
+
+        user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+            current_user, practice.get("created_by"), practice.get("assigned_to")
+        )
+        if not user_is_admin and not (created_by_match or assigned_to_match):
+            _deny_practice_mutation(practice_id, current_user, denial_message)
+        yield practice
 
 
 async def _create_hr_bonus_on_completed(
@@ -3075,6 +3126,20 @@ class ClientDocumentUploadRequest(BaseModel):
     notes: str | None = None
 
 
+REQUIRED_DOCUMENTS_SQL = """
+SELECT
+    r.id, r.practice_id, r.document_type, r.document_label, r.description,
+    r.is_required, r.uploaded_by_client, r.uploaded_file_id, r.uploaded_at,
+    r.client_notes, r.team_member_notes, r.status, r.created_at, r.updated_at
+FROM practice_required_documents r
+LEFT JOIN practices p ON p.id = r.practice_id
+LEFT JOIN service_card_documents d
+    ON d.practice_type_id = p.practice_type_id AND d.document_type = r.document_type
+WHERE r.practice_id = $1
+ORDER BY r.is_required DESC, d.sort_order ASC NULLS LAST, r.document_label ASC, r.id ASC
+"""
+
+
 @router.get("/{practice_id}/required-documents", response_model=list[RequiredDocumentResponse])
 async def get_required_documents(
     practice_id: int = Path(..., gt=0),
@@ -3085,18 +3150,7 @@ async def get_required_documents(
     try:
         async with db_pool.acquire() as conn:
             await require_visible_process(conn, practice_id, current_user)
-            rows = await conn.fetch(
-                """
-                SELECT
-                    id, practice_id, document_type, document_label, description,
-                    is_required, uploaded_by_client, uploaded_file_id, uploaded_at,
-                    client_notes, team_member_notes, status, created_at, updated_at
-                FROM practice_required_documents
-                WHERE practice_id = $1
-                ORDER BY is_required DESC, document_label ASC
-                """,
-                practice_id,
-            )
+            rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, practice_id)
 
             return [
                 {
@@ -3133,6 +3187,7 @@ async def add_required_document(
     practice_id: int = Path(..., gt=0),
     doc: RequiredDocumentCreate = Body(...),
     current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """Add a required document to a practice (team member only).
@@ -3141,84 +3196,80 @@ async def add_required_document(
     - Admin users: can add required documents to any practice
     - Team members: can only add required documents to practices they
       created or are assigned to (mirrors update_practice; crm-mutation-scope)
+
+    The practice is locked before access is decided, as for the one-click add and the situation
+    answer: every writer of a slot takes the practice first. A document that is already on the
+    practice is never rewritten: the answer is 409 ``already_on_practice``.
     """
     try:
         async with db_pool.acquire() as conn:
-            # Check if practice exists + fetch ownership fields for the RBAC gate below
-            practice = await conn.fetchrow(
-                "SELECT id, client_id, created_by, assigned_to FROM practices WHERE id = $1",
+            async with _practice_locked_for_write(
+                conn,
                 practice_id,
-            )
-            if not practice:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, practice.get("created_by"), practice.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
+                current_user,
+                session_user,
+                "You don't have permission to add required documents to this practice",
+            ):
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO practice_required_documents
+                    (practice_id, document_type, document_label, description, is_required,
+                     created_by)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    ON CONFLICT (practice_id, document_type) DO NOTHING
+                    RETURNING *
+                    """,
                     practice_id,
-                    current_user,
-                    "You don't have permission to add required documents to this practice",
+                    doc.document_type,
+                    doc.document_label,
+                    doc.description,
+                    doc.is_required,
+                    current_user.get("email", "system"),
+                )
+                if row is None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "already_on_practice",
+                            "message": "This document is already on this practice.",
+                        },
+                    )
+
+                # Mark practice as needing client notification
+                await conn.execute(
+                    """
+                    UPDATE practices
+                    SET client_notification_sent = FALSE,
+                        updated_at = NOW()
+                    WHERE id = $1
+                    """,
+                    practice_id,
                 )
 
-            # Insert required document
-            row = await conn.fetchrow(
-                """
-                INSERT INTO practice_required_documents
-                (practice_id, document_type, document_label, description, is_required, created_by)
-                VALUES ($1, $2, $3, $4, $5, $6)
-                ON CONFLICT (practice_id, document_type) DO UPDATE SET
-                    document_label = EXCLUDED.document_label,
-                    description = EXCLUDED.description,
-                    is_required = EXCLUDED.is_required,
-                    updated_at = NOW()
-                RETURNING *
-                """,
-                practice_id,
-                doc.document_type,
-                doc.document_label,
-                doc.description,
-                doc.is_required,
-                current_user.get("email", "system"),
-            )
-
-            # Mark practice as needing client notification
-            await conn.execute(
-                """
-                UPDATE practices
-                SET client_notification_sent = FALSE,
-                    updated_at = NOW()
-                WHERE id = $1
-                """,
-                practice_id,
-            )
-
-            logger.info(
-                f"Added required document to practice {practice_id}",
-                extra={
-                    "practice_id": practice_id,
-                    "doc_id": row["id"],
-                },
-            )
-
-            await invalidate_cache("zantara:crm_practices_stats:*")
-            return {
-                "id": row["id"],
-                "practice_id": row["practice_id"],
-                "document_type": row["document_type"],
-                "document_label": row["document_label"],
-                "description": row["description"],
-                "is_required": row["is_required"],
-                "uploaded_by_client": row["uploaded_by_client"],
-                "uploaded_file_id": row["uploaded_file_id"],
-                "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
-                "client_notes": row["client_notes"],
-                "team_member_notes": row["team_member_notes"],
-                "status": row["status"],
-                "created_at": row["created_at"].isoformat(),
-                "updated_at": row["updated_at"].isoformat(),
-            }
+        logger.info(
+            f"Added required document to practice {practice_id}",
+            extra={
+                "practice_id": practice_id,
+                "doc_id": row["id"],
+            },
+        )
+        await invalidate_cache("zantara:crm_practices_stats:*")
+        return {
+            "id": row["id"],
+            "practice_id": row["practice_id"],
+            "document_type": row["document_type"],
+            "document_label": row["document_label"],
+            "description": row["description"],
+            "is_required": row["is_required"],
+            "uploaded_by_client": row["uploaded_by_client"],
+            "uploaded_file_id": row["uploaded_file_id"],
+            "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
+            "client_notes": row["client_notes"],
+            "team_member_notes": row["team_member_notes"],
+            "status": row["status"],
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -3345,6 +3396,403 @@ async def request_additional_document(
         raise
     except Exception as e:
         logger.error("Failed to request a document: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class CardDocumentAdd(BaseModel):
+    document_type: str = Field(pattern=DOCUMENT_TYPE_PATTERN.pattern)
+
+
+def _slot_response(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "practice_id": row["practice_id"],
+        "document_type": row["document_type"],
+        "document_label": row["document_label"],
+        "description": row["description"],
+        "is_required": row["is_required"],
+        "uploaded_by_client": row["uploaded_by_client"],
+        "uploaded_file_id": row["uploaded_file_id"],
+        "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
+        "client_notes": row["client_notes"],
+        "team_member_notes": row["team_member_notes"],
+        "status": row["status"],
+        "created_at": row["created_at"].isoformat(),
+        "updated_at": row["updated_at"].isoformat(),
+    }
+
+
+@router.get("/{practice_id}/card-documents")
+async def get_card_documents(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The documents of the practice's service card that it does not have yet (staff)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            offers = await card_documents_for_practice(conn, practice_id)
+            if offers is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return offers
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get card documents: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/{practice_id}/situation")
+async def get_practice_situation(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The closed questions of the practice's service card and what each answer adds (staff)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            situation = await situation_for_practice(conn, practice_id)
+            if situation is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return situation
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice situation: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class SituationAnswer(BaseModel):
+    value: str = Field(min_length=1, max_length=100)
+
+
+@router.put("/{practice_id}/situation/{key}", dependencies=[Depends(visible_process_target)])
+async def put_practice_situation(
+    practice_id: int = Path(..., gt=0),
+    key: str = Path(..., pattern=r"^[a-z][a-z0-9_]{1,39}$"),
+    payload: SituationAnswer = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Confirm one answer about the case; the card rows it turns on become slots (admin, creator
+    or assignee). An answer adds, it never removes: slots that no longer apply are reported.
+
+    The practice is locked before access is decided: visibility and ownership are read on the
+    locked row, so a reassignment committed while the request waited is seen.
+
+    A request that is not well-formed (a key that is not a lowercase identifier, a body without a
+    string ``value`` of 1 to 100 characters) gets the framework's own 422; the codes of the
+    service are for well-formed requests."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn,
+                practice_id,
+                current_user,
+                session_user,
+                "You don't have permission to answer for this practice",
+            ):
+                try:
+                    result = await answer_situation(
+                        conn, practice_id, key, payload.value, current_user.get("email", "system")
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=422 if refused.code == "invalid_answer" else 409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
+
+        added = result["added"]
+        logger.info("Situation answered on practice %s: %s slots added", practice_id, len(added))
+        if added:
+            try:
+                await invalidate_cache("zantara:crm_practices_stats:*")
+            except Exception as cache_error:
+                logger.warning(
+                    "Situation answer on practice %s: stats cache not invalidated (%s)",
+                    practice_id,
+                    type(cache_error).__name__,
+                )
+        return {**result, "added": [_slot_response(slot) for slot in added]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to answer the situation: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class PracticeCaseWrite(BaseModel):
+    """Exactly one of two forms: ``title`` with ``practice_ids`` makes a case, ``case_id`` joins one."""
+
+    model_config = {"extra": "forbid"}
+
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+    practice_ids: (
+        Annotated[
+            list[Annotated[int, Field(gt=0, le=MAX_PRACTICE_ID)]],
+            Field(min_length=1, max_length=20),
+        ]
+        | None
+    ) = None
+    case_id: Annotated[int, Field(gt=0, le=9_223_372_036_854_775_807)] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_form(self) -> "PracticeCaseWrite":
+        creating = self.title is not None or self.practice_ids is not None
+        if creating == (self.case_id is not None):
+            raise ValueError("send either title with practice_ids, or case_id")
+        if creating and (self.title is None or self.practice_ids is None):
+            raise ValueError("a new case needs both title and practice_ids")
+        return self
+
+
+def _case_viewer(owners: list[str] | None, current_user: dict[str, Any]) -> Viewer:
+    def can_change(created_by: str | None, assigned_to: str | None) -> bool:
+        user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+            current_user, created_by, assigned_to
+        )
+        return user_is_admin or created_by_match or assigned_to_match
+
+    return Viewer(owners=owners, can_change=can_change)
+
+
+def _case_http_error(refused: CaseRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    return HTTPException(status_code=409, detail={"code": refused.code, "message": refused.message})
+
+
+async def _lock_for_case_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    touched: list[int],
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> Viewer:
+    """Lock every practice the write touches (ascending id), then decide on the locked rows:
+    visibility asked again, then admin, creator or assignee of the practice in the path."""
+    locked = await lock_practices(conn, touched)
+    practice = locked.get(practice_id)
+    if not practice:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
+    await require_visible_process(conn, practice_id, session_user)
+
+    user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+        current_user, practice.get("created_by"), practice.get("assigned_to")
+    )
+    if not user_is_admin and not (created_by_match or assigned_to_match):
+        _deny_practice_mutation(
+            practice_id,
+            current_user,
+            "You don't have permission to change the case of this practice",
+        )
+    return _case_viewer(await process_assignees(conn, session_user), current_user)
+
+
+@router.get("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def get_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The case the practice is in, or what staff could propose for it (staff). Practices the
+    caller may not see are neither listed nor counted."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+            result = await case_of_practice(conn, practice_id, viewer)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def post_practice_case(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticeCaseWrite = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Make a case of this practice and others of the same client, or join one (admin, creator or
+    assignee of this practice). A person proposes and confirms: nothing groups practices alone.
+
+    The practices are locked in ascending id order before access is decided. A practice among the
+    others that the caller may not see or change is ``not_available``, never a 403."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                creating = payload.case_id is None
+                touched = [practice_id, *(payload.practice_ids or [])]
+                viewer = await _lock_for_case_write(
+                    conn, practice_id, touched, current_user, session_user
+                )
+                try:
+                    if creating:
+                        result = await create_case(
+                            conn,
+                            practice_id,
+                            payload.title or "",
+                            payload.practice_ids or [],
+                            actor,
+                            viewer,
+                        )
+                    else:
+                        result = await join_case(conn, practice_id, payload.case_id, actor, viewer)
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        case = result["case"] or {}
+        logger.info(
+            "Practice %s %s case %s: %s members",
+            practice_id,
+            "made" if creating else "joined",
+            case.get("id"),
+            len(case.get("members", [])),
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to write the practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def delete_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take this practice out of its case (admin, creator or assignee); the case goes with its
+    last member. A closed practice may leave."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_case_write(
+                    conn, practice_id, [practice_id], current_user, session_user
+                )
+                try:
+                    result = await leave_case(conn, practice_id)
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        logger.info(
+            "Practice %s left its case: case deleted %s", practice_id, result["case_deleted"]
+        )
+        return {"left": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to take the practice out of its case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/{practice_id}/case/decline", dependencies=[Depends(visible_process_target)])
+async def decline_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Leave this practice on its own: its proposal goes quiet (admin, creator or assignee)."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_case_write(
+                    conn, practice_id, [practice_id], current_user, session_user
+                )
+                try:
+                    result = await decline_case(
+                        conn, practice_id, current_user.get("email", "system")
+                    )
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        logger.info("Practice %s declined a case proposal", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decline the practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/card-documents",
+    response_model=RequiredDocumentResponse,
+    status_code=201,
+    dependencies=[Depends(visible_process_target)],
+)
+async def add_document_from_card(
+    practice_id: int = Path(..., gt=0),
+    payload: CardDocumentAdd = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Put one document of the service card on an open practice (admin, creator or assignee).
+
+    The label and the client text are the card's; the caller sends the key only. The practice is
+    locked before access is decided: visibility and ownership are read on the locked row.
+    """
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn,
+                practice_id,
+                current_user,
+                session_user,
+                "You don't have permission to add documents to this practice",
+            ):
+                try:
+                    slot = await add_card_document(
+                        conn,
+                        practice_id,
+                        payload.document_type,
+                        current_user.get("email", "system"),
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
+
+        logger.info("Card document %s added on practice %s", slot["id"], practice_id)
+        try:
+            await invalidate_cache("zantara:crm_practices_stats:*")
+        except Exception as cache_error:
+            logger.warning(
+                "Card document %s: stats cache not invalidated (%s)",
+                slot["id"],
+                type(cache_error).__name__,
+            )
+        return _slot_response(slot)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to add a card document: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

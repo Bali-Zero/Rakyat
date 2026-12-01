@@ -7,6 +7,14 @@ import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import { Money } from "@balizero/core";
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
+import { EXACT_TOLERANCE_IDR, fxTolerance, signedRp } from "./fxDifference";
+import {
+  accountingMessage,
+  CONFIRM_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
+  NO_EMAIL_NOTE,
+} from "./accountingMessages";
+import { useUndoToast } from "./useUndoToast";
 import {
   accountingApi,
   type BankTransaction,
@@ -25,6 +33,7 @@ export function ConfirmModal({
   onConfirmed,
   exclusive,
   historical = false,
+  onUndo,
 }: {
   txn: Pick<BankTransaction, "id" | "amount_idr" | "description" | "txn_date">;
   candidate: MatchCandidate;
@@ -34,8 +43,12 @@ export function ConfirmModal({
   exclusive?: (fn: () => Promise<unknown>) => Promise<unknown>;
   /** Historical mode: the payment is recorded and nobody is emailed about it. */
   historical?: boolean;
+  /** Takes the payment back; the toast after the click offers it as "Undo". */
+  onUndo?: () => unknown;
 }) {
   const { success, error } = useToast();
+  const undoToast = useUndoToast();
+  const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // A second click in the same tick lands before React re-renders.
   const inFlight = useRef(false);
@@ -43,20 +56,31 @@ export function ConfirmModal({
   const paid = candidate.paid_idr ?? 0;
   const balance = candidate.balance_idr ?? candidate.invoice_amount_idr - paid;
   // The invoice takes at most its balance: of an overpayment the excess stays in the inbox to be
-  // matched. A transfer within the rounding tolerance above the balance is applied whole.
-  const applied = txn.amount_idr <= balance + 1000 ? txn.amount_idr : balance;
+  // matched. A transfer within the FX band above the balance (exchange rate, bank charges) is
+  // applied whole: nothing stays in the inbox.
+  const tol = fxTolerance(candidate);
+  const applied = txn.amount_idr <= balance + tol ? txn.amount_idr : balance;
   const excess = txn.amount_idr - applied;
   const delta = applied - balance;
   // A transfer net of PPh23 withholding (delta < 0 but flagged likely_withheld)
   // still SETTLES the invoice — the withheld tax is recorded separately, not a
   // shortfall. Only a genuine underpayment (short, NOT withholding) is 'partial'.
   const newStatus: "paid" | "partial" =
-    delta >= -1000 || candidate.likely_withheld ? "paid" : "partial";
+    delta >= -tol || candidate.likely_withheld ? "paid" : "partial";
+  // An exchange-rate / bank-charge difference: past the rounding zone, inside the band. It is
+  // shown, never stored: the invoice counts as paid and nothing is sent for it.
+  const fxDelta =
+    !candidate.likely_withheld &&
+    Math.abs(delta) > EXACT_TOLERANCE_IDR &&
+    Math.abs(delta) <= tol
+      ? delta
+      : null;
 
   const handleConfirm = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
+    setFailure(null);
     try {
       if (exclusive) await exclusive(submit);
       else await submit();
@@ -80,13 +104,14 @@ export function ConfirmModal({
         pph_withheld_idr: candidate.likely_withheld ? -delta : 0,
         ...(historical ? { historical: true } : {}),
       });
-      success(
-        "Payment confirmed",
-        `${identity.number ? `${identity.number} · ` : ""}${candidate.client_name} marked ${newStatus}`,
-      );
+      const what = `${identity.number ? `${identity.number} · ` : ""}${candidate.client_name} marked ${newStatus}`;
+      if (onUndo) undoToast("Payment confirmed", "Undo", onUndo, what);
+      else success("Payment confirmed", what);
       onConfirmed();
     } catch (err) {
-      error("Confirm failed", "Please try again");
+      const sentence = accountingMessage(err);
+      setFailure(sentence);
+      error("Confirm failed", sentence);
       logger.error(
         `accounting confirm failed txn=${txn.id} inv=${candidate.invoice_id}`,
         {},
@@ -183,6 +208,12 @@ export function ConfirmModal({
               <Money value={delta} />
             </dd>
           </div>
+          {fxDelta !== null && (
+            <div className="flex justify-between">
+              <dt className="text-[var(--bz-text-2)]">FX difference</dt>
+              <dd className="tabular-nums">{signedRp(fxDelta)}</dd>
+            </div>
+          )}
           {excess > 0 && (
             <div className="flex justify-between gap-3">
               <dt className="text-[var(--bz-text-2)]">Applied here</dt>
@@ -195,16 +226,6 @@ export function ConfirmModal({
             <dt className="text-[var(--bz-text-2)]">New status</dt>
             <dd className="font-semibold uppercase">{newStatus}</dd>
           </div>
-          {historical && (
-            <div className="flex justify-between gap-3">
-              <dt className="whitespace-nowrap text-[var(--bz-text-2)]">
-                Emails
-              </dt>
-              <dd className="text-right font-semibold">
-                None: historical mode
-              </dd>
-            </div>
-          )}
           {excess > 0 && (
             <p className="rounded-md bg-[color-mix(in_srgb,var(--state-warning)_10%,transparent)] p-2 text-xs text-[var(--state-warning)]">
               <Money value={excess} /> stays in the inbox to be matched.
@@ -228,9 +249,21 @@ export function ConfirmModal({
           Confirming records this payment on the practice, the invoice and the
           cashout. You can undo it today from Done today.
           {historical
-            ? " Historical mode: no email goes to the client or the team."
+            ? ""
             : " Paid in full, a case waiting for payment moves to On Process."}
         </p>
+        <p data-testid="confirm-email-note" className="mt-2 text-sm font-medium">
+          {historical
+            ? NO_EMAIL_NOTE
+            : newStatus === "paid"
+              ? CONFIRM_EMAIL_NOTE
+              : PART_PAYMENT_EMAIL_NOTE}
+        </p>
+        {failure && (
+          <p role="alert" className="mt-3 text-sm text-[var(--state-danger)]">
+            {failure}
+          </p>
+        )}
 
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={busy}>

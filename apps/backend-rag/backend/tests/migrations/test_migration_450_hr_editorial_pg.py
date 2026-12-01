@@ -386,7 +386,7 @@ class _Pause:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bulk", [False, True])
 @pytest.mark.parametrize("rival", ["identical", "same_id_other_title", "other_claim"])
-async def test_a_commit_between_the_id_lookup_and_the_url_lookup(
+async def test_a_request_committing_before_the_snapshot_is_classified_by_it(
     book: Ed, monkeypatch, bulk, rival
 ) -> None:
     """_lock_months runs before the one snapshot read: the retry stops there, before it has read
@@ -422,6 +422,13 @@ async def test_a_commit_between_the_id_lookup_and_the_url_lookup(
     assert await _count(book, "hr_editorial_entries") == len(theirs)
 
 
+async def _month_lock_is_held(book: Ed, day: date) -> None:
+    """A rival exclusive try-lock on the month fails: the paused retry holds it shared."""
+    key = hr_service.bonus_month_lock_key(day.month, day.year)
+    got = await book.env.pool.fetchval("SELECT pg_try_advisory_xact_lock(hashtext($1))", key)
+    assert got is False  # a transaction-level try-lock frees itself at once if it were granted
+
+
 async def _submit(book: Ed, batch: list[dict], bulk: bool, member: str = "tm-a"):
     if bulk:
         return await book.svc.create_entries_bulk(team_member_id=member, entries=batch)
@@ -433,15 +440,17 @@ async def _submit(book: Ed, batch: list[dict], bulk: bool, member: str = "tm-a")
 async def test_the_original_rejected_and_its_url_reclaimed_before_the_snapshot_is_a_replay(
     book: Ed, monkeypatch, bulk
 ) -> None:
-    """The retry stops in _lock_months, before its single snapshot read. Meanwhile the original
+    """The retry stops after its month locks and before its single snapshot read (the shared month
+    lock is proven held by a failing try-lock). Meanwhile the original
     commits, HR rejects it and another member claims the freed URL: the retry replays the
     rejected original (bulk: and still writes its fresh row), it is not a duplicate_url."""
     mine = _payload(1)
     rows = [mine, _payload(2)] if bulk else [mine]
-    pause = _Pause(monkeypatch, ed, "_lock_months")
+    pause = _Pause(monkeypatch, ed, "_lock_months", after=True)
     retry = asyncio.create_task(_submit(book, rows, bulk))
     await asyncio.wait_for(pause.reached.wait(), BOUND)
     assert await _count(book, "hr_editorial_entries") == 0  # the retry has read nothing yet
+    await _month_lock_is_held(book, mine["published_on"])
     original, _ = await book.svc.create_entry(team_member_id="tm-a", entry=mine)
     await _review(book, original, "rejected")
     await book.svc.create_entry(team_member_id="tm-b", entry=_payload(1, id=uuid4()))
@@ -488,6 +497,43 @@ async def test_an_id_that_commits_after_the_snapshot_reruns_the_transaction(
         await _conflict(asyncio.wait_for(retry, BOUND), "id_conflict", [0])
         assert await _count(book, "hr_editorial_entries") == 1
     assert reruns.calls == 3  # retry, the rival, the retry again: the first attempt rolled back
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_a_replayed_row_deleted_before_the_response_is_read_reruns_as_new(
+    book: Ed, monkeypatch, bulk
+) -> None:
+    """The retry classifies its pending original as a replay, then stops before reading it back.
+    The owner deletes it and commits: the whole transaction runs again and inserts it as new."""
+    original = _payload(1)
+    await book.svc.create_entry(team_member_id="tm-a", entry=original)
+    rows = [original, _payload(2)] if bulk else [original]
+    attempts = {"n": 0}
+    real_once = book.svc._create_once
+
+    async def counted(*args, **kwargs):
+        attempts["n"] += 1
+        return await real_once(*args, **kwargs)
+
+    monkeypatch.setattr(book.svc, "_create_once", counted)
+    pause = _Pause(monkeypatch, ed, "_find_entry")  # the read-back of the first row
+    retry = asyncio.create_task(_submit(book, rows, bulk))
+    await asyncio.wait_for(pause.reached.wait(), BOUND)
+    assert attempts["n"] == 1
+    await book.svc.delete_entry(entry_id=original["id"], team_member_id="tm-a")
+    assert await _count(book, "hr_editorial_entries") == 0
+    assert not retry.done()
+    pause.release.set()
+    result = await asyncio.wait_for(retry, BOUND)
+    assert attempts["n"] == 2  # one rerun, no more
+    if bulk:
+        assert [e["id"] for e in result] == [r["id"] for r in rows]
+        assert await _count(book, "hr_editorial_entries") == 2
+    else:
+        entry, created = result
+        assert (entry["id"], entry["status"], created) == (original["id"], "pending", True)
+        assert await _count(book, "hr_editorial_entries") == 1
 
 
 async def _waiting_writers(book: Ed) -> int:
@@ -1220,6 +1266,46 @@ async def test_candidates_sources_filters_and_article_urls(book: Ed, real_clock)
     assert all(isinstance(i["published_on"], date) for i in items)
     by_url = {i["canonical_proof_url"]: i["proof_url"] for i in items}
     assert by_url["https://balizero.com/business/kept"] == "https://balizero.com/business/kept"
+
+
+@pytest.mark.asyncio
+async def test_candidates_without_a_usable_title_never_break_the_list(book: Ed, real_clock) -> None:
+    """Nullable topic / title / slug columns: a carousel falls back to a fixed title, an article to
+    its slug, and an article with no slug is left out. The list stays a list of non-empty titles."""
+    await book.env.pool.execute(
+        "CREATE TABLE war_room_drafts (id UUID PRIMARY KEY, topic TEXT);"
+        "CREATE TABLE war_room_posts (draft_id UUID NOT NULL, platform TEXT NOT NULL,"
+        " post_url TEXT, published_at TIMESTAMPTZ NOT NULL);"
+        "CREATE TABLE post_publish_queue (slug TEXT, title TEXT, category TEXT NOT NULL,"
+        " source TEXT NOT NULL DEFAULT 'intel', status TEXT NOT NULL,"
+        " created_at TIMESTAMPTZ NOT NULL, completed_at TIMESTAMPTZ)"
+    )
+    for n, topic in enumerate([None, "", "   ", "Real topic"]):
+        draft = uuid4()
+        await book.env.pool.execute("INSERT INTO war_room_drafts VALUES ($1,$2)", draft, topic)
+        await book.env.pool.execute(
+            "INSERT INTO war_room_posts VALUES ($1,'instagram',$2, now() - interval '1 minute')",
+            draft,
+            f"https://instagram.com/p/T{n}",
+        )
+    for slug, title in [("untitled", None), ("blank", "  "), (None, "No slug"), ("", "Empty slug")]:
+        await book.env.pool.execute(
+            "INSERT INTO post_publish_queue (slug, title, category, status, created_at)"
+            " VALUES ($1,$2,'business_regulations','done', now() - interval '1 minute')",
+            slug,
+            title,
+        )
+    items = await book.svc.list_candidates()
+    titles = {i["canonical_proof_url"].rsplit("/", 1)[-1]: i["title"] for i in items}
+    assert titles == {
+        "T0": ed.CAROUSEL_TITLE_FALLBACK,
+        "T1": ed.CAROUSEL_TITLE_FALLBACK,
+        "T2": ed.CAROUSEL_TITLE_FALLBACK,
+        "T3": "Real topic",
+        "untitled": "untitled",
+        "blank": "blank",
+    }
+    assert all(isinstance(i["title"], str) and i["title"].strip() for i in items)
 
 
 @pytest.mark.asyncio

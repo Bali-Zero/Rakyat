@@ -1,0 +1,1282 @@
+{
+ "generated_on": "2026-12-01",
+ "cards": [
+  {
+   "code": "tax_npwpd_registration",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "npwpd_business_details",
+     "label": "Business and tax-object details for the NPWPD form",
+     "client_text": "The business name, type and full address, your email and phone, when the business started operating, how many employees it has and what payment devices it uses. NPWPD is the regional tax number of a business.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "npwpd_owner_id",
+     "label": "ID of the business owner or person in charge",
+     "client_text": "The ID of the business owner or person in charge: an e-KTP (Indonesian ID card) for an Indonesian, or a KITAS (limited stay permit), KITAP (permanent stay permit) or passport for a foreigner.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "business_front_photo",
+     "label": "Photo of the front of the business premises",
+     "client_text": "A photo of the front of your business premises (shop, villa or restaurant frontage).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "company_npwp",
+     "label": "Company NPWP",
+     "client_text": "Only if the business is run through a PT or CV (a company): your company's NPWP, the tax number card.",
+     "provider": "client",
+     "condition_text": "only when the business is run through a PT or CV and not by an individual owner",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "business_permit_proof",
+     "label": "Licences your business already holds",
+     "client_text": "Only if you already hold licences for this business: a copy of each one.",
+     "provider": "client",
+     "condition_text": "only when the business already holds licences",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "signed_npwpd_registration_form",
+     "label": "Signed NPWPD registration form",
+     "client_text": "Only if your business is in Gianyar, Badung or Denpasar regency: we prepare the regency's NPWPD registration form for the owner to sign. Please return a scan or photo of the signed form.",
+     "provider": "us",
+     "condition_text": "only when the business is in Gianyar, Badung or Denpasar regency",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "tax_npwp_personal_coretax",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "current_stay_permit",
+     "label": "Active KITAS",
+     "client_text": "Your current KITAS (the limited stay permit card). This service is for someone who already holds one.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "passport",
+     "label": "Passport",
+     "client_text": "Your passport photo page (the current valid passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "personal_contact_details",
+     "label": "Active email address and mobile number",
+     "client_text": "An email address and a mobile phone number you can use right now, for your tax registration.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "photo",
+     "label": "Recent photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_npwp_personal_no_kitas",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "passport",
+     "label": "Passport",
+     "client_text": "Your passport photo page (the current valid passport).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "photo",
+     "label": "Recent photo",
+     "client_text": "A recent colour photo.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "photo_holding_passport",
+     "label": "Photo of you holding your passport",
+     "client_text": "A colour photo of you holding your open passport, so that your face and the photo page can both be seen.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "personal_contact_details",
+     "label": "Active email address and mobile number",
+     "client_text": "An email address and a mobile phone number you can use right now, for your tax registration.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "tax_bpjs_employee",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_npwp",
+     "label": "Company NPWP",
+     "client_text": "A copy of your company's NPWP (tax identification number).",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "business_licence_or_application_proof",
+     "label": "Business licence, or proof that you applied for it",
+     "client_text": "Your company's business licence and/or temporary evidence from the competent authority that the licence is being processed.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "worker_wage_data",
+     "label": "Worker headcount and wage data",
+     "client_text": "The number of workers and their wages, for the employment social security agency's form. These data are submitted after the employer is registered.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "employee_passport",
+     "label": "Passport of a foreign worker",
+     "client_text": "Only if a worker is a foreign national who works in Indonesia for at least 6 months: a copy of their passport.",
+     "provider": "client",
+     "condition_text": "only when a worker being registered is a foreign national employed in Indonesia for at least 6 months",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "worker_e_ktp",
+     "label": "e-KTP of an Indonesian worker",
+     "client_text": "Only if your company has an Indonesian worker to register: a copy of their e-KTP (Indonesian identity card).",
+     "provider": "client",
+     "condition_text": "only when the company has an Indonesian worker to register",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "owner_e_ktp",
+     "label": "e-KTP of the company owner",
+     "client_text": "Only if the owner of the company is Indonesian: a copy of the owner's e-KTP (Indonesian identity card).",
+     "provider": "client",
+     "condition_text": "only when the owner of the company is Indonesian",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "family_card",
+     "label": "Family card (Kartu Keluarga) of the company owner",
+     "client_text": "Only if the owner of the company is Indonesian: a copy of the owner's family card (Kartu Keluarga).",
+     "provider": "client",
+     "condition_text": "only when the owner of the company is Indonesian",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "previous_bpjs_tk_member_number",
+     "label": "Earlier BPJS Ketenagakerjaan membership number",
+     "client_text": "Only if an employee was already a member of BPJS Ketenagakerjaan (the employment social security agency) through a previous employer: their earlier membership number.",
+     "provider": "client",
+     "condition_text": "only when an employee was already a BPJS Ketenagakerjaan member through a previous employer",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_lkpm_yearly",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "The data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_annual_personal",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "A list of everything you own and everything you owe, for the tax year. It goes into your personal annual tax return.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "employer_income_tax_slip",
+     "label": "Employer's income tax withholding slip",
+     "client_text": "Only if you were employed in Indonesia during the tax year: the income tax withholding slip your employer gave you (bukti potong PPh Pasal 21).",
+     "provider": "client",
+     "condition_text": "only when the person was employed in Indonesia during the tax year",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_0_50",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_50_100",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_100_150",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_150_200",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_200_250",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_250_300",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_300_350",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_350_400",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_basic_400_plus",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_0_50",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_50_100",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_100_150",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_150_200",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_200_250",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_250_300",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_300_350",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_350_400",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "tax_monthly_bundled_400_plus",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "company_bank_statement",
+     "label": "Company bank statements for the month",
+     "client_text": "The month's statements of all your company's bank accounts.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "sales_purchase_records",
+     "label": "Sales and purchase records for the month",
+     "client_text": "Your company's sales and purchase records for the month: invoices, receipts and cash records of what the company sold and bought.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "payroll_records",
+     "label": "Payroll for the month",
+     "client_text": "Only if your company has employees: the month's payroll list or payslips (who was paid and how much).",
+     "provider": "client",
+     "condition_text": "only when the company has employees",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "Only if a customer withheld or collected income tax from a payment to your company: the withholding or collection slips (bukti pemotongan atau pemungutan PPh) you received for the month.",
+     "provider": "client",
+     "condition_text": "only when a customer withheld or collected income tax from a payment to the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "lkpm_investment_labor_revenue_data",
+     "label": "Investment, labour and revenue data for the LKPM report",
+     "client_text": "Only if an LKPM report is due for your company: the data for your LKPM (the periodic investment activity report filed through the OSS online licensing system): your investment spending (equipment, buildings, vehicles, land, working capital, other costs), your Indonesian and foreign staff counts, your revenue for the period and the cumulative figure, and any obstacles you faced.",
+     "provider": "client",
+     "condition_text": "only when an LKPM investment report is due for the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "assets_and_debts_list",
+     "label": "List of your assets and debts",
+     "client_text": "Only if your personal annual tax return is being prepared (it is included in your plan): a list of everything you own and everything you owe, for the tax year.",
+     "provider": "client",
+     "condition_text": "only when the owner's personal annual tax return is being prepared",
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  }
+ ],
+ "catalogue": [
+  {
+   "code": "tax_efin_application",
+   "is_active": false
+  }
+ ],
+ "vocabulary_added": {
+  "assets_and_debts_list": "The list of a person's assets and debts for the tax year, asked for the personal annual tax return.",
+  "business_front_photo": "A photo of the front of the business premises, for an NPWPD registration.",
+  "business_licence_or_application_proof": "The company's business licence and/or temporary evidence from the competent authority that the licence is being processed (BPJS employer registration).",
+  "business_permit_proof": "Proof of the business licence(s) the business already holds (NPWPD registration form).",
+  "employee_passport": "The passport of a foreign worker, asked by BPJS Ketenagakerjaan for a worker employed at least 6 months.",
+  "employer_income_tax_slip": "The income tax withholding slip (bukti potong PPh Pasal 21) that an employer issues to an employee for the tax year.",
+  "lkpm_investment_labor_revenue_data": "The investment, labour and revenue figures and obstacles asked for the LKPM investment activity report.",
+  "npwpd_business_details": "The business and tax-object details asked by the NPWPD registration form.",
+  "npwpd_owner_id": "ID of the business owner or person in charge for an NPWPD registration.",
+  "owner_e_ktp": "The e-KTP (Indonesian identity card) of an Indonesian owner of a company registering with BPJS Ketenagakerjaan.",
+  "payroll_records": "A company's payroll list or payslips for the month, for the monthly tax report.",
+  "personal_contact_details": "An active email address and mobile phone number of the person, for the person's tax registration.",
+  "photo_holding_passport": "A colour photo of the person holding their passport, asked of a foreign taxpayer without a KITAS for an NPWP.",
+  "previous_bpjs_tk_member_number": "The earlier BPJS Ketenagakerjaan membership number of an employee who was already a member through a previous employer.",
+  "sales_purchase_records": "A company's sales and purchase records for the month (invoices, receipts, cash records), for the monthly tax report.",
+  "signed_npwpd_registration_form": "The regency's NPWPD registration form, prepared by us and signed by the owner, returned as a scan or photo (Gianyar, Badung, Denpasar).",
+  "worker_e_ktp": "The e-KTP (Indonesian identity card) of an Indonesian worker being registered with BPJS Ketenagakerjaan.",
+  "worker_wage_data": "The number of a company's workers and their wages, for the agency's worker form, submitted after the employer is registered."
+ }
+}

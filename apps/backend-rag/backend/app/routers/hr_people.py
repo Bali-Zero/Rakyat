@@ -26,6 +26,7 @@ from starlette.formparsers import MultiPartParser
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers.hr import _get_user_id
+from backend.app.services.hr.delivery_bonus import delivery_desk, payroll_member
 from backend.app.services.hr.hr_card_edit import (
     CardEditBody,
     mask_whatsapp,
@@ -48,8 +49,10 @@ from backend.app.services.hr.hr_overview_compose import (
 from backend.app.services.hr.hr_people_models import PeopleRoster, PersonOverview
 from backend.app.services.hr.hr_people_service import HRPeopleService
 from backend.app.services.hr.hr_service import HRCardCode, HRCardError, HRService
+from backend.app.services.hr.proof_reminders import proof_reminder_alert
 from backend.app.utils.hr_utils import (
     can_view_hr_member,
+    can_view_member_desk,
     can_write_hr_card,
     hr_people_scope,
     is_hr_admin,
@@ -111,6 +114,120 @@ async def _whatsapp_for(
     except Exception as exc:
         logger.warning("hr whatsapp read failed (%s)", type(exc).__name__)
         return None
+
+
+@router.get("/desk-members")
+async def list_desk_members(
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The staff a desk viewer may pick: id, name and job title only, no HR flags.
+
+    Its own gate, not the People console's: a desk viewer need not be an HR admin.
+    """
+    if not can_view_member_desk(current_user):
+        raise HTTPException(status_code=403, detail="Member desk access required")
+    try:
+        people = await _get_people_service(db_pool).roster(None)
+    except Exception as exc:
+        logger.error("hr people read failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="People read failed") from None
+    return {
+        "viewer_team_member_id": str(_get_user_id(current_user)),
+        "members": [
+            {
+                "team_member_id": str(p["team_member_id"]),
+                "name": p.get("name"),
+                "role": p.get("role"),
+            }
+            for p in people
+            if p.get("active", True)
+        ],
+    }
+
+
+async def _member_desk_target(
+    current_user: dict[str, Any], db_pool: asyncpg.Pool, team_member_id: uuid.UUID
+) -> str:
+    """Authorise a read of a member's desk; returns the member id.
+
+    The gate is the closed viewer list, decided from the session's email alone, and it is
+    checked before the member is looked up: a non-viewer learns nothing about which ids
+    exist. For a viewer, an id that names no visible staff row is a 404.
+    """
+    if not can_view_member_desk(current_user):
+        raise HTTPException(status_code=403, detail="Member desk access required")
+    member_id = str(team_member_id)
+    try:
+        member_email = await _get_people_service(db_pool).member_email(member_id)
+    except Exception as exc:
+        logger.error("hr people read failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="People read failed") from None
+    if member_email is None:
+        raise HTTPException(status_code=404, detail="No such team member")
+    return member_id
+
+
+async def _record_member_desk_view(
+    current_user: dict[str, Any], db_pool: asyncpg.Pool, member_id: str, view: str
+) -> None:
+    """Record a member read that was actually answered. Best effort: never fails the read."""
+    try:
+        from backend.services.security.audit_service import SecurityAuditService
+
+        async with db_pool.acquire() as conn:
+            await SecurityAuditService().log_event(
+                conn=conn,
+                action="member_desk_view",
+                user_email=(current_user.get("email") or "").lower().strip(),
+                user_id=str(_get_user_id(current_user)),
+                resource_type="team_member",
+                resource_id=member_id,
+                success=True,
+                details={"view": view},
+            )
+    except Exception as exc:
+        logger.warning("member desk audit failed (%s)", type(exc).__name__)
+
+
+@router.get("/{team_member_id}/delivery-desk")
+async def get_member_delivery_desk(
+    team_member_id: uuid.UUID,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    """That member's delivery desk, exactly the shape `/api/hr/me/delivery-desk` gives them.
+
+    Read-only: there is no member-addressed write. `team_member_id` in the answer is the
+    MEMBER's, so a page can tell whose desk it holds.
+    """
+    member_id = await _member_desk_target(current_user, db_pool, team_member_id)
+    async with db_pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            desk = await delivery_desk(conn, member_id)
+    await _record_member_desk_view(current_user, db_pool, member_id, "delivery-desk")
+    return desk
+
+
+@router.get("/{team_member_id}/proof-reminder")
+async def get_member_proof_reminder(
+    team_member_id: uuid.UUID,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    """That member's proof reminder, the shape `/api/hr/me/proof-reminder` gives them, plus
+    `team_member_id` (the MEMBER's) so a page can tell whose reminder it holds."""
+    member_id = await _member_desk_target(current_user, db_pool, team_member_id)
+    async with db_pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            emp = await payroll_member(conn, member_id)
+            reminder = (
+                await proof_reminder_alert(conn, emp["id"])
+                if emp
+                else {"bonus_month": None, "proofs_until": None, "practices": []}
+            )
+    await _record_member_desk_view(current_user, db_pool, member_id, "proof-reminder")
+    return {**reminder, "team_member_id": member_id}
 
 
 @router.get("/{team_member_id}/overview", response_model=PersonOverview)

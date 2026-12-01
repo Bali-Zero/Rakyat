@@ -1,13 +1,19 @@
 """`lex_served.served_search`: same query as the PR-1 search, a bounded pool, formatted scores."""
 
 import asyncio
+import copy
+import functools
 import hashlib
+import inspect
 import json
+import logging
+import re
 import threading
 from datetime import date
 
 import httpx
 import pytest
+from pydantic import SecretStr
 from qdrant_client import QdrantClient, models
 
 from backend.app.core.config import settings
@@ -17,6 +23,12 @@ from backend.services.rag.voyage_shadow import LegalSparseV1
 
 ON = date(2026, 11, 28)
 QUESTION = "kuncirahasia pembayaran nomorunik"
+REAL_PROVIDER = lex_served._provider
+REAL_ASYNC_CLIENT = httpx.AsyncClient
+# sha256 of the mode-`off` output of `world()` captured on base e06dcae2, before this change.
+GOLDEN_OFF_SHA256 = (
+    "246af4765e17f5c7525fd768d97b27e8f4a23c933e76a164ef8ad01f188db46a"  # pragma: allowlist secret
+)
 
 
 def sha(text):
@@ -68,7 +80,8 @@ class Recorder:
         def call(*args, **kwargs):
             self.calls.append((name, threading.current_thread().name, args, kwargs))
             result = target(*args, **kwargs)
-            self.results.append((name, result))
+            # A copy: a hit altered in place by the code under test must not alter the record.
+            self.results.append((name, copy.deepcopy(result)))
             return result
 
         return call
@@ -90,10 +103,17 @@ def wired(db, monkeypatch):
     monkeypatch.setattr(lex_served, "_db", None)
     monkeypatch.setattr(lex_v1, "BACKOFF_SECONDS", 0.0)
     recorder = Recorder(db)
-    posted = []
+    posted, reranked = [], []
+    recorder.rerank = None
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        if request.url.path.endswith("/rerank"):
+            reranked.append(body)
+            assert recorder.rerank is not None, "unexpected rerank call"
+            response = recorder.rerank(body)
+            return await response if inspect.isawaitable(response) else response
+        assert request.url.path.endswith("/embeddings"), request.url.path
         posted.append(body["input"])
         data = [
             {"index": i, "embedding": vec((slot(QUESTION), 1.0))}
@@ -107,7 +127,10 @@ def wired(db, monkeypatch):
         "_provider",
         lambda cfg: httpx.AsyncClient(base_url=BASE_URL, transport=httpx.MockTransport(handler)),
     )
+    monkeypatch.setattr(lex_served, "_rerank_warned", False)
     recorder.posted = posted
+    recorder.reranked = reranked
+    recorder.handler = handler
     return recorder
 
 
@@ -317,3 +340,364 @@ def test_the_provider_refuses_to_start_without_a_key(monkeypatch):
 
     with pytest.raises(lex_v1.LexError):
         lex_served._provider(Cfg())
+
+
+# --- LEGAL_LEX_V1_RERANK (PR-4) -----------------------------------------------------------
+
+
+def world(db, n=8):
+    q = slot(QUESTION)
+    for i in range(n):
+        plant(
+            db,
+            1 + i,
+            f"{QUESTION} bagian{i} pasal {i + 1}",
+            vec((q, 1.0 - 0.08 * i), (900 + i, 0.08 * i)),
+            document_id=f"D{i}",
+        )
+
+
+def digest(hits):
+    return hashlib.sha256(json.dumps(hits, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def pool_points(wired):
+    (points,) = [r.points for name, r in wired.results if name == "query_points"]
+    return points
+
+
+def query_limits(wired):
+    (call,) = [c for c in wired.calls if c[0] == "query_points"]
+    kwargs = call[3]
+    return kwargs["limit"], [p.limit for p in kwargs["prefetch"]]
+
+
+def rerank_lines(caplog):
+    return [r.getMessage() for r in caplog.records if "rerank=" in r.getMessage()]
+
+
+def warnings_of(caplog):
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == lex_served.logger.name and r.levelno == logging.WARNING
+    ]
+
+
+def rows_response(rows, model="rerank-3"):
+    body = {"object": "list", "data": rows, "usage": {"total_tokens": 1}}
+    if model is not None:
+        body["model"] = model
+    return httpx.Response(200, json=body)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("on", True), (" ON ", True), ("On\n", True), ("off", False), (" OFF ", False)],
+)
+def test_the_rerank_setting_reads_on_and_off_with_case_and_space(
+    value, expected, monkeypatch, caplog
+):
+    monkeypatch.setattr(lex_served, "_rerank_warned", False)
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", value)
+    with caplog.at_level(logging.WARNING, logger=lex_served.logger.name):
+        assert lex_served.rerank_on(settings) is expected
+    assert warnings_of(caplog) == []
+
+
+def test_the_rerank_setting_defaults_to_off():
+    assert type(settings).model_fields["legal_lex_v1_rerank"].default == "off"
+
+
+def test_an_unknown_rerank_setting_serves_off_and_warns_once_without_the_value(monkeypatch, caplog):
+    monkeypatch.setattr(lex_served, "_rerank_warned", False)
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "maybe-ZZQX7")
+    with caplog.at_level(logging.WARNING, logger=lex_served.logger.name):
+        assert lex_served.rerank_on(settings) is False
+        assert lex_served.rerank_on(settings) is False
+    assert warnings_of(caplog) == ["legal_lex_v1: unknown rerank setting, serving off"]
+    assert "ZZQX7" not in caplog.text
+
+
+async def test_a_question_without_sparse_terms_never_reads_the_rerank_setting(
+    db, wired, monkeypatch
+):
+    read = []
+    monkeypatch.setattr(lex_served, "rerank_on", lambda cfg: read.append(cfg) or True)
+    plant(db, 1, "alfa beta", vec((slot("?!"), 1.0)))
+    assert await search(question="?!") == []
+    assert read == [] and wired.calls == [] and wired.reranked == []
+
+
+@pytest.mark.parametrize("value", [None, "off", " Off "])
+async def test_off_is_todays_search_in_io_and_output(db, wired, monkeypatch, caplog, value):
+    if value is not None:
+        monkeypatch.setattr(settings, "legal_lex_v1_rerank", value)
+    world(db)
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search()
+    assert digest(hits) == GOLDEN_OFF_SHA256
+    assert query_limits(wired) == (5, [15, 15])
+    assert wired.reranked == [] and len(wired.posted) == 1
+    assert rerank_lines(caplog) == []
+
+
+# One int score: Voyage sends floats, an int is valid JSON and must be accepted.
+SCORES = {0: 0.1, 1: 0.9, 2: 0.5, 3: 0.5, 4: 1, 5: 0.2, 6: 0.3, 7: 0.05}
+# Neither score order nor index order; the tied pair (2, 3) is listed higher index first.
+LISTED = [5, 3, 0, 7, 2, 6, 4, 1]
+RERANKED = [4, 1, 2, 3, 6, 5, 0, 7]
+
+
+async def test_on_serves_the_pool_hits_rerank_3_ranks_highest_in_its_order(
+    db, wired, monkeypatch, caplog
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    world(db)
+    wired.rerank = lambda body: rows_response(
+        [{"index": i, "relevance_score": SCORES[i]} for i in LISTED]
+    )
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search()
+    assert query_limits(wired) == (100, [300, 300])
+    pool = pool_points(wired)
+    assert len(pool) == 8
+    assert wired.posted == [[QUESTION]]
+    (body,) = wired.reranked
+    assert body == {
+        "query": lex_served.RERANK_INSTRUCTION + QUESTION,
+        "documents": [p.payload["text"] for p in pool],
+        "model": "rerank-3",
+        "top_k": 8,
+        "return_documents": False,
+        "truncation": True,
+    }
+    chosen = [pool[i] for i in RERANKED[:5]]
+    assert [h["id"] for h in hits] == [str(p.id) for p in chosen]
+    for hit, point in zip(hits, chosen, strict=True):
+        assert hit == lex_served._format([point])[0]
+    moved = sum(1 for i, p in enumerate(chosen) if p is not pool[i])
+    assert moved > 0
+    (line,) = rerank_lines(caplog)
+    assert re.fullmatch(rf"legal_lex_v1 rerank=ok pool=8 moved={moved} ms=\d+", line)
+    assert warnings_of(caplog) == []
+
+
+async def test_a_limit_above_the_pool_size_takes_a_pool_of_limit(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    # The served pool is the largest limit allowed, so a smaller pool shows the rule.
+    monkeypatch.setattr(lex_served, "RERANK_POOL", 50)
+    world(db)
+    wired.rerank = lambda body: rows_response(
+        [{"index": i, "relevance_score": SCORES[i]} for i in LISTED]
+    )
+    hits = await search(limit=60)
+    assert query_limits(wired) == (60, [180, 180])
+    pool = pool_points(wired)
+    assert [h["id"] for h in hits] == [str(pool[i].id) for i in RERANKED]
+
+
+def _raise_connect(body):
+    raise httpx.ConnectError("refused")
+
+
+def _raw(content):
+    return lambda body: httpx.Response(
+        200, content=content.encode(), headers={"content-type": "application/json"}
+    )
+
+
+def _rows(**override):
+    def respond(body):
+        rows = [{"index": i, "relevance_score": SCORES[i]} for i in LISTED]
+        if "rows" in override:
+            rows = override["rows"](rows)
+        return rows_response(rows, model=override.get("model", "rerank-3"))
+
+    return respond
+
+
+FAILURES = {
+    "http_500": lambda body: httpx.Response(500),
+    "http_401": lambda body: httpx.Response(401),
+    "transport": _raise_connect,
+    "too_few_rows": _rows(rows=lambda rows: rows[:-1]),
+    "no_model": _rows(model=None),
+    "other_model": _rows(model="rerank-3-lite"),
+    "duplicate_index": _rows(rows=lambda rows: rows[:-1] + [dict(rows[0])]),
+    "index_out_of_range": _rows(
+        rows=lambda rows: rows[:-1] + [{"index": 8, "relevance_score": 0.4}]
+    ),
+    "text_score": _rows(rows=lambda rows: [{**rows[0], "relevance_score": "high"}] + rows[1:]),
+    "bool_score": _rows(rows=lambda rows: [{**rows[0], "relevance_score": True}] + rows[1:]),
+    "nan_score": _raw(
+        '{"model": "rerank-3", "data": ['
+        + ", ".join(
+            f'{{"index": {i}, "relevance_score": {"NaN" if i == 5 else SCORES[i]}}}' for i in LISTED
+        )
+        + "]}"
+    ),
+    "infinite_score": _raw(
+        '{"model": "rerank-3", "data": ['
+        + ", ".join(
+            f'{{"index": {i}, "relevance_score": {"Infinity" if i == 5 else SCORES[i]}}}'
+            for i in LISTED
+        )
+        + "]}"
+    ),
+    "not_json": _raw("not json"),
+}
+
+
+@pytest.mark.parametrize("failure", sorted(FAILURES))
+async def test_a_failed_rerank_serves_the_pool_in_rrf_order(
+    db, wired, monkeypatch, caplog, failure
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    world(db)
+    wired.rerank = FAILURES[failure]
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search()
+    pool = pool_points(wired)
+    assert len(wired.reranked) == 1
+    assert hits == lex_served._format(pool[:5])
+    (warning,) = warnings_of(caplog)
+    assert re.fullmatch(r"legal_lex_v1 rerank failed: [A-Za-z_][A-Za-z0-9_]*", warning)
+    (line,) = rerank_lines(caplog)
+    assert re.fullmatch(r"legal_lex_v1 rerank=failed pool=8 moved=0 ms=\d+", line)
+
+
+async def test_a_rerank_slower_than_its_budget_serves_the_pool_in_rrf_order(
+    db, wired, monkeypatch, caplog
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    monkeypatch.setattr(lex_served, "RERANK_TIMEOUT_SECONDS", 0.05)
+    world(db)
+
+    async def slow(body):
+        await asyncio.sleep(5)
+        return rows_response([{"index": i, "relevance_score": SCORES[i]} for i in LISTED])
+
+    wired.rerank = slow
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search()
+    assert hits == lex_served._format(pool_points(wired)[:5])
+    assert warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
+    (line,) = rerank_lines(caplog)
+    assert line.startswith("legal_lex_v1 rerank=failed pool=8 moved=0 ms=")
+
+
+async def test_a_cancelled_call_propagates_with_no_warning_and_no_line(
+    db, wired, monkeypatch, caplog
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    world(db)
+    pending = asyncio.Event()
+
+    async def hang(body):
+        pending.set()
+        await asyncio.sleep(30)
+
+    wired.rerank = hang
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        task = asyncio.create_task(search())
+        await asyncio.wait_for(pending.wait(), 10)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert warnings_of(caplog) == [] and rerank_lines(caplog) == []
+
+
+async def test_an_empty_pool_serves_nothing_and_calls_no_rerank(db, wired, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    plant(db, 1, QUESTION, vec((slot(QUESTION), 1.0)), status_vigensi="dicabut")
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        assert await search() == []
+    assert wired.reranked == []
+    assert rerank_lines(caplog) == ["legal_lex_v1 rerank=skipped pool=0 moved=0 ms=0"]
+
+
+async def test_a_pool_of_one_serves_it_and_calls_no_rerank(db, wired, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    plant(db, 1, QUESTION, vec((slot(QUESTION), 1.0)), document_id="ONE")
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search()
+    assert ids(hits) == ["ONE"] and wired.reranked == []
+    assert rerank_lines(caplog) == ["legal_lex_v1 rerank=skipped pool=1 moved=0 ms=0"]
+
+
+async def test_a_busy_or_broken_pool_query_raises_as_today_and_writes_no_line(
+    db, wired, monkeypatch, caplog
+):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    world(db)
+    monkeypatch.setattr(lex_served, "_ready_ok", True)
+    held = [lex_served._SLOTS.acquire(blocking=False) for _ in range(2)]
+    assert all(held)
+    try:
+        with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+            with pytest.raises(lex_served.LexBusy):
+                await search()
+    finally:
+        for _ in held:
+            lex_served._SLOTS.release()
+
+    class Broken:
+        def query_points(self, *args, **kwargs):
+            raise RuntimeError("qdrant down")
+
+    monkeypatch.setattr(lex_served, "_reader", lambda cfg: Broken())
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        with pytest.raises(RuntimeError):
+            await search()
+    assert rerank_lines(caplog) == [] and wired.reranked == []
+
+
+@pytest.mark.parametrize("passing", [True, False])
+async def test_the_key_goes_only_into_the_header_never_into_a_log(
+    db, wired, monkeypatch, caplog, passing
+):
+    sentinel = "sk-sentinel-QW7RT2"  # pragma: allowlist secret
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    monkeypatch.setattr(settings, "voyage_api_key", SecretStr(sentinel))
+    monkeypatch.setattr(lex_served, "_provider", REAL_PROVIDER)
+    world(db)
+    seen = []
+
+    async def handler(request):
+        seen.append((request.url.path, request.headers.get("authorization")))
+        return await wired.handler(request)
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        functools.partial(REAL_ASYNC_CLIENT, transport=httpx.MockTransport(handler)),
+    )
+    wired.rerank = (
+        _rows() if passing else (lambda body: httpx.Response(500, json={"detail": sentinel}))
+    )
+    with caplog.at_level(logging.DEBUG):
+        hits = await search()
+    assert hits
+    assert [path.rsplit("/", 1)[-1] for path, _ in seen] == ["embeddings", "rerank"]
+    assert all(auth == f"Bearer {sentinel}" for _, auth in seen)
+    assert rerank_lines(caplog) and all(
+        sentinel not in r.getMessage() and QUESTION not in r.getMessage() for r in caplog.records
+    )
+
+
+async def test_a_pool_of_a_hundred_is_sent_whole_and_served_in_rerank_order(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    assert lex_served.RERANK_POOL == 100
+    world(db, n=100)
+    wanted = list(reversed(range(100)))
+    wired.rerank = lambda body: rows_response(
+        [{"index": i, "relevance_score": 1.0 + n} for n, i in enumerate(wanted[::-1])][::-1]
+    )
+    hits = await search(limit=100)
+    assert query_limits(wired) == (100, [300, 300])
+    pool = pool_points(wired)
+    assert len(pool) == 100
+    (body,) = wired.reranked
+    assert len(body["documents"]) == 100 and body["top_k"] == 100
+    assert [h["id"] for h in hits] == [str(pool[i].id) for i in wanted]

@@ -18,6 +18,8 @@ import Link from "next/link";
 import React, { useEffect, useId, useState } from "react";
 import { CARD, FOCUS, SERIF } from "@/components/workspace/r19/tokens";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/error-handler";
+import { observeHrUpdates } from "@/lib/hr/observe-hr-updates";
 import { bonusMonthLabel, bonusPaydayText } from "@/lib/hr/bonus-run-format";
 import styles from "./DeliveryBonusDesk.module.css";
 import {
@@ -124,17 +126,31 @@ const statusNames: Record<string, string> = {
   rejected: "Rejected",
 };
 
-export function DeliveryBonusDesk() {
+/** Another member whose desk an allowed viewer reads. Read-only: no goal edit. */
+export interface DeskMember {
+  id: string;
+  name: string;
+}
+
+export function DeliveryBonusDesk({ member }: { member?: DeskMember } = {}) {
   const identity = useSessionIdentity();
   return identity ? (
     <PersonalDeliveryDesk
-      key={`${identity.sub}:${identity.epoch}`}
+      key={`${identity.sub}:${identity.epoch}:${member?.id ?? "me"}`}
       identity={identity}
+      member={member}
     />
   ) : null;
 }
 
-function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
+function PersonalDeliveryDesk({
+  identity,
+  member,
+}: {
+  identity: SessionIdentity;
+  member?: DeskMember;
+}) {
+  const memberId = member?.id;
   const [bound, setBound] = useState<BoundDesk | null>(null);
   const [generation, refresh] = useState(0);
   const [goal, setGoal] = useState("");
@@ -146,30 +162,31 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
   const [error, setError] = useState(false);
   const [saveError, setSaveError] = useState(false);
   useEffect(() => {
-    const update = () => refresh((v) => v + 1);
-    window.addEventListener("focus", update);
-    window.addEventListener("kita:delivery-changed", update);
-    return () => {
-      window.removeEventListener("focus", update);
-      window.removeEventListener("kita:delivery-changed", update);
-    };
-  }, []);
-  useEffect(() => {
     let live = true;
-    setError(false);
     async function read(owner: SessionIdentity) {
+      let deskLoaded = false;
       try {
         const res = await api.requestWithCredential<Desk>(
-          "/api/hr/me/delivery-desk",
+          memberId
+            ? `/api/hr/people/${encodeURIComponent(memberId)}/delivery-desk`
+            : "/api/hr/me/delivery-desk",
         );
         if (!live) return;
-        if (!acceptResponse(res, owner, res.data.team_member_id)) {
+        // A member's desk is bound to the viewer's session AND must name that member.
+        const accepted = memberId
+          ? acceptResponse(res, owner) && res.data.team_member_id === memberId
+          : acceptResponse(res, owner, res.data.team_member_id);
+        if (!accepted) {
           setBound(null);
           setError(true);
           return;
         }
+        deskLoaded = true;
+        setError(false);
         setPayrollConfirmed(res.data.on_payroll);
         setBound({ data: res.data });
+        // The next-file detail reads the practice itself: the viewer's own access, not the member's.
+        if (memberId) return;
         const next = res.data.next_case;
         if (
           !res.data.on_payroll ||
@@ -230,17 +247,37 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
                     (pack.data.slots.length ? "Confirm delivery" : undefined)),
               },
         );
-      } catch {
-        if (live) setError(true);
+      } catch (err) {
+        if (!live) return;
+        if (
+          err instanceof ApiError &&
+          (err.statusCode === 401 ||
+            (!deskLoaded && [403, 404].includes(err.statusCode)))
+        ) {
+          setBound(null);
+          setPayrollConfirmed(false);
+        }
+        setError(true);
       }
     }
-    void read(identity);
+    const stop = observeHrUpdates(() => read(identity));
     return () => {
       live = false;
+      stop();
     };
-  }, [identity, generation]);
+  }, [identity, generation, memberId]);
   const data = bound?.data;
-  if (!payrollConfirmed || (data && !data.on_payroll)) return null;
+  if (member && data && !data.on_payroll) {
+    return (
+      <p
+        className={`mb-5 px-5 py-4 text-sm text-[var(--bz-text-2)] ${CARD}`}
+        data-testid="member-desk-empty"
+      >
+        {member.name} is not on payroll, so there is no delivery desk to show.
+      </p>
+    );
+  }
+  if ((!member && !payrollConfirmed) || (data && !data.on_payroll)) return null;
   if (!data) {
     return (
       <div
@@ -325,7 +362,9 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
     : 0;
   return (
     <section
-      aria-label="My delivery bonuses"
+      aria-label={
+        member ? `Delivery bonuses of ${member.name}` : "My delivery bonuses"
+      }
       data-sentry-block=""
       className={`sentry-block ${styles.desk}`}
     >
@@ -337,7 +376,11 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
           >
             <WalletCards size={19} strokeWidth={1.6} />
           </span>
-          <h2 style={SERIF}>My delivery bonuses</h2>
+          <h2 style={SERIF}>
+            {member
+              ? `Delivery bonuses · ${member.name}`
+              : "My delivery bonuses"}
+          </h2>
         </div>
         <time
           className="inline-flex items-center gap-2 rounded-full border border-[var(--bz-border)] px-2.5 py-1 text-xs font-semibold text-[var(--bz-text-2)]"
@@ -462,10 +505,12 @@ function PersonalDeliveryDesk({ identity }: { identity: SessionIdentity }) {
               {data.target !== null
                 ? reached
                   ? "Monthly goal reached"
-                  : `${data.target - data.milestones} more to reach your goal`
-                : "Choose a monthly service goal"}
+                  : `${data.target - data.milestones} more to reach ${member ? "the" : "your"} goal`
+                : member
+                  ? "No monthly goal set"
+                  : "Choose a monthly service goal"}
             </p>
-            {!editing && (
+            {!editing && !member && (
               <button
                 type="button"
                 className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-[var(--bz-copper-text)] underline-offset-4 hover:underline"

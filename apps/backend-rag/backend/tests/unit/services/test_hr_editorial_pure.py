@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import asyncpg
@@ -289,7 +290,7 @@ def test_amounts_outside_the_range_are_refused(amount) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failures", [0, 1, ed.DEADLOCK_ATTEMPTS - 1])
-async def test_a_deadlock_victim_runs_again(failures) -> None:
+async def test_an_update_deadlock_victim_runs_again(failures) -> None:
     calls = []
 
     async def write() -> str:
@@ -303,7 +304,7 @@ async def test_a_deadlock_victim_runs_again(failures) -> None:
 
 
 @pytest.mark.asyncio
-async def test_endless_deadlocks_end_as_a_conflict_not_a_driver_error() -> None:
+async def test_endless_update_deadlocks_end_as_a_conflict_not_a_driver_error() -> None:
     calls = []
 
     async def write() -> None:
@@ -313,6 +314,61 @@ async def test_endless_deadlocks_end_as_a_conflict_not_a_driver_error() -> None:
     with pytest.raises(ed.EditorialConflictError) as caught:
         await ed._retry_deadlock(write)
     assert (caught.value.code, len(calls)) == ("duplicate_url", ed.DEADLOCK_ATTEMPTS)
+
+
+def _service_scripted(monkeypatch, script):
+    """The submission coordinator over scripted attempts: each entry is raised, or "ok" returned."""
+    service = ed.HREditorialService(MagicMock())
+    calls = []
+
+    async def once(*_args):
+        step = script[len(calls)]
+        calls.append(step)
+        if step == "ok":
+            return [], 0
+        raise step
+
+    monkeypatch.setattr(service, "_create_once", once)
+    return service, calls
+
+
+def _deadlock():
+    return asyncpg.DeadlockDetectedError("deadlock detected")
+
+
+def _race(cause, rows=None):
+    return ed._Rerun(cause, rows)
+
+
+SCRIPTS = [
+    # (script, attempts made, outcome: None = success, else (code, rows))
+    (["ok"], 1, None),
+    ([_deadlock(), "ok"], 2, None),
+    ([_race("id", [0]), _race("gone", [1]), "ok"], 3, None),
+    ([_race("url", [0]), "ok"], 2, None),
+    ([_race("url", [0]), _race("url", [0])], 2, ("duplicate_url", [0])),
+    ([_deadlock(), _deadlock(), _race("url", [2])], 3, ("duplicate_url", [2])),
+    ([_race("url", [0]), _race("id", [1]), _race("id", [1])], 3, ("id_conflict", [1])),
+    ([_deadlock(), _race("id", [0]), _race("gone", [3])], 3, ("id_conflict", [3])),
+    ([_race("id", [0]), _race("id", [0]), _deadlock()], 3, ("duplicate_url", None)),
+    ([_deadlock(), _deadlock(), _deadlock()], 3, ("duplicate_url", None)),
+    ([_race("gone", [0]), _race("gone", [0]), _race("gone", [0])], 3, ("id_conflict", [0])),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("script", "attempts", "outcome"), SCRIPTS)
+async def test_the_submission_coordinator_has_one_budget_of_three_attempts(
+    monkeypatch, script, attempts, outcome
+) -> None:
+    service, calls = _service_scripted(monkeypatch, script)
+    if outcome is None:
+        assert await service._create("tm", []) == ([], 0)
+    else:
+        with pytest.raises(ed.EditorialConflictError) as caught:
+            await service._create("tm", [])
+        assert (caught.value.code, caught.value.rows) == outcome
+    assert len(calls) == attempts
 
 
 def test_the_docstring_table_names_every_public_method() -> None:

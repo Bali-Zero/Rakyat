@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/villa-purchase-bali"
 ogImage: "/static/insights/property/villa-bali.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "34d41c9f8f54a78026f5b72c1503350a27aa7b7e824a975a37d727ae20bbeffb"
+source_sha256: "a6d02cb0417f6d327512f807e4d210e8fcfa4c727724f3f025bb14a2dc9775a0"
 ---
 
 import {
@@ -87,20 +87,20 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Membeli Villa di Bali 2026: Panduan untuk Orang Asing
+# Membeli Vila di Bali 2026: Panduan untuk Warga Asing
 
-Memiliki villa di Bali adalah impian bagi banyak orang. Berikut adalah semua yang perlu Anda ketahui untuk mewujudkannya.
+Memiliki vila di Bali adalah impian banyak orang. Berikut semua yang perlu Anda ketahui untuk mewujudkannya.
 
-## Bisakah Orang Asing Membeli?
+## Apakah Warga Asing Bisa Membeli?
 
-<InfoCard variant="warning" title="Jawaban Singkatnya">
-**Orang asing tidak dapat memiliki tanah dengan hak milik (freehold) di Indonesia.**
+<InfoCard variant="warning" title="The Short Answer">
+**Warga asing tidak dapat memiliki tanah Hak Milik di Indonesia.**
 
-Tetapi ada cara legal untuk mengamankan properti:
+Namun, ada cara legal untuk memperoleh properti:
 
-- **Sewa Jangka Panjang (Leasehold)**
-- **Hak Pakai** (untuk tempat tinggal pribadi)
-- **PT PMA** (kepemilikan perusahaan)
+- **Leasehold** (sewa jangka panjang)
+- **Hak Pakai** (hak untuk menggunakan - untuk tempat tinggal pribadi)
+- **PT PMA** (kepemilikan melalui perusahaan)
 
 Masing-masing memiliki kelebihan dan kekurangan - pilih berdasarkan situasi Anda.
 
@@ -108,59 +108,59 @@ Masing-masing memiliki kelebihan dan kekurangan - pilih berdasarkan situasi Anda
 
 ---
 
-## Opsi Kepemilikan
+## Pilihan Struktur Kepemilikan
 
 <DecisionTree
-  title="Struktur Mana?"
-  description="Temukan opsi terbaik Anda"
+  title="Which Structure?"
+  description="Find your best option"
   nodes={[
     {
       id: "start",
-      question: "Apa tujuan utama Anda?",
+      question: "What's your main purpose?",
       options: [
-        { label: "Tempat tinggal pribadi", next: "personal" },
-        { label: "Investasi/sewa", next: "investment" },
-        { label: "Penggunaan paruh waktu", next: "parttime" },
+        { label: "Personal residence", next: "personal" },
+        { label: "Investment/rental", next: "investment" },
+        { label: "Part-time use", next: "parttime" },
       ],
     },
     {
       id: "personal",
-      question: "Apakah Anda memiliki KITAS/KITAP?",
+      question: "Do you have KITAS/KITAP?",
       options: [
-        { label: "Ya, visa jangka panjang", next: "hakpakai" },
-        { label: "Tidak, visa turis", next: "leasehold-personal" },
+        { label: "Yes, long-term visa", next: "hakpakai" },
+        { label: "No, tourist visa", next: "leasehold-personal" },
       ],
     },
     {
       id: "investment",
       result: {
-        title: "Struktur PT PMA",
+        title: "PT PMA Structure",
         description:
-          "Bentuk perusahaan investasi asing untuk memegang hak HGB. Dapat disewakan secara komersial. Struktur paling aman untuk properti investasi.",
+          "Set up a foreign investment company to hold HGB title. Can rent out commercially. Most secure structure for investment properties.",
       },
     },
     {
       id: "parttime",
       result: {
-        title: "Sewa Jangka Panjang (Leasehold)",
+        title: "Leasehold",
         description:
-          "Sewa jangka panjang (25-30 tahun) adalah yang paling sederhana untuk penggunaan paruh waktu. Tidak memerlukan KITAS. Dapat menyertakan opsi perpanjangan.",
+          "Long-term lease (25-30 years) is simplest for part-time use. No KITAS required. Can include renewal options.",
       },
     },
     {
       id: "hakpakai",
       result: {
-        title: "Hak Pakai",
+        title: "Hak Pakai (Right to Use)",
         description:
-          "Anda dapat memegang Hak Pakai secara langsung dengan KITAS/KITAP yang valid. Harus untuk tempat tinggal pribadi. Nilai minimum berlaku (Rp 5 miliar di Bali).",
+          "You can hold Hak Pakai directly with valid KITAS/KITAP. Must be for personal residence. Minimum value applies (IDR 5B in Bali).",
       },
     },
     {
       id: "leasehold-personal",
       result: {
-        title: "Sewa Jangka Panjang (Leasehold)",
+        title: "Leasehold",
         description:
-          "Sewa jangka panjang lahan + villa. Struktur lebih sederhana, tidak perlu KITAS. Jangka waktu tipikal 25-30 tahun dengan perpanjangan.",
+          "Long-term lease of land + villa. Simpler structure, no KITAS needed. Typical terms 25-30 years with extensions.",
       },
     },
   ]}
@@ -171,40 +171,40 @@ Masing-masing memiliki kelebihan dan kekurangan - pilih berdasarkan situasi Anda
 ## Perbandingan Struktur
 
 <ComparisonTable
-  title="Struktur Kepemilikan"
-  description="Bandingkan opsi Anda"
+  title="Ownership Structures"
+  description="Compare your options"
   items={[
     {
-      name: "Sewa (Leasehold)",
-      subtitle: "Sewa jangka panjang",
+      name: "Leasehold",
+      subtitle: "Long-term lease",
       values: {
-        Keamanan: "Baik (dengan kontrak yang tepat)",
-        Durasi: "25-30 tahun + perpanjangan",
-        "Sewa diperbolehkan": "Tergantung perjanjian",
-        "Biaya persiapan": "Lebih rendah",
-        "Terbaik untuk": "Paruh waktu, fleksibilitas",
+        Security: "Good (with proper contract)",
+        Duration: "25-30 years + extensions",
+        "Rental allowed": "Depends on agreement",
+        "Setup cost": "Lower",
+        "Best for": "Part-time, flexibility",
       },
     },
     {
       name: "Hak Pakai",
-      subtitle: "Hak untuk menggunakan",
+      subtitle: "Right to use",
       values: {
-        Keamanan: "Sangat baik (sertifikat)",
-        Durasi: "30+20+20 tahun",
-        "Sewa diperbolehkan": "Hanya penggunaan pribadi",
-        "Biaya persiapan": "Menengah",
-        "Terbaik untuk": "Tempat tinggal pribadi",
+        Security: "Very good (title)",
+        Duration: "30+20+20 years",
+        "Rental allowed": "Personal use only",
+        "Setup cost": "Medium",
+        "Best for": "Personal residence",
       },
     },
     {
       name: "PT PMA + HGB",
-      subtitle: "Kepemilikan perusahaan",
+      subtitle: "Company ownership",
       values: {
-        Keamanan: "Sangat baik (sertifikat)",
-        Durasi: "30+20+20 tahun",
-        "Sewa diperbolehkan": "Ya (komersial)",
-        "Biaya persiapan": "Lebih tinggi",
-        "Terbaik untuk": "Investasi, penyewaan",
+        Security: "Excellent (title)",
+        Duration: "30+20+20 years",
+        "Rental allowed": "Yes (commercial)",
+        "Setup cost": "Higher",
+        "Best for": "Investment, rental",
       },
       highlight: true,
     },
@@ -215,27 +215,27 @@ Masing-masing memiliki kelebihan dan kekurangan - pilih berdasarkan situasi Anda
 
 ## Area Populer
 
-### Lokasi Villa Terbaik
+### Lokasi Vila Terbaik
 
-| Area     | Suasana                 | Rentang Harga   |
-| -------- | ----------------------- | --------------- |
-| Canggu   | Tren, selancar, nomad   | IDR 3-20 Miliar |
-| Seminyak | Mewah, beach club       | IDR 5-30 Miliar |
-| Ubud     | Budaya, sawah           | IDR 2-15 Miliar |
-| Uluwatu  | Tebing, selancar, mewah | IDR 5-30 Miliar |
-| Sanur    | Santai, keluarga        | IDR 2-10 Miliar |
-| Nusa Dua | Resor, golf             | IDR 5-25 Miliar |
+| Area     | Karakteristik                  | Kisaran Harga |
+| -------- | ------------------------------ | ------------- |
+| Canggu   | Trendi, selancar, nomaden      | IDR 3-20B     |
+| Seminyak | Mewah, beach club              | IDR 5-30B     |
+| Ubud     | Budaya, sawah                  | IDR 2-15B     |
+| Uluwatu  | Tebing, selancar, mewah        | IDR 5-30B     |
+| Sanur    | Santai, ramah keluarga         | IDR 2-10B     |
+| Nusa Dua | Resor, golf                    | IDR 5-25B     |
 
-<InfoCard variant="tip" title="Lokasi itu Penting">
+<InfoCard variant="tip" title="Location Matters">
 **Pertimbangkan:**
 - Permintaan sewa (untuk investasi)
 - Akses ke fasilitas
 - Zonasi (hunian/pariwisata)
 - Risiko banjir
 - Rencana pembangunan
-- Lalu lintas (Canggu/Seminyak bisa parah)
+- Lalu lintas (Canggu/Seminyak dapat sangat macet)
 
-Kunjungi saat musim sepi untuk melihat kondisi yang realistis.
+Kunjungi pada musim sepi untuk melihat kondisi yang realistis.
 
 </InfoCard>
 
@@ -244,22 +244,22 @@ Kunjungi saat musim sepi untuk melihat kondisi yang realistis.
 ## Kalkulator Biaya
 
 <Calculator
-  title="Anggaran Pembelian Villa"
-  description="Perkirakan total biaya"
+  title="Villa Purchase Budget"
+  description="Estimate total costs"
   fields={[
     {
       id: "price",
-      label: "Harga Villa (IDR)",
+      label: "Villa Price (IDR)",
       type: "number",
       defaultValue: 5000000000,
       min: 0
     },
     {
       id: "structure",
-      label: "Struktur Kepemilikan",
+      label: "Ownership Structure",
       type: "select",
       options: [
-        { value: "leasehold", label: "Sewa (Leasehold)" },
+        { value: "leasehold", label: "Leasehold" },
         { value: "hakpakai", label: "Hak Pakai" },
         { value: "ptpma", label: "PT PMA + HGB" }
       ],
@@ -275,18 +275,18 @@ Kunjungi saat musim sepi untuk melihat kondisi yang realistis.
 
     if (values.structure === "leasehold") {
       structureCost = 0;
-      transferTax = 0; // Tidak ada BPHTB untuk sewa
+      transferTax = 0; // No BPHTB on lease
       legal = 30000000;
     } else if (values.structure === "hakpakai") {
       transferTax = price * 0.05; // BPHTB
       legal = 50000000;
     } else {
-      structureCost = 150000000; // Persiapan PT PMA
+      structureCost = 150000000; // PT PMA setup
       transferTax = price * 0.05; // BPHTB
       legal = 75000000;
     }
 
-    const agent = price * 0.05; // Jika menggunakan agen
+    const agent = price * 0.05; // If using agent
     const misc = 20000000;
 
     const total = price + structureCost + transferTax + notary + legal + agent + misc;
@@ -294,16 +294,16 @@ Kunjungi saat musim sepi untuk melihat kondisi yang realistis.
     return {
       total: total,
       breakdown: [
-        { label: "Harga Villa", amount: price },
-        { label: "Persiapan struktur (jika PT PMA)", amount: structureCost },
-        { label: "Pajak pengalihan (BPHTB)", amount: transferTax },
-        { label: "Biaya notaris", amount: Math.round(notary) },
-        { label: "Biaya hukum", amount: legal },
-        { label: "Komisi agen (5%)", amount: Math.round(agent) },
-        { label: "Lain-lain", amount: misc }
+        { label: "Villa price", amount: price },
+        { label: "Structure setup (if PT PMA)", amount: structureCost },
+        { label: "Transfer tax (BPHTB)", amount: transferTax },
+        { label: "Notary fees", amount: Math.round(notary) },
+        { label: "Legal fees", amount: legal },
+        { label: "Agent commission (5%)", amount: Math.round(agent) },
+        { label: "Miscellaneous", amount: misc }
       ],
       currency: "IDR",
-      note: `Total sekitar ~USD ${Math.round(total / 16000).toLocaleString()}`
+      note: `~USD ${Math.round(total / 16000).toLocaleString()} total`
     };
 
 }}
@@ -314,115 +314,121 @@ Kunjungi saat musim sepi untuk melihat kondisi yang realistis.
 ## Uji Tuntas
 
 <Checklist
-  title="Uji Tuntas Villa"
-  description="Pemeriksaan penting sebelum membeli"
+  title="Villa Due Diligence"
+  description="Essential checks before buying"
   persistKey="villa-dd-checklist"
   items={[
     {
       id: "certificate",
-      label: "Verifikasi sertifikat tanah",
-      description: "Cek di BPN (kantor pertanahan)",
+      label: "Land certificate verification",
+      description: "Check at BPN (land office)",
       required: true,
       category: "title",
     },
     {
       id: "owner",
-      label: "Verifikasi penjual adalah pemilik",
-      description: "Cocokkan sertifikat dengan penjual",
+      label: "Verify seller is owner",
+      description: "Match certificate to seller",
       required: true,
       category: "title",
     },
     {
       id: "encumbrance",
-      label: "Cek beban/hak tanggungan",
-      description: "Sertifikat harus bersih",
+      label: "Check for mortgages/liens",
+      description: "Clean title required",
       required: true,
       category: "title",
     },
     {
       id: "zoning",
-      label: "Verifikasi zonasi",
-      description: "Penggunaan yang diizinkan",
+      label: "Verify zoning",
+      description: "Permitted use",
       required: true,
       category: "permits",
     },
     {
       id: "imb",
-      label: "Izin bangunan (IMB/PBG)",
-      description: "Bangunan dibangun secara legal",
+      label: "Building permit (IMB/PBG)",
+      description: "Building legally constructed",
       required: true,
       category: "permits",
     },
     {
       id: "pbb",
-      label: "Pajak lunas (PBB)",
-      description: "Tidak ada tunggakan",
+      label: "Tax paid (PBB)",
+      description: "No arrears",
       required: true,
       category: "tax",
     },
     {
       id: "survey",
-      label: "Survei fisik",
-      description: "Batas-batas sesuai sertifikat",
+      label: "Physical survey",
+      description: "Boundaries match certificate",
       required: true,
       category: "physical",
     },
     {
       id: "access",
-      label: "Akses legal",
-      description: "Hak akses jalan",
+      label: "Legal access",
+      description: "Road access rights",
       required: true,
       category: "physical",
     },
     {
       id: "condition",
-      label: "Inspeksi bangunan",
-      description: "Kondisi struktural",
+      label: "Building inspection",
+      description: "Structural condition",
       required: true,
       category: "physical",
     },
   ]}
   categories={[
-    { id: "title", label: "Hak Milik", color: "blue" },
-    { id: "permits", label: "Izin", color: "green" },
-    { id: "tax", label: "Pajak", color: "amber" },
-    { id: "physical", label: "Fisik", color: "purple" },
+    { id: "title", label: "Title", color: "blue" },
+    { id: "permits", label: "Permits", color: "green" },
+    { id: "tax", label: "Tax", color: "amber" },
+    { id: "physical", label: "Physical", color: "purple" },
   ]}
   showProgress={true}
 />
+
+<InfoCard variant="tip" title="Want the land checked before you sign?">
+
+Pemeriksaan sertifikat tanah, struktur kepemilikan warga asing, dan saran investasi merupakan bagian dari layanan properti kami. [Lihat layanan properti kami](/services/property).
+
+</InfoCard>
 
 ---
 
 ## Proses Pembelian
 
-### Langkah demi Langkah
+### Tahap demi Tahap
 
-| Langkah | Tindakan                         | Durasi       |
-| ------- | -------------------------------- | ------------ |
-| 1       | Cari properti                    | Minggu-bulan |
-| 2       | Negosiasi harga/syarat           | 1-2 minggu   |
-| 3       | Uji tuntas                       | 2-4 minggu   |
-| 4       | Persiapan struktur (jika PT PMA) | 4-8 minggu   |
-| 5       | Draf kontrak                     | 1-2 minggu   |
-| 6       | Tanda tangan dan bayar deposit   | 1 hari       |
-| 7       | Selesaikan pengalihan            | 2-4 minggu   |
-| 8       | Serah terima                     | 1 hari       |
+| Tahap | Tindakan                    | Durasi        |
+| ----- | --------------------------- | ------------- |
+| 1     | Mencari properti            | Minggu-bulan  |
+| 2     | Negosiasi harga/ketentuan   | 1-2 minggu    |
+| 3     | Uji tuntas                  | 2-4 minggu    |
+| 4     | Penyiapan struktur (jika PT PMA) | 4-8 minggu |
+| 5     | Menyusun kontrak            | 1-2 minggu    |
+| 6     | Menandatangani dan membayar uang muka | 1 hari |
+| 7     | Menyelesaikan pengalihan    | 2-4 minggu    |
+| 8     | Serah terima                | 1 hari        |
 
 ---
 
 ## Kesalahan Umum
 
-<InfoCard variant="warning" title="Hindari Ini">
+<InfoCard variant="warning" title="Avoid These">
 **Kesalahan umum pembeli:**
 
-1. **Tidak melakukan uji tuntas** - Masalah hak milik sangat umum
-2. **Menggunakan nominee** - Berisiko, tidak disarankan
-3. **Melewatkan tinjauan hukum** - Selalu gunakan pengacara
-4. **Membayar terlalu cepat** - Tahan sampai semuanya bersih
+1. **Tidak melakukan uji tuntas** - Masalah sertifikat sering terjadi
+2. **Menggunakan nominee** - Berisiko, tidak direkomendasikan
+3. **Melewatkan peninjauan hukum** - Selalu gunakan pengacara
+4. **Membayar terlalu cepat** - Tahan pembayaran sampai semuanya jelas
 5. **Struktur yang salah** - Sesuaikan dengan kebutuhan Anda
-6. **Mengabaikan zonasi** - Mungkin tidak bisa disewakan
-7. **Perjanjian lisan** - Pastikan semuanya tertulis
-8. **Tidak menganggarkan biaya ekstra** - 10-15% di atas harga
+6. **Mengabaikan zonasi** - Anda mungkin tidak dapat menyewakannya
+7. **Perjanjian lisan** - Buat semuanya secara tertulis
+8. **Tidak menganggarkan biaya tambahan** - Tambahkan 10-15% di atas harga
 </InfoCard>
 
 ---
@@ -431,41 +437,41 @@ Kunjungi saat musim sepi untuk melihat kondisi yang realistis.
 
 ### Setelah Pembelian
 
-| Biaya                     | Jumlah Tahunan     |
-| ------------------------- | ------------------ |
-| PBB (pajak properti)      | 0,1-0,3% dari NJOP |
-| Pemeliharaan              | 1-3% dari nilai    |
-| Staf (tukang kebun, dll.) | IDR 30-60 Juta     |
-| Utilitas                  | IDR 3-10 Juta/bln  |
-| Asuransi                  | IDR 5-15 Juta      |
-| Biaya PT PMA (jika ada)   | IDR 20-50 Juta     |
+| Biaya                        | Jumlah Tahunan   |
+| ---------------------------- | ---------------- |
+| PBB (pajak properti)         | 0.1-0.3% dari NJOP |
+| Pemeliharaan                 | 1-3% dari nilai  |
+| Staf (tukang kebun, dll.)    | IDR 30-60M       |
+| Utilitas                     | IDR 3-10M/bulan  |
+| Asuransi                     | IDR 5-15M        |
+| Biaya PT PMA (jika berlaku)  | IDR 20-50M       |
 
 ---
 
-## Menjual Nantinya
+## Penjualan di Kemudian Hari
 
 ### Pertimbangan Keluar
 
-| Faktor          | Catatan                      |
-| --------------- | ---------------------------- |
-| Kondisi pasar   | Pasar Bali berfluktuasi      |
-| Struktur        | PT PMA - dapat menjual saham |
-| Pajak           | 2,5% pajak penjual           |
-| Mencari pembeli | Seringkali orang asing       |
-| Mata uang       | Fluktuasi IDR                |
+| Faktor             | Catatan                         |
+| ------------------ | ------------------------------- |
+| Kondisi pasar      | Pasar Bali berfluktuasi         |
+| Struktur           | PT PMA - dapat menjual saham    |
+| Pajak              | Pajak penjual 2.5%              |
+| Mencari pembeli    | Sering kali warga asing         |
+| Mata uang          | Fluktuasi IDR                   |
 
 ---
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Beli villa Bali, properti orang asing, real estate Bali, investasi villa"
-  placeholder="Tanyakan tentang membeli villa di Bali..."
+  context="Buy villa Bali, foreigner property, Bali real estate, villa investment"
+  placeholder="Ask about buying a Bali villa..."
   suggestedQuestions={[
-    "Apakah sewa jangka panjang (leasehold) aman bagi orang asing?",
-    "Bisakah saya menyewakan villa saya?",
-    "Berapa harga minimum di Canggu?",
-    "Apakah saya butuh pengacara?",
+    "Is leasehold safe for foreigners?",
+    "Can I rent out my villa?",
+    "What's the minimum price in Canggu?",
+    "Do I need a lawyer?",
   ]}
 />
 

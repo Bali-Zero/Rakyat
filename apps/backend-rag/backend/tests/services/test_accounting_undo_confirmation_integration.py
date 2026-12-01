@@ -315,7 +315,9 @@ async def test_an_older_part_is_refused_while_a_newer_part_of_the_same_case_stan
     assert (prac["payment_status"], prac["paid_amount"]) == ("partial", 1_000_000)
 
 
-async def test_a_confirmation_of_the_last_wita_second_of_yesterday_is_refused(db) -> None:
+async def test_a_confirmation_of_the_last_wita_second_of_yesterday_is_undone_too(db) -> None:
+    """Owner decision 2026-12-01: no day limit. The rows a confirmation of yesterday wrote go
+    back as the ones of today do (the case here has nothing newer on it)."""
     pid, iid, txid = await _case(db, "on_process")
     confirm = await _confirm(db, pid, iid, txid, status="partial", amount=1_000_000)
     await db.execute(
@@ -324,10 +326,10 @@ async def test_a_confirmation_of_the_last_wita_second_of_yesterday_is_refused(db
         " - interval '1 second' WHERE id = $1",
         confirm.reconciliation_log_id,
     )
-    before = await _snapshot(db)
-    with pytest.raises(ReconcileError, match="confirmed before today"):
-        await _undo(db, txid)
-    assert await _snapshot(db) == before
+    await _undo(db, txid)
+    assert (
+        await db.fetchval("SELECT payment_status FROM practices WHERE id = $1", pid)
+    ) == "unpaid"
 
 
 async def test_a_confirmation_of_the_first_wita_second_of_today_is_undone(db) -> None:

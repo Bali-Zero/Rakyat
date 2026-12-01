@@ -1,6 +1,6 @@
 """Employee bonus receipts. The CRM caller owns the transaction that records issuance or delivery."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -8,6 +8,7 @@ import asyncpg
 from backend.app.services.hr.hr_service import (
     BONUS_RUN_FIRST_MONTH,
     BUSINESS_TZ,
+    MANUAL_BONUS_CODE,
     BonusPeriodLockedError,
     _lock_bonus_month,
     _next_month,
@@ -326,19 +327,29 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
     if not employee:
         return result
     emp_id = employee["id"]
+    # Money follows the ledger even when there is no delivery receipt. Unpriced and
+    # locked work still lives on receipts. Aggregate each independently, once.
     totals = await conn.fetchrow(
         """
-        SELECT COALESCE(sum(b.amount_idr) FILTER (WHERE b.status='pending'),0)::bigint AS pending,
-               COALESCE(sum(b.amount_idr) FILTER (WHERE b.status='approved'),0)::bigint AS approved,
-               COALESCE(sum(b.amount_idr) FILTER (WHERE b.status='paid'),0)::bigint AS paid,
-               count(*) FILTER (WHERE e.amount_idr IS NULL AND NOT e.forfeited) AS awaiting_rate,
-               count(*) FILTER (WHERE e.ledger_id IS NULL AND e.amount_idr > 0
-                                  AND NOT e.forfeited) AS payroll_locked
-        FROM hr_delivery_bonus_events e LEFT JOIN hr_bonus_ledger b ON b.id=e.ledger_id
-        WHERE e.employee_id=$1 AND date_trunc('month', e.awarded_at AT TIME ZONE 'Asia/Makassar')::date=$2
+        WITH amounts AS (
+            SELECT COALESCE(sum(amount_idr) FILTER (WHERE status='pending'), 0)::bigint AS pending,
+                   COALESCE(sum(amount_idr) FILTER (WHERE status='approved'), 0)::bigint AS approved,
+                   COALESCE(sum(amount_idr) FILTER (WHERE status='paid'), 0)::bigint AS paid
+            FROM hr_bonus_ledger
+            WHERE employee_id=$1 AND awarded_at >= $2 AND awarded_at < $3
+              AND (source='practice' OR (source='manual' AND practice_type_code <> $4))
+        ), receipts AS (
+            SELECT count(*) FILTER (WHERE amount_idr IS NULL AND NOT forfeited) AS awaiting_rate,
+                   count(*) FILTER (WHERE ledger_id IS NULL AND amount_idr > 0 AND NOT forfeited) AS payroll_locked
+            FROM hr_delivery_bonus_events
+            WHERE employee_id=$1 AND awarded_at >= $2 AND awarded_at < $3
+        )
+        SELECT amounts.*, receipts.* FROM amounts CROSS JOIN receipts
         """,
         emp_id,
-        month,
+        datetime.combine(month, time.min, tzinfo=WITA),
+        datetime.combine(_next_month(month), time.min, tzinfo=WITA),
+        MANUAL_BONUS_CODE,
     )
     milestones = await conn.fetchval(
         """SELECT count(*) FROM hr_delivery_bonus_events e WHERE e.employee_id=$1

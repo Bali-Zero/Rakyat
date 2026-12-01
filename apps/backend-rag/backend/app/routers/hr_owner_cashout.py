@@ -6,11 +6,14 @@ All routes gated by require_owner. 403 for non-owner team members.
 from __future__ import annotations
 
 import logging
+from datetime import date, timedelta
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 
+from backend.app.core.config import settings
 from backend.app.deps.database import get_database_pool
 from backend.app.deps.owner import require_owner
 from backend.services.hr.owner_cashout import repository, sync_service
@@ -57,6 +60,49 @@ async def get_visa_types(
     _user: dict[str, Any] = Depends(require_owner),
 ) -> dict[str, Any]:
     return await repository.get_visa_types(pool)
+
+
+AGENT_DEFAULT_WEEKS = 8
+AGENT_MIN_DATE = date(2000, 1, 1)
+AGENT_MAX_DATE = date(2100, 12, 31)
+
+
+@router.get("/agent")
+async def get_agent_margin(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+    _user: dict[str, Any] = Depends(require_owner),
+) -> Any:
+    """The margin on the clients of one sales agent, week by week (owner only).
+
+    The agent's marker and display label come from settings, never from code.
+    """
+    marker = (settings.owner_agent_cashout_marker or "").strip()
+    if not marker:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": "The agent page is not set up yet.",
+                "code": "agent_not_configured",
+            },
+        )
+    for given in (date_from, date_to):
+        if given is not None and not AGENT_MIN_DATE <= given <= AGENT_MAX_DATE:
+            raise HTTPException(
+                status_code=422, detail="dates must fall between 2000-01-01 and 2100-12-31"
+            )
+    end = date_to or date.today()
+    start = date_from or end - timedelta(weeks=AGENT_DEFAULT_WEEKS)
+    if start > end:
+        raise HTTPException(status_code=422, detail="date_from is after date_to")
+    return await repository.get_agent_margin(
+        pool,
+        marker=marker,
+        label=(settings.owner_agent_label or "").strip() or None,
+        date_from=start,
+        date_to=end,
+    )
 
 
 @router.post("/sync", status_code=202)

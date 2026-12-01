@@ -1,0 +1,243 @@
+import { describe, expect, it } from "vitest";
+import {
+  accountingMessage,
+  CASH_EMAIL_NOTE,
+  CONFIRM_EMAIL_NOTE,
+  GENERIC_ERROR,
+  NO_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
+} from "../_components/accountingMessages";
+
+// Real texts of the accounting routers and services (placeholders for ids and amounts).
+const KNOWN_SERVER_TEXTS = [
+  "bank transaction 7 not found",
+  "bank transaction 7 is not a credit",
+  "bank transaction 7 is not unmatched",
+  "bank transaction 7 has only 100 left to apply, not 200",
+  "bank transaction 7 reached an account no issuing company owns",
+  "invoice 3 was issued by another company than the owner of the account bank transaction 7 reached",
+  "practice 9 not found",
+  "invoice 3 not found",
+  "invoice 3 does not belong to practice 9",
+  "invoice 3 has no usable amount",
+  "practice 9 has no invoice for bank transaction 7 to settle",
+  "practice 9 has no recorded payment",
+  "new_status must be one of ('paid',), got 'x'",
+  "Cash is already recorded. This payment exceeds the remaining balance.",
+  "bank transaction 7 would exceed the amount of invoice 3",
+  "bank transaction 7 is not manual or ignored",
+  "bank transaction 7 has confirmations: undo its confirmations first",
+  "bank transaction 7 is not confirmed",
+  "bank transaction 7 has no confirmation to undo",
+  "bank transaction 7 was confirmed before today: it cannot be undone",
+  "bank transaction 7 was confirmed before its undo could be recorded: it cannot be undone",
+  "practice 9 has changed since this confirmation: undo the newer one first",
+  "practice 9 had a link reopened after this confirmation: it cannot be undone",
+  "practice 9 has moved on since this confirmation started it",
+  "reason must be 3 to 200 printable characters",
+  "only incoming (credit) transactions are matched",
+  "reconciliation action could not be completed",
+  "Accounting access denied",
+  "category must be one of: pnbp_case, other",
+  "lines are only for a cash withdrawal",
+  "category other needs a note",
+  "a cash withdrawal needs a recipient, a note and at least one line",
+  "a line category must be one of: a, b",
+  "every line needs a note",
+  "every line amount must be above zero",
+  "no such debit",
+  "a cash withdrawal is justified as a cash withdrawal: recipient, note and lines",
+  "a transfer fee follows its transfer: justify the transfer",
+  "this debit is already justified: undo it first",
+  "the lines must sum to the withdrawal: 5 IDR missing",
+  "a case id does not exist",
+  "this debit has no justification to undo",
+  "justified before today: it cannot be undone",
+  "no debit to justify",
+  "a debit is listed twice",
+  "at most 500 debits in one go",
+  "only PNBP debits are justified in one go",
+  "a PNBP debit without an e-billing code is justified by hand",
+  "an e-billing code on more than one debit is justified by hand",
+  "a debit is already justified: reload the list",
+  "this batch has nothing to undo",
+  "state must be one of ('all',)",
+  "company_key must identify one bank account",
+  "Select an issuing company.",
+  "Enter a positive amount and a receipt date no later than today.",
+  "This receipt reference was already used for a different payment.",
+  "There is no outstanding invoice for this company. Refresh the invoice list.",
+  "The invoice balance requires review before recording whole rupiah.",
+  "The amount exceeds the current invoice balance. Refresh the invoice list.",
+  "only .pdf cashout worksheets are accepted",
+  "only .csv or .pdf bank statements are accepted",
+  "empty file",
+  "file too large (max 2 MB)",
+  "no cashout rows found in the PDF (parsed 0 client rows)",
+  "cannot date the rows (is this really a cashout worksheet PDF?)",
+  "bank statement could not be stored",
+  "statement already stored; nothing was imported",
+  "statement disagrees with rows already stored (3 new row(s) fall inside the settled period of a stored statement)",
+  "statement has no transactions",
+  "statement does not start from its printed opening balance",
+  "file line 4: row has 3 cells, needs at least 5",
+  "file is not a readable PDF",
+  "file is not valid UTF-8 text",
+  "Permata transaction history does not agree with its printed totals or closing balance",
+  "no 'Post Date' header row found: not a CIMB statement export",
+  "unknown bank_code 'x'; known: ['cimb_niaga']",
+  "SHEET_ID_ENV is not configured. Zero must create the Google Sheet, share it with the service-account email as Editor, and set SHEET_ID_ENV.",
+  "Google Sheets write failed. Verify the sheet is shared with the service account and the tab Cashout exists (override with TAB_ENV). (boom)",
+];
+
+const withCode = (code: string, message = "raw backend text 42") =>
+  Object.assign(new Error(message), { code });
+
+describe("accountingMessage", () => {
+  it.each([
+    "constructor",
+    "toString",
+    "__proto__",
+    "hasOwnProperty",
+    "valueOf",
+  ])(
+    "an inherited property name as a code (%s) is the generic sentence",
+    (code) => {
+      expect(accountingMessage(withCode(code))).toBe(GENERIC_ERROR);
+    },
+  );
+
+  it("uses the caller's fallback only for an unknown error", () => {
+    expect(accountingMessage(new Error("???"), "Mine.")).toBe("Mine.");
+    expect(
+      accountingMessage(new Error("Google Sheets write failed"), "Mine."),
+    ).not.toBe("Mine.");
+  });
+
+  it.each(KNOWN_SERVER_TEXTS)(
+    "the known server text %j has a plain sentence",
+    (text) => {
+      const sentence = accountingMessage(new Error(text));
+      expect(sentence).not.toBe(GENERIC_ERROR);
+      expect(sentence).not.toMatch(/\d/);
+      expect(sentence).not.toMatch(
+        /bank transaction|practice \w|invoice \d|_ID|_TAB|_ENV|reconciliation_log|bank_code/i,
+      );
+    },
+  );
+
+  it.each([
+    ["not_confirmed", "is not confirmed"],
+    ["nothing_to_undo", "nothing to undo"],
+    ["newer_entry_first", "Undo the newer change first"],
+    ["link_reopened_since", "reopened after this payment"],
+    ["case_moved_on", "has moved on"],
+    ["undo_not_recordable", "before undo was available"],
+    ["not_unmatched", "already handled"],
+  ])("maps the code %s to a sentence with the next step", (code, part) => {
+    const text = accountingMessage(withCode(code));
+    expect(text).toContain(part);
+    expect(text).not.toContain("raw backend text");
+  });
+
+  it("prefers the code over the legacy text", () => {
+    expect(
+      accountingMessage(
+        withCode("nothing_to_undo", "bank transaction 7 is not confirmed"),
+      ),
+    ).toContain("nothing to undo");
+  });
+
+  it.each([
+    "bank transaction 7 is not confirmed",
+    "bank transaction 7 has no confirmation to undo",
+    "bank transaction 7 was confirmed before today: it cannot be undone",
+    "bank transaction 7 was confirmed before its undo could be recorded: it cannot be undone",
+    "practice 9 has changed since this confirmation: undo the newer one first",
+    "practice 9 had a link reopened after this confirmation: it cannot be undone",
+    "practice 9 has moved on since this confirmation started it",
+    "bank transaction 7 is not unmatched",
+    "bank transaction 7 would exceed the amount of invoice 3",
+    "justified before today: it cannot be undone",
+    "this debit is already justified: undo it first",
+  ])("maps today's text %j without an id", (text) => {
+    const sentence = accountingMessage(new Error(text));
+    expect(sentence).not.toBe(GENERIC_ERROR);
+    expect(sentence).not.toMatch(/\d/);
+    expect(sentence).not.toMatch(/bank transaction|practice|invoice \d/i);
+  });
+
+  it("a reordered-statement refusal is not told as already uploaded", () => {
+    const sentence = accountingMessage(
+      new Error(
+        "this statement lists a day's transactions in a different order than the statement already stored; nothing was imported",
+      ),
+    );
+    expect(sentence).toBe(
+      "This statement lists a day in a different order than the one already uploaded, so nothing was imported. Upload the bank's original PDF for the whole period, or ask Zero.",
+    );
+    expect(accountingMessage(new Error("statement already stored"))).toBe(
+      "This statement was already stored, so nothing was imported.",
+    );
+  });
+
+  it("a 401 is a session sentence before any text pattern", () => {
+    const err = Object.assign(new Error("Could not validate credentials"), {
+      statusCode: 401,
+    });
+    expect(accountingMessage(err)).toBe("Your session expired. Sign in again.");
+    expect(
+      accountingMessage(new Error("Could not validate credentials")),
+    ).toContain("Google Sheets");
+    const other = Object.assign(new Error("Could not validate credentials"), {
+      statusCode: 403,
+    });
+    expect(accountingMessage(other)).not.toContain("session expired");
+  });
+
+  it("an unset bank format is said so; an invoice without an amount keeps its own sentence", () => {
+    expect(
+      accountingMessage(new Error("BankConfig has no usable amount mode")),
+    ).toBe("This bank statement format isn't set up yet. Ask Zero.");
+    expect(accountingMessage(new Error("invoice 3 has no usable amount"))).toBe(
+      "That invoice has no usable amount. Ask Zero.",
+    );
+  });
+
+  it("keeps the cash receipt sentences that are already plain", () => {
+    const text = "Select an issuing company.";
+    expect(accountingMessage(new Error(text))).toBe(text);
+  });
+
+  it.each([
+    new Error("boom: relation reconciliation_log"),
+    "string",
+    null,
+    undefined,
+    {},
+  ])("an unknown error is the generic sentence: %j", (err) => {
+    expect(accountingMessage(err)).toBe(
+      "Something went wrong. Reload the page and try again; if it happens again, tell Zero.",
+    );
+  });
+});
+
+describe("email lines promise only what the listener sends", () => {
+  it("never promises the client an email without an address on file", () => {
+    for (const note of [CONFIRM_EMAIL_NOTE, CASH_EMAIL_NOTE]) {
+      expect(note).toMatch(/client if they have an email address on file/);
+      expect(note).not.toMatch(/The client and the team get/);
+    }
+    expect(PART_PAYMENT_EMAIL_NOTE).not.toMatch(/the client gets/i);
+  });
+
+  it("states the cash email as a rule on completing the invoice, not as a promise", () => {
+    expect(CASH_EMAIL_NOTE).toMatch(/^If this cash completes the invoice/);
+    expect(CASH_EMAIL_NOTE).toMatch(/A part payment sends no email\.$/);
+  });
+
+  it("keeps the no-email line of the historical mode (innocence)", () => {
+    expect(NO_EMAIL_NOTE).toBe("No email will be sent.");
+    expect(PART_PAYMENT_EMAIL_NOTE).toMatch(/^No email yet/);
+  });
+});

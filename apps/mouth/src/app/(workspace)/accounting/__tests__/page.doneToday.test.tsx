@@ -9,7 +9,7 @@ import AccountingPage from "../page";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { importFixture, inboxItem, previewFixture } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -165,11 +165,11 @@ describe("AccountingPage Done today", () => {
     );
     await toUndo();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "confirmed before today",
+      "This was done on an earlier day, so it can't be undone here. Ask Zero.",
     );
     expect(toast.error).toHaveBeenCalledWith(
       "Undo failed",
-      "bank transaction 5 was confirmed before today: it cannot be undone",
+      "This was done on an earlier day, so it can't be undone here. Ask Zero.",
     );
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(1);

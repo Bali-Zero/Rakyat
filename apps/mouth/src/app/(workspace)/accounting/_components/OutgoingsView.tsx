@@ -28,6 +28,8 @@ import { caseText } from "./CasePicker";
 import { ccShort } from "./ccFormat";
 import { CATEGORY_LABELS, JustifyDialog } from "./JustifyDialog";
 import { PNBP_BATCH_LIMIT } from "./pnbpBatch";
+import { accountingMessage } from "./accountingMessages";
+import { dismissUndoToasts, useUndoToast } from "./useUndoToast";
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
 
 const ALL = "all";
@@ -147,6 +149,7 @@ export function OutgoingsView() {
   const month = useAccountingMonth();
   const companies = useCompanies();
   const { success, error } = useToast();
+  const undoToast = useUndoToast();
   const [data, setData] = useState<OutgoingsResponse | null>(null);
   const [status, setStatus] = useState<"loading" | "ok" | "failed">("loading");
   const [kind, setKind] = useState<string>(ALL);
@@ -268,6 +271,7 @@ export function OutgoingsView() {
   })();
 
   const justify = async (item: OutgoingItem, body: JustifyOutgoingRequest) => {
+    dismissUndoToasts();
     try {
       await accountingApi.justifyOutgoing(item.id, body);
     } catch (err) {
@@ -278,13 +282,18 @@ export function OutgoingsView() {
       );
       throw err; // the dialog shows the server's message and stays open
     }
-    success("Outgoing justified");
+    undoToast("Justified", "Undo", () => undo(item.id));
     setJustifying(null);
     void load();
   };
 
-  const undo = async (id: number) => {
-    if (undoing) return;
+  // Truth is the ref: a toast keeps the closure it was made with, whose `undoing` is stale.
+  const undoingRef = useRef(false);
+  /** false: another undo is running, nothing was sent (the toast keeps its button). */
+  const undo = async (id: number): Promise<boolean> => {
+    if (undoingRef.current) return false;
+    dismissUndoToasts();
+    undoingRef.current = true;
     setUndoing(true);
     setUndoError(null);
     try {
@@ -292,8 +301,7 @@ export function OutgoingsView() {
       success("Justification undone");
       void load();
     } catch (err) {
-      const detail =
-        (err instanceof Error && err.message) || "Please try again";
+      const detail = accountingMessage(err);
       setUndoError({ id, message: detail });
       error("Undo failed", detail);
       logger.error(
@@ -302,12 +310,15 @@ export function OutgoingsView() {
         err as Error,
       );
     } finally {
+      undoingRef.current = false;
       setUndoing(false);
     }
+    return true;
   };
 
   const justifyAllPnbp = async () => {
     if (batchBusy || pnbp.ready.length === 0) return;
+    dismissUndoToasts();
     setBatchBusy(true);
     setBatchError(null);
     try {
@@ -324,8 +335,7 @@ export function OutgoingsView() {
       setConfirmBatch(false);
       void load();
     } catch (err) {
-      const detail =
-        (err instanceof Error && err.message) || "Please try again";
+      const detail = accountingMessage(err);
       setBatchError(detail);
       logger.error("accounting pnbp batch failed", {}, err as Error);
     } finally {
@@ -335,6 +345,7 @@ export function OutgoingsView() {
 
   const undoBatch = async (batchId: string) => {
     if (batchBusy) return;
+    dismissUndoToasts();
     setBatchBusy(true);
     setBatchError(null);
     try {
@@ -343,8 +354,7 @@ export function OutgoingsView() {
       setLastBatch(null);
       void load();
     } catch (err) {
-      const detail =
-        (err instanceof Error && err.message) || "Please try again";
+      const detail = accountingMessage(err);
       setBatchError(detail);
       error("Undo failed", detail);
       logger.error("accounting pnbp batch undo failed", {}, err as Error);
@@ -434,7 +444,10 @@ export function OutgoingsView() {
             {pnbp.ready.length > 0 && !confirmBatch && (
               <button
                 type="button"
-                onClick={() => setConfirmBatch(true)}
+                onClick={() => {
+                  dismissUndoToasts();
+                  setConfirmBatch(true);
+                }}
                 className="rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold"
               >
                 Justify all PNBP ({pnbp.ready.length})
@@ -631,7 +644,10 @@ export function OutgoingsView() {
                           <button
                             type="button"
                             data-testid={`justify-${i.id}`}
-                            onClick={() => setJustifying(i)}
+                            onClick={() => {
+                              dismissUndoToasts();
+                              setJustifying(i);
+                            }}
                             className="text-xs font-semibold underline underline-offset-4"
                           >
                             Justify

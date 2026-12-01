@@ -49,6 +49,7 @@ async def test_member_sees_only_their_own_card():
         "hr_edit": False,
         "hr_card_write": False,
         "hr_payroll_write": False,
+        "member_desk_view": False,
     }
 
 
@@ -115,3 +116,21 @@ async def test_card_and_payroll_write_are_for_the_hr_writers_only(
     caps = await _caps(email, role=role)
     assert caps["hr_card_write"] is expected
     assert caps["hr_payroll_write"] is expected
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        ("zero@balizero.com", True),
+        ("antonellosiano@balizero.com", True),
+        ("subhi@balizero.com", True),
+        ("asya@balizero.com", False),
+        (HR_ONLY_ADMIN, False),
+        (MEMBER, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_member_desk_view_is_the_closed_viewer_list(email: str, expected: bool):
+    """A global admin and an HR admin are NOT desk viewers: the list is by name."""
+    caps = await _caps(email)
+    assert caps["member_desk_view"] is expected

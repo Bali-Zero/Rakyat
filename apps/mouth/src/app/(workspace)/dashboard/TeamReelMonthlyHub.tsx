@@ -314,7 +314,10 @@ export function TeamReelMonthlyHub() {
       </div>
 
       {/* ── Below the Video: 3 High-Impact Feature Cards ("What's New This Month") ── */}
-      <div data-testid="kita-monthly-news-grid" className="flex flex-col gap-3.5">
+      <div
+        data-testid="kita-monthly-news-grid"
+        className="flex flex-col gap-3.5"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bz-border)] pb-2.5">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-2 w-2 rounded-full bg-[var(--bz-copper)]" />

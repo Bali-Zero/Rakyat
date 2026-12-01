@@ -60,6 +60,8 @@ export interface BankTransaction {
   matched_practice_id: number | null;
   matched_invoice_id: number | null;
   created_at: string | null;
+  /** Ignored transfers only: the reason written at Ignore; absent from an older backend. */
+  ignore_note?: string | null;
 }
 
 export interface CashbookSummary {
@@ -95,6 +97,16 @@ export interface MatchCandidate {
   paid_idr?: number;
   /** What is still owed (invoice amount - paid_idr); absent from an older backend. */
   balance_idr?: number;
+  /** The exchange-rate / bank-charge band of this invoice, in IDR; absent from an older backend. */
+  fx_tolerance_idr?: number;
+  /** Recorded candidates only: whether the backend would accept this link (cash branch included). */
+  link_allowed?: boolean;
+  /** Recorded candidates only: received - invoice after this link, when it is an FX difference. */
+  link_fx_idr?: number | null;
+  /** Recorded candidates only: by how much a refused link exceeds its ceiling. */
+  link_excess_idr?: number | null;
+  /** Recorded candidates only: money already recorded on the invoice (bank links and cash); absent from an older backend. */
+  link_attached_idr?: number | null;
 }
 
 export interface MatchCandidatesResponse {

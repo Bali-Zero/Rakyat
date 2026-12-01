@@ -7,6 +7,7 @@ import type {
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
 import { CcAmount } from "./CcAmount";
 import { ccFull, ccInv, ccShort } from "./ccFormat";
+import { fxDifference, linkVerdict, rp, signedRp } from "./fxDifference";
 import {
   CcGlyph,
   CC_PRIMARY,
@@ -15,6 +16,17 @@ import {
   type CcGlyphName,
 } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
+import { IGNORE_NOTE, LINK_NOTE } from "./accountingMessages";
+
+/** Why a link is refused: with the money already on the invoice when the backend says it. */
+function refusalSentence(attached: number | null, excess: number | null) {
+  // The excess is over the ALLOWED amount (the backend's ceiling), not over the invoice: say so.
+  const by = excess === null ? "" : ` by ${rp(excess)}`;
+  if (attached !== null && attached > 0) {
+    return `This invoice already has ${rp(attached)} recorded. With this transfer it would pass the allowed amount${by}.`;
+  }
+  return `This transfer would pass the allowed amount for this invoice${by}.`;
+}
 
 export type CandidatePick = {
   txnId: number;
@@ -77,7 +89,7 @@ function PairView({
   ].filter((part): part is string => part !== null);
   return (
     <>
-      <div className="grid grid-cols-[1fr_40px_1fr] items-stretch">
+      <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[1fr_40px_1fr] md:gap-0">
         <BankSide item={item} />
         <span className="mx-auto flex h-[30px] w-[30px] items-center justify-center self-center rounded-full bg-[var(--cc-solid)] font-serif text-lg font-semibold leading-none text-[var(--cc-on)]">
           =
@@ -160,7 +172,7 @@ function CandidateGroup({
               <label
                 key={`${group}-${candidate.invoice_id}`}
                 data-testid={`cc-cand-${candidate.invoice_id}`}
-                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
+                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b max-md:grid-cols-[18px_minmax(0,1fr)_auto] max-md:gap-x-2 max-md:gap-y-0.5 max-md:px-3 max-md:py-2 border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
               >
                 <input
                   type="radio"
@@ -169,16 +181,18 @@ function CandidateGroup({
                   onChange={() =>
                     onPick({ txnId: item.txn_id, group, candidate })
                   }
-                  className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)]"
+                  className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)] max-md:col-start-1 max-md:row-span-2 max-md:row-start-1 max-md:self-start"
                 />
-                <span className="font-serif font-semibold">
+                <span className="font-serif font-semibold max-md:col-start-2 max-md:row-start-1 max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
                   {identity.number ?? NO_INVOICE_NUMBER}
                 </span>
-                <span className="text-[var(--cc-tx-2)]">
+                <span className="text-[var(--cc-tx-2)] max-md:col-start-3 max-md:row-start-1 max-md:text-right">
                   {identity.date ? ccInv(identity.date, item.txn_date) : ""}
                 </span>
-                <span className="truncate">{identity.service ?? ""}</span>
-                <span className="truncate font-semibold">
+                <span className="truncate max-md:hidden">
+                  {identity.service ?? ""}
+                </span>
+                <span className="truncate font-semibold max-md:col-start-2 max-md:row-start-2 max-md:min-w-0">
                   {candidate.client_name}
                   {suggested && (
                     <span className="ml-2 rounded bg-[var(--cc-pill)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--cc-ink)]">
@@ -186,13 +200,13 @@ function CandidateGroup({
                     </span>
                   )}
                 </span>
-                <span className="text-right font-medium">
+                <span className="text-right font-medium max-md:col-start-3 max-md:row-start-2">
                   <CcAmount value={candidate.invoice_amount_idr} />
                 </span>
                 {candidate.reasons.length > 0 && (
                   <span
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
-                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere]"
+                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere] max-md:col-span-2 max-md:row-start-3"
                   >
                     {candidate.reasons.join(" · ")}
                   </span>
@@ -314,13 +328,32 @@ export function OpenedTransfer({
   const table = !pair && !nothing && candidates !== null;
   const note =
     pick?.group === "recorded"
-      ? "Linking adds this transfer to the cash-out and dates the invoice; the case does not change. You can reopen this transfer any time from Done today."
+      ? LINK_NOTE
       : nothing
-        ? "Ignoring moves no money. You can reopen this transfer any time from Done today."
+        ? IGNORE_NOTE
         : "Confirming records this payment on the practice, the invoice and the cashout. You can undo it today from Done today. Paid in full, a case waiting for payment moves to On Process.";
   const primaryLabel =
     pick?.group === "recorded" ? "Link payment" : "Confirm payment";
+  // The Ignore button sits in the foot of the pair and the table: say what it is for next to it
+  // (the no-match note already says it).
+  const ignoreHint = !nothing && (pair || table);
   const noteGlyph = pick?.group === "recorded" || nothing ? "undo" : "lock";
+  // A recorded candidate is judged by what the backend says linking would do (money already
+  // attached to the invoice counts); an open one by its balance.
+  const verdict =
+    pick?.group === "recorded" ? linkVerdict(pick.candidate) : null;
+  const fx =
+    pick === null
+      ? null
+      : pick.group === "recorded"
+        ? verdict?.kind === "fx"
+          ? verdict.delta
+          : null
+        : fxDifference(
+            item.amount_idr - (item.applied_idr ?? 0),
+            pick.candidate,
+          );
+  const linkRefused = verdict?.kind === "refused";
   return (
     <section
       data-testid="cc-opened"
@@ -340,17 +373,20 @@ export function OpenedTransfer({
       <div
         className={
           table
-            ? "flex min-h-0 flex-1 flex-col px-7 py-5"
-            : "flex min-h-0 flex-1 flex-col px-7 pb-6 pt-[26px]"
+            ? "flex min-h-0 flex-1 flex-col px-7 py-5 max-md:px-4"
+            : "flex min-h-0 flex-1 flex-col px-7 pb-6 pt-[26px] max-md:px-4"
         }
       >
         {table && (
-          <div className="grid flex-none grid-cols-[1fr_auto] items-center gap-5 rounded-[12px] bg-[var(--cc-wash)] px-[22px] py-3">
-            <div>
+          <div
+            data-testid="cc-bank-box"
+            className="grid flex-none grid-cols-[1fr_auto] items-center gap-5 rounded-[12px] bg-[var(--cc-wash)] px-[22px] py-3 max-[480px]:grid-cols-1 max-[480px]:gap-2 max-[480px]:px-4"
+          >
+            <div className="min-w-0">
               <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
                 From the bank
               </p>
-              <p className="text-sm font-bold">
+              <p data-testid="cc-bank-memo" className="text-sm font-bold [overflow-wrap:anywhere]">
                 {item.description || "(no memo)"}
               </p>
               <p className="text-sm text-[var(--cc-tx-2)]">
@@ -385,7 +421,7 @@ export function OpenedTransfer({
           ) : pair && pick ? (
             <PairView item={item} pick={pick} situation={situation} />
           ) : nothing ? (
-            <div className="grid grid-cols-[1fr_40px_1fr] items-stretch">
+            <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[1fr_40px_1fr] md:gap-0">
               <BankSide item={item} />
               <span className="mx-auto flex h-[30px] w-[30px] items-center justify-center self-center rounded-full bg-[var(--cc-solid)] font-serif text-lg font-semibold leading-none text-[var(--cc-on)]">
                 ≠
@@ -451,10 +487,28 @@ export function OpenedTransfer({
               Cancel
             </button>
             <p className="basis-full text-sm text-[var(--cc-tx-2)]">
-              Ignoring moves no money. You can reopen this transfer any time
-              from Done today.
+              {IGNORE_NOTE}
             </p>
           </div>
+        )}
+
+        {verdict?.kind === "refused" && !formOpen && (
+          <p
+            data-testid="cc-link-refused"
+            className="mt-3 flex-none text-sm text-[var(--state-danger)]"
+          >
+            {refusalSentence(verdict.attached, verdict.excess)}
+          </p>
+        )}
+
+        {fx !== null && pick !== null && !formOpen && (
+          <p
+            data-testid="cc-fx-line"
+            className="mt-3 flex-none text-sm text-[var(--cc-tx-2)]"
+          >
+            FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
+            {rp(100_000)}). The invoice counts as paid.
+          </p>
         )}
 
         {!formOpen && !loading && !failed && candidates !== null && (
@@ -462,15 +516,25 @@ export function OpenedTransfer({
             data-testid="cc-foot"
             className={
               table
-                ? "mt-4 flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-4"
-                : "mt-[26px] flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-[22px]"
+                ? "mt-4 flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-4 max-md:flex-col max-md:items-stretch"
+                : "mt-[26px] flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-[22px] max-md:flex-col max-md:items-stretch"
             }
           >
-            <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-[var(--cc-tx-2)] [text-wrap:pretty]">
-              <CcGlyph name={noteGlyph} className="mt-0.5 h-4 w-4 flex-none" />
-              {note}
-            </p>
-            <div className="ml-auto flex flex-none items-center gap-1">
+            <div className="min-w-0 flex-1 text-sm text-[var(--cc-tx-2)] [text-wrap:pretty]">
+              <p data-testid="cc-note" className="flex items-start gap-2">
+                <CcGlyph
+                  name={noteGlyph}
+                  className="mt-0.5 h-4 w-4 flex-none"
+                />
+                {note}
+              </p>
+              {ignoreHint && (
+                <p data-testid="cc-ignore-note" className="mt-1 pl-6">
+                  {IGNORE_NOTE}
+                </p>
+              )}
+            </div>
+            <div className="ml-auto flex flex-none items-center gap-1 max-md:ml-0 max-md:flex-wrap">
               {pair ? (
                 <>
                   <button
@@ -492,7 +556,7 @@ export function OpenedTransfer({
                   <button
                     type="button"
                     className={CC_PRIMARY}
-                    disabled={locked}
+                    disabled={locked || linkRefused}
                     onClick={situation === "link" ? onLink : onConfirm}
                   >
                     {situation === "link" ? "Link payment" : "Confirm payment"}
@@ -538,7 +602,7 @@ export function OpenedTransfer({
                   <button
                     type="button"
                     className={CC_PRIMARY}
-                    disabled={locked || pick === null}
+                    disabled={locked || pick === null || linkRefused}
                     onClick={pick?.group === "recorded" ? onLink : onConfirm}
                   >
                     {primaryLabel}
