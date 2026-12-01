@@ -221,3 +221,93 @@ describe("OpenedTransfer", () => {
     expect(screen.queryByTestId("cc-fx-line")).toBeNull();
   });
 });
+function renderRecorded(
+  transfer: number,
+  over: Parameters<typeof candidate>[0],
+  onLink = vi.fn(),
+) {
+  const cand = candidate({
+    invoice_amount_idr: INVOICE,
+    balance_idr: INVOICE,
+    fx_tolerance_idr: BAND,
+    reasons: ["exact amount match"],
+    ...over,
+  });
+  const noop = vi.fn();
+  return render(
+    <OpenedTransfer
+      situation="link"
+      item={inboxItem({ amount_idr: transfer })}
+      rowsCount={2}
+      candidates={{
+        txn_id: 1,
+        transfer_amount_idr: transfer,
+        candidates: [],
+        recorded_candidates: [cand],
+      }}
+      loading={false}
+      failed={false}
+      pair={false}
+      nothing={false}
+      pick={{ txnId: 1, group: "recorded", candidate: cand }}
+      ignoreForm={null}
+      reasonOk={false}
+      locked={false}
+      rowError={null}
+      onRetry={noop}
+      onChooseAnother={noop}
+      onPick={noop}
+      onConfirm={noop}
+      onLink={onLink}
+      onSkip={noop}
+      onIgnore={noop}
+      onIgnoreReason={noop}
+      onSendIgnore={noop}
+      onCancelIgnore={noop}
+    />,
+  );
+}
+
+describe("OpenedTransfer, recorded group (what is already attached counts)", () => {
+  it("does not say accepted for a link the backend refuses, and disables Link", () => {
+    // invoice 2.300.000, 1.000.000 already linked, new transfer 2.301.459
+    renderRecorded(2_301_459, {
+      link_gap_idr: -1_001_459,
+      link_allowed: false,
+    });
+    expect(screen.queryByTestId("cc-fx-line")).toBeNull();
+    expect(screen.getByTestId("cc-link-refused")).toHaveTextContent(
+      "This transfer is more than the invoice by Rp 1.001.459, above the allowance.",
+    );
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
+  });
+
+  it("shows the accepted aggregate difference the whole-invoice view would miss", () => {
+    // new transfer 1.301.459 beside 1.000.000 attached: the invoice ends 1.459 over
+    renderRecorded(1_301_459, { link_gap_idr: -1_459, link_allowed: true });
+    expect(screen.getByTestId("cc-fx-line")).toHaveTextContent(
+      "+Rp 1.459 — accepted",
+    );
+    expect(screen.queryByTestId("cc-link-refused")).toBeNull();
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled();
+  });
+
+  it("shows a short aggregate with its sign", () => {
+    renderRecorded(1_288_000, { link_gap_idr: 12_000, link_allowed: true });
+    expect(screen.getByTestId("cc-fx-line")).toHaveTextContent(
+      "\u2212Rp 12.000",
+    );
+  });
+
+  it.each([0, 1_000, -1_000])("no FX line for a gap of %d", (gap) => {
+    renderRecorded(1_300_000, { link_gap_idr: gap, link_allowed: true });
+    expect(screen.queryByTestId("cc-fx-line")).toBeNull();
+  });
+
+  it("an older backend without the fields says nothing and does not block", () => {
+    renderRecorded(2_301_459, {});
+    expect(screen.queryByTestId("cc-fx-line")).toBeNull();
+    expect(screen.queryByTestId("cc-link-refused")).toBeNull();
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled();
+  });
+});

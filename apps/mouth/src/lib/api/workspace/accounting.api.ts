@@ -97,6 +97,10 @@ export interface MatchCandidate {
   balance_idr?: number;
   /** The exchange-rate / bank-charge band of this invoice, in IDR; absent from an older backend. */
   fx_tolerance_idr?: number;
+  /** Recorded candidates only: invoice - attached - this transfer (negative = more than the invoice). */
+  link_gap_idr?: number;
+  /** Recorded candidates only: whether the backend would accept the link (ceiling incl. the band). */
+  link_allowed?: boolean;
 }
 
 export interface MatchCandidatesResponse {

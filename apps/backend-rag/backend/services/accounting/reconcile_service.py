@@ -24,7 +24,11 @@ from decimal import Decimal
 import asyncpg
 
 from backend.services.accounting.companies import company_key_for_account, company_key_for_issuer
-from backend.services.accounting.matcher import EXACT_TOLERANCE_IDR, fx_tolerance_idr
+from backend.services.accounting.matcher import (
+    EXACT_TOLERANCE_IDR,
+    fx_tolerance_idr,
+    matches_net_of_withholding,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -294,19 +298,25 @@ async def confirm_payment(
 
         # 1b'. A bank confirmation naming an invoice settles it within the FX band: more or less
         #      than the invoice by at most fx_tolerance_idr (the exchange rate, bank charges).
-        #      The excess is recorded as a NEGATIVE bank_fee_delta_idr on the audit row (a gain),
-        #      derived here from the invoice and what is now applied, never from the caller.
+        #      The adjustment is derived here from the invoice and what is received on it (the
+        #      paid columns and what the transfers attached to it count), never from the
+        #      caller, and is cumulative: the row records what moves the invoice's standing
+        #      adjustments to the target of its new total (negative = a gain). A caller that
+        #      states withholding or a bank fee states the audit delta itself.
         fx_delta_idr = 0
-        if bank_txn_id is not None and invoice_id is not None and invoice_amount is not None:
-            gap = Decimal(invoice_amount) - (max(prior_paid, invoice_paid_before) + amount_applied_idr)
-            band = fx_tolerance_idr(invoice_amount)
-            if (
-                new_status == "paid"
-                and not pph_withheld_idr
-                and not bank_fee_idr
-                and EXACT_TOLERANCE_IDR < -gap <= band
-            ):
-                fx_delta_idr = int(gap.to_integral_value())
+        if (
+            bank_txn_id is not None
+            and invoice_id is not None
+            and invoice_amount is not None
+            and new_status == "paid"
+            and not pph_withheld_idr
+            and not bank_fee_idr
+        ):
+            attached = Decimal(await conn.fetchval(_ATTACHED_SQL, invoice_id, practice_id))
+            total = max(Decimal(prior_paid), Decimal(invoice_paid_before), attached) + amount_applied_idr
+            pph_expected = int(await conn.fetchval(_PPH_EXPECTED_SQL, invoice_id) or 0)
+            standing = int(await conn.fetchval(_STANDING_FX_SQL, invoice_id, practice_id) or 0)
+            fx_delta_idr = _fx_target(total, Decimal(invoice_amount), pph_expected) - standing
 
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.
@@ -613,6 +623,134 @@ async def _refuse_if_applied(conn: asyncpg.Connection, bank_txn_id: int) -> None
         )
 
 
+# What is attached to one invoice: bank transfers linked or matched to it (what of each is not
+# applied elsewhere) plus confirmations applied here. $1 invoice id, $2 its practice id. Read by
+# link_recorded for its ceiling, by confirm_payment for its FX adjustment and by the candidate list.
+_ATTACHED_SQL = f"""
+    SELECT COALESCE((
+        SELECT SUM(GREATEST(bt.amount_idr - COALESCE((
+            SELECT SUM(r.amount_applied_idr) FROM reconciliation_log r
+            WHERE r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
+              AND NOT COALESCE((r.invoice_ids->>0)::bigint = $1
+                                OR (r.invoice_ids->>0 IS NULL AND r.practice_id = $2),
+                               false)
+        ), 0), 0))
+        FROM bank_transactions bt
+        WHERE bt.reconciled_status IN ('matched', 'manual')
+          AND (bt.matched_invoice_id = $1
+               OR (bt.matched_invoice_id IS NULL AND bt.matched_practice_id = $2))
+    ), 0) + COALESCE((
+        SELECT SUM(r.amount_applied_idr)
+        FROM reconciliation_log r
+        JOIN bank_transactions bt ON bt.id = r.bank_txn_id
+        WHERE {STANDING_CONFIRMATION_SQL}
+          AND COALESCE((r.invoice_ids->>0)::bigint = $1
+                        OR (r.invoice_ids->>0 IS NULL AND r.practice_id = $2),
+                       false)
+          AND NOT COALESCE(bt.reconciled_status IN ('matched', 'manual')
+                           AND (bt.matched_invoice_id = $1
+                                OR (bt.matched_invoice_id IS NULL
+                                    AND bt.matched_practice_id = $2)),
+                           false)
+    ), 0)
+"""
+
+# The FX adjustments in force on one invoice: the bank_fee_delta_idr of its standing
+# confirmations, and of its links whose transfer is still attached (the last link row of the
+# transfer; a reopened or undone row no longer counts). $1 invoice id, $2 its practice id.
+_STANDING_FX_SQL = f"""
+    SELECT COALESCE(SUM(r.bank_fee_delta_idr), 0)::bigint FROM reconciliation_log r
+    WHERE COALESCE((r.invoice_ids->>0)::bigint = $1
+                   OR (r.invoice_ids->>0 IS NULL AND r.practice_id = $2), false)
+      AND (({STANDING_CONFIRMATION_SQL})
+           OR (r.note = '{LINK_NOTE}' AND r.reversal_of_id IS NULL
+               AND r.id = (SELECT max(l.id) FROM reconciliation_log l
+                           WHERE l.bank_txn_id = r.bank_txn_id AND l.note = '{LINK_NOTE}')
+               AND EXISTS (SELECT 1 FROM bank_transactions bt
+                           WHERE bt.id = r.bank_txn_id AND bt.reconciled_status = 'manual'
+                             AND bt.matched_invoice_id = $1)))
+"""
+
+# The recorded withholding of an invoice; the column is read by name so a database without it
+# (an older schema) reads 0.
+_PPH_EXPECTED_SQL = (
+    "SELECT COALESCE((to_jsonb(i)->>'pph_expected_idr')::numeric, 0) FROM invoices i WHERE i.id = $1"
+)
+
+
+def _fx_target(total: Decimal, invoice_amount: Decimal, pph_expected: int) -> int:
+    """The FX adjustment an invoice should stand at once `total` has been received on it.
+
+    POSITIVE = received less than the invoice, NEGATIVE = received more; 0 inside the rounding
+    zone, beyond the band (a real part payment or overpayment) and for a transfer net of the
+    invoice's withholding (the matcher's rule, matches_net_of_withholding: PPh23 wins over FX).
+    """
+    if matches_net_of_withholding(int(total), int(invoice_amount), int(pph_expected or 0)):
+        return 0
+    gap = Decimal(invoice_amount) - Decimal(total)
+    if EXACT_TOLERANCE_IDR < abs(gap) <= fx_tolerance_idr(invoice_amount):
+        return int(gap.to_integral_value())
+    return 0
+
+
+@dataclass
+class LinkPosition:
+    """Where a link of one transfer would leave an invoice (the one calculation of link_recorded)."""
+
+    attached: Decimal
+    total: Decimal  # attached + this transfer
+    cash: Decimal
+    ceiling: Decimal
+    pph_expected: int
+    allowed: bool
+    gap_idr: int  # invoice amount - total: positive = short, negative = more than the invoice
+
+
+async def link_position(
+    conn: asyncpg.Connection,
+    *,
+    invoice_id: int,
+    practice_id: int,
+    invoice_amount: Decimal,
+    transfer_idr: Decimal,
+) -> LinkPosition:
+    attached = Decimal(await conn.fetchval(_ATTACHED_SQL, invoice_id, practice_id))
+    cash = Decimal(await conn.fetchval(_CASH_APPLIED, practice_id))
+    pph = Decimal(await conn.fetchval(_PPH_EXPECTED_SQL, invoice_id) or 0)
+    # Non-cash: the exchange rate and bank charges are accepted, more or less, within the FX
+    # band of the invoice (matcher.fx_tolerance_idr).
+    ceiling = Decimal(invoice_amount) + fx_tolerance_idr(invoice_amount)
+    if cash:
+        # A bank link accounts for previously recorded non-cash money only.
+        ceiling = Decimal(invoice_amount) - pph - cash
+    total = Decimal(transfer_idr) + attached
+    return LinkPosition(
+        attached=attached,
+        total=total,
+        cash=cash,
+        ceiling=ceiling,
+        pph_expected=int(pph),
+        allowed=total <= ceiling,
+        gap_idr=int((Decimal(invoice_amount) - total).to_integral_value()),
+    )
+
+
+async def link_outcome(
+    conn: asyncpg.Connection, *, invoice_id: int, practice_id: int, transfer_idr: int
+) -> LinkPosition | None:
+    """What linking `transfer_idr` to the invoice would do, or None when the invoice has no usable amount."""
+    amount = await conn.fetchval("SELECT amount_idr FROM invoices WHERE id = $1", invoice_id)
+    if amount is None or not Decimal(amount).is_finite():
+        return None
+    return await link_position(
+        conn,
+        invoice_id=invoice_id,
+        practice_id=practice_id,
+        invoice_amount=Decimal(amount),
+        transfer_idr=Decimal(transfer_idr),
+    )
+
+
 async def link_recorded(
     conn: asyncpg.Connection,
     *,
@@ -663,66 +801,26 @@ async def link_recorded(
             await _transfer_company(conn, bank_txn_id), inv["issuer_entity_key"], bank_txn_id, invoice_id
         )
 
-        # The ceiling: what is already attached to this invoice plus this transfer may not
-        # exceed the invoice's exact amount (cents included) by more than the matcher's
-        # tolerance. A transfer attached here counts what of it is not already applied
-        # elsewhere; a confirmation applied here counts even when its transfer is attached
-        # to another invoice or still partly applied (unmatched). A payment confirmed
-        # without naming its invoice is attached to the invoices of its practice.
-        attached = await conn.fetchval(
-            f"""
-            SELECT COALESCE((
-                SELECT SUM(GREATEST(bt.amount_idr - COALESCE((
-                    SELECT SUM(r.amount_applied_idr) FROM reconciliation_log r
-                    WHERE r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
-                      AND NOT COALESCE((r.invoice_ids->>0)::bigint = $1
-                                        OR (r.invoice_ids->>0 IS NULL AND r.practice_id = $2),
-                                       false)
-                ), 0), 0))
-                FROM bank_transactions bt
-                WHERE bt.reconciled_status IN ('matched', 'manual')
-                  AND (bt.matched_invoice_id = $1
-                       OR (bt.matched_invoice_id IS NULL AND bt.matched_practice_id = $2))
-            ), 0) + COALESCE((
-                SELECT SUM(r.amount_applied_idr)
-                FROM reconciliation_log r
-                JOIN bank_transactions bt ON bt.id = r.bank_txn_id
-                WHERE {STANDING_CONFIRMATION_SQL}
-                  AND COALESCE((r.invoice_ids->>0)::bigint = $1
-                                OR (r.invoice_ids->>0 IS NULL AND r.practice_id = $2),
-                               false)
-                  AND NOT COALESCE(bt.reconciled_status IN ('matched', 'manual')
-                                   AND (bt.matched_invoice_id = $1
-                                        OR (bt.matched_invoice_id IS NULL
-                                            AND bt.matched_practice_id = $2)),
-                                   false)
-            ), 0)
-            """,
-            invoice_id,
-            practice_id,
+        # The ceiling (link_position): what is already attached to this invoice plus this transfer
+        # may not exceed the invoice's exact amount (cents included) by more than the FX band.
+        pos = await link_position(
+            conn,
+            invoice_id=invoice_id,
+            practice_id=practice_id,
+            invoice_amount=invoice_amount,
+            transfer_idr=Decimal(bank["amount_idr"]),
         )
-        # Non-cash: the exchange rate and bank charges are accepted, more or less, within the
-        # FX band of the invoice (matcher.fx_tolerance_idr).
-        fx_band = fx_tolerance_idr(invoice_amount)
-        ceiling = Decimal(invoice_amount) + fx_band
-        cash = await conn.fetchval(_CASH_APPLIED, practice_id)
-        if cash:
-            # A bank link accounts for previously recorded non-cash money only.
-            withheld = await conn.fetchval(
-                "SELECT COALESCE(pph_expected_idr, 0) FROM invoices WHERE id=$1", invoice_id
-            )
-            ceiling = Decimal(invoice_amount) - withheld - cash
-        if Decimal(bank["amount_idr"]) + Decimal(attached) > ceiling:
+        if not pos.allowed:
             raise ReconcileError(
                 f"bank transaction {bank_txn_id} would exceed the amount of invoice {invoice_id}"
             )
-        # What the link leaves inside the band is recorded as confirm_payment records it:
+        # The FX adjustment is cumulative: this row records what moves the invoice's standing
+        # adjustments (confirmations and links still in force) to the target of its new total.
         # POSITIVE = received less than the invoice, NEGATIVE = received more.
         fx_delta_idr = 0
-        if not cash:
-            gap = Decimal(invoice_amount) - Decimal(bank["amount_idr"]) - Decimal(attached)
-            if EXACT_TOLERANCE_IDR < abs(gap) <= fx_band:
-                fx_delta_idr = int(gap.to_integral_value())
+        if not pos.cash:
+            standing = int(await conn.fetchval(_STANDING_FX_SQL, invoice_id, practice_id) or 0)
+            fx_delta_idr = _fx_target(pos.total, invoice_amount, pos.pph_expected) - standing
 
         await conn.execute(
             """

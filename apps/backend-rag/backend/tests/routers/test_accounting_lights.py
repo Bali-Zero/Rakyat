@@ -449,7 +449,16 @@ def test_inbox_classification_runs_off_the_event_loop(mock_db_pool, monkeypatch)
 # ── A7: what exists does not change ──────────────────────────────────────────────────────
 
 
-def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db_pool) -> None:
+def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
+    mock_db_pool, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
+        assert (invoice_id, practice_id, transfer_idr) == (21, 210, 4_000_000)
+        return SimpleNamespace(gap_idr=-1_459, allowed=True)
+
+    monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(
         return_value={
@@ -486,7 +495,14 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db
         }
     ]
     assert body["recorded_candidates"] == [
-        {**body["candidates"][0], "invoice_id": 21, "practice_id": 210}
+        {
+            **body["candidates"][0],
+            "invoice_id": 21,
+            "practice_id": 210,
+            # what linking this transfer would do, from the calculation link_recorded runs
+            "link_gap_idr": -1_459,
+            "link_allowed": True,
+        }
     ]
     sqls = [c.args[0] for c in conn.fetch.await_args_list]
     assert "<> 'paid'" in sqls[0] and "= 'paid'" in sqls[1] and "<> 'paid'" not in sqls[1]

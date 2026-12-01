@@ -21,9 +21,13 @@ from backend.services.accounting.matcher import (
     rank_candidates,
 )
 from backend.services.accounting.reconcile_service import (
+    _STANDING_FX_SQL,
     ReconcileError,
     confirm_payment,
+    link_outcome,
     link_recorded,
+    reopen_transaction,
+    undo_confirmation,
 )
 from backend.tests.services.test_accounting_lights_actions_integration import (
     _bank,
@@ -164,7 +168,6 @@ async def _fee_deltas(conn, tx) -> list[int]:
         (1_000, 0),  # exact zone: no difference recorded
         (0, 0),
         (-12_000, 12_000),  # received less: positive
-        (-46_000, 46_000),
     ],
 )
 async def test_link_accepts_a_difference_inside_the_band(db, extra, delta) -> None:
@@ -212,7 +215,7 @@ async def test_link_cash_branch_keeps_its_ceiling(db) -> None:
     await db.execute(
         "INSERT INTO weekly_cashout (movement_date, direction, type, amount_idr, linked_practice_id,"
         " linked_invoice_id, payment_method, recorded_by)"
-        " VALUES ($1, 'in', 'invoice_payment', 1_000_000, $2, $3, 'cash', $4)",
+        " VALUES ($1, 'in', 'invoice_payment', 1000000, $2, $3, 'cash', $4)",
         date(2026, 6, 20),
         pid,
         iid,
@@ -294,3 +297,132 @@ async def test_confirm_beyond_the_band_is_unchanged_partial_and_the_excess_stays
         await db.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id = $1", over)
     ) == "unmatched"
     assert await _fee_deltas(db, over) == [0]
+
+# ── withholding wins over FX, on the server too ──────────────────────────────────────────
+
+
+async def _with_pph(db, pph: int | None):
+    await db.execute("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pph_expected_idr BIGINT")
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    if pph is not None:
+        await db.execute("UPDATE invoices SET pph_expected_idr = $2 WHERE id = $1", iid, pph)
+    return pid, iid
+
+
+@pytest.mark.parametrize(
+    ("pph", "transfer", "delta"),
+    [
+        (46_000, 2_254_000, 0),  # the invoice's own withholding: PPh23, never an FX fee
+        (46_000, 2_254_999, 0),  # inside the matcher's rounding zone of the net amount
+        (None, 2_254_000, 0),  # no withholding recorded: the matcher assumes 2%
+        (30_000, 2_270_000, 0),  # a recorded 30_000 withholding
+        (30_000, 2_254_000, 46_000),  # not the net of THIS invoice: short by 46_000
+    ],
+)
+async def test_link_gives_withholding_precedence_over_an_fx_fee(db, pph, transfer, delta) -> None:
+    pid, iid = await _with_pph(db, pph)
+    tx = await _bank(db, amount=transfer)
+    await _link(db, tx, pid, iid)
+    assert await _fee_deltas(db, tx) == [delta]
+
+
+# ── the adjustment is cumulative: the standing sum always equals the target ──────────────
+
+
+async def _standing(db, iid, pid) -> int:
+    return int(await db.fetchval(_STANDING_FX_SQL, iid, pid))
+
+
+async def test_a_link_after_a_confirmation_records_only_the_new_part(db) -> None:
+    pid, iid = await _practice(db, "unpaid", amount=INVOICE)
+    first = await _bank(db, amount=INVOICE + 1_459)
+    await _confirm(db, first, pid, iid, INVOICE + 1_459)
+    second = await _bank(db, amount=2_000)
+    await _link(db, second, pid, iid)
+    assert await _fee_deltas(db, first) == [-1_459]
+    assert await _fee_deltas(db, second) == [-2_000]
+    assert await _standing(db, iid, pid) == -3_459  # the real excess, once
+
+
+async def test_two_short_links_leave_the_final_shortfall_only(db) -> None:
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    first = await _bank(db, amount=2_280_000)
+    second = await _bank(db, amount=10_000)
+    await _link(db, first, pid, iid)
+    await _link(db, second, pid, iid)
+    assert await _fee_deltas(db, first) == [20_000]
+    assert await _fee_deltas(db, second) == [-10_000]
+    assert await _standing(db, iid, pid) == 10_000
+
+
+async def test_a_receipt_that_closes_the_gap_writes_the_reversing_amount(db) -> None:
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await _link(db, await _bank(db, amount=2_280_000), pid, iid)
+    last = await _bank(db, amount=20_000)
+    await _link(db, last, pid, iid)
+    assert await _fee_deltas(db, last) == [-20_000]
+    assert await _standing(db, iid, pid) == 0
+
+
+async def test_a_confirmation_after_a_link_is_cumulative_too(db) -> None:
+    pid, iid = await _practice(db, "unpaid", amount=INVOICE)
+    await db.execute("UPDATE practices SET payment_status = 'paid' WHERE id = $1", pid)
+    await _link(db, await _bank(db, amount=INVOICE + 1_459), pid, iid)
+    again = await _bank(db, amount=2_000)
+    await _confirm(db, again, pid, iid, 2_000)
+    assert await _fee_deltas(db, again) == [-2_000]
+    assert await _standing(db, iid, pid) == -3_459
+
+
+async def test_a_reopened_link_stops_counting_and_the_next_link_starts_again(db) -> None:
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    tx = await _bank(db, amount=INVOICE + 1_459)
+    await _link(db, tx, pid, iid)
+    assert await _standing(db, iid, pid) == -1_459
+    await reopen_transaction(db, bank_txn_id=tx, reopened_by=WHO)
+    assert await _standing(db, iid, pid) == 0
+    await _link(db, tx, pid, iid)
+    assert await _fee_deltas(db, tx) == [-1_459, 0, -1_459]  # link, reopen, link again
+    assert await _standing(db, iid, pid) == -1_459
+
+
+async def test_an_undone_confirmation_stops_counting(db) -> None:
+    pid, iid = await _practice(db, "unpaid", amount=INVOICE)
+    tx = await _bank(db, amount=INVOICE + 1_459)
+    await _confirm(db, tx, pid, iid, INVOICE + 1_459)
+    assert await _standing(db, iid, pid) == -1_459
+    await undo_confirmation(db, bank_txn_id=tx, undone_by=WHO)
+    assert await _standing(db, iid, pid) == 0
+    await db.execute("UPDATE practices SET payment_status = 'paid' WHERE id = $1", pid)
+    other = await _bank(db, amount=INVOICE + 2_000)
+    await _link(db, other, pid, iid)
+    assert await _fee_deltas(db, other) == [-2_000]
+    assert await _standing(db, iid, pid) == -2_000
+
+
+# ── the outcome the candidate list shows is the one link_recorded applies ────────────────
+
+
+@pytest.mark.parametrize(
+    ("transfer", "allowed", "gap"),
+    [
+        (2_301_459, False, -1_001_459),  # 1_000_000 already attached: above the band
+        (1_301_459, True, -1_459),  # an accepted aggregate difference
+        (1_300_000, True, 0),
+        (1_346_000, True, -46_000),  # the edge of the band
+        (1_346_001, False, -46_001),
+    ],
+)
+async def test_the_candidate_outcome_counts_what_is_already_attached(
+    db, transfer, allowed, gap
+) -> None:
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await _link(db, await _bank(db, amount=1_000_000), pid, iid)
+    outcome = await link_outcome(db, invoice_id=iid, practice_id=pid, transfer_idr=transfer)
+    assert (outcome.allowed, outcome.gap_idr) == (allowed, gap)
+    tx = await _bank(db, amount=transfer)
+    if allowed:
+        await _link(db, tx, pid, iid)
+    else:
+        with pytest.raises(ReconcileError, match="would exceed"):
+            await _link(db, tx, pid, iid)

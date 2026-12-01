@@ -53,6 +53,20 @@ def fx_tolerance_idr(invoice_amount_idr: int | Decimal | None) -> int:
     return max(EXACT_TOLERANCE_IDR, min(share, FX_TOLERANCE_CAP_IDR))
 
 
+def withheld_net_amount(invoice_amount_idr: int, pph_expected_idr: int = 0) -> int:
+    """What a client transfers net of PPh23: the invoice less the recorded withholding, or 2%."""
+    expected_wh = pph_expected_idr or round(invoice_amount_idr * PPH23_RATE)
+    return invoice_amount_idr - expected_wh
+
+
+def matches_net_of_withholding(
+    transfer_idr: int, invoice_amount_idr: int, pph_expected_idr: int = 0
+) -> bool:
+    """The matcher's "net" rule, one definition: within the rounding zone of the net amount."""
+    net_expected = withheld_net_amount(invoice_amount_idr, pph_expected_idr)
+    return abs(transfer_idr - net_expected) <= EXACT_TOLERANCE_IDR
+
+
 def _fx_reason(delta: int) -> str:
     """"FX difference +1.459" / "FX difference −12.000": Indonesian thousand dots, sign shown."""
     sign = "+" if delta >= 0 else "\u2212"
@@ -136,9 +150,8 @@ def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[st
     # explicitly-recorded pph_expected). transfer ~= amount - withholding.
     # Only on an unpaid invoice: the withholding is reckoned on the whole invoice.
     if inv.paid_idr == 0:
-        expected_wh = inv.pph_expected_idr or round(inv.amount_idr * PPH23_RATE)
-        net_expected = inv.amount_idr - expected_wh
-        if abs(transfer_idr - net_expected) <= EXACT_TOLERANCE_IDR:
+        if matches_net_of_withholding(transfer_idr, inv.amount_idr, inv.pph_expected_idr):
+            expected_wh = inv.amount_idr - withheld_net_amount(inv.amount_idr, inv.pph_expected_idr)
             reasons.append(f"matches amount net of PPh23 (withheld ~{expected_wh:,} IDR)")
             return 0.6, reasons, delta, True, "net"
 
