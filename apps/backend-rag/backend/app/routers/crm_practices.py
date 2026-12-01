@@ -3432,44 +3432,53 @@ async def put_practice_situation(
     key: str = Path(..., pattern=r"^[a-z][a-z0-9_]{1,39}$"),
     payload: SituationAnswer = Body(...),
     current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """Confirm one answer about the case; the card rows it turns on become slots (admin, creator
     or assignee). An answer adds, it never removes: slots that no longer apply are reported.
+
+    The practice is locked before access is decided: visibility and ownership are read on the
+    locked row, so a reassignment committed while the request waited is seen.
 
     A request that is not well-formed (a key that is not a lowercase identifier, a body without a
     string ``value`` of 1 to 100 characters) gets the framework's own 422; the codes of the
     service are for well-formed requests."""
     try:
         async with db_pool.acquire() as conn:
-            practice = await conn.fetchrow(
-                "SELECT id, created_by, assigned_to FROM practices WHERE id = $1",
-                practice_id,
-            )
-            if not practice:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, practice.get("created_by"), practice.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
+            async with conn.transaction():
+                practice = await conn.fetchrow(
+                    "SELECT id, created_by, assigned_to FROM practices WHERE id = $1 FOR UPDATE",
                     practice_id,
-                    current_user,
-                    "You don't have permission to answer for this practice",
                 )
+                if not practice:
+                    raise HTTPException(status_code=404, detail="Practice not found")
 
-            try:
-                result = await answer_situation(
-                    conn, practice_id, key, payload.value, current_user.get("email", "system")
+                await require_visible_process(conn, practice_id, session_user)
+
+                user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                    current_user, practice.get("created_by"), practice.get("assigned_to")
                 )
-            except CardDocumentRefused as refused:
-                if refused.code == "practice_not_found":
-                    raise HTTPException(status_code=404, detail="Practice not found") from refused
-                raise HTTPException(
-                    status_code=422 if refused.code == "invalid_answer" else 409,
-                    detail={"code": refused.code, "message": refused.message},
-                ) from refused
+                if not user_is_admin and not (created_by_match or assigned_to_match):
+                    _deny_practice_mutation(
+                        practice_id,
+                        current_user,
+                        "You don't have permission to answer for this practice",
+                    )
+
+                try:
+                    result = await answer_situation(
+                        conn, practice_id, key, payload.value, current_user.get("email", "system")
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=422 if refused.code == "invalid_answer" else 409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
 
         added = result["added"]
         logger.info("Situation answered on practice %s: %s slots added", practice_id, len(added))

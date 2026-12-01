@@ -59,11 +59,30 @@ def _result(added: list[dict] | None = None) -> dict[str, Any]:
     }
 
 
+class FakeTransaction:
+    """Records when the transaction block is entered and left, and whether it ended on an error."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    async def __aenter__(self) -> FakeTransaction:
+        self.events.append("tx_enter")
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        self.events.append("tx_rollback" if exc_type else "tx_commit")
+        return False
+
+
 class FakeConn:
-    def __init__(self) -> None:
+    def __init__(self, events: list[str] | None = None) -> None:
         self.queries: list[tuple[str, tuple]] = []
+        self.events: list[str] = [] if events is None else events
         self.visible = True
         self.exists = True
+
+    def transaction(self) -> FakeTransaction:
+        return FakeTransaction(self.events)
 
     def sql_like(self, fragment: str) -> list[tuple[str, tuple]]:
         return [q for q in self.queries if fragment in q[0]]
@@ -71,6 +90,7 @@ class FakeConn:
     async def fetchval(self, sql: str, *args: Any) -> Any:
         self.queries.append((sql, args))
         if "FROM practices p WHERE p.id" in sql:
+            self.events.append("visible")
             owners = args[1] if len(args) > 1 else None
             if owners is not None and not owners:
                 return None
@@ -80,6 +100,7 @@ class FakeConn:
     async def fetchrow(self, sql: str, *args: Any) -> Any:
         self.queries.append((sql, args))
         if "created_by, assigned_to" in sql:
+            self.events.append("lock" if "FOR UPDATE" in sql else "read")
             if not self.exists:
                 return None
             return {"id": 7, "created_by": CREATOR, "assigned_to": ASSIGNEE}
@@ -102,6 +123,15 @@ class World:
         self.auth_type: str | None = None
         self.service = AsyncMock(return_value=_result())
         self.cache = AsyncMock()
+        self.events = self.conn.events
+
+    async def _service(self, *args: Any, **kwargs: Any) -> Any:
+        self.events.append("service")
+        return await self.service(*args, **kwargs)
+
+    async def _cache(self, *args: Any, **kwargs: Any) -> Any:
+        self.events.append("cache")
+        return await self.cache(*args, **kwargs)
 
     def put(self, body: Any = None, practice_id: int = 7, url: str = URL) -> Any:
         from backend.app.routers.crm_practices import router
@@ -118,8 +148,8 @@ class World:
         app.dependency_overrides[get_current_user] = lambda: self.user
         app.dependency_overrides[get_database_pool] = lambda: FakePool(self.conn)
         with (
-            patch("backend.app.routers.crm_practices.answer_situation", new=self.service),
-            patch("backend.app.routers.crm_practices.invalidate_cache", new=self.cache),
+            patch("backend.app.routers.crm_practices.answer_situation", new=self._service),
+            patch("backend.app.routers.crm_practices.invalidate_cache", new=self._cache),
         ):
             return TestClient(app).put(
                 url.format(practice_id), json={"value": VALUE} if body is None else body
@@ -288,3 +318,77 @@ def test_a_failure_of_the_service_is_a_500_that_names_nothing(
     assert VALUE not in response.text and "example.test" not in response.text
     blob = "\n".join(r.getMessage() + repr(r.__dict__) for r in caplog.records)
     assert VALUE not in blob and "example.test" not in blob
+
+
+def test_the_practice_is_locked_inside_a_transaction_before_anything_is_decided(
+    world: World,
+) -> None:
+    assert world.put().status_code == 200
+    # entry dependency (visible), then: transaction, lock, visibility again, service, commit, cache
+    assert world.events == [
+        "visible",
+        "tx_enter",
+        "lock",
+        "visible",
+        "service",
+        "tx_commit",
+        "cache",
+    ]
+    lock = world.conn.sql_like("created_by, assigned_to")
+    assert len(lock) == 1 and "FOR UPDATE" in lock[0][0] and lock[0][1] == (7,)
+
+
+def test_the_ownership_is_decided_on_the_row_read_under_the_lock(world: World) -> None:
+    world.user = _user(OUTSIDER)
+    assert world.put().status_code == 403
+    assert world.events == ["visible", "tx_enter", "lock", "visible", "tx_rollback"]
+
+
+def test_the_visibility_is_asked_again_on_the_same_connection_with_the_session_user(
+    world: World,
+) -> None:
+    seen: list[tuple[Any, int, dict]] = []
+
+    async def spy(conn: Any, practice_id: int, user: dict) -> None:
+        seen.append((conn, practice_id, user))
+        world.events.append("recheck")
+
+    world.auth_type = "jwt_header"
+    with patch("backend.app.routers.crm_practices.require_visible_process", new=spy):
+        assert world.put().status_code == 200
+    assert len(seen) == 1
+    conn, practice_id, user = seen[0]
+    assert conn is world.conn and practice_id == 7
+    assert user["email"] == CREATOR and user["auth_method"] == "jwt_header"
+    order = [world.events.index(name) for name in ("lock", "recheck", "service")]
+    assert order == sorted(order)
+
+
+def test_a_404_from_the_recheck_under_the_lock_stops_before_the_service(world: World) -> None:
+    from fastapi import HTTPException
+
+    async def gone(conn: Any, practice_id: int, user: dict) -> None:
+        world.events.append("recheck")
+        raise HTTPException(404, "Practice not found")
+
+    with patch("backend.app.routers.crm_practices.require_visible_process", new=gone):
+        response = world.put()
+    assert response.status_code == 404
+    assert world.events == ["visible", "tx_enter", "lock", "recheck", "tx_rollback"]
+    world.service.assert_not_awaited()
+    world.cache.assert_not_awaited()
+
+
+def test_a_refusal_of_the_service_rolls_the_transaction_back_and_clears_nothing(
+    world: World,
+) -> None:
+    world.service.side_effect = CardDocumentRefused("practice_closed", "Closed")
+    assert world.put().status_code == 409
+    assert world.events[-2:] == ["service", "tx_rollback"]
+    assert "cache" not in world.events
+
+
+def test_the_cache_is_cleared_only_after_the_transaction_has_ended(world: World) -> None:
+    assert world.put().status_code == 200
+    assert world.events.index("tx_commit") < world.events.index("cache")
+    assert world.events.index("service") < world.events.index("tx_commit")

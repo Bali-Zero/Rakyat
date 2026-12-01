@@ -13,12 +13,16 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import asyncpg
 import pytest
+from fastapi import HTTPException
 
 from backend.app.core.config import settings
+from backend.app.routers.crm_practices import SituationAnswer, put_practice_situation
 from backend.services.crm.card_documents import CardDocumentRefused, add_card_document
 from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 
@@ -29,6 +33,7 @@ MARK = "-- === ROLLBACK ==="
 SCHEMA = "zz_situation_write"
 REAL_SCHEMA = "zz_situation_write_real"
 CONCURRENT_SCHEMA = "zz_situation_write_conc"
+ROUTE_SCHEMA = "zz_situation_write_route"
 MIGRATION_FILES = (
     "396_service_cards.sql",
     "405_service_cards_held_batch_1.sql",
@@ -65,6 +70,7 @@ MERP = "kitap_dependent_merp"
 INTERN = "visa_c22_internship_60d"
 USER = "staff@example.test"
 OLD = "2020-01-01 00:00:00+00"
+OLD_AT = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
 DDL = """
 CREATE TABLE {s}.practice_types (id serial PRIMARY KEY, code varchar UNIQUE, is_active boolean);
@@ -73,6 +79,8 @@ CREATE TABLE {s}.practices (
     practice_type_id integer REFERENCES {s}.practice_types(id),
     status varchar(50) NOT NULL DEFAULT 'in_progress',
     client_notification_sent boolean DEFAULT false,
+    created_by varchar(255),
+    assigned_to varchar(255),
     updated_at timestamptz DEFAULT now()
 );
 CREATE TABLE {s}.practice_required_documents (
@@ -191,7 +199,8 @@ async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_on
     assert first["no_longer_applies"] == []
     assert (first["key"], first["value"]) == ("holder_permit_kind", "family_spouse")
     assert await _slots(db_tx, practice) == FAMILY_SPOUSE
-    assert (await _practice_row(db_tx, practice))[1] is False
+    _status, notified, touched = await _practice_row(db_tx, practice)
+    assert notified is False and touched > OLD_AT
     read = await situation_for_practice(db_tx, practice)
     (permit,) = read["questions"]
     assert (permit["value"], permit["source"]) == ("family_spouse", "confirmed")
@@ -202,7 +211,8 @@ async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_on
     second = await _put(db_tx, practice, "holder_permit_kind", "family_child")
     assert _keys(second) == ["birth_certificate"]
     assert await _slots(db_tx, practice) == [*FAMILY_SPOUSE, "birth_certificate"]
-    assert (await _practice_row(db_tx, practice))[1] is False
+    _status, notified, touched = await _practice_row(db_tx, practice)
+    assert notified is False and touched > OLD_AT
     read = await situation_for_practice(db_tx, practice)
     assert _offered(read, "holder_permit_kind", "family_child") == []
     assert _offered(read, "holder_permit_kind", "family_spouse") == []
@@ -225,19 +235,18 @@ async def test_a_limited_work_permit_adds_both_work_rows_a_permanent_one_adds_on
 async def test_the_label_and_the_client_text_of_a_slot_are_the_cards(db_tx, monkeypatch) -> None:
     await _world(db_tx, monkeypatch)
     practice = await _practice(db_tx, OTHER)
-    result = await _put(db_tx, practice, "holder_permit_kind", "investor")
     card = {
-        r["document_type"]: r
+        r["document_type"]: (r["label"], r["client_text"])
         for r in await db_tx.fetch(
             "SELECT d.document_type, d.label, d.client_text FROM service_card_documents d "
             "JOIN practice_types pt ON pt.id = d.practice_type_id WHERE pt.code = $1",
             OTHER,
         )
     }
+    result = await _put(db_tx, practice, "holder_permit_kind", "investor")
     assert _keys(result) == ["establishment_decree", "company_nib", "company_npwp"]
     for slot in result["added"]:
-        want = card[slot["document_type"]]
-        assert (slot["document_label"], slot["description"]) == (want["label"], want["client_text"])
+        assert (slot["document_label"], slot["description"]) == card[slot["document_type"]]
         assert slot["is_required"] is True and slot["created_by"] == USER
         assert slot["practice_id"] == practice
     stored = await db_tx.fetch(
@@ -377,7 +386,7 @@ async def test_changing_an_answer_adds_the_new_rows_and_reports_the_old_ones(
     await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
     # Two kinds of "has a file": the client uploaded through the slot, or a document is linked.
     await db_tx.execute(
-        "UPDATE practice_required_documents SET uploaded_by_client = true, status = 'uploaded' "
+        "UPDATE practice_required_documents SET uploaded_by_client = true "
         "WHERE practice_id = $1 AND document_type = 'family_member_passport'",
         practice,
     )
@@ -391,6 +400,12 @@ async def test_changing_an_answer_adds_the_new_rows_and_reports_the_old_ones(
         "AND document_type IN ('family_member_passport', 'family_member_permit') ORDER BY id",
         practice,
     )
+    # Each of the two is the ONLY thing that says "has a file": both stay pending, so neither the
+    # status test nor the other half of the file test can hide the half under test.
+    assert [(r["uploaded_by_client"], r["uploaded_file_id"], r["status"]) for r in frozen] == [
+        (True, None, "pending"),
+        (False, 41, "pending"),
+    ]
     label = await db_tx.fetchval(
         "SELECT document_label FROM practice_required_documents "
         "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
@@ -511,6 +526,67 @@ async def test_a_row_already_on_the_practice_is_neither_doubled_nor_rewritten(
         practice,
     )
     assert dict(after) == dict(before)
+
+
+@pytest.mark.asyncio
+async def test_between_the_two_confirmations_the_read_says_what_is_still_missing(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+
+    def needs(read: dict, key: str, answer: str) -> dict[str, list[str]]:
+        (question,) = [q for q in read["questions"] if q["key"] == key]
+        return {a["document_type"]: a["also_needs"] for a in question["adds"][answer]}
+
+    before = await situation_for_practice(db_tx, practice)
+    assert needs(before, "applicant_age", "unmarried_minor") == {
+        "birth_certificate": ["family_tie"]
+    }
+
+    await _put(db_tx, practice, "family_tie", "child")
+    read = await situation_for_practice(db_tx, practice)
+    # The age answers of a minor now add the birth certificate with nothing else to wait for.
+    assert needs(read, "applicant_age", "unmarried_minor") == {"birth_certificate": []}
+    assert needs(read, "applicant_age", "married_minor")["birth_certificate"] == []
+    # The confirmed tie still lists the row, and says it waits for the age and nothing else.
+    assert needs(read, "family_tie", "child")["birth_certificate"] == ["applicant_age"]
+    assert await _slots(db_tx, practice) == []
+
+
+# ------------------------------------------------------------------ one answer, all or nothing
+
+
+@pytest.mark.asyncio
+async def test_a_failure_on_the_second_slot_leaves_the_whole_footprint_as_it_was(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    await db_tx.execute(
+        """
+        CREATE FUNCTION zz_refuse_nib() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.document_type = 'company_nib' THEN RAISE EXCEPTION 'zz_refused'; END IF;
+            RETURN NEW;
+        END $$
+        """
+    )
+    await db_tx.execute(
+        "CREATE TRIGGER zz_refuse_nib BEFORE INSERT ON practice_required_documents "
+        "FOR EACH ROW EXECUTE FUNCTION zz_refuse_nib()"
+    )
+    practice = await _practice(db_tx, OTHER)
+    await _rewind(db_tx, practice)
+    before = await _footprint(db_tx, practice)
+    # The investor answer inserts establishment_decree first, then company_nib, which fails.
+    with pytest.raises(asyncpg.PostgresError, match="zz_refused"):
+        await _put(db_tx, practice, "holder_permit_kind", "investor")
+    assert await _footprint(db_tx, practice) == before
+    answers = await db_tx.fetchval(
+        "SELECT count(*) FROM practice_situation WHERE practice_id = $1", practice
+    )
+    assert before[1] == [] and answers == 0
+    assert (await _practice_row(db_tx, practice))[1:] == (True, OLD_AT)
 
 
 # ------------------------------------------------------------------ refusals write nothing
@@ -652,19 +728,21 @@ def _url() -> str:
 
 
 async def _both_waiting_on_a_lock(setup, pids: list[int], tasks: list) -> None:
-    """Wait (bounded) until both backends are blocked on a lock; fail if an answer ends first."""
+    """Wait (bounded) until both backends wait on a lock inside the service's own lock query
+    (``... FOR UPDATE`` on the practice), not on the INSERT of the answer; fail if an answer ends
+    first. Without the service's lock the helper fails by itself, whatever the scheduling."""
     for _ in range(200):
         if any(task.done() for task in tasks):
             raise AssertionError("an answer finished without waiting for the practice lock")
         waiting = await setup.fetchval(
             "SELECT count(*) FROM pg_stat_activity "
-            "WHERE pid = ANY($1::int[]) AND wait_event_type = 'Lock'",
+            "WHERE pid = ANY($1::int[]) AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
             pids,
         )
         if waiting == 2:
             return
         await asyncio.sleep(0.05)
-    raise AssertionError("the two answers never both waited on the practice lock")
+    raise AssertionError("the two answers never both waited on FOR UPDATE of the practice")
 
 
 @pytest.mark.asyncio
@@ -717,16 +795,163 @@ async def test_two_concurrent_answers_on_one_practice_end_with_each_slot_once(mo
         await setup.close()
 
 
-async def _build_committed(conn: asyncpg.Connection) -> None:
-    await conn.execute(f"CREATE SCHEMA {CONCURRENT_SCHEMA}")
-    await conn.execute(f"SET search_path TO {CONCURRENT_SCHEMA}, public")
-    await conn.execute(DDL.format(s=CONCURRENT_SCHEMA))
+async def _build_committed(conn: asyncpg.Connection, schema: str = CONCURRENT_SCHEMA) -> None:
+    await conn.execute(f"CREATE SCHEMA {schema}")
+    await conn.execute(f"SET search_path TO {schema}, public")
+    await conn.execute(DDL.format(s=schema))
     await conn.executemany(
-        f"INSERT INTO {CONCURRENT_SCHEMA}.practice_types (code, is_active) VALUES ($1, true)",
+        f"INSERT INTO {schema}.practice_types (code, is_active) VALUES ($1, true)",
         [(code,) for code in CODES],
     )
     for name in MIGRATION_FILES:
         await conn.execute(_forward(name))
+
+
+# ------------------------------------------------------------------ the route decides under the lock
+
+MEMBER_A = "member.a@example.test"
+MEMBER_B = "member.b@example.test"
+CREATOR_OF = "creator@example.test"
+
+
+async def _wait_for_the_route_lock(setup, pid: int, task) -> None:
+    """Wait (bounded) until the route's backend waits on a lock inside a FOR UPDATE query."""
+    for _ in range(200):
+        if task.done():
+            raise AssertionError("the PUT ended without waiting for the practice lock")
+        waiting = await setup.fetchval(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE pid = $1 AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
+            pid,
+        )
+        if waiting == 1:
+            return
+        await asyncio.sleep(0.05)
+    seen = await setup.fetchrow(
+        "SELECT state, wait_event_type, wait_event, pg_blocking_pids(pid) AS blocked_by, "
+        "left(query, 90) AS query FROM pg_stat_activity WHERE pid = $1",
+        pid,
+    )
+    raise AssertionError(f"the PUT never waited on FOR UPDATE of the practice; last seen {seen}")
+
+
+async def _put_while_the_practice_is_locked(monkeypatch, reassign_to: str | None):
+    """Member A (the assignee) sends the PUT while another transaction holds the practice locked;
+    that transaction then optionally reassigns the practice and commits. Returns what happened."""
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", ARMED)
+    setup = await asyncpg.connect(_url())
+    pool = None
+    holder = None
+    cache = AsyncMock()
+    try:
+        await setup.execute(f"DROP SCHEMA IF EXISTS {ROUTE_SCHEMA} CASCADE")
+        await _build_committed(setup, ROUTE_SCHEMA)
+        practice = await setup.fetchval(
+            f"INSERT INTO {ROUTE_SCHEMA}.practices "
+            f"(practice_type_id, created_by, assigned_to, client_notification_sent, updated_at) "
+            f"VALUES ((SELECT id FROM {ROUTE_SCHEMA}.practice_types WHERE code = $1), $2, $3, "
+            f"true, '{OLD}') RETURNING id",
+            OTHER,
+            CREATOR_OF,
+            MEMBER_A,
+        )
+        pool = await asyncpg.create_pool(
+            _url(),
+            min_size=1,
+            max_size=1,
+            server_settings={"search_path": f"{ROUTE_SCHEMA},public"},
+        )
+        async with pool.acquire() as probe:
+            pid = probe.get_server_pid()
+        member = {
+            "id": "id-a",
+            "email": MEMBER_A,
+            "role": "team",
+            "full_name": "Fixture",
+            "auth_method": "jwt_header",
+        }
+        holder = setup.transaction()
+        await holder.start()
+        await setup.fetchval(
+            f"SELECT id FROM {ROUTE_SCHEMA}.practices WHERE id = $1 FOR UPDATE", practice
+        )
+        with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
+            task = asyncio.create_task(
+                put_practice_situation(
+                    practice_id=practice,
+                    key="holder_permit_kind",
+                    payload=SituationAnswer(value="family_spouse"),
+                    current_user=member,
+                    session_user=member,
+                    db_pool=pool,
+                )
+            )
+            try:
+                await _wait_for_the_route_lock(setup, pid, task)
+                if reassign_to:
+                    await setup.execute(
+                        f"UPDATE {ROUTE_SCHEMA}.practices SET assigned_to = $2 WHERE id = $1",
+                        practice,
+                        reassign_to,
+                    )
+            finally:
+                await holder.commit()
+                holder = None
+                outcome = (await asyncio.gather(task, return_exceptions=True))[0]
+        left = await setup.fetchrow(
+            f"SELECT client_notification_sent, updated_at, assigned_to "
+            f"FROM {ROUTE_SCHEMA}.practices WHERE id = $1",
+            practice,
+        )
+        answers = await setup.fetchval(
+            f"SELECT count(*) FROM {ROUTE_SCHEMA}.practice_situation WHERE practice_id = $1",
+            practice,
+        )
+        slots = await setup.fetch(
+            f"SELECT document_type FROM {ROUTE_SCHEMA}.practice_required_documents "
+            f"WHERE practice_id = $1 ORDER BY id",
+            practice,
+        )
+        return outcome, left, answers, [r["document_type"] for r in slots], cache
+    finally:
+        if holder is not None:
+            await holder.rollback()
+        if pool is not None:
+            await pool.close()
+        await setup.execute(f"DROP SCHEMA IF EXISTS {ROUTE_SCHEMA} CASCADE")
+        await setup.close()
+
+
+@pytest.mark.asyncio
+async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_nothing(
+    monkeypatch,
+) -> None:
+    outcome, left, answers, slots, cache = await _put_while_the_practice_is_locked(
+        monkeypatch, reassign_to=MEMBER_B
+    )
+    # With the default personal scope the visibility asked again under the lock answers first:
+    # the practice is no longer A's, so it is a 404 (the ownership check would also refuse, 403).
+    assert isinstance(outcome, HTTPException), outcome
+    assert outcome.status_code == 404
+    assert left["assigned_to"] == MEMBER_B
+    assert answers == 0 and slots == []
+    assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
+    cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
+    monkeypatch,
+) -> None:
+    outcome, left, answers, slots, cache = await _put_while_the_practice_is_locked(
+        monkeypatch, reassign_to=None
+    )
+    assert not isinstance(outcome, BaseException), outcome
+    assert (outcome["key"], outcome["value"]) == ("holder_permit_kind", "family_spouse")
+    assert [s["document_type"] for s in outcome["added"]] == FAMILY_SPOUSE
+    assert slots == FAMILY_SPOUSE and answers == 1
+    assert left["client_notification_sent"] is False and left["updated_at"] > OLD_AT
+    cache.assert_awaited_once_with("zantara:crm_practices_stats:*")
 
 
 # ------------------------------------------------------------------ the real public tables
