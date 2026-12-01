@@ -85,11 +85,7 @@ async def list_bank_transactions(
         SELECT bt.id, bt.statement_id, bt.txn_date, bt.description, bt.amount_idr,
                bt.direction, bt.running_balance_idr, bt.bank_account_id,
                bt.reconciled_status, bt.matched_practice_id, bt.matched_invoice_id,
-               bt.created_at,
-               CASE WHEN bt.reconciled_status = 'ignored' THEN (
-                   SELECT l.note FROM reconciliation_log l
-                   WHERE l.bank_txn_id = bt.id ORDER BY l.id DESC LIMIT 1
-               ) END AS ignore_note
+               bt.created_at
         FROM bank_transactions bt
         WHERE 1=1
         """
@@ -105,7 +101,24 @@ async def list_bank_transactions(
     params.append(limit)
 
     rows = await conn.fetch("".join(query_parts), *params)
-    return [dict(r) for r in rows]
+    result = [dict(r) for r in rows]
+    # The reason written at Ignore: the latest log row of each ignored transfer, fetched for all
+    # of them at once (one pass over the log, never one search per row).
+    ignored = [r["id"] for r in result if r["reconciled_status"] == "ignored"]
+    notes: dict[int, str | None] = {}
+    if ignored:
+        notes = {n["bank_txn_id"]: n["note"] for n in await conn.fetch(IGNORE_NOTES_SQL, ignored)}
+    for row in result:
+        row["ignore_note"] = notes.get(row["id"]) if row["reconciled_status"] == "ignored" else None
+    return result
+
+
+IGNORE_NOTES_SQL = """
+    SELECT DISTINCT ON (bank_txn_id) bank_txn_id, note
+    FROM reconciliation_log
+    WHERE bank_txn_id = ANY($1::bigint[])
+    ORDER BY bank_txn_id, id DESC
+"""
 
 
 # Header row for the Google Sheets export — mirrors Asya's "Weekly Cashout"

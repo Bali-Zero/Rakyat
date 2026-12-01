@@ -13,6 +13,7 @@ import {
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
+import { FINISH_FIRST_NOTE } from "../_components/useUndoToast";
 import {
   CONFIRM_EMAIL_NOTE,
   GENERIC_ERROR,
@@ -27,7 +28,7 @@ import {
   previewFixture,
 } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -2739,7 +2740,7 @@ describe("plain words before and after every action", () => {
     await ready();
     await openTab("link", "ROW RECORDED");
     expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(
-      "This invoice already has Rp 500.000 recorded. With this transfer it would be Rp 784.000 over the invoice, above the allowance.",
+      "This invoice already has Rp 500.000 recorded. With this transfer it would pass the allowed amount by Rp 784.000.",
     );
     expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
   });
@@ -2758,7 +2759,7 @@ describe("plain words before and after every action", () => {
       await ready();
       await openTab("link", "ROW RECORDED");
       expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(
-        "This transfer is more than the invoice by Rp 784.000, above the allowance.",
+        "This transfer would pass the allowed amount for this invoice by Rp 784.000.",
       );
     }
   });
@@ -2769,5 +2770,77 @@ describe("plain words before and after every action", () => {
     expect(screen.getByTestId("cc-work")).toHaveClass("grid-cols-1", "md:grid-cols-[344px_minmax(0,1fr)]");
     expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass("max-md:max-h-72");
     expect(await screen.findByTestId("cc-foot")).toHaveClass("max-md:flex-col");
+  });
+});
+
+describe("the toast button runs once and is never swallowed", () => {
+  const lastSlip = () =>
+    toast.toast.mock.calls[toast.toast.mock.calls.length - 1][0];
+
+  it("two presses with the request still pending send one undo", async () => {
+    const held = deferred<typeof ack>();
+    api.undoConfirmation.mockReturnValueOnce(held.promise);
+    renderInbox();
+    await ready();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm (paid|partial)/ }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    const slip = lastSlip();
+    await act(async () => slip.action.onClick());
+    await act(async () => slip.action.onClick());
+    expect(api.undoConfirmation).toHaveBeenCalledTimes(1);
+    await act(async () => held.resolve(ack));
+    await waitFor(() => expect(toast.dismiss).toHaveBeenCalled());
+    expect(api.undoConfirmation).toHaveBeenCalledTimes(1);
+  });
+
+  it("Reopen pressed while another dialog is open keeps the toast, says why, and works once the dialog is closed", async () => {
+    renderInbox();
+    await ready();
+    await openTab("link", "ROW RECORDED");
+    fireEvent.click(await screen.findByRole("button", { name: "Link payment" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    const slip = lastSlip();
+    await openTab("confirm", "ROW GREEN");
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    expect(screen.getByText("Confirm payment match")).toBeInTheDocument();
+
+    await act(async () => slip.action.onClick());
+    expect(api.reopenTransaction).not.toHaveBeenCalled();
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(FINISH_FIRST_NOTE);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => slip.action.onClick());
+    expect(api.reopenTransaction).toHaveBeenCalledWith(2);
+    expect(toast.dismiss).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["cash only on the invoice", 250000, 100000, "This invoice already has Rp 250.000 recorded. With this transfer it would pass the allowed amount by Rp 100.000."],
+    ["the smallest excess", 1500000, 1, "This invoice already has Rp 1.500.000 recorded. With this transfer it would pass the allowed amount by Rp 1."],
+    ["attached but no excess given", 500000, null, "This invoice already has Rp 500.000 recorded. With this transfer it would pass the allowed amount."],
+    ["nothing attached, withholding case", 0, 20000, "This transfer would pass the allowed amount for this invoice by Rp 20.000."],
+    ["nothing attached, no excess given", null, null, "This transfer would pass the allowed amount for this invoice."],
+  ])("refusal sentence: %s", async (_name, attached, excess, sentence) => {
+    api.getMatchCandidates.mockImplementation(async (id) => ({
+      ...candidatesFor(id),
+      recorded_candidates:
+        id === 2
+          ? [
+              {
+                ...recorded,
+                link_allowed: false,
+                link_excess_idr: excess,
+                ...(attached === null ? {} : { link_attached_idr: attached }),
+              },
+            ]
+          : [],
+    }));
+    renderInbox();
+    await ready();
+    await openTab("link", "ROW RECORDED");
+    expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(sentence);
+    expect(screen.getByTestId("cc-link-refused").textContent).not.toMatch(/over the invoice/);
   });
 });

@@ -20,7 +20,7 @@ import {
   type OutgoingsResponse,
 } from "@/lib/api/workspace/accounting.api";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 // 2 instead of the server's 500, so one test can show the batch keeps the newest only.

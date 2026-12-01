@@ -1106,6 +1106,28 @@ async def test_a2_a_successful_ignore_never_logs_the_reason(db, caplog) -> None:
     assert await conn.fetchval("SELECT note FROM reconciliation_log") == SENTINEL
 
 
+async def test_link_outcome_reports_the_excess_over_the_allowed_ceiling_and_the_money_attached(
+    db,
+) -> None:
+    """Invoice 1,000,000 with 500,000 attached: the ceiling is 1,020,000 (2% band), so a transfer
+    of 1,000,000 passes it by 480,000 (not by 500,000, which is the excess over the invoice); the
+    edges of the band are exact."""
+    from backend.services.accounting.reconcile_service import link_outcome
+
+    conn, _ = db
+    pid, iid = await _practice(conn, "paid", amount=1_000_000)
+    await _link(conn, await _bank(conn, amount=500_000), pid, iid)
+
+    over = await link_outcome(conn, invoice_id=iid, practice_id=pid, transfer_idr=1_000_000)
+    assert (over.allowed, over.excess_idr) == (False, 480_000)
+    assert (over.attached_idr, over.cash_idr) == (500_000, 0)
+
+    edge = await link_outcome(conn, invoice_id=iid, practice_id=pid, transfer_idr=520_000)
+    assert edge.allowed and edge.excess_idr is None
+    past = await link_outcome(conn, invoice_id=iid, practice_id=pid, transfer_idr=520_001)
+    assert (past.allowed, past.excess_idr) == (False, 1)
+
+
 async def test_the_linked_and_ignored_list_carries_the_latest_ignore_reason_only_for_ignored(
     db,
 ) -> None:

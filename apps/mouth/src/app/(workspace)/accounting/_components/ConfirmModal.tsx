@@ -43,7 +43,7 @@ export function ConfirmModal({
   /** Historical mode: the payment is recorded and nobody is emailed about it. */
   historical?: boolean;
   /** Takes the payment back; the toast after the click offers it as "Undo". */
-  onUndo?: () => void;
+  onUndo?: () => unknown;
 }) {
   const { success, error } = useToast();
   const undoToast = useUndoToast();

@@ -194,7 +194,7 @@ export function ReconciliationInbox({
       setRowError(null);
       try {
         await run();
-        undoToast(title, undoLabel, () => void putBack(txnId));
+        undoToast(title, undoLabel, () => putBack(txnId));
         afterWrite(txnId);
       } catch (err) {
         const detail = accountingMessage(err);
@@ -613,7 +613,7 @@ export function ReconciliationInbox({
           txn={modal.txn}
           candidate={modal.candidate}
           historical={modal.historical}
-          onUndo={() => void undoConfirmation(modal.txn.id)}
+          onUndo={() => undoConfirmation(modal.txn.id)}
           onClose={() => {
             if (lock.tryCloseDialog()) setModal(null);
           }}

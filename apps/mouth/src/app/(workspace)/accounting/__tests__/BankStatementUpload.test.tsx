@@ -12,10 +12,14 @@ import {
 } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { BankStatementUpload } from "../_components/BankStatementUpload";
+import {
+  GENERIC_ERROR,
+  PLAIN_STATEMENT,
+} from "../_components/accountingMessages";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { importFixture, previewFixture } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 const toastError = toast.error;
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
@@ -172,17 +176,17 @@ describe("BankStatementUpload", () => {
     ).toBeInTheDocument();
   });
 
-  it("U4: a preview error shows the server text, toasts, and re-enables the input", async () => {
-    preview.mockRejectedValue(new Error("not a bank statement"));
+  it("U4: a preview error shows a plain sentence, toasts, and re-enables the input", async () => {
+    preview.mockRejectedValue(new Error("statement has no transactions"));
     render(<BankStatementUpload onImported={vi.fn()} />);
     choose(csv());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "not a bank statement",
+      PLAIN_STATEMENT,
     );
     expect(toastError).toHaveBeenCalledWith(
       "Statement preview failed",
-      "not a bank statement",
+      PLAIN_STATEMENT,
     );
     expect(input()).toBeEnabled();
     expect(
@@ -190,7 +194,7 @@ describe("BankStatementUpload", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("U4: an import error shows the server text and allows choosing a file again", async () => {
+  it("U4: an import error shows a plain sentence and allows choosing a file again", async () => {
     preview.mockResolvedValue(previewFixture());
     doImport.mockRejectedValue(new Error("bank statement could not be stored"));
     render(<BankStatementUpload onImported={vi.fn()} />);
@@ -201,7 +205,7 @@ describe("BankStatementUpload", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "bank statement could not be stored",
+        "The statement could not be saved. Try again; if it happens again, tell Zero.",
       ),
     );
     expect(input()).toBeEnabled();
@@ -305,7 +309,7 @@ describe("BankStatementUpload", () => {
     expect(previewPanel).toHaveTextContent("Reading statement…");
 
     await act(async () => heldPreview.reject(new Error("preview message")));
-    expect(screen.getByRole("alert")).toHaveTextContent("preview message");
+    expect(screen.getByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(
       screen.getByRole("region", { name: "Bank statement" }),
     ).toBeInTheDocument();

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CashReceiptForm } from "../_components/CashReceiptForm";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("../_components/CompanyStrip", () => ({
   useCompanies: () => ({ status: "ok", rows: [] }),
