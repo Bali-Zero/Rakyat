@@ -32,7 +32,6 @@ from backend.app.services.hr.hr_service import (
     OffPayrollError,
     SelfApprovalError,
 )
-from backend.app.setup.exception_handlers import http_exception_handler
 from backend.app.utils.client_pools import HUMAN_SESSION_AUTH_METHODS
 from backend.app.utils.hr_utils import can_write_hr_card, is_hr_admin
 from backend.app.utils.service_accounts import is_human_team_member
@@ -56,6 +55,37 @@ def _error(status: int, code: str, msg: str, rows: list[int] | None = None) -> J
     if rows is not None:
         body["rows"] = rows
     return JSONResponse(status_code=status, content=body)
+
+
+_HTTP_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    413: "payload_too_large",
+    415: "unsupported_media_type",
+    422: "validation_error",
+    429: "rate_limited",
+    500: "internal_error",
+    502: "bad_gateway",
+    503: "service_unavailable",
+    504: "gateway_timeout",
+}
+
+
+def _http_error(exc: HTTPException) -> JSONResponse:
+    """An HTTPException raised under this router, in the router's {detail, code} envelope.
+
+    Status and headers stay; the detail is shown only when it is plain text."""
+    detail = exc.detail if isinstance(exc.detail, str) else "Request refused"
+    code = _HTTP_CODES.get(exc.status_code, "http_error")
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": detail, "code": code},
+        headers=dict(exc.headers or {}),
+    )
 
 
 def _invalid_request(exc: RequestValidationError) -> JSONResponse:
@@ -94,7 +124,7 @@ async def _answer(request: Request, handler: Callable) -> Response:
     except RequestValidationError as e:
         return _invalid_request(e)
     except HTTPException as e:
-        return await http_exception_handler(request, e)
+        return _http_error(e)
 
 
 class _EditorialRoute(APIRoute):
@@ -349,7 +379,7 @@ class ContributorOut(_Model):
     enabled: bool
 
 
-_MONTH = r"^20\d{2}-(0[1-9]|1[0-2])$"
+_MONTH = r"^20[0-9]{2}-(0[1-9]|1[0-2])$"  # ASCII digits: `\d` also takes other scripts
 _NO_NUL = r"^[^\x00]*$"
 MemberId = Annotated[str | None, Query(max_length=36, pattern=_NO_NUL)]
 

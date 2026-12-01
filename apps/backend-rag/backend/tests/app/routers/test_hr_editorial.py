@@ -503,6 +503,10 @@ def test_a_bad_bulk_row_is_named(client):
         ("GET", "/entries", None),
         ("GET", "/entries?month=2026-13", None),
         ("GET", "/entries?month=0000-01", None),
+        ("GET", "/entries?month=20%D9%A1%D9%A2-11", None),  # Arabic-Indic digits
+        ("GET", "/queue?month=20%D9%A1%D9%A2-11", None),
+        ("GET", "/historical?month=20%D9%A1%D9%A2-11", None),
+        ("GET", "/historical?month=2026-%EF%BC%91%EF%BC%91", None),  # full-width digits
         ("GET", "/entries?month=2026-11&status=other", None),
         ("GET", "/historical?limit=201", None),
         ("GET", "/historical?q=%00", None),
@@ -559,8 +563,90 @@ def test_an_unavailable_database_is_still_private(client):
 
     client.app.dependency_overrides[mod._service] = unavailable
     r = _call(client, "GET", "/access")
+    assert (r.status_code, r.json()) == (
+        503,
+        {"detail": "Database unavailable", "code": "service_unavailable"},
+    )
+    _assert_private(r)
+
+
+def test_the_real_pool_dependency_failure_keeps_the_envelope(client):
+    client.app.dependency_overrides.pop(mod._service)
+    r = _call(client, "GET", "/access")
     assert r.status_code == 503
-    assert r.json()["detail"] == "Database unavailable"
+    assert r.json()["code"] == "service_unavailable"
+    assert "detail" in r.json()
+    _assert_private(r)
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (400, "bad_request"),
+        (401, "unauthorized"),
+        (403, "forbidden"),
+        (404, "not_found"),
+        (409, "conflict"),
+        (422, "validation_error"),
+        (429, "rate_limited"),
+        (503, "service_unavailable"),
+        (418, "http_error"),
+    ],
+)
+def test_every_http_exception_is_normalised_keeping_status_and_headers(client, status, code):
+    def refuse():
+        raise mod.HTTPException(status_code=status, detail="No.", headers={"X-Probe": "kept"})
+
+    client.app.dependency_overrides[mod._service] = refuse
+    r = _call(client, "GET", "/access")
+    assert (r.status_code, r.json()) == (status, {"detail": "No.", "code": code})
+    assert r.headers["x-probe"] == "kept"
+    _assert_private(r)
+
+
+def test_a_structured_http_detail_is_not_echoed(client):
+    def refuse():
+        raise mod.HTTPException(status_code=503, detail={"pool": object.__name__, "dsn": "secret"})
+
+    client.app.dependency_overrides[mod._service] = refuse
+    r = _call(client, "GET", "/access")
+    assert r.json() == {"detail": "Request refused", "code": "service_unavailable"}
+
+
+WRITES = [
+    ("POST", "/entries", NEW_ENTRY),
+    ("POST", "/entries/bulk", {"entries": [NEW_ENTRY]}),
+    ("PUT", f"/entries/{ENTRY_ID}", UPDATE),
+    ("DELETE", f"/entries/{ENTRY_ID}", None),
+    ("POST", f"/entries/{ENTRY_ID}/review", REVIEW),
+    ("PUT", "/config/rates", RATES),
+    ("PUT", f"/config/contributors/{ME}", {"enabled": True}),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), WRITES)
+def test_a_cookie_session_needs_csrf_on_every_write(client, service, method, path, body):
+    client.cookies.set("nz_access_token", _token(WRITER))
+    client.cookies.set("nz_csrf_token", "csrf-value")
+    refused = client.request(method, BASE + path, json=body)
+    assert refused.status_code == 401
+    assert not service.method_calls
+    allowed = client.request(method, BASE + path, json=body, headers={"X-CSRF-Token": "csrf-value"})
+    assert allowed.status_code < 300
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (SelfApprovalError("bad"), 403, "self_approval"),
+        (OffPayrollError("bad"), 409, "off_payroll"),
+        (BonusPeriodLockedError("bad"), 409, "bonus_period_locked"),
+    ],
+)
+def test_the_review_endpoint_maps_its_own_refusals(client, service, error, status, code):
+    service.review_entry.side_effect = error
+    r = _call(client, "POST", f"/entries/{ENTRY_ID}/review", ADMIN, REVIEW)
+    assert (r.status_code, r.json()) == (status, {"detail": "bad", "code": code})
     _assert_private(r)
 
 
