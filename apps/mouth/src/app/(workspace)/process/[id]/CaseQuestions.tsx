@@ -105,6 +105,16 @@ export function CaseQuestions({
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const refocus = useRef<string | null>(null);
 
+  // True while the block is mounted (again true after the development double mount):
+  // an answer that settles after it is gone sets nothing and says nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   // The button of the question just answered keeps the focus: a disabled control loses it
   // while the answer is saved, so it is given back once the block is enabled again.
   useEffect(() => {
@@ -139,6 +149,8 @@ export function CaseQuestions({
     refocus.current = question.key;
     try {
       const result = await onAnswer(question.key, value);
+      // The block is gone (the practice changed, the page left): nothing is set or said
+      if (!mounted.current) return;
       // From now on the block shows what the server holds for this question
       setPicked((current) => {
         const rest = { ...current };
@@ -160,12 +172,13 @@ export function CaseQuestions({
           : "Answer saved. Nothing to add.",
       );
     } catch (err) {
+      if (!mounted.current) return;
       toast.error(answerErrorMessage(err));
       const code = answerErrorCode(err);
       if (code && STALE_CODES.includes(code)) await onStale?.();
     } finally {
       busy.current = false;
-      setSaving(null);
+      if (mounted.current) setSaving(null);
     }
   };
 
