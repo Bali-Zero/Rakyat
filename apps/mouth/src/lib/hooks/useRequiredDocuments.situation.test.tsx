@@ -986,11 +986,22 @@ describe("useRequiredDocuments situation", () => {
 
     it("makes a loader kept from before the switch do nothing after it", async () => {
       serveWithHeldDocuments();
-      const { result, rerender } = mountPractice();
+      let renders = 0;
+      const loadingSeen: boolean[] = [];
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          const hook = useRequiredDocuments({ practiceId: id });
+          renders += 1;
+          loadingSeen.push(hook.isLoading);
+          return hook;
+        },
+        { initialProps: { id: 771 } },
+      );
       await waitFor(() =>
         expect(result.current.situationQuestions).toEqual([question]),
       );
       const oldRefresh = result.current.refreshQuietly;
+      const oldRefetch = result.current.refetch;
       rerender({ id: 772 });
       await waitFor(() =>
         expect(result.current.situationQuestions).toEqual([question]),
@@ -1002,11 +1013,17 @@ describe("useRequiredDocuments situation", () => {
       const situationQuestions = result.current.situationQuestions;
       const cardOffers = result.current.cardOffers;
       apiMock.get.mockClear();
+      const rendersBefore = renders;
+      const seenBefore = loadingSeen.length;
       await act(async () => {
         await oldRefresh(true);
+        await oldRefetch();
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
       expect(apiMock.get).not.toHaveBeenCalled();
+      // not even the spinner: the kept loader neither renders nor starts a load
+      expect(renders).toBe(rendersBefore);
+      expect(loadingSeen.slice(seenBefore)).not.toContain(true);
       expect(result.current.documents).toBe(documents);
       expect(result.current.situationQuestions).toBe(situationQuestions);
       expect(result.current.cardOffers).toBe(cardOffers);
@@ -1057,9 +1074,25 @@ describe("useRequiredDocuments situation", () => {
           }),
         refetch: () => old.refetch(),
       };
+      const readers = ["refreshQuietly", "refetch"];
       for (const [name, call] of Object.entries(calls)) {
         await act(async () => {
-          await call().catch(() => undefined);
+          let outcome: unknown;
+          let thrown: unknown;
+          try {
+            outcome = await call();
+          } catch (err) {
+            thrown = err;
+          }
+          if (readers.includes(name)) {
+            expect(thrown, name).toBeUndefined();
+            expect(outcome, name).toBeUndefined();
+          } else {
+            expect(thrown, name).toBeInstanceOf(Error);
+            expect((thrown as Error).message, name).toBe(
+              "The practice changed",
+            );
+          }
         });
         expect(
           [
@@ -1077,6 +1110,211 @@ describe("useRequiredDocuments situation", () => {
       });
       expect(renders).toBe(rendersBefore);
       expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing and announces nothing for a one-click add in flight while the hook went A, B, A", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const created = { ...slot, id: 12 };
+      let returned: unknown;
+      await act(async () => {
+        post.resolve(created);
+        returned = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(returned).toEqual(created);
+      expect(
+        [
+          apiMock.get,
+          apiMock.post,
+          apiMock.put,
+          apiMock.patch,
+          apiMock.delete,
+        ].flatMap((mock) => mock.mock.calls),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("does not let the request states read of the first A replace those of the second A", async () => {
+      const firstRead = deferred<unknown>();
+      let calls = 0;
+      const request = (id: number, slotId: number) => ({
+        id,
+        required_document_id: slotId,
+        state: "pending",
+        requested_by: "a@example.test",
+        requested_at: "2026-12-01T10:00:00Z",
+      });
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/api/crm/practices/771/document-requests") {
+          calls += 1;
+          return calls === 1
+            ? firstRead.promise
+            : Promise.resolve([request(5, 20)]);
+        }
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [] });
+        if (url.endsWith("/required-documents")) return Promise.resolve([slot]);
+        return Promise.resolve([]);
+      });
+      const { result, rerender } = mountPractice();
+      await waitFor(() => expect(calls).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await waitFor(() =>
+        expect(result.current.requestsBySlot[20]?.id).toBe(5),
+      );
+      const requestsBySlot = result.current.requestsBySlot;
+      await act(async () => {
+        firstRead.resolve([request(9, 10)]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current.requestsBySlot).toBe(requestsBySlot);
+      expect(result.current.requestsBySlot[10]).toBeUndefined();
+    });
+
+    it.each([
+      [
+        "addDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.addDocument({ document_type: "o", document_label: "O" }),
+      ],
+      [
+        "requestDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.requestDocument({
+            document_label: "O",
+            client_text: "t",
+            reason: "r",
+          }),
+      ],
+      [
+        "correctRequestText",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.correctRequestText(1, "text"),
+      ],
+      [
+        "updateDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.updateDocument(10, { status: "verified" }),
+      ],
+      [
+        "deleteDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.deleteDocument(10),
+      ],
+      [
+        "uploadClientDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.uploadClientDocument({
+            required_doc_id: 10,
+            file: "x",
+            file_name: "x.pdf",
+          }),
+      ],
+    ])(
+      "leaves the new practice's documents and request states as they are when %s resolves late",
+      async (_name, call) => {
+        const slotB = { ...slot, id: 20, practice_id: 772 };
+        const requestB = {
+          id: 5,
+          required_document_id: 20,
+          state: "pending",
+          requested_by: "a@example.test",
+          requested_at: "2026-12-01T10:00:00Z",
+        };
+        apiMock.get.mockImplementation((url: string) => {
+          if (url.endsWith("/required-documents"))
+            return Promise.resolve(url.includes("/772/") ? [slotB] : [slot]);
+          if (url.endsWith("/document-requests"))
+            return Promise.resolve(url.includes("/772/") ? [requestB] : []);
+          if (url.endsWith("/card-documents"))
+            return Promise.resolve({ available: true, documents: [] });
+          if (url.endsWith("/situation"))
+            return Promise.resolve({ available: true, questions: [] });
+          return Promise.resolve([]);
+        });
+        const held = deferred<unknown>();
+        apiMock.post.mockReturnValue(held.promise);
+        apiMock.patch.mockReturnValue(held.promise);
+        apiMock.delete.mockReturnValue(held.promise);
+        const { result, rerender, onDocumentsChanged } = mountPractice();
+        await waitFor(() => expect(result.current.documents).toEqual([slot]));
+        let pending: Promise<unknown> = Promise.resolve();
+        act(() => {
+          pending = call(result.current).catch(() => undefined);
+        });
+        rerender({ id: 772 });
+        await waitFor(() => expect(result.current.documents).toEqual([slotB]));
+        await waitFor(() =>
+          expect(result.current.requestsBySlot[20]?.id).toBe(5),
+        );
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        const documents = result.current.documents;
+        const requestsBySlot = result.current.requestsBySlot;
+        for (const mock of Object.values(apiMock)) mock.mockClear();
+        await act(async () => {
+          held.resolve({
+            ...slot,
+            id: 13,
+            document: { ...slot, id: 13 },
+          });
+          await pending;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(result.current.documents).toBe(documents);
+        expect(result.current.requestsBySlot).toBe(requestsBySlot);
+        expect(
+          [
+            apiMock.get,
+            apiMock.post,
+            apiMock.put,
+            apiMock.patch,
+            apiMock.delete,
+          ].flatMap((mock) => mock.mock.calls),
+        ).toEqual([]);
+        expect(onDocumentsChanged).not.toHaveBeenCalled();
+      },
+    );
+
+    it("still sends a delete started after the page was left, as before", async () => {
+      serveWithHeldDocuments();
+      apiMock.delete.mockResolvedValue(undefined);
+      const { result, unmount } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      const keptDelete = result.current.deleteDocument;
+      unmount();
+      await keptDelete(10);
+      expect(apiMock.delete).toHaveBeenCalledWith(
+        "/api/crm/practices/771/required-documents/10",
+      );
     });
 
     it("sends a key that needs encoding encoded", async () => {
@@ -1116,10 +1354,13 @@ describe("useRequiredDocuments situation", () => {
       await waitFor(() =>
         expect(result.current.situationQuestions).toHaveLength(2),
       );
-      expect(result.current.situationQuestions[0].answers).toEqual([
-        { value: "yes", label: "Yes" },
-        { value: "no", label: "No" },
-      ]);
+      expect(result.current.situationQuestions[0]).toEqual({
+        ...repeated,
+        answers: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+        ],
+      });
       expect(result.current.situationQuestions[1].answers).toEqual(
         question.answers,
       );

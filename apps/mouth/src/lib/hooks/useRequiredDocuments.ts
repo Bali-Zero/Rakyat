@@ -182,16 +182,13 @@ export function useRequiredDocuments(
   );
 
   // The practice the hook serves right now. Every reader and writer below is bound to
-  // the practice it was created for: one that is called after the hook moved on (a
-  // loader the card kept from before the switch) does nothing at all, because the
-  // epoch it would read at call time already belongs to the new practice. Declared
-  // before the auto-fetch effect, so it is set when the first load asks.
+  // the practice it was created for: one called after the hook moved to another practice
+  // does nothing, because the epoch it would read at call time belongs to the new one.
+  // It is not cleared on unmount: a call made after it (a confirmation toast that
+  // outlives the page) has not moved to another practice and behaves as before.
   const livePractice = useRef<number | undefined>(undefined);
   useEffect(() => {
     livePractice.current = practiceId;
-    return () => {
-      livePractice.current = undefined;
-    };
   }, [practiceId]);
 
   // Where each document request of the practice stands. Asked only after the documents
