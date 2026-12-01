@@ -1058,13 +1058,18 @@ async def undo_confirmation(
         async with db_pool.acquire() as conn:
             result = await reconcile_service.undo_confirmation(
                 conn,
-                **({"log_id": payload.log_id} if payload.bank_txn_id is None else {"bank_txn_id": payload.bank_txn_id}),
+                **(
+                    {"log_id": payload.log_id}
+                    if payload.bank_txn_id is None
+                    else {"bank_txn_id": payload.bank_txn_id}
+                ),
                 undone_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
         raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
+    await _invalidate_payment_caches()  # the payment status and the case's progress moved back
     return _action_json(result)
 
 

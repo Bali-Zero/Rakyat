@@ -13,8 +13,8 @@ Then invalidate the same cache keys the CRM uses.
 Cash-basis, IDR. The accountant has already chosen the match; this records it.
 
 Undo (owner decision 2026-12-01, replacing owner rule (b), "the same WITA day"): a confirmation,
-a bank transfer's or a cash receipt's, is taken back ANY day, while nothing changed after it on
-its payment or its case. undo_position is the one read-only decision; undo_confirmation takes the
+a bank transfer's or a cash receipt's, is taken back ANY day; an older one (not of today) reverts
+money only and is refused when it started the case (the team has worked on it since). undo_position is the one read-only decision; undo_confirmation takes the
 same decision under its locks. Every undo is recorded (append-only), never erased.
 """
 
@@ -58,6 +58,11 @@ _CASH_APPLIED = """
 # reconciled now. The practice listener sends no email for the change it made.
 HISTORICAL_NOTE = "historical: recorded without notifications"
 
+# What a cash receipt's before_state keeps besides the dates: the invoice's paid amount and the
+# case's paid amount before it. They can differ (the receipt normalises both to the larger), so an
+# undo puts both back exactly instead of subtracting the receipt.
+_CASH_PRIOR_KEYS = ("invoice_paid_amount_idr", "practice_paid_amount")
+
 # A standing confirmation: a confirmation log row (it names a case, and its note is none or the
 # historical one) that nothing reverses. Written for an alias `r` over reconciliation_log.
 STANDING_CONFIRMATION_SQL = f"""
@@ -89,7 +94,7 @@ class ReconcileError(Exception):
     """Raised on an invalid confirm request (bad status, missing practice).
 
     `code` is an optional stable snake_case word (not_confirmed, nothing_to_undo,
-    newer_entry_first, link_reopened_since, case_moved_on, undo_not_recordable, ...) that a
+    newer_entry_first, link_reopened_since, started_case, undo_not_recordable, ...) that a
     screen can branch on; the text stays the human message.
     """
 
@@ -291,9 +296,10 @@ async def confirm_payment(
         invoice_amount = None
         invoice_issuer = None
         invoice_paid_date = None
+        invoice_paid_amount = None
         if invoice_id is not None:
             inv = await conn.fetchrow(
-                "SELECT practice_id, amount_idr, issuer_entity_key, paid_date FROM invoices"
+                "SELECT practice_id, amount_idr, issuer_entity_key, paid_date, paid_amount_idr FROM invoices"
                 " WHERE id = $1 FOR SHARE",
                 invoice_id,
             )
@@ -306,6 +312,7 @@ async def confirm_payment(
             invoice_amount = inv["amount_idr"]
             invoice_issuer = inv["issuer_entity_key"]
             invoice_paid_date = inv["paid_date"]
+            invoice_paid_amount = inv["paid_amount_idr"]
             if invoice_amount is not None and not Decimal(invoice_amount).is_finite():
                 raise ReconcileError(f"invoice {invoice_id} has no usable amount")
 
@@ -505,6 +512,15 @@ async def confirm_payment(
             {
                 "invoice_paid_date": _iso(invoice_paid_date),
                 "start_date": _iso(prac["start_date"]),
+                **(
+                    {
+                        # A cash receipt (no transfer): both prior amounts, for an exact undo.
+                        "invoice_paid_amount_idr": str(Decimal(invoice_paid_amount or 0)),
+                        "practice_paid_amount": str(Decimal(prac["paid_amount"] or 0)),
+                    }
+                    if bank_txn_id is None
+                    else {}
+                ),
             },
         )
 
@@ -1060,56 +1076,6 @@ def _refused(code: str, reason: str) -> UndoPosition:
     return UndoPosition(allowed=False, code=code, reason=reason)
 
 
-# What a case's own bookkeeping writes at the instant of a reconciliation transaction (the start
-# row of a confirmation, the row an undo writes to put the case back) shares that transaction's
-# now() with the reconciliation_log row of the same case. Every other writer of the case stamps
-# its own moment (the CRM PATCH and the delivery audit use clock_timestamp()).
-_ACTIVITY_SINCE_SQL = """
-    SELECT 1 FROM activity_log a
-    WHERE a.entity_type = 'practice' AND a.entity_id = $1 AND a.performed_at > $2
-      AND NOT EXISTS (SELECT 1 FROM reconciliation_log r
-                      WHERE r.practice_id = a.entity_id AND r.confirmed_at = a.performed_at)
-    LIMIT 1
-"""
-
-# Writers that leave no activity row: a document filed on the case, a delivery slot or completion,
-# a document request. Each is read only where its table exists (a smaller schema has fewer).
-_OTHER_CASE_WRITERS = (
-    ("documents", "SELECT 1 FROM documents WHERE practice_id = $1 AND created_at > $2 LIMIT 1"),
-    (
-        "practice_delivery_slots",
-        "SELECT 1 FROM practice_delivery_slots WHERE practice_id = $1 AND updated_at > $2 LIMIT 1",
-    ),
-    (
-        "practice_delivery_completions",
-        "SELECT 1 FROM practice_delivery_completions"
-        " WHERE practice_id = $1 AND delivered_at > $2 LIMIT 1",
-    ),
-    (
-        "practice_document_requests",
-        "SELECT 1 FROM practice_document_requests WHERE practice_id = $1 AND requested_at > $2 LIMIT 1",
-    ),
-)
-
-
-async def _case_moved_on_since(conn: asyncpg.Connection, practice_id: int, since: datetime) -> bool:
-    """Whether the case was written to after `since` by anything but reconciliation itself.
-
-    activity_log carries every status or field change, delivery action, invoice generation and
-    cancellation of a case (crm_practices PATCH/DELETE, practice_delivery.audit, invoicing,
-    automation, waiting documents, completed process); a document filed on the case and the
-    delivery and request tables are read beside it, because they can change without a row there.
-    """
-    if await conn.fetchval(_ACTIVITY_SINCE_SQL, practice_id, since):
-        return True
-    for table, sql in _OTHER_CASE_WRITERS:
-        if await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", table) and await conn.fetchval(
-            sql, practice_id, since
-        ):
-            return True
-    return False
-
-
 async def _undo_verdict(
     conn: asyncpg.Connection, log_id: int
 ) -> tuple[UndoPosition, dict | None]:
@@ -1120,14 +1086,16 @@ async def _undo_verdict(
     owner rule (b) minus its day limit (owner decision 2026-12-01): a standing confirmation, the
     newest of its transfer (of a closed transfer the newest log row too), on a single invoice,
     recorded with its before_state, with no later entry on its case, its payment status still the
-    one it set, no link of the case reopened since, a case it started still on_process. A
-    confirmation of an earlier day also needs the case not to have moved on since.
+    one it set, no link of the case reopened since, a case it started still on_process. An
+    older confirmation (not of today) takes back MONEY only: one that started the case is
+    refused (started_case), the team having worked on it since.
     """
     log = await conn.fetchrow(
         "SELECT r.id, r.bank_txn_id, r.invoice_ids, r.practice_id, r.cashout_id, r.confirmed_at,"
         " r.status_before, r.status_after, r.amount_applied_idr, r.before_state,"
         f" (r.confirmed_at AT TIME ZONE '{_UNDO_TZ}')::date"
         f" = (now() AT TIME ZONE '{_UNDO_TZ}')::date AS today,"
+        f" to_char(r.confirmed_at AT TIME ZONE '{_UNDO_TZ}', 'YYYY-MM-DD') AS confirmed_day,"
         f" ({STANDING_CONFIRMATION_SQL}) AS standing"
         " FROM reconciliation_log r WHERE r.id = $1",
         log_id,
@@ -1176,6 +1144,18 @@ async def _undo_verdict(
             return _refused(
                 "not_undoable_here",
                 f"{subject} was recorded neither against a transfer nor as cash: it cannot be undone here",
+            ), None
+        cash_before = log["before_state"]
+        if isinstance(cash_before, str):
+            cash_before = json.loads(cash_before)
+        if not isinstance(cash_before, dict) or any(
+            cash_before.get(k) is None for k in _CASH_PRIOR_KEYS
+        ):
+            # Recorded before both prior amounts were kept: they may have differed, so the
+            # amounts to put back are not known.
+            return _refused(
+                "undo_not_recordable",
+                f"{subject} was confirmed before its undo could be recorded: it cannot be undone",
             ), None
     if len(log["invoice_ids"] or []) > 1:
         return _refused("nothing_to_undo", f"{subject} has no confirmation to undo"), None
@@ -1227,11 +1207,6 @@ async def _undo_verdict(
             "link_reopened_since",
             f"practice {practice_id} had a link reopened after this confirmation: it cannot be undone",
         ), None
-    if not log["today"] and await _case_moved_on_since(conn, practice_id, log["confirmed_at"]):
-        return _refused(
-            "case_moved_on",
-            f"practice {practice_id} has been worked on since this confirmation: it cannot be undone",
-        ), None
     started = bool(
         await conn.fetchval(
             "SELECT 1 FROM activity_log WHERE entity_type = 'practice' AND entity_id = $1"
@@ -1241,6 +1216,14 @@ async def _undo_verdict(
             log["confirmed_at"],
         )
     )
+    if started and not log["today"]:
+        # The team has been working on a case a payment started: only the money of an older
+        # confirmation is taken back here, never the case's status.
+        return _refused(
+            "started_case",
+            f"this payment started the case on {log['confirmed_day']}: the team has been working"
+            " on it since, so it cannot be undone here",
+        ), None
     if started and prac["status"] != "on_process":
         return _refused(
             "started_case_moved_on",
@@ -1266,14 +1249,14 @@ async def undo_confirmation(
     log_id: int | None = None,
     undone_by: str,
 ) -> ActionResult:
-    """Take a confirmation back, any day, while nothing changed after it; in one transaction.
+    """Take a confirmation back, any day, money only once it is not of today; in one transaction.
 
     Owner decision 2026-12-01 (it replaces owner rule (b), "the same WITA day"): the accountant
-    undoes a confirmation, a bank transfer's or a cash receipt's, as long as the case has not
-    moved on. A confirmation of today keeps the rules it always had; one of an earlier day is
-    refused, with code case_moved_on, once the case was worked on after it (see
-    _case_moved_on_since). The undo is recorded, never erased: a log row marks it as the
-    confirmation's reversal.
+    undoes a confirmation, a bank transfer's or a cash receipt's, on any day. A confirmation of today
+    keeps the rules it always had (a case it started goes back to sending_invoice). An older one
+    only reverts money, never the case's status: one that started the case is refused with code
+    started_case. A cash receipt's undo puts back both prior amounts its before_state kept. The
+    undo is recorded, never erased: a log row marks it as the confirmation's reversal.
 
     Name the transfer (`bank_txn_id`: its newest standing confirmation; of a partly applied transfer,
     unmatched, the applications unwind last-first) or the confirmation (`log_id`: a transfer's or a
@@ -1348,13 +1331,21 @@ async def undo_confirmation(
                     conn, standing, UNDO_REVERSAL_DESCRIPTION.format(id=standing), undone_by
                 )
         amount = int(log["amount_applied_idr"] or 0)
+        cash = bank_txn_id is None
+        # A bank undo takes the amount off; a cash undo puts both prior amounts back exactly.
+        invoice_paid = (
+            "$2::numeric" if cash else "GREATEST(COALESCE(paid_amount_idr, 0) - $2, 0)"
+        )
+        practice_paid = "$3::numeric" if cash else "GREATEST(COALESCE(paid_amount, 0) - $3, 0)"
+        invoice_arg = Decimal(before["invoice_paid_amount_idr"]) if cash else amount
+        practice_arg = Decimal(before["practice_paid_amount"]) if cash else amount
         for invoice_id in sorted(set(log["invoice_ids"] or [])):
             await conn.execute("SELECT 1 FROM invoices WHERE id = $1 FOR UPDATE", invoice_id)
             await conn.execute(
-                "UPDATE invoices SET paid_amount_idr = GREATEST(COALESCE(paid_amount_idr, 0) - $2, 0),"
+                f"UPDATE invoices SET paid_amount_idr = {invoice_paid},"
                 " paid_date = $3::text::timestamptz WHERE id = $1",
                 invoice_id,
-                amount,
+                invoice_arg,
                 before.get("invoice_paid_date"),
             )
         if bank_txn_id is not None:
@@ -1370,9 +1361,9 @@ async def undo_confirmation(
             )
         if started:
             await conn.execute(
-                """
+                f"""
                 UPDATE practices
-                SET payment_status = $2, paid_amount = GREATEST(COALESCE(paid_amount, 0) - $3, 0),
+                SET payment_status = $2, paid_amount = {practice_paid},
                     status = 'sending_invoice',
                     start_date = CASE WHEN $5::text IS NULL
                                        AND start_date = ($4::timestamptz)::date THEN NULL
@@ -1382,22 +1373,22 @@ async def undo_confirmation(
                 """,
                 practice_id,
                 log["status_before"],
-                amount,
+                practice_arg,
                 log["confirmed_at"],
                 before.get("start_date"),
             )
             await _record_unstart(conn, practice_id, log["confirmed_at"], undone_by)
         else:
             await conn.execute(
-                """
+                f"""
                 UPDATE practices
-                SET payment_status = $2, paid_amount = GREATEST(COALESCE(paid_amount, 0) - $3, 0),
+                SET payment_status = $2, paid_amount = {practice_paid},
                     updated_at = now()
                 WHERE id = $1
                 """,
                 practice_id,
                 log["status_before"],
-                amount,
+                practice_arg,
             )
         new_log_id = await conn.fetchval(
             """

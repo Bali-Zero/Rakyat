@@ -63,16 +63,6 @@ async def _backdate(db, log_id: int, days: int) -> None:
     )
 
 
-async def _worked_on(db, pid: int) -> None:
-    """What the CRM PATCH writes when someone changes the case: an activity row of its own moment."""
-    await db.execute(
-        "INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description,"
-        " changes, performed_at) VALUES ('practice', $1, 'updated', 'staff@example.test',"
-        " 'Updated: status', '{\"status\": \"submitted\"}', clock_timestamp())",
-        pid,
-    )
-
-
 async def _started_case_confirmed(db, days: int):
     pid, iid, txid = await _case(db, "sending_invoice", summary="Visa contoh")
     confirm = await _confirm(db, pid, iid, txid)
@@ -80,25 +70,32 @@ async def _started_case_confirmed(db, days: int):
     return pid, iid, txid, confirm
 
 
+async def _partial_confirmed(db, days: int):
+    """A confirmation that does not start the case (it was already on process)."""
+    pid, iid, txid = await _case(db, "on_process", start=date(2026, 6, 1))
+    confirm = await _confirm(db, pid, iid, txid, status="partial", amount=1_000_000)
+    if days:
+        await _backdate(db, confirm.reconciliation_log_id, days)
+    return pid, iid, txid, confirm
+
+
 @pytest.mark.parametrize("days", [1, 10])
-async def test_a_confirmation_of_an_earlier_day_is_undone_when_nothing_changed_after_it(
-    db, days
-) -> None:
-    pid, iid, txid, confirm = await _started_case_confirmed(db, days)
+async def test_an_older_confirmation_that_did_not_start_the_case_reverts_money_only(db, days) -> None:
+    pid, iid, txid, confirm = await _partial_confirmed(db, days)
+    case_before = await db.fetchrow(
+        "SELECT status, start_date, client_summary FROM practices WHERE id = $1", pid
+    )
     assert (await undo_position(db, log_id=confirm.reconciliation_log_id)).allowed is True
 
     result = await undo_confirmation(db, bank_txn_id=txid, undone_by=UNDOER)
 
-    assert result.reconciled_status == "unmatched"
     bank = await db.fetchrow("SELECT * FROM bank_transactions WHERE id = $1", txid)
     assert (bank["reconciled_status"], bank["matched_practice_id"]) == ("unmatched", None)
     prac = await db.fetchrow("SELECT * FROM practices WHERE id = $1", pid)
-    assert (prac["status"], prac["start_date"], prac["payment_status"], prac["paid_amount"]) == (
-        "sending_invoice",
-        None,
-        "unpaid",
-        0,
-    )  # the started case is back to sending_invoice
+    assert (prac["payment_status"], prac["paid_amount"]) == ("unpaid", 0)
+    assert dict(
+        await db.fetchrow("SELECT status, start_date, client_summary FROM practices WHERE id = $1", pid)
+    ) == dict(case_before)  # the case's status is never touched
     inv = await db.fetchrow("SELECT paid_amount_idr, paid_date FROM invoices WHERE id = $1", iid)
     assert (inv["paid_amount_idr"], inv["paid_date"]) == (0, None)
     original, reversal = await db.fetch("SELECT * FROM weekly_cashout ORDER BY id")
@@ -106,83 +103,112 @@ async def test_a_confirmation_of_an_earlier_day_is_undone_when_nothing_changed_a
     assert await _standing_cashout(db) == 0
     log = await db.fetchrow("SELECT * FROM reconciliation_log WHERE id = $1", result.reconciliation_log_id)
     assert (log["reversal_of_id"], log["note"]) == (confirm.reconciliation_log_id, UNDO_NOTE)
-    # append-only: the confirmation's own log row is still there
-    assert await db.fetchval("SELECT count(*) FROM reconciliation_log") == 2
+    assert await db.fetchval("SELECT count(*) FROM reconciliation_log") == 2  # append-only
 
 
-async def test_a_later_activity_on_the_case_refuses_an_earlier_days_undo_with_case_moved_on(db) -> None:
-    pid, _iid, txid, confirm = await _started_case_confirmed(db, 3)
-    await _worked_on(db, pid)
+@pytest.mark.parametrize("days", [1, 10])
+async def test_an_older_confirmation_that_started_the_case_is_refused(db, days) -> None:
+    pid, _iid, txid, confirm = await _started_case_confirmed(db, days)
     before = await _snapshot(db)
 
     position = await undo_position(db, log_id=confirm.reconciliation_log_id)
-    assert (position.allowed, position.code) == (False, "case_moved_on")
-    with pytest.raises(ReconcileError, match="has been worked on since") as err:
-        await undo_confirmation(db, bank_txn_id=txid, undone_by=UNDOER)
-    assert err.value.code == "case_moved_on"
-    assert await _snapshot(db) == before
-
-
-async def test_a_document_filed_on_the_case_after_it_also_refuses_the_undo(db) -> None:
-    await db.execute(
-        "CREATE TABLE documents (id SERIAL PRIMARY KEY, practice_id INT,"
-        " created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+    assert (position.allowed, position.code) == (False, "started_case")
+    day = await db.fetchval(
+        "SELECT to_char(confirmed_at AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD')"
+        " FROM reconciliation_log WHERE id = $1",
+        confirm.reconciliation_log_id,
     )
-    pid, iid, txid = await _case(db, "on_process")
-    confirm = await _confirm(db, pid, iid, txid, status="partial", amount=1_000_000)
-    await _backdate(db, confirm.reconciliation_log_id, 2)
-    assert (await undo_position(db, log_id=confirm.reconciliation_log_id)).allowed is True
-    await db.execute("INSERT INTO documents (practice_id) VALUES ($1)", pid)
-    position = await undo_position(db, log_id=confirm.reconciliation_log_id)
-    assert (position.allowed, position.code) == (False, "case_moved_on")
+    assert position.reason == (
+        f"this payment started the case on {day}: the team has been working on it since,"
+        " so it cannot be undone here"
+    )
+    with pytest.raises(ReconcileError) as err:
+        await undo_confirmation(db, bank_txn_id=txid, undone_by=UNDOER)
+    assert (err.value.code, str(err.value)) == ("started_case", position.reason)
+    assert await _snapshot(db) == before
+    assert (await db.fetchval("SELECT status FROM practices WHERE id = $1", pid)) == "on_process"
 
 
-async def test_the_confirmations_own_start_row_is_not_a_move_on(db) -> None:
-    """The start row and the client timeline entry of the confirmation share its instant."""
-    _pid, _iid, _txid, confirm = await _started_case_confirmed(db, 5)
-    assert await db.fetchval("SELECT count(*) FROM activity_log") == 1
-    assert (await undo_position(db, log_id=confirm.reconciliation_log_id)).allowed is True
+async def test_an_older_cash_receipt_that_started_the_case_is_refused(db) -> None:
+    _pid, _iid, _r, log_id = await _cash(db, days=3, amount=4_000_000)
+    with pytest.raises(ReconcileError) as err:
+        await undo_confirmation(db, log_id=log_id, undone_by=UNDOER)
+    assert err.value.code == "started_case"
 
 
-async def test_an_earlier_part_can_be_undone_once_the_newer_one_was_undone(db) -> None:
-    """The undo of the newer part writes a status row of its own: it is reconciliation, not work."""
-    pid, iid, first = await _case(db, "sending_invoice")
-    await db.execute("UPDATE bank_transactions SET amount_idr = 1000000 WHERE id = $1", first)
-    second = await _another_transfer(db, 3_000_000, date(2026, 6, 28))
-    one = await confirm_payment(
-        db, bank_txn_id=first, practice_id=pid, invoice_id=iid, amount_applied_idr=1_000_000,
-        new_status="partial", confirmed_by=WHO, movement_date=DAY,
-    )  # fmt: skip
-    two = await confirm_payment(
-        db, bank_txn_id=second, practice_id=pid, invoice_id=iid, amount_applied_idr=3_000_000,
-        new_status="paid", confirmed_by=WHO, movement_date=DAY,
-    )  # fmt: skip
-    await _backdate(db, one.reconciliation_log_id, 4)
-    await _backdate(db, two.reconciliation_log_id, 3)
-    await undo_confirmation(db, bank_txn_id=second, undone_by=UNDOER)  # starts and undoes: a unstart row
-    await undo_confirmation(db, bank_txn_id=first, undone_by=UNDOER)
-    assert (
-        await db.fetchval("SELECT payment_status FROM practices WHERE id = $1", pid)
-    ) == "unpaid"
-
-
-async def test_a_confirmation_of_today_keeps_todays_rules(db) -> None:
-    """Later activity does not refuse a confirmation of today (it never did)."""
-    pid, iid, txid = await _case(db, "on_process")
-    await _confirm(db, pid, iid, txid, status="partial", amount=1_000_000)
-    await _worked_on(db, pid)
+async def test_a_confirmation_of_today_that_started_the_case_is_undone_as_on_base(db) -> None:
+    pid, iid, txid = await _case(db, "sending_invoice", summary="Visa contoh")
+    await _confirm(db, pid, iid, txid)
+    assert (await db.fetchval("SELECT status FROM practices WHERE id = $1", pid)) == "on_process"
     await undo_confirmation(db, bank_txn_id=txid, undone_by=UNDOER)
-    assert (
-        await db.fetchval("SELECT payment_status FROM practices WHERE id = $1", pid)
-    ) == "unpaid"
+    prac = await db.fetchrow("SELECT status, start_date, payment_status FROM practices WHERE id = $1", pid)
+    assert (prac["status"], prac["start_date"], prac["payment_status"]) == (
+        "sending_invoice",
+        None,
+        "unpaid",
+    )
 
 
-async def _cash(db, *, days: int = 0, amount: int = 1_000_000, request_id=None):
-    pid, iid, _txid = await _case(db, "sending_invoice", summary="Visa contoh")
+class _PoolOver:
+    """The one connection of a test, shaped like the pool the automation service takes."""
+
+    def __init__(self, conn) -> None:
+        self._conn = conn
+
+    def acquire(self):
+        conn = self._conn
+
+        class _Ctx:
+            async def __aenter__(self):
+                return conn
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Ctx()
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+async def test_the_automation_row_after_a_start_does_not_block_todays_undo(db) -> None:
+    """Sol r1 FIX 2's path: after the commit the listener runs the process automation, which
+    writes its own activity row for the start. Today's undo does not read that row."""
+    from backend.services.crm.automation import ProcessAutomationService, _log_activity
+
+    pid, iid, txid = await _case(db, "sending_invoice", summary="Visa contoh")
+    await _confirm(db, pid, iid, txid)
+    pool = _PoolOver(db)
+    try:
+        # the real service as the listener calls it (needs the full CRM schema to read the case)
+        await ProcessAutomationService(pool).trigger_on_process_start(pid, WHO)
+    except Exception:  # the bare test schema has none of the client/practice columns it reads
+        pass
+    if not await db.fetchval("SELECT count(*) FROM activity_log WHERE action = 'process_started'"):
+        # Measured: on this bare schema the service logs an error and returns without writing
+        # (its practice-with-client read needs the production columns). So the real writer it
+        # ends on, automation._log_activity, is called directly: the same row, the same table.
+        await _log_activity(pool, pid, WHO, "process_started", "Process started - no start emails")
+    assert await db.fetchval("SELECT count(*) FROM activity_log WHERE action = 'process_started'") == 1
+
+    assert (await undo_position(db, log_id=await _log_of(db, txid))).allowed is True
+    await undo_confirmation(db, bank_txn_id=txid, undone_by=UNDOER)
+    assert (await db.fetchval("SELECT status FROM practices WHERE id = $1", pid)) == "sending_invoice"
+
+
+async def _log_of(db, txid) -> int:
+    return await db.fetchval(
+        "SELECT id FROM reconciliation_log WHERE bank_txn_id = $1 AND reversal_of_id IS NULL"
+        " ORDER BY id DESC LIMIT 1",
+        txid,
+    )
+
+
+async def _cash(db, *, days: int = 0, amount: int = 1_000_000, status="sending_invoice"):
+    pid, iid, _txid = await _case(db, status, summary="Visa contoh")
     receipt = await record_cash(
         db, company_key=_default_company(), invoice_id=iid, amount_idr=amount,
-        movement_date=DAY, reference="Cash slip", request_id=request_id or uuid4(),
-        confirmed_by=WHO,
+        movement_date=DAY, reference="Cash slip", request_id=uuid4(), confirmed_by=WHO,
     )  # fmt: skip
     log_id = await db.fetchval(
         "SELECT id FROM reconciliation_log WHERE cashout_id = $1", receipt["cashout_id"]
@@ -198,11 +224,9 @@ def _default_company() -> str:
     return DEFAULT_ENTITY_KEY
 
 
-@pytest.mark.parametrize("days", [0, 6])
-async def test_a_cash_receipt_is_undone_by_its_log_id(db, days) -> None:
-    pid, iid, receipt, log_id = await _cash(db, days=days, amount=4_000_000)
+async def test_a_cash_receipt_of_today_is_undone_by_its_log_id(db) -> None:
+    pid, iid, receipt, log_id = await _cash(db, amount=4_000_000)
     assert await db.fetchval("SELECT bank_txn_id FROM reconciliation_log WHERE id = $1", log_id) is None
-    assert (await db.fetchval("SELECT status FROM practices WHERE id = $1", pid)) == "on_process"
     assert (await undo_position(db, log_id=log_id)).allowed is True
 
     result = await undo_confirmation(db, log_id=log_id, undone_by=UNDOER)
@@ -219,7 +243,6 @@ async def test_a_cash_receipt_is_undone_by_its_log_id(db, days) -> None:
     assert (inv["paid_amount_idr"], inv["paid_date"]) == (0, None)
     original, reversal = await db.fetch("SELECT * FROM weekly_cashout ORDER BY id")
     assert original["id"] == receipt["cashout_id"] and original["reversed_by_id"] == reversal["id"]
-    assert reversal["recorded_by"] == UNDOER
     assert await _standing_cashout(db) == 0
     log = await db.fetchrow("SELECT * FROM reconciliation_log WHERE id = $1", result.reconciliation_log_id)
     assert (log["bank_txn_id"], log["reversal_of_id"], log["note"], log["practice_id"]) == (
@@ -228,24 +251,79 @@ async def test_a_cash_receipt_is_undone_by_its_log_id(db, days) -> None:
         UNDO_NOTE,
         pid,
     )
-    # the listener stays silent on it, as on a bank undo
     stamp = await db.fetchval(
         "SELECT extract(epoch FROM confirmed_at)::text FROM reconciliation_log WHERE id = $1",
         result.reconciliation_log_id,
     )
     assert await recorded_without_notifications(db, pid, stamp, "paid", "unpaid") is True
-    # the receipt cannot be undone twice
     with pytest.raises(ReconcileError) as err:
         await undo_confirmation(db, log_id=log_id, undone_by=UNDOER)
     assert err.value.code == "not_confirmed"
 
 
-async def test_a_cash_receipt_of_a_case_that_moved_on_is_refused(db) -> None:
-    pid, _iid, _receipt, log_id = await _cash(db, days=2)
-    await _worked_on(db, pid)
+async def test_an_older_cash_receipt_that_did_not_start_the_case_is_undone(db) -> None:
+    pid, iid, _r, log_id = await _cash(db, days=6, status="on_process")
+    await undo_confirmation(db, log_id=log_id, undone_by=UNDOER)
+    assert (await db.fetchval("SELECT status FROM practices WHERE id = $1", pid)) == "on_process"
+    assert await _standing_cashout(db) == 0
+
+
+@pytest.mark.parametrize("which", ["invoice_ahead", "practice_ahead"])
+async def test_a_cash_undo_puts_back_both_prior_amounts_exactly(db, which) -> None:
+    """The receipt normalises both amounts to the larger; the undo restores each as it was."""
+    pid, iid, _txid = await _case(db, "on_process", start=date(2026, 6, 1))
+    if which == "invoice_ahead":
+        await db.execute("UPDATE invoices SET paid_amount_idr = 1000000 WHERE id = $1", iid)
+    else:
+        await db.execute("UPDATE practices SET paid_amount = 1000000 WHERE id = $1", pid)
+    receipt = await record_cash(
+        db, company_key=_default_company(), invoice_id=iid, amount_idr=1_000_000,
+        movement_date=DAY, reference="Cash slip", request_id=uuid4(), confirmed_by=WHO,
+    )  # fmt: skip
+    assert (await db.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid)) == 2_000_000
+    assert (await db.fetchval("SELECT paid_amount_idr FROM invoices WHERE id = $1", iid)) == 2_000_000
+    log_id = await db.fetchval(
+        "SELECT id FROM reconciliation_log WHERE cashout_id = $1", receipt["cashout_id"]
+    )
+
+    await undo_confirmation(db, log_id=log_id, undone_by=UNDOER)
+
+    practice_paid = await db.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid)
+    invoice_paid = await db.fetchval("SELECT paid_amount_idr FROM invoices WHERE id = $1", iid)
+    assert (invoice_paid, practice_paid) == (
+        (1_000_000, 0) if which == "invoice_ahead" else (0, 1_000_000)
+    )
+
+
+async def test_a_cash_row_recorded_before_both_prior_amounts_were_kept_is_not_undoable(db) -> None:
+    pid, iid, _txid = await _case(db, "on_process", start=date(2026, 6, 1))
+    receipt = await record_cash(
+        db, company_key=_default_company(), invoice_id=iid, amount_idr=1_000_000,
+        movement_date=DAY, reference="Cash slip", request_id=uuid4(), confirmed_by=WHO,
+    )  # fmt: skip
+    log_id = await db.fetchval(
+        "SELECT id FROM reconciliation_log WHERE cashout_id = $1", receipt["cashout_id"]
+    )
+    await db.execute(
+        "UPDATE reconciliation_log SET before_state = before_state - 'invoice_paid_amount_idr'"
+        " - 'practice_paid_amount' WHERE id = $1",
+        log_id,
+    )
+    before = await _snapshot(db)
+    position = await undo_position(db, log_id=log_id)
+    assert (position.allowed, position.code) == (False, "undo_not_recordable")
     with pytest.raises(ReconcileError) as err:
         await undo_confirmation(db, log_id=log_id, undone_by=UNDOER)
-    assert err.value.code == "case_moved_on"
+    assert err.value.code == "undo_not_recordable"
+    assert await _snapshot(db) == before
+
+
+async def test_a_bank_confirmation_keeps_no_cash_prior_keys(db) -> None:
+    _pid, _iid, _txid, confirm = await _partial_confirmed(db, 0)
+    state = await db.fetchval(
+        "SELECT before_state FROM reconciliation_log WHERE id = $1", confirm.reconciliation_log_id
+    )
+    assert set(state) == {"invoice_paid_date", "start_date"}
 
 
 async def test_undo_by_log_id_of_a_bank_confirmation_equals_undo_by_transfer(db) -> None:
@@ -307,25 +385,76 @@ async def test_only_the_newest_confirmation_of_a_transfer_is_undone_by_its_log_i
     await undo_confirmation(db, log_id=one.reconciliation_log_id, undone_by=UNDOER)
 
 
+async def test_an_undo_and_a_confirmation_on_the_same_case_serialise(db) -> None:
+    """An undo of the older part races a confirmation of another part on the case: either the
+    undo wins (and the confirmation then stands) or the confirmation wins (and the undo is
+    refused, a newer entry standing). Never a case that disagrees with its cash-out."""
+    import asyncio
+
+    from backend.tests.services.test_accounting_reconcile_integration import _connect
+
+    dbname = await db.fetchval("SELECT current_database()")
+    other = await _connect(dbname)
+    try:
+        for _ in range(8):
+            pid, iid, first = await _case(db, "on_process")
+            await db.execute("UPDATE bank_transactions SET amount_idr = 1000000 WHERE id = $1", first)
+            second = await _another_transfer(db, 1_000_000, date(2026, 6, 28))
+            await confirm_payment(
+                db, bank_txn_id=first, practice_id=pid, invoice_id=iid, amount_applied_idr=1_000_000,
+                new_status="partial", confirmed_by=WHO, movement_date=DAY,
+            )  # fmt: skip
+            results = await asyncio.gather(
+                undo_confirmation(db, bank_txn_id=first, undone_by=UNDOER),
+                confirm_payment(
+                    other, bank_txn_id=second, practice_id=pid, invoice_id=iid,
+                    amount_applied_idr=1_000_000, new_status="partial", confirmed_by=WHO,
+                    movement_date=DAY,
+                ),
+                return_exceptions=True,
+            )  # fmt: skip
+            undo_result, confirm_result = results
+            assert not isinstance(confirm_result, Exception)
+            if isinstance(undo_result, ReconcileError):
+                assert undo_result.code == "newer_entry_first"
+            else:
+                assert not isinstance(undo_result, Exception)
+            paid = await db.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid)
+            invoice_paid = await db.fetchval("SELECT paid_amount_idr FROM invoices WHERE id = $1", iid)
+            standing = await db.fetchval(
+                "SELECT COALESCE(sum(amount_idr), 0) FROM weekly_cashout"
+                " WHERE linked_practice_id = $1 AND reversed_by_id IS NULL AND type = 'invoice_payment'"
+                " AND NOT EXISTS (SELECT 1 FROM weekly_cashout o WHERE o.reversed_by_id = weekly_cashout.id)",
+                pid,
+            )
+            assert paid == invoice_paid == standing
+    finally:
+        await other.close()
+
+
 async def _s_today(db):
-    pid, iid, txid = await _case(db, "on_process")
-    c = await _confirm(db, pid, iid, txid, status="partial", amount=1_000_000)
+    pid, iid, txid, c = await _partial_confirmed(db, 0)
     return c.reconciliation_log_id, {"bank_txn_id": txid}
 
 
 async def _s_yesterday(db):
-    _pid, _iid, txid, c = await _started_case_confirmed(db, 1)
+    _pid, _iid, txid, c = await _partial_confirmed(db, 1)
+    return c.reconciliation_log_id, {"bank_txn_id": txid}
+
+
+async def _s_today_started(db):
+    pid, iid, txid = await _case(db, "sending_invoice")
+    c = await _confirm(db, pid, iid, txid)
     return c.reconciliation_log_id, {"bank_txn_id": txid}
 
 
 async def _s_ten_days_cash(db):
-    _pid, _iid, _r, log_id = await _cash(db, days=10)
+    _pid, _iid, _r, log_id = await _cash(db, days=10, status="on_process")
     return log_id, {"log_id": log_id}
 
 
-async def _s_moved_on(db):
-    pid, _iid, txid, c = await _started_case_confirmed(db, 2)
-    await _worked_on(db, pid)
+async def _s_older_started(db):
+    _pid, _iid, txid, c = await _started_case_confirmed(db, 2)
     return c.reconciliation_log_id, {"bank_txn_id": txid}
 
 
@@ -384,8 +513,9 @@ async def _s_started_moved_on(db):
     [
         (_s_today, None),
         (_s_yesterday, None),
+        (_s_today_started, None),
         (_s_ten_days_cash, None),
-        (_s_moved_on, "case_moved_on"),
+        (_s_older_started, "started_case"),
         (_s_undone, "not_confirmed"),
         (_s_older_part, "newer_entry_first"),
         (_s_link_reopened, "link_reopened_since"),

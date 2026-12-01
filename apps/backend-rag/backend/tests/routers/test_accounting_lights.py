@@ -1030,12 +1030,12 @@ def test_undo_refusal_is_422_with_the_services_text(mock_db_pool) -> None:
 
 
 def test_undo_refusal_with_a_code_carries_it_beside_the_unchanged_text(mock_db_pool) -> None:
-    boom = AsyncMock(side_effect=ReconcileError("practice 3 has been worked on", "case_moved_on"))
+    boom = AsyncMock(side_effect=ReconcileError("this payment started the case on 2026-11-20", "started_case"))
     with patch.object(accounting_module.reconcile_service, "undo_confirmation", boom):
         resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json={"log_id": 9})
     assert (resp.status_code, resp.json()) == (
         422,
-        {"detail": "practice 3 has been worked on", "code": "case_moved_on"},
+        {"detail": "this payment started the case on 2026-11-20", "code": "started_case"},
     )
     assert boom.await_args.kwargs == {"log_id": 9, "undone_by": "admin@example.test"}
 
@@ -1048,6 +1048,31 @@ def test_undo_names_the_transfer_or_the_confirmation_not_both_and_not_neither(
         resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
     assert resp.status_code == 422
     assert not u.called
+
+
+@pytest.mark.parametrize("body", [{"bank_txn_id": 1}, {"log_id": 9}])
+def test_a_successful_undo_invalidates_the_payment_caches_a_refused_one_does_not(
+    mock_db_pool, body
+) -> None:
+    with (
+        patch.object(
+            accounting_module.reconcile_service,
+            "undo_confirmation",
+            AsyncMock(return_value=ActionResult(None if "log_id" in body else 1, "unmatched", 12)),
+        ),
+        patch.object(accounting_module, "_invalidate_payment_caches", AsyncMock()) as invalidate,
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 200
+    invalidate.assert_awaited_once()
+    refused = AsyncMock(side_effect=ReconcileError("x", "started_case"))
+    with (
+        patch.object(accounting_module.reconcile_service, "undo_confirmation", refused),
+        patch.object(accounting_module, "_invalidate_payment_caches", AsyncMock()) as invalidate,
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 422
+    invalidate.assert_not_awaited()
 
 
 def test_an_outgoing_undo_refusal_carries_its_code(mock_db_pool) -> None:
