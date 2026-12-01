@@ -26,11 +26,13 @@ def _is_closed(status: str | None) -> bool:
     return (status or "").strip().lower() in CLOSED_STATUSES
 
 
-async def card_documents_for_practice(conn: asyncpg.Connection, practice_id: int) -> dict | None:
-    """The active card rows whose key has no slot on the practice, in card order.
+async def practice_card_state(
+    conn: asyncpg.Connection, practice_id: int
+) -> tuple[asyncpg.Record | None, bool]:
+    """The practice with its type and card, and whether its card is usable now.
 
-    None when the practice does not exist. ``available`` is false (and the list empty) when the
-    practice is closed or its type has no usable card.
+    ``(None, False)`` when the practice does not exist. Usable means the practice is open, its type
+    has an active card and the card is armed: the one rule of every read of the card.
     """
     practice = await conn.fetchrow(
         """
@@ -43,12 +45,25 @@ async def card_documents_for_practice(conn: asyncpg.Connection, practice_id: int
         practice_id,
     )
     if practice is None:
+        return None, False
+    usable = (
+        not _is_closed(practice["status"])
+        and bool(practice["card_active"])
+        and seeding_armed_for(practice["code"])
+    )
+    return practice, usable
+
+
+async def card_documents_for_practice(conn: asyncpg.Connection, practice_id: int) -> dict | None:
+    """The active card rows whose key has no slot on the practice, in card order.
+
+    None when the practice does not exist. ``available`` is false (and the list empty) when the
+    practice is closed or its type has no usable card.
+    """
+    practice, usable = await practice_card_state(conn, practice_id)
+    if practice is None:
         return None
-    if (
-        _is_closed(practice["status"])
-        or not practice["card_active"]
-        or not seeding_armed_for(practice["code"])
-    ):
+    if not usable:
         return {"available": False, "documents": []}
     rows = await conn.fetch(
         """
