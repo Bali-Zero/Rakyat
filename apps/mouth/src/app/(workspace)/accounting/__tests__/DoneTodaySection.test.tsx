@@ -653,4 +653,22 @@ describe("DoneTodayList undo (owner rule b)", () => {
     expect(screen.getByTestId("done-today-item-4")).toContainElement(alerts[0]);
     expect(alerts[0]).toHaveTextContent("confirmed before today");
   });
+
+  it("a set-aside entry is labelled Set aside in a neutral tone and gets no Undo", () => {
+    const undo: DoneTodayUndo = { onUndo: vi.fn(), locked: false, error: null };
+    render(
+      <DoneTodayList
+        data={body([item({ txn_id: 8, action: "set_aside", invoice_number: null, client_name: null })])}
+        status="ok"
+        onRetry={vi.fn()}
+        undo={undo}
+      />,
+    );
+    const entry = screen.getByTestId("done-today-item-8");
+    const label = within(entry).getByText("Set aside");
+    expect(label.className).toContain("--bz-text-2");
+    expect(within(entry).queryByText("Done")).toBeNull();
+    expect(screen.queryByTestId("done-today-undo-8")).toBeNull();
+  });
+
 });

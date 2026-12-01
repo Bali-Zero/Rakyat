@@ -39,6 +39,8 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getDoneToday: vi.fn(),
     linkRecorded: vi.fn(),
     ignoreTransaction: vi.fn(),
+    setAsideTransaction: vi.fn(),
+    getSetAsideLabel: vi.fn(),
     reopenTransaction: vi.fn(),
     undoConfirmation: vi.fn(),
     confirm: vi.fn(),
@@ -150,6 +152,8 @@ beforeEach(() => {
   api.getDoneToday.mockResolvedValue(done);
   api.linkRecorded.mockResolvedValue(ack);
   api.ignoreTransaction.mockResolvedValue(ack);
+  api.getSetAsideLabel.mockResolvedValue(null);
+  api.setAsideTransaction.mockResolvedValue(ack);
   api.reopenTransaction.mockResolvedValue(ack);
   api.confirm.mockResolvedValue({} as never);
 });
@@ -2879,5 +2883,89 @@ describe("the toast button runs once and is never swallowed", () => {
     await openTab("link", "ROW RECORDED");
     expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(sentence);
     expect(screen.getByTestId("cc-link-refused").textContent).not.toMatch(/over the invoice/);
+  });
+});
+
+describe("set aside for the agent", () => {
+  const setAsideButton = () =>
+    screen.findByRole("button", { name: "Set aside for AGENT" });
+  const withLabel = () => api.getSetAsideLabel.mockResolvedValue("AGENT");
+
+  it("has no Set aside button when the label is null", async () => {
+    renderInbox();
+    await ready();
+    await screen.findByRole("button", { name: "Ignore" });
+    expect(screen.queryByRole("button", { name: /Set aside/ })).toBeNull();
+  });
+
+  it("shows the button next to Ignore when the label is set", async () => {
+    withLabel();
+    renderInbox();
+    await ready();
+    expect(await setAsideButton()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ignore" })).toBeInTheDocument();
+  });
+
+  it("opens the form with the reason prefilled and editable, and sends the opened id", async () => {
+    withLabel();
+    renderInbox();
+    await ready();
+    fireEvent.click(await setAsideButton());
+    const input = screen.getByLabelText("Reason for setting aside");
+    expect(input).toHaveValue("Client of AGENT");
+    fireEvent.change(input, { target: { value: "  Client of AGENT, Q4 " } });
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledTimes(1));
+    expect(api.setAsideTransaction).toHaveBeenCalledWith(1, "Client of AGENT, Q4");
+    expect(api.ignoreTransaction).not.toHaveBeenCalled();
+  });
+
+  it("a short reason cannot be sent and Cancel sends nothing", async () => {
+    withLabel();
+    renderInbox();
+    await ready();
+    fireEvent.click(await setAsideButton());
+    fireEvent.change(screen.getByLabelText("Reason for setting aside"), { target: { value: " a " } });
+    expect(screen.getByRole("button", { name: "Set aside for AGENT" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
+    expect(api.setAsideTransaction).not.toHaveBeenCalled();
+  });
+
+  it("on success the row leaves, the toast says where it went and Undo reopens it", async () => {
+    withLabel();
+    api.getReconciliationInbox
+      .mockResolvedValueOnce(four())
+      .mockResolvedValue(four().slice(1));
+    renderInbox();
+    await ready();
+    fireEvent.click(await setAsideButton());
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-1")).toBeNull());
+    const slip = toast.toast.mock.calls[toast.toast.mock.calls.length - 1][0];
+    expect(slip).toMatchObject({
+      title: "Set aside for AGENT",
+      variant: "slip",
+      action: { label: "Undo" },
+    });
+    slip.action.onClick();
+    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(1));
+  });
+
+  it("a refusal shows the plain sentence and keeps the form", async () => {
+    withLabel();
+    api.setAsideTransaction.mockRejectedValueOnce(
+      Object.assign(new Error("x"), { code: "not_set_asideable" }),
+    );
+    const onConfirmed = renderInbox();
+    await ready();
+    fireEvent.click(await setAsideButton());
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.",
+    );
+    expect(onConfirmed).not.toHaveBeenCalled();
+    expect(screen.getByTestId("cc-ignore-form")).toBeInTheDocument();
   });
 });

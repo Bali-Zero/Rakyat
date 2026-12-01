@@ -241,3 +241,21 @@ describe("email lines promise only what the listener sends", () => {
     expect(PART_PAYMENT_EMAIL_NOTE).toMatch(/^No email yet/);
   });
 });
+
+describe("set aside refusals", () => {
+  const sentence =
+    "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.";
+
+  it("maps the code not_set_asideable", () => {
+    expect(
+      accountingMessage(Object.assign(new Error("raw 7"), { code: "not_set_asideable" })),
+    ).toBe(sentence);
+  });
+
+  it("maps the backend text of a transfer that is neither open nor ignored, before the ignore sentence", () => {
+    expect(
+      accountingMessage(new Error("bank transaction 7 is not unmatched or ignored")),
+    ).toBe(sentence);
+    expect(accountingMessage(new Error("bank transaction 7 is not unmatched"))).not.toBe(sentence);
+  });
+});

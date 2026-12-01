@@ -6,6 +6,9 @@
 export const IGNORE_NOTE =
   "Only for money that is not a client's payment (a refund, a move between our accounts). A client's payment left here keeps the case waiting. You can put it back from Done today \u203A Linked and ignored.";
 
+export const SET_ASIDE_NOTE =
+  "For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can put it back from Done today › Linked and ignored.";
+
 export const LINK_NOTE =
   "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can reopen it later.";
 
@@ -37,6 +40,8 @@ const BY_CODE: Record<string, string> = {
   link_reopened_since: `A linked transfer on this case was reopened after this payment, so it can no longer be undone here. ${ASK_ZERO}`,
   case_moved_on: `The case has moved on since this payment started it, so it can no longer be undone here. ${ASK_ZERO}`,
   undo_not_recordable: `This payment was confirmed before undo was available, so it can't be undone here. ${ASK_ZERO}`,
+  not_set_asideable:
+    "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.",
   not_unmatched:
     "This transfer was already handled. Reload the page to see where it is now.",
   started_case: `This payment started the case and the team is working on it, so it can't be undone here. ${ASK_ZERO}`,
@@ -88,6 +93,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
     BY_CODE.nothing_to_undo,
   ],
   [/is not confirmed/i, BY_CODE.not_confirmed],
+  [/is not unmatched or ignored/i, BY_CODE.not_set_asideable],
   [/is not unmatched/i, BY_CODE.not_unmatched],
   [
     /is not manual or ignored/i,

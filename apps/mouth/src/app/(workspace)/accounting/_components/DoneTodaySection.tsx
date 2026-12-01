@@ -71,6 +71,7 @@ const LABELS = new Map<string, { text: string; tone: string }>([
   ["confirmed", { text: "Confirmed", tone: "text-[var(--state-success)]" }],
   ["linked", { text: "Linked", tone: "text-[var(--state-info)]" }],
   ["ignored", { text: "Ignored", tone: "text-[var(--bz-text-2)]" }],
+  ["set_aside", { text: "Set aside", tone: "text-[var(--bz-text-2)]" }],
 ]);
 const FALLBACK_LABEL = { text: "Done", tone: "text-[var(--bz-text-2)]" };
 
