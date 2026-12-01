@@ -35,6 +35,17 @@ const BY_CODE: Record<string, string> = {
   undo_not_recordable: `This payment was confirmed before undo was available, so it can't be undone here. ${ASK_ZERO}`,
   not_unmatched:
     "This transfer was already handled. Reload the page to see where it is now.",
+  started_case: `This payment started the case and the team is working on it, so it can't be undone here. ${ASK_ZERO}`,
+  started_case_moved_on: `This payment started the case and the case has moved on since, so it can't be undone here. ${ASK_ZERO}`,
+  not_found:
+    "That item was not found any more. Reload the page to see the current list.",
+  practice_not_found:
+    "The case of this payment was not found any more. Reload the page to see the current list.",
+  not_undoable_here: `This payment was recorded in a way that can't be undone from here. ${ASK_ZERO}`,
+  nested_transaction:
+    "The action could not start safely. Reload the page and try again.",
+  bad_request:
+    "The request does not fit what is on screen. Reload the page and try again.",
 };
 
 const PLAIN_CASHOUT =
@@ -49,6 +60,16 @@ const BY_HAND = "Justify it by hand instead.";
 // a code. First match wins; the order matters (specific before broad).
 const BY_TEXT: Array<[RegExp, string]> = [
   // undo / reopen
+  [/this payment started the case on/i, BY_CODE.started_case],
+  [/has a newer confirmation/i, BY_CODE.newer_entry_first],
+  [
+    /recorded neither against a transfer nor as cash/i,
+    BY_CODE.not_undoable_here,
+  ],
+  [
+    /send bank_txn_id or log_id|name the transfer or the confirmation to undo/i,
+    "Choose one payment to undo, not two. Reload the page and try again.",
+  ],
   [/had a link reopened after this confirmation/i, BY_CODE.link_reopened_since],
   [/has moved on since this confirmation/i, BY_CODE.case_moved_on],
   [/before its undo could be recorded/i, BY_CODE.undo_not_recordable],
@@ -271,18 +292,6 @@ export function accountingMessage(
   for (const [pattern, sentence] of BY_TEXT) {
     if (pattern.test(text)) return sentence;
   }
-  return safePassThrough(text) ?? fallback;
-}
-
-/**
- * An unknown server sentence is shown as it is only when it cannot carry anything internal: no
- * digit, underscore or slash, no all-caps token of three letters or more, under 200 characters.
- */
-export function safePassThrough(text: string): string | null {
-  const t = text.trim();
-  if (t.length < 3 || t.length >= 200) return null;
-  if (!/[A-Za-z]{3}/.test(t)) return null;
-  if (/[0-9_/\\]/.test(t) || /\b[A-Z]{3,}\b/.test(t)) return null;
-  const first = t.charAt(0).toUpperCase() + t.slice(1);
-  return `${/[.!?]$/.test(first) ? first : `${first}.`} If it happens again, tell Zero.`;
+  // Unknown server text is never shown: it may carry anything internal.
+  return fallback;
 }
