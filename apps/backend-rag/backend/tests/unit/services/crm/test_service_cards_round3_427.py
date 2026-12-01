@@ -1017,12 +1017,17 @@ def test_the_practice_read_and_the_required_documents_read_do_not_filter_on_the_
     assert "is_active" not in crm_practices.REQUIRED_DOCUMENTS_SQL
 
 
+TYPE_IDS = {RETIRED: 117, "tax_sertel": 118, "tax_monthly_basic_0_50": 24}
+CODE_OF_ID = {value: key for key, value in TYPE_IDS.items()}
+
+
 class _Catalogue:
     """A connection whose ``practice_types`` lookups honour the ``is_active`` filter of the SQL."""
 
     def __init__(self, active: dict[str, bool]) -> None:
         self.active = active
         self.lookups: list[str] = []
+        self.updates: list[tuple[str, tuple]] = []
         self.conn = MagicMock()
         self.conn.fetchrow = AsyncMock(side_effect=self._fetchrow)
         self.conn.fetchval = AsyncMock(return_value=None)
@@ -1048,16 +1053,19 @@ class _Catalogue:
                 return None
             if "is_active = true" in sql and not self.active[code]:
                 return None
-            return {"id": 24, "base_price": None, "required_documents": None}
+            return {"id": TYPE_IDS[code], "base_price": None, "required_documents": None}
         if "UPDATE practices" in sql:
+            self.updates.append((sql, args))
+            ids = [a for a in args if isinstance(a, int) and a in CODE_OF_ID]
+            written = ids[0] if ids else TYPE_IDS[RETIRED]
             return {
                 "id": 1,
                 "status": "on_process",
                 "client_visible": True,
-                "practice_type_id": 117,
+                "practice_type_id": written,
                 "client_id": 42,
-                "practice_type_code": RETIRED,
-                "practice_type_name": "EFIN Application",
+                "practice_type_code": CODE_OF_ID[written],
+                "practice_type_name": "A service",
                 "completion_date": None,
             }
         return {
@@ -1095,6 +1103,9 @@ async def test_an_update_of_a_practice_of_the_retired_service_without_the_type_g
     result = await _update(catalogue, notes="Waiting for the tax office.")
     assert result["practice_type_code"] == RETIRED
     assert catalogue.lookups == []
+    ((sql, args),) = catalogue.updates
+    assert "practice_type_id = $" not in sql
+    assert not [a for a in args if isinstance(a, int) and a in CODE_OF_ID]
 
 
 @pytest.mark.asyncio
@@ -1104,10 +1115,14 @@ async def test_an_update_that_carries_the_retired_code_is_refused_an_active_one_
         await _update(catalogue, practice_type_code=RETIRED)
     assert refused.value.status_code == 404
     assert catalogue.lookups == [RETIRED]
+    assert catalogue.updates == []
 
     accepted = await _update(catalogue, practice_type_code="tax_sertel")
-    assert accepted["practice_type_code"] == RETIRED
     assert catalogue.lookups == [RETIRED, "tax_sertel"]
+    ((sql, args),) = catalogue.updates
+    assert "practice_type_id = $" in sql
+    assert [a for a in args if isinstance(a, int) and a in CODE_OF_ID] == [TYPE_IDS["tax_sertel"]]
+    assert accepted["practice_type_code"] == "tax_sertel"
 
 
 @pytest.mark.asyncio
