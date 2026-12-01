@@ -25,8 +25,10 @@ from fastapi import HTTPException
 from backend.app.core.config import settings
 from backend.app.routers.crm_practices import (
     CardDocumentAdd,
+    RequiredDocumentCreate,
     SituationAnswer,
     add_document_from_card,
+    add_required_document,
     put_practice_situation,
 )
 from backend.services.crm.card_documents import CardDocumentRefused, add_card_document
@@ -159,7 +161,8 @@ async def _rewind(conn, practice: int) -> None:
 
 async def _practice_row(conn, practice: int) -> tuple:
     row = await conn.fetchrow(
-        "SELECT status, client_notification_sent, updated_at FROM practices WHERE id = $1",
+        "SELECT status, client_notification_sent, updated_at, created_by, practice_type_id "
+        "FROM practices WHERE id = $1",
         practice,
     )
     return tuple(row.values()) if row else ()
@@ -206,7 +209,7 @@ async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_on
     assert first["no_longer_applies"] == []
     assert (first["key"], first["value"]) == ("holder_permit_kind", "family_spouse")
     assert await _slots(db_tx, practice) == FAMILY_SPOUSE
-    _status, notified, touched = await _practice_row(db_tx, practice)
+    _status, notified, touched, *_ = await _practice_row(db_tx, practice)
     assert notified is False and touched > OLD_AT
     read = await situation_for_practice(db_tx, practice)
     (permit,) = read["questions"]
@@ -218,7 +221,7 @@ async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_on
     second = await _put(db_tx, practice, "holder_permit_kind", "family_child")
     assert _keys(second) == ["birth_certificate"]
     assert await _slots(db_tx, practice) == [*FAMILY_SPOUSE, "birth_certificate"]
-    _status, notified, touched = await _practice_row(db_tx, practice)
+    _status, notified, touched, *_ = await _practice_row(db_tx, practice)
     assert notified is False and touched > OLD_AT
     read = await situation_for_practice(db_tx, practice)
     assert _offered(read, "holder_permit_kind", "family_child") == []
@@ -593,7 +596,7 @@ async def test_a_failure_on_the_second_slot_leaves_the_whole_footprint_as_it_was
         "SELECT count(*) FROM practice_situation WHERE practice_id = $1", practice
     )
     assert before[1] == [] and answers == 0
-    assert (await _practice_row(db_tx, practice))[1:] == (True, OLD_AT)
+    assert (await _practice_row(db_tx, practice))[1:3] == (True, OLD_AT)
 
 
 @pytest.mark.asyncio
@@ -850,7 +853,7 @@ def _url() -> str:
 
 async def _both_waiting_on_a_lock(setup, pids: list[int], tasks: list) -> None:
     """Wait (bounded) until both backends wait on a lock inside the service's own lock query
-    (``... FOR UPDATE`` on the practice), not on the INSERT of the answer; fail if an answer ends
+    (``SELECT status, practice_type_id ... FOR UPDATE`` on the practice), not on the INSERT; fail if an answer ends
     first. Without the service's lock the helper fails by itself, whatever the scheduling."""
     for _ in range(200):
         if any(task.done() for task in tasks):
@@ -860,7 +863,8 @@ async def _both_waiting_on_a_lock(setup, pids: list[int], tasks: list) -> None:
         await setup.execute("SELECT pg_stat_clear_snapshot()")
         waiting = await setup.fetchval(
             "SELECT count(*) FROM pg_stat_activity "
-            "WHERE pid = ANY($1::int[]) AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
+            "WHERE pid = ANY($1::int[]) AND wait_event_type = 'Lock' "
+            "AND query LIKE 'SELECT status, practice_type_id FROM practices WHERE id = $1 FOR UPDATE%'",
             pids,
         )
         if waiting == 2:
@@ -870,7 +874,9 @@ async def _both_waiting_on_a_lock(setup, pids: list[int], tasks: list) -> None:
 
 
 @pytest.mark.asyncio
-async def test_two_concurrent_answers_on_one_practice_end_with_each_slot_once(monkeypatch) -> None:
+async def test_locked_two_concurrent_answers_on_one_practice_end_with_each_slot_once(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(settings, "service_cards_seeding_codes", ARMED)
     setup = await asyncpg.connect(_url())
     first = second = None
@@ -939,14 +945,18 @@ CREATOR_OF = "creator@example.test"
 
 
 async def _wait_for_the_route_lock(setup, pid: int, task) -> None:
-    """Wait (bounded) until the route's backend waits on a lock inside a FOR UPDATE query."""
+    """Wait (bounded) until the route's backend waits on a lock inside the locked read of
+    ``_practice_locked_for_write`` and in no other statement: not the service's own lock, not an
+    insert."""
     for _ in range(200):
         if task.done():
             raise AssertionError("the route ended without waiting for the practice lock")
         await setup.execute("SELECT pg_stat_clear_snapshot()")  # fresh, see the helper above
         waiting = await setup.fetchval(
             "SELECT count(*) FROM pg_stat_activity "
-            "WHERE pid = $1 AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
+            "WHERE pid = $1 AND wait_event_type = 'Lock' "
+            "AND query LIKE 'SELECT id, created_by, assigned_to FROM practices "
+            "WHERE id = $1 FOR UPDATE%'",
             pid,
         )
         if waiting == 1:
@@ -958,7 +968,9 @@ async def _wait_for_the_route_lock(setup, pid: int, task) -> None:
         "left(query, 90) AS query FROM pg_stat_activity WHERE pid = $1",
         pid,
     )
-    raise AssertionError(f"the route never waited on FOR UPDATE of the practice; last seen {seen}")
+    raise AssertionError(
+        f"the route never waited on the locked read of the practice; last seen {seen}"
+    )
 
 
 MEMBER = {
@@ -971,7 +983,7 @@ MEMBER = {
 
 
 @asynccontextmanager
-async def _route_world(monkeypatch):
+async def _route_world(monkeypatch, pool_size: int = 1):
     """A committed scratch schema of its own, a one-connection pool whose connections have it
     first on the search path, and a roster (``team_members``) for the wider scopes. Yields
     ``(setup, pool)``; the schema is dropped when the block ends."""
@@ -988,7 +1000,7 @@ async def _route_world(monkeypatch):
         pool = await asyncpg.create_pool(
             _url(),
             min_size=1,
-            max_size=1,
+            max_size=pool_size,
             server_settings={"search_path": f"{ROUTE_SCHEMA},public"},
         )
         yield setup, pool
@@ -1079,6 +1091,14 @@ async def _while_the_practice_is_locked(
                 await holder.rollback()
 
 
+HAND_DOC = RequiredDocumentCreate(
+    document_type="marriage_certificate",
+    document_label="Hand label",
+    description="Hand text",
+    is_required=True,
+)
+
+
 def _the_put(practice: int, pool, user: dict = MEMBER):
     return put_practice_situation(
         practice_id=practice,
@@ -1100,12 +1120,22 @@ def _the_one_click_add(practice: int, pool, user: dict = MEMBER):
     )
 
 
+def _the_hand_add(practice: int, pool, user: dict = MEMBER):
+    return add_required_document(
+        practice_id=practice,
+        doc=HAND_DOC,
+        current_user=user,
+        session_user=user,
+        db_pool=pool,
+    )
+
+
 async def _put_while_the_practice_is_locked(monkeypatch, reassign_to: str | None):
     return await _while_the_practice_is_locked(monkeypatch, reassign_to, _the_put)
 
 
 @pytest.mark.asyncio
-async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_nothing(
+async def test_locked_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_nothing(
     monkeypatch,
 ) -> None:
     outcome, left, answers, slots, cache, unchanged = await _put_while_the_practice_is_locked(
@@ -1122,7 +1152,7 @@ async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_noth
 
 
 @pytest.mark.asyncio
-async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
+async def test_locked_the_same_put_answers_when_the_practice_stays_with_its_assignee(
     monkeypatch,
 ) -> None:
     outcome, left, answers, slots, cache, unchanged = await _put_while_the_practice_is_locked(
@@ -1137,7 +1167,7 @@ async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
 
 
 @pytest.mark.asyncio
-async def test_an_assignee_replaced_while_the_one_click_add_waits_for_the_lock_adds_nothing(
+async def test_locked_an_assignee_replaced_while_the_one_click_add_waits_for_the_lock_adds_nothing(
     monkeypatch,
 ) -> None:
     outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
@@ -1153,7 +1183,7 @@ async def test_an_assignee_replaced_while_the_one_click_add_waits_for_the_lock_a
 
 
 @pytest.mark.asyncio
-async def test_the_same_one_click_add_works_when_the_practice_stays_with_its_assignee(
+async def test_locked_the_same_one_click_add_works_when_the_practice_stays_with_its_assignee(
     monkeypatch,
 ) -> None:
     outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
@@ -1170,8 +1200,12 @@ WIDE_MEMBER = {**MEMBER, "id": "id-c", "email": "member.c@example.test"}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("make_call", [_the_put, _the_one_click_add], ids=["put", "one_click_add"])
-async def test_a_wide_scope_assignee_replaced_while_the_request_waits_gets_403_and_writes_nothing(
+@pytest.mark.parametrize(
+    "make_call",
+    [_the_put, _the_one_click_add, _the_hand_add],
+    ids=["put", "one_click_add", "hand_add"],
+)
+async def test_locked_a_wide_scope_assignee_replaced_while_the_request_waits_gets_403_and_writes_nothing(
     monkeypatch, make_call
 ) -> None:
     # The caller sees every practice of its department, so the visibility asked again under the
@@ -1191,6 +1225,30 @@ async def test_a_wide_scope_assignee_replaced_while_the_request_waits_gets_403_a
 # ------------------------------------------------------------------ a refused PUT through the route
 
 
+async def _seed_an_answer_and_its_slots(setup, practice: int) -> None:
+    """An answer and two slots with a value in every column a rewrite could touch."""
+    await setup.execute(
+        f"INSERT INTO {ROUTE_SCHEMA}.practice_situation "
+        f"(practice_id, key, value, source, answered_by, answered_at) "
+        f"VALUES ($1, 'holder_permit_kind', 'family_spouse', 'confirmed', 'seed@example.test', "
+        f"'2021-02-03 04:05:06+00')",
+        practice,
+    )
+    await setup.execute(
+        f"INSERT INTO {ROUTE_SCHEMA}.practice_required_documents "
+        f"(practice_id, document_type, document_label, description, is_required, "
+        f"uploaded_by_client, uploaded_file_id, uploaded_at, client_notes, team_member_notes, "
+        f"status, created_by, created_at, updated_at) VALUES "
+        f"($1, 'marriage_certificate', 'Seed label', 'Seed text', false, true, 41, "
+        f"'2021-02-03 04:05:06+00', 'seed client note', 'seed team note', 'uploaded', "
+        f"'seed@example.test', '2021-02-03 04:05:06+00', '2021-02-04 04:05:06+00'), "
+        f"($1, 'family_member_passport', 'Seed label 2', NULL, true, false, NULL, NULL, NULL, "
+        f"NULL, 'pending', 'seed@example.test', '2021-02-03 04:05:06+00', "
+        f"'2021-02-03 04:05:06+00')",
+        practice,
+    )
+
+
 @pytest.mark.asyncio
 async def test_a_put_the_route_refuses_leaves_the_whole_footprint_as_it_was(monkeypatch) -> None:
     cache = AsyncMock()
@@ -1206,6 +1264,9 @@ async def test_a_put_the_route_refuses_leaves_the_whole_footprint_as_it_was(monk
         closed = await _route_practice(setup, status="completed")
         open_ = await _route_practice(setup)
         theirs = await _route_practice(setup, assigned_to=MEMBER_B)
+        for practice in (closed, open_, theirs):
+            await _seed_an_answer_and_its_slots(setup, practice)
+            assert (await _footprint(setup, practice))[0] and (await _footprint(setup, practice))[1]
 
         async def attempt(practice: int, user: dict, value: str) -> HTTPException:
             before = await _footprint(setup, practice)
@@ -1229,6 +1290,170 @@ async def test_a_put_the_route_refuses_leaves_the_whole_footprint_as_it_was(monk
         refused = await attempt(theirs, visible_non_owner, "family_spouse")
         assert refused.status_code == 403
     cache.assert_not_awaited()
+
+
+# ------------------------------------------------------------------ the hand add, a slot writer too
+
+
+@pytest.mark.asyncio
+async def test_locked_an_assignee_replaced_while_the_hand_add_waits_for_the_lock_adds_nothing(
+    monkeypatch,
+) -> None:
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
+        monkeypatch, MEMBER_B, _the_hand_add
+    )
+    # Personal scope: the visibility asked again under the lock answers first, a 404.
+    assert isinstance(outcome, HTTPException), outcome
+    assert outcome.status_code == 404
+    assert left["assigned_to"] == MEMBER_B
+    assert slots == [] and answers == 0 and unchanged
+    assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
+    cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_locked_the_same_hand_add_works_when_the_practice_stays_with_its_assignee(
+    monkeypatch,
+) -> None:
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
+        monkeypatch, None, _the_hand_add
+    )
+    assert not isinstance(outcome, BaseException), outcome
+    assert (outcome["document_type"], outcome["document_label"]) == (
+        "marriage_certificate",
+        "Hand label",
+    )
+    assert slots == ["marriage_certificate"] and not unchanged
+    assert left["client_notification_sent"] is False and left["updated_at"] > OLD_AT
+    cache.assert_awaited_once_with("zantara:crm_practices_stats:*")
+
+
+@pytest.mark.asyncio
+async def test_a_hand_add_for_a_practice_that_is_gone_or_not_visible_is_404_and_writes_nothing(
+    monkeypatch,
+) -> None:
+    cache = AsyncMock()
+    async with _route_world(monkeypatch) as (setup, pool):
+        theirs = await _route_practice(setup, assigned_to=MEMBER_B)
+        await _seed_an_answer_and_its_slots(setup, theirs)
+        before = await _footprint(setup, theirs)
+        with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
+            for practice in (theirs, 2_000_000_000):
+                with pytest.raises(HTTPException) as caught:
+                    await _the_hand_add(practice, pool)
+                assert caught.value.status_code == 404
+        assert await _footprint(setup, theirs) == before
+        assert await setup.fetchval(
+            f"SELECT count(*) FROM {ROUTE_SCHEMA}.practice_required_documents"
+        ) == len(before[1])
+    cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_call", [_the_hand_add, _the_one_click_add], ids=["hand", "card"])
+async def test_an_add_for_a_key_that_exists_is_409_and_rewrites_nothing(
+    monkeypatch, make_call
+) -> None:
+    cache = AsyncMock()
+    async with _route_world(monkeypatch) as (setup, pool):
+        practice = await _route_practice(setup)
+        await _seed_an_answer_and_its_slots(setup, practice)
+        before = await _footprint(setup, practice)
+        with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
+            with pytest.raises(HTTPException) as caught:
+                await make_call(practice, pool)
+        assert caught.value.status_code == 409
+        assert caught.value.detail["code"] == "already_on_practice"
+        assert caught.value.detail["message"] == "This document is already on this practice."
+        assert await _footprint(setup, practice) == before
+    cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_fails_after_the_insert_leaves_no_slot_behind(monkeypatch) -> None:
+    # The practice update that follows the insert is made to fail: the insert must not stay.
+    async with _route_world(monkeypatch) as (setup, pool):
+        await setup.execute(
+            """
+            CREATE FUNCTION zz_refuse_flag() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.client_notification_sent IS NOT TRUE THEN RAISE EXCEPTION 'zz_refused'; END IF;
+                RETURN NEW;
+            END $$
+            """
+        )
+        await setup.execute(
+            "CREATE TRIGGER zz_refuse_flag BEFORE UPDATE ON practices "
+            "FOR EACH ROW EXECUTE FUNCTION zz_refuse_flag()"
+        )
+        practice = await _route_practice(setup)
+        before = await _footprint(setup, practice)
+        with patch("backend.app.routers.crm_practices.invalidate_cache", new=AsyncMock()):
+            with pytest.raises(HTTPException) as caught:
+                await _the_hand_add(practice, pool)
+        assert caught.value.status_code >= 500
+        assert await _footprint(setup, practice) == before
+        assert before[1] == []
+
+
+async def _started_together(make_a, make_b, rounds: int, monkeypatch):
+    """``rounds`` times: a fresh practice, two requests for the same document type released at the
+    same moment. Returns the outcomes of each round and the number of slots of that type."""
+    cache = AsyncMock()
+    rounds_out = []
+    async with _route_world(monkeypatch, pool_size=2) as (setup, pool):
+        with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
+            for _ in range(rounds):
+                practice = await _route_practice(setup)
+                go = asyncio.Event()
+
+                async def released(make, go=go, practice=practice):
+                    await go.wait()
+                    return await make(practice, pool)
+
+                tasks = [asyncio.create_task(released(make)) for make in (make_a, make_b)]
+                await asyncio.sleep(0)
+                go.set()
+                outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+                slots = await setup.fetchval(
+                    f"SELECT count(*) FROM {ROUTE_SCHEMA}.practice_required_documents "
+                    f"WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+                    practice,
+                )
+                rounds_out.append((outcomes, slots))
+    return rounds_out
+
+
+@pytest.mark.asyncio
+async def test_locked_the_hand_add_and_the_one_click_add_for_one_document_never_deadlock(
+    monkeypatch,
+) -> None:
+    for outcomes, slots in await _started_together(
+        _the_hand_add, _the_one_click_add, 20, monkeypatch
+    ):
+        assert slots == 1
+        done = [o for o in outcomes if not isinstance(o, BaseException)]
+        refused = [o for o in outcomes if isinstance(o, HTTPException)]
+        # No 5xx and nothing else: one wins, the other is told it is already there.
+        assert len(done) == 1 and len(refused) == 1, outcomes
+        assert refused[0].status_code == 409
+        assert refused[0].detail["code"] == "already_on_practice"
+
+
+@pytest.mark.asyncio
+async def test_locked_the_hand_add_and_a_put_that_adds_the_same_document_never_deadlock(
+    monkeypatch,
+) -> None:
+    for outcomes, slots in await _started_together(_the_hand_add, _the_put, 20, monkeypatch):
+        assert slots == 1
+        hand, put = outcomes
+        assert not isinstance(put, BaseException), outcomes  # an answer never fails on a slot
+        put_added = [s["document_type"] for s in put["added"]]
+        if isinstance(hand, BaseException):
+            assert isinstance(hand, HTTPException) and hand.status_code == 409, outcomes
+            assert "marriage_certificate" in put_added
+        else:
+            assert "marriage_certificate" not in put_added
 
 
 # ------------------------------------------------------------------ the real public tables

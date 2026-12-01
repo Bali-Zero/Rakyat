@@ -203,9 +203,17 @@ class World:
             self.conn.events.append("cache")
             return await self.cache(*args, **kwargs)
 
+        real_info = crm_practices.logger.info
+
+        def info(message: str, *args: Any, **kwargs: Any) -> None:
+            if "Card document" in str(message) and "added on practice" in str(message):
+                self.conn.events.append("log")
+            real_info(message, *args, **kwargs)
+
         with (
             patch("backend.app.routers.crm_practices.invalidate_cache", new=cache),
             patch("backend.app.routers.crm_practices.add_card_document", new=service),
+            patch.object(crm_practices.logger, "info", new=info),
         ):
             return self.client().post(URL.format(practice_id), json=body)
 
@@ -498,6 +506,7 @@ def test_the_practice_is_locked_inside_a_transaction_before_anything_is_decided(
         "visible",
         "service",
         "tx_commit",
+        "log",
         "cache",
     ]
     lock = world.conn.sql_like("created_by, assigned_to")
@@ -559,3 +568,15 @@ def test_the_cache_is_cleared_only_after_the_transaction_has_ended(world: World)
     assert world.post({"document_type": "zz_doc"}).status_code == 201
     events = world.conn.events
     assert events.index("service") < events.index("tx_commit") < events.index("cache")
+
+
+def test_the_log_line_names_the_practice_and_is_emitted_after_the_transaction_has_ended(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
+        assert world.post({"document_type": "zz_doc"}).status_code == 201
+    logged = [r for r in caplog.records if "added on practice" in r.getMessage()]
+    assert len(logged) == 1 and "on practice 7" in logged[0].getMessage()
+    events = world.conn.events
+    assert events.index("service") < events.index("tx_commit") < events.index("log")
+    assert events.index("log") < events.index("cache")
