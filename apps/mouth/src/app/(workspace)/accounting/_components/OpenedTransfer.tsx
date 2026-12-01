@@ -314,7 +314,7 @@ export function OpenedTransfer({
   const table = !pair && !nothing && candidates !== null;
   const note =
     pick?.group === "recorded"
-      ? "Linking adds this transfer to the cash-out and dates the invoice; the case does not change. You can reopen this transfer any time from Done today."
+      ? "Linking adds this transfer to the cash-out and dates the invoice; a case waiting for payment moves to On Process once its whole invoice is covered. You can reopen this transfer any time from Done today."
       : nothing
         ? "Ignoring moves no money. You can reopen this transfer any time from Done today."
         : "Confirming records this payment on the practice, the invoice and the cashout. You can undo it today from Done today. Paid in full, a case waiting for payment moves to On Process.";
