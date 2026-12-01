@@ -367,6 +367,18 @@ describe("removing the subject", () => {
     ]);
     expect(toastMock.success).toHaveBeenCalledWith("Subject company removed");
     expect(apiMock.put).not.toHaveBeenCalled();
+    expect(select().value).toBe("");
+  });
+
+  it("draws nothing after a remove whose answer has no subject and no candidate", async () => {
+    const user = userEvent.setup();
+    await shown(SET_ONE);
+    await user.click(button("Change"));
+    apiMock.delete.mockResolvedValue(readOf(null, []));
+    await user.click(button("Remove"));
+    await waitFor(() => expect(line()).toBeNull());
+    expect(apiMock.delete).toHaveBeenCalledTimes(1);
+    expect(toastMock.success).toHaveBeenCalledWith("Subject company removed");
   });
 });
 
@@ -495,6 +507,15 @@ describe("a write that fails", () => {
     expect(button("Save").disabled).toBe(false);
     expect(button("Remove")).toBeTruthy();
   });
+
+  it("a re-read that answers no subject and no candidate takes the line away", async () => {
+    const user = await openAndChooseTwo();
+    apiMock.put.mockRejectedValue(conflict("company_not_linked"));
+    apiMock.get.mockResolvedValueOnce(readOf(null, []));
+    await user.click(button("Save"));
+    await waitFor(() => expect(getsOf()).toBe(2));
+    await waitFor(() => expect(line()).toBeNull());
+  });
 });
 
 // ------------------------------------------------- 6. one request per click
@@ -539,6 +560,8 @@ describe("one request per click", () => {
     });
     await waitFor(() => expect(stateOfLine()).toBe("unset"));
     expect(apiMock.delete).toHaveBeenCalledTimes(1);
+    // the removed company is still a candidate: the picker shows the placeholder, not that company
+    expect(select().value).toBe("");
   });
 
   it("enables the controls again after a failure", async () => {
