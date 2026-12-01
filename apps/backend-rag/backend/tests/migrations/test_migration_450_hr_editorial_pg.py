@@ -389,15 +389,15 @@ class _Pause:
 async def test_a_commit_between_the_id_lookup_and_the_url_lookup(
     book: Ed, monkeypatch, bulk, rival
 ) -> None:
-    """_lock_open_months runs between the two lookups: the retry stops there, past an id lookup
-    that saw nothing, while a second request on another connection runs and commits."""
+    """_lock_months runs before the one snapshot read: the retry stops there, before it has read
+    anything, while a second request on another connection runs and commits."""
     rows = [_payload(1), _payload(2)] if bulk else [_payload(1)]
     theirs = {
         "identical": rows,
         "same_id_other_title": [{**rows[0], "title": "Other"}, *rows[1:]],
         "other_claim": [{**rows[0], "id": uuid4()}],
     }[rival]
-    pause = _Pause(monkeypatch, ed, "_lock_open_months")
+    pause = _Pause(monkeypatch, ed, "_lock_months")
 
     async def submit(batch):
         if bulk:
@@ -420,6 +420,74 @@ async def test_a_commit_between_the_id_lookup_and_the_url_lookup(
         code = "id_conflict" if rival == "same_id_other_title" else "duplicate_url"
         await _conflict(asyncio.wait_for(retry, BOUND), code, [0])
     assert await _count(book, "hr_editorial_entries") == len(theirs)
+
+
+async def _submit(book: Ed, batch: list[dict], bulk: bool, member: str = "tm-a"):
+    if bulk:
+        return await book.svc.create_entries_bulk(team_member_id=member, entries=batch)
+    return await book.svc.create_entry(team_member_id=member, entry=batch[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_the_original_rejected_and_its_url_reclaimed_before_the_snapshot_is_a_replay(
+    book: Ed, monkeypatch, bulk
+) -> None:
+    """The retry stops in _lock_months, before its single snapshot read. Meanwhile the original
+    commits, HR rejects it and another member claims the freed URL: the retry replays the
+    rejected original (bulk: and still writes its fresh row), it is not a duplicate_url."""
+    mine = _payload(1)
+    rows = [mine, _payload(2)] if bulk else [mine]
+    pause = _Pause(monkeypatch, ed, "_lock_months")
+    retry = asyncio.create_task(_submit(book, rows, bulk))
+    await asyncio.wait_for(pause.reached.wait(), BOUND)
+    assert await _count(book, "hr_editorial_entries") == 0  # the retry has read nothing yet
+    original, _ = await book.svc.create_entry(team_member_id="tm-a", entry=mine)
+    await _review(book, original, "rejected")
+    await book.svc.create_entry(team_member_id="tm-b", entry=_payload(1, id=uuid4()))
+    assert await _count(book, "hr_editorial_entries") == 2
+    assert not retry.done()
+    pause.release.set()
+    result = await asyncio.wait_for(retry, BOUND)
+    if bulk:
+        assert [e["id"] for e in result] == [r["id"] for r in rows]
+        assert [e["status"] for e in result] == ["rejected", "pending"]
+        assert await _count(book, "hr_editorial_entries") == 3
+    else:
+        entry, created = result
+        assert (entry["id"], entry["status"], created) == (mine["id"], "rejected", False)
+        assert await _count(book, "hr_editorial_entries") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("rival", ["identical", "same_id_other_title"])
+async def test_an_id_that_commits_after_the_snapshot_reruns_the_transaction(
+    book: Ed, monkeypatch, bulk, rival
+) -> None:
+    """The retry stops after its snapshot (which found nothing), just before its inserts. The same
+    id commits meanwhile: the insert finds it, the whole transaction runs again, and the rerun
+    classifies it: replay for an identical request, id_conflict for another payload."""
+    rows = [_payload(1), _payload(2)] if bulk else [_payload(1)]
+    theirs = [{**rows[0], "title": "Other"}] if rival == "same_id_other_title" else [rows[0]]
+    pause = _Pause(monkeypatch, ed, "_refuse_closed_months")  # runs after the snapshot
+    reruns = _Pause(monkeypatch, ed, "_lock_months", after=True)
+    reruns.release.set()
+    retry = asyncio.create_task(_submit(book, rows, bulk))
+    await asyncio.wait_for(pause.reached.wait(), BOUND)
+    assert await _count(book, "hr_editorial_entries") == 0
+    await _submit(book, theirs, False)
+    assert not retry.done()
+    pause.release.set()
+    if rival == "identical":
+        result = await asyncio.wait_for(retry, BOUND)
+        assert [e["id"] for e in (result if bulk else [result[0]])][0] == rows[0]["id"]
+        assert bulk or result[1] is False
+        assert await _count(book, "hr_editorial_entries") == (2 if bulk else 1)
+    else:
+        await _conflict(asyncio.wait_for(retry, BOUND), "id_conflict", [0])
+        assert await _count(book, "hr_editorial_entries") == 1
+    assert reruns.calls == 3  # retry, the rival, the retry again: the first attempt rolled back
 
 
 async def _waiting_writers(book: Ed) -> int:
@@ -461,7 +529,7 @@ async def test_reversed_overlapping_batches_never_deadlock(book: Ed, caplog) -> 
     assert [e["title"] for e in done[0]] == ["Piece 1", "Piece 2"]
     assert isinstance(done[1], EditorialConflictError), done[1]
     assert done[1].code == "duplicate_url"
-    assert done[1].rows == [1]  # piece 1 is claimed first, and it is the second row sent
+    assert done[1].rows == [0, 1]  # the rerun reads both claims: both rows sent are taken
     assert await _count(book, "hr_editorial_entries") == 2
 
 
@@ -1039,7 +1107,7 @@ async def test_a_submission_that_commits_first_makes_the_close_refuse(
     book: Ed, monkeypatch
 ) -> None:
     _today(monkeypatch, "2026-12-06")
-    pause = _Pause(monkeypatch, ed, "_lock_open_months", after=True)  # holds the month shared
+    pause = _Pause(monkeypatch, ed, "_lock_months", after=True)  # holds the month shared
     submit = asyncio.create_task(_create(book))
     await asyncio.wait_for(pause.reached.wait(), BOUND)
     close = asyncio.create_task(_close_run(book))
