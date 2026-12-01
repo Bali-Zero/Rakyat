@@ -170,11 +170,12 @@ async def test_an_unpaired_fee_can_be_justified_on_its_own(db) -> None:
     assert (await _justify(db, fee, "bank_charges"))["state"] == "justified"
 
 
-async def test_undo_the_same_day_but_not_a_justification_of_yesterday(db) -> None:
+async def test_a_justification_is_undone_on_any_day(db) -> None:
     txn = await _debit(db)
     with pytest.raises(OutgoingError) as err:
         await undo_justification(db, txn_id=txn, undone_by=WHO)
     assert err.value.status == 409  # nothing to undo
+    assert err.value.code == "nothing_to_undo"
     await _justify(db, txn)
     await undo_justification(db, txn_id=txn, undone_by=WHO)
     row = await db.fetchrow("SELECT undone_by, undone_at FROM outgoing_justifications")
@@ -185,9 +186,12 @@ async def test_undo_the_same_day_but_not_a_justification_of_yesterday(db) -> Non
         "UPDATE outgoing_justifications SET justified_at = now() - interval '2 days'"
         " WHERE undone_at IS NULL"
     )
-    with pytest.raises(OutgoingError) as err:
-        await undo_justification(db, txn_id=txn, undone_by=WHO)
-    assert err.value.status == 409
+    done = await undo_justification(db, txn_id=txn, undone_by=WHO)  # yesterday-and-older: allowed
+    assert done["state"] == "to_justify"
+    assert (
+        await db.fetchval("SELECT count(*) FROM outgoing_justifications WHERE undone_at IS NOT NULL")
+        == 2
+    )  # append-only: both justifications stay, both marked undone
     with pytest.raises(OutgoingError) as err:
         await undo_justification(db, txn_id=999_999, undone_by=WHO)
     assert err.value.status == 404
@@ -366,7 +370,7 @@ async def test_the_list_and_the_batch_read_a_code_exactly_as_the_reader_shows_it
     assert await db.fetchval("SELECT count(*) FROM outgoing_justifications") == 0
 
 
-async def test_undo_batch_takes_back_what_is_active_today_and_deletes_nothing(db) -> None:
+async def test_undo_batch_takes_back_what_is_active_on_any_day_and_deletes_nothing(db) -> None:
     sid = await _statement(db)
     a = await _pnbp(db, sid, "820261121000006")
     b = await _pnbp(db, sid, "820261121000007")
@@ -375,7 +379,7 @@ async def test_undo_batch_takes_back_what_is_active_today_and_deletes_nothing(db
     assert (await undo_batch(db, batch_id=batch, undone_by=WHO))["n"] == 1
     with pytest.raises(OutgoingError) as err:
         await undo_batch(db, batch_id=batch, undone_by=WHO)
-    assert err.value.status == 409
+    assert (err.value.status, err.value.code) == (409, "nothing_to_undo")
     assert (
         await db.fetchval(
             "SELECT count(*) FROM outgoing_justifications WHERE undone_at IS NOT NULL"
@@ -391,12 +395,10 @@ async def test_undo_batch_takes_back_what_is_active_today_and_deletes_nothing(db
         again,
     )
     with pytest.raises(OutgoingError) as err:
-        await undo_batch(db, batch_id=again, undone_by=WHO)
-    assert err.value.status == 409
-    with pytest.raises(OutgoingError) as err:
         await undo_batch(db, batch_id=uuid.uuid4(), undone_by=WHO)
     assert err.value.status == 409
+    assert (await undo_batch(db, batch_id=again, undone_by=WHO))["n"] == 2  # two days old: allowed
     assert (
         await db.fetchval("SELECT count(*) FROM outgoing_justifications WHERE undone_at IS NULL")
-        == 2
+        == 0
     )

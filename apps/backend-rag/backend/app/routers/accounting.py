@@ -16,14 +16,17 @@ import os
 import re
 import tempfile
 import uuid
+from collections.abc import Callable, Coroutine
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
@@ -79,7 +82,45 @@ _MAX_BANK_STATEMENT_BYTES = 2 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/crm/accounting", tags=["crm-accounting"])
+
+
+class _CodedHTTPException(HTTPException):
+    """A refusal that carries a stable code beside its text."""
+
+    def __init__(self, status_code: int, detail: str, code: str) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+class _CodedRefusalRoute(APIRoute):
+    """Answers a coded refusal as {"detail": <text>, "code": <code>}; an uncoded one is unchanged."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                return await original(request)
+            except _CodedHTTPException as exc:
+                return JSONResponse(
+                    status_code=exc.status_code, content={"detail": exc.detail, "code": exc.code}
+                )
+
+        return handler
+
+
+def _refusal(status: int, exc: Exception) -> HTTPException:
+    """The HTTP refusal of a ReconcileError or OutgoingError: its text, plus its code when it has one."""
+    detail = exc.detail if isinstance(exc, OutgoingError) else str(exc)
+    code = getattr(exc, "code", None)
+    if code:
+        return _CodedHTTPException(status, detail, code)
+    return HTTPException(status_code=status, detail=detail)
+
+
+router = APIRouter(
+    prefix="/api/crm/accounting", tags=["crm-accounting"], route_class=_CodedRefusalRoute
+)
 
 
 def _parse_cashout_pdf_bytes_sync(pdf_bytes: bytes) -> list[Any]:
@@ -498,7 +539,7 @@ async def list_cash_invoices(
         try:
             return {"items": await cash_receipts.cash_invoices(conn, company_key, q)}
         except ReconcileError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _refusal(422, exc) from exc
 
 
 @router.post("/cash-receipts")
@@ -514,7 +555,7 @@ async def record_cash_receipt(
                 conn, **payload.model_dump(), confirmed_by=current_user["email"].lower(),
             )
         except ReconcileError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _refusal(422, exc) from exc
     await _invalidate_payment_caches()
     return result
 
@@ -575,7 +616,7 @@ async def confirm_reconciliation(
                 historical=payload.historical,
             )
         except ReconcileError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _refusal(422, exc) from exc
 
     await _invalidate_payment_caches()
     return {
@@ -774,7 +815,7 @@ async def justify_outgoing_route(
                 justified_by=(current_user.get("email") or "unknown").lower(),
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except asyncpg.UniqueViolationError as exc:  # a parallel justify won the race
         raise HTTPException(
             status_code=409, detail="this debit is already justified: undo it first"
@@ -789,7 +830,7 @@ async def undo_outgoing_justification(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Take back a justification made today (WITA), as undo-confirmation does. Deletes nothing."""
+    """Take back a justification, on any day. Deletes nothing."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -797,7 +838,7 @@ async def undo_outgoing_justification(
                 conn, txn_id=txn_id, undone_by=(current_user.get("email") or "unknown").lower()
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
 
@@ -823,7 +864,7 @@ async def justify_pnbp_batch_route(
                 justified_by=(current_user.get("email") or "unknown").lower(),
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except asyncpg.UniqueViolationError as exc:  # a parallel justify won the race
         raise HTTPException(
             status_code=409, detail="a debit is already justified: reload the list"
@@ -838,7 +879,7 @@ async def undo_outgoing_batch(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Take back what is still active of a batch made today (WITA). Deletes nothing."""
+    """Take back what is still active of a batch, on any day. Deletes nothing."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -848,7 +889,7 @@ async def undo_outgoing_batch(
                 undone_by=(current_user.get("email") or "unknown").lower(),
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
 
@@ -940,7 +981,7 @@ async def link_recorded(
                 linked_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
     await _invalidate_payment_caches()  # the link can start the case
@@ -964,7 +1005,7 @@ async def ignore_transaction(
                 ignored_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
     return _action_json(result)
@@ -986,31 +1027,50 @@ async def reopen_transaction(
                 reopened_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
     return _action_json(result)
 
 
+class UndoConfirmationRequest(BaseModel):
+    """The transfer to undo (its newest confirmation) or the confirmation itself (a cash receipt
+    has no transfer): exactly one of the two."""
+
+    bank_txn_id: _StrictBigId | None = None
+    log_id: _StrictBigId | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> UndoConfirmationRequest:
+        if (self.bank_txn_id is None) == (self.log_id is None):
+            raise ValueError("send bank_txn_id or log_id, not both")
+        return self
+
+
 @router.post("/undo-confirmation")
 async def undo_confirmation(
-    payload: ReopenTransactionRequest,
+    payload: UndoConfirmationRequest,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Owner rule (b): take back a payment confirmed today (WITA). Sends no email."""
+    """Take back a confirmation (a transfer's or a cash receipt's) while nothing changed after it. Sends no email."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
             result = await reconcile_service.undo_confirmation(
                 conn,
-                bank_txn_id=payload.bank_txn_id,
+                **(
+                    {"log_id": payload.log_id}
+                    if payload.bank_txn_id is None
+                    else {"bank_txn_id": payload.bank_txn_id}
+                ),
                 undone_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
+    await _invalidate_payment_caches()  # the payment status and the case's progress moved back
     return _action_json(result)
 
 

@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import backend.app.routers.accounting as accounting_module
+from backend.services.accounting.outgoing_justify import OutgoingError
 from backend.services.accounting.reconcile_service import ActionResult, ReconcileError
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.routers.test_accounting import _build_app  # noqa: F401  (shared app builder)
@@ -207,7 +208,7 @@ def test_the_real_service_refusal_through_the_router_is_422_and_never_echoes_the
             f"{BASE}/ignore-transaction", json={"bank_txn_id": 41, "reason": sentinel}
         )
     assert resp.status_code == 422
-    assert resp.json() == {"detail": "bank transaction 41 not found"}
+    assert resp.json() == {"detail": "bank transaction 41 not found", "code": "not_found"}
     assert sentinel not in resp.text
     assert sentinel not in caplog.text
     conn.execute.assert_not_called()  # a refusal wrote nothing
@@ -1025,6 +1026,64 @@ def test_undo_refusal_is_422_with_the_services_text(mock_db_pool) -> None:
     assert (resp.status_code, resp.json()) == (
         422,
         {"detail": "bank transaction 1 is not confirmed"},
+    )
+
+
+def test_undo_refusal_with_a_code_carries_it_beside_the_unchanged_text(mock_db_pool) -> None:
+    boom = AsyncMock(side_effect=ReconcileError("this payment started the case on 2026-11-20", "started_case"))
+    with patch.object(accounting_module.reconcile_service, "undo_confirmation", boom):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json={"log_id": 9})
+    assert (resp.status_code, resp.json()) == (
+        422,
+        {"detail": "this payment started the case on 2026-11-20", "code": "started_case"},
+    )
+    assert boom.await_args.kwargs == {"log_id": 9, "undone_by": "admin@example.test"}
+
+
+@pytest.mark.parametrize("body", [{}, {"bank_txn_id": 1, "log_id": 2}, {"log_id": True}])
+def test_undo_names_the_transfer_or_the_confirmation_not_both_and_not_neither(
+    mock_db_pool, body
+) -> None:
+    with patch.object(accounting_module.reconcile_service, "undo_confirmation", AsyncMock()) as u:
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 422
+    assert not u.called
+
+
+@pytest.mark.parametrize("body", [{"bank_txn_id": 1}, {"log_id": 9}])
+def test_a_successful_undo_invalidates_the_payment_caches_a_refused_one_does_not(
+    mock_db_pool, body
+) -> None:
+    with (
+        patch.object(
+            accounting_module.reconcile_service,
+            "undo_confirmation",
+            AsyncMock(return_value=ActionResult(None if "log_id" in body else 1, "unmatched", 12)),
+        ),
+        patch.object(accounting_module, "_invalidate_payment_caches", AsyncMock()) as invalidate,
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 200
+    invalidate.assert_awaited_once()
+    refused = AsyncMock(side_effect=ReconcileError("x", "started_case"))
+    with (
+        patch.object(accounting_module.reconcile_service, "undo_confirmation", refused),
+        patch.object(accounting_module, "_invalidate_payment_caches", AsyncMock()) as invalidate,
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/undo-confirmation", json=body)
+    assert resp.status_code == 422
+    invalidate.assert_not_awaited()
+
+
+def test_an_outgoing_undo_refusal_carries_its_code(mock_db_pool) -> None:
+    boom = AsyncMock(
+        side_effect=OutgoingError(409, "this debit has no justification to undo", "nothing_to_undo")
+    )
+    with patch.object(accounting_module, "undo_justification", boom):
+        resp = _client(mock_db_pool).post(f"{BASE}/outgoings/1/undo")
+    assert (resp.status_code, resp.json()) == (
+        409,
+        {"detail": "this debit has no justification to undo", "code": "nothing_to_undo"},
     )
 
 
