@@ -775,6 +775,7 @@ describe.each(LOOKS)(
             { value: "maybe", label: "Maybe 1" },
             { value: "no", label: "No 1" },
           ],
+          adds: { maybe: [], no: [] },
         }),
       ]);
       await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
@@ -954,6 +955,118 @@ describe.each(LOOKS)(
         "no",
         "Confirm «No 2» for: Question number 2?",
       ]);
+    });
+
+    it("shows no toast and warns nothing for an answer that resolves after the block is gone", async () => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        serve([question(1)]);
+        let release: (value: unknown) => void = () => {};
+        apiMock.put.mockReturnValue(
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+        );
+        const view = mount();
+        const block = await screen.findByTestId("case-questions");
+        fireEvent.click(radio(block, "Yes 1"));
+        fireEvent.click(confirmButton(block, 1, "Yes 1"));
+        expect(apiMock.put).toHaveBeenCalledTimes(1);
+        view.unmount();
+        await act(async () => {
+          release(outcome("q_1", "yes", 3, ["Old form"]));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(toastMock.success).not.toHaveBeenCalled();
+        expect(toastMock.error).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("does not read again for a refusal that arrives after the block is gone", async () => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        serve([question(1)]);
+        let fail: (reason: unknown) => void = () => {};
+        apiMock.put.mockReturnValue(
+          new Promise((_resolve, reject) => {
+            fail = reject;
+          }),
+        );
+        const view = mount();
+        const block = await screen.findByTestId("case-questions");
+        await waitFor(() => expect(reads(SITUATION_URL)).toBe(1));
+        fireEvent.click(radio(block, "Yes 1"));
+        fireEvent.click(confirmButton(block, 1, "Yes 1"));
+        view.unmount();
+        const before = apiMock.get.mock.calls.length;
+        await act(async () => {
+          fail(refusal(409, "not_a_question"));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(apiMock.get.mock.calls.length).toBe(before);
+        expect(toastMock.error).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("keeps the tag on the stored radio while another is picked, and gives the pick none", async () => {
+      serve([question(1, { value: "no", source: "confirmed" })]);
+      mount();
+      const block = await screen.findByTestId("case-questions");
+      fireEvent.click(radio(block, "Yes 1"));
+      expect(radio(block, "Yes 1").checked).toBe(true);
+      const rowOf = (label: string) =>
+        radio(block, label).closest("div") as HTMLElement;
+      expect(within(rowOf("No 1")).getByTestId("case-tag").textContent).toBe(
+        "Confirmed",
+      );
+      expect(within(rowOf("Yes 1")).queryByTestId("case-tag")).toBeNull();
+      expect(radio(block, "Yes 1").getAttribute("aria-describedby")).toBeNull();
+      expect(within(block).getAllByTestId("case-tag")).toHaveLength(1);
+    });
+
+    it("counts confirmed answers in the summary and ignores picks", async () => {
+      serve([
+        question(1, { value: "yes", source: "confirmed" }),
+        question(2),
+        question(3),
+      ]);
+      mount();
+      const block = await screen.findByTestId("case-questions");
+      expect(
+        within(block).getByText("About this case · 1 of 3 answered"),
+      ).toBeTruthy();
+      fireEvent.click(radio(block, "Yes 2"));
+      fireEvent.click(radio(block, "No 3"));
+      fireEvent.click(radio(block, "No 1"));
+      expect(
+        within(block).getByText("About this case · 1 of 3 answered"),
+      ).toBeTruthy();
+    });
+
+    it("does not make the Confirm of an unconfirmed pick that adds nothing inert", async () => {
+      serve([question(1)]);
+      apiMock.put.mockResolvedValue(outcome("q_1", "no", 0));
+      mount();
+      const block = await screen.findByTestId("case-questions");
+      fireEvent.click(radio(block, "No 1"));
+      expect(within(block).getByTestId("case-adds").textContent).toBe(
+        "Adds nothing to this practice.",
+      );
+      const button = confirmButton(block, 1, "No 1");
+      expect(button.getAttribute("aria-disabled")).toBeNull();
+      expect(button.className).not.toContain(styles.caseInert);
+      expect(button.className).not.toMatch(/(^|\s)pointer-events-none/);
+      fireEvent.click(button);
+      expect(apiMock.put).toHaveBeenCalledTimes(1);
+      expect(apiMock.put).toHaveBeenCalledWith(ANSWER_URL("q_1"), {
+        value: "no",
+      });
     });
 
     it("makes the Confirm of an answer with nothing left to add look inert", async () => {

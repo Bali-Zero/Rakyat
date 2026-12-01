@@ -94,6 +94,10 @@ function isSituationQuestion(entry: unknown): entry is SituationQuestion {
     )
   )
     return false;
+  const values = (entry.answers as { value: string }[]).map(
+    (answer) => answer.value,
+  );
+  if (new Set(values).size !== values.length) return false;
   if (entry.value !== null && typeof entry.value !== "string") return false;
   if (
     entry.source !== null &&
@@ -103,8 +107,11 @@ function isSituationQuestion(entry: unknown): entry is SituationQuestion {
     )
   )
     return false;
-  if (!isPlainObject(entry.adds)) return false;
-  return Object.values(entry.adds).every(
+  const adds = entry.adds;
+  if (!isPlainObject(adds)) return false;
+  // Every declared answer has its list, and every list is made of well-formed rows
+  if (!values.every((value) => Array.isArray(adds[value]))) return false;
+  return Object.values(adds).every(
     (rows) => Array.isArray(rows) && rows.every(isSituationAddRow),
   );
 }
@@ -226,21 +233,24 @@ export function useRequiredDocuments(
         const result = await api.get<RequiredDocument[]>(
           `/api/crm/practices/${practiceId}/required-documents`,
         );
+        // The practice changed while this read was in flight: nothing of it is set
+        // (the `finally` below still ends the spinner this load started)
+        if (epoch !== practiceEpoch.current) return;
         setDocuments(result || []);
         void fetchRequestStates();
-        const current = epoch === practiceEpoch.current;
-        const offersRead = current ? fetchCardOffers() : Promise.resolve();
-        const situationRead = current ? fetchSituation() : Promise.resolve();
+        const offersRead = fetchCardOffers();
+        const situationRead = fetchSituation();
         if (settleOffers) await Promise.all([offersRead, situationRead]);
         else {
           void offersRead;
           void situationRead;
         }
       } catch (err) {
+        if (epoch !== practiceEpoch.current) return;
         setError(
           err instanceof Error ? err.message : "Failed to load documents",
         );
-        if (settleOffers && epoch === practiceEpoch.current)
+        if (settleOffers)
           await Promise.all([fetchCardOffers(), fetchSituation()]);
       } finally {
         if (!quiet) setIsLoading(false);
@@ -450,11 +460,16 @@ export function useRequiredDocuments(
     async (documentType: string) => {
       if (!practiceId) throw new Error("Practice ID required");
 
+      const epoch = practiceEpoch.current;
       const created = await api.post<RequiredDocument>(
         `/api/crm/practices/${practiceId}/card-documents`,
         { document_type: documentType },
       );
+      // The practice changed during the request or during the reload: the result is
+      // returned, but nothing of the old practice is read again or announced
+      if (epoch !== practiceEpoch.current) return created;
       await loadPracticeDocuments(true, true);
+      if (epoch !== practiceEpoch.current) return created;
       onDocumentsChanged?.();
       return created;
     },
@@ -476,6 +491,7 @@ export function useRequiredDocuments(
       // but nothing of the old practice is read again or announced
       if (epoch !== practiceEpoch.current) return result;
       await loadPracticeDocuments(true, true);
+      if (epoch !== practiceEpoch.current) return result;
       onDocumentsChanged?.();
       return result;
     },

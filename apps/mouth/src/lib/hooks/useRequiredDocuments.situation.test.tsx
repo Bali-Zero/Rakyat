@@ -75,10 +75,12 @@ const reads = (url: string) => urlsRead().filter((u) => u === url).length;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("useRequiredDocuments situation", () => {
@@ -689,6 +691,315 @@ describe("useRequiredDocuments situation", () => {
     expect(returned).toEqual(outcome);
     expect(apiMock.get).not.toHaveBeenCalled();
     expect(onDocumentsChanged).not.toHaveBeenCalled();
+  });
+
+  describe("nothing of the old practice outlives it", () => {
+    const outcomeBody = {
+      key: "lives_with_family",
+      value: "yes",
+      added: [],
+      no_longer_applies: [],
+    };
+
+    // Every read answers at once, except the documents of practice 771 once `hold` is set
+    function serveWithHeldDocuments() {
+      const reload = deferred<unknown>();
+      let hold = false;
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === DOCS_URL)
+          return hold ? reload.promise : Promise.resolve([slot]);
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [question] });
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        return Promise.resolve([]);
+      });
+      return {
+        reload,
+        hold: () => {
+          hold = true;
+        },
+      };
+    }
+
+    function mountPractice(onDocumentsChanged = vi.fn()) {
+      return {
+        onDocumentsChanged,
+        ...renderHook(
+          ({ id }: { id: number }) =>
+            useRequiredDocuments({ practiceId: id, onDocumentsChanged }),
+          { initialProps: { id: 771 } },
+        ),
+      };
+    }
+
+    it("does not tell the page when the practice changed during the reload of an answer", async () => {
+      const held = serveWithHeldDocuments();
+      apiMock.put.mockResolvedValue(outcomeBody);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      held.hold();
+      apiMock.get.mockClear();
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.answerSituation("lives_with_family", "yes");
+      });
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        held.reload.resolve([slot]);
+        await pending;
+      });
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("reloads nothing and announces nothing when the practice changed during the POST of a card document", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(urlsRead()).toContain("/api/crm/practices/772/situation"),
+      );
+      apiMock.get.mockClear();
+      const created = { ...slot, id: 12 };
+      let returned: unknown;
+      await act(async () => {
+        post.resolve(created);
+        returned = await pending;
+      });
+      expect(returned).toEqual(created);
+      expect(
+        urlsRead().filter((url) => url.includes("/practices/771/")),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("announces nothing when the practice changed during the reload of a card document", async () => {
+      const held = serveWithHeldDocuments();
+      apiMock.post.mockResolvedValue({ ...slot, id: 12 });
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      held.hold();
+      apiMock.get.mockClear();
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        held.reload.resolve([slot]);
+        await pending;
+      });
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "resolves",
+        (d: ReturnType<typeof deferred<unknown>>) => d.resolve([slot]),
+      ],
+      [
+        "fails",
+        (d: ReturnType<typeof deferred<unknown>>) =>
+          d.reject(new Error("boom")),
+      ],
+    ])(
+      "leaves the documents, the error and the request states of the new practice as they are when the old load %s late",
+      async (_name, settle) => {
+        const oldDocs = deferred<unknown>();
+        const newSlot = { ...slot, id: 20, practice_id: 772 };
+        const newRequest = {
+          id: 5,
+          required_document_id: 20,
+          state: "pending",
+          requested_by: "a@example.test",
+          requested_at: "2026-12-01T10:00:00Z",
+        };
+        apiMock.get.mockImplementation((url: string) => {
+          if (url === DOCS_URL) return oldDocs.promise;
+          if (url === "/api/crm/practices/772/required-documents")
+            return Promise.resolve([newSlot]);
+          if (url === "/api/crm/practices/772/document-requests")
+            return Promise.resolve([newRequest]);
+          if (url.endsWith("/card-documents"))
+            return Promise.resolve({ available: true, documents: [] });
+          if (url.endsWith("/situation"))
+            return Promise.resolve({ available: true, questions: [] });
+          return Promise.resolve([]);
+        });
+        const { result, rerender } = mountPractice();
+        await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+        rerender({ id: 772 });
+        await waitFor(() =>
+          expect(result.current.documents).toEqual([newSlot]),
+        );
+        await waitFor(() =>
+          expect(result.current.requestsBySlot[20]?.id).toBe(5),
+        );
+        const documents = result.current.documents;
+        const requestsBySlot = result.current.requestsBySlot;
+        await act(async () => {
+          settle(oldDocs);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+        expect(result.current.documents).toBe(documents);
+        expect(result.current.requestsBySlot).toBe(requestsBySlot);
+        expect(result.current.error).toBeNull();
+        expect(urlsRead()).not.toContain(
+          "/api/crm/practices/771/document-requests",
+        );
+      },
+    );
+
+    it("updates nothing when an old questions read resolves while the new practice's documents are pending", async () => {
+      const late = deferred<unknown>();
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === SITUATION_URL) return late.promise;
+        if (url === "/api/crm/practices/772/required-documents")
+          return new Promise(() => undefined);
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        return Promise.resolve([slot]);
+      });
+      const exposed: SituationQuestion[][] = [];
+      const { rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          const hook = useRequiredDocuments({ practiceId: id });
+          exposed.push(hook.situationQuestions);
+          return hook;
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() => expect(reads(SITUATION_URL)).toBe(1));
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(urlsRead()).toContain(
+          "/api/crm/practices/772/required-documents",
+        ),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      const renders = exposed.length;
+      await act(async () => {
+        late.resolve({ available: true, questions: [question] });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(exposed.length).toBe(renders);
+      expect(exposed.every((list) => list.length === 0)).toBe(true);
+    });
+
+    it("exposes no question of the old practice in any render after the change", async () => {
+      const exposed: { id: number; list: SituationQuestion[] }[] = [];
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === SITUATION_URL)
+          return Promise.resolve({ available: true, questions: [question] });
+        if (url === "/api/crm/practices/772/situation")
+          return Promise.resolve({
+            available: true,
+            questions: [{ ...question, question: "Practice 772" }],
+          });
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        return Promise.resolve([slot]);
+      });
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          const hook = useRequiredDocuments({ practiceId: id });
+          exposed.push({ id, list: hook.situationQuestions });
+          return hook;
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(
+          result.current.situationQuestions.map((q) => q.question),
+        ).toEqual(["Practice 772"]),
+      );
+      const after = exposed.filter((entry) => entry.id === 772);
+      expect(after.length).toBeGreaterThan(0);
+      for (const entry of after)
+        expect(entry.list.every((q) => q.question === "Practice 772")).toBe(
+          true,
+        );
+    });
+
+    it("sends a key that needs encoding encoded", async () => {
+      serveWithHeldDocuments();
+      apiMock.put.mockResolvedValue(outcomeBody);
+      const { result } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      await act(async () => {
+        await result.current.answerSituation("a/b c", "yes");
+      });
+      expect(apiMock.put).toHaveBeenCalledWith(
+        "/api/crm/practices/771/situation/a%2Fb%20c",
+        { value: "yes" },
+      );
+    });
+  });
+
+  describe("the shape of a question", () => {
+    it.each([
+      [
+        "two answers of the same value",
+        {
+          ...question,
+          answers: [
+            { value: "yes", label: "Yes" },
+            { value: "yes", label: "Yes again" },
+          ],
+        },
+      ],
+      [
+        "no list in adds for one of its answers",
+        { ...question, adds: { yes: question.adds.yes } },
+      ],
+      [
+        "an adds entry that is not a list",
+        { ...question, adds: { yes: question.adds.yes, no: "none" } },
+      ],
+    ])("gives no questions for %s", async (_name, bad) => {
+      serve({ available: true, questions: [bad] });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() => expect(urlsRead()).toContain(SITUATION_URL));
+      await waitFor(() => expect(result.current.documents).toEqual([slot]));
+      expect(result.current.situationQuestions).toEqual([]);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("still accepts a stored value that is not among the answers", async () => {
+      const stored = { ...question, value: "gone", source: "proposed" };
+      serve({ available: true, questions: [stored] });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([stored]),
+      );
+    });
   });
 
   it("refuses to answer without a practice", async () => {
