@@ -3220,7 +3220,7 @@ async def add_required_document(
                         status_code=409,
                         detail={
                             "code": "already_on_practice",
-                            "message": "This document is already on the practice.",
+                            "message": "This document is already on this practice.",
                         },
                     )
 

@@ -161,7 +161,8 @@ async def _rewind(conn, practice: int) -> None:
 
 async def _practice_row(conn, practice: int) -> tuple:
     row = await conn.fetchrow(
-        "SELECT status, client_notification_sent, updated_at FROM practices WHERE id = $1",
+        "SELECT status, client_notification_sent, updated_at, created_by, practice_type_id "
+        "FROM practices WHERE id = $1",
         practice,
     )
     return tuple(row.values()) if row else ()
@@ -208,7 +209,7 @@ async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_on
     assert first["no_longer_applies"] == []
     assert (first["key"], first["value"]) == ("holder_permit_kind", "family_spouse")
     assert await _slots(db_tx, practice) == FAMILY_SPOUSE
-    _status, notified, touched = await _practice_row(db_tx, practice)
+    _status, notified, touched, *_ = await _practice_row(db_tx, practice)
     assert notified is False and touched > OLD_AT
     read = await situation_for_practice(db_tx, practice)
     (permit,) = read["questions"]
@@ -220,7 +221,7 @@ async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_on
     second = await _put(db_tx, practice, "holder_permit_kind", "family_child")
     assert _keys(second) == ["birth_certificate"]
     assert await _slots(db_tx, practice) == [*FAMILY_SPOUSE, "birth_certificate"]
-    _status, notified, touched = await _practice_row(db_tx, practice)
+    _status, notified, touched, *_ = await _practice_row(db_tx, practice)
     assert notified is False and touched > OLD_AT
     read = await situation_for_practice(db_tx, practice)
     assert _offered(read, "holder_permit_kind", "family_child") == []
@@ -595,7 +596,7 @@ async def test_a_failure_on_the_second_slot_leaves_the_whole_footprint_as_it_was
         "SELECT count(*) FROM practice_situation WHERE practice_id = $1", practice
     )
     assert before[1] == [] and answers == 0
-    assert (await _practice_row(db_tx, practice))[1:] == (True, OLD_AT)
+    assert (await _practice_row(db_tx, practice))[1:3] == (True, OLD_AT)
 
 
 @pytest.mark.asyncio
@@ -1363,7 +1364,7 @@ async def test_an_add_for_a_key_that_exists_is_409_and_rewrites_nothing(
                 await make_call(practice, pool)
         assert caught.value.status_code == 409
         assert caught.value.detail["code"] == "already_on_practice"
-        assert caught.value.detail["message"]
+        assert caught.value.detail["message"] == "This document is already on this practice."
         assert await _footprint(setup, practice) == before
     cache.assert_not_awaited()
 

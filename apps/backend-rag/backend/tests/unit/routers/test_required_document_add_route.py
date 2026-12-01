@@ -183,7 +183,7 @@ def test_200_returns_the_slot_the_caller_described(world: World) -> None:
     world.cache.assert_awaited_once_with("zantara:crm_practices_stats:*")
 
 
-def test_the_insert_never_rewrites_a_slot_that_exists(world: World) -> None:
+def test_the_insert_statement_is_do_nothing_and_never_do_update(world: World) -> None:
     world.post()
     (insert, _) = world.conn.sql_like("INSERT INTO practice_required_documents")[0]
     assert "DO NOTHING" in insert and "DO UPDATE" not in insert
@@ -267,7 +267,7 @@ def test_a_key_that_exists_is_409_already_on_practice_and_writes_nothing_more(
     assert response.status_code == 409
     assert response.json()["detail"] == {
         "code": "already_on_practice",
-        "message": "This document is already on the practice.",
+        "message": "This document is already on this practice.",
     }
     assert world.conn.events[-2:] == ["insert", "tx_rollback"]
     assert world.conn.sql_like("UPDATE practices") == []
