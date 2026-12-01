@@ -162,7 +162,10 @@ describe("useRequiredDocuments situation", () => {
         questions: [
           {
             ...question,
-            adds: { yes: [{ document_type: "family_card", also_needs: [] }] },
+            adds: {
+              yes: [{ document_type: "family_card", also_needs: [] }],
+              no: [],
+            },
           },
         ],
       },
@@ -182,6 +185,7 @@ describe("useRequiredDocuments situation", () => {
                   also_needs: "x",
                 },
               ],
+              no: [],
             },
           },
         ],
@@ -189,7 +193,10 @@ describe("useRequiredDocuments situation", () => {
     ],
     [
       "an adds value that is not a list",
-      { available: true, questions: [{ ...question, adds: { yes: {} } }] },
+      {
+        available: true,
+        questions: [{ ...question, adds: { yes: {}, no: [] } }],
+      },
     ],
     [
       "a source that is not known",
