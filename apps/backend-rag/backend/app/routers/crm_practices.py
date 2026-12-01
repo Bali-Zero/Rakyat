@@ -3700,7 +3700,7 @@ async def delete_practice_case(
         logger.info(
             "Practice %s left its case: case deleted %s", practice_id, result["case_deleted"]
         )
-        return result
+        return {"left": True}
     except HTTPException:
         raise
     except Exception as e:

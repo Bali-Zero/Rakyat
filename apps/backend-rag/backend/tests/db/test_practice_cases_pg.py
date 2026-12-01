@@ -558,3 +558,82 @@ async def test_decline_twice_changes_nothing_and_a_closed_or_grouped_practice_ca
     assert await _refusal(db_tx, decline_case, closed, ME) == "practice_closed"
     assert await _refusal(db_tx, decline_case, first, ME) == "already_in_a_case"
     assert await _refusal(db_tx, decline_case, 999_999, ME) == "practice_not_found"
+
+
+# ------------------------------------------------------------------ rules that need their own case
+
+
+async def _seed_case(conn: asyncpg.Connection, members: list[int], title: str = "Existing") -> int:
+    case = await conn.fetchval(
+        "INSERT INTO practice_cases (title, created_by) VALUES ($1, $2) RETURNING id", title, ME
+    )
+    for member in members:
+        await conn.execute(
+            "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
+            case,
+            member,
+            ME,
+        )
+    return case
+
+
+@pytest.mark.asyncio
+async def test_a_viewer_who_may_not_change_the_practice_gets_no_proposal(db_tx) -> None:
+    await _world(db_tx)
+    this = await _p(db_tx, assigned=STRANGER, created=STRANGER)
+    await _p(db_tx)
+    await _seed_case(db_tx, [await _p(db_tx)])
+    sees_all = _viewer(owners=None)
+    assert await case_of_practice(db_tx, this, sees_all) == {"case": None, "proposal": None}
+    # The same practice, once the viewer may change it, has something to propose.
+    await db_tx.execute("UPDATE practices SET created_by = $2 WHERE id = $1", this, ME)
+    assert (await case_of_practice(db_tx, this, sees_all))["proposal"] is not None
+
+
+@pytest.mark.asyncio
+async def test_a_case_whose_only_visible_member_is_closed_is_not_offered_and_not_joinable(
+    db_tx,
+) -> None:
+    await _world(db_tx)
+    this = await _p(db_tx)
+    visible_closed = await _p(db_tx, status="completed")
+    hidden_open = await _p(db_tx, assigned=STRANGER, created=STRANGER)
+    case = await _seed_case(db_tx, [visible_closed, hidden_open])
+    assert await case_of_practice(db_tx, this, _viewer()) == {"case": None, "proposal": None}
+    assert await _refusal(db_tx, join_case, this, case, ME, _viewer()) == "case_not_available"
+    # A viewer that does see the open member is offered it.
+    wide = await case_of_practice(db_tx, this, _viewer(owners=None))
+    assert [c["id"] for c in wide["proposal"]["cases"]] == [case]
+
+
+@pytest.mark.asyncio
+async def test_the_total_offered_with_a_case_counts_the_visible_members_only(db_tx) -> None:
+    await _world(db_tx)
+    this = await _p(db_tx)
+    visible_open = await _p(db_tx)
+    visible_closed = await _p(db_tx, status="completed")
+    hidden = [await _p(db_tx, assigned=STRANGER, created=STRANGER) for _ in range(2)]
+    case = await _seed_case(db_tx, [visible_open, visible_closed, *hidden])
+    narrow = await case_of_practice(db_tx, this, _viewer())
+    assert narrow["proposal"]["cases"] == [{"id": case, "title": "Existing", "total": 2}]
+    wide = await case_of_practice(db_tx, this, _viewer(owners=None))
+    assert wide["proposal"]["cases"] == [{"id": case, "title": "Existing", "total": 4}]
+
+
+@pytest.mark.asyncio
+async def test_an_invisible_practice_the_viewer_created_is_not_a_candidate(db_tx) -> None:
+    await _world(db_tx)
+    this, good = await _p(db_tx), await _p(db_tx)
+    await _p(db_tx, assigned=STRANGER, created=ME)
+    read = await case_of_practice(db_tx, this, _viewer())
+    assert [c["practice_id"] for c in read["proposal"]["candidates"]] == [good]
+
+
+@pytest.mark.asyncio
+async def test_two_practices_without_a_client_are_never_grouped(db_tx) -> None:
+    await _world(db_tx)
+    first = await _p(db_tx, client=None)  # type: ignore[arg-type]
+    second = await _p(db_tx, client=None)  # type: ignore[arg-type]
+    assert await _refusal(db_tx, create_case, first, "Example case", [second], ME, _viewer()) == (
+        "not_available"
+    )

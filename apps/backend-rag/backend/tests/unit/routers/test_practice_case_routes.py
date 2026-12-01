@@ -269,7 +269,7 @@ def test_join_answers_200_with_the_read(world: World) -> None:
 
 def test_delete_answers_what_the_service_answers(world: World) -> None:
     response = world.send("DELETE")
-    assert response.status_code == 200 and response.json() == LEFT
+    assert response.status_code == 200 and response.json() == {"left": True}
     assert world.doubles["leave"].await_args.args[1:] == (7,)
 
 

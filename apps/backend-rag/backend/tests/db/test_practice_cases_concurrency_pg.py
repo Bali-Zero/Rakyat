@@ -267,6 +267,50 @@ async def test_the_same_create_goes_through_when_nothing_was_reassigned() -> Non
 
 
 @pytest.mark.asyncio
+async def test_crossed_creates_ten_times_never_deadlock_and_one_makes_the_case() -> None:
+    """A names (low, [high]) and B names (high, [low]), started together through the real route.
+    The loser's own practice is already in the winner's case, so its refusal is ``already_in_a_case``."""
+    setup = await asyncpg.connect(_url())
+    pool = None
+    try:
+        ids = await _build(setup, 20)
+        pool = await asyncpg.create_pool(
+            _url(), min_size=2, max_size=2, server_settings={"search_path": f"{SCHEMA},public"}
+        )
+        member = _member()
+
+        def call(practice: int, others: list[int]):
+            return post_practice_case(
+                practice_id=practice,
+                payload=PracticeCaseWrite(title="Example case", practice_ids=others),
+                current_user=member,
+                session_user=member,
+                db_pool=pool,
+            )
+
+        for i in range(10):
+            low, high = ids[2 * i], ids[2 * i + 1]
+            outcomes = await asyncio.gather(
+                call(low, [high]), call(high, [low]), return_exceptions=True
+            )
+            done = [o for o in outcomes if isinstance(o, dict)]
+            refused = [o for o in outcomes if isinstance(o, HTTPException)]
+            assert len(done) == 1 and len(refused) == 1, (i, outcomes)
+            assert refused[0].status_code == 409, (i, refused[0].status_code, refused[0].detail)
+            assert refused[0].detail["code"] == "already_in_a_case", (i, refused[0].detail)
+            held = await setup.fetch(
+                "SELECT case_id FROM practice_case_members WHERE practice_id = ANY($1::int[])",
+                [low, high],
+            )
+            assert len(held) == 2 and held[0]["case_id"] == held[1]["case_id"], i
+    finally:
+        if pool is not None:
+            await pool.close()
+        await setup.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
+        await setup.close()
+
+
+@pytest.mark.asyncio
 async def test_a_leave_of_the_last_member_racing_a_join_ends_consistent() -> None:
     setup = await asyncpg.connect(_url())
     first = second = None

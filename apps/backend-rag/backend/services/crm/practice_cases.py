@@ -218,7 +218,8 @@ async def case_of_practice(
     None when the practice does not exist. Writes nothing.
     """
     practice = await conn.fetchrow(
-        "SELECT id, status, client_id FROM practices WHERE id = $1", practice_id
+        "SELECT id, status, client_id, created_by, assigned_to FROM practices WHERE id = $1",
+        practice_id,
     )
     if practice is None:
         return None
@@ -229,6 +230,8 @@ async def case_of_practice(
         return {"case": await _case_read(conn, case_id, practice_id, viewer), "proposal": None}
     result: dict[str, Any] = {"case": None, "proposal": None}
     if _state(practice["status"]) != "open" or practice["client_id"] is None:
+        return result
+    if not viewer.can_change(practice["created_by"], practice["assigned_to"]):
         return result
     candidates = await _candidates(conn, practice, viewer)
     cases = await _joinable_cases(conn, practice["client_id"], viewer)
