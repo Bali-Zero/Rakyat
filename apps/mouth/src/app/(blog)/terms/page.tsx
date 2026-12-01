@@ -51,8 +51,7 @@ export default function TermsOfServicePage() {
             compliance, and property due diligence services in Indonesia. All
             services are delivered by licensed Indonesian professionals. Our AI
             assistant (Zantara) provides information and drafts; licensed staff
-            review and sign all filings. These services are provided by PT Bayu
-            Bali Nol, trading as Bali Zero, Bali, Indonesia.
+            review and sign all filings.
           </p>
         </Section>
 
@@ -145,7 +144,7 @@ export default function TermsOfServicePage() {
             </a>
           </p>
           <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>
-            Bali Zero · Bali, Indonesia
+            PT Bayu Bali Nol, trading as Bali Zero, Bali, Indonesia
           </p>
         </Section>
       </div>
