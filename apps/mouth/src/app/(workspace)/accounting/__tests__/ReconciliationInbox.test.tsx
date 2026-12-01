@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -13,13 +14,20 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
 import {
+  CONFIRM_EMAIL_NOTE,
+  GENERIC_ERROR,
+  IGNORE_NOTE,
+  LINK_NOTE,
+  NO_EMAIL_NOTE,
+} from "../_components/accountingMessages";
+import {
   candidate,
   importFixture,
   inboxItem,
   previewFixture,
 } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -31,6 +39,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     linkRecorded: vi.fn(),
     ignoreTransaction: vi.fn(),
     reopenTransaction: vi.fn(),
+    undoConfirmation: vi.fn(),
     confirm: vi.fn(),
     previewBankStatement: vi.fn(),
     importBankStatement: vi.fn(),
@@ -323,7 +332,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Link payment" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("link refused");
+    expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(1);
     expect(row(2)).toBeInTheDocument();
@@ -394,7 +403,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.change(await openIgnore(), { target: { value: "abc" } });
     fireEvent.click(screen.getByRole("button", { name: "Ignore transfer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "ignore refused",
+      GENERIC_ERROR,
     );
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Reason for ignoring")).toHaveValue("abc");
@@ -427,7 +436,7 @@ describe("ported reconciliation contract", () => {
     );
   });
 
-  it("15: linked and ignored loads only after its Done control opens", async () => {
+  it("15: linked and ignored loads with the Done view and opens by itself when it holds ignored rows", async () => {
     api.getBankTransactions.mockImplementation(async (options) =>
       options?.limit === 1
         ? [bank]
@@ -454,13 +463,6 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     fireEvent.click(tab("done"));
-    expect(api.getBankTransactions).toHaveBeenCalledTimes(1);
-    expect(
-      api.getBankTransactions.mock.calls
-        .map((call) => call[0]?.reconciledStatus)
-        .filter(Boolean),
-    ).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     expect(await screen.findByText("ROW IGNORED")).toBeInTheDocument();
     await screen.findByText("ROW LINKED");
     await waitFor(() =>
@@ -556,7 +558,7 @@ describe("ported reconciliation contract", () => {
     await act(async () => held.reject(new Error("reopen refused")));
     const alerts = await screen.findAllByRole("alert");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent("reopen refused");
+    expect(alerts[0]).toHaveTextContent(GENERIC_ERROR);
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(screen.getAllByRole("button", { name: "Reopen" })[0]).toBeEnabled();
   });
@@ -980,7 +982,7 @@ describe("ported reconciliation contract", () => {
     await ready();
     await openIgnore();
     expect(screen.getByTestId("cc-ignore-form")).toHaveTextContent(
-      "Ignoring moves no money. You can reopen this transfer any time from Done today.",
+      IGNORE_NOTE,
     );
   });
 
@@ -1232,7 +1234,7 @@ describe("ported reconciliation contract", () => {
       cancel.click();
     });
     await act(async () => held.reject(new Error("refused")));
-    expect(await screen.findByRole("alert")).toHaveTextContent("refused");
+    expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(screen.getByLabelText("Reason for ignoring")).toHaveValue(
       "valid reason",
     );
@@ -2268,7 +2270,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     );
 
     expect(await within(opened()).findByRole("alert")).toHaveTextContent(
-      "link target failed",
+      GENERIC_ERROR,
     );
     expect(row(105)).toBeInTheDocument();
     await waitFor(() =>
@@ -2288,7 +2290,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     fireEvent.click(row(104));
     await screen.findByTestId("cc-cand-11043");
     expect(within(opened()).queryByRole("alert")).toBeNull();
-    expect(opened()).not.toHaveTextContent("link target failed");
+    expect(opened()).not.toHaveTextContent(GENERIC_ERROR);
   });
 
   it("75: Skip for now advances through three rows and wraps", async () => {
@@ -2595,7 +2597,7 @@ describe("historical mode: recorded without emails", () => {
     api.confirm.mockResolvedValue({} as never);
   });
   const toggle = () =>
-    screen.getByRole("checkbox", { name: /Historical mode: no emails/ });
+    screen.getByRole("checkbox", { name: /Record without emails \(old payments\)/ });
   const openDialog = async () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Confirm payment" }),
@@ -2608,8 +2610,10 @@ describe("historical mode: recorded without emails", () => {
     expect(await screen.findByText("ROW GREEN")).toBeInTheDocument();
     expect(toggle()).not.toBeChecked();
     await openDialog();
-    expect(screen.queryByText("Emails", { selector: "dt" })).toBeNull();
-    expect(screen.queryByText(/Historical mode: no email goes/)).toBeNull();
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
+    expect(screen.queryByText(NO_EMAIL_NOTE)).toBeNull();
   });
 
   it("on: the dialog says no emails and Confirm sends historical: true with the same request", async () => {
@@ -2618,14 +2622,9 @@ describe("historical mode: recorded without emails", () => {
     fireEvent.click(toggle());
     expect(toggle()).toBeChecked();
     await openDialog();
-    expect(
-      screen.getByText("Emails", { selector: "dt" }).parentElement,
-    ).toHaveTextContent("None: historical mode");
-    expect(
-      screen.getByText(
-        /Historical mode: no email goes to the client or the team\./,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Confirm paid" }));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(api.confirm).toHaveBeenCalledWith({ ...ORDINARY, historical: true });
@@ -2636,9 +2635,139 @@ describe("historical mode: recorded without emails", () => {
     expect(await screen.findByText("ROW GREEN")).toBeInTheDocument();
     await openDialog();
     fireEvent.click(toggle());
-    expect(screen.queryByText("Emails", { selector: "dt" })).toBeNull();
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Confirm paid" }));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(api.confirm).toHaveBeenCalledWith(ORDINARY);
+  });
+});
+
+describe("plain words before and after every action", () => {
+  const lastSlip = () =>
+    toast.toast.mock.calls[toast.toast.mock.calls.length - 1][0];
+
+  it("the foot says what Ignore is for next to the button, and what Link and Confirm do", async () => {
+    renderInbox();
+    await ready();
+    await openTab("confirm", "ROW GREEN");
+    await screen.findByRole("button", { name: "Ignore" });
+    expect(screen.getByTestId("cc-ignore-note")).toHaveTextContent(IGNORE_NOTE);
+    await openTab("link", "ROW RECORDED");
+    await screen.findByRole("button", { name: "Link payment" });
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(LINK_NOTE);
+    expect(screen.getByTestId("cc-ignore-note")).toHaveTextContent(IGNORE_NOTE);
+  });
+
+  it("the ignore form says the same in one line", async () => {
+    renderInbox();
+    await ready();
+    await openIgnore();
+    expect(screen.getByTestId("cc-ignore-form")).toHaveTextContent(IGNORE_NOTE);
+  });
+
+  it("after a confirm the toast offers Undo for ten seconds and Undo calls undo-confirmation", async () => {
+    api.undoConfirmation.mockResolvedValue(ack);
+    renderInbox();
+    await ready();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm (paid|partial)/ }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    const slip = lastSlip();
+    expect(slip).toMatchObject({
+      title: "Payment confirmed",
+      variant: "slip",
+      duration: 10_000,
+      action: { label: "Undo" },
+    });
+    expect(api.undoConfirmation).not.toHaveBeenCalled();
+    await act(async () => slip.action.onClick());
+    expect(api.undoConfirmation).toHaveBeenCalledWith(1);
+    expect(toast.dismiss).toHaveBeenCalled();
+  });
+
+  it("a refused confirm shows the plain sentence in the dialog and the toast, never the raw text", async () => {
+    api.confirm.mockRejectedValueOnce(
+      Object.assign(new Error("bank transaction 1 is not unmatched"), {}),
+    );
+    renderInbox();
+    await ready();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm (paid|partial)/ }));
+    const sentence =
+      "This transfer was already handled. Reload the page to see where it is now.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+    expect(toast.error).toHaveBeenCalledWith("Confirm failed", sentence);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("bank transaction 1");
+  });
+
+  it("after a link the toast offers Reopen and it calls reopen-transaction", async () => {
+    renderInbox();
+    await ready();
+    await openTab("link", "ROW RECORDED");
+    fireEvent.click(await screen.findByRole("button", { name: "Link payment" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    expect(lastSlip()).toMatchObject({ title: "Linked", action: { label: "Reopen" } });
+    await act(async () => lastSlip().action.onClick());
+    expect(api.reopenTransaction).toHaveBeenCalledWith(2);
+  });
+
+  it("after an ignore the toast offers Put back and it calls reopen-transaction", async () => {
+    renderInbox();
+    await ready();
+    fireEvent.change(await openIgnore(), { target: { value: "bank interest" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ignore transfer" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    expect(lastSlip()).toMatchObject({ title: "Ignored", action: { label: "Put back" } });
+    await act(async () => lastSlip().action.onClick());
+    expect(api.reopenTransaction).toHaveBeenCalledWith(1);
+  });
+
+  it("a link refused with money already on the invoice says how much, an older backend keeps today's sentence", async () => {
+    const refused = (extra: object) => ({
+      ...recorded,
+      link_allowed: false,
+      link_excess_idr: 784000,
+      ...extra,
+    });
+    api.getMatchCandidates.mockImplementation(async (id) => ({
+      ...candidatesFor(id),
+      recorded_candidates: id === 2 ? [refused({ link_attached_idr: 500000 })] : [],
+    }));
+    renderInbox();
+    await ready();
+    await openTab("link", "ROW RECORDED");
+    expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(
+      "This invoice already has Rp 500.000 recorded. With this transfer it would be Rp 784.000 over the invoice, above the allowance.",
+    );
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
+  });
+
+  it("without link_attached_idr (older backend) or with nothing attached, today's refusal sentence stays", async () => {
+    for (const extra of [{}, { link_attached_idr: 0 }]) {
+      cleanup();
+      api.getMatchCandidates.mockImplementation(async (id) => ({
+        ...candidatesFor(id),
+        recorded_candidates:
+          id === 2
+            ? [{ ...recorded, link_allowed: false, link_excess_idr: 784000, ...extra }]
+            : [],
+      }));
+      renderInbox();
+      await ready();
+      await openTab("link", "ROW RECORDED");
+      expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(
+        "This transfer is more than the invoice by Rp 784.000, above the allowance.",
+      );
+    }
+  });
+
+  it("phone: the work area is one column, the list is capped and the foot stacks", async () => {
+    renderInbox();
+    await ready();
+    expect(screen.getByTestId("cc-work")).toHaveClass("grid-cols-1", "md:grid-cols-[344px_minmax(0,1fr)]");
+    expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass("max-md:max-h-72");
+    expect(await screen.findByTestId("cc-foot")).toHaveClass("max-md:flex-col");
   });
 });

@@ -16,6 +16,8 @@ import { CompanyStrip, useCompanies } from "./CompanyStrip";
 import { ConfirmModal } from "./ConfirmModal";
 import { useDoneToday } from "./DoneTodaySection";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
+import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
+import { useUndoToast } from "./useUndoToast";
 import { OpenedTransfer, type CandidatePick } from "./OpenedTransfer";
 import {
   ReconciliationTabs,
@@ -165,20 +167,37 @@ export function ReconciliationInbox({
     onConfirmed();
   };
 
+  const undoToast = useUndoToast();
+  // A linked or ignored transfer put back to the inbox: the way back the toast offers.
+  const putBack = (txnId: number) =>
+    lock.runWrite(async () => {
+      try {
+        await accountingApi.reopenTransaction(txnId);
+        success("Transfer put back");
+        setVersion((v) => v + 1);
+        void load();
+        void companies.reload();
+        onConfirmed();
+      } catch (err) {
+        error("Could not put it back", accountingMessage(err));
+        logger.error(`accounting put back failed txn=${txnId}`, {}, err as Error);
+      }
+    });
+
   const runAction = (
     txnId: number,
     title: string,
     run: () => Promise<unknown>,
+    undoLabel: string,
   ) =>
     lock.runWrite(async () => {
       setRowError(null);
       try {
         await run();
-        success(title);
+        undoToast(title, undoLabel, () => void putBack(txnId));
         afterWrite(txnId);
       } catch (err) {
-        const detail =
-          (err instanceof Error && err.message) || "Please try again";
+        const detail = accountingMessage(err);
         setRowError({ txnId, message: detail });
         error("Action failed", detail);
         logger.error(
@@ -306,8 +325,11 @@ export function ReconciliationInbox({
     const text = normalizeReason(current.reason);
     const length = Array.from(text).length;
     if (length < MIN_REASON || length > MAX_REASON) return;
-    void runAction(txnId, "Transfer ignored", () =>
-      accountingApi.ignoreTransaction({ bank_txn_id: txnId, reason: text }),
+    void runAction(
+      txnId,
+      "Ignored",
+      () => accountingApi.ignoreTransaction({ bank_txn_id: txnId, reason: text }),
+      "Put back",
     );
   };
 
@@ -339,12 +361,16 @@ export function ReconciliationInbox({
       current.group !== "recorded"
     )
       return;
-    void runAction(opened.txn_id, "Transfer linked", () =>
-      accountingApi.linkRecorded({
-        bank_txn_id: opened.txn_id,
-        practice_id: current.candidate.practice_id,
-        invoice_id: current.candidate.invoice_id,
-      }),
+    void runAction(
+      opened.txn_id,
+      "Linked",
+      () =>
+        accountingApi.linkRecorded({
+          bank_txn_id: opened.txn_id,
+          practice_id: current.candidate.practice_id,
+          invoice_id: current.candidate.invoice_id,
+        }),
+      "Reopen",
     );
   };
 
@@ -443,8 +469,7 @@ export function ReconciliationInbox({
         void companies.reload();
         onConfirmed();
       } catch (err) {
-        const detail =
-          (err instanceof Error && err.message) || "Please try again";
+        const detail = accountingMessage(err);
         setUndoError({ txnId, message: detail });
         error("Undo failed", detail);
         logger.error(`accounting undo failed txn=${txnId}`, {}, err as Error);
@@ -467,7 +492,7 @@ export function ReconciliationInbox({
     activeSituation && opened ? (
       <div
         data-testid="cc-work"
-        className="mt-5 grid h-[550px] grid-cols-[344px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6"
+        className="mt-5 grid grid-cols-1 gap-4 md:h-[550px] md:grid-cols-[344px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-6"
       >
         <TransferList
           situation={activeSituation}
@@ -556,7 +581,7 @@ export function ReconciliationInbox({
             onChange={(e) => setHistorical(e.target.checked)}
           />
           <span>
-            <span className="font-medium">Historical mode: no emails</span>
+            <span className="font-medium">{HISTORICAL_LABEL}</span>
             <span className="block text-xs text-[var(--cc-tx-2)]">
               For payments that arrived in the past. Confirming records them as
               usual and sends no email to the client or the team.
@@ -588,6 +613,7 @@ export function ReconciliationInbox({
           txn={modal.txn}
           candidate={modal.candidate}
           historical={modal.historical}
+          onUndo={() => void undoConfirmation(modal.txn.id)}
           onClose={() => {
             if (lock.tryCloseDialog()) setModal(null);
           }}

@@ -28,6 +28,8 @@ import { caseText } from "./CasePicker";
 import { ccShort } from "./ccFormat";
 import { CATEGORY_LABELS, JustifyDialog } from "./JustifyDialog";
 import { PNBP_BATCH_LIMIT } from "./pnbpBatch";
+import { accountingMessage } from "./accountingMessages";
+import { useUndoToast } from "./useUndoToast";
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
 
 const ALL = "all";
@@ -147,6 +149,7 @@ export function OutgoingsView() {
   const month = useAccountingMonth();
   const companies = useCompanies();
   const { success, error } = useToast();
+  const undoToast = useUndoToast();
   const [data, setData] = useState<OutgoingsResponse | null>(null);
   const [status, setStatus] = useState<"loading" | "ok" | "failed">("loading");
   const [kind, setKind] = useState<string>(ALL);
@@ -278,7 +281,7 @@ export function OutgoingsView() {
       );
       throw err; // the dialog shows the server's message and stays open
     }
-    success("Outgoing justified");
+    undoToast("Justified", "Undo", () => void undo(item.id));
     setJustifying(null);
     void load();
   };
@@ -292,8 +295,7 @@ export function OutgoingsView() {
       success("Justification undone");
       void load();
     } catch (err) {
-      const detail =
-        (err instanceof Error && err.message) || "Please try again";
+      const detail = accountingMessage(err);
       setUndoError({ id, message: detail });
       error("Undo failed", detail);
       logger.error(
@@ -324,8 +326,7 @@ export function OutgoingsView() {
       setConfirmBatch(false);
       void load();
     } catch (err) {
-      const detail =
-        (err instanceof Error && err.message) || "Please try again";
+      const detail = accountingMessage(err);
       setBatchError(detail);
       logger.error("accounting pnbp batch failed", {}, err as Error);
     } finally {
@@ -343,8 +344,7 @@ export function OutgoingsView() {
       setLastBatch(null);
       void load();
     } catch (err) {
-      const detail =
-        (err instanceof Error && err.message) || "Please try again";
+      const detail = accountingMessage(err);
       setBatchError(detail);
       error("Undo failed", detail);
       logger.error("accounting pnbp batch undo failed", {}, err as Error);

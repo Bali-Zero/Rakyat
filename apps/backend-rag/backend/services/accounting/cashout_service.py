@@ -85,7 +85,11 @@ async def list_bank_transactions(
         SELECT bt.id, bt.statement_id, bt.txn_date, bt.description, bt.amount_idr,
                bt.direction, bt.running_balance_idr, bt.bank_account_id,
                bt.reconciled_status, bt.matched_practice_id, bt.matched_invoice_id,
-               bt.created_at
+               bt.created_at,
+               CASE WHEN bt.reconciled_status = 'ignored' THEN (
+                   SELECT l.note FROM reconciliation_log l
+                   WHERE l.bank_txn_id = bt.id ORDER BY l.id DESC LIMIT 1
+               ) END AS ignore_note
         FROM bank_transactions bt
         WHERE 1=1
         """
