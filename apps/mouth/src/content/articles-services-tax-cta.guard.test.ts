@@ -18,6 +18,11 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/double-tax-agreement-claiming-benefits.mdx", "SKD"],
   ["property/rental-income-tax.mdx", "PPh Final"],
   ["tax/vat-ppn-guide.mdx", "Faktur Pajak"],
+  ["tax/npwp-foreigners-guide.mdx", "EFIN"],
+  ["tax/indonesia-tax-guide-for-foreigners.mdx", "treaty"],
+  ["tax/tax-compliance-checklist-pt-pma.mdx", "e-Faktur"],
+  ["tax/pph-21-expat-guide.mdx", "PTKP"],
+  ["tax/annual-tax-return-guide.mdx", "SPT"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
