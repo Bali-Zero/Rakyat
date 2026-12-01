@@ -377,7 +377,8 @@ async def _auto_ocr_nib(
 ) -> dict:
     """
     OCR on NIB (Nomor Induk Berusaha) document → extract NIB number, company_name, KBLI codes.
-    Updates companies table if client has a linked company.
+    Updates companies table if client has a linked company. A NIB already on the company is
+    never replaced: a different NIB is logged as a conflict and nothing is written to the company.
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
@@ -423,22 +424,36 @@ async def _auto_ocr_nib(
                     client_id,
                 )
                 if company:
-                    update_parts = []
-                    params: list[Any] = []
-                    param_idx = 1
-                    if extracted.get("nib_number"):
-                        update_parts.append(f"nib = ${param_idx}")
-                        params.append(extracted["nib_number"])
-                        param_idx += 1
-                    if extracted.get("company_name"):
-                        update_parts.append(f"company_name = ${param_idx}")
-                        params.append(extracted["company_name"])
-                        param_idx += 1
-                    if update_parts:
-                        params.append(company["id"])
-                        await conn.execute(
-                            f"UPDATE companies SET {', '.join(update_parts)}, updated_at = NOW() WHERE id = ${param_idx}",
-                            *params,
+                    nib = str(extracted["nib_number"]) if extracted.get("nib_number") else None
+                    # Fill an empty NIB; never replace one already set. The same NIB in another
+                    # format is no conflict and keeps the stored text. The check is in the
+                    # statement, so a NIB set since the read above is not overwritten either.
+                    result = await conn.execute(
+                        """UPDATE companies
+                        SET nib = CASE WHEN btrim(COALESCE(nib, '')) = ''
+                                       THEN COALESCE($1::text, nib) ELSE nib END,
+                            company_name = COALESCE($2::text, company_name),
+                            updated_at = NOW()
+                        WHERE id = $3
+                          AND ($1::text IS NULL
+                               OR btrim(COALESCE(nib, '')) = ''
+                               OR nib = $1::text
+                               OR (regexp_replace($1::text, '[^0-9]', '', 'g') <> ''
+                                   AND regexp_replace(nib, '[^0-9]', '', 'g')
+                                       = regexp_replace($1::text, '[^0-9]', '', 'g')))""",
+                        nib,
+                        extracted.get("company_name") or None,
+                        company["id"],
+                    )
+                    if result == "UPDATE 0":
+                        # The document may belong to another company, so its name is not
+                        # written either. The values stay out of the log.
+                        logger.warning(
+                            "NIB OCR conflict: company %s already has a different NIB, nothing "
+                            "written (client %s, document %s)",
+                            company["id"],
+                            client_id,
+                            doc_id,
                         )
 
         logger.info(
