@@ -36,6 +36,7 @@ import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
 import { logger } from "@/lib/logger";
 import type { CreateClientParams } from "@/lib/api/crm/crm.types";
@@ -356,6 +357,8 @@ export default function ReviewPage() {
   const [previewFailed, setPreviewFailed] = useState(false);
   // ── "Create new client" inline form (NO_MATCH leads with this) ──────────
   const [showCreateForm, setShowCreateForm] = useState(false);
+  // The company name the same-name warning was shown for: sent again, it is confirmed.
+  const [warnedCompany, setWarnedCompany] = useState<string | null>(null);
   const [createForm, setCreateForm] = useState<CreateClientParams>({
     full_name: "",
   });
@@ -516,6 +519,7 @@ export default function ReviewPage() {
         // (even a weak one) the reviewer can still open it as a secondary option.
         setShowCreateForm((d.entity_candidates?.length ?? 0) === 0);
         setCreateForm(prefillFromExtractedFields(d.extracted_fields ?? {}));
+        setWarnedCompany(null);
         const inferredDestination = inferDestinationFromDocType(
           d.doc_type,
           categories,
@@ -641,6 +645,7 @@ export default function ReviewPage() {
     setFieldEdits({});
     setShowCreateForm(false);
     setCreateForm({ full_name: "" });
+    setWarnedCompany(null);
   }, [detail, claimToken]);
 
   const decide = useCallback(
@@ -776,6 +781,9 @@ export default function ReviewPage() {
       }
       payload.client_type = createForm.client_type ?? "individual";
       payload.lead_source = "whatsapp";
+      if (warnedCompany !== null && warnedCompany === payload.company_name) {
+        payload.allow_duplicate_company_name = true;
+      }
       const created = await api.crm.createClient(payload, user.email);
       const newClient: EntityCandidate = {
         client_id: created.id,
@@ -790,6 +798,12 @@ export default function ReviewPage() {
       // File the document to the brand-new client via the existing approve path.
       await decide("approve", newClient);
     } catch (e) {
+      const nameWarning = duplicateCompanyNameWarning(e);
+      if (nameWarning) {
+        setWarnedCompany((createForm.company_name ?? "").trim());
+        setError(nameWarning);
+        return;
+      }
       setError("Could not create the client. Please retry.");
       logger.error(
         "review create-client failed",
@@ -799,7 +813,7 @@ export default function ReviewPage() {
     } finally {
       setCreateBusy(false);
     }
-  }, [detail, claimToken, createForm, decide]);
+  }, [detail, claimToken, createForm, decide, warnedCompany]);
 
   // ── Destination summary (the "exact flow" line) ──────────────────────────
   const selectedPractice = useMemo(

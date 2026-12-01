@@ -44,6 +44,11 @@ def _not_blank(value: str | None) -> str:
     return value
 
 
+def _blank_is_null(value: str | None) -> str | None:
+    """nib and npwp_company are unique keys: two companies may both have none, not both ''."""
+    return value if value and value.strip() else None
+
+
 class _RequestBody(BaseModel):
     model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
 
@@ -59,6 +64,10 @@ class CompanyCreate(_RequestBody):
     province: str | None = None
     company_email: str | None = None
     company_phone: str | None = None
+    # Not a column: the caller saw the same-name warning and it is a different company.
+    confirm_duplicate_name: bool = False
+
+    _blank_identifiers = field_validator("nib", "npwp_company")(_blank_is_null)
 
     @field_validator("company_name")
     @classmethod
@@ -93,6 +102,8 @@ class CompanyUpdate(_RequestBody):
     company_phone: str | None = None
     company_email: str | None = None
     status: str | None = None
+
+    _blank_identifiers = field_validator("nib", "npwp_company")(_blank_is_null)
 
     @field_validator(
         "akta_pendirian_date", "akta_perubahan_date", "sk_menhumkam_date", mode="before"

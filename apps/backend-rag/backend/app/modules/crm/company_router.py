@@ -23,12 +23,17 @@ from backend.app.routers.documents_proxy import assert_drive_file_belongs_to_com
 from backend.app.utils.client_pools import can_edit_company, ensure_client_pools_validated
 from backend.app.utils.crm_utils import can_create_company, is_crm_admin, verify_client_access
 from backend.services.common.background import spawn
-from backend.services.documents.drive_address import address_drive_ids
+from backend.services.crm.company_duplicates import (
+    find_nib_owner,
+    find_same_name,
+    same_name_message,
+)
 from backend.services.crm.entity_search import (
     build_company_search,
     escape_like,
     smart_search_available,
 )
+from backend.services.documents.drive_address import address_drive_ids
 from backend.services.invoicing.invoice_company import link_lock_key
 
 logger = logging.getLogger(__name__)
@@ -67,6 +72,37 @@ def _identifier_in_violation(exc: asyncpg.UniqueViolationError) -> tuple[str, st
         if stem in constraint:
             return column, label, owner_sql
     return None
+
+
+def _identifier_in_use(action: str, column: str, label: str, owner_id: int | None) -> HTTPException:
+    # Column and owner id only: the NIB/NPWP value and the name stay out of the log.
+    logger.info("%s: %s already in use by company id=%s", action, column, owner_id)
+    owner = f"company #{owner_id}" if owner_id is not None else "another company"
+    return HTTPException(
+        status_code=409,
+        detail={
+            "error": f"duplicate_{column}",
+            "field": column,
+            "message": (
+                f"This {label} is already used by {owner}. "
+                "Open that company instead of creating a new one."
+            ),
+            "existing_company_id": owner_id,
+        },
+    )
+
+
+async def _unique_violation_answer(
+    conn, exc: asyncpg.UniqueViolationError, values: dict[str, Any], action: str
+) -> HTTPException | None:
+    """The 409 for a NIB/NPWP unique key the write hit; None for any other unique key."""
+    identifier = _identifier_in_violation(exc)
+    if identifier is None:
+        return None
+    column, label, owner_sql = identifier
+    value = values.get(column)
+    owner_id = await conn.fetchval(owner_sql, value) if value else None
+    return _identifier_in_use(action, column, label, owner_id)
 
 
 async def _require_company_editor(conn, company_id: int, current_user: dict, action: str) -> None:
@@ -211,6 +247,26 @@ async def create_company(
     """
 
     async with db.acquire() as conn:
+        # The unique key on nib only catches an identical spelling; this compares digits.
+        nib_owner = await find_nib_owner(conn, data.nib)
+        if nib_owner is not None:
+            raise _identifier_in_use("create_company", "nib", "NIB", nib_owner)
+        # Same name: a warning the caller can answer, before a row exists. Staff cannot
+        # delete a company from the UI, so a warning after the insert would come too late.
+        if not data.confirm_duplicate_name:
+            same_name = await find_same_name(conn, data.company_name)
+            if same_name:
+                logger.info("create_company: same name as company ids=%s", same_name[:5])
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "possible_duplicate_name",
+                        "field": "company_name",
+                        "message": same_name_message(same_name)
+                        + " Create it only if it is a different company.",
+                        "existing_company_ids": same_name,
+                    },
+                )
         try:
             row = await conn.fetchrow(
                 query,
@@ -227,27 +283,10 @@ async def create_company(
                 user_email,
             )
         except asyncpg.UniqueViolationError as exc:
-            identifier = _identifier_in_violation(exc)
-            if identifier is None:
+            answer = await _unique_violation_answer(conn, exc, data.model_dump(), "create_company")
+            if answer is None:
                 raise
-            column, label, owner_sql = identifier
-            value = getattr(data, column)
-            owner_id = await conn.fetchval(owner_sql, value) if value else None
-            # Column and owner id only: the NIB/NPWP value and the name stay out of the log.
-            logger.info("create_company: %s already in use by company id=%s", column, owner_id)
-            owner = f"company #{owner_id}" if owner_id is not None else "another company"
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": f"duplicate_{column}",
-                    "field": column,
-                    "message": (
-                        f"This {label} is already used by {owner}. "
-                        "Open that company instead of creating a new one."
-                    ),
-                    "existing_company_id": owner_id,
-                },
-            ) from None
+            raise answer from None
         except asyncpg.StringDataRightTruncationError:
             raise HTTPException(
                 status_code=422,
@@ -487,14 +526,35 @@ async def update_company(
 
         query = f"UPDATE companies SET {', '.join(updates)} WHERE id = ${len(params)} RETURNING id, company_name"
 
-        row = await conn.fetchrow(query, *params)
+        nib_owner = await find_nib_owner(conn, payload.get("nib"), exclude_id=company_id)
+        if nib_owner is not None:
+            raise _identifier_in_use("update_company", "nib", "NIB", nib_owner)
+
+        try:
+            row = await conn.fetchrow(query, *params)
+        except asyncpg.UniqueViolationError as exc:
+            answer = await _unique_violation_answer(conn, exc, payload, "update_company")
+            if answer is None:
+                raise
+            raise answer from None
         if not row:
             raise HTTPException(status_code=404, detail="Company not found")
 
+        # A rename creates no record and can be undone: it is saved, and the caller is told.
+        same_name = await find_same_name(conn, payload.get("company_name"), exclude_id=company_id)
         return {
             "id": row["id"],
             "company_name": row["company_name"],
             "message": "Company updated successfully",
+            "warnings": [
+                {
+                    "code": "possible_duplicate_name",
+                    "message": same_name_message(same_name),
+                    "existing_company_ids": same_name,
+                }
+            ]
+            if same_name
+            else [],
         }
 
 
