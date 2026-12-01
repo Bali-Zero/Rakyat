@@ -59,6 +59,7 @@ import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
+import { PracticeGroupStrip } from "./PracticeGroupStrip";
 import { ProcessingLockNote } from "./ProcessingLockNote";
 import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
@@ -1361,6 +1362,14 @@ function StaffProcessDetail({
         );
       })()}
       </>}</>
+
+      {caseId ? (
+        <PracticeGroupStrip
+          practiceId={caseId}
+          canEdit={canEdit}
+          cockpit={cockpitShown}
+        />
+      ) : null}
 
       <ProcessingLockNote
         status={practice.status}
