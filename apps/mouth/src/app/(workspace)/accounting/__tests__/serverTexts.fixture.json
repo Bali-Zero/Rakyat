@@ -59,6 +59,7 @@
  "bank transaction 7 is not confirmed",
  "bank transaction 7 is not manual or ignored",
  "bank transaction 7 is not unmatched",
+ "bank transaction 7 is not unmatched or ignored",
  "bank transaction 7 not found",
  "bank transaction 7 reached an account no issuing company owns",
  "bank transaction 7 would exceed the amount of invoice 7",

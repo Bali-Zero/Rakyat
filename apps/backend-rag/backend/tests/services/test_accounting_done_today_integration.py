@@ -188,7 +188,7 @@ async def test_the_seven_transfers_give_exactly_a_b_c_e(db) -> None:
     assert await _full(conn) == before
 
     assert body["day"] == "2026-11-18"
-    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 2, "total": 4}
+    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 2, "set_aside": 0, "total": 4}
     assert body["truncated"] is False
     assert [(i["txn_id"], i["action"]) for i in body["items"]] == [
         (e, "ignored"),
@@ -322,4 +322,4 @@ async def test_a_confirmation_without_a_bank_transaction_is_not_counted(db) -> N
     await _stamp(conn, await _confirm(conn, None, pid, None), IN_WINDOW)
     body = await load_done_today(conn, NOW)
     assert body["items"] == []
-    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "total": 0}
+    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0, "total": 0}

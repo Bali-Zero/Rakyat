@@ -1,7 +1,7 @@
 """Done today: the transfers the accountant handled in the current WITA day. Read-only.
 
 One SELECT over reconciliation_log. A transfer counts once, under its newest log row, and
-only while its current status is matched, manual or ignored, or unmatched with a standing
+only while its current status is matched, manual, ignored or set_aside, or unmatched with a standing
 confirmation (a partly applied transfer); a reopened transfer is back in the inbox, so it is not "done". The reason typed for an ignore is stored but never returned.
 """
 
@@ -25,6 +25,7 @@ _ACTION_OF_STATUS = {
     "matched": "confirmed",
     "manual": "linked",
     "ignored": "ignored",
+    "set_aside": "set_aside",
     "unmatched": "confirmed",  # partly applied: the SQL admits an unmatched row only then
 }
 
@@ -47,7 +48,7 @@ LEFT JOIN practices p ON p.id = COALESCE(s.practice_id, bt.matched_practice_id)
 LEFT JOIN clients c ON c.id = p.client_id
 WHERE l.confirmed_at >= $1 AND l.confirmed_at < $2
   AND bt.direction = 'credit'{{period}}
-  AND (bt.reconciled_status IN ('matched', 'manual', 'ignored')
+  AND (bt.reconciled_status IN ('matched', 'manual', 'ignored', 'set_aside')
        OR (bt.reconciled_status = 'unmatched' AND s.practice_id IS NOT NULL))
   AND NOT EXISTS (
       SELECT 1 FROM reconciliation_log later
@@ -65,7 +66,7 @@ def window_bounds(now: datetime) -> tuple[datetime, datetime]:
 
 
 def _item(row: Any, action: str) -> dict[str, Any]:
-    handled = action != "ignored"
+    handled = action not in ("ignored", "set_aside")
     return {
         "txn_id": int(row["txn_id"]),
         "action": action,
@@ -85,9 +86,10 @@ async def load_done_today(
     params = [start, end]
     period = month_condition("bt.txn_date", month, params)
     rows = await conn.fetch(DONE_TODAY_SQL.format(period=period), *params)
-    counts = {"confirmed": 0, "linked": 0, "ignored": 0}
+    counts = {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0}
     items = []
     for row in rows:
+        # the SQL admits only the statuses this map names, so the lookup cannot miss
         action = _ACTION_OF_STATUS[row["reconciled_status"]]
         counts[action] += 1
         if len(items) < CAP:

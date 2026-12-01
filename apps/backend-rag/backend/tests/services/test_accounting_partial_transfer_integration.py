@@ -358,7 +358,7 @@ async def test_done_today_lists_a_partly_applied_transfer_with_the_invoice_of_it
 
     done = await load_done_today(db, NOW)
 
-    assert done["counts"] == {"confirmed": 1, "linked": 0, "ignored": 0, "total": 1}
+    assert done["counts"] == {"confirmed": 1, "linked": 0, "ignored": 0, "set_aside": 0, "total": 1}
     (item,) = done["items"]
     assert (item["txn_id"], item["action"], item["amount_idr"]) == (txid, "confirmed", 25 * M)
     assert (item["invoice_number"], item["client_name"]) == ("INV-1", "Contoh Klien 1")

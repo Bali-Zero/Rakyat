@@ -125,7 +125,7 @@ def test_b2_shape_and_wita_done_at(mock_db_pool, admin_user) -> None:
     body = resp.json()
     assert set(body) == TOP_KEYS
     assert body["truncated"] is False
-    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 1, "total": 3}
+    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 1, "set_aside": 0, "total": 3}
     assert all(type(v) is int for v in body["counts"].values())
     assert [i["action"] for i in body["items"]] == ["confirmed", "linked", "ignored"]
     for item in body["items"]:
@@ -187,7 +187,7 @@ def test_b3_500_rows_are_not_truncated(mock_db_pool, admin_user) -> None:
 
 def test_empty_result_is_all_zeros(mock_db_pool, admin_user) -> None:
     body = _get(mock_db_pool, admin_user, [])[0].json()
-    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "total": 0}
+    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0, "total": 0}
     assert body["items"] == []
     assert body["truncated"] is False
     assert body["day"] == "2026-11-18"
@@ -204,3 +204,13 @@ def test_b7_b9_module_has_no_write_word_and_no_log_call() -> None:
         r"\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE)\b", text, re.IGNORECASE
     )
     assert "logger" not in text and "logging" not in text
+
+
+def test_every_status_the_sql_admits_has_an_action() -> None:
+    import re
+
+    from backend.services.accounting import done_today_service as m
+
+    admitted = re.search(r"reconciled_status IN \(([^)]*)\)", m.DONE_TODAY_SQL).group(1)
+    for status in re.findall(r"'([a-z_]+)'", admitted):
+        assert status in m._ACTION_OF_STATUS

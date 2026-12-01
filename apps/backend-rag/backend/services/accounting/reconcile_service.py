@@ -932,6 +932,58 @@ async def ignore_transaction(
     return ActionResult(bank_txn_id, "ignored", log_id)
 
 
+async def set_aside_transaction(
+    conn: asyncpg.Connection,
+    *,
+    bank_txn_id: int,
+    reason: str,
+    set_by: str,
+) -> ActionResult:
+    """Put a credit that is `unmatched` or `ignored` in the set-aside place (the sales agent's
+    clients' transfers). Moves no money; an ignored transfer moves in one step."""
+    reason = " ".join(reason.split())
+    if not REASON_MIN_LEN <= len(reason) <= REASON_MAX_LEN or not reason.isprintable():
+        raise ReconcileError(REASON_REFUSAL)
+    async with conn.transaction():
+        bank = await _lock_bank_row(conn, bank_txn_id)
+        status_before = bank["reconciled_status"]
+        if status_before not in ("unmatched", "ignored"):
+            raise ReconcileError(
+                f"bank transaction {bank_txn_id} is not unmatched or ignored", "not_set_asideable"
+            )
+        if bank["direction"] != "credit":
+            raise ReconcileError(
+                f"bank transaction {bank_txn_id} is not a credit", "not_set_asideable"
+            )
+        await _refuse_if_applied(conn, bank_txn_id)
+
+        await conn.execute(
+            """
+            UPDATE bank_transactions
+            SET reconciled_status = 'set_aside',
+                matched_practice_id = NULL,
+                matched_invoice_id = NULL
+            WHERE id = $1
+            """,
+            bank_txn_id,
+        )
+        log_id = await conn.fetchval(
+            """
+            INSERT INTO reconciliation_log
+                (bank_txn_id, confirmed_by, confirmed_at, status_before, status_after,
+                 amount_applied_idr, note)
+            VALUES ($1, $2, now(), $3, 'set_aside', 0, $4)
+            RETURNING id
+            """,
+            bank_txn_id,
+            set_by,
+            status_before,
+            reason,
+        )
+    logger.info("Reconcile set aside: bank_txn=%s recon=%s", bank_txn_id, log_id)
+    return ActionResult(bank_txn_id, "set_aside", log_id)
+
+
 # The paid date an invoice keeps: the latest movement date of its cash-out rows still standing.
 _STANDING_PAID_DATE = """
     SELECT (max(wc.movement_date))::timestamp AT TIME ZONE 'UTC'
@@ -983,7 +1035,7 @@ async def reopen_transaction(
     bank_txn_id: int,
     reopened_by: str,
 ) -> ActionResult:
-    """Put a linked (`manual`) or `ignored` transfer back to `unmatched`.
+    """Put a linked (`manual`), `ignored` or `set_aside` transfer back to `unmatched`.
 
     A `matched` row is never reopened here: money was recorded for it. A link that wrote a
     cash-out row (owner rule e) gets it reversed, append-only: a copy marked as its reversal,
@@ -995,7 +1047,7 @@ async def reopen_transaction(
     """
     async with conn.transaction():
         bank = await _lock_bank_row(conn, bank_txn_id)
-        if bank["reconciled_status"] not in ("manual", "ignored"):
+        if bank["reconciled_status"] not in ("manual", "ignored", "set_aside"):
             raise ReconcileError(f"bank transaction {bank_txn_id} is not manual or ignored")
 
         written: list[asyncpg.Record] = []
