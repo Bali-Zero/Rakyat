@@ -92,6 +92,12 @@ from backend.services.crm.practice_state_machine import (
     validate_service_selected,
     validate_transition,
 )
+from backend.services.crm.practice_subject_company import (
+    SubjectRefused,
+    clear_subject,
+    set_subject,
+    subject_of_practice,
+)
 from backend.services.crm.service_cards import seed_required_documents_from_card
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
@@ -3732,6 +3738,120 @@ async def decline_practice_case(
         raise
     except Exception as e:
         logger.error("Failed to decline the practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class PracticeSubjectWrite(BaseModel):
+    """The company a practice is about: an integer id, nothing else."""
+
+    model_config = {"extra": "forbid"}
+
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+
+
+def _subject_http_error(refused: SubjectRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    return HTTPException(status_code=409, detail={"code": refused.code, "message": refused.message})
+
+
+async def _lock_for_subject_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> None:
+    """Lock the practice, then decide on the locked row: visibility asked again, then admin,
+    creator or assignee of the practice in the path."""
+    practice = (await lock_practices(conn, [practice_id])).get(practice_id)
+    if not practice:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
+    await require_visible_process(conn, practice_id, session_user)
+
+    user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+        current_user, practice.get("created_by"), practice.get("assigned_to")
+    )
+    if not user_is_admin and not (created_by_match or assigned_to_match):
+        _deny_practice_mutation(
+            practice_id,
+            current_user,
+            "You don't have permission to change the subject company of this practice",
+        )
+
+
+@router.get("/{practice_id}/subject-company", dependencies=[Depends(visible_process_target)])
+async def get_practice_subject_company(
+    practice_id: int = Path(..., gt=0),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The company the practice is about, and the companies it could be (those actively linked to
+    the client of the practice)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            result = await subject_of_practice(conn, practice_id)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.put("/{practice_id}/subject-company", dependencies=[Depends(visible_process_target)])
+async def put_practice_subject_company(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticeSubjectWrite = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Say which company the practice is about (admin, creator or assignee of the practice). It is
+    not the company the invoice is addressed to."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(conn, practice_id, current_user, session_user)
+                try:
+                    result = await set_subject(conn, practice_id, payload.company_id, actor)
+                except SubjectRefused as refused:
+                    raise _subject_http_error(refused) from refused
+        logger.info("Practice %s subject company set", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to set the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/subject-company", dependencies=[Depends(visible_process_target)])
+async def delete_practice_subject_company(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take the subject company off the practice (admin, creator or assignee)."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(conn, practice_id, current_user, session_user)
+                try:
+                    result = await clear_subject(conn, practice_id)
+                except SubjectRefused as refused:
+                    raise _subject_http_error(refused) from refused
+        logger.info("Practice %s subject company cleared", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to clear the practice subject company: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
