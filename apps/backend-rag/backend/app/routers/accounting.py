@@ -16,14 +16,15 @@ import os
 import re
 import tempfile
 import uuid
+from collections.abc import Callable, Coroutine
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
@@ -94,10 +95,10 @@ class _CodedHTTPException(HTTPException):
 class _CodedRefusalRoute(APIRoute):
     """Answers a coded refusal as {"detail": <text>, "code": <code>}; an uncoded one is unchanged."""
 
-    def get_route_handler(self):  # type: ignore[no-untyped-def]
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original = super().get_route_handler()
 
-        async def handler(request):  # type: ignore[no-untyped-def]
+        async def handler(request: Request) -> Response:
             try:
                 return await original(request)
             except _CodedHTTPException as exc:
