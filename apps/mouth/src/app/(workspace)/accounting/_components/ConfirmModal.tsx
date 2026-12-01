@@ -55,8 +55,8 @@ export function ConfirmModal({
   // shortfall. Only a genuine underpayment (short, NOT withholding) is 'partial'.
   const newStatus: "paid" | "partial" =
     delta >= -tol || candidate.likely_withheld ? "paid" : "partial";
-  // An exchange-rate / bank-charge difference: past the rounding zone, inside the band. A short
-  // transfer sends the difference as the bank fee; an excess is recorded by the backend.
+  // An exchange-rate / bank-charge difference: past the rounding zone, inside the band. It is
+  // shown, never stored: the invoice counts as paid and nothing is sent for it.
   const fxDelta =
     !candidate.likely_withheld &&
     Math.abs(delta) > EXACT_TOLERANCE_IDR &&
@@ -89,7 +89,6 @@ export function ConfirmModal({
         payment_reference: txn.description ?? undefined,
         movement_date: txn.txn_date,
         pph_withheld_idr: candidate.likely_withheld ? -delta : 0,
-        ...(fxDelta !== null && fxDelta < 0 ? { bank_fee_idr: -fxDelta } : {}),
         ...(historical ? { historical: true } : {}),
       });
       success(

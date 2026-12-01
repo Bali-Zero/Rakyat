@@ -479,8 +479,9 @@ export function OpenedTransfer({
             data-testid="cc-link-refused"
             className="mt-3 flex-none text-sm text-[var(--state-danger)]"
           >
-            This transfer is more than the invoice by {rp(verdict.excess)},
-            above the allowance.
+            This transfer is more than the invoice
+            {verdict.excess === null ? "" : ` by ${rp(verdict.excess)}`}, above
+            the allowance.
           </p>
         )}
 

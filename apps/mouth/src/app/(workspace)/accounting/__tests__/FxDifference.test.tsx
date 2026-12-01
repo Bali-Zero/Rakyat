@@ -80,12 +80,16 @@ describe("ConfirmModal inside the FX band", () => {
     expect(fxRow()).toBeNull();
   });
 
-  it("a shortfall is paid and sent as the bank fee", async () => {
+  it("a shortfall is paid, shown, and no bank fee is sent for it", async () => {
     renderModal({}, INVOICE - 12_000);
     expect(status()).toHaveTextContent("paid");
     expect(fxRow()).toHaveTextContent("\u2212Rp 12.000");
     const body = await send();
-    expect(body).toMatchObject({ new_status: "paid", bank_fee_idr: 12_000 });
+    expect(body).toMatchObject({
+      new_status: "paid",
+      amount_applied_idr: INVOICE - 12_000,
+    });
+    expect(body).not.toHaveProperty("bank_fee_idr");
   });
 
   it("a shortfall beyond the band stays partial, no fee", async () => {
@@ -268,43 +272,59 @@ function renderRecorded(
   );
 }
 
-describe("OpenedTransfer, recorded group (what is already attached counts)", () => {
-  it("does not say accepted for a link the backend refuses, and disables Link", () => {
-    // invoice 2.300.000, 1.000.000 already linked, new transfer 2.301.459
-    renderRecorded(2_301_459, {
-      link_gap_idr: -1_001_459,
-      link_allowed: false,
-    });
-    expect(screen.queryByTestId("cc-fx-line")).toBeNull();
-    expect(screen.getByTestId("cc-link-refused")).toHaveTextContent(
-      "This transfer is more than the invoice by Rp 1.001.459, above the allowance.",
-    );
-    expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
-  });
-
-  it("shows the accepted aggregate difference the whole-invoice view would miss", () => {
-    // new transfer 1.301.459 beside 1.000.000 attached: the invoice ends 1.459 over
-    renderRecorded(1_301_459, { link_gap_idr: -1_459, link_allowed: true });
+describe("OpenedTransfer, recorded group (the backend decides, the screen renders)", () => {
+  it("allowed with an FX difference: the accepted line, Link enabled", () => {
+    renderRecorded(1_301_459, { link_allowed: true, link_fx_idr: 1_459 });
     expect(screen.getByTestId("cc-fx-line")).toHaveTextContent(
-      "+Rp 1.459 — accepted",
+      "FX difference: +Rp 1.459 — accepted (within 2%, max Rp 100.000). The invoice counts as paid.",
     );
     expect(screen.queryByTestId("cc-link-refused")).toBeNull();
     expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled();
   });
 
-  it("shows a short aggregate with its sign", () => {
-    renderRecorded(1_288_000, { link_gap_idr: 12_000, link_allowed: true });
+  it("shows the sign of a short difference", () => {
+    renderRecorded(1_288_000, { link_allowed: true, link_fx_idr: -12_000 });
     expect(screen.getByTestId("cc-fx-line")).toHaveTextContent(
       "\u2212Rp 12.000",
     );
   });
 
-  it.each([0, 1_000, -1_000])("no FX line for a gap of %d", (gap) => {
-    renderRecorded(1_300_000, { link_gap_idr: gap, link_allowed: true });
+  it("refused: the excess line and Link disabled, never an accepted line", () => {
+    renderRecorded(2_301_459, {
+      link_allowed: false,
+      link_fx_idr: null,
+      link_excess_idr: 955_459,
+    });
     expect(screen.queryByTestId("cc-fx-line")).toBeNull();
+    expect(screen.getByTestId("cc-link-refused")).toHaveTextContent(
+      "This transfer is more than the invoice by Rp 955.459, above the allowance.",
+    );
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
   });
 
-  it("an older backend without the fields says nothing and does not block", () => {
+  it("a cash refusal (positive gross gap) still disables Link", () => {
+    renderRecorded(1_301_459, {
+      link_allowed: false,
+      link_fx_idr: null,
+      link_excess_idr: 1_459,
+    });
+    expect(screen.getByTestId("cc-link-refused")).toHaveTextContent(
+      "by Rp 1.459",
+    );
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
+  });
+
+  it("allowed with no FX (withholding, rounding zone): no line", () => {
+    renderRecorded(2_254_000, {
+      link_allowed: true,
+      link_fx_idr: null,
+      likely_withheld: true,
+    });
+    expect(screen.queryByTestId("cc-fx-line")).toBeNull();
+    expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled();
+  });
+
+  it("an older backend without the fields says nothing and blocks nothing", () => {
     renderRecorded(2_301_459, {});
     expect(screen.queryByTestId("cc-fx-line")).toBeNull();
     expect(screen.queryByTestId("cc-link-refused")).toBeNull();

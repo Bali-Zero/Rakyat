@@ -465,8 +465,9 @@ async def match_candidates(
                 conn, invoice_id=c.invoice_id, practice_id=c.practice_id, transfer_idr=remaining
             )
             if outcome is not None:
-                item["link_gap_idr"] = outcome.gap_idr
                 item["link_allowed"] = outcome.allowed
+                item["link_fx_idr"] = outcome.fx_idr
+                item["link_excess_idr"] = outcome.excess_idr
             recorded_json.append(item)
         return {
             "txn_id": txn_id,

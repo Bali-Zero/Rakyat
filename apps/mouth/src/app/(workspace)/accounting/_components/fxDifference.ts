@@ -40,20 +40,19 @@ export function fxDifference(
 }
 /** What linking the transfer to a recorded candidate does, as the backend computed it. */
 export type LinkVerdict =
-  { kind: "fx"; delta: number } | { kind: "refused"; excess: number } | null;
+  | { kind: "fx"; delta: number }
+  | { kind: "refused"; excess: number | null }
+  | null;
 
 /**
- * A recorded candidate is the whole invoice whatever is already attached to it: the backend gives
- * the gap that linking this transfer leaves (link_gap_idr) and whether it accepts the link. An
- * older backend gives neither: the screen then says nothing rather than guess.
+ * A recorded candidate is the whole invoice whatever is already attached to it: the backend
+ * decides, with the calculation link_recorded runs, and the screen renders its answer without
+ * any arithmetic of its own. An older backend sends nothing: nothing is shown, nothing blocked.
  */
 export function linkVerdict(candidate: MatchCandidate): LinkVerdict {
-  const gap = candidate.link_gap_idr;
-  if (gap === undefined || candidate.link_allowed === undefined) return null;
+  if (candidate.link_allowed === undefined) return null;
   if (!candidate.link_allowed)
-    return gap < 0 ? { kind: "refused", excess: -gap } : null;
-  const size = Math.abs(gap);
-  return size > EXACT_TOLERANCE_IDR && size <= fxTolerance(candidate)
-    ? { kind: "fx", delta: -gap }
-    : null;
+    return { kind: "refused", excess: candidate.link_excess_idr ?? null };
+  const fx = candidate.link_fx_idr;
+  return typeof fx === "number" && fx !== 0 ? { kind: "fx", delta: fx } : null;
 }
