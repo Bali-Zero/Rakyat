@@ -294,6 +294,88 @@
   margin-top: 8px;
 }
 
+/* "About this case": the questions block above the slots, same tokens as the offers. */
+.caseBlock {
+  margin: 6px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bz-border);
+}
+
+.caseQuestion {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--bz-border);
+}
+
+.caseQuestion:first-of-type {
+  margin-top: 8px;
+}
+
+.caseLegend {
+  padding: 0;
+  color: var(--bz-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.caseAnswer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 4px 0;
+  color: var(--bz-text-1);
+  font-size: 14px;
+}
+
+.caseChoice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.caseTag {
+  padding: 0 8px;
+  border: 1px solid var(--bz-border);
+  border-radius: 999px;
+  color: var(--bz-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.caseAdds,
+.caseNotice {
+  margin: 4px 0 0;
+  color: var(--bz-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.caseAdds span {
+  display: block;
+}
+
+.caseNotice {
+  padding-left: 8px;
+  border-left: 3px solid var(--bz-text-2);
+  color: var(--bz-text-1);
+}
+
+.caseInert {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+}
+
+.caseActions {
+  margin-top: 8px;
+}
+
 .foot {
   display: flex;
   flex-wrap: wrap;
