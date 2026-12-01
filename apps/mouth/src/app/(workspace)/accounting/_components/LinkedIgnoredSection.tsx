@@ -186,7 +186,7 @@ export function LinkedIgnoredSection({
                 variant="outline"
                 disabled={locked}
                 onClick={() => moveToSetAside(r.id)}
-                className="h-auto min-h-9 max-w-full whitespace-normal break-words py-1 text-left"
+                className="h-auto min-h-9 max-w-full min-w-0 whitespace-normal py-1 text-left [overflow-wrap:anywhere]"
               >
                 Set aside for {setAsideLabel}
               </Button>
@@ -254,7 +254,7 @@ export function LinkedIgnoredSection({
               {mainRows.map(card)}
               {asideRows.length > 0 && (
                 <div data-testid="set-aside-group" className="space-y-2 pt-1">
-                  <h3 className="break-words text-sm font-medium">{asideTitle}</h3>
+                  <h3 className="text-sm font-medium [overflow-wrap:anywhere]">{asideTitle}</h3>
                   {asideRows.map(card)}
                 </div>
               )}

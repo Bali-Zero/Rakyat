@@ -2990,10 +2990,12 @@ describe("set aside for the agent", () => {
     await ready();
     const open = await setAsideButton();
     expect(open.className).toContain("whitespace-normal");
+    expect(open.className).toContain("[overflow-wrap:anywhere]");
     expect(open.className).not.toContain("whitespace-nowrap");
     fireEvent.click(open);
     const send = screen.getByRole("button", { name: "Set aside for AGENT" });
     expect(send.className).toContain("whitespace-normal");
+    expect(send.className).toContain("[overflow-wrap:anywhere]");
     expect(send.className).not.toContain("whitespace-nowrap");
   });
 });
