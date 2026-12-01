@@ -478,6 +478,23 @@ describe("a write that fails", () => {
     await waitFor(() => expect(select().value).toBe(""));
     expect(button("Save").disabled).toBe(true);
   });
+
+  it.each([
+    ["rejects", () => apiMock.get.mockRejectedValueOnce(new Error("offline"))],
+    ["answers a wrong body", () => apiMock.get.mockResolvedValueOnce({ x: 1 })],
+  ])("a re-read that %s keeps the editor", async (_name, arrange) => {
+    const user = await openAndChooseTwo();
+    apiMock.put.mockRejectedValue(conflict("company_not_linked"));
+    arrange();
+    await user.click(button("Save"));
+    await waitFor(() => expect(getsOf()).toBe(2));
+    await settled();
+    expect(line()).not.toBeNull();
+    expect(text()).toContain("About company: Example One Ltd");
+    expect(select().value).toBe("2");
+    expect(button("Save").disabled).toBe(false);
+    expect(button("Remove")).toBeTruthy();
+  });
 });
 
 // ------------------------------------------------- 6. one request per click
