@@ -17,8 +17,7 @@ import asyncpg
 import pytest
 
 from backend.app.core.config import settings
-from backend.app.routers.crm_practices import REQUIRED_DOCUMENTS_SQL
-from backend.services.crm.card_documents import card_documents_for_practice, practice_card_state
+from backend.services.crm.card_documents import card_documents_for_practice
 from backend.services.crm.practice_situation import situation_for_practice
 from backend.services.crm.service_cards import seed_required_documents_from_card
 
@@ -89,7 +88,8 @@ NEW_CARDS = FIXTURE["cards"]
 MAKE = next(r for r in ROWS if r["kind"] == "make_conditional")
 REWORD = next(r for r in ROWS if r["kind"] == "reword")
 NEW_CODES = [c["code"] for c in NEW_CARDS]
-RETIRED = [c["code"] for c in FIXTURE["catalogue"]]
+# Services of the catalogue this migration used to retire: it no longer touches the catalogue.
+CATALOGUE = ("other_passport_5yr", "other_passport_10yr")
 TAX = "tax_annual_company"
 CODES = sorted(
     {
@@ -98,12 +98,11 @@ CODES = sorted(
         for card in json.loads((FIXTURES / name).read_text(encoding="utf-8"))["cards"]
     }
     | set(NEW_CODES)
-    | set(RETIRED)
+    | set(CATALOGUE)
     | {TAX}
 )
 BORN = "kitas_born"
-DRIVING, EPASSPORT_5, EPASSPORT_10 = NEW_CODES
-PASSPORT_10 = "other_passport_10yr"
+(DRIVING,) = NEW_CODES
 CONDITIONS_BEFORE = 105 + 9
 FIELDS = ("label", "client_text", "condition_text", "active")
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
@@ -230,9 +229,6 @@ def _after_forward(
                 "active": True,
                 "created_by": TAG,
             }
-    for code in RETIRED:
-        if code != absent and before["types"].get(code):
-            expected["types"][code] = False
     if condition and absent != BORN and _key(MAKE) not in left:
         expected["conditions"] = _sorted(expected["conditions"] + [_marriage_condition()])
     return expected
@@ -317,7 +313,7 @@ async def _seeded(conn, code: str) -> dict[str, tuple[str, str]]:
 
 
 @pytest.mark.asyncio
-async def test_a_the_eight_rows_the_three_cards_and_the_two_services_change_and_nothing_else(
+async def test_a_the_eight_rows_and_the_one_card_change_and_nothing_else(
     db_tx,
 ) -> None:
     await _after_417(db_tx)
@@ -326,7 +322,7 @@ async def test_a_the_eight_rows_the_three_cards_and_the_two_services_change_and_
     for row in ROWS:
         assert {k: before["docs"][_key(row)][k] for k in FIELDS} == row["old"], _key(row)
     assert not set(NEW_CODES) & set(before["cards"])
-    assert all(before["types"][code] is True for code in RETIRED)
+    assert all(before["types"][code] is True for code in CATALOGUE)
 
     await db_tx.execute(_half(M425, 0))
     after = await _snapshot(db_tx)
@@ -343,8 +339,7 @@ async def test_a_the_eight_rows_the_three_cards_and_the_two_services_change_and_
         listed = [d for k, d in after["docs"].items() if k[0] == card["code"]]
         assert len(listed) == len(card["documents"])
         assert {d["created_by"] for d in listed} == {TAG}
-    switched_off = [c for c, active in after["types"].items() if not active and before["types"][c]]
-    assert sorted(switched_off) == sorted(RETIRED)
+    assert after["types"] == before["types"]
     assert len(after["conditions"]) == CONDITIONS_BEFORE + 1
     assert _marriage_condition() in after["conditions"]
     assert after["untouched"] == before["untouched"]
@@ -513,7 +508,7 @@ async def test_f_the_rollback_without_the_forward_half_changes_nothing(db_tx) ->
     assert len(before["conditions"]) == CONDITIONS_BEFORE
 
 
-ABSENT = (BORN, "other_born_report", DRIVING, EPASSPORT_10, PASSPORT_10, "other_passport_5yr")
+ABSENT = (BORN, "other_born_report", DRIVING)
 
 
 @pytest.mark.asyncio
@@ -540,22 +535,22 @@ async def test_a_card_that_existed_before_and_is_active_is_left_as_it_was_in_bot
     await db_tx.execute(
         f"INSERT INTO {SCHEMA}.service_cards (practice_type_id, block, active, updated_by) "
         f"SELECT id, 'visa', true, 'someone' FROM {SCHEMA}.practice_types WHERE code = $1",
-        EPASSPORT_5,
+        DRIVING,
     )
     await db_tx.execute(
         f"INSERT INTO {SCHEMA}.service_card_documents (practice_type_id, document_type, label, "
         f"client_text, provider, reuse, source, sort_order, active, created_by) "
         f"SELECT id, 'house', 'House paper', 'A house paper.', 'client', 'fresh', 'house', "
         f"1, true, 'someone' FROM {SCHEMA}.practice_types WHERE code = $1",
-        EPASSPORT_5,
+        DRIVING,
     )
     before = await _snapshot(db_tx)
-    assert before["cards"][EPASSPORT_5]["active"] is True
-    assert before["cards"][EPASSPORT_5]["updated_by"] == "someone"
+    assert before["cards"][DRIVING]["active"] is True
+    assert before["cards"][DRIVING]["updated_by"] == "someone"
     await db_tx.execute(_half(M425, 0))
     after = await _snapshot(db_tx)
-    assert after == _after_forward(before, cards_left=(EPASSPORT_5,))
-    assert {k for k in after["docs"] if k[0] == EPASSPORT_5} == {(EPASSPORT_5, "house")}
+    assert after == _after_forward(before, cards_left=(DRIVING,))
+    assert {k for k in after["docs"] if k[0] == DRIVING} == {(DRIVING, "house")}
     await db_tx.execute(_half(M425, 1))
     assert await _snapshot(db_tx) == before
 
@@ -573,8 +568,6 @@ async def test_a_reviewer_row_keeps_its_card_through_the_rollback(db_tx, who) ->
     assert after["cards"][DRIVING]["active"] is False
     assert [k for k in after["docs"] if k[0] == DRIVING] == [(DRIVING, "zz_reviewer_only")]
     assert after["docs"][(DRIVING, "zz_reviewer_only")]["created_by"] == who
-    assert all(k[0] not in (EPASSPORT_5, EPASSPORT_10) for k in after["docs"])
-    assert EPASSPORT_5 not in after["cards"] and EPASSPORT_10 not in after["cards"]
     assert after["types"] == before["types"]
     assert after["conditions"] == before["conditions"]
     for key, row in before["docs"].items():
@@ -595,8 +588,6 @@ async def test_h_a_new_practice_is_seeded_as_the_new_cards_say(db_tx, monkeypatc
     driving = await _seeded(db_tx, DRIVING)
     (doc,) = NEW_CARDS[0]["documents"]
     assert driving == {doc["document_type"]: (doc["label"], doc["client_text"])}
-    assert await _seeded(db_tx, EPASSPORT_10) == {}
-    assert await _seeded(db_tx, EPASSPORT_5) == {}
 
 
 # ------------------------------------------------------------------ I: the situation read
@@ -674,33 +665,6 @@ async def test_i_a_condition_already_on_the_row_and_key_with_other_answers_is_le
 
 
 @pytest.mark.asyncio
-async def test_j_the_fifty_two_rows_of_a_new_passport_practice_are_all_offered(
-    db_tx, monkeypatch
-) -> None:
-    await _arm(db_tx, monkeypatch)
-    for code in (EPASSPORT_5, EPASSPORT_10):
-        practice = await _practice(db_tx, code)
-        assert await _seeded_empty(db_tx, practice, code)
-        offers = await card_documents_for_practice(db_tx, practice)
-        assert offers["available"] is True
-        wanted = next(c for c in NEW_CARDS if c["code"] == code)["documents"]
-        assert [d["document_type"] for d in offers["documents"]] == [
-            d["document_type"] for d in wanted
-        ]
-        assert len(offers["documents"]) == 52
-        assert all(d["condition_text"].startswith("only when ") for d in offers["documents"])
-
-
-async def _seeded_empty(conn, practice: int, code: str) -> bool:
-    type_id = await conn.fetchval(f"SELECT id FROM {SCHEMA}.practice_types WHERE code = $1", code)
-    assert await seed_required_documents_from_card(conn, practice, type_id, "staff") == 0
-    return not await conn.fetchval(
-        f"SELECT count(*) FROM {SCHEMA}.practice_required_documents WHERE practice_id = $1",
-        practice,
-    )
-
-
-@pytest.mark.asyncio
 async def test_j_on_a_newborn_practice_the_marriage_certificate_is_offered(
     db_tx, monkeypatch
 ) -> None:
@@ -716,125 +680,26 @@ async def test_j_on_a_newborn_practice_the_marriage_certificate_is_offered(
     assert offered["marriage_certificate"]["condition_text"] == MAKE["new"]["condition_text"]
 
 
-# ------------------------------------------------------------------ K: part 3
+# ------------------------------------------------------------------ K: the catalogue is not touched
 
 
 @pytest.mark.asyncio
-async def test_k_a_service_already_inactive_before_the_forward_half_is_reactivated_by_the_rollback(
+async def test_k_the_catalogue_is_what_it_was_after_the_forward_half_and_after_the_rollback(
     db_tx,
 ) -> None:
-    # The header says so in plain words: nothing records that the service was already inactive.
     await _after_417(db_tx)
+    # every shape of the flag: true (the rows of the scratch catalogue), false and NULL
     await db_tx.execute(
         f"UPDATE {SCHEMA}.practice_types SET is_active = false WHERE code = 'other_passport_5yr'"
     )
-    before = await _snapshot(db_tx)
-    await db_tx.execute(_half(M425, 0))
-    after = await _snapshot(db_tx)
-    assert after["types"]["other_passport_5yr"] is False and after["types"][PASSPORT_10] is False
-    assert after == _after_forward(before)
-    await db_tx.execute(_half(M425, 1))
-    rolled = await _snapshot(db_tx)
-    assert rolled["types"]["other_passport_5yr"] is True
-    assert {**rolled["types"], "other_passport_5yr": False} == before["types"]
-
-
-@pytest.mark.asyncio
-async def test_k_the_rollback_alone_never_reactivates_an_inactive_service(db_tx) -> None:
-    await _after_417(db_tx)
-    await db_tx.execute(f"UPDATE {SCHEMA}.practice_types SET is_active = false")
-    before = await _snapshot(db_tx)
-    await db_tx.execute(_half(M425, 1))
-    assert await _snapshot(db_tx) == before
-
-
-@pytest.mark.asyncio
-async def test_k_a_service_with_no_flag_is_neither_switched_off_nor_reactivated(db_tx) -> None:
-    await _after_417(db_tx)
     await db_tx.execute(
-        f"UPDATE {SCHEMA}.practice_types SET is_active = NULL WHERE code = 'other_passport_5yr'"
+        f"UPDATE {SCHEMA}.practice_types SET is_active = NULL WHERE code = 'other_passport_10yr'"
     )
     before = await _snapshot(db_tx)
-    assert before["types"]["other_passport_5yr"] is None
+    assert before["types"]["other_passport_5yr"] is False
+    assert before["types"]["other_passport_10yr"] is None
+    assert any(before["types"].values())
     await db_tx.execute(_half(M425, 0))
-    after = await _snapshot(db_tx)
-    assert after == _after_forward(before)
-    assert after["types"]["other_passport_5yr"] is None and after["types"][PASSPORT_10] is False
+    assert (await _snapshot(db_tx))["types"] == before["types"]
     await db_tx.execute(_half(M425, 1))
-    assert await _snapshot(db_tx) == before
-
-
-@pytest.mark.asyncio
-async def test_k_a_service_reactivated_by_hand_between_the_halves_is_left_as_it_is(db_tx) -> None:
-    await _after_417(db_tx)
-    before = await _snapshot(db_tx)
-    await db_tx.execute(_half(M425, 0))
-    await db_tx.execute(
-        f"UPDATE {SCHEMA}.practice_types SET is_active = true WHERE code = 'other_passport_5yr'"
-    )
-    await db_tx.execute(_half(M425, 1))
-    assert await _snapshot(db_tx) == before
-
-
-@pytest.mark.asyncio
-async def test_k_no_service_is_reactivated_where_the_forward_half_wrote_no_row_of_part_two(
-    db_tx,
-) -> None:
-    await _after_417(db_tx)
-    for code in NEW_CODES:
-        await db_tx.execute(
-            f"INSERT INTO {SCHEMA}.service_cards (practice_type_id, block, active, updated_by) "
-            f"SELECT id, 'visa', true, 'someone' FROM {SCHEMA}.practice_types WHERE code = $1",
-            code,
-        )
-    before = await _snapshot(db_tx)
-    await db_tx.execute(_half(M425, 0))
-    after = await _snapshot(db_tx)
-    assert after["types"] == {**before["types"], **dict.fromkeys(RETIRED, False)}
-    await db_tx.execute(_half(M425, 1))
-    again = await _snapshot(db_tx)
-    assert again["types"] == after["types"]
-    assert again["docs"] == before["docs"]
-
-
-@pytest.mark.asyncio
-async def test_k_a_practice_of_a_retired_service_created_before_is_still_read(
-    db_tx, monkeypatch
-) -> None:
-    await _arm(db_tx, monkeypatch, forward=False)
-    practice = await _practice(db_tx, PASSPORT_10)
-    await db_tx.executemany(
-        f"INSERT INTO {SCHEMA}.practice_required_documents "
-        f"(practice_id, document_type, document_label, description, created_by) "
-        f"VALUES ($1, $2, $3, $4, 'staff')",
-        [
-            (practice, "passport", "Passport", "Your passport."),
-            (practice, "photo", "Photo", "A recent photo."),
-        ],
-    )
-
-    async def reads() -> tuple:
-        state, usable = await practice_card_state(db_tx, practice)
-        required = await db_tx.fetch(REQUIRED_DOCUMENTS_SQL, practice)
-        return (
-            (state["code"], state["card_active"], usable),
-            await card_documents_for_practice(db_tx, practice),
-            [(r["document_type"], r["document_label"], r["description"]) for r in required],
-            await situation_for_practice(db_tx, practice),
-        )
-
-    before = await reads()
-    assert before[0] == (PASSPORT_10, None, False)
-    assert before[1] == {"available": False, "documents": []}
-    assert [r[0] for r in before[2]] == ["passport", "photo"]
-
-    await db_tx.execute(_half(M425, 0))
-    assert (
-        await db_tx.fetchval(
-            f"SELECT is_active FROM {SCHEMA}.practice_types WHERE code = $1", PASSPORT_10
-        )
-        is False
-    )
-    assert await reads() == before
-    await db_tx.execute(_half(M425, 1))
-    assert await reads() == before
+    assert (await _snapshot(db_tx))["types"] == before["types"]

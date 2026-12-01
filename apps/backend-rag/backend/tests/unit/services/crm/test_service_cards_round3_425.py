@@ -1,7 +1,7 @@
 """Service cards, visa round 3 (migration 425): the file against its reviewed list.
 
 Parsed, not executed: the executed form is ``tests/db/test_service_cards_round3_425_pg.py``.
-Three parts in one file: eight rows changed in place, three new cards, two services retired.
+Two parts in one file: eight rows changed in place and one new card (the driving licence).
 """
 
 from __future__ import annotations
@@ -11,10 +11,6 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import pytest
-from fastapi import HTTPException
 
 HERE = Path(__file__).parent
 FIXTURES = HERE / "fixtures"
@@ -39,7 +35,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this migration, not a credential.
 LIST_SHA256 = (
-    "16f646037d217321cb9466330b0ce6ce6ae815b4071d721643a334c8e204fdcb"  # pragma: allowlist secret
+    "4614e953a9c69379987c844b8f57035179809f621fac29d45285fbe52ac73b4a"  # pragma: allowlist secret
 )
 FIELDS = ("label", "client_text", "condition_text", "active")
 TEXT_FIELDS = ("label", "client_text", "condition_text")
@@ -47,10 +43,7 @@ STORED = ("document_type", "label", "client_text", "provider", "condition_text",
 TAG = "migration_425"
 
 DRIVING = "other_driving_license"
-EPASSPORT_5 = "other_epassport_5yr"
-EPASSPORT_10 = "other_epassport_10yr"
-NEW_CODES = [DRIVING, EPASSPORT_5, EPASSPORT_10]
-RETIRED = ["other_passport_5yr", "other_passport_10yr"]
+NEW_CODES = [DRIVING]
 BIRTH_CARDS = ("other_born_report", "other_lapor_lahir_under", "other_lapor_lahir_up")
 
 SPONSOR_ID_LABELS = {
@@ -84,9 +77,13 @@ DRIVING_TEXT = (
     "For your Indonesian driving licence application: the names of your parents, your blood "
     "type, height, weight and marital status. A short note with these details is enough."
 )
+ROLLBACK_SENTENCE = (
+    "a rollback run after the answers stored on that condition "
+    "(service_card_document_conditions.answers) were changed leaves the condition and still "
+    "restores the text of the row"
+)
 
 _TOKEN = re.compile(r"'(?:[^']|'')*'|NULL|true|false|\d+")
-_CODE_LINE = re.compile(r"^\s+'([a-z0-9_]+)',?$")
 
 UPDATE_GUARDS = (
     "AND d.source <> 'request'",
@@ -176,6 +173,17 @@ def _code_list(statement: str, after: str) -> list[str]:
     return re.findall(r"'([a-z0-9_]+)'", block)
 
 
+def _header() -> str:
+    """The comment lines before the first statement, joined into one line of prose."""
+    lines = []
+    for line in MIGRATION.read_text(encoding="utf-8").splitlines():
+        if line.startswith("--"):
+            lines.append(line[2:].strip())
+        elif line.strip():
+            break
+    return " ".join(lines)
+
+
 def _state() -> dict[str, dict]:
     """The cards as the repository's fixtures leave them before this migration, in order: seed,
     batch 1, its follow-up, batch 2, the wording of 409, batch 3, then the rows of round 2 (415)."""
@@ -229,10 +237,8 @@ def test_the_list_has_the_reviewed_size_and_no_row_twice() -> None:
         r for r in rows if r["kind"] == "make_conditional"
     ]
     assert [c["code"] for c in _cards()] == NEW_CODES
-    assert [len(c["documents"]) for c in _cards()] == [1, 52, 52]
-    assert [c["code"] for c in _fixture()["catalogue"]] == RETIRED
-    assert all(c["is_active"] is False for c in _fixture()["catalogue"])
-    assert set(_fixture()) == {"generated_on", "rows", "cards", "catalogue", "vocabulary_added"}
+    assert [len(c["documents"]) for c in _cards()] == [1]
+    assert set(_fixture()) == {"generated_on", "rows", "cards", "vocabulary_added"}
 
 
 # ------------------------------------------------------------------ part 1: eight rows in place
@@ -377,18 +383,15 @@ def _no_staff_wording_or_price(texts) -> None:
         assert not price.search(text), text
 
 
-# ------------------------------------------------------------------ part 2: three new cards
+# ------------------------------------------------------------------ part 2: the driving licence card
 
 
-def test_the_three_cards_are_active_visa_cards_of_the_new_stage_without_a_visa_code() -> None:
-    for card in _cards():
-        assert (card["block"], card["visa_type_code"], card["stage"]) == ("visa", None, "new")
-        assert card["active"] is True, card["code"]
+def test_the_card_is_an_active_visa_card_of_the_new_stage_without_a_visa_code() -> None:
+    (card,) = _cards()
+    assert (card["block"], card["visa_type_code"], card["stage"]) == ("visa", None, "new")
+    assert card["active"] is True
     earlier = {c["code"]: c for c in _state().values()}
-    assert not set(NEW_CODES) & set(earlier)
-    assert {(c["block"], c["visa_type_code"], c["stage"]) for c in earlier.values()} >= {
-        ("visa", None, "new")
-    }
+    assert DRIVING not in earlier
     assert all(
         (earlier[c]["block"], earlier[c].get("visa_type_code")) == ("visa", None)
         for c in earlier
@@ -405,94 +408,7 @@ def test_the_driving_licence_card_has_one_row_asked_of_everyone() -> None:
     assert (doc["provider"], doc["reuse"], doc["source"]) == ("client", "fresh", "house")
 
 
-def test_each_passport_card_has_fifty_two_rows_none_asked_of_everyone_and_the_two_lists_agree() -> (
-    None
-):
-    five, ten = _card(EPASSPORT_5)["documents"], _card(EPASSPORT_10)["documents"]
-    assert len(five) == len(ten) == 52
-    assert five == ten
-    for docs in (five, ten):
-        assert len({d["document_type"] for d in docs}) == 52
-        for d in docs:
-            where = d["document_type"]
-            assert d["condition_text"] is not None, where
-            assert d["condition_text"].startswith("only when "), where
-            assert d["client_text"].startswith("Only if "), where
-            assert d["provider"] in ("client", "us", "sponsor"), where
-            assert d["reuse"] in ("client_file", "fresh"), where
-            assert d["source"] in ("official", "house"), where
-
-
-FIRST_PASSPORT_CHILD = {
-    "parents_ekta_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport, and is not "
-        "a child with dual nationality living in or present in Indonesia",
-        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
-        "with dual nationality who lives in or is present in Indonesia (that child has its own "
-        "papers): the e-KTP of both parents. The domicile of both parents must be the same.",
-    ),
-    "parent_passport_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport, is not a "
-        "child with dual nationality living in or present in Indonesia, and a parent holds a "
-        "passport",
-        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
-        "with dual nationality who lives in or is present in Indonesia (that child has its own "
-        "papers), and a parent holds a passport: the parent's passport.",
-    ),
-    "parents_marriage_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport, and is not "
-        "a child with dual nationality living in or present in Indonesia",
-        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
-        "with dual nationality who lives in or is present in Indonesia (that child has its own "
-        "papers): the parents' marriage certificate (Akta Perkawinan).",
-    ),
-    "foreign_parent_permit_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport of a mixed "
-        "marriage, and is not a child with dual nationality living in or present in Indonesia",
-        "Only if the applicant is a child under 17 applying for a first passport of a mixed "
-        "marriage, and not a child with dual nationality who lives in or is present in Indonesia "
-        "(that child has its own papers): the stay permit of the parent who is a foreigner.",
-    ),
-    "parents_statement_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport, and is not "
-        "a child with dual nationality living in or present in Indonesia",
-        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
-        "with dual nationality who lives in or is present in Indonesia (that child has its own "
-        "papers): the statement letter of the parents (Surat Pernyataan Orang Tua).",
-    ),
-    "parents_divorce_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport whose parents "
-        "are divorced, and is not a child with dual nationality living in or present in Indonesia",
-        "Only if the applicant is a child under 17 applying for a first passport whose parents "
-        "are divorced, and not a child with dual nationality who lives in or is present in "
-        "Indonesia (that child has its own papers): the parents' divorce certificate (Akta Cerai).",
-    ),
-    "custody_ruling_fp_child": (
-        "only when the applicant is a child under 17 applying for a first passport whose parents "
-        "are divorced, and is not a child with dual nationality living in or present in Indonesia",
-        "Only if the applicant is a child under 17 applying for a first passport whose parents "
-        "are divorced, and not a child with dual nationality who lives in or is present in "
-        "Indonesia (that child has its own papers): the court decision on who has custody of the "
-        "child.",
-    ),
-}
-
-
-def test_every_general_first_passport_child_row_of_both_passport_cards_excludes_dual_nationality() -> (
-    None
-):
-    for code in (EPASSPORT_5, EPASSPORT_10):
-        docs = {d["document_type"]: d for d in _card(code)["documents"]}
-        general = sorted(k for k in docs if k.endswith("_fp_child") and "dual" not in k)
-        assert general == sorted(FIRST_PASSPORT_CHILD), code
-        for key, (sentence, text) in FIRST_PASSPORT_CHILD.items():
-            assert docs[key]["condition_text"] == sentence, (code, key)
-            assert docs[key]["client_text"] == text, (code, key)
-            assert "not a child with dual nationality" in text, (code, key)
-            assert "is not a child with dual nationality" in sentence, (code, key)
-
-
-def test_every_new_row_fits_the_columns_and_carries_no_staff_wording_or_price() -> None:
+def test_the_new_row_fits_the_columns_and_carries_no_staff_wording_or_price() -> None:
     for card in _cards():
         for d in card["documents"]:
             where = (card["code"], d["document_type"])
@@ -508,13 +424,13 @@ def test_every_new_row_fits_the_columns_and_carries_no_staff_wording_or_price() 
     )
 
 
-def test_every_new_key_is_new_and_none_differs_from_an_existing_key_only_by_case_or_underscore() -> (
+def test_the_new_key_is_new_and_differs_from_an_existing_key_by_more_than_case_or_underscore() -> (
     None
 ):
     used = {d["document_type"] for c in _cards() for d in c["documents"]}
     earlier = _earlier_keys()
     assert earlier
-    assert len(used) == 53
+    assert used == {"driving_licence_details"}
     assert not used & earlier
     squashed = Counter(k.replace("_", "").lower() for k in used | earlier)
     assert [k for k in used if squashed[k.replace("_", "").lower()] != 1] == []
@@ -523,16 +439,13 @@ def test_every_new_key_is_new_and_none_differs_from_an_existing_key_only_by_case
     assert all(isinstance(text, str) and text.strip() for text in declared.values())
 
 
-def test_forward_card_and_document_rows_equal_the_list_in_order() -> None:
+def test_forward_card_and_document_rows_equal_the_list() -> None:
     cards, documents = _forward_statements()[2:4]
     assert cards.startswith("INSERT INTO service_cards")
     assert documents.startswith("INSERT INTO service_card_documents")
-    assert _value_rows(cards) == [[c["code"], c["block"], None, c["stage"]] for c in _cards()]
-    assert _value_rows(documents) == [
-        [card["code"], *(d[k] for k in STORED), position]
-        for card in _cards()
-        for position, d in enumerate(card["documents"], start=1)
-    ]
+    assert _value_rows(cards) == [[DRIVING, "visa", None, "new"]]
+    (doc,) = _card(DRIVING)["documents"]
+    assert _value_rows(documents) == [[DRIVING, *(doc[k] for k in STORED), 1]]
     assert f"true, '{TAG}'" in cards
     assert f"v.sort_order, true, '{TAG}'" in documents
     assert f"JOIN service_cards sc ON sc.practice_type_id = pt.id AND sc.updated_by = '{TAG}'" in (
@@ -542,33 +455,12 @@ def test_forward_card_and_document_rows_equal_the_list_in_order() -> None:
     assert "ON CONFLICT (practice_type_id, document_type) DO NOTHING" in documents
 
 
-# ------------------------------------------------------------------ part 3: two services retired
-
-
-def test_part_three_switches_off_only_active_rows_of_the_two_codes() -> None:
-    retire = _forward_statements()[4]
-    assert retire.startswith("UPDATE practice_types\nSET is_active = false\nWHERE code IN (")
-    assert retire.endswith("\n  AND is_active")
-    assert _code_list(retire, "WHERE") == RETIRED
-
-
-def test_the_rollback_of_part_three_is_guarded_by_the_rows_this_migration_wrote() -> None:
-    back = _rollback_statements()[2]
-    assert back.startswith("UPDATE practice_types\nSET is_active = true\nWHERE code IN (")
-    assert _code_list(back, "WHERE") == RETIRED
-    assert "\n  AND NOT is_active\n" in back
-    assert "AND EXISTS (" in back
-    assert f"WHERE d.created_by = '{TAG}'" in back
-    assert "JOIN practice_types c ON c.id = d.practice_type_id" in back
-    assert _code_list(back, "c.code") == NEW_CODES
-
-
 # ------------------------------------------------------------------ the statements
 
 
-def test_the_forward_half_is_five_statements_in_order_with_the_guards_of_the_model() -> None:
-    update, insert, cards, documents, retire = _forward_statements()
-    assert len(_forward_statements()) == 5
+def test_the_forward_half_is_four_statements_in_order_with_the_guards_of_the_model() -> None:
+    assert len(_forward_statements()) == 4
+    update, insert, cards, documents = _forward_statements()
     for guard in UPDATE_GUARDS:
         assert guard in update, guard
     assert (
@@ -591,12 +483,11 @@ def test_the_forward_half_is_five_statements_in_order_with_the_guards_of_the_mod
     assert insert.rstrip().endswith("ON CONFLICT (document_id, key) DO NOTHING")
     assert "JOIN practice_types pt ON pt.code = v.code" in cards
     assert "JOIN practice_types pt ON pt.code = v.code" in documents
-    assert retire.startswith("UPDATE practice_types")
 
 
-def test_the_rollback_is_six_statements_part_one_then_part_three_then_part_two() -> None:
-    delete, update, back, deactivate, drop_cards, drop_docs = _rollback_statements()
-    assert len(_rollback_statements()) == 6
+def test_the_rollback_is_five_statements_part_one_then_part_two() -> None:
+    assert len(_rollback_statements()) == 5
+    delete, update, deactivate, drop_cards, drop_docs = _rollback_statements()
     assert "WHERE c.document_id = d.id AND c.key = v.key AND c.answers = v.answers::text[]\n" in (
         delete
     )
@@ -608,7 +499,6 @@ def test_the_rollback_is_six_statements_part_one_then_part_three_then_part_two()
         "SET label = v.new_label, client_text = v.new_client_text,\n"
         "    condition_text = v.new_condition_text::text, active = v.new_active\nFROM (VALUES"
     ) in update
-    assert back.startswith("UPDATE practice_types")
     assert deactivate.startswith("UPDATE service_cards sc\nSET active = false, updated_at = now()")
     assert drop_cards.startswith("DELETE FROM service_cards sc")
     assert drop_docs.startswith("DELETE FROM service_card_documents d")
@@ -619,7 +509,7 @@ def test_the_rollback_is_six_statements_part_one_then_part_three_then_part_two()
     assert "<>" not in drop_cards
 
 
-def test_the_migration_is_data_only_and_writes_nothing_else() -> None:
+def test_the_migration_is_data_only_and_never_touches_the_catalogue() -> None:
     text = MIGRATION.read_text(encoding="utf-8")
     assert text.startswith("-- depends: 396, 405, 406, 408, 409, 411, 413, 415\n")
     statements = _forward_statements() + _rollback_statements()
@@ -631,16 +521,16 @@ def test_the_migration_is_data_only_and_writes_nothing_else() -> None:
         assert not re.search(rf"\b{word}\b", upper), word
     assert not re.search(
         r"\b(UPDATE|INSERT INTO|DELETE FROM)\s+(situation_questions|practice_situation"
-        r"|practices|practice_required_documents)\b",
+        r"|practices|practice_required_documents|practice_types)\b",
         body,
     )
+    assert "is_active" not in text
     assert Counter(re.findall(r"\b(UPDATE|INSERT INTO|DELETE FROM)\s+(\w+)", body)) == {
         ("UPDATE", "service_card_documents"): 2,
         ("INSERT INTO", "service_card_document_conditions"): 1,
         ("DELETE FROM", "service_card_document_conditions"): 1,
         ("INSERT INTO", "service_cards"): 1,
         ("INSERT INTO", "service_card_documents"): 1,
-        ("UPDATE", "practice_types"): 2,
         ("UPDATE", "service_cards"): 1,
         ("DELETE FROM", "service_cards"): 1,
         ("DELETE FROM", "service_card_documents"): 1,
@@ -650,123 +540,14 @@ def test_the_migration_is_data_only_and_writes_nothing_else() -> None:
             assert "d.source <> 'request'" in s, s[:60]
 
 
-# ------------------------------------------------------------------ what an existing practice keeps
-
-
-def test_the_practice_read_and_the_required_documents_read_do_not_filter_on_the_catalogue() -> None:
-    import inspect
-
-    from backend.app.routers import crm_practices
-    from backend.services.crm import card_documents
-
-    for function in (
-        crm_practices.get_practice,
-        crm_practices.get_required_documents,
-        card_documents.practice_card_state,
-        card_documents.card_documents_for_practice,
-    ):
-        assert "is_active" not in inspect.getsource(function), function.__name__
-    assert "is_active" not in crm_practices.REQUIRED_DOCUMENTS_SQL
-
-
-class _Catalogue:
-    """A connection whose ``practice_types`` lookups honour the ``is_active`` filter of the SQL."""
-
-    IDS = {"other_passport_10yr": 72, "other_epassport_10yr": 74}
-
-    def __init__(self, active: dict[str, bool]) -> None:
-        self.active = active
-        self.lookups: list[str] = []
-        self.updates: list[tuple[str, tuple]] = []
-        self.conn = MagicMock()
-        self.conn.fetchrow = AsyncMock(side_effect=self._fetchrow)
-        self.conn.fetchval = AsyncMock(return_value=None)
-        self.conn.fetch = AsyncMock(return_value=[])
-        self.conn.execute = AsyncMock(return_value=None)
-
-        class _Context:
-            async def __aenter__(_self):
-                return self.conn
-
-            async def __aexit__(_self, *exc):
-                return False
-
-        self.conn.transaction = MagicMock(return_value=_Context())
-        self.pool = MagicMock()
-        self.pool.acquire = MagicMock(return_value=_Context())
-
-    async def _fetchrow(self, sql: str, *args):
-        if "FROM practice_types" in sql:
-            code = args[0]
-            self.lookups.append(code)
-            if code not in self.active:
-                return None
-            if "is_active = true" in sql and not self.active[code]:
-                return None
-            return {"id": self.IDS[code], "base_price": None, "required_documents": None}
-        if "UPDATE practices" in sql:
-            self.updates.append((sql, args))
-            return {
-                "id": 1,
-                "status": "on_process",
-                "client_visible": True,
-                "practice_type_id": 72,
-                "client_id": 42,
-                "practice_type_code": "other_passport_10yr",
-                "practice_type_name": "Passport 10 Years",
-                "completion_date": None,
-            }
-        return {
-            "status": "on_process",
-            "client_id": 42,
-            "client_visible": True,
-            "created_by": "creator@example.test",
-            "assigned_to": "assignee@example.test",
-            "practice_type_code": "other_passport_10yr",
-        }
-
-
-async def _update(catalogue: _Catalogue, **fields):
-    from backend.app.routers.crm_practices import PracticeUpdate, update_practice
-
-    with (
-        patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True),
-        patch("backend.app.routers.crm_practices.invalidate_cache", new=AsyncMock()),
-        patch("backend.app.routers.crm_practices.to_jsonb", return_value="{}"),
-    ):
-        return await update_practice(
-            request=MagicMock(),
-            practice_id=1,
-            updates=PracticeUpdate(**fields),
-            db_pool=catalogue.pool,
-            current_user={"id": "u1", "email": "admin@example.test", "role": "admin"},
-        )
-
-
-@pytest.mark.asyncio
-async def test_an_update_of_a_practice_of_a_retired_service_that_does_not_carry_the_type_goes_through() -> (
-    None
-):
-    catalogue = _Catalogue({"other_passport_10yr": False, "other_epassport_10yr": True})
-    result = await _update(catalogue, notes="Waiting for the new photo.")
-    assert result["practice_type_code"] == "other_passport_10yr"
-    assert catalogue.lookups == []
-
-
-@pytest.mark.asyncio
-async def test_an_update_that_carries_the_retired_code_is_refused_and_an_active_one_is_accepted() -> (
-    None
-):
-    catalogue = _Catalogue({"other_passport_10yr": False, "other_epassport_10yr": True})
-    with pytest.raises(HTTPException) as refused:
-        await _update(catalogue, practice_type_code="other_passport_10yr")
-    assert refused.value.status_code == 404
-    assert catalogue.lookups == ["other_passport_10yr"]
-    assert catalogue.updates == []
-
-    await _update(catalogue, practice_type_code="other_epassport_10yr")
-    assert catalogue.lookups == ["other_passport_10yr", "other_epassport_10yr"]
-    ((sql, args),) = catalogue.updates
-    assert "practice_type_id = $" in sql
-    # the type written is the active one that was sent (74), never the retired one (72)
-    assert 74 in args and 72 not in args
+def test_the_header_says_two_parts_and_names_the_columns_the_condition_statements_test() -> None:
+    header = _header()
+    assert " in two parts, " in header
+    assert "Part 1," in header and "Part 2," in header and "Part 3" not in header
+    for word in ("passport", "retired", "catalogue (practice_types) is not touched"):
+        assert (word in header) == (word.startswith("catalogue")), word
+    assert ROLLBACK_SENTENCE in header
+    assert "situation_questions.active = true" in header
+    assert "situation_questions.answers" in header
+    assert "service_card_document_conditions.answers equals the listed answers" in header
+    assert "never reads the question" in header
