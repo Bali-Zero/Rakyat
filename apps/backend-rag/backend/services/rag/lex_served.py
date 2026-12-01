@@ -3,7 +3,8 @@
 Same query as `lex_v1.search`, but through a dedicated bounded worker pool and a process-wide
 read-only Qdrant client; the Voyage client is built per call. Nothing here runs unless
 `agentic.lex_scope` allows the request. With `LEGAL_LEX_V1_RERANK=on` a larger RRF pool is
-ordered by Voyage `rerank-3`; any failure of that call serves the pool in RRF order.
+ordered by Voyage `rerank-3` under a fixed instruction (the embedding still reads the bare
+question); any failure of that call serves the pool in RRF order.
 """
 
 from __future__ import annotations
@@ -31,8 +32,19 @@ logger = logging.getLogger(__name__)
 QDRANT_TIMEOUT_SECONDS = 3
 VOYAGE_TIMEOUT_SECONDS = 3.0
 RERANK_MODEL = "rerank-3"
-RERANK_POOL = 50
+RERANK_POOL = 100
 RERANK_TIMEOUT_SECONDS = 2.0
+# Prepended to the question for the rerank call only. Measured with the pool of 100 against the
+# pool of 50 without it on 136 eval cases: blind A/B 12 better, 3 worse, 21 tie.
+RERANK_INSTRUCTION = (
+    "Instruct: The question comes from a foreign investor or expatriate in Indonesia (ordinary "
+    "company such as a PT PMA, visas and stay permits, tax, property, employment). Rank first the "
+    "provisions that directly answer the question for that ordinary situation. Rank lower "
+    "provisions that apply only to a specialised regulated sector or entity (banks, payment system "
+    "providers, insurers, pension or social security programmes, migrant-worker placement "
+    "agencies, state-owned enterprises) unless the question is about that sector.\n"
+    "Query: "
+)
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
 _SLOTS = threading.BoundedSemaphore(2)
@@ -197,7 +209,7 @@ async def _reranked(question: str, pool: list, limit: int, cfg: Any) -> list:
                 response = await api.post(
                     "rerank",
                     json={
-                        "query": question,
+                        "query": RERANK_INSTRUCTION + question,
                         "documents": [(hit.payload or {}).get("text", "") for hit in pool],
                         "model": RERANK_MODEL,
                         "top_k": len(pool),

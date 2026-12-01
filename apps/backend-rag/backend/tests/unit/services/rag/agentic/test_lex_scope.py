@@ -1148,7 +1148,7 @@ def test_share_positions_keeps_a_non_dict_chunk_where_it_was():
 
 
 def test_the_share_limit_is_the_rerank_pool():
-    assert lex_scope.SHARE_LIMIT == lex_served.RERANK_POOL == 50
+    assert lex_scope.SHARE_LIMIT == lex_served.RERANK_POOL == 100
 
 
 @pytest.mark.parametrize(
@@ -1160,8 +1160,8 @@ def test_the_share_limit_is_the_rerank_pool():
         (True, 1, True, 1),
         (False, 8, False, 5),
         (False, 3, False, 5),
-        (False, 8, True, 50),
-        (False, 3, True, 50),
+        (False, 8, True, 100),
+        (False, 3, True, 100),
     ],
 )
 def test_fetch_limit_table(single, top_k, share_rule, want):
@@ -1171,7 +1171,7 @@ def test_fetch_limit_table(single, top_k, share_rule, want):
 @pytest.mark.parametrize(
     "rule,kwargs,want",
     [
-        ("share", {"top_k": 8}, 50),
+        ("share", {"top_k": 8}, 100),
         ("merge", {"top_k": 8}, 5),
         ("share", {"top_k": 3, "collection": "legal_unified"}, 3),
         ("merge", {"top_k": 3, "collection": "legal_unified"}, 3),
