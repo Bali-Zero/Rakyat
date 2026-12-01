@@ -46,6 +46,11 @@ OPERATORS = {
 }
 _LIVE = f"{admin_document_not_deleted_clause('d')} AND NOT COALESCE(d.is_archived, FALSE)"
 _PERMIT_TYPES = {"itk", "itas", "imk", "itap"}
+# A multi-file slot keeps one file in the slot's own row; each further file is a row of the same
+# table under "<slot key>#<document id>". Every reader that follows the table by document (portal
+# list and delete guard, locks, publication) therefore covers it unchanged, and an older machine,
+# which reads the catalogue's keys only, still sees a filled slot.
+_EXTRA = "#"
 # Zero 2026-11-27: a practice completed in November 2026 (Bali) before Final delivery existed
 # earns when staff upload its proof. Older months were settled by the status-change rule.
 _LEGACY_FROM, _LEGACY_TO = date(2026, 11, 1), date(2026, 12, 1)
@@ -207,6 +212,35 @@ async def has_ledger(conn: Any, practice_id: int) -> bool:
     )
 
 
+def extra_key(key: str, document_id: int) -> str:
+    return f"{key}{_EXTRA}{document_id}"
+
+
+def is_multi_file(code: str, policy: dict, slot: dict) -> bool:
+    """A tax slot takes several files. A bonus slot or a permit holds exactly one."""
+    return (
+        code.startswith("tax_")
+        and policy["bonus_slot"] is None
+        and document_type(slot["key"], slot["label"]) not in _PERMIT_TYPES
+    )
+
+
+def files_by_slot(rows: list[Any]) -> tuple[dict[str, Any], dict[str, list[dict]]]:
+    """The slots' own rows, and each slot's live files: its own first, then the added ones by id."""
+    own = {row["slot_key"]: row for row in rows if _EXTRA not in row["slot_key"]}
+    files: dict[str, list[dict]] = {}
+    for row in sorted(
+        (r for r in rows if r["document_id"]),
+        key=lambda r: (_EXTRA in r["slot_key"], r["document_id"]),
+    ):
+        key = row["slot_key"].partition(_EXTRA)[0]
+        if not (own.get(key) and own[key]["waiver_reason"]):
+            files.setdefault(key, []).append(
+                {"document_id": row["document_id"], "file_name": row["file_name"]}
+            )
+    return own, files
+
+
 def can_waive(slot: dict) -> bool:
     """Only an unfilled conditional slot may be marked inapplicable (waive() and the card hint)."""
     return bool(slot["condition"]) and not slot["document_id"]
@@ -258,18 +292,24 @@ async def state(conn: Any, p: dict, user: dict | None = None) -> dict:
         p["id"],
         p["code"],
     )
-    saved = {row["slot_key"]: row for row in rows}
+    saved, files = files_by_slot(rows)
     bonus = await get_delivery_bonus(conn, p["id"])
     resolved = [
         {
             **slot,
             **{
                 field: saved.get(slot["key"], {}).get(field)
-                for field in ("waiver_reason", "document_id", "file_name", "issued_on")
+                for field in ("waiver_reason", "issued_on")
             },
+            "documents": files.get(slot["key"], []),
+            "multi_file": is_multi_file(p["code"], policy, slot),
         }
         for slot in slots
     ]
+    for slot in resolved:
+        # The slot is filled while one file lives: the first of them stands for it.
+        first = next(iter(slot["documents"]), {})
+        slot["document_id"], slot["file_name"] = first.get("document_id"), first.get("file_name")
     completed = p["status"] == "completed"
     delivered = completed and await conn.fetchval(
         "SELECT EXISTS(SELECT 1 FROM practice_delivery_completions WHERE practice_id=$1 AND service_code=$2)",
@@ -287,6 +327,17 @@ async def state(conn: Any, p: dict, user: dict | None = None) -> dict:
             and not slot["document_id"]
             and not slot["waiver_reason"]
             and (legacy or delivered or document_type(slot["key"], slot["label"]) in _PERMIT_TYPES)
+        )
+        # The first proof completes a tax practice, so its next files arrive once it is completed.
+        slot["can_add"] = bool(
+            slot["multi_file"]
+            and slot["document_id"]
+            and (
+                (delivered or legacy)
+                if completed
+                else normalize_state(p["status"] or "") == "on_process"
+                and p["payment_status"] == "paid"
+            )
         )
         if (
             slot["key"] == policy["bonus_slot"]
@@ -790,6 +841,7 @@ async def upload(
                 or initial_slot["waiver_reason"]
                 or not (
                     initial_view["legacy_proof"]
+                    or initial_slot["can_add"]
                     or (initial_view["delivery_recorded"] and initial_slot["can_repair"])
                     or document_type(key, initial_slot["label"]) in _PERMIT_TYPES
                 )
@@ -810,7 +862,7 @@ async def upload(
     async with pool.acquire() as conn:
         await check_fingerprint(conn, snapshot, key, digest, record=False)
         marker = await recoverable_marker(conn, snapshot, base)
-        if repair and not initial_slot["can_repair"]:
+        if repair and not (initial_slot["can_repair"] or initial_slot["can_add"]):
             replay = await staged_file(
                 conn,
                 snapshot,
@@ -865,22 +917,26 @@ async def upload(
         await check_fingerprint(conn, p, key, digest, record=True)
         # Replaying an upload into the slot that already owns the file is safe,
         # even if the separate combined-permit action also referenced it.
-        if row["document_id"] == slot["document_id"]:
+        if row["document_id"] in [d["document_id"] for d in slot["documents"]]:
             # The exact retry of a proof an older machine accepted without completing it completes it.
             done = await finish_on_proof(pool, conn, p, user, tasks)
             if done:  # it commits with this transaction; the counts refresh once it has
                 tasks.add_task(invalidate_delivery_cache, p)
             return done or view
         if any(
-            other["key"] != key and other["document_id"] == row["document_id"]
+            other["key"] != key and document["document_id"] == row["document_id"]
             for other in view["slots"]
+            for document in other["documents"]
         ):
             raise HTTPException(409, "This document already fills another slot")
-        if (repair and not slot["can_repair"]) or slot["document_id"] != initial_slot[
+        adding = slot["can_add"]
+        if (repair and not (slot["can_repair"] or adding)) or slot["document_id"] != initial_slot[
             "document_id"
         ]:
             raise HTTPException(409, "Another operator changed this slot. Refresh and review.")
-        previous = await previous_slot(conn, p, key)
+        # A further file stands beside the others; any other upload takes the slot's own row.
+        row_key = extra_key(key, row["document_id"]) if adding else key
+        previous = None if adding else await previous_slot(conn, p, key)
         # An upload sent with a company and overtaken by a completion keeps it when no slot names one
         # (the link to this client was checked above): the case then names that company.
         if repair:
@@ -898,7 +954,7 @@ async def upload(
                    waiver_reason=NULL,issued_on=COALESCE(practice_delivery_slots.issued_on,excluded.issued_on),updated_by=excluded.updated_by,updated_at=now()""",
             practice_id,
             p["code"],
-            key,
+            row_key,
             row["document_id"],
             request.company_id,
             row["company_document_id"],
@@ -906,8 +962,8 @@ async def upload(
             issued_on,
         )
         if repair:
-            await publish(conn, p, [key])
-            if view["legacy_proof"]:
+            await publish(conn, p, [row_key])
+            if view["legacy_proof"] and not adding:  # an added file is never the first proof
                 await earn_legacy_proof(conn, p, view, key, issued_on)
         else:
             await apply_document_milestone(conn, p, view, key, issued_on=issued_on)
@@ -923,6 +979,54 @@ async def upload(
         )
         await audit(conn, practice_id, user["email"], f"{description}: {key}")
         updated = (await finish_on_proof(pool, conn, p, user, tasks)) or await state(conn, p, user)
+    await invalidate_delivery_cache(p)
+    return updated
+
+
+async def remove(pool: Any, practice_id: int, key: str, user: dict, document_id: int) -> dict:
+    """Take one file out of a multi-file slot: hidden from the client, never deleted."""
+    async with pool.acquire() as conn, conn.transaction():
+        p = await practice(conn, practice_id, user, lock=True)
+        view = await state(conn, p, user)
+        slot = slot_for(view, key)
+        files = [d["document_id"] for d in slot["documents"]]
+        if not slot["multi_file"] or (files and not slot["can_add"]):
+            raise HTTPException(409, "Files cannot be removed from this slot")
+        if document_id not in files:
+            raise HTTPException(404, "This file is not in this slot")
+        await lock_slot_documents(conn, practice_id)
+        pointer = await conn.fetchrow(
+            """DELETE FROM practice_delivery_slots
+               WHERE practice_id=$1 AND service_code=$2 AND document_id=$3 AND slot_key=ANY($4::text[])
+               RETURNING slot_key, document_id, company_document_id, company_id""",
+            practice_id,
+            p["code"],
+            document_id,
+            [key, extra_key(key, document_id)],
+        )
+        if not pointer:
+            raise HTTPException(409, "Another operator changed this slot. Refresh and review.")
+        # The slot's own row is the one older machines and the progress reader look at: while
+        # another file lives, the next one takes it.
+        heir = next((d for d in files if d != document_id), None)
+        if pointer["slot_key"] == key and heir is not None:
+            await conn.execute(
+                """UPDATE practice_delivery_slots SET slot_key=$3, updated_by=$5, updated_at=now()
+                   WHERE practice_id=$1 AND service_code=$2 AND slot_key=$4""",
+                practice_id,
+                p["code"],
+                key,
+                extra_key(key, heir),
+                user["email"],
+            )
+        await retire_replaced_file(conn, p, pointer)
+        await audit(
+            conn,
+            practice_id,
+            user["email"],
+            f"Final document removed from slot: {key} (document {document_id})",
+        )
+        updated = await state(conn, p, user)
     await invalidate_delivery_cache(p)
     return updated
 
@@ -1039,7 +1143,19 @@ async def finish(conn: Any, p: dict, view: dict, actor: str, *, record: bool = T
         p["client_id"],
     ):
         raise HTTPException(409, "The practice company is no longer linked to this client")
-    await publish(conn, p, [s["key"] for s in view["slots"] if s["document_id"]])
+    await publish(
+        conn,
+        p,
+        [
+            row_key
+            for s in view["slots"]
+            if s["document_id"]
+            for row_key in (
+                s["key"],
+                *(extra_key(s["key"], d["document_id"]) for d in s["documents"] if s["multi_file"]),
+            )
+        ],
+    )
     if record:
         await conn.execute(
             """INSERT INTO practice_delivery_completions(practice_id,service_code,delivered_by)

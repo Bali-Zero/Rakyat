@@ -109,4 +109,13 @@ describe("ComplianceRetainerPage", () => {
   it("keeps robots index:false and follow:false (unlisted, owner review pending)", () => {
     expect(metadata.robots).toEqual({ index: false, follow: false });
   });
+
+  // services/layout.tsx declares canonical /services, and Next.js inherits
+  // `alternates`: without its own, this page named another page as the
+  // original.
+  it("is its own canonical, not the /services one of the layout", () => {
+    expect(metadata.alternates?.canonical).toBe(
+      "https://balizero.com/services/compliance",
+    );
+  });
 });

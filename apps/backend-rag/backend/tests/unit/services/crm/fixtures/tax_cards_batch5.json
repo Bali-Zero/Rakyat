@@ -1,0 +1,36 @@
+{
+ "generated_on": "2026-12-01",
+ "vocabulary_added": {
+  "financial_statement": "Income statement and balance sheet for the tax year (annual company return).",
+  "withholding_slip_received": "Income tax withholding or collection slips (bukti pemotongan atau pemungutan PPh) the company received from its transaction counterparties."
+ },
+ "cards": [
+  {
+   "code": "tax_annual_company",
+   "block": "tax",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "financial_statement",
+     "label": "Income statement and balance sheet for the tax year",
+     "client_text": "Your company's income statement (profit and loss) and balance sheet (financial position statement) for the tax year.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "withholding_slip_received",
+     "label": "Income tax withholding or collection slips received",
+     "client_text": "The income tax withholding or collection slips (bukti pemotongan atau pemungutan PPh) received from your company's transaction counterparties.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  }
+ ]
+}

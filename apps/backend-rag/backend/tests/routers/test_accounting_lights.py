@@ -133,6 +133,19 @@ def test_link_passes_the_ids_and_the_lowercased_jwt_identity(mock_db_pool) -> No
     )
 
 
+def test_a_link_drops_the_payment_caches_and_a_refused_one_does_not(mock_db_pool) -> None:
+    """K140: a link can start the case, so the CRM counts that a confirmation drops go too."""
+    drop = AsyncMock()
+    link = AsyncMock(side_effect=[ActionResult(1, "manual", 77), ReconcileError("refused")])
+    with (
+        patch.object(accounting_module.reconcile_service, "link_recorded", link),
+        patch.object(accounting_module, "_invalidate_payment_caches", drop),
+    ):
+        for expected in (200, 422):
+            resp = _client(mock_db_pool).post(f"{BASE}/link-recorded", json=ACTIONS[0][1])
+            assert (resp.status_code, drop.await_count) == (expected, 1)
+
+
 def test_ignore_passes_the_reason_and_identity(mock_db_pool) -> None:
     ign = AsyncMock(return_value=ActionResult(1, "ignored", 8))
     with patch.object(accounting_module.reconcile_service, "ignore_transaction", ign):
