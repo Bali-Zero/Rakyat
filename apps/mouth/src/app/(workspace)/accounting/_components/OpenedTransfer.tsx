@@ -21,9 +21,9 @@ import { IGNORE_NOTE, LINK_NOTE, SET_ASIDE_NOTE } from "./accountingMessages";
 // A control that carries the agent's label: the label can be long, so its text wraps at 390 px
 // instead of pushing the row wider (CC_TEXT and CC_PRIMARY never wrap).
 const CC_TEXT_WRAP =
-  "inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+  "inline-flex min-h-10 max-w-full min-w-0 items-center whitespace-normal [overflow-wrap:anywhere] px-2 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
 const CC_PRIMARY_WRAP =
-  "inline-flex min-h-11 max-w-full items-center justify-center gap-2 whitespace-normal break-words rounded-[10px] bg-[var(--cc-act)] px-[22px] py-2 text-center text-sm font-bold text-[var(--cc-act-on)] disabled:opacity-50";
+  "inline-flex min-h-11 max-w-full min-w-0 items-center justify-center gap-2 whitespace-normal [overflow-wrap:anywhere] rounded-[10px] bg-[var(--cc-act)] px-[22px] py-2 text-center text-sm font-bold text-[var(--cc-act-on)] disabled:opacity-50";
 
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
@@ -485,7 +485,7 @@ export function OpenedTransfer({
             data-testid="cc-ignore-form"
             className="mt-[22px] flex flex-wrap items-center gap-2.5"
           >
-            <p className="basis-full text-base font-semibold">
+            <p className="basis-full text-base font-semibold [overflow-wrap:anywhere]">
               {setAside
                 ? `Set aside for ${setAsideLabel}? Check the reason.`
                 : "Not a client payment? Write the reason."}

@@ -351,6 +351,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
       const move = within(ignored).getByRole("button", { name: "Set aside for AGENT" });
       expect(move.className).toContain("whitespace-normal");
+      expect(move.className).toContain("[overflow-wrap:anywhere]");
       fireEvent.click(move);
       await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
       const group = await screen.findByTestId("set-aside-group");
