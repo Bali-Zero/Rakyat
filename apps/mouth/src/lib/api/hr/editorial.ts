@@ -250,6 +250,10 @@ export const EDITORIAL_ERROR_MESSAGES: Record<string, string> = {
   forbidden: "You do not have permission to do this.",
   not_found: "This entry was not found. Refresh the list and try again.",
   validation_error: "Some details were not accepted. Check them and try again.",
+  unauthorized: "Your session has expired. Sign in again.",
+  rate_limited: "Too many requests. Wait a moment and try again.",
+  payload_too_large: "This request is too large. Send fewer entries at once.",
+  bad_request: "The request was not accepted. Check the details and try again.",
 };
 
 /** Machine-readable `code` of a refused request, and the batch row indexes (0-based) it names. */
@@ -280,13 +284,13 @@ export function editorialErrorMessage(
   ) {
     return `${EDITORIAL_ERROR_MESSAGES.validation_error} (${error.detail})`;
   }
+  // A 5xx, with a code or without, carries internal text: the caller's fallback only.
+  if (error instanceof ApiError && error.statusCode >= 500) return fallback;
   if (
     code &&
     Object.prototype.hasOwnProperty.call(EDITORIAL_ERROR_MESSAGES, code)
   ) {
     return EDITORIAL_ERROR_MESSAGES[code];
   }
-  // A 5xx carries no code, and its detail is internal text (or no text at all).
-  if (error instanceof ApiError && error.statusCode >= 500) return fallback;
   return error instanceof Error && error.message ? error.message : fallback;
 }

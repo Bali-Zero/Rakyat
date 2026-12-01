@@ -112,6 +112,10 @@ describe("editorial error codes", () => {
     "forbidden",
     "not_found",
     "validation_error",
+    "unauthorized",
+    "rate_limited",
+    "payload_too_large",
+    "bad_request",
   ])("maps %s to its English message", (code) => {
     const error = new ApiError("server text", 409, { code });
     const message = editorial.editorialErrorMessage(error);
@@ -210,5 +214,52 @@ describe("editorial status derivation", () => {
     };
     expect(runLabel(run)).toBe("OPEN · Closes 5 Dec 2026");
     expect(runLabel({ ...run, closed: true })).toBe("CLOSED");
+  });
+});
+
+describe("editorial errors that carry no wording of their own", () => {
+  it("maps a 401 to the sign-in message", () => {
+    const error = new ApiError("Not authenticated", 401, {
+      code: "unauthorized",
+    });
+    expect(editorial.editorialErrorMessage(error)).toBe(
+      "Your session has expired. Sign in again.",
+    );
+  });
+
+  it.each([
+    ["service_unavailable", 503],
+    ["internal_error", 500],
+    ["bad_gateway", 502],
+    ["gateway_timeout", 504],
+  ])(
+    "gives the caller's fallback for a coded %s, never the detail",
+    (code, status) => {
+      const error = new ApiError("database password rejected", status, {
+        code,
+        detail: "database password rejected",
+      });
+      expect(editorial.editorialErrorMessage(error, "Could not load.")).toBe(
+        "Could not load.",
+      );
+    },
+  );
+
+  it("keeps an unknown 4xx code on the server's own text, as before", () => {
+    const error = new ApiError("Teapot refused", 418, { code: "teapot" });
+    expect(editorial.editorialErrorMessage(error)).toBe("Teapot refused");
+  });
+});
+
+describe("editorial error rows", () => {
+  it("reads every conflicting row of a duplicate_url", () => {
+    const error = new ApiError("dup", 409, {
+      code: "duplicate_url",
+      rows: [0, 1],
+    });
+    expect(editorial.editorialErrorInfo(error)).toEqual({
+      code: "duplicate_url",
+      rows: [0, 1],
+    });
   });
 });
