@@ -14,6 +14,9 @@ export const metadata: Metadata = {
   title: "Indonesia Compliance Retainer | Bali Zero",
   description:
     "One accountable Indonesian team for your PT PMA: tax filings on Coretax, quarterly LKPM, payroll and BPJS, PSE registration. Published prices, submission receipts every month.",
+  alternates: {
+    canonical: "https://balizero.com/services/compliance",
+  },
   robots: { index: false, follow: false },
 };
 
