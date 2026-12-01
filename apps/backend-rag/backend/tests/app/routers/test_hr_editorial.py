@@ -163,6 +163,27 @@ def client(service, seen):
     return TestClient(app)
 
 
+@pytest.fixture
+def real_client(service, seen, monkeypatch):
+    """The production app as production builds it, the RAG proxy catch-all included."""
+    from backend.app.main_api import create_api_app
+
+    monkeypatch.setenv("RAG_PROXY_ENABLED", "true")
+    app = create_api_app()
+
+    def fake_service(request: Request):
+        seen.append(request.state.user["auth_method"])
+        return service
+
+    app.dependency_overrides[mod._service] = fake_service
+    return TestClient(app)
+
+
+@pytest.fixture(params=["router_only", "real_app"])
+def any_client(request):
+    return request.getfixturevalue("client" if request.param == "router_only" else "real_client")
+
+
 def _token(who, sub=ME):
     email, role = who
     payload = {
@@ -186,9 +207,12 @@ def _assert_private(response):
 
 def test_the_endpoint_list_covers_every_route_and_each_carries_the_gate():
     routes = [r for r in mod.router.routes if isinstance(r, APIRoute)]
-    assert sum(len(r.methods) for r in routes) == len(ENDPOINTS)
-    for route in routes:
+    *endpoints, last = routes
+    assert last.endpoint is mod.editorial_catch_all  # registered after every other route
+    assert sum(len(r.methods) for r in endpoints) == len(ENDPOINTS)
+    for route in endpoints:
         assert mod.editorial_user in [d.call for d in route.dependant.dependencies]
+    assert not last.dependant.dependencies  # the catch-all answers an OPTIONS without a session
 
 
 # ─── AUTH GATE ───────────────────────────────────────────────────
@@ -780,69 +804,105 @@ def test_a_foreign_owners_entry_is_a_404_through_the_real_service(client, method
     _assert_private(r)
 
 
-# ─── METHOD DISPATCH: the closed envelope boundary (§10.1) ───────
+# ─── DISPATCH: the closed envelope boundary (§10.1, §10.5) ───────
 
 ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-
-
-def _templates() -> dict[str, list[str]]:
-    """Every editorial path template and the sorted methods registered for it."""
-    found: dict[str, set[str]] = {}
-    for route in mod.router.routes:
-        found.setdefault(route.path, set()).update(route.methods)
-    return {path: sorted(methods) for path, methods in found.items()}
+TEMPLATES = [
+    r.path
+    for r in mod.router.routes
+    if r.endpoint is not mod.editorial_catch_all and "{rest" not in r.path
+]
 
 
 def _concrete(template: str) -> str:
     return template.replace("{entry_id}", str(ENTRY_ID)).replace("{team_member_id}", ME)
 
 
-WRONG_METHODS = [
-    (template, method)
-    for template, registered in _templates().items()
-    for method in ALL_METHODS
-    if method not in registered
-]
+#: One probe per template, plus the literal that is also a value of {entry_id}.
+PROBES = [*dict.fromkeys(_concrete(t) for t in TEMPLATES), f"{BASE}/entries/bulk"]
 
 
-SHADOWED = {(f"{BASE}/entries/bulk", "PUT"), (f"{BASE}/entries/bulk", "DELETE")}
+def _taken(path: str) -> list[str]:
+    """Every method registered on ANY template that matches the concrete path, sorted."""
+    return sorted(
+        {
+            m
+            for r in mod.router.routes
+            if r.endpoint is not mod.editorial_catch_all and r.path_regex.match(path)
+            for m in r.methods
+        }
+    )
 
 
-def test_the_405_table_covers_every_template_and_method():
-    templates = _templates()
-    assert len(templates) >= 10
-    assert len(WRONG_METHODS) == sum(len(set(ALL_METHODS) - set(m)) for m in templates.values())
-    assert all("{" not in _concrete(t) for t in templates)
+WRONG_METHODS = [(path, m) for path in PROBES for m in ALL_METHODS if m not in _taken(path)]
 
 
-@pytest.mark.parametrize(("template", "method"), WRONG_METHODS)
-def test_a_wrong_method_keeps_the_envelope_and_lists_every_registered_method(
-    client, service, template, method
-):
+def test_the_405_table_covers_every_template_and_the_shared_literal():
+    assert len(TEMPLATES) >= 10 and len(PROBES) == len(set(TEMPLATES)) + 1
+    assert _taken(f"{BASE}/entries/bulk") == ["DELETE", "POST", "PUT"]
+    assert len(WRONG_METHODS) > 60
+
+
+@pytest.mark.parametrize(("path", "method"), WRONG_METHODS)
+def test_a_wrong_method_is_a_405_in_the_envelope_in_both_apps(any_client, service, path, method):
     headers = {"Authorization": f"Bearer {_token(WRITER)}"}
-    r = client.request(method, BASE + _concrete(template).removeprefix(BASE), headers=headers)
-    if (template, method) in SHADOWED:
-        # the literal path /entries/bulk is ALSO a value of {entry_id}: PUT and DELETE reach that
-        # route, whose id check refuses "bulk": a 422 in the same envelope, not a dispatch 405
-        assert (r.status_code, r.json()["code"]) == (422, "validation_error")
-        _assert_private(r)
-        return
+    r = any_client.request(method, path, headers=headers)
     assert r.status_code == 405
-    assert r.headers["allow"] == ", ".join(_templates()[template])
+    assert r.headers["allow"] == ", ".join(_taken(path))
     _assert_private(r)
     if method != "HEAD":  # a HEAD response has no body
         assert r.json() == {"detail": "Method Not Allowed", "code": "method_not_allowed"}
     assert not service.method_calls
 
 
-def test_an_unknown_subpath_is_the_applications_own_404_and_out_of_scope(client):
-    r = _call(client, "GET", "/no-such-endpoint", WRITER)
-    assert r.status_code == 404
-    assert "code" not in r.json()
-    assert "no-store" not in r.headers.get("cache-control", "")
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+def test_a_registered_sibling_method_still_reaches_its_route(any_client, service, method):
+    """PUT and DELETE of /entries/bulk are PUT and DELETE of /entries/{entry_id}: a 422 on the id."""
+    r = any_client.request(
+        method,
+        f"{BASE}/entries/bulk",
+        json=UPDATE if method == "PUT" else None,
+        headers={"Authorization": f"Bearer {_token(WRITER)}"},
+    )
+    assert (r.status_code, r.json()["code"]) == (422, "validation_error")
+    _assert_private(r)
 
 
-def test_a_request_without_a_session_gets_the_middleware_401(client, service):
-    r = client.get(BASE + "/access")
+def test_an_unknown_subpath_is_a_404_in_the_envelope_in_both_apps(any_client, service):
+    r = any_client.get(
+        f"{BASE}/no-such-endpoint", headers={"Authorization": f"Bearer {_token(WRITER)}"}
+    )
+    assert (r.status_code, r.json()) == (404, {"detail": "Not found", "code": "not_found"})
+    _assert_private(r)
+    assert not service.method_calls
+
+
+def test_a_request_without_a_session_gets_the_middleware_401_in_both_apps(any_client, service):
+    r = any_client.get(BASE + "/access")
     assert r.status_code == 401
     assert not service.method_calls
+
+
+@pytest.mark.parametrize("body", [b"{", b"[1,", b"not json"])
+def test_malformed_json_is_a_400_bad_request_in_both_apps(any_client, service, body):
+    headers = {"Authorization": f"Bearer {_token(CONTRIBUTOR)}", "Content-Type": "application/json"}
+    r = any_client.post(BASE + "/entries", content=body, headers=headers)
+    assert (r.status_code, r.json()["code"]) == (400, "bad_request")
+    _assert_private(r)
+    assert not service.method_calls
+
+
+def test_well_formed_json_with_a_bad_field_stays_a_422(any_client, service):
+    r = _call(any_client, "POST", "/entries", body={**NEW_ENTRY, "kind": "podcast"})
+    assert (r.status_code, r.json()["code"]) == (422, "validation_error")
+
+
+@pytest.mark.parametrize("exception", [HTTPException, StarletteHTTPException])
+def test_the_boundary_merges_an_exceptions_own_vary_with_the_routers(client, exception):
+    def refuse():
+        raise exception(status_code=503, detail="No.", headers={"Vary": "Accept-Language, cookie"})
+
+    client.app.dependency_overrides[mod._service] = refuse
+    r = _call(client, "GET", "/access")
+    assert r.headers["vary"] == "Accept-Language, cookie, Authorization"
+    assert r.headers["cache-control"] == "private, no-store"

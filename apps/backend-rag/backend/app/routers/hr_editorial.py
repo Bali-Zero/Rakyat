@@ -92,6 +92,8 @@ def _http_error(exc: StarletteHTTPException) -> JSONResponse:
 def _invalid_request(exc: RequestValidationError) -> JSONResponse:
     """Name the fields at fault without echoing what was sent."""
     errors = exc.errors()
+    if any(e.get("type") == "json_invalid" for e in errors):
+        return _error(400, "bad_request", "The request body is not valid JSON")
     msg = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in errors[:5])
     msg = msg.encode("utf-8", "backslashreplace").decode("utf-8")
     rows = sorted(
@@ -128,16 +130,26 @@ async def _answer(request: Request, handler: Callable) -> Response:
         return _http_error(e)
 
 
+def _merged_vary(existing: str | None) -> str:
+    """The exception's own Vary tokens first, then the router's, each once (case-insensitive)."""
+    tokens: dict[str, str] = {}
+    for token in [*(existing or "").split(","), *NO_STORE_HEADERS["Vary"].split(",")]:
+        if token.strip():
+            tokens.setdefault(token.strip().lower(), token.strip())
+    return ", ".join(tokens.values())
+
+
 async def _respond(request: Request, step: Callable) -> Response:
     """THE boundary: whatever `step` raises becomes {detail, code}, always out of shared caches."""
     response = await _answer(request, step)
-    response.headers.update(NO_STORE_HEADERS)
+    response.headers["Cache-Control"] = NO_STORE_HEADERS["Cache-Control"]
+    response.headers["Vary"] = _merged_vary(response.headers.get("vary"))
     return response
 
 
 class _EditorialRoute(APIRoute):
     """Every answer of this router, refusals included, goes through `_respond`: the handler's own
-    errors and request parsing (`get_route_handler`) and the method dispatch (`handle`)."""
+    errors, request parsing, and (through the prefix catch-all) the method dispatch."""
 
     def get_route_handler(self) -> Callable:
         handler = super().get_route_handler()
@@ -146,29 +158,6 @@ class _EditorialRoute(APIRoute):
             return await _respond(request, handler)
 
         return private_handler
-
-    def registered_methods(self, router: APIRouter) -> list[str]:
-        return sorted(
-            {
-                method
-                for route in router.routes
-                if isinstance(route, APIRoute) and route.path == self.path
-                for method in route.methods
-            }
-        )
-
-    async def handle(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and self.methods and scope["method"] not in self.methods:
-
-            async def refuse(_request: Request) -> Response:
-                # Starlette names only the first partially matching route: list them all.
-                allow = ", ".join(self.registered_methods(router))
-                raise StarletteHTTPException(405, "Method Not Allowed", headers={"Allow": allow})
-
-            response = await _respond(Request(scope, receive, send), refuse)
-            await response(scope, receive, send)
-            return
-        await super().handle(scope, receive, send)
 
 
 # ─── GATES ───────────────────────────────────────────────────────
@@ -547,3 +536,36 @@ async def set_rates(data: Rates, user: HRWriter, service: Service) -> Any:
     return await service.set_rates(
         **data.model_dump(), updated_by=(user.get("email") or "").lower()
     )
+
+
+async def editorial_catch_all(request: Request, rest: str = "") -> Any:
+    """Last route of the router. In the real app a later catch-all (the RAG proxy) fully matches
+    every path and would win over a partial method match: this one gets there first. Any path under
+    the prefix that reaches it is a refusal: 405 when a template matches the path but none takes
+    the method (`Allow`: every method of every matching template), 404 otherwise.
+
+    It carries no session gate on purpose: a request without a session never gets here (the auth
+    middleware answers it first), and an OPTIONS without preflight headers passes that middleware
+    unauthenticated. What it says is only the shape of the routes, which the 405 table pins."""
+    _ = rest
+    path = request.scope["path"]
+    methods: set[str] = set()
+    for route in router.routes:
+        if isinstance(route, APIRoute) and route.endpoint is not editorial_catch_all:
+            if route.path_regex.match(path):
+                methods.update(route.methods)
+    if not methods:
+        raise _ApiError(404, "not_found", "Not found")
+    raise StarletteHTTPException(
+        405, "Method Not Allowed", headers={"Allow": ", ".join(sorted(methods))}
+    )
+
+
+router.routes.append(
+    _EditorialRoute(
+        f"{router.prefix}/{{rest:path}}",
+        editorial_catch_all,
+        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        include_in_schema=False,
+    )
+)
