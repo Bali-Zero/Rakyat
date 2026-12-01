@@ -1151,6 +1151,11 @@ def test_the_share_limit_is_the_rerank_pool():
     assert lex_scope.SHARE_LIMIT == lex_served.RERANK_POOL == 100
 
 
+def test_the_rerank_budget_leaves_half_the_served_budget_to_embed_and_query():
+    assert lex_served.RERANK_TIMEOUT_SECONDS == 3.0
+    assert lex_served.RERANK_TIMEOUT_SECONDS <= lex_scope.SERVE_TIMEOUT_SECONDS / 2
+
+
 @pytest.mark.parametrize(
     "single,top_k,share_rule,want",
     [
