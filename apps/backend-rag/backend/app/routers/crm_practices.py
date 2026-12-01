@@ -23,6 +23,7 @@ from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_practices_user_filter
 from backend.app.deps.process_access import (
+    MAX_PRACTICE_ID,
     assignment_clause,
     process_assignees,
     process_session,
@@ -66,6 +67,16 @@ from backend.services.crm.entity_search import (
     build_practice_search,
     escape_like,
     smart_search_available,
+)
+from backend.services.crm.practice_cases import (
+    CaseRefused,
+    Viewer,
+    case_of_practice,
+    create_case,
+    decline_case,
+    join_case,
+    leave_case,
+    lock_practices,
 )
 from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 from backend.services.crm.practice_state_machine import (
@@ -3517,6 +3528,213 @@ async def put_practice_situation(
         raise
     except Exception as e:
         logger.error("Failed to answer the situation: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class PracticeCaseWrite(BaseModel):
+    """Exactly one of two forms: ``title`` with ``practice_ids`` makes a case, ``case_id`` joins one."""
+
+    model_config = {"extra": "forbid"}
+
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+    practice_ids: (
+        Annotated[
+            list[Annotated[int, Field(gt=0, le=MAX_PRACTICE_ID)]],
+            Field(min_length=1, max_length=20),
+        ]
+        | None
+    ) = None
+    case_id: Annotated[int, Field(gt=0, le=9_223_372_036_854_775_807)] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_form(self) -> "PracticeCaseWrite":
+        creating = self.title is not None or self.practice_ids is not None
+        if creating == (self.case_id is not None):
+            raise ValueError("send either title with practice_ids, or case_id")
+        if creating and (self.title is None or self.practice_ids is None):
+            raise ValueError("a new case needs both title and practice_ids")
+        return self
+
+
+def _case_viewer(owners: list[str] | None, current_user: dict[str, Any]) -> Viewer:
+    def can_change(created_by: str | None, assigned_to: str | None) -> bool:
+        user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+            current_user, created_by, assigned_to
+        )
+        return user_is_admin or created_by_match or assigned_to_match
+
+    return Viewer(owners=owners, can_change=can_change)
+
+
+def _case_http_error(refused: CaseRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    return HTTPException(status_code=409, detail={"code": refused.code, "message": refused.message})
+
+
+async def _lock_for_case_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    touched: list[int],
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> Viewer:
+    """Lock every practice the write touches (ascending id), then decide on the locked rows:
+    visibility asked again, then admin, creator or assignee of the practice in the path."""
+    locked = await lock_practices(conn, touched)
+    practice = locked.get(practice_id)
+    if not practice:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
+    await require_visible_process(conn, practice_id, session_user)
+
+    user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+        current_user, practice.get("created_by"), practice.get("assigned_to")
+    )
+    if not user_is_admin and not (created_by_match or assigned_to_match):
+        _deny_practice_mutation(
+            practice_id,
+            current_user,
+            "You don't have permission to change the case of this practice",
+        )
+    return _case_viewer(await process_assignees(conn, session_user), current_user)
+
+
+@router.get("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def get_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The case the practice is in, or what staff could propose for it (staff). Practices the
+    caller may not see are neither listed nor counted."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+            result = await case_of_practice(conn, practice_id, viewer)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def post_practice_case(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticeCaseWrite = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Make a case of this practice and others of the same client, or join one (admin, creator or
+    assignee of this practice). A person proposes and confirms: nothing groups practices alone.
+
+    The practices are locked in ascending id order before access is decided. A practice among the
+    others that the caller may not see or change is ``not_available``, never a 403."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                creating = payload.case_id is None
+                touched = [practice_id, *(payload.practice_ids or [])]
+                viewer = await _lock_for_case_write(
+                    conn, practice_id, touched, current_user, session_user
+                )
+                try:
+                    if creating:
+                        result = await create_case(
+                            conn,
+                            practice_id,
+                            payload.title or "",
+                            payload.practice_ids or [],
+                            actor,
+                            viewer,
+                        )
+                    else:
+                        result = await join_case(conn, practice_id, payload.case_id, actor, viewer)
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        case = result["case"] or {}
+        logger.info(
+            "Practice %s %s case %s: %s members",
+            practice_id,
+            "made" if creating else "joined",
+            case.get("id"),
+            len(case.get("members", [])),
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to write the practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def delete_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take this practice out of its case (admin, creator or assignee); the case goes with its
+    last member. A closed practice may leave."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_case_write(
+                    conn, practice_id, [practice_id], current_user, session_user
+                )
+                try:
+                    result = await leave_case(conn, practice_id)
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        logger.info(
+            "Practice %s left its case: case deleted %s", practice_id, result["case_deleted"]
+        )
+        return {"left": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to take the practice out of its case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/{practice_id}/case/decline", dependencies=[Depends(visible_process_target)])
+async def decline_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Leave this practice on its own: its proposal goes quiet (admin, creator or assignee)."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_case_write(
+                    conn, practice_id, [practice_id], current_user, session_user
+                )
+                try:
+                    result = await decline_case(
+                        conn, practice_id, current_user.get("email", "system")
+                    )
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        logger.info("Practice %s declined a case proposal", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decline the practice case: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

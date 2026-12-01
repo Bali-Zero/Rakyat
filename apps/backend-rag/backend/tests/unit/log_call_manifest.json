@@ -475,6 +475,28 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "decline_practice_case",
+   "target": "logger.info",
+   "message": "'Practice %s declined a case proposal'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "decline_practice_case",
+   "target": "logger.error",
+   "message": "'Failed to decline the practice case: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "delete_practice",
    "target": "log_success",
    "message": "'Deleted (soft) practice'",
@@ -482,6 +504,29 @@
    "fields": {
     "practice_id": "practice_id"
    },
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_case",
+   "target": "logger.info",
+   "message": "'Practice %s left its case: case deleted %s'",
+   "args": [
+    "practice_id",
+    "result['case_deleted']"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_case",
+   "target": "logger.error",
+   "message": "'Failed to take the practice out of its case: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
    "exc_info": null
   },
   {
@@ -534,6 +579,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_practice_case",
+   "target": "logger.error",
+   "message": "'Failed to get practice case: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "get_practice_document_requests",
    "target": "logger.error",
    "message": "'Failed to get document requests: %s'",
@@ -580,6 +636,31 @@
    "target": "logger.info",
    "message": "'RBAC: Filtering practices by p.assigned_to'",
    "args": [],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "post_practice_case",
+   "target": "logger.info",
+   "message": "'Practice %s %s case %s: %s members'",
+   "args": [
+    "practice_id",
+    "'made' if creating else 'joined'",
+    "case.get('id')",
+    "len(case.get('members', []))"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "post_practice_case",
+   "target": "logger.error",
+   "message": "'Failed to write the practice case: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
    "fields": {},
    "exc_info": null
   },
