@@ -267,6 +267,20 @@ def test_only_text_postgres_takes_is_storable(text, ok) -> None:
     assert ed._storable(text) is ok
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("note", ["a\ud800b", "a\x00b"])
+async def test_an_unstorable_note_is_refused_before_the_database(note) -> None:
+    with pytest.raises(EditorialValidationError):
+        await ed.HREditorialService(None).review_entry(
+            entry_id=uuid4(),
+            reviewer_id="tm-admin",
+            reviewer_email="fake.admin@example.com",
+            decision="approved",
+            version=1,
+            note=note,
+        )
+
+
 @pytest.mark.parametrize("amount", [0, -1, 100_000_001, 1.5, True, None])
 def test_amounts_outside_the_range_are_refused(amount) -> None:
     with pytest.raises(EditorialValidationError):
