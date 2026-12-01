@@ -20,6 +20,9 @@ import {
   DocumentRequestTextCorrection,
   CardDocumentOffer,
   CardDocumentsResult,
+  SituationAnswerResult,
+  SituationQuestion,
+  SituationResult,
   PracticeDocumentRequest,
   ClientDocumentUpload,
   ClientRequiredDocument,
@@ -51,6 +54,69 @@ function parseCardOffers(result: CardDocumentsResult | undefined) {
   return keys.size === result.documents.length ? result.documents : [];
 }
 
+const NO_QUESTIONS: SituationQuestion[] = [];
+const SITUATION_SOURCES = ["proposed", "confirmed"];
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSituationAddRow(entry: unknown): boolean {
+  if (!isPlainObject(entry)) return false;
+  return (
+    isNonEmptyString(entry.document_type) &&
+    isNonEmptyString(entry.label) &&
+    Array.isArray(entry.also_needs) &&
+    entry.also_needs.every(isNonEmptyString)
+  );
+}
+
+function isSituationQuestion(entry: unknown): entry is SituationQuestion {
+  if (!isPlainObject(entry)) return false;
+  if (
+    !isNonEmptyString(entry.key) ||
+    !isNonEmptyString(entry.question) ||
+    typeof entry.fact_of !== "string"
+  )
+    return false;
+  if (
+    !Array.isArray(entry.answers) ||
+    entry.answers.length === 0 ||
+    !entry.answers.every(
+      (answer) =>
+        isPlainObject(answer) &&
+        isNonEmptyString(answer.value) &&
+        isNonEmptyString(answer.label),
+    )
+  )
+    return false;
+  if (entry.value !== null && typeof entry.value !== "string") return false;
+  if (
+    entry.source !== null &&
+    !(
+      typeof entry.source === "string" &&
+      SITUATION_SOURCES.includes(entry.source)
+    )
+  )
+    return false;
+  if (!isPlainObject(entry.adds)) return false;
+  return Object.values(entry.adds).every(
+    (rows) => Array.isArray(rows) && rows.every(isSituationAddRow),
+  );
+}
+
+/** The questions of a body, or none: one invalid entry invalidates the whole body. */
+function parseSituation(result: SituationResult | undefined) {
+  if (result?.available !== true || !Array.isArray(result.questions)) return [];
+  if (!result.questions.every(isSituationQuestion)) return [];
+  const keys = new Set(result.questions.map((q) => q.key));
+  return keys.size === result.questions.length ? result.questions : [];
+}
+
 interface UseRequiredDocumentsOptions {
   practiceId?: number;
   clientId?: number;
@@ -67,6 +133,16 @@ export function useRequiredDocuments(
   >([]);
   const [requests, setRequests] = useState<PracticeDocumentRequest[]>([]);
   const [cardOffers, setCardOffers] = useState<CardDocumentOffer[]>([]);
+  // The questions belong to the practice they were read for: another practice's
+  // questions are never exposed, not even for the moment before its own read.
+  const [situation, setSituation] = useState<{
+    practiceId: number;
+    questions: SituationQuestion[];
+  } | null>(null);
+  const situationQuestions =
+    situation !== null && situation.practiceId === practiceId
+      ? situation.questions
+      : NO_QUESTIONS;
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,10 +163,12 @@ export function useRequiredDocuments(
   // Only the newest read of the offers may set them; a change of practice and the
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
+  const situationGeneration = useRef(0);
   const practiceEpoch = useRef(0);
   useEffect(
     () => () => {
       offersGeneration.current += 1;
+      situationGeneration.current += 1;
       practiceEpoch.current += 1;
     },
     [practiceId],
@@ -114,9 +192,28 @@ export function useRequiredDocuments(
     if (generation === offersGeneration.current) setCardOffers(offers);
   }, [practiceId]);
 
+  // The closed questions of the case. Same rules as the offers: only the newest read
+  // sets them, and any failure or malformed body gives no questions and says nothing.
+  const fetchSituation = useCallback(async () => {
+    if (!practiceId) return;
+    const generation = ++situationGeneration.current;
+    let questions: SituationQuestion[] = [];
+    try {
+      questions = parseSituation(
+        await api.get<SituationResult>(
+          `/api/crm/practices/${practiceId}/situation`,
+        ),
+      );
+    } catch {
+      // no questions: the documents of the practice must keep showing
+    }
+    if (generation === situationGeneration.current)
+      setSituation({ practiceId, questions });
+  }, [practiceId]);
+
   // Read the practice's documents. A quiet read (after an upload) keeps the list drawn:
-  // `isLoading` stays as it is, so no spinner replaces the rows. The offers read it
-  // launches is detached, unless the caller asks to wait for it.
+  // `isLoading` stays as it is, so no spinner replaces the rows. The offers and the
+  // questions reads it launches are detached, unless the caller asks to wait for them.
   const loadPracticeDocuments = useCallback(
     async (quiet: boolean, settleOffers = false) => {
       if (!practiceId) return;
@@ -131,23 +228,25 @@ export function useRequiredDocuments(
         );
         setDocuments(result || []);
         void fetchRequestStates();
-        const offersRead =
-          epoch === practiceEpoch.current
-            ? fetchCardOffers()
-            : Promise.resolve();
-        if (settleOffers) await offersRead;
-        else void offersRead;
+        const current = epoch === practiceEpoch.current;
+        const offersRead = current ? fetchCardOffers() : Promise.resolve();
+        const situationRead = current ? fetchSituation() : Promise.resolve();
+        if (settleOffers) await Promise.all([offersRead, situationRead]);
+        else {
+          void offersRead;
+          void situationRead;
+        }
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to load documents",
         );
         if (settleOffers && epoch === practiceEpoch.current)
-          await fetchCardOffers();
+          await Promise.all([fetchCardOffers(), fetchSituation()]);
       } finally {
         if (!quiet) setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates, fetchCardOffers],
+    [practiceId, fetchRequestStates, fetchCardOffers, fetchSituation],
   );
 
   // The same read without a spinner, which also re-reads the offers; the caller may ask
@@ -157,13 +256,16 @@ export function useRequiredDocuments(
     [loadPracticeDocuments],
   );
 
-  // After a write that can change which card rows are missing: a detached offers read,
-  // unless the practice changed while the write was in flight.
-  const rereadOffers = useCallback(
+  // After a write that changes the slots: which card rows are missing, and what an answer
+  // would add, both depend on them. Detached offers and questions reads, unless the
+  // practice changed while the write was in flight.
+  const rereadAfterSlotWrite = useCallback(
     (epoch: number) => {
-      if (epoch === practiceEpoch.current) void fetchCardOffers();
+      if (epoch !== practiceEpoch.current) return;
+      void fetchCardOffers();
+      void fetchSituation();
     },
-    [fetchCardOffers],
+    [fetchCardOffers, fetchSituation],
   );
 
   // Fetch required documents for a practice (CRM view)
@@ -215,7 +317,7 @@ export function useRequiredDocuments(
             index === existingIndex ? created : document,
           );
         });
-        rereadOffers(epoch);
+        rereadAfterSlotWrite(epoch);
         onDocumentsChanged?.();
       } catch (err) {
         throw err;
@@ -223,7 +325,7 @@ export function useRequiredDocuments(
         setIsLoading(false);
       }
     },
-    [practiceId, rereadOffers, onDocumentsChanged],
+    [practiceId, rereadAfterSlotWrite, onDocumentsChanged],
   );
 
   // Ask the client for one more document, with the reason (team member)
@@ -244,14 +346,14 @@ export function useRequiredDocuments(
             : [...current, result.document],
         );
         void fetchRequestStates();
-        rereadOffers(epoch);
+        rereadAfterSlotWrite(epoch);
         onDocumentsChanged?.();
         return result;
       } finally {
         setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates, rereadOffers, onDocumentsChanged],
+    [practiceId, fetchRequestStates, rereadAfterSlotWrite, onDocumentsChanged],
   );
 
   // Correct the text the client reads for a slot a request created (team member).
@@ -315,7 +417,7 @@ export function useRequiredDocuments(
         setDocuments((current) =>
           current.filter((document) => document.id !== docId),
         );
-        rereadOffers(epoch);
+        rereadAfterSlotWrite(epoch);
         onDocumentsChanged?.();
       } catch (err) {
         throw err;
@@ -323,7 +425,7 @@ export function useRequiredDocuments(
         setIsLoading(false);
       }
     },
-    [practiceId, rereadOffers, onDocumentsChanged],
+    [practiceId, rereadAfterSlotWrite, onDocumentsChanged],
   );
 
   // Upload a file into a slot. Neither the request nor the reload after it raises
@@ -355,6 +457,27 @@ export function useRequiredDocuments(
       await loadPracticeDocuments(true, true);
       onDocumentsChanged?.();
       return created;
+    },
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
+  );
+
+  // Confirm one answer about the case. The slots it added, the offers and the questions
+  // are read again; a failure is rethrown for the card to word.
+  const answerSituation = useCallback(
+    async (key: string, value: string) => {
+      if (!practiceId) throw new Error("Practice ID required");
+
+      const epoch = practiceEpoch.current;
+      const result = await api.put<SituationAnswerResult>(
+        `/api/crm/practices/${practiceId}/situation/${encodeURIComponent(key)}`,
+        { value },
+      );
+      // The practice changed while the answer was in flight: its result is returned,
+      // but nothing of the old practice is read again or announced
+      if (epoch !== practiceEpoch.current) return result;
+      await loadPracticeDocuments(true, true);
+      onDocumentsChanged?.();
+      return result;
     },
     [practiceId, loadPracticeDocuments, onDocumentsChanged],
   );
@@ -415,6 +538,8 @@ export function useRequiredDocuments(
     requestsBySlot,
     cardOffers,
     addCardDocument,
+    situationQuestions,
+    answerSituation,
     refreshQuietly,
     correctRequestText,
     updateDocument,
