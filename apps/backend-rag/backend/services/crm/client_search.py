@@ -14,6 +14,11 @@ to, or, when it is numeric, in the phone key (0 / 62 / +62 are the same number) 
 NPWP digits of the client or of a linked company. A query made only of digits and phone
 punctuation is ONE numeric token.
 
+A numeric token also matches, EXACTLY, the digits of a NIB / NPWP read from a document of the
+client (``documents.ocr_extracted_data``, deleted documents excluded) and of
+``clients.custom_fields.npwp`` (migration 412). Until that migration is applied these two places
+are left out and the rest of the search answers as before.
+
 A trigram index cannot serve a token shorter than ``MIN_TRIGRAM`` characters (it would fold
 every row, about 1.5 s on 12.5k clients). When EVERY token is shorter, ``build_client_search``
 returns None and the router answers with the legacy substring search on the raw fields (fast,
@@ -31,6 +36,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import asyncpg
+
+from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 
 MAX_TOKENS = 6
 MIN_TRIGRAM = 3
@@ -50,6 +57,13 @@ INDEX_NAMES = (
     "idx_clients_smart_ident",
     "idx_companies_smart_name",
     "idx_companies_smart_ident",
+)
+DOCUMENT_IDENT_EXPR = "public.bz_document_ident_keys(d.ocr_extracted_data)"
+CUSTOM_NPWP_EXPR = "public.bz_custom_npwp_key(c.custom_fields ->> 'npwp')"
+DOCUMENT_IDENT_INDEX_NAMES = ("idx_documents_ident_keys", "idx_clients_custom_npwp_key")
+_DOCUMENT_IDENT_FUNCTIONS = (
+    "public.bz_document_ident_keys(jsonb)",
+    "public.bz_custom_npwp_key(text)",
 )
 _FUNCTIONS = (
     "public.bz_fold(text)",
@@ -76,7 +90,14 @@ def _like(expr: str, param: str) -> str:
     return f"{expr} LIKE '%' || {param} || '%'"
 
 
-def _token_clause(index: int, *, long_token: bool, numeric: bool, core_index: int | None) -> str:
+def _token_clause(
+    index: int,
+    *,
+    long_token: bool,
+    numeric: bool,
+    core_index: int | None,
+    document_idents: bool = False,
+) -> str:
     """OR of the places one token can match; the arms of a long token are all index-served."""
     param = f"${index}::text"
     company_exprs = [COMPANY_NAME_EXPR, COMPANY_IDENT_EXPR]
@@ -97,6 +118,13 @@ def _token_clause(index: int, *, long_token: bool, numeric: bool, core_index: in
             parts.append(_like(CLIENT_IDENT_EXPR, param))
             if core_index is not None:
                 parts.append(_like(PHONE_EXPR, f"${core_index}::text"))
+            if document_idents:
+                parts.append(f"{CUSTOM_NPWP_EXPR} = {param}")
+                parts.append(
+                    "c.id = ANY(ARRAY(SELECT d.client_id FROM documents d"
+                    f" WHERE {DOCUMENT_IDENT_EXPR} @> ARRAY[{param}]"
+                    f" AND {admin_document_not_deleted_clause('d')}))"
+                )
     else:
         # A short token only filters rows another (long) token already found.
         parts.append(
@@ -107,22 +135,33 @@ def _token_clause(index: int, *, long_token: bool, numeric: bool, core_index: in
     return "(" + " OR ".join(parts) + ")"
 
 
-async def smart_search_available(conn: asyncpg.Connection) -> bool:
-    """True when migration 358 (key functions and the five expression indexes) is applied."""
+async def _objects_present(
+    conn: asyncpg.Connection, functions: tuple[str, ...], indexes: tuple[str, ...]
+) -> bool:
     try:
         return bool(
             await conn.fetchval(
                 "SELECT "
-                + " AND ".join(f"to_regprocedure('{fn}') IS NOT NULL" for fn in _FUNCTIONS)
+                + " AND ".join(f"to_regprocedure('{fn}') IS NOT NULL" for fn in functions)
                 + " AND (SELECT count(*) FROM pg_indexes"
                 " WHERE schemaname = ANY (current_schemas(false))"
                 " AND indexname = ANY ($1::text[])) = $2",
-                list(INDEX_NAMES),
-                len(INDEX_NAMES),
+                list(indexes),
+                len(indexes),
             )
         )
     except asyncpg.PostgresError:
         return False
+
+
+async def smart_search_available(conn: asyncpg.Connection) -> bool:
+    """True when migration 358 (key functions and the five expression indexes) is applied."""
+    return await _objects_present(conn, _FUNCTIONS, INDEX_NAMES)
+
+
+async def document_idents_available(conn: asyncpg.Connection) -> bool:
+    """True when migration 412 (document and custom_fields identifier keys) is applied."""
+    return await _objects_present(conn, _DOCUMENT_IDENT_FUNCTIONS, DOCUMENT_IDENT_INDEX_NAMES)
 
 
 async def search_tokens(conn: asyncpg.Connection, search: str) -> list[str]:
@@ -162,6 +201,7 @@ async def build_client_search(
             numeric_tokens,
         )
         cores = dict(zip(numeric_tokens, rows or [], strict=False))
+    document_idents = bool(numeric_tokens) and await document_idents_available(conn)
 
     clauses: list[str] = []
     params: list[Any] = []
@@ -180,7 +220,11 @@ async def build_client_search(
             index += 1
         clauses.append(
             _token_clause(
-                token_index, long_token=long_token, numeric=numeric, core_index=core_index
+                token_index,
+                long_token=long_token,
+                numeric=numeric,
+                core_index=core_index,
+                document_idents=document_idents,
             )
         )
 
