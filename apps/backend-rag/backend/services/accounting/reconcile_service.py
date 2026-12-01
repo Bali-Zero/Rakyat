@@ -24,7 +24,7 @@ from decimal import Decimal
 import asyncpg
 
 from backend.services.accounting.companies import company_key_for_account, company_key_for_issuer
-from backend.services.accounting.matcher import EXACT_TOLERANCE_IDR
+from backend.services.accounting.matcher import EXACT_TOLERANCE_IDR, fx_tolerance_idr
 
 logger = logging.getLogger(__name__)
 
@@ -272,9 +272,10 @@ async def confirm_payment(
         invoice_amount = None
         invoice_issuer = None
         invoice_paid_date = None
+        invoice_paid_before = 0
         if invoice_id is not None:
             inv = await conn.fetchrow(
-                "SELECT practice_id, amount_idr, issuer_entity_key, paid_date FROM invoices"
+                "SELECT practice_id, amount_idr, issuer_entity_key, paid_date, paid_amount_idr FROM invoices"
                 " WHERE id = $1 FOR SHARE",
                 invoice_id,
             )
@@ -287,8 +288,25 @@ async def confirm_payment(
             invoice_amount = inv["amount_idr"]
             invoice_issuer = inv["issuer_entity_key"]
             invoice_paid_date = inv["paid_date"]
+            invoice_paid_before = int(inv["paid_amount_idr"] or 0)
             if invoice_amount is not None and not Decimal(invoice_amount).is_finite():
                 raise ReconcileError(f"invoice {invoice_id} has no usable amount")
+
+        # 1b'. A bank confirmation naming an invoice settles it within the FX band: more or less
+        #      than the invoice by at most fx_tolerance_idr (the exchange rate, bank charges).
+        #      The excess is recorded as a NEGATIVE bank_fee_delta_idr on the audit row (a gain),
+        #      derived here from the invoice and what is now applied, never from the caller.
+        fx_delta_idr = 0
+        if bank_txn_id is not None and invoice_id is not None and invoice_amount is not None:
+            gap = Decimal(invoice_amount) - (max(prior_paid, invoice_paid_before) + amount_applied_idr)
+            band = fx_tolerance_idr(invoice_amount)
+            if (
+                new_status == "paid"
+                and not pph_withheld_idr
+                and not bank_fee_idr
+                and EXACT_TOLERANCE_IDR < -gap <= band
+            ):
+                fx_delta_idr = int(gap.to_integral_value())
 
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.
@@ -480,7 +498,7 @@ async def confirm_payment(
             new_status,
             amount_applied_idr,
             pph_withheld_idr,
-            bank_fee_idr,
+            bank_fee_idr + fx_delta_idr,
             HISTORICAL_NOTE if historical else None,
             # What this confirmation overwrites and an undo of today puts back (373).
             {
@@ -683,7 +701,10 @@ async def link_recorded(
             invoice_id,
             practice_id,
         )
-        ceiling = Decimal(invoice_amount) + EXACT_TOLERANCE_IDR
+        # Non-cash: the exchange rate and bank charges are accepted, more or less, within the
+        # FX band of the invoice (matcher.fx_tolerance_idr).
+        fx_band = fx_tolerance_idr(invoice_amount)
+        ceiling = Decimal(invoice_amount) + fx_band
         cash = await conn.fetchval(_CASH_APPLIED, practice_id)
         if cash:
             # A bank link accounts for previously recorded non-cash money only.
@@ -695,6 +716,13 @@ async def link_recorded(
             raise ReconcileError(
                 f"bank transaction {bank_txn_id} would exceed the amount of invoice {invoice_id}"
             )
+        # What the link leaves inside the band is recorded as confirm_payment records it:
+        # POSITIVE = received less than the invoice, NEGATIVE = received more.
+        fx_delta_idr = 0
+        if not cash:
+            gap = Decimal(invoice_amount) - Decimal(bank["amount_idr"]) - Decimal(attached)
+            if EXACT_TOLERANCE_IDR < abs(gap) <= fx_band:
+                fx_delta_idr = int(gap.to_integral_value())
 
         await conn.execute(
             """
@@ -737,8 +765,8 @@ async def link_recorded(
             """
             INSERT INTO reconciliation_log
                 (bank_txn_id, invoice_ids, practice_id, cashout_id, confirmed_by, confirmed_at,
-                 status_before, status_after, amount_applied_idr, note)
-            VALUES ($1, $2, $3, $4, $5, now(), 'paid', 'paid', 0, $6)
+                 status_before, status_after, amount_applied_idr, bank_fee_delta_idr, note)
+            VALUES ($1, $2, $3, $4, $5, now(), 'paid', 'paid', 0, $6, $7)
             RETURNING id
             """,
             bank_txn_id,
@@ -746,6 +774,7 @@ async def link_recorded(
             practice_id,
             cashout_id,
             linked_by,
+            fx_delta_idr,
             LINK_NOTE,
         )
     logger.info(

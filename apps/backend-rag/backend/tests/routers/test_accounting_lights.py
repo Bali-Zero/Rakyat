@@ -365,6 +365,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
         "service_name",
         "paid_idr",
         "balance_idr",
+        "fx_tolerance_idr",
     }
     assert (
         recorded["recorded_candidates"],
@@ -481,6 +482,7 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db
             "service_name": None,
             "paid_idr": 0,
             "balance_idr": 4_000_000,
+            "fx_tolerance_idr": 80_000,
         }
     ]
     assert body["recorded_candidates"] == [

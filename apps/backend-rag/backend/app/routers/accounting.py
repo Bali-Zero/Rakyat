@@ -404,6 +404,7 @@ def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
         "service_name": c.service_name,
         "paid_idr": c.paid_idr,
         "balance_idr": c.balance_idr,
+        "fx_tolerance_idr": c.fx_tolerance_idr,
     }
 
 

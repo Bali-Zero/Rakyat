@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import ROUND_FLOOR, Decimal
 
 from rapidfuzz import fuzz
 
@@ -25,6 +26,11 @@ from rapidfuzz import fuzz
 PPH23_RATE = 0.02
 # Amount tolerance for "exact" match (rounding / sub-rupiah noise), in IDR.
 EXACT_TOLERANCE_IDR = 1_000
+# A transfer that differs from its invoice by the exchange rate or bank charges is accepted
+# (more or less) within 2% of the invoice amount, never below EXACT_TOLERANCE_IDR, never above
+# FX_TOLERANCE_CAP_IDR. The one source of the formula: the UI reads it from every candidate.
+FX_TOLERANCE_RATE = Decimal("0.02")
+FX_TOLERANCE_CAP_IDR = 100_000
 # How many days around the transfer date an invoice is still a plausible match.
 DATE_WINDOW_DAYS = 60
 # rapidfuzz name score (0-100) below which we don't even surface a name hint.
@@ -33,6 +39,28 @@ NAME_HINT_FLOOR = 60.0
 # plausible installment — don't surface it (avoids spamming the review screen
 # with a tiny transfer "matching" every large open invoice).
 MIN_PARTIAL_FRACTION = 0.10
+
+
+def fx_tolerance_idr(invoice_amount_idr: int | Decimal | None) -> int:
+    """max(EXACT_TOLERANCE_IDR, min(floor(2% of the invoice), FX_TOLERANCE_CAP_IDR)); integer IDR."""
+    try:
+        amount = Decimal(str(invoice_amount_idr))
+    except (ArithmeticError, ValueError):
+        return EXACT_TOLERANCE_IDR
+    if not amount.is_finite() or amount <= 0:
+        return EXACT_TOLERANCE_IDR
+    share = int((amount * FX_TOLERANCE_RATE).to_integral_value(rounding=ROUND_FLOOR))
+    return max(EXACT_TOLERANCE_IDR, min(share, FX_TOLERANCE_CAP_IDR))
+
+
+def _fx_reason(delta: int) -> str:
+    """"FX difference +1.459" / "FX difference −12.000": Indonesian thousand dots, sign shown."""
+    sign = "+" if delta >= 0 else "\u2212"
+    return f"FX difference {sign}{abs(delta):,}".replace(",", ".")
+
+
+def _within_fx_band(delta: int, invoice_amount_idr: int) -> bool:
+    return EXACT_TOLERANCE_IDR < abs(delta) <= fx_tolerance_idr(invoice_amount_idr)
 
 
 @dataclass(frozen=True)
@@ -79,6 +107,10 @@ class MatchCandidate:
     paid_idr: int = 0
     balance_idr: int = 0  # what is still owed: invoice amount - paid_idr
 
+    @property
+    def fx_tolerance_idr(self) -> int:
+        return fx_tolerance_idr(self.invoice_amount_idr)
+
 
 def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[str], int, bool, str]:
     """Score the amount relationship. Returns (score, reasons, delta, withheld, relation)."""
@@ -113,11 +145,17 @@ def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[st
     # Partial payment: transfer is a meaningful fraction less than what is owed.
     # Below MIN_PARTIAL_FRACTION it's noise, not a plausible installment.
     if due * MIN_PARTIAL_FRACTION <= transfer_idr < due:
+        if _within_fx_band(delta, inv.amount_idr):
+            reasons.append(_fx_reason(delta))
+            return 0.2, reasons, delta, False, "partial"
         reasons.append("possible partial payment (transfer < invoice)")
         return 0.2, reasons, delta, False, "partial"
 
     # Overpayment / lump sum that exceeds this single invoice.
     if transfer_idr > due + EXACT_TOLERANCE_IDR:
+        if _within_fx_band(delta, inv.amount_idr):
+            reasons.append(_fx_reason(delta))
+            return 0.15, reasons, delta, False, "over"
         reasons.append("transfer exceeds this invoice (overpayment or covers several)")
         return 0.15, reasons, delta, False, "over"
 

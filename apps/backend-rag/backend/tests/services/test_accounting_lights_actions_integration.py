@@ -270,12 +270,19 @@ async def test_a1_a_practice_that_exists_no_more_is_refused_by_name(db) -> None:
     await _expect_refusal(conn, _link(conn, txid, pid, iid), f"practice {pid} not found")
 
 
-# the ceiling: this transfer plus what is attached may exceed the invoice by at most 1,000
+# the ceiling: this transfer plus what is attached may exceed the invoice by at most the FX band
+# (2% of the invoice, 80,000 on a 4,000,000 invoice)
 
 
 @pytest.mark.parametrize(
     ("amount", "ok"),
-    [(4_001_000, True), (4_001_001, False), (4_000_000, True), (1, True)],
+    [
+        (4_080_000, True),
+        (4_080_001, False),
+        (4_001_000, True),
+        (4_000_000, True),
+        (1, True),
+    ],
 )
 async def test_a1_the_ceiling_at_its_boundary(db, amount, ok) -> None:
     conn, _ = db
@@ -291,14 +298,14 @@ async def test_a1_the_ceiling_at_its_boundary(db, amount, ok) -> None:
         )
 
 
-async def test_a1_the_ceiling_counts_what_is_attached_sum_exactly_plus_1000_or_plus_1001(
+async def test_a1_the_ceiling_counts_what_is_attached_sum_exactly_plus_the_band_or_plus_one(
     db,
 ) -> None:
     conn, _ = db
     pid, iid = await _practice(conn, "paid")
     await _bank(conn, status="manual", practice=pid, invoice=iid, amount=1_500_000)
-    exact = await _bank(conn, amount=2_501_000)  # 1,500,000 + 2,501,000 = 4,001,000: at the limit
-    over = await _bank(conn, amount=2_501_001)
+    exact = await _bank(conn, amount=2_580_000)  # 1,500,000 + 2,580,000 = 4,080,000: at the limit
+    over = await _bank(conn, amount=2_580_001)
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -402,8 +409,8 @@ async def test_a1_the_invoice_amount_is_compared_exactly_in_numeric_cents(db) ->
     await conn.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15,2)")
     pid, iid = await _practice(conn, "paid", amount=3_999_999)
     await conn.execute("UPDATE invoices SET amount_idr = 3000000.50 WHERE id = $1", iid)
-    ok = await _bank(conn, amount=3_001_000)  # 3,000,000.50 + 1,000 = 3,001,000.50 >= 3,001,000
-    over = await _bank(conn, amount=3_001_001)  # above by 0.50
+    ok = await _bank(conn, amount=3_060_000)  # 3,000,000.50 + 60,000 = 3,060,000.50 >= 3,060,000
+    over = await _bank(conn, amount=3_060_001)  # above by 0.50
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -1137,8 +1144,8 @@ async def test_a1_attached_by_practice_when_the_matched_invoice_is_null(db, stat
     conn, _ = db
     pid, iid = await _practice(conn, "paid")
     await _bank(conn, status=status, practice=pid, invoice=None, amount=1_500_000)
-    exact = await _bank(conn, amount=2_501_000)  # 1,500,000 + 2,501,000 = 4,001,000
-    over = await _bank(conn, amount=2_501_001)
+    exact = await _bank(conn, amount=2_580_000)  # 1,500,000 + 2,580,000 = 4,080,000
+    over = await _bank(conn, amount=2_580_001)
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -1188,8 +1195,8 @@ async def test_a1_the_ceiling_compares_with_the_exact_amount_cents_included(db) 
     await conn.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15,2)")
     pid, iid = await _practice(conn, "paid")
     await conn.execute("UPDATE invoices SET amount_idr = 4000000.99 WHERE id = $1", iid)
-    ok = await _bank(conn, amount=4_001_000)
-    over = await _bank(conn, amount=4_001_001)
+    ok = await _bank(conn, amount=4_080_000)
+    over = await _bank(conn, amount=4_080_001)
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),

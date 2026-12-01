@@ -237,9 +237,9 @@ async def test_a_wholly_confirmed_transfer_counts_its_whole_amount_whatever_it_a
     (pid,), (iid,), txid = await _world(db, invoices=(4 * M,), transfer=4 * M)
     await _apply(db, txid, pid, iid, 4 * M - 500)  # within tolerance: the transfer closes
     assert (await _bank(db, txid))["reconciled_status"] == "matched"
-    # 1.500 would fit beside the 4M - 500 applied (ceiling 4M + 1.000); beside the whole 4M
-    # transfer it does not
-    fresh = await _credit(db, txid, 1_500)
+    # 80.001 would fit beside the 4M - 500 applied (ceiling 4M + the 80.000 FX band); beside the
+    # whole 4M transfer it does not
+    fresh = await _credit(db, txid, 80_001)
     before = await _state(db)
     with pytest.raises(ReconcileError, match=f"bank transaction {fresh} would exceed"):
         await link_recorded(db, bank_txn_id=fresh, practice_id=pid, invoice_id=iid, linked_by=WHO)

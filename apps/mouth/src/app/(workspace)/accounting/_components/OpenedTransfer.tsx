@@ -7,6 +7,7 @@ import type {
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
 import { CcAmount } from "./CcAmount";
 import { ccFull, ccInv, ccShort } from "./ccFormat";
+import { fxDifference, rp, signedRp } from "./fxDifference";
 import {
   CcGlyph,
   CC_PRIMARY,
@@ -321,6 +322,10 @@ export function OpenedTransfer({
   const primaryLabel =
     pick?.group === "recorded" ? "Link payment" : "Confirm payment";
   const noteGlyph = pick?.group === "recorded" || nothing ? "undo" : "lock";
+  const fx =
+    pick === null
+      ? null
+      : fxDifference(item.amount_idr - (item.applied_idr ?? 0), pick.candidate);
   return (
     <section
       data-testid="cc-opened"
@@ -455,6 +460,16 @@ export function OpenedTransfer({
               from Done today.
             </p>
           </div>
+        )}
+
+        {fx !== null && pick !== null && !formOpen && (
+          <p
+            data-testid="cc-fx-line"
+            className="mt-3 flex-none text-sm text-[var(--cc-tx-2)]"
+          >
+            FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
+            {rp(100_000)}). The invoice counts as paid.
+          </p>
         )}
 
         {!formOpen && !loading && !failed && candidates !== null && (
