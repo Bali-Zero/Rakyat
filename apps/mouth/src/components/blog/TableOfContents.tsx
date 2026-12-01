@@ -123,7 +123,7 @@ export function TableOfContents({ content, className }: TableOfContentsProps) {
                   className={cn(
                     "block w-full text-left py-1.5 pl-4 text-sm transition-all duration-200 border-l-2 -ml-[2px]",
                     isActive
-                      ? "text-violet-400 border-violet-400 bg-violet-400/5"
+                      ? "text-[var(--r19-copper)] border-[var(--r19-copper)] bg-[var(--r19-active-bg)]"
                       : "text-white/50 border-transparent hover:text-white hover:border-white/30",
                   )}
                   style={{ paddingLeft: `${16 + indent}px` }}
@@ -184,8 +184,8 @@ export function FloatingToc({ content }: { content: string }) {
         }
         className={cn(
           "fixed bottom-4 right-4 z-40 p-3 rounded-full shadow-lg",
-          "bg-violet-600 text-white",
-          "hover:bg-violet-500 transition-colors",
+          "bg-[var(--r19-copper)] text-[var(--r19-cta-ink)]",
+          "hover:opacity-90 transition-opacity",
           "md:hidden",
         )}
       >
@@ -278,7 +278,7 @@ export function ReadingProgress({ className }: { className?: string }) {
       )}
     >
       <motion.div
-        className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500"
+        className="h-full bg-[var(--r19-copper)]"
         style={{ width: `${progress}%` }}
         initial={{ width: 0 }}
         transition={{ duration: 0.1 }}
