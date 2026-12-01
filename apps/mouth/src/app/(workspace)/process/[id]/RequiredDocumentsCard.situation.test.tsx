@@ -13,6 +13,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/error-handler";
@@ -174,14 +175,15 @@ const LOOKS: [string, boolean][] = [
 describe.each(LOOKS)(
   "RequiredDocumentsCard case questions (%s look)",
   (_n, cockpit) => {
-    const mount = (props: { readOnly?: boolean } = {}) =>
-      render(
-        <RequiredDocumentsCard
-          practiceId={1324}
-          cockpit={cockpit}
-          {...props}
-        />,
+    const mount = ({
+      strict = false,
+      ...props
+    }: { readOnly?: boolean; strict?: boolean } = {}) => {
+      const card = (
+        <RequiredDocumentsCard practiceId={1324} cockpit={cockpit} {...props} />
       );
+      return render(strict ? <StrictMode>{card}</StrictMode> : card);
+    };
 
     const radio = (block: HTMLElement, label: string) =>
       within(block).getByRole("radio", { name: label }) as HTMLInputElement;
@@ -701,6 +703,40 @@ describe.each(LOOKS)(
       await waitFor(() =>
         expect(within(block).getByText("Confirmed")).toBeTruthy(),
       );
+      expect(button.disabled).toBe(false);
+      expect(document.activeElement).toBe(button);
+    });
+
+    it("confirms an answer as usual when React mounts the block twice (StrictMode)", async () => {
+      serve([question(1)]);
+      apiMock.put.mockImplementation(async () => {
+        // a browser drops the focus of a control that is disabled while it saves
+        (document.activeElement as HTMLElement | null)?.blur();
+        return outcome("q_1", "yes", 3, ["Old form", "Old letter"]);
+      });
+      mount({ strict: true });
+      const block = await screen.findByTestId("case-questions");
+      fireEvent.click(radio(block, "Yes 1"));
+      const button = confirmButton(block, 1, "Yes 1");
+      button.focus();
+      serve([
+        question(1, {
+          value: "yes",
+          source: "confirmed",
+          adds: { yes: [], no: [] },
+        }),
+      ]);
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(toastMock.success).toHaveBeenCalledWith("3 documents added."),
+      );
+      expect((await within(block).findByRole("status")).textContent).toBe(
+        "With this answer these are no longer needed: Old form, Old letter. They are still on the practice: remove them below if you agree.",
+      );
+      await waitFor(() =>
+        expect(within(block).getByText("Confirmed")).toBeTruthy(),
+      );
+      await waitFor(() => expect(button.textContent).toBe("Confirm"));
       expect(button.disabled).toBe(false);
       expect(document.activeElement).toBe(button);
     });

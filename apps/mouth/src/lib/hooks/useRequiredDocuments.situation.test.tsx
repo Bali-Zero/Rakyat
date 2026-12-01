@@ -75,10 +75,12 @@ const reads = (url: string) => urlsRead().filter((u) => u === url).length;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("useRequiredDocuments situation", () => {
@@ -160,7 +162,10 @@ describe("useRequiredDocuments situation", () => {
         questions: [
           {
             ...question,
-            adds: { yes: [{ document_type: "family_card", also_needs: [] }] },
+            adds: {
+              yes: [{ document_type: "family_card", also_needs: [] }],
+              no: [],
+            },
           },
         ],
       },
@@ -180,6 +185,7 @@ describe("useRequiredDocuments situation", () => {
                   also_needs: "x",
                 },
               ],
+              no: [],
             },
           },
         ],
@@ -187,7 +193,10 @@ describe("useRequiredDocuments situation", () => {
     ],
     [
       "an adds value that is not a list",
-      { available: true, questions: [{ ...question, adds: { yes: {} } }] },
+      {
+        available: true,
+        questions: [{ ...question, adds: { yes: {}, no: [] } }],
+      },
     ],
     [
       "a source that is not known",
@@ -689,6 +698,908 @@ describe("useRequiredDocuments situation", () => {
     expect(returned).toEqual(outcome);
     expect(apiMock.get).not.toHaveBeenCalled();
     expect(onDocumentsChanged).not.toHaveBeenCalled();
+  });
+
+  describe("nothing of the old practice outlives it", () => {
+    const outcomeBody = {
+      key: "lives_with_family",
+      value: "yes",
+      added: [],
+      no_longer_applies: [],
+    };
+
+    // Every read answers at once, except the documents of practice 771 once `hold` is set
+    function serveWithHeldDocuments() {
+      const reload = deferred<unknown>();
+      let hold = false;
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === DOCS_URL)
+          return hold ? reload.promise : Promise.resolve([slot]);
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [question] });
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        return Promise.resolve([]);
+      });
+      return {
+        reload,
+        hold: () => {
+          hold = true;
+        },
+      };
+    }
+
+    function mountPractice(onDocumentsChanged = vi.fn()) {
+      return {
+        onDocumentsChanged,
+        ...renderHook(
+          ({ id }: { id: number }) =>
+            useRequiredDocuments({ practiceId: id, onDocumentsChanged }),
+          { initialProps: { id: 771 } },
+        ),
+      };
+    }
+
+    it("does not tell the page when the practice changed during the reload of an answer", async () => {
+      const held = serveWithHeldDocuments();
+      apiMock.put.mockResolvedValue(outcomeBody);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      held.hold();
+      apiMock.get.mockClear();
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.answerSituation("lives_with_family", "yes");
+      });
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        held.reload.resolve([slot]);
+        await pending;
+      });
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("reloads nothing and announces nothing when the practice changed during the POST of a card document", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(urlsRead()).toContain("/api/crm/practices/772/situation"),
+      );
+      apiMock.get.mockClear();
+      const created = { ...slot, id: 12 };
+      let returned: unknown;
+      await act(async () => {
+        post.resolve(created);
+        returned = await pending;
+      });
+      expect(returned).toEqual(created);
+      expect(
+        urlsRead().filter((url) => url.includes("/practices/771/")),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("announces nothing when the practice changed during the reload of a card document", async () => {
+      const held = serveWithHeldDocuments();
+      apiMock.post.mockResolvedValue({ ...slot, id: 12 });
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      held.hold();
+      apiMock.get.mockClear();
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        held.reload.resolve([slot]);
+        await pending;
+      });
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "resolves",
+        (d: ReturnType<typeof deferred<unknown>>) => d.resolve([slot]),
+      ],
+      [
+        "fails",
+        (d: ReturnType<typeof deferred<unknown>>) =>
+          d.reject(new Error("boom")),
+      ],
+    ])(
+      "leaves the documents, the error and the request states of the new practice as they are when the old load %s late",
+      async (_name, settle) => {
+        const oldDocs = deferred<unknown>();
+        const newSlot = { ...slot, id: 20, practice_id: 772 };
+        const newRequest = {
+          id: 5,
+          required_document_id: 20,
+          state: "pending",
+          requested_by: "a@example.test",
+          requested_at: "2026-12-01T10:00:00Z",
+        };
+        apiMock.get.mockImplementation((url: string) => {
+          if (url === DOCS_URL) return oldDocs.promise;
+          if (url === "/api/crm/practices/772/required-documents")
+            return Promise.resolve([newSlot]);
+          if (url === "/api/crm/practices/772/document-requests")
+            return Promise.resolve([newRequest]);
+          if (url.endsWith("/card-documents"))
+            return Promise.resolve({ available: true, documents: [] });
+          if (url.endsWith("/situation"))
+            return Promise.resolve({ available: true, questions: [] });
+          return Promise.resolve([]);
+        });
+        const { result, rerender } = mountPractice();
+        await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+        rerender({ id: 772 });
+        await waitFor(() =>
+          expect(result.current.documents).toEqual([newSlot]),
+        );
+        await waitFor(() =>
+          expect(result.current.requestsBySlot[20]?.id).toBe(5),
+        );
+        const documents = result.current.documents;
+        const requestsBySlot = result.current.requestsBySlot;
+        await act(async () => {
+          settle(oldDocs);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+        expect(result.current.documents).toBe(documents);
+        expect(result.current.requestsBySlot).toBe(requestsBySlot);
+        expect(result.current.error).toBeNull();
+        expect(urlsRead()).not.toContain(
+          "/api/crm/practices/771/document-requests",
+        );
+      },
+    );
+
+    it("updates nothing when an old questions read resolves while the new practice's documents are pending", async () => {
+      const late = deferred<unknown>();
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === SITUATION_URL) return late.promise;
+        if (url === "/api/crm/practices/772/required-documents")
+          return new Promise(() => undefined);
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        return Promise.resolve([slot]);
+      });
+      const exposed: SituationQuestion[][] = [];
+      const { rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          const hook = useRequiredDocuments({ practiceId: id });
+          exposed.push(hook.situationQuestions);
+          return hook;
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() => expect(reads(SITUATION_URL)).toBe(1));
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(urlsRead()).toContain(
+          "/api/crm/practices/772/required-documents",
+        ),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      const renders = exposed.length;
+      await act(async () => {
+        late.resolve({ available: true, questions: [question] });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(exposed.length).toBe(renders);
+      expect(exposed.every((list) => list.length === 0)).toBe(true);
+    });
+
+    it("exposes no question of the old practice in any render after the change", async () => {
+      const exposed: { id: number; list: SituationQuestion[] }[] = [];
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === SITUATION_URL)
+          return Promise.resolve({ available: true, questions: [question] });
+        if (url === "/api/crm/practices/772/situation")
+          return Promise.resolve({
+            available: true,
+            questions: [{ ...question, question: "Practice 772" }],
+          });
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        return Promise.resolve([slot]);
+      });
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          const hook = useRequiredDocuments({ practiceId: id });
+          exposed.push({ id, list: hook.situationQuestions });
+          return hook;
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(
+          result.current.situationQuestions.map((q) => q.question),
+        ).toEqual(["Practice 772"]),
+      );
+      const after = exposed.filter((entry) => entry.id === 772);
+      expect(after.length).toBeGreaterThan(0);
+      for (const entry of after)
+        expect(entry.list.every((q) => q.question === "Practice 772")).toBe(
+          true,
+        );
+    });
+
+    it("does not let the request states launched by an old load replace the new practice's", async () => {
+      const oldRequests = deferred<unknown>();
+      const newRequest = {
+        id: 5,
+        required_document_id: 20,
+        state: "pending",
+        requested_by: "a@example.test",
+        requested_at: "2026-12-01T10:00:00Z",
+      };
+      const oldRequest = { ...newRequest, id: 9, required_document_id: 10 };
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/api/crm/practices/771/document-requests")
+          return oldRequests.promise;
+        if (url === "/api/crm/practices/772/document-requests")
+          return Promise.resolve([newRequest]);
+        if (url.endsWith("/required-documents")) return Promise.resolve([slot]);
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [] });
+        return Promise.resolve([]);
+      });
+      const { result, rerender } = mountPractice();
+      // practice 771's documents resolved and launched its request-states read
+      await waitFor(() =>
+        expect(urlsRead()).toContain(
+          "/api/crm/practices/771/document-requests",
+        ),
+      );
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(result.current.requestsBySlot[20]?.id).toBe(5),
+      );
+      const requestsBySlot = result.current.requestsBySlot;
+      await act(async () => {
+        oldRequests.resolve([oldRequest]);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(result.current.requestsBySlot).toBe(requestsBySlot);
+      expect(result.current.requestsBySlot[10]).toBeUndefined();
+    });
+
+    it("makes a loader kept from before the switch do nothing after it", async () => {
+      serveWithHeldDocuments();
+      let renders = 0;
+      const loadingSeen: boolean[] = [];
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          const hook = useRequiredDocuments({ practiceId: id });
+          renders += 1;
+          loadingSeen.push(hook.isLoading);
+          return hook;
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      const oldRefresh = result.current.refreshQuietly;
+      const oldRefetch = result.current.refetch;
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      const documents = result.current.documents;
+      const situationQuestions = result.current.situationQuestions;
+      const cardOffers = result.current.cardOffers;
+      apiMock.get.mockClear();
+      const rendersBefore = renders;
+      const seenBefore = loadingSeen.length;
+      await act(async () => {
+        await oldRefresh(true);
+        await oldRefetch();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(apiMock.get).not.toHaveBeenCalled();
+      // not even the spinner: the kept loader neither renders nor starts a load
+      expect(renders).toBe(rendersBefore);
+      expect(loadingSeen.slice(seenBefore)).not.toContain(true);
+      expect(result.current.documents).toBe(documents);
+      expect(result.current.situationQuestions).toBe(situationQuestions);
+      expect(result.current.cardOffers).toBe(cardOffers);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("makes every function the hook returns do nothing when it is an obsolete closure", async () => {
+      serveWithHeldDocuments();
+      const onDocumentsChanged = vi.fn();
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          renders += 1;
+          return useRequiredDocuments({ practiceId: id, onDocumentsChanged });
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      const old = result.current;
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const rendersBefore = renders;
+      const calls: Record<string, () => Promise<unknown>> = {
+        addDocument: () =>
+          old.addDocument({ document_type: "o", document_label: "O" }),
+        requestDocument: () =>
+          old.requestDocument({
+            document_label: "O",
+            client_text: "t",
+            reason: "r",
+          }),
+        addCardDocument: () => old.addCardDocument("family_card"),
+        answerSituation: () => old.answerSituation("lives_with_family", "yes"),
+        refreshQuietly: () => old.refreshQuietly(true),
+        correctRequestText: () => old.correctRequestText(1, "text"),
+        updateDocument: () => old.updateDocument(10, { status: "verified" }),
+        deleteDocument: () => old.deleteDocument(10),
+        uploadClientDocument: () =>
+          old.uploadClientDocument({
+            required_doc_id: 10,
+            file: "x",
+            file_name: "x.pdf",
+          }),
+        refetch: () => old.refetch(),
+      };
+      const readers = ["refreshQuietly", "refetch"];
+      for (const [name, call] of Object.entries(calls)) {
+        await act(async () => {
+          let outcome: unknown;
+          let thrown: unknown;
+          try {
+            outcome = await call();
+          } catch (err) {
+            thrown = err;
+          }
+          if (readers.includes(name)) {
+            expect(thrown, name).toBeUndefined();
+            expect(outcome, name).toBeUndefined();
+          } else {
+            expect(thrown, name).toBeInstanceOf(Error);
+            expect((thrown as Error).message, name).toBe(
+              "The practice changed",
+            );
+          }
+        });
+        expect(
+          [
+            apiMock.get,
+            apiMock.post,
+            apiMock.put,
+            apiMock.patch,
+            apiMock.delete,
+          ].flatMap((mock) => mock.mock.calls),
+          name,
+        ).toEqual([]);
+      }
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(renders).toBe(rendersBefore);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing and announces nothing for a one-click add in flight while the hook went A, B, A", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const created = { ...slot, id: 12 };
+      let returned: unknown;
+      await act(async () => {
+        post.resolve(created);
+        returned = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(returned).toEqual(created);
+      expect(
+        [
+          apiMock.get,
+          apiMock.post,
+          apiMock.put,
+          apiMock.patch,
+          apiMock.delete,
+        ].flatMap((mock) => mock.mock.calls),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing, announces nothing and renders nothing for an answer in flight while the hook went A, B, A", async () => {
+      serveWithHeldDocuments();
+      const put = deferred<unknown>();
+      apiMock.put.mockReturnValue(put.promise);
+      const onDocumentsChanged = vi.fn();
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          renders += 1;
+          return useRequiredDocuments({ practiceId: id, onDocumentsChanged });
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.answerSituation("lives_with_family", "yes");
+      });
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const rendersBefore = renders;
+      let returned: unknown;
+      await act(async () => {
+        put.resolve(outcomeBody);
+        returned = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(returned).toEqual(outcomeBody);
+      expect(
+        [
+          apiMock.get,
+          apiMock.post,
+          apiMock.put,
+          apiMock.patch,
+          apiMock.delete,
+        ].flatMap((mock) => mock.mock.calls),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+      expect(renders).toBe(rendersBefore);
+    });
+
+    it("sends nothing and announces nothing for an upload in flight while the hook went A, B, A", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.uploadClientDocument({
+          required_doc_id: 10,
+          file: "x",
+          file_name: "x.pdf",
+        });
+      });
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      await act(async () => {
+        post.resolve({ ...slot, id: 12 });
+        await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(
+        [
+          apiMock.get,
+          apiMock.post,
+          apiMock.put,
+          apiMock.patch,
+          apiMock.delete,
+        ].flatMap((mock) => mock.mock.calls),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("announces nothing when the practice changed during the reload of an upload", async () => {
+      const held = serveWithHeldDocuments();
+      apiMock.post.mockResolvedValue({ ...slot, id: 12 });
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      held.hold();
+      apiMock.get.mockClear();
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.uploadClientDocument({
+          required_doc_id: 10,
+          file: "x",
+          file_name: "x.pdf",
+        });
+      });
+      await waitFor(() => expect(reads(DOCS_URL)).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        held.reload.resolve([slot]);
+        await pending;
+      });
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("does not let the request states read of the first A replace those of the second A", async () => {
+      const firstRead = deferred<unknown>();
+      let calls = 0;
+      const request = (id: number, slotId: number) => ({
+        id,
+        required_document_id: slotId,
+        state: "pending",
+        requested_by: "a@example.test",
+        requested_at: "2026-12-01T10:00:00Z",
+      });
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/api/crm/practices/771/document-requests") {
+          calls += 1;
+          return calls === 1
+            ? firstRead.promise
+            : Promise.resolve([request(5, 20)]);
+        }
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [] });
+        if (url.endsWith("/required-documents")) return Promise.resolve([slot]);
+        return Promise.resolve([]);
+      });
+      const { result, rerender } = mountPractice();
+      await waitFor(() => expect(calls).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await waitFor(() =>
+        expect(result.current.requestsBySlot[20]?.id).toBe(5),
+      );
+      const requestsBySlot = result.current.requestsBySlot;
+      await act(async () => {
+        firstRead.resolve([request(9, 10)]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current.requestsBySlot).toBe(requestsBySlot);
+      expect(result.current.requestsBySlot[10]).toBeUndefined();
+    });
+
+    it("keeps the request states of the second A when the read of the first A fails after A, B, A", async () => {
+      const firstRead = deferred<unknown>();
+      let calls = 0;
+      const request = {
+        id: 5,
+        required_document_id: 20,
+        state: "pending",
+        requested_by: "a@example.test",
+        requested_at: "2026-12-01T10:00:00Z",
+      };
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/api/crm/practices/771/document-requests") {
+          calls += 1;
+          return calls === 1 ? firstRead.promise : Promise.resolve([request]);
+        }
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [] });
+        if (url.endsWith("/required-documents")) return Promise.resolve([slot]);
+        return Promise.resolve([]);
+      });
+      const { result, rerender } = mountPractice();
+      await waitFor(() => expect(calls).toBe(1));
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await waitFor(() =>
+        expect(result.current.requestsBySlot[20]?.id).toBe(5),
+      );
+      const requestsBySlot = result.current.requestsBySlot;
+      await act(async () => {
+        firstRead.reject(new Error("boom"));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current.requestsBySlot).toBe(requestsBySlot);
+      expect(result.current.requestsBySlot[20]?.id).toBe(5);
+      expect(result.current.error).toBeNull();
+    });
+
+    it.each([
+      [
+        "addDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.addDocument({ document_type: "o", document_label: "O" }),
+      ],
+      [
+        "requestDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.requestDocument({
+            document_label: "O",
+            client_text: "t",
+            reason: "r",
+          }),
+      ],
+      [
+        "correctRequestText",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.correctRequestText(1, "text"),
+      ],
+      [
+        "updateDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.updateDocument(10, { status: "verified" }),
+      ],
+      [
+        "deleteDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.deleteDocument(10),
+      ],
+      [
+        "uploadClientDocument",
+        (hook: ReturnType<typeof useRequiredDocuments>) =>
+          hook.uploadClientDocument({
+            required_doc_id: 10,
+            file: "x",
+            file_name: "x.pdf",
+          }),
+      ],
+    ])(
+      "leaves the new practice's documents and request states as they are when %s resolves late",
+      async (_name, call) => {
+        const slotB = { ...slot, id: 20, practice_id: 772 };
+        const requestB = {
+          id: 5,
+          required_document_id: 20,
+          state: "pending",
+          requested_by: "a@example.test",
+          requested_at: "2026-12-01T10:00:00Z",
+        };
+        apiMock.get.mockImplementation((url: string) => {
+          if (url.endsWith("/required-documents"))
+            return Promise.resolve(url.includes("/772/") ? [slotB] : [slot]);
+          if (url.endsWith("/document-requests"))
+            return Promise.resolve(url.includes("/772/") ? [requestB] : []);
+          if (url.endsWith("/card-documents"))
+            return Promise.resolve({ available: true, documents: [] });
+          if (url.endsWith("/situation"))
+            return Promise.resolve({ available: true, questions: [] });
+          return Promise.resolve([]);
+        });
+        const held = deferred<unknown>();
+        apiMock.post.mockReturnValue(held.promise);
+        apiMock.patch.mockReturnValue(held.promise);
+        apiMock.delete.mockReturnValue(held.promise);
+        const { result, rerender, onDocumentsChanged } = mountPractice();
+        await waitFor(() => expect(result.current.documents).toEqual([slot]));
+        let pending: Promise<unknown> = Promise.resolve();
+        act(() => {
+          pending = call(result.current).catch(() => undefined);
+        });
+        rerender({ id: 772 });
+        await waitFor(() => expect(result.current.documents).toEqual([slotB]));
+        await waitFor(() =>
+          expect(result.current.requestsBySlot[20]?.id).toBe(5),
+        );
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        const documents = result.current.documents;
+        const requestsBySlot = result.current.requestsBySlot;
+        for (const mock of Object.values(apiMock)) mock.mockClear();
+        await act(async () => {
+          held.resolve({
+            ...slot,
+            id: 13,
+            document: { ...slot, id: 13 },
+          });
+          await pending;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(result.current.documents).toBe(documents);
+        expect(result.current.requestsBySlot).toBe(requestsBySlot);
+        expect(
+          [
+            apiMock.get,
+            apiMock.post,
+            apiMock.put,
+            apiMock.patch,
+            apiMock.delete,
+          ].flatMap((mock) => mock.mock.calls),
+        ).toEqual([]);
+        expect(onDocumentsChanged).not.toHaveBeenCalled();
+      },
+    );
+
+    it("still sends a delete started after the page was left, rereads and tells the page, as before", async () => {
+      serveWithHeldDocuments();
+      apiMock.delete.mockResolvedValue(undefined);
+      const { result, unmount, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      const keptDelete = result.current.deleteDocument;
+      unmount();
+      apiMock.get.mockClear();
+      await act(async () => {
+        await keptDelete(10);
+      });
+      expect(apiMock.delete).toHaveBeenCalledWith(
+        "/api/crm/practices/771/required-documents/10",
+      );
+      await waitFor(() => {
+        expect(reads(OFFERS_URL)).toBe(1);
+        expect(reads(SITUATION_URL)).toBe(1);
+      });
+      expect(onDocumentsChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends a key that needs encoding encoded", async () => {
+      serveWithHeldDocuments();
+      apiMock.put.mockResolvedValue(outcomeBody);
+      const { result } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      await act(async () => {
+        await result.current.answerSituation("a/b c", "yes");
+      });
+      expect(apiMock.put).toHaveBeenCalledWith(
+        "/api/crm/practices/771/situation/a%2Fb%20c",
+        { value: "yes" },
+      );
+    });
+  });
+
+  describe("the shape of a question", () => {
+    it("shows an answer of a repeated value once, the first one, and keeps the read", async () => {
+      const repeated = {
+        ...question,
+        answers: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+          { value: "yes", label: "Yes again" },
+        ],
+      };
+      serve({
+        available: true,
+        questions: [repeated, { ...question, key: "b" }],
+      });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toHaveLength(2),
+      );
+      expect(result.current.situationQuestions[0]).toEqual({
+        ...repeated,
+        answers: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+        ],
+      });
+      expect(result.current.situationQuestions[1].answers).toEqual(
+        question.answers,
+      );
+    });
+
+    it("keeps the stored value and its source of a question whose answers repeat a value", async () => {
+      const repeated = {
+        ...question,
+        value: "yes",
+        source: "confirmed",
+        answers: [
+          { value: "yes", label: "Yes" },
+          { value: "yes", label: "Yes again" },
+          { value: "no", label: "No" },
+        ],
+      };
+      serve({ available: true, questions: [repeated] });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toHaveLength(1),
+      );
+      expect(result.current.situationQuestions[0]).toEqual({
+        ...repeated,
+        answers: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+        ],
+      });
+      expect(result.current.situationQuestions[0].value).toBe("yes");
+      expect(result.current.situationQuestions[0].source).toBe("confirmed");
+    });
+
+    it.each([
+      [
+        "no list in adds for one of its answers",
+        { ...question, adds: { yes: question.adds.yes } },
+      ],
+      [
+        "an adds entry that is not a list",
+        { ...question, adds: { yes: question.adds.yes, no: "none" } },
+      ],
+    ])("gives no questions for %s", async (_name, bad) => {
+      serve({ available: true, questions: [bad] });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() => expect(urlsRead()).toContain(SITUATION_URL));
+      await waitFor(() => expect(result.current.documents).toEqual([slot]));
+      expect(result.current.situationQuestions).toEqual([]);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("still accepts a stored value that is not among the answers", async () => {
+      const stored = { ...question, value: "gone", source: "proposed" };
+      serve({ available: true, questions: [stored] });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([stored]),
+      );
+    });
   });
 
   it("refuses to answer without a practice", async () => {
