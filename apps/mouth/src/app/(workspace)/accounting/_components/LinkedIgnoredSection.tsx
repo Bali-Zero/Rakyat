@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
+import { accountingMessage } from "./accountingMessages";
 import { Money } from "@balizero/core";
 import {
   accountingApi,
@@ -29,7 +30,8 @@ export function LinkedIgnoredSection({
   onReopened: () => void;
 }) {
   const { error, success } = useToast();
-  const [open, setOpen] = useState(false);
+  // null: the person has not touched it yet, so it opens by itself when it holds ignored rows.
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const month = useAccountingMonth();
   const [rows, setRows] = useState<BankTransaction[]>([]);
   // Status of the LATEST STARTED refresh; with no rows it picks loading / empty / failure.
@@ -70,8 +72,11 @@ export function LinkedIgnoredSection({
   }, [error, month]);
 
   useEffect(() => {
-    if (open) void load();
-  }, [open, version, load]);
+    void load();
+  }, [version, load]);
+
+  const open =
+    userOpen ?? rows.some((row) => row.reconciled_status === "ignored");
 
   const reopen = (id: number) =>
     exclusive(async () => {
@@ -86,8 +91,7 @@ export function LinkedIgnoredSection({
         void load();
         onReopened();
       } catch (err) {
-        const detail =
-          (err instanceof Error && err.message) || "Please try again";
+        const detail = accountingMessage(err);
         setRowError({ id, message: detail });
         error("Reopen failed", detail);
         logger.error(`accounting reopen failed txn=${id}`, {}, err as Error);
@@ -99,7 +103,7 @@ export function LinkedIgnoredSection({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setUserOpen(!open)}
         className="w-full p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
       >
         Linked and ignored
@@ -139,6 +143,14 @@ export function LinkedIgnoredSection({
                       {r.reconciled_status === "ignored" ? "Ignored" : "Linked"}{" "}
                       · <Money value={r.amount_idr} />
                     </p>
+                    {r.reconciled_status === "ignored" && r.ignore_note && (
+                      <p
+                        data-testid="ignore-reason"
+                        className="break-words text-xs text-[var(--bz-text-2)]"
+                      >
+                        Reason: {r.ignore_note}
+                      </p>
+                    )}
                   </div>
                   <Button
                     size="sm"

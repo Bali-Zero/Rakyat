@@ -41,7 +41,7 @@ export function fxDifference(
 /** What linking the transfer to a recorded candidate does, as the backend computed it. */
 export type LinkVerdict =
   | { kind: "fx"; delta: number }
-  | { kind: "refused"; excess: number | null }
+  | { kind: "refused"; excess: number | null; attached: number | null }
   | null;
 
 /**
@@ -52,7 +52,11 @@ export type LinkVerdict =
 export function linkVerdict(candidate: MatchCandidate): LinkVerdict {
   if (candidate.link_allowed === undefined) return null;
   if (!candidate.link_allowed)
-    return { kind: "refused", excess: candidate.link_excess_idr ?? null };
+    return {
+      kind: "refused",
+      excess: candidate.link_excess_idr ?? null,
+      attached: candidate.link_attached_idr ?? null,
+    };
   const fx = candidate.link_fx_idr;
   return typeof fx === "number" && fx !== 0 ? { kind: "fx", delta: fx } : null;
 }

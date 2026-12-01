@@ -468,6 +468,9 @@ async def match_candidates(
                 item["link_allowed"] = outcome.allowed
                 item["link_fx_idr"] = outcome.fx_idr
                 item["link_excess_idr"] = outcome.excess_idr
+                # Money already recorded on the invoice (bank links and cash), read-only: the
+                # screen words a refusal with it.
+                item["link_attached_idr"] = int(outcome.attached_idr + outcome.cash_idr)
             recorded_json.append(item)
         return {
             "txn_id": txn_id,

@@ -15,7 +15,7 @@ import { BankStatementUpload } from "../_components/BankStatementUpload";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { importFixture, previewFixture } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
 const toastError = toast.error;
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");

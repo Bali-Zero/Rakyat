@@ -1106,6 +1106,33 @@ async def test_a2_a_successful_ignore_never_logs_the_reason(db, caplog) -> None:
     assert await conn.fetchval("SELECT note FROM reconciliation_log") == SENTINEL
 
 
+async def test_the_linked_and_ignored_list_carries_the_latest_ignore_reason_only_for_ignored(
+    db,
+) -> None:
+    from backend.services.accounting.cashout_service import list_bank_transactions
+
+    conn, _ = db
+    ignored = await _bank(conn)
+    other = await _bank(conn)
+    await ignore_transaction(
+        conn, bank_txn_id=ignored, reason="bunga bank, bukan klien", ignored_by=WHO
+    )
+    await ignore_transaction(
+        conn, bank_txn_id=other, reason="pindah antar rekening", ignored_by=WHO
+    )
+    await reopen_transaction(conn, bank_txn_id=other, reopened_by=WHO)
+    await ignore_transaction(conn, bank_txn_id=other, reason="refund pelanggan", ignored_by=WHO)
+    by_id = {r["id"]: r for r in await list_bank_transactions(conn, reconciled_status="ignored")}
+    assert by_id[ignored]["ignore_note"] == "bunga bank, bukan klien"
+    assert by_id[other]["ignore_note"] == "refund pelanggan"
+    await reopen_transaction(conn, bank_txn_id=ignored, reopened_by=WHO)
+    unmatched = {
+        r["id"]: r
+        for r in await list_bank_transactions(conn, reconciled_status="unmatched")
+    }
+    assert unmatched[ignored]["ignore_note"] is None
+
+
 async def test_the_open_pool_includes_a_practice_with_a_null_payment_status(db) -> None:
     """The real SQL of the two pools: NULL status is open, `paid` is recorded, nothing is in both."""
     from backend.app.routers.accounting import _fetch_invoice_pool
