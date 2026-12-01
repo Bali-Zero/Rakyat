@@ -63,6 +63,8 @@ async def get_visa_types(
 
 
 AGENT_DEFAULT_WEEKS = 8
+AGENT_MIN_DATE = date(2000, 1, 1)
+AGENT_MAX_DATE = date(2100, 12, 31)
 
 
 @router.get("/agent")
@@ -85,6 +87,11 @@ async def get_agent_margin(
                 "code": "agent_not_configured",
             },
         )
+    for given in (date_from, date_to):
+        if given is not None and not AGENT_MIN_DATE <= given <= AGENT_MAX_DATE:
+            raise HTTPException(
+                status_code=422, detail="dates must fall between 2000-01-01 and 2100-12-31"
+            )
     end = date_to or date.today()
     start = date_from or end - timedelta(weeks=AGENT_DEFAULT_WEEKS)
     if start > end:

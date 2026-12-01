@@ -148,7 +148,7 @@ AGENT_RESULT = {
 
 @pytest.mark.asyncio
 async def test_agent_margin_denies_non_owner():
-    app = make_app("asya@balizero.com")
+    app = make_app("employee@example.test")
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         r = await client.get(AGENT)
     assert r.status_code == 403
@@ -213,6 +213,9 @@ async def test_agent_margin_defaults_to_the_last_eight_weeks():
         {"date_from": "not-a-date"},
         {"date_to": "2026-13-45"},
         {"date_from": "2026-03-01", "date_to": "2026-01-01"},
+        {"date_to": "0001-01-01"},
+        {"date_from": "0001-01-01", "date_to": "0001-03-01"},
+        {"date_to": "9999-12-31"},
     ],
 )
 async def test_agent_margin_refuses_bad_dates(params):

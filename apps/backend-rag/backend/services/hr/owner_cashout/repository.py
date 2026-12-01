@@ -187,7 +187,7 @@ def _normalise_process(process: str | None) -> str:
 
 
 def _without_marker(name: str, marker: str) -> str:
-    return " ".join(re.sub(re.escape(marker), "", name, flags=re.IGNORECASE).split())
+    return re.sub(re.escape(marker), "", name, count=1, flags=re.IGNORECASE).strip()
 
 
 def _empty_totals() -> dict[str, int]:
