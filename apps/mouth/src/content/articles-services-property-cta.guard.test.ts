@@ -1,0 +1,44 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Internal links: no property article linked to the service page that sells
+ * the work (0 of 32 English articles). Each English guide here carries one
+ * InfoCard that links to /services/property, with no price and no figure in
+ * the card. Same pattern as articles-services-tax-cta.
+ *
+ * Declared limits: reads the MDX as text, English files only. Translations
+ * follow through the automatic translation flow.
+ */
+const ARTICLES: [file: string, topic: string][] = [
+  ["property/property-due-diligence-bali.mdx", "Subak"],
+  ["property/buying-property-bali-foreigners-guide.mdx", "Hak Sewa"],
+  ["property/leasehold-vs-freehold.mdx", "Hak Milik"],
+  ["property/land-certificates-indonesia-guide.mdx", "BPN"],
+  ["property/villa-purchase-bali.mdx", "PPAT"],
+];
+const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
+const LINK = "](/services/property)";
+
+const cardsWithLink = (src: string) =>
+  [...src.matchAll(CARD)].map((m) => m[0]).filter((c) => c.includes(LINK));
+
+describe.each(ARTICLES)("%s links to /services/property", (file, topic) => {
+  const src = readFileSync(join(__dirname, "articles", file), "utf8");
+
+  it(`positive control: the article is read and talks about ${topic}`, () => {
+    expect(src).toContain(topic);
+  });
+
+  it("has exactly one link, inside one InfoCard", () => {
+    expect(src.split(LINK).length - 1).toBe(1);
+    expect(cardsWithLink(src)).toHaveLength(1);
+  });
+
+  it("the card carries no price or figure", () => {
+    const [card] = cardsWithLink(src);
+    expect(card).toBeDefined();
+    expect(card).not.toMatch(/\d|IDR|USD|Rp/);
+  });
+});
