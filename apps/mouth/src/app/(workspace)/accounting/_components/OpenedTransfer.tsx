@@ -342,6 +342,8 @@ export function OpenedTransfer({
 }) {
   const formOpen = ignoreForm?.txnId === item.txn_id;
   const setAside = formOpen && ignoreForm.kind === "set_aside";
+  // Offered inside Ignore's form, never in the foot: on md+ the opened card is a fixed 550 px and
+  // its foot never wraps, so one more control there pushed Confirm, Link and Ignore out of view.
   const setAsideButton = setAsideLabel !== null && (
     <button
       type="button"
@@ -349,7 +351,7 @@ export function OpenedTransfer({
       disabled={locked}
       onClick={onSetAside}
     >
-      Set aside for {setAsideLabel}
+      Set aside for {setAsideLabel} instead
     </button>
   );
   const table = !pair && !nothing && candidates !== null;
@@ -521,6 +523,7 @@ export function OpenedTransfer({
             >
               Cancel
             </button>
+            {!setAside && setAsideButton}
             <p className="basis-full text-sm text-[var(--cc-tx-2)]">
               {setAside ? SET_ASIDE_NOTE : IGNORE_NOTE}
             </p>
@@ -588,7 +591,6 @@ export function OpenedTransfer({
                   >
                     Ignore
                   </button>
-                  {setAsideButton}
                   <button
                     type="button"
                     className={CC_PRIMARY}
@@ -608,7 +610,6 @@ export function OpenedTransfer({
                   >
                     Skip for now
                   </button>
-                  {setAsideButton}
                   <button
                     type="button"
                     className={CC_PRIMARY}
@@ -636,7 +637,6 @@ export function OpenedTransfer({
                   >
                     Ignore
                   </button>
-                  {setAsideButton}
                   <button
                     type="button"
                     className={CC_PRIMARY}

@@ -2887,8 +2887,11 @@ describe("the toast button runs once and is never swallowed", () => {
 });
 
 describe("set aside for the agent", () => {
-  const setAsideButton = () =>
-    screen.findByRole("button", { name: "Set aside for AGENT" });
+  // Set aside is offered inside Ignore's form: open it, then take the switch.
+  const setAsideButton = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
+    return screen.findByRole("button", { name: "Set aside for AGENT instead" });
+  };
   const withLabel = () => api.getSetAsideLabel.mockResolvedValue("AGENT");
 
   it("has no Set aside button when the label is null", async () => {
@@ -2896,14 +2899,21 @@ describe("set aside for the agent", () => {
     await ready();
     await screen.findByRole("button", { name: "Ignore" });
     expect(screen.queryByRole("button", { name: /Set aside/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ignore" }));
+    await screen.findByTestId("cc-ignore-form");
+    expect(screen.queryByRole("button", { name: /Set aside/ })).toBeNull();
   });
 
-  it("shows the button next to Ignore when the label is set", async () => {
+  it("with a label, Ignore's form offers Set aside instead and the foot gains no control", async () => {
     withLabel();
     renderInbox();
     await ready();
-    expect(await setAsideButton()).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ignore" })).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Ignore" });
+    expect(screen.getByTestId("cc-foot")).not.toHaveTextContent(/Set aside/);
+    const instead = await setAsideButton();
+    const form = screen.getByTestId("cc-ignore-form");
+    expect(within(form).getByRole("button", { name: "Set aside for AGENT instead" })).toBe(instead);
+    expect(screen.getByLabelText("Reason for ignoring")).toHaveValue("");
   });
 
   it("opens the form with the reason prefilled and editable, and sends the opened id", async () => {
