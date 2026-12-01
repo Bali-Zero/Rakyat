@@ -331,7 +331,8 @@ def test_a_member_who_cannot_see_the_practice_gets_404_and_nothing_is_written(
 
 def test_a_practice_that_vanishes_before_the_lock_is_404(world: World) -> None:
     world.conn.exists = False
-    # The ownership read finds it, the locked read does not: the service answers practice_not_found.
+    # The locked read, the first statement of the helper, finds no row: the route answers 404
+    # itself, before the visibility recheck and before the service.
     response = world.post({"document_type": "zz_doc"})
     assert response.status_code == 404 and response.json()["detail"] == "Practice not found"
     assert world.conn.writes() == []

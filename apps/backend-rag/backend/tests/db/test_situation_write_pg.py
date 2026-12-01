@@ -631,9 +631,11 @@ async def test_an_answer_that_is_only_proposed_never_contradicts_a_slot(db_tx, m
 
 @pytest.mark.asyncio
 async def test_a_slot_with_no_status_at_all_is_reported_as_untouched(db_tx, monkeypatch) -> None:
-    # The real column is ``status varchar DEFAULT 'pending'`` without NOT NULL (migrations 037 and
-    # 054; the CHECK of 054 lets a NULL through), so a NULL status can exist. It is not a state
-    # that staff set: it is a slot nobody touched.
+    # The real column is ``status varchar DEFAULT 'pending'`` without NOT NULL (legacy directory,
+    # ``migrations/037_add_practice_required_docs.sql`` and
+    # ``migrations/migration_054_practice_required_documents.sql``; the CHECK of 054 lets a NULL
+    # through), so a NULL status can exist. It is not a state that staff set: it is a slot nobody
+    # touched.
     await _world(db_tx, monkeypatch)
     practice = await _practice(db_tx, OTHER)
     await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
@@ -705,11 +707,16 @@ async def test_answers_recorded_before_a_change_of_practice_type_count_on_the_ne
 
 
 async def _footprint(conn, practice: int) -> tuple:
+    """Every column of the practice's answers (by key) and of its slots (by id), and the row."""
+    answers = await conn.fetch(
+        "SELECT * FROM practice_situation WHERE practice_id = $1 ORDER BY key", practice
+    )
+    slots = await conn.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 ORDER BY id", practice
+    )
     return (
-        await conn.fetch(
-            "SELECT key, value FROM practice_situation WHERE practice_id = $1", practice
-        ),
-        await _slots(conn, practice),
+        [tuple(r.values()) for r in answers],
+        [tuple(r.values()) for r in slots],
         await _practice_row(conn, practice),
     )
 
@@ -727,6 +734,8 @@ async def _refused(conn, practice: int, key: str, value: str) -> str:
 async def test_every_refusal_code_writes_nothing(db_tx, monkeypatch) -> None:
     await _world(db_tx, monkeypatch)
     practice = await _practice(db_tx, OTHER)
+    # An answer and its slots already exist: a refusal that rewrote any column of them would show.
+    await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
     await _rewind(db_tx, practice)
 
     assert await _refused(db_tx, 2_000_000_000, "holder_permit_kind", "investor") == (
@@ -1006,16 +1015,28 @@ async def _route_practice(
     )
 
 
-async def _while_the_practice_is_locked(monkeypatch, reassign_to: str | None, make_call):
+async def _while_the_practice_is_locked(
+    monkeypatch, reassign_to: str | None, make_call, user: dict = MEMBER, wide: bool = False
+):
     """Member A (the assignee) sends a request through a ROUTE FUNCTION while another transaction
     holds the practice locked; that transaction then optionally reassigns the practice and
-    commits. ``make_call(practice, pool)`` returns the coroutine of the route call.
-    Returns what happened: (outcome, the practice row, answers, slots, the cache mock)."""
+    commits. ``make_call(practice, pool, user)`` returns the coroutine of the route call. With
+    ``wide`` the caller has the "setup" scope: a roster of two members of that department, so the
+    practice stays visible to the caller after it is reassigned to the other one.
+    Returns what happened: (outcome, the practice row, answers, slots, the cache mock, whether the
+    whole footprint is as it was before the request)."""
     cache = AsyncMock()
     holder = None
     async with _route_world(monkeypatch) as (setup, pool):
         try:
-            practice = await _route_practice(setup)
+            if wide:
+                monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", json.dumps({user["email"]: "setup"}))
+                await setup.executemany(
+                    f"INSERT INTO {ROUTE_SCHEMA}.team_members VALUES ($1, 'team', 'setup', true)",
+                    [(user["email"],), (MEMBER_B,)],
+                )
+            practice = await _route_practice(setup, assigned_to=user["email"])
+            footprint = await _footprint(setup, practice)
             async with pool.acquire() as probe:
                 pid = probe.get_server_pid()
             holder = setup.transaction()
@@ -1024,7 +1045,7 @@ async def _while_the_practice_is_locked(monkeypatch, reassign_to: str | None, ma
                 f"SELECT id FROM {ROUTE_SCHEMA}.practices WHERE id = $1 FOR UPDATE", practice
             )
             with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
-                task = asyncio.create_task(make_call(practice, pool))
+                task = asyncio.create_task(make_call(practice, pool, user))
                 try:
                     await _wait_for_the_route_lock(setup, pid, task)
                     if reassign_to:
@@ -1051,29 +1072,30 @@ async def _while_the_practice_is_locked(monkeypatch, reassign_to: str | None, ma
                 f"WHERE practice_id = $1 ORDER BY id",
                 practice,
             )
-            return outcome, left, answers, [r["document_type"] for r in slots], cache
+            unchanged = await _footprint(setup, practice) == footprint
+            return outcome, left, answers, [r["document_type"] for r in slots], cache, unchanged
         finally:
             if holder is not None:
                 await holder.rollback()
 
 
-def _the_put(practice: int, pool):
+def _the_put(practice: int, pool, user: dict = MEMBER):
     return put_practice_situation(
         practice_id=practice,
         key="holder_permit_kind",
         payload=SituationAnswer(value="family_spouse"),
-        current_user=MEMBER,
-        session_user=MEMBER,
+        current_user=user,
+        session_user=user,
         db_pool=pool,
     )
 
 
-def _the_one_click_add(practice: int, pool):
+def _the_one_click_add(practice: int, pool, user: dict = MEMBER):
     return add_document_from_card(
         practice_id=practice,
         payload=CardDocumentAdd(document_type="marriage_certificate"),
-        current_user=MEMBER,
-        session_user=MEMBER,
+        current_user=user,
+        session_user=user,
         db_pool=pool,
     )
 
@@ -1086,7 +1108,7 @@ async def _put_while_the_practice_is_locked(monkeypatch, reassign_to: str | None
 async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_nothing(
     monkeypatch,
 ) -> None:
-    outcome, left, answers, slots, cache = await _put_while_the_practice_is_locked(
+    outcome, left, answers, slots, cache, unchanged = await _put_while_the_practice_is_locked(
         monkeypatch, reassign_to=MEMBER_B
     )
     # With the default personal scope the visibility asked again under the lock answers first:
@@ -1094,7 +1116,7 @@ async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_noth
     assert isinstance(outcome, HTTPException), outcome
     assert outcome.status_code == 404
     assert left["assigned_to"] == MEMBER_B
-    assert answers == 0 and slots == []
+    assert answers == 0 and slots == [] and unchanged
     assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
     cache.assert_not_awaited()
 
@@ -1103,7 +1125,7 @@ async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_noth
 async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
     monkeypatch,
 ) -> None:
-    outcome, left, answers, slots, cache = await _put_while_the_practice_is_locked(
+    outcome, left, answers, slots, cache, unchanged = await _put_while_the_practice_is_locked(
         monkeypatch, reassign_to=None
     )
     assert not isinstance(outcome, BaseException), outcome
@@ -1118,14 +1140,14 @@ async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
 async def test_an_assignee_replaced_while_the_one_click_add_waits_for_the_lock_adds_nothing(
     monkeypatch,
 ) -> None:
-    outcome, left, answers, slots, cache = await _while_the_practice_is_locked(
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
         monkeypatch, MEMBER_B, _the_one_click_add
     )
     # The visibility asked again under the lock answers first: the practice is no longer A's.
     assert isinstance(outcome, HTTPException), outcome
     assert outcome.status_code == 404
     assert left["assigned_to"] == MEMBER_B
-    assert slots == [] and answers == 0
+    assert slots == [] and answers == 0 and unchanged
     assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
     cache.assert_not_awaited()
 
@@ -1134,7 +1156,7 @@ async def test_an_assignee_replaced_while_the_one_click_add_waits_for_the_lock_a
 async def test_the_same_one_click_add_works_when_the_practice_stays_with_its_assignee(
     monkeypatch,
 ) -> None:
-    outcome, left, answers, slots, cache = await _while_the_practice_is_locked(
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
         monkeypatch, None, _the_one_click_add
     )
     assert not isinstance(outcome, BaseException), outcome
@@ -1142,6 +1164,28 @@ async def test_the_same_one_click_add_works_when_the_practice_stays_with_its_ass
     assert slots == ["marriage_certificate"] and answers == 0
     assert left["client_notification_sent"] is False and left["updated_at"] > OLD_AT
     cache.assert_awaited_once_with("zantara:crm_practices_stats:*")
+
+
+WIDE_MEMBER = {**MEMBER, "id": "id-c", "email": "member.c@example.test"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_call", [_the_put, _the_one_click_add], ids=["put", "one_click_add"])
+async def test_a_wide_scope_assignee_replaced_while_the_request_waits_gets_403_and_writes_nothing(
+    monkeypatch, make_call
+) -> None:
+    # The caller sees every practice of its department, so the visibility asked again under the
+    # lock still passes after the reassignment to a colleague: only the ownership decision, taken
+    # on the locked row, refuses (403). Nothing is written and the cache is not touched.
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
+        monkeypatch, MEMBER_B, make_call, user=WIDE_MEMBER, wide=True
+    )
+    assert isinstance(outcome, HTTPException), outcome
+    assert outcome.status_code == 403
+    assert left["assigned_to"] == MEMBER_B
+    assert answers == 0 and slots == [] and unchanged
+    assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
+    cache.assert_not_awaited()
 
 
 # ------------------------------------------------------------------ a refused PUT through the route
