@@ -3,7 +3,9 @@
 
 Everything lives in a scratch schema first on the search path, inside the rolled-back transaction:
 the card tables, ``practice_types``, ``practices`` and ``practice_required_documents``. Nothing here
-reads or writes the public tables, whatever other tests left in them. Invented names only.
+reads or writes the public tables, whatever they hold. In CI the public ``practice_types`` already
+holds seeded codes (``ext_b1_voa``, ``visa_b1_voa`` from migration 221), because the test database
+is migrated before pytest runs, not because another test left them. Invented names only.
 """
 
 from __future__ import annotations
@@ -605,7 +607,7 @@ async def test_a_limited_work_permit_and_a_permanent_one_do_not_ask_the_same_pap
 
 
 @pytest.mark.asyncio
-async def test_a_practice_type_left_in_the_public_table_by_another_test_does_not_break_the_harness(
+async def test_a_practice_type_already_in_the_public_table_does_not_break_the_harness(
     db_tx,
 ) -> None:
     await db_tx.execute(

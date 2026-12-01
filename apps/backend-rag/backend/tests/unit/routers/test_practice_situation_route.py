@@ -147,8 +147,28 @@ def test_a_failure_of_the_service_is_a_500_that_names_nothing(world: World) -> N
     assert "Zz question" not in response.text and "example.test" not in response.text
 
 
-def test_nothing_of_the_situation_is_on_a_portal_route() -> None:
-    from backend.app.routers import portal
+@pytest.mark.parametrize("role", ["client", "partner"])
+def test_a_client_or_a_partner_role_gets_404_and_the_service_never_runs(
+    world: World, role: str
+) -> None:
+    world.user = {**world.user, "role": role}
+    assert world.get().status_code == 404
+    world.service.assert_not_awaited()
+
+
+def test_no_portal_route_path_contains_situation() -> None:
+    """Checks the paths of the portal router, nothing more: the read and the write are staff routes."""
+    from backend.app.routers import crm_practices, portal
 
     paths = [getattr(route, "path", "") for route in portal.router.routes]
     assert paths and not [p for p in paths if "situation" in p]
+    staff = {
+        (method, route.path)
+        for route in crm_practices.router.routes
+        if "situation" in getattr(route, "path", "")
+        for method in route.methods
+    }
+    assert staff == {
+        ("GET", "/api/crm/practices/{practice_id}/situation"),
+        ("PUT", "/api/crm/practices/{practice_id}/situation/{key}"),
+    }

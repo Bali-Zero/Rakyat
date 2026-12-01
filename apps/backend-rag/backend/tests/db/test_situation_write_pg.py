@@ -1,0 +1,726 @@
+"""The write of the situation of a practice (D2b) on a real Postgres: an answer confirms a fact about
+the case and puts on the practice the card rows it turns on.
+
+Migrations 396, 405, 406, 408, 409, 411 and 413 are executed in a scratch schema first on the search
+path, together with ``practice_types``, ``practices`` and ``practice_required_documents``: no
+catalogue code is ever written to a public table, whatever the database already holds. The one
+case on the real public tables inserts nothing. The concurrency case needs committed rows and
+drops its own schema when it ends. Invented names only; the expectations are literals written here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+
+import asyncpg
+import pytest
+
+from backend.app.core.config import settings
+from backend.services.crm.card_documents import CardDocumentRefused, add_card_document
+from backend.services.crm.practice_situation import answer_situation, situation_for_practice
+
+BACKEND = Path(__file__).resolve().parents[2]
+MIGRATIONS = BACKEND / "db" / "migrations_v2"
+FIXTURES = BACKEND / "tests" / "unit" / "services" / "crm" / "fixtures"
+MARK = "-- === ROLLBACK ==="
+SCHEMA = "zz_situation_write"
+REAL_SCHEMA = "zz_situation_write_real"
+CONCURRENT_SCHEMA = "zz_situation_write_conc"
+MIGRATION_FILES = (
+    "396_service_cards.sql",
+    "405_service_cards_held_batch_1.sql",
+    "406_service_cards_batch_1_followup.sql",
+    "408_service_cards_held_batch_2.sql",
+    "409_service_cards_wording.sql",
+    "411_service_cards_batch_3.sql",
+    "413_situation.sql",
+)
+CARD_FIXTURES = (
+    "visa_cards_seed.json",
+    "visa_cards_batch1.json",
+    "visa_cards_batch1_followup.json",
+    "visa_cards_batch2.json",
+    "visa_cards_batch3.json",
+)
+CODES = sorted(
+    {
+        card["code"]
+        for name in CARD_FIXTURES
+        for card in json.loads((FIXTURES / name).read_text(encoding="utf-8"))["cards"]
+    }
+)
+PAIRS = [
+    (row["code"], row["document_type"], cond["key"])
+    for row in json.loads((FIXTURES / "situation_413.json").read_text(encoding="utf-8"))[
+        "conditions"
+    ]
+    for cond in row["conditions"]
+]
+ARMED = ",".join(CODES)
+OTHER = "other_epo"
+MERP = "kitap_dependent_merp"
+INTERN = "visa_c22_internship_60d"
+USER = "staff@example.test"
+OLD = "2020-01-01 00:00:00+00"
+
+DDL = """
+CREATE TABLE {s}.practice_types (id serial PRIMARY KEY, code varchar UNIQUE, is_active boolean);
+CREATE TABLE {s}.practices (
+    id serial PRIMARY KEY,
+    practice_type_id integer REFERENCES {s}.practice_types(id),
+    status varchar(50) NOT NULL DEFAULT 'in_progress',
+    client_notification_sent boolean DEFAULT false,
+    updated_at timestamptz DEFAULT now()
+);
+CREATE TABLE {s}.practice_required_documents (
+    id serial PRIMARY KEY,
+    practice_id integer NOT NULL REFERENCES {s}.practices(id) ON DELETE CASCADE,
+    document_type varchar(50) NOT NULL,
+    document_label varchar(100) NOT NULL,
+    description text,
+    is_required boolean DEFAULT true,
+    uploaded_by_client boolean DEFAULT false,
+    uploaded_file_id integer,
+    uploaded_at timestamptz,
+    client_notes text,
+    team_member_notes text,
+    status varchar(20) DEFAULT 'pending',
+    created_by varchar(255),
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now(),
+    UNIQUE (practice_id, document_type)
+);
+"""
+
+
+def _forward(name: str) -> str:
+    return (MIGRATIONS / name).read_text(encoding="utf-8").split(MARK)[0]
+
+
+async def _build(conn: asyncpg.Connection, schema: str) -> None:
+    await conn.execute(f"CREATE SCHEMA {schema}")
+    await conn.execute(f"SET LOCAL search_path TO {schema}, public")
+    await conn.execute(DDL.format(s=schema))
+    await conn.executemany(
+        f"INSERT INTO {schema}.practice_types (code, is_active) VALUES ($1, true)",
+        [(code,) for code in CODES],
+    )
+    for name in MIGRATION_FILES:
+        await conn.execute(_forward(name))
+
+
+async def _world(conn: asyncpg.Connection, monkeypatch) -> None:
+    await _build(conn, SCHEMA)
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", ARMED)
+
+
+async def _practice(conn: asyncpg.Connection, code: str, status: str = "in_progress") -> int:
+    return await conn.fetchval(
+        f"INSERT INTO {SCHEMA}.practices (practice_type_id, status) "
+        f"VALUES ((SELECT id FROM {SCHEMA}.practice_types WHERE code = $1), $2) RETURNING id",
+        code,
+        status,
+    )
+
+
+async def _slots(conn, practice: int) -> list[str]:
+    rows = await conn.fetch(
+        "SELECT document_type FROM practice_required_documents WHERE practice_id = $1 ORDER BY id",
+        practice,
+    )
+    return [r["document_type"] for r in rows]
+
+
+async def _rewind(conn, practice: int) -> None:
+    """NOW() is constant in the test transaction: park the practice in the past, notified."""
+    await conn.execute(
+        f"UPDATE practices SET updated_at = '{OLD}', client_notification_sent = true WHERE id = $1",
+        practice,
+    )
+
+
+async def _practice_row(conn, practice: int) -> tuple:
+    row = await conn.fetchrow(
+        "SELECT status, client_notification_sent, updated_at FROM practices WHERE id = $1",
+        practice,
+    )
+    return tuple(row.values()) if row else ()
+
+
+async def _put(conn, practice: int, key: str, value: str) -> dict:
+    return await answer_situation(conn, practice, key, value, USER)
+
+
+def _keys(result: dict) -> list[str]:
+    return [slot["document_type"] for slot in result["added"]]
+
+
+def _offered(situation: dict, key: str, answer: str) -> list[str]:
+    (question,) = [q for q in situation["questions"] if q["key"] == key]
+    return [a["document_type"] for a in question["adds"][answer]]
+
+
+FAMILY_SPOUSE = ["marriage_certificate", "family_member_passport", "family_member_permit"]
+HOST_COMPANY = [
+    "company_deed",
+    "establishment_decree",
+    "company_npwp",
+    "company_nib",
+    "company_profile",
+    "director_passport",
+    "director_photo",
+    "company_letterhead",
+]
+
+
+# ------------------------------------------------------------------ what an answer adds
+
+
+@pytest.mark.asyncio
+async def test_a_family_answer_adds_its_rows_in_card_order_and_the_child_adds_one_more(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _rewind(db_tx, practice)
+    first = await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
+    assert _keys(first) == FAMILY_SPOUSE
+    assert first["no_longer_applies"] == []
+    assert (first["key"], first["value"]) == ("holder_permit_kind", "family_spouse")
+    assert await _slots(db_tx, practice) == FAMILY_SPOUSE
+    assert (await _practice_row(db_tx, practice))[1] is False
+    read = await situation_for_practice(db_tx, practice)
+    (permit,) = read["questions"]
+    assert (permit["value"], permit["source"]) == ("family_spouse", "confirmed")
+    assert permit["adds"]["family_spouse"] == []
+    assert _offered(read, "holder_permit_kind", "family_child") == ["birth_certificate"]
+
+    await _rewind(db_tx, practice)
+    second = await _put(db_tx, practice, "holder_permit_kind", "family_child")
+    assert _keys(second) == ["birth_certificate"]
+    assert await _slots(db_tx, practice) == [*FAMILY_SPOUSE, "birth_certificate"]
+    assert (await _practice_row(db_tx, practice))[1] is False
+    read = await situation_for_practice(db_tx, practice)
+    assert _offered(read, "holder_permit_kind", "family_child") == []
+    assert _offered(read, "holder_permit_kind", "family_spouse") == []
+
+
+@pytest.mark.asyncio
+async def test_a_limited_work_permit_adds_both_work_rows_a_permanent_one_adds_one(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    limited = await _put(db_tx, await _practice(db_tx, OTHER), "holder_permit_kind", "limited_work")
+    assert _keys(limited) == ["work_permit_rptka", "dkptka_payment_proof"]
+    permanent = await _put(
+        db_tx, await _practice(db_tx, OTHER), "holder_permit_kind", "permanent_work"
+    )
+    assert _keys(permanent) == ["dkptka_payment_proof"]
+
+
+@pytest.mark.asyncio
+async def test_the_label_and_the_client_text_of_a_slot_are_the_cards(db_tx, monkeypatch) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    result = await _put(db_tx, practice, "holder_permit_kind", "investor")
+    card = {
+        r["document_type"]: r
+        for r in await db_tx.fetch(
+            "SELECT d.document_type, d.label, d.client_text FROM service_card_documents d "
+            "JOIN practice_types pt ON pt.id = d.practice_type_id WHERE pt.code = $1",
+            OTHER,
+        )
+    }
+    assert _keys(result) == ["establishment_decree", "company_nib", "company_npwp"]
+    for slot in result["added"]:
+        want = card[slot["document_type"]]
+        assert (slot["document_label"], slot["description"]) == (want["label"], want["client_text"])
+        assert slot["is_required"] is True and slot["created_by"] == USER
+        assert slot["practice_id"] == practice
+    stored = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1", practice
+    )
+    assert "only when" not in json.dumps([dict(r) for r in stored], default=str)
+
+
+@pytest.mark.asyncio
+async def test_the_added_slots_follow_the_card_order_not_the_order_of_the_row_ids(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    # In the list the card order equals the id order: exchange the position of two rows so that
+    # an ORDER BY on the id cannot give the answer.
+    await db_tx.execute(
+        "UPDATE service_card_documents d SET sort_order = CASE d.document_type "
+        "WHEN 'establishment_decree' THEN s.last WHEN 'company_npwp' THEN s.first END "
+        "FROM practice_types pt, "
+        "LATERAL (SELECT min(x.sort_order) AS first, max(x.sort_order) AS last "
+        "         FROM service_card_documents x WHERE x.practice_type_id = pt.id "
+        "         AND x.document_type IN ('establishment_decree', 'company_npwp')) s "
+        "WHERE pt.id = d.practice_type_id AND pt.code = $1 "
+        "AND d.document_type IN ('establishment_decree', 'company_npwp')",
+        OTHER,
+    )
+    practice = await _practice(db_tx, OTHER)
+    result = await _put(db_tx, practice, "holder_permit_kind", "investor")
+    assert _keys(result) == ["company_npwp", "company_nib", "establishment_decree"]
+    assert await _slots(db_tx, practice) == ["company_npwp", "company_nib", "establishment_decree"]
+
+
+@pytest.mark.asyncio
+async def test_the_two_key_row_waits_for_both_answers_in_either_order(db_tx, monkeypatch) -> None:
+    await _world(db_tx, monkeypatch)
+    first = await _practice(db_tx, MERP)
+    assert _keys(await _put(db_tx, first, "family_tie", "child")) == []
+    assert await _slots(db_tx, first) == []
+    assert _keys(await _put(db_tx, first, "applicant_age", "unmarried_minor")) == [
+        "birth_certificate"
+    ]
+
+    second = await _practice(db_tx, MERP)
+    assert _keys(await _put(db_tx, second, "family_tie", "child")) == []
+    both = await _put(db_tx, second, "applicant_age", "married_minor")
+    assert _keys(both) == ["integration_statement", "birth_certificate"]
+
+    third = await _practice(db_tx, MERP)
+    await _put(db_tx, third, "family_tie", "child")
+    adult = await _put(db_tx, third, "applicant_age", "adult")
+    assert _keys(adult) == ["integration_statement"]
+    assert "birth_certificate" not in await _slots(db_tx, third)
+
+    other_order = await _practice(db_tx, MERP)
+    assert _keys(await _put(db_tx, other_order, "applicant_age", "unmarried_minor")) == []
+    assert _keys(await _put(db_tx, other_order, "family_tie", "child")) == ["birth_certificate"]
+
+
+@pytest.mark.asyncio
+async def test_a_proposed_answer_never_satisfies_the_other_key(db_tx, monkeypatch) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+    await db_tx.execute(
+        "INSERT INTO practice_situation (practice_id, key, value, source) "
+        "VALUES ($1, 'applicant_age', 'unmarried_minor', 'proposed')",
+        practice,
+    )
+    result = await _put(db_tx, practice, "family_tie", "child")
+    assert _keys(result) == []
+    assert await _slots(db_tx, practice) == []
+
+
+@pytest.mark.asyncio
+async def test_the_internship_card_adds_the_host_company_papers_or_nothing(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    yes = await _practice(db_tx, INTERN)
+    added = await _put(db_tx, yes, "host_company_sponsors", "yes")
+    assert _keys(added) == HOST_COMPANY
+    assert await _slots(db_tx, yes) == HOST_COMPANY
+
+    no = await _practice(db_tx, INTERN)
+    await _rewind(db_tx, no)
+    before = await _practice_row(db_tx, no)
+    declined = await _put(db_tx, no, "host_company_sponsors", "no")
+    assert declined["added"] == [] and await _slots(db_tx, no) == []
+    assert await _practice_row(db_tx, no) == before
+
+
+# ------------------------------------------------------------------ an answer adds, never removes
+
+
+@pytest.mark.asyncio
+async def test_the_same_answer_twice_adds_nothing_and_leaves_the_practice_alone(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
+    await _rewind(db_tx, practice)
+    before = await _practice_row(db_tx, practice)
+    await db_tx.execute(
+        "UPDATE practice_situation SET answered_at = answered_at - interval '1 day' "
+        "WHERE practice_id = $1",
+        practice,
+    )
+    stamp = await db_tx.fetchval(
+        "SELECT answered_at FROM practice_situation WHERE practice_id = $1", practice
+    )
+    again = await answer_situation(
+        db_tx, practice, "holder_permit_kind", "family_spouse", "second@example.test"
+    )
+    assert again["added"] == []
+    assert await _practice_row(db_tx, practice) == before
+    row = await db_tx.fetchrow(
+        "SELECT value, source, answered_by, answered_at FROM practice_situation "
+        "WHERE practice_id = $1",
+        practice,
+    )
+    assert (row["value"], row["source"], row["answered_by"]) == (
+        "family_spouse",
+        "confirmed",
+        "second@example.test",
+    )
+    assert row["answered_at"] > stamp
+    assert await _slots(db_tx, practice) == FAMILY_SPOUSE
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_situation") == 1
+
+
+@pytest.mark.asyncio
+async def test_changing_an_answer_adds_the_new_rows_and_reports_the_old_ones(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
+    # Two kinds of "has a file": the client uploaded through the slot, or a document is linked.
+    await db_tx.execute(
+        "UPDATE practice_required_documents SET uploaded_by_client = true, status = 'uploaded' "
+        "WHERE practice_id = $1 AND document_type = 'family_member_passport'",
+        practice,
+    )
+    await db_tx.execute(
+        "UPDATE practice_required_documents SET uploaded_file_id = 41 "
+        "WHERE practice_id = $1 AND document_type = 'family_member_permit'",
+        practice,
+    )
+    frozen = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 "
+        "AND document_type IN ('family_member_passport', 'family_member_permit') ORDER BY id",
+        practice,
+    )
+    label = await db_tx.fetchval(
+        "SELECT document_label FROM practice_required_documents "
+        "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+        practice,
+    )
+    changed = await _put(db_tx, practice, "holder_permit_kind", "investor")
+    assert _keys(changed) == ["establishment_decree", "company_nib", "company_npwp"]
+    assert await _slots(db_tx, practice) == [
+        *FAMILY_SPOUSE,
+        "establishment_decree",
+        "company_nib",
+        "company_npwp",
+    ]
+    assert changed["no_longer_applies"] == [
+        {"document_type": "marriage_certificate", "label": label}
+    ]
+    now = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 "
+        "AND document_type IN ('family_member_passport', 'family_member_permit') ORDER BY id",
+        practice,
+    )
+    assert [dict(r) for r in now] == [dict(r) for r in frozen]
+    read = await situation_for_practice(db_tx, practice)
+    (permit,) = read["questions"]
+    assert (permit["value"], permit["source"]) == ("investor", "confirmed")
+
+
+@pytest.mark.asyncio
+async def test_a_slot_removed_by_hand_comes_back_only_with_its_own_question(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+    assert _keys(await _put(db_tx, practice, "applicant_age", "adult")) == ["integration_statement"]
+    await db_tx.execute(
+        "DELETE FROM practice_required_documents "
+        "WHERE practice_id = $1 AND document_type = 'integration_statement'",
+        practice,
+    )
+    other = await _put(db_tx, practice, "sponsor_id_area", "outside_bali")
+    assert _keys(other) == ["domicile_letter"]
+    assert await _slots(db_tx, practice) == ["domicile_letter"]
+    back = await _put(db_tx, practice, "applicant_age", "adult")
+    assert _keys(back) == ["integration_statement"]
+
+
+@pytest.mark.asyncio
+async def test_a_row_already_on_the_practice_is_neither_doubled_nor_rewritten(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await add_card_document(db_tx, practice, "marriage_certificate", "one-click@example.test")
+    await db_tx.execute(
+        "UPDATE practice_required_documents SET document_label = 'Own label', "
+        "description = 'Own text', team_member_notes = 'seen' "
+        "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+        practice,
+    )
+    before = await db_tx.fetchrow(
+        "SELECT * FROM practice_required_documents "
+        "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+        practice,
+    )
+    result = await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
+    assert _keys(result) == ["family_member_passport", "family_member_permit"]
+    assert await _slots(db_tx, practice) == [
+        "marriage_certificate",
+        "family_member_passport",
+        "family_member_permit",
+    ]
+    after = await db_tx.fetchrow(
+        "SELECT * FROM practice_required_documents "
+        "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+        practice,
+    )
+    assert dict(after) == dict(before)
+
+
+# ------------------------------------------------------------------ refusals write nothing
+
+
+async def _footprint(conn, practice: int) -> tuple:
+    return (
+        await conn.fetch(
+            "SELECT key, value FROM practice_situation WHERE practice_id = $1", practice
+        ),
+        await _slots(conn, practice),
+        await _practice_row(conn, practice),
+    )
+
+
+async def _refused(conn, practice: int, key: str, value: str) -> str:
+    before = await _footprint(conn, practice)
+    with pytest.raises(CardDocumentRefused) as caught:
+        await _put(conn, practice, key, value)
+    assert caught.value.message
+    assert await _footprint(conn, practice) == before
+    return caught.value.code
+
+
+@pytest.mark.asyncio
+async def test_every_refusal_code_writes_nothing(db_tx, monkeypatch) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _rewind(db_tx, practice)
+
+    assert await _refused(db_tx, 2_000_000_000, "holder_permit_kind", "investor") == (
+        "practice_not_found"
+    )
+    closed = await _practice(db_tx, OTHER, "completed")
+    await _rewind(db_tx, closed)
+    assert await _refused(db_tx, closed, "holder_permit_kind", "investor") == "practice_closed"
+    assert await _refused(db_tx, practice, "family_tie", "child") == "not_a_question"
+    assert await _refused(db_tx, practice, "zz_unknown_key", "child") == "not_a_question"
+    assert await _refused(db_tx, practice, "holder_permit_kind", "none_of_them") == "invalid_answer"
+    assert await _refused(db_tx, practice, "holder_permit_kind", "family") == "invalid_answer"
+
+    await db_tx.execute(
+        "UPDATE situation_questions SET active = false WHERE key = 'holder_permit_kind'"
+    )
+    assert await _refused(db_tx, practice, "holder_permit_kind", "investor") == "not_a_question"
+    await db_tx.execute(
+        "UPDATE situation_questions SET active = true WHERE key = 'holder_permit_kind'"
+    )
+
+    await db_tx.execute(
+        "UPDATE service_cards sc SET active = false FROM practice_types pt "
+        "WHERE pt.id = sc.practice_type_id AND pt.code = $1",
+        OTHER,
+    )
+    assert await _refused(db_tx, practice, "holder_permit_kind", "investor") == "no_card"
+    await db_tx.execute(
+        "UPDATE service_cards sc SET active = true FROM practice_types pt "
+        "WHERE pt.id = sc.practice_type_id AND pt.code = $1",
+        OTHER,
+    )
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", INTERN)
+    assert await _refused(db_tx, practice, "holder_permit_kind", "investor") == "no_card"
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", "")
+    assert await _refused(db_tx, practice, "holder_permit_kind", "investor") == "no_card"
+
+
+@pytest.mark.asyncio
+async def test_a_row_naming_a_switched_off_question_is_never_added_on_any_of_its_keys(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    await db_tx.execute("UPDATE situation_questions SET active = false WHERE key = 'applicant_age'")
+    practice = await _practice(db_tx, MERP)
+    assert await _refused(db_tx, practice, "applicant_age", "adult") == "not_a_question"
+    # birth_certificate is the only row that names family_tie: with its other key off, the row is
+    # a one-click offer again, so the key it alone names is no longer a question either.
+    assert await _refused(db_tx, practice, "family_tie", "child") == "not_a_question"
+    other = await _put(db_tx, practice, "sponsor_id_area", "outside_bali")
+    assert _keys(other) == ["domicile_letter"]
+    assert "birth_certificate" not in await _slots(db_tx, practice)
+
+
+@pytest.mark.asyncio
+async def test_the_other_key_switched_off_retires_the_two_key_row_whatever_was_stored(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+    assert _keys(await _put(db_tx, practice, "family_tie", "child")) == []
+    await db_tx.execute("UPDATE situation_questions SET active = false WHERE key = 'family_tie'")
+    result = await _put(db_tx, practice, "applicant_age", "married_minor")
+    assert _keys(result) == ["integration_statement"]
+    assert await _slots(db_tx, practice) == ["integration_statement"]
+    assert await _refused(db_tx, practice, "family_tie", "child") == "not_a_question"
+
+
+# ------------------------------------------------------------------ the tables around the write
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_practice_removes_its_answers_and_the_key_is_a_foreign_key(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _put(db_tx, practice, "holder_permit_kind", "investor")
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_situation") == 1
+    await db_tx.execute("SAVEPOINT s")
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        await db_tx.execute(
+            "INSERT INTO practice_situation (practice_id, key, value, source) "
+            "VALUES ($1, 'zz_not_a_question', 'a', 'confirmed')",
+            practice,
+        )
+    await db_tx.execute("ROLLBACK TO SAVEPOINT s")
+    await db_tx.execute("DELETE FROM practices WHERE id = $1", practice)
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_situation") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_practice_without_a_service_type_has_no_situation_and_no_answer(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await db_tx.fetchval(
+        "INSERT INTO practices (practice_type_id, status) VALUES (NULL, 'in_progress') RETURNING id"
+    )
+    assert await situation_for_practice(db_tx, practice) == {"available": False, "questions": []}
+    assert await _refused(db_tx, practice, "holder_permit_kind", "investor") == "no_card"
+
+
+# ------------------------------------------------------------------ two answers at once
+
+
+def _url() -> str:
+    return os.environ.get(
+        "TEST_DATABASE_URL", "postgresql://nuzantara@localhost:5432/nuzantara_test"
+    )
+
+
+async def _both_waiting_on_a_lock(setup, pids: list[int], tasks: list) -> None:
+    """Wait (bounded) until both backends are blocked on a lock; fail if an answer ends first."""
+    for _ in range(200):
+        if any(task.done() for task in tasks):
+            raise AssertionError("an answer finished without waiting for the practice lock")
+        waiting = await setup.fetchval(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE pid = ANY($1::int[]) AND wait_event_type = 'Lock'",
+            pids,
+        )
+        if waiting == 2:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the two answers never both waited on the practice lock")
+
+
+@pytest.mark.asyncio
+async def test_two_concurrent_answers_on_one_practice_end_with_each_slot_once(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", ARMED)
+    setup = await asyncpg.connect(_url())
+    first = second = None
+    tasks: list = []
+    try:
+        await setup.execute(f"DROP SCHEMA IF EXISTS {CONCURRENT_SCHEMA} CASCADE")
+        await _build_committed(setup)
+        practice = await setup.fetchval(
+            f"INSERT INTO {CONCURRENT_SCHEMA}.practices (practice_type_id) "
+            f"VALUES ((SELECT id FROM {CONCURRENT_SCHEMA}.practice_types WHERE code = $1)) "
+            f"RETURNING id",
+            MERP,
+        )
+        first = await asyncpg.connect(_url())
+        second = await asyncpg.connect(_url())
+        for conn in (first, second):
+            await conn.execute(f"SET search_path TO {CONCURRENT_SCHEMA}, public")
+        # The practice row is held locked: both answers are started, and the test proceeds only
+        # once the server shows both of them blocked on that lock, so no scheduling decides it.
+        holder = setup.transaction()
+        await holder.start()
+        try:
+            await setup.fetchval(
+                f"SELECT id FROM {CONCURRENT_SCHEMA}.practices WHERE id = $1 FOR UPDATE", practice
+            )
+            tasks = [
+                asyncio.create_task(_put(first, practice, "family_tie", "child")),
+                asyncio.create_task(_put(second, practice, "applicant_age", "unmarried_minor")),
+            ]
+            await _both_waiting_on_a_lock(
+                setup, [first.get_server_pid(), second.get_server_pid()], tasks
+            )
+        finally:
+            await holder.commit()
+            outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
+        assert await _slots(setup, practice) == ["birth_certificate"]
+        assert sorted(k for r in outcomes for k in _keys(r)) == ["birth_certificate"]
+    finally:
+        for conn in (first, second):
+            if conn is not None:
+                await conn.close()
+        await setup.execute(f"DROP SCHEMA IF EXISTS {CONCURRENT_SCHEMA} CASCADE")
+        await setup.close()
+
+
+async def _build_committed(conn: asyncpg.Connection) -> None:
+    await conn.execute(f"CREATE SCHEMA {CONCURRENT_SCHEMA}")
+    await conn.execute(f"SET search_path TO {CONCURRENT_SCHEMA}, public")
+    await conn.execute(DDL.format(s=CONCURRENT_SCHEMA))
+    await conn.executemany(
+        f"INSERT INTO {CONCURRENT_SCHEMA}.practice_types (code, is_active) VALUES ($1, true)",
+        [(code,) for code in CODES],
+    )
+    for name in MIGRATION_FILES:
+        await conn.execute(_forward(name))
+
+
+# ------------------------------------------------------------------ the real public tables
+
+
+@pytest.mark.asyncio
+async def test_the_foreign_keys_bind_to_the_real_public_tables_and_the_conditions_land(
+    db_tx,
+) -> None:
+    present = {
+        r["code"]
+        for r in await db_tx.fetch(
+            "SELECT code FROM public.practice_types WHERE code = ANY($1::text[])", CODES
+        )
+    }
+    if not present:
+        pytest.skip(
+            "the public practice_types holds none of the card codes: not a migrated database"
+        )
+    await db_tx.execute(f"CREATE SCHEMA {REAL_SCHEMA}")
+    await db_tx.execute(f"SET LOCAL search_path TO {REAL_SCHEMA}, public")
+    for name in MIGRATION_FILES:
+        await db_tx.execute(_forward(name))
+    targets = {
+        (r["tbl"], r["target"])
+        for r in await db_tx.fetch(
+            "SELECT c.relname AS tbl, tn.nspname || '.' || t.relname AS target "
+            "FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid "
+            "JOIN pg_class t ON t.oid = k.confrelid JOIN pg_namespace tn ON tn.oid = t.relnamespace "
+            "WHERE k.contype = 'f' "
+            "AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $1)",
+            REAL_SCHEMA,
+        )
+    }
+    assert ("service_cards", "public.practice_types") in targets
+    assert ("practice_situation", "public.practices") in targets
+    landed = await db_tx.fetchval(
+        f"SELECT count(*) FROM {REAL_SCHEMA}.service_card_document_conditions"
+    )
+    assert landed == sum(1 for code, _doc, _key in PAIRS if code in present)
