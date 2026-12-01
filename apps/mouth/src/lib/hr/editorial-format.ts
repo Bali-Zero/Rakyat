@@ -112,3 +112,10 @@ export function entryBonus(
     voided: entry.status !== "approved" && entry.status !== "paid",
   };
 }
+
+export const UNKNOWN_MEMBER = "Unknown member";
+
+/** A member's name, or an English fallback: the backend's name can be null. */
+export function memberLabel(name: string | null | undefined): string {
+  return name?.trim() ? name : UNKNOWN_MEMBER;
+}

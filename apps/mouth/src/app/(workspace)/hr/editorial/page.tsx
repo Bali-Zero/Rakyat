@@ -18,6 +18,7 @@ import {
   editorialMonthLabel,
   editorialMonths,
   KIND_LABEL,
+  memberLabel,
   ORIGIN_LABEL,
   runLabel,
 } from "@/lib/hr/editorial-format";
@@ -334,7 +335,7 @@ export default function EditorialPage() {
                           {entry.title}
                           {showMember && (
                             <span className="block text-xs text-[var(--bz-text-2)]">
-                              {entry.member_name}
+                              {memberLabel(entry.member_name)}
                             </span>
                           )}
                         </td>
@@ -373,7 +374,7 @@ export default function EditorialPage() {
                       <p className="text-[var(--bz-text-2)]">
                         {KIND_LABEL[entry.kind]} · {ORIGIN_LABEL[entry.origin]}{" "}
                         · {editorialDate(entry.published_on)}
-                        {showMember && ` · ${entry.member_name}`}
+                        {showMember && ` · ${memberLabel(entry.member_name)}`}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">

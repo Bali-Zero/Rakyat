@@ -165,3 +165,16 @@ describe("parseRows", () => {
     expect(parse(many(201)).error).toContain("At most 200 rows");
   });
 });
+
+describe("type cell", () => {
+  it.each([
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "valueOf",
+  ])("rejects %s as a type", (type) => {
+    const result = parse(line("2026-11-20", type, "T", URL_A));
+    expect(result.error).toContain("Set the type to Article or Carousel");
+  });
+});

@@ -13,11 +13,12 @@ export type DateOrder = "" | "DMY" | "MDY";
 
 export const PASTE_MAX_ROWS = 200;
 
-const KIND_BY_CELL: Record<string, EditorialKind> = {
-  artikel: "article",
-  article: "article",
-  carousel: "carousel",
-};
+// A Map, not an object: a type cell of `constructor` or `__proto__` must not find a key.
+const KIND_BY_CELL = new Map<string, EditorialKind>([
+  ["artikel", "article"],
+  ["article", "article"],
+  ["carousel", "carousel"],
+]);
 
 const HEADER_CELLS = [
   /^(tanggal|tanggal publish|tanggal publikasi|date|publish date|published on)$/i,
@@ -152,7 +153,7 @@ export function parseRows(
     if (!published_on) return problem("Fill in the publication date.");
     let kind = defaultKind;
     if (cells.length === 3) {
-      const type = KIND_BY_CELL[cells.shift()!.toLowerCase()];
+      const type = KIND_BY_CELL.get(cells.shift()!.toLowerCase());
       if (!type) return problem("Set the type to Article or Carousel.");
       kind = type;
     }

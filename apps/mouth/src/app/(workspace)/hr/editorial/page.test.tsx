@@ -379,4 +379,53 @@ describe("/hr/editorial", () => {
       },
     ]);
   });
+
+  it("renders an English fallback for a null member name, never the word null", async () => {
+    serve({ can_contribute: false, can_review: true }, [
+      entry({ id: "e9", title: "Nameless piece", member_name: null }),
+    ]);
+    const { container } = render(<EditorialPage />);
+    await table();
+    expect(screen.getAllByText(/Unknown member/).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/null/);
+  });
+
+  it("asks for the month that was chosen", async () => {
+    vi.setSystemTime(new Date("2026-12-15T04:00:00Z"));
+    try {
+      serve(CONTRIBUTOR, ITEMS.slice(0, 1));
+      render(<EditorialPage />);
+      await waitFor(() =>
+        expect(get.mock.calls.map((c) => c[0])).toContain(
+          "/api/hr/editorial/entries?month=2026-12",
+        ),
+      );
+      fireEvent.change(screen.getByLabelText("Month"), {
+        target: { value: "2026-11" },
+      });
+      await waitFor(() =>
+        expect(get.mock.calls.map((c) => c[0])).toContain(
+          "/api/hr/editorial/entries?month=2026-11",
+        ),
+      );
+    } finally {
+      vi.setSystemTime(new Date("2026-11-30T04:00:00Z"));
+    }
+  });
+
+  it("explains that a closed month takes no more changes", async () => {
+    serve(CONTRIBUTOR, [ITEMS[0]]);
+    del.mockRejectedValue(
+      new ApiError("locked", 409, { code: "bonus_period_locked" }),
+    );
+    render(<EditorialPage />);
+    const t = await table();
+    fireEvent.click(t.getByText("Delete"));
+    fireEvent.click(t.getByText("Yes, delete"));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("bonus run for that month is closed"),
+      ),
+    );
+  });
 });
