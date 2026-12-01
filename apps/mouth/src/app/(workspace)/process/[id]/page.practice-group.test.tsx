@@ -286,7 +286,11 @@ describe("the group of practices on the page", () => {
     mocks.groupGet.mockRejectedValue(new Error("offline"));
     render(<CaseDetailPage />);
     await screen.findByTestId("documents-card");
-    await waitFor(() => expect(mocks.groupGet).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        mocks.groupGet.mock.calls.filter(([url]) => url === GROUP_URL),
+      ).toHaveLength(1),
+    );
     expect(strips()).toHaveLength(0);
   });
 });
