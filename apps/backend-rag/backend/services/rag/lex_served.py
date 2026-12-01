@@ -33,7 +33,9 @@ QDRANT_TIMEOUT_SECONDS = 3
 VOYAGE_TIMEOUT_SECONDS = 3.0
 RERANK_MODEL = "rerank-3"
 RERANK_POOL = 100
-RERANK_TIMEOUT_SECONDS = 2.0
+# With the pool of 100, 2 of 44 live reranks hit a 2.0 s budget (live run 2026-12-01); the whole
+# served call must still end inside `lex_scope.SERVE_TIMEOUT_SECONDS`.
+RERANK_TIMEOUT_SECONDS = 3.0
 # Prepended to the question for the rerank call only. Measured with the pool of 100 against the
 # pool of 50 without it on 136 eval cases: blind A/B 12 better, 3 worse, 21 tie.
 RERANK_INSTRUCTION = (
