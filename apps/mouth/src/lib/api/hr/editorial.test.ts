@@ -18,6 +18,7 @@ import {
 import * as editorial from "./editorial";
 
 const BASE = "/api/hr/editorial";
+const ENTRY_ID = "0b6f3f0e-6a52-4f0e-9a43-5d1f6a2c7e11";
 
 describe("editorial client", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -41,7 +42,7 @@ describe("editorial client", () => {
     ]);
 
     const entry: editorial.EditorialEntryCreate = {
-      id: "id-1",
+      id: ENTRY_ID,
       published_on: "2026-11-20",
       kind: "article",
       title: "T",
@@ -49,14 +50,17 @@ describe("editorial client", () => {
     };
     editorial.createEditorialEntry(entry);
     editorial.createEditorialEntriesBulk([entry]);
-    editorial.reviewEditorialEntry("id-1", {
+    editorial.reviewEditorialEntry(ENTRY_ID, {
       decision: "approved",
       version: 3,
     });
     expect(post.mock.calls).toEqual([
       [`${BASE}/entries`, entry],
       [`${BASE}/entries/bulk`, { entries: [entry] }],
-      [`${BASE}/entries/id-1/review`, { decision: "approved", version: 3 }],
+      [
+        `${BASE}/entries/${ENTRY_ID}/review`,
+        { decision: "approved", version: 3 },
+      ],
     ]);
 
     const rates = {
@@ -71,17 +75,17 @@ describe("editorial client", () => {
       proof_url: "https://example.com/a",
       version: 2,
     };
-    editorial.updateEditorialEntry("id-1", update);
+    editorial.updateEditorialEntry(ENTRY_ID, update);
     editorial.setEditorialContributor("member-a", false);
     editorial.setEditorialRates(rates);
     expect(put.mock.calls).toEqual([
-      [`${BASE}/entries/id-1`, update],
+      [`${BASE}/entries/${ENTRY_ID}`, update],
       [`${BASE}/config/contributors/member-a`, { enabled: false }],
       [`${BASE}/config/rates`, rates],
     ]);
 
-    editorial.deleteEditorialEntry("id-1");
-    expect(del).toHaveBeenCalledWith(`${BASE}/entries/id-1`);
+    editorial.deleteEditorialEntry(ENTRY_ID);
+    expect(del).toHaveBeenCalledWith(`${BASE}/entries/${ENTRY_ID}`);
   });
 });
 

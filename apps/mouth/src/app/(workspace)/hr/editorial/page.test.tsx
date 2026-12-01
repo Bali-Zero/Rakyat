@@ -95,21 +95,26 @@ const CANDIDATE = {
   canonical_proof_url: "https://example.com/c",
 };
 
+let candidateList: (typeof CANDIDATE)[] = [CANDIDATE];
+
 function serve(
   access: { can_contribute: boolean; can_review: boolean },
   items = ITEMS,
+  otherMonths: Record<string, EditorialEntry[]> = {},
 ) {
   get.mockImplementation(async (url: string) => {
     if (url.endsWith("/access")) return { ...access, can_configure: false };
-    if (url.endsWith("/candidates")) return { items: [CANDIDATE] };
+    if (url.endsWith("/candidates")) return { items: candidateList };
+    const month =
+      new URL(url, "http://localhost").searchParams.get("month") ?? "2026-11";
     return {
-      month: "2026-11",
+      month,
       run: {
-        bonus_month: "2026-11-01",
+        bonus_month: `${month}-01`,
         closed: false,
         approval_opens_on: "2026-12-05",
       },
-      items,
+      items: month === "2026-11" ? items : (otherMonths[month] ?? []),
       totals: {
         approved_idr: 200000,
         approved_count: 2,
@@ -143,6 +148,7 @@ describe("/hr/editorial", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getProfile.mockResolvedValue({ id: "member-a" });
+    candidateList = [CANDIDATE];
   });
 
   it("asks for no entries when the member has neither flag", async () => {
@@ -390,42 +396,204 @@ describe("/hr/editorial", () => {
     expect(container.textContent).not.toMatch(/null/);
   });
 
-  it("asks for the month that was chosen", async () => {
-    vi.setSystemTime(new Date("2026-12-15T04:00:00Z"));
-    try {
-      serve(CONTRIBUTOR, ITEMS.slice(0, 1));
-      render(<EditorialPage />);
-      await waitFor(() =>
-        expect(get.mock.calls.map((c) => c[0])).toContain(
-          "/api/hr/editorial/entries?month=2026-12",
-        ),
-      );
-      fireEvent.change(screen.getByLabelText("Month"), {
-        target: { value: "2026-11" },
-      });
-      await waitFor(() =>
-        expect(get.mock.calls.map((c) => c[0])).toContain(
-          "/api/hr/editorial/entries?month=2026-11",
-        ),
-      );
-    } finally {
+  describe("with December open", () => {
+    const DECEMBER = [
+      entry({
+        id: "d1",
+        title: "December piece",
+        published_on: "2026-12-03",
+      }),
+    ];
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-12-15T04:00:00Z"));
+    });
+    afterAll(() => {
       vi.setSystemTime(new Date("2026-11-30T04:00:00Z"));
-    }
+    });
+
+    const monthSelect = () => screen.getByLabelText("Month");
+    const choose = (value: string) =>
+      fireEvent.change(monthSelect(), { target: { value } });
+    const deferred = () => {
+      let resolve: (value?: unknown) => void = () => {};
+      let reject: (reason?: unknown) => void = () => {};
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    it("shows each month's own rows when the month changes", async () => {
+      serve(CONTRIBUTOR, ITEMS.slice(0, 1), { "2026-12": DECEMBER });
+      render(<EditorialPage />);
+      expect(await screen.findAllByText("December piece")).not.toHaveLength(0);
+      expect(screen.queryAllByText("Pending piece")).toHaveLength(0);
+      choose("2026-11");
+      expect(await screen.findAllByText("Pending piece")).not.toHaveLength(0);
+      expect(screen.queryAllByText("December piece")).toHaveLength(0);
+    });
+
+    it("stays on the selected month when a delete started in another month resolves", async () => {
+      serve(CONTRIBUTOR, ITEMS.slice(0, 1), { "2026-12": DECEMBER });
+      const pending = deferred();
+      del.mockReturnValue(pending.promise);
+      render(<EditorialPage />);
+      (await screen.findAllByText("December piece"))[0];
+      choose("2026-11");
+      const t = await table();
+      fireEvent.click(t.getByText("Delete"));
+      fireEvent.click(t.getByText("Yes, delete"));
+      await waitFor(() => expect(del).toHaveBeenCalled());
+      choose("2026-12");
+      (await screen.findAllByText("December piece"))[0];
+      pending.resolve({});
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith("Entry deleted"),
+      );
+      expect(await screen.findAllByText("December piece")).not.toHaveLength(0);
+      expect(screen.queryByText("Loading…")).toBeNull();
+      expect(monthSelect()).toHaveValue("2026-12");
+    });
+
+    it("refreshes the selected month when a save started in another month resolves", async () => {
+      let december = [] as EditorialEntry[];
+      serve(CONTRIBUTOR, ITEMS.slice(0, 1));
+      const base = get.getMockImplementation()!;
+      get.mockImplementation(async (url: string) =>
+        url.includes("month=2026-12")
+          ? { ...(await base(url)), items: december }
+          : base(url),
+      );
+      const pending = deferred();
+      post.mockReturnValue(pending.promise);
+      render(<EditorialPage />);
+      await screen.findByText("No entries for December 2026.");
+      choose("2026-11");
+      await table();
+      fireEvent.click(screen.getByRole("button", { name: "Add Entry" }));
+      fireEvent.change(screen.getByLabelText("Publication date"), {
+        target: { value: "2026-12-10" },
+      });
+      fireEvent.change(screen.getByLabelText("Title"), {
+        target: { value: "Saved December piece" },
+      });
+      fireEvent.change(screen.getByLabelText("Proof URL"), {
+        target: { value: "https://example.com/dec" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      choose("2026-12");
+      await screen.findByText("No entries for December 2026.");
+      december = [
+        entry({
+          id: "d2",
+          title: "Saved December piece",
+          published_on: "2026-12-10",
+        }),
+      ];
+      pending.resolve(december[0]);
+      expect(
+        await screen.findAllByText("Saved December piece"),
+      ).not.toHaveLength(0);
+      expect(monthSelect()).toHaveValue("2026-12");
+    });
   });
 
-  it("explains that a closed month takes no more changes", async () => {
-    serve(CONTRIBUTOR, [ITEMS[0]]);
-    del.mockRejectedValue(
+  it.each([
+    ["2026-10-31", "before the first day"],
+    ["2026-12-01", "after today"],
+  ])("refuses a manual date %s (%s) without posting", async (value) => {
+    serve(CONTRIBUTOR, []);
+    render(<EditorialPage />);
+    await screen.findByText("No entries for November 2026.");
+    fireEvent.click(screen.getByRole("button", { name: "Add Entry" }));
+    fireEvent.change(screen.getByLabelText("Publication date"), {
+      target: { value },
+    });
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Bounded piece" },
+    });
+    fireEvent.change(screen.getByLabelText("Proof URL"), {
+      target: { value: "https://example.com/b" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Choose a publication date from 1 November 2026 up to today.",
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("explains a closed month on an add and keeps the dialog open", async () => {
+    serve(CONTRIBUTOR, []);
+    post.mockRejectedValue(
       new ApiError("locked", 409, { code: "bonus_period_locked" }),
     );
     render(<EditorialPage />);
-    const t = await table();
-    fireEvent.click(t.getByText("Delete"));
-    fireEvent.click(t.getByText("Yes, delete"));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining("bonus run for that month is closed"),
-      ),
+    await screen.findByText("No entries for November 2026.");
+    fireEvent.click(screen.getByRole("button", { name: "Add Entry" }));
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Late piece" },
+    });
+    fireEvent.change(screen.getByLabelText("Proof URL"), {
+      target: { value: "https://example.com/late" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "bonus run for that month is closed",
     );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("explains a closed month on an edit", async () => {
+    serve(CONTRIBUTOR, [ITEMS[0]]);
+    put.mockRejectedValue(
+      new ApiError("locked", 409, { code: "bonus_period_locked" }),
+    );
+    render(<EditorialPage />);
+    fireEvent.click((await table()).getByText("Edit"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "bonus run for that month is closed",
+    );
+  });
+
+  it("drops a piece another member claimed first from the import list", async () => {
+    serve(CONTRIBUTOR, []);
+    post.mockRejectedValue(
+      new ApiError("duplicate", 409, { code: "duplicate_url" }),
+    );
+    render(<EditorialPage />);
+    await screen.findByText("No entries for November 2026.");
+    fireEvent.click(screen.getByRole("button", { name: "Import News / WR2" }));
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Candidate piece/ }),
+    );
+    candidateList = [];
+    fireEvent.click(screen.getByRole("button", { name: "Save All (1)" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: /Candidate piece/ }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "already on another entry",
+    );
+  });
+
+  it("lists each entry as a card for a reviewer, with the member and its actions", async () => {
+    serve({ can_contribute: false, can_review: true }, ITEMS.slice(2, 4));
+    render(<EditorialPage />);
+    await table();
+    const cards = within(
+      screen.getByRole("list", { name: "Editorial entry cards" }),
+    );
+    const paid = within(cards.getByText("Paid piece").closest("li")!);
+    expect(paid.getByText(/Contributor A/)).toBeInTheDocument();
+    expect(paid.getByText("Paid · #70901")).toBeInTheDocument();
+    expect(paid.queryByText("Delete")).toBeNull();
+    const other = within(cards.getByText("Other pending piece").closest("li")!);
+    expect(other.getByText(/Contributor B/)).toBeInTheDocument();
+    expect(other.queryByText("Edit")).toBeNull();
   });
 });

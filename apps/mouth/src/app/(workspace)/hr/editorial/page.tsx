@@ -74,6 +74,9 @@ export default function EditorialPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const request = useRef(0);
+  // A mutation outlives the render that started it: it refreshes the month on screen NOW.
+  const selectedMonth = useRef(month);
+  selectedMonth.current = month;
 
   // A reviewer's list holds other people's rows, so ownership needs the signed-in id.
   // Anyone else is only ever sent their own.
@@ -102,9 +105,11 @@ export default function EditorialPage() {
     if (allowed) void load(month);
   }, [allowed, month, load]);
 
+  const refresh = useCallback(() => void load(selectedMonth.current), [load]);
+
   const showMonth = (publishedOn: string) => {
     const target = publishedOn.slice(0, 7);
-    if (target === month || !months.includes(target)) void load(month);
+    if (target === selectedMonth.current || !months.includes(target)) refresh();
     else setMonth(target);
   };
 
@@ -118,7 +123,7 @@ export default function EditorialPage() {
     } finally {
       setDeleting(false);
       setConfirmId(null);
-      void load(month);
+      refresh();
     }
   };
 
@@ -211,7 +216,7 @@ export default function EditorialPage() {
           <button
             type="button"
             className={BTN_SECONDARY}
-            onClick={() => void load(month)}
+            onClick={() => refresh()}
           >
             Try again
           </button>
@@ -406,7 +411,7 @@ export default function EditorialPage() {
           }}
           onStale={() => {
             setDialog(null);
-            void load(month);
+            refresh();
           }}
         />
       )}
@@ -416,7 +421,7 @@ export default function EditorialPage() {
           today={today}
           onClose={() => {
             setDrawer(null);
-            void load(month);
+            refresh();
           }}
           onSaved={(publishedOn) => {
             setDrawer(null);
