@@ -110,17 +110,22 @@ describe("editorial error codes", () => {
     );
   });
 
-  it("falls back to the detail of a dependency error that has no code", () => {
-    const error = new ApiError("Service temporarily unavailable", 503, {
-      detail: "Service temporarily unavailable",
+  it.each([
+    ["The database connection pool is not initialized.", 503],
+    ["HTTP 503", 503],
+    ["Internal server error", 500],
+  ])("shows the caller's fallback instead of %s", (text, status) => {
+    const error = new ApiError(text, status, {
+      detail: text,
       correlation_id: "corr-1",
     });
     expect(editorial.editorialErrorInfo(error)).toEqual({
       code: null,
       rows: [],
     });
-    expect(editorial.editorialErrorMessage(error, "Fallback")).toBe(
-      "Service temporarily unavailable",
+    expect(editorial.editorialErrorMessage(error, "Fallback")).toBe("Fallback");
+    expect(editorial.editorialErrorMessage(error)).toBe(
+      "Something went wrong. Please try again.",
     );
   });
 

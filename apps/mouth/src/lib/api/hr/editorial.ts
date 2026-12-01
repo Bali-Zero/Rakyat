@@ -283,5 +283,7 @@ export function editorialErrorMessage(
   if (code && EDITORIAL_ERROR_MESSAGES[code]) {
     return EDITORIAL_ERROR_MESSAGES[code];
   }
+  // A 5xx carries no code, and its detail is internal text (or no text at all).
+  if (error instanceof ApiError && error.statusCode >= 500) return fallback;
   return error instanceof Error && error.message ? error.message : fallback;
 }
