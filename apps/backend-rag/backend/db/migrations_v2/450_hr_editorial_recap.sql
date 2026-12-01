@@ -1,6 +1,6 @@
 -- depends: 399
 -- ============================================================
--- 420_hr_editorial_recap.sql
+-- 450_hr_editorial_recap.sql
 -- Editorial recap: contributors record published articles and carousels,
 -- HR admins review them, and an approved piece becomes one
 -- hr_bonus_ledger row (source = 'editorial') paid by its monthly bonus run.
@@ -165,16 +165,16 @@ LOCK TABLE hr_editorial_entries, hr_editorial_historical, hr_editorial_historica
     hr_editorial_rates, hr_editorial_contributors, hr_bonus_ledger IN ACCESS EXCLUSIVE MODE NOWAIT;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM hr_editorial_entries) THEN
-        RAISE EXCEPTION 'Preserve editorial entries before rolling back migration 420: roll forward';
+        RAISE EXCEPTION 'Preserve editorial entries before rolling back migration 450: roll forward';
     END IF;
     IF EXISTS (SELECT 1 FROM hr_editorial_historical) THEN
-        RAISE EXCEPTION 'Preserve the editorial archive before rolling back migration 420: roll forward';
+        RAISE EXCEPTION 'Preserve the editorial archive before rolling back migration 450: roll forward';
     END IF;
     IF EXISTS (SELECT 1 FROM hr_editorial_historical_imports) THEN
-        RAISE EXCEPTION 'Preserve editorial import records before rolling back migration 420: roll forward';
+        RAISE EXCEPTION 'Preserve editorial import records before rolling back migration 450: roll forward';
     END IF;
     IF EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE source = 'editorial') THEN
-        RAISE EXCEPTION 'Preserve editorial ledger rows before rolling back migration 420: roll forward';
+        RAISE EXCEPTION 'Preserve editorial ledger rows before rolling back migration 450: roll forward';
     END IF;
 END $$;
 DROP TABLE hr_editorial_historical;

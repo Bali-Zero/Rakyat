@@ -1,6 +1,6 @@
-"""Editorial recap: migration 420, HREditorialService and the run-close gate, on a real Postgres.
+"""Editorial recap: migration 450, HREditorialService and the run-close gate, on a real Postgres.
 
-Same schema and pools as test_hr_bonus_payroll_locks (real 068 triggers, migrations 354-420).
+Same schema and pools as test_hr_bonus_payroll_locks (real 068 triggers, migrations 354-450).
 Synthetic ids only.
 """
 
@@ -45,8 +45,8 @@ from backend.tests.migrations.test_hr_bonus_payroll_locks import (  # noqa: F401
 
 pytestmark = pytest.mark.integration
 
-FILE_420 = (
-    Path(__file__).resolve().parents[2] / "db" / "migrations_v2" / "420_hr_editorial_recap.sql"
+FILE_450 = (
+    Path(__file__).resolve().parents[2] / "db" / "migrations_v2" / "450_hr_editorial_recap.sql"
 )
 NOV1 = date(2026, 11, 1)
 BOUND = 15
@@ -145,13 +145,13 @@ async def _conflict(awaitable, code: str, rows: list[int] | None = None) -> None
 
 
 def _split() -> tuple[str, str]:
-    forward, rollback = split_migration_sql(FILE_420.read_text(encoding="utf-8"))
-    assert rollback, "420 has no rollback marker the runner can find"
+    forward, rollback = split_migration_sql(FILE_450.read_text(encoding="utf-8"))
+    assert rollback, "450 has no rollback marker the runner can find"
     return forward, rollback
 
 
 @pytest.mark.asyncio
-async def test_420_rolls_back_and_reapplies_on_an_empty_book(book: Ed) -> None:
+async def test_450_rolls_back_and_reapplies_on_an_empty_book(book: Ed) -> None:
     forward, rollback = _split()
     pool = book.env.pool
     editorial_row = (
@@ -210,7 +210,7 @@ async def _seed_ledger(book: Ed) -> None:
         (_seed_ledger, "Preserve editorial ledger rows"),
     ],
 )
-async def test_420_rollback_refuses_each_row_source(book: Ed, seed, message) -> None:
+async def test_450_rollback_refuses_each_row_source(book: Ed, seed, message) -> None:
     await seed(book)
     with pytest.raises(asyncpg.exceptions.RaiseError, match=message):
         await book.env.pool.execute(_split()[1])
@@ -219,7 +219,7 @@ async def test_420_rollback_refuses_each_row_source(book: Ed, seed, message) -> 
 
 
 @pytest.mark.asyncio
-async def test_420_seeds_the_owner_rates_and_keeps_edits_on_reapply(book: Ed) -> None:
+async def test_450_seeds_the_owner_rates_and_keeps_edits_on_reapply(book: Ed) -> None:
     assert (await book.svc.get_config())["rates"] == {
         "article_approved": 5000,
         "carousel_good": 50000,
@@ -233,7 +233,7 @@ async def test_420_seeds_the_owner_rates_and_keeps_edits_on_reapply(book: Ed) ->
 
 
 @pytest.mark.asyncio
-async def test_420_ledger_shape_for_the_three_sources(book: Ed) -> None:
+async def test_450_ledger_shape_for_the_three_sources(book: Ed) -> None:
     insert = (
         "INSERT INTO hr_bonus_ledger (employee_id, practice_type_code, amount_idr, status,"
         " awarded_at, source, reason) VALUES ($1,'x',1,'pending',now(),$2,$3)"
