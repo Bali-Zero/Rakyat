@@ -79,3 +79,43 @@ export interface OwnerCashoutSyncLog {
   error: string | null;
   triggered_by: string;
 }
+
+export interface OwnerAgentRow {
+  client_name: string;
+  process: string;
+  total_income_idr: number;
+  pnbp_idr: number;
+  urgent_idr: number;
+  rptka_imta_idr: number;
+  margin_bs_idr: number;
+  margin_idr: number;
+  sheet_margin_idr: number;
+  negative_margin: boolean;
+  sheet_differs: boolean;
+  pnbp_unusual: boolean;
+  usual_pnbp_idr: number | null;
+}
+
+export interface OwnerAgentTotals {
+  count: number;
+  total_income_idr: number;
+  pnbp_idr: number;
+  urgent_idr: number;
+  rptka_imta_idr: number;
+  margin_bs_idr: number;
+  margin_idr: number;
+}
+
+export interface OwnerAgentWeek {
+  week_start: string;
+  rows: OwnerAgentRow[];
+  totals: OwnerAgentTotals;
+}
+
+export interface OwnerAgentMargin {
+  label: string | null;
+  date_from: string;
+  date_to: string;
+  weeks: OwnerAgentWeek[];
+  totals: OwnerAgentTotals;
+}
