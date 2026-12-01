@@ -172,7 +172,7 @@ function CandidateGroup({
               <label
                 key={`${group}-${candidate.invoice_id}`}
                 data-testid={`cc-cand-${candidate.invoice_id}`}
-                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b max-md:grid-cols-[18px_minmax(0,1fr)_auto] max-md:gap-y-0.5 max-md:py-2 border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
+                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b max-md:grid-cols-[18px_minmax(0,1fr)_auto] max-md:gap-x-2 max-md:gap-y-0.5 max-md:px-3 max-md:py-2 border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
               >
                 <input
                   type="radio"
@@ -181,16 +181,18 @@ function CandidateGroup({
                   onChange={() =>
                     onPick({ txnId: item.txn_id, group, candidate })
                   }
-                  className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)]"
+                  className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)] max-md:col-start-1 max-md:row-span-2 max-md:row-start-1 max-md:self-start"
                 />
-                <span className="font-serif font-semibold">
+                <span className="font-serif font-semibold max-md:col-start-2 max-md:row-start-1 max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
                   {identity.number ?? NO_INVOICE_NUMBER}
                 </span>
-                <span className="text-[var(--cc-tx-2)]">
+                <span className="text-[var(--cc-tx-2)] max-md:col-start-3 max-md:row-start-1 max-md:text-right">
                   {identity.date ? ccInv(identity.date, item.txn_date) : ""}
                 </span>
-                <span className="truncate">{identity.service ?? ""}</span>
-                <span className="truncate font-semibold">
+                <span className="truncate max-md:hidden">
+                  {identity.service ?? ""}
+                </span>
+                <span className="truncate font-semibold max-md:col-start-2 max-md:row-start-2 max-md:min-w-0">
                   {candidate.client_name}
                   {suggested && (
                     <span className="ml-2 rounded bg-[var(--cc-pill)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--cc-ink)]">
@@ -198,13 +200,13 @@ function CandidateGroup({
                     </span>
                   )}
                 </span>
-                <span className="text-right font-medium">
+                <span className="text-right font-medium max-md:col-start-3 max-md:row-start-2">
                   <CcAmount value={candidate.invoice_amount_idr} />
                 </span>
                 {candidate.reasons.length > 0 && (
                   <span
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
-                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere] max-md:col-span-2"
+                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere] max-md:col-span-2 max-md:row-start-3"
                   >
                     {candidate.reasons.join(" · ")}
                   </span>
@@ -371,17 +373,20 @@ export function OpenedTransfer({
       <div
         className={
           table
-            ? "flex min-h-0 flex-1 flex-col px-7 py-5"
-            : "flex min-h-0 flex-1 flex-col px-7 pb-6 pt-[26px]"
+            ? "flex min-h-0 flex-1 flex-col px-7 py-5 max-md:px-4"
+            : "flex min-h-0 flex-1 flex-col px-7 pb-6 pt-[26px] max-md:px-4"
         }
       >
         {table && (
-          <div className="grid flex-none grid-cols-[1fr_auto] items-center gap-5 rounded-[12px] bg-[var(--cc-wash)] px-[22px] py-3">
-            <div>
+          <div
+            data-testid="cc-bank-box"
+            className="grid flex-none grid-cols-[1fr_auto] items-center gap-5 rounded-[12px] bg-[var(--cc-wash)] px-[22px] py-3 max-[480px]:grid-cols-1 max-[480px]:gap-2 max-[480px]:px-4"
+          >
+            <div className="min-w-0">
               <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
                 From the bank
               </p>
-              <p className="text-sm font-bold">
+              <p data-testid="cc-bank-memo" className="text-sm font-bold [overflow-wrap:anywhere]">
                 {item.description || "(no memo)"}
               </p>
               <p className="text-sm text-[var(--cc-tx-2)]">

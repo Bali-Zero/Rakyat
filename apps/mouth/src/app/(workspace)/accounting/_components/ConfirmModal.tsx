@@ -11,6 +11,7 @@ import { EXACT_TOLERANCE_IDR, fxTolerance, signedRp } from "./fxDifference";
 import {
   accountingMessage,
   CONFIRM_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
 } from "./accountingMessages";
 import { useUndoToast } from "./useUndoToast";
@@ -252,7 +253,11 @@ export function ConfirmModal({
             : " Paid in full, a case waiting for payment moves to On Process."}
         </p>
         <p data-testid="confirm-email-note" className="mt-2 text-sm font-medium">
-          {historical ? NO_EMAIL_NOTE : CONFIRM_EMAIL_NOTE}
+          {historical
+            ? NO_EMAIL_NOTE
+            : newStatus === "paid"
+              ? CONFIRM_EMAIL_NOTE
+              : PART_PAYMENT_EMAIL_NOTE}
         </p>
         {failure && (
           <p role="alert" className="mt-3 text-sm text-[var(--state-danger)]">

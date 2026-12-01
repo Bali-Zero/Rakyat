@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CashReceiptForm } from "../_components/CashReceiptForm";
+import { CASH_EMAIL_NOTE } from "../_components/accountingMessages";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
@@ -59,9 +60,7 @@ describe("CashReceiptForm", () => {
     expect(dialog).toHaveTextContent("Client");
     expect(dialog).toHaveTextContent("INV-1");
     expect(dialog).toHaveTextContent("Rp");
-    expect(dialog).toHaveTextContent(
-      "The client gets a 'payment received' email.",
-    );
+    expect(dialog).toHaveTextContent(CASH_EMAIL_NOTE);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.createCashReceipt).not.toHaveBeenCalled();
@@ -74,6 +73,26 @@ describe("CashReceiptForm", () => {
     });
     confirmStep();
     await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+  });
+
+  it("states the email as a rule on completing the invoice, for a part and a full amount", async () => {
+    await ready();
+    fireEvent.change(screen.getByLabelText("Amount IDR"), {
+      target: { value: "50" },
+    });
+    step();
+    const part = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    // the backend re-reads the balance under lock, so a part payment here can still complete it
+    expect(part).toHaveTextContent(CASH_EMAIL_NOTE);
+    expect(part).not.toHaveTextContent("No email yet");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.change(screen.getByLabelText("Amount IDR"), {
+      target: { value: "100" },
+    });
+    step();
+    const full = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    expect(full).toHaveTextContent(CASH_EMAIL_NOTE);
+    expect(full).not.toHaveTextContent("No email yet");
   });
 
   it("keeps the UUID and form data for an ambiguous retry, then reports the receipt", async () => {

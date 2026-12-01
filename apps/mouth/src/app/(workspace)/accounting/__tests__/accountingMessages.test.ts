@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   accountingMessage,
+  CASH_EMAIL_NOTE,
+  CONFIRM_EMAIL_NOTE,
   GENERIC_ERROR,
+  NO_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
 } from "../_components/accountingMessages";
 
 // Real texts of the accounting routers and services (placeholders for ids and amounts).
@@ -163,6 +167,43 @@ describe("accountingMessage", () => {
     expect(sentence).not.toMatch(/bank transaction|practice|invoice \d/i);
   });
 
+  it("a reordered-statement refusal is not told as already uploaded", () => {
+    const sentence = accountingMessage(
+      new Error(
+        "this statement lists a day's transactions in a different order than the statement already stored; nothing was imported",
+      ),
+    );
+    expect(sentence).toBe(
+      "This statement lists a day in a different order than the one already uploaded, so nothing was imported. Upload the bank's original PDF for the whole period, or ask Zero.",
+    );
+    expect(accountingMessage(new Error("statement already stored"))).toBe(
+      "This statement was already stored, so nothing was imported.",
+    );
+  });
+
+  it("a 401 is a session sentence before any text pattern", () => {
+    const err = Object.assign(new Error("Could not validate credentials"), {
+      statusCode: 401,
+    });
+    expect(accountingMessage(err)).toBe("Your session expired. Sign in again.");
+    expect(
+      accountingMessage(new Error("Could not validate credentials")),
+    ).toContain("Google Sheets");
+    const other = Object.assign(new Error("Could not validate credentials"), {
+      statusCode: 403,
+    });
+    expect(accountingMessage(other)).not.toContain("session expired");
+  });
+
+  it("an unset bank format is said so; an invoice without an amount keeps its own sentence", () => {
+    expect(
+      accountingMessage(new Error("BankConfig has no usable amount mode")),
+    ).toBe("This bank statement format isn't set up yet. Ask Zero.");
+    expect(accountingMessage(new Error("invoice 3 has no usable amount"))).toBe(
+      "That invoice has no usable amount. Ask Zero.",
+    );
+  });
+
   it("keeps the cash receipt sentences that are already plain", () => {
     const text = "Select an issuing company.";
     expect(accountingMessage(new Error(text))).toBe(text);
@@ -178,5 +219,25 @@ describe("accountingMessage", () => {
     expect(accountingMessage(err)).toBe(
       "Something went wrong. Reload the page and try again; if it happens again, tell Zero.",
     );
+  });
+});
+
+describe("email lines promise only what the listener sends", () => {
+  it("never promises the client an email without an address on file", () => {
+    for (const note of [CONFIRM_EMAIL_NOTE, CASH_EMAIL_NOTE]) {
+      expect(note).toMatch(/client if they have an email address on file/);
+      expect(note).not.toMatch(/The client and the team get/);
+    }
+    expect(PART_PAYMENT_EMAIL_NOTE).not.toMatch(/the client gets/i);
+  });
+
+  it("states the cash email as a rule on completing the invoice, not as a promise", () => {
+    expect(CASH_EMAIL_NOTE).toMatch(/^If this cash completes the invoice/);
+    expect(CASH_EMAIL_NOTE).toMatch(/A part payment sends no email\.$/);
+  });
+
+  it("keeps the no-email line of the historical mode (innocence)", () => {
+    expect(NO_EMAIL_NOTE).toBe("No email will be sent.");
+    expect(PART_PAYMENT_EMAIL_NOTE).toMatch(/^No email yet/);
   });
 });

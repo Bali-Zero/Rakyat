@@ -219,7 +219,9 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
               {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
               {date}.
             </p>
-            <p className="mt-3 text-sm font-medium">{CASH_EMAIL_NOTE}</p>
+            <p className="mt-3 text-sm font-medium">
+              {CASH_EMAIL_NOTE}
+            </p>
             <div className="mt-6 flex justify-end gap-2">
               <Button
                 variant="outline"

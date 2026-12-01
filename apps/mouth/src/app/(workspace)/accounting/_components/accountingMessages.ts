@@ -10,11 +10,15 @@ export const LINK_NOTE =
   "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can reopen it later.";
 
 export const CONFIRM_EMAIL_NOTE =
-  "The client and the team get a 'payment received' email.";
+  "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
 
 export const NO_EMAIL_NOTE = "No email will be sent.";
 
-export const CASH_EMAIL_NOTE = "The client gets a 'payment received' email.";
+export const CASH_EMAIL_NOTE =
+  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
+
+export const PART_PAYMENT_EMAIL_NOTE =
+  "No email yet: the 'payment received' email goes out when the invoice is paid in full.";
 
 export const HISTORICAL_LABEL = "Record without emails (old payments)";
 
@@ -121,6 +125,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [
     /does not belong to practice/i,
     "That invoice does not belong to this case. Pick the invoice again.",
+  ],
+  [
+    /BankConfig has no usable amount mode/i,
+    `This bank statement format isn't set up yet. ${ASK_ZERO}`,
   ],
   [/has no usable amount/i, `That invoice has no usable amount. ${ASK_ZERO}`],
   [
@@ -230,6 +238,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "The statement could not be saved. Try again; if it happens again, tell Zero.",
   ],
   [
+    /in a different order than the statement already stored/i,
+    `This statement lists a day in a different order than the one already uploaded, so nothing was imported. Upload the bank's original PDF for the whole period, or ask Zero.`,
+  ],
+  [
     /statement already stored/i,
     "This statement was already stored, so nothing was imported.",
   ],
@@ -287,6 +299,9 @@ export function accountingMessage(
     Object.prototype.hasOwnProperty.call(BY_CODE, code)
   )
     return BY_CODE[code];
+  const status = err as { statusCode?: unknown; status?: unknown } | null;
+  if (status?.statusCode === 401 || status?.status === 401)
+    return "Your session expired. Sign in again.";
   const text = err instanceof Error ? err.message : "";
   if (AS_WRITTEN.test(text)) return text;
   for (const [pattern, sentence] of BY_TEXT) {
