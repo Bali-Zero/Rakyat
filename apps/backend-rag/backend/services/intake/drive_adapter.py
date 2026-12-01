@@ -74,6 +74,8 @@ it the run stops, loudly, ``disk_hold=1``); a file Drive no longer serves is ``m
 from __future__ import annotations
 
 import contextlib
+import errno
+import hashlib
 import json
 import logging
 import math
@@ -156,8 +158,49 @@ _REENQUEUE_PAUSE_S = 0.25
 
 
 def _local_blob_path(file_id: str, file_name: str) -> Path:
+    """Keep fitting leaves as they are; shorten longer ones to at most 255 filesystem bytes."""
     safe_name = file_name.replace("/", "_") if file_name else file_id
-    return _BLOB_ROOT / file_id[:2] / f"{file_id}__{safe_name}"
+    leaf = f"{file_id}__{safe_name}"
+    try:
+        fits = len(os.fsencode(leaf)) <= 255
+    except UnicodeEncodeError:
+        fits = False
+    if not fits:
+        def encodable(value: str) -> str:
+            result = []
+            for char in value:
+                try:
+                    os.fsencode(char)
+                except UnicodeEncodeError:
+                    char = "_"
+                result.append(char)
+            return "".join(result)
+
+        file_id = encodable(file_id).replace("/", "_")
+        safe_name = encodable(safe_name)
+        suffix = Path(safe_name).suffix
+        if not 1 <= len(os.fsencode(suffix)) <= 16 or " " in suffix:
+            suffix = ""
+        stem = safe_name[: -len(suffix)] if suffix else safe_name
+        digest = hashlib.sha256(os.fsencode(safe_name)).hexdigest()[:8]
+        tail = f"~{digest}{suffix}"
+        budget = 255 - len(os.fsencode(f"{file_id}__{tail}"))
+        if budget < 0:
+            tail = f"~{digest}"
+            budget = 255 - len(os.fsencode(f"{file_id}__{tail}"))
+        if budget < 0:
+            prefix = hashlib.sha256(os.fsencode(file_id)).hexdigest()[:40]
+            leaf = f"{prefix}__~{digest}{suffix}"
+        else:
+            head = []
+            for char in stem:
+                size = len(os.fsencode(char))
+                if size > budget:
+                    break
+                head.append(char)
+                budget -= size
+            leaf = f"{file_id}__{''.join(head)}{tail}"
+    return _BLOB_ROOT / file_id[:2] / leaf
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -396,6 +439,11 @@ def _failure_summary(exc: BaseException) -> str:
     NEVER its message or its traceback text: both can carry a file or folder name.
     """
     parts = [type(exc).__name__]
+    error_number = (
+        f"errno={exc.errno} ({errno.errorcode.get(exc.errno, 'UNKNOWN')})"
+        if isinstance(exc, OSError) and type(exc.errno) is int
+        else None
+    )
     status = _http_status(exc)
     if status is not None:
         parts.append(f"status={status}")
@@ -408,6 +456,8 @@ def _failure_summary(exc: BaseException) -> str:
     frames = traceback.extract_tb(exc.__traceback__)
     if frames:
         parts.append(f"at {Path(frames[-1].filename).name}:{frames[-1].lineno}")
+    if error_number:
+        parts.append(error_number)
     return " ".join(parts)
 
 
