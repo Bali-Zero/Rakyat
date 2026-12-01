@@ -26,7 +26,8 @@ vi.mock("next/link", () => ({
   }) => <a href={href}>{children}</a>,
 }));
 
-import AgentMarginPage, { flagReasons } from "../page";
+import AgentMarginPage from "../page";
+import { flagReasons } from "../flagReasons";
 
 const totals = (over = {}) => ({
   count: 1,
@@ -114,6 +115,54 @@ describe("the agent margin page", () => {
     await waitFor(() =>
       expect(getAgentMargin).toHaveBeenLastCalledWith("2026-01-05", to),
     );
+  });
+
+  it("takes today's date in UTC, as the endpoint does", async () => {
+    // 00:30 in Bali is still the previous day on the server's clock
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T16:30:00Z"));
+    try {
+      getAgentMargin.mockResolvedValue(data());
+      render(<AgentMarginPage />);
+      await screen.findByTestId("agent-totals");
+      expect(getAgentMargin).toHaveBeenCalledWith("2026-10-06", "2026-12-01");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never shows the numbers of another period: hidden while the new one loads", async () => {
+    let answer!: (value: unknown) => void;
+    getAgentMargin
+      .mockResolvedValueOnce(data())
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    render(<AgentMarginPage />);
+    await screen.findByTestId("agent-totals");
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "2026-01-05" },
+    });
+    expect(screen.queryByTestId("agent-totals")).toBeNull();
+    expect(screen.getByTestId("agent-loading")).toBeInTheDocument();
+    answer(data());
+    expect(await screen.findByTestId("agent-totals")).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-loading")).toBeNull();
+  });
+
+  it("an inverted or empty period shows no numbers and asks for a valid range", async () => {
+    getAgentMargin.mockResolvedValue(data());
+    render(<AgentMarginPage />);
+    await screen.findByTestId("agent-totals");
+    const calls = getAgentMargin.mock.calls.length;
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "2099-01-01" },
+    });
+    expect(screen.queryByTestId("agent-totals")).toBeNull();
+    expect(
+      screen.getByText("Pick a start date on or before the end date."),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "" } });
+    expect(screen.queryByTestId("agent-totals")).toBeNull();
+    expect(getAgentMargin.mock.calls.length).toBe(calls);
   });
 
   it("one card per week, newest first, only the newest open", async () => {

@@ -12,8 +12,8 @@ import type {
   OwnerAgentWeek,
 } from "@/types/owner-cashout";
 import { Money } from "@balizero/core";
-import { formatIDR } from "@balizero/core/utils";
 import { useOwnerGate } from "@/lib/auth/use-owner-gate";
+import { flagReasons } from "./flagReasons";
 
 /** Dashboard panel recipe, as the other owner pages. */
 const PANEL: React.CSSProperties = {
@@ -25,28 +25,15 @@ const DEFAULT_WEEKS = 8;
 const GRID =
   "grid grid-cols-2 gap-x-3 gap-y-1 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(0,1fr))] md:gap-y-0";
 
-const isoDay = (d: Date) => d.toLocaleDateString("sv-SE");
+const DAY_MS = 86_400_000;
 
+/** Today in UTC and eight weeks before it: the endpoint's own default on the server's clock. */
 function defaultPeriod(): { from: string; to: string } {
-  const to = new Date();
-  const from = new Date(to);
-  from.setDate(from.getDate() - DEFAULT_WEEKS * 7);
-  return { from: isoDay(from), to: isoDay(to) };
-}
-
-/** The plain reasons a row is flagged, in words. */
-export function flagReasons(row: OwnerAgentRow): string[] {
-  const reasons: string[] = [];
-  if (row.negative_margin) reasons.push("Margin below zero");
-  if (row.sheet_differs)
-    reasons.push(
-      `The sheet says ${formatIDR(row.sheet_margin_idr)}, the numbers give ${formatIDR(row.margin_idr)}`,
-    );
-  if (row.pnbp_unusual && row.usual_pnbp_idr !== null)
-    reasons.push(
-      `PNBP ${formatIDR(row.pnbp_idr)}, usually ${formatIDR(row.usual_pnbp_idr)} for this service`,
-    );
-  return reasons;
+  const to = new Date().toISOString().slice(0, 10);
+  const from = new Date(Date.parse(`${to}T00:00:00Z`) - DEFAULT_WEEKS * 7 * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+  return { from, to };
 }
 
 const costs = (
@@ -187,35 +174,43 @@ function WeekCard({
 }
 
 function AgentMarginInner() {
-  const initial = defaultPeriod();
+  const [initial] = useState(defaultPeriod);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
-  const [data, setData] = useState<OwnerAgentMargin | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Each answer carries the period it was asked for, so nothing of another period is shown.
+  const [result, setResult] = useState<{ key: string; data: OwnerAgentMargin } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const valid = Boolean(from && to && from <= to);
+  const key = `${from}|${to}`;
 
   useEffect(() => {
-    if (!from || !to || from > to) return;
+    if (!valid) return;
     let current = true;
-    setLoading(true);
-    setError(null);
     api
       .getAgentMargin(from, to)
-      .then((result) => current && setData(result))
+      .then((answer) => {
+        if (!current) return;
+        setResult({ key, data: answer });
+        setFailure((f) => (f?.key === key ? null : f));
+      })
       .catch((e: unknown) => {
         if (!current) return;
-        setData(null);
-        setError(
-          (e as { code?: string } | null)?.code === "agent_not_configured"
-            ? "This page is not set up yet. Ask Zero to set the agent in the settings."
-            : "The page could not be loaded. Reload and try again; if it happens again, tell Zero.",
-        );
-      })
-      .finally(() => current && setLoading(false));
+        setFailure({
+          key,
+          message:
+            (e as { code?: string } | null)?.code === "agent_not_configured"
+              ? "This page is not set up yet. Ask Zero to set the agent in the settings."
+              : "The page could not be loaded. Reload and try again; if it happens again, tell Zero.",
+        });
+      });
     return () => {
       current = false;
     };
-  }, [from, to]);
+  }, [from, to, key, valid]);
+
+  const data = valid && result?.key === key ? result.data : null;
+  const error = valid && failure?.key === key ? failure.message : null;
+  const loading = valid && !data && !error;
 
   const totals = data?.totals;
   const percent =
@@ -233,7 +228,7 @@ function AgentMarginInner() {
           <ArrowLeft size={14} /> Owner Cashout
         </Link>
         <h1 className="mt-2 text-2xl font-bold text-[var(--bz-text-1)]">
-          {data?.label ?? "Agent"}: margin
+          {result?.data.label ?? "Agent"}: margin
         </h1>
       </div>
 
@@ -270,8 +265,18 @@ function AgentMarginInner() {
         </div>
       )}
 
-      {!error && loading && !data && (
-        <div className="h-24 animate-pulse rounded-xl" style={PANEL} />
+      {!valid && (
+        <p className="text-sm text-[var(--state-warning)]">
+          Pick a start date on or before the end date.
+        </p>
+      )}
+
+      {loading && (
+        <div
+          data-testid="agent-loading"
+          className="h-24 animate-pulse rounded-xl"
+          style={PANEL}
+        />
       )}
 
       {data && totals && (
