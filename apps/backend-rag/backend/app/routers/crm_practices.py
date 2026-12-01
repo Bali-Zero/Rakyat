@@ -3176,6 +3176,7 @@ async def add_required_document(
     practice_id: int = Path(..., gt=0),
     doc: RequiredDocumentCreate = Body(...),
     current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """Add a required document to a practice (team member only).
@@ -3184,84 +3185,80 @@ async def add_required_document(
     - Admin users: can add required documents to any practice
     - Team members: can only add required documents to practices they
       created or are assigned to (mirrors update_practice; crm-mutation-scope)
+
+    The practice is locked before access is decided, as for the one-click add and the situation
+    answer: every writer of a slot takes the practice first. A document that is already on the
+    practice is never rewritten: the answer is 409 ``already_on_practice``.
     """
     try:
         async with db_pool.acquire() as conn:
-            # Check if practice exists + fetch ownership fields for the RBAC gate below
-            practice = await conn.fetchrow(
-                "SELECT id, client_id, created_by, assigned_to FROM practices WHERE id = $1",
+            async with _practice_locked_for_write(
+                conn,
                 practice_id,
-            )
-            if not practice:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, practice.get("created_by"), practice.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
+                current_user,
+                session_user,
+                "You don't have permission to add required documents to this practice",
+            ):
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO practice_required_documents
+                    (practice_id, document_type, document_label, description, is_required,
+                     created_by)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    ON CONFLICT (practice_id, document_type) DO NOTHING
+                    RETURNING *
+                    """,
                     practice_id,
-                    current_user,
-                    "You don't have permission to add required documents to this practice",
+                    doc.document_type,
+                    doc.document_label,
+                    doc.description,
+                    doc.is_required,
+                    current_user.get("email", "system"),
+                )
+                if row is None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "already_on_practice",
+                            "message": "This document is already on the practice.",
+                        },
+                    )
+
+                # Mark practice as needing client notification
+                await conn.execute(
+                    """
+                    UPDATE practices
+                    SET client_notification_sent = FALSE,
+                        updated_at = NOW()
+                    WHERE id = $1
+                    """,
+                    practice_id,
                 )
 
-            # Insert required document
-            row = await conn.fetchrow(
-                """
-                INSERT INTO practice_required_documents
-                (practice_id, document_type, document_label, description, is_required, created_by)
-                VALUES ($1, $2, $3, $4, $5, $6)
-                ON CONFLICT (practice_id, document_type) DO UPDATE SET
-                    document_label = EXCLUDED.document_label,
-                    description = EXCLUDED.description,
-                    is_required = EXCLUDED.is_required,
-                    updated_at = NOW()
-                RETURNING *
-                """,
-                practice_id,
-                doc.document_type,
-                doc.document_label,
-                doc.description,
-                doc.is_required,
-                current_user.get("email", "system"),
-            )
-
-            # Mark practice as needing client notification
-            await conn.execute(
-                """
-                UPDATE practices
-                SET client_notification_sent = FALSE,
-                    updated_at = NOW()
-                WHERE id = $1
-                """,
-                practice_id,
-            )
-
-            logger.info(
-                f"Added required document to practice {practice_id}",
-                extra={
-                    "practice_id": practice_id,
-                    "doc_id": row["id"],
-                },
-            )
-
-            await invalidate_cache("zantara:crm_practices_stats:*")
-            return {
-                "id": row["id"],
-                "practice_id": row["practice_id"],
-                "document_type": row["document_type"],
-                "document_label": row["document_label"],
-                "description": row["description"],
-                "is_required": row["is_required"],
-                "uploaded_by_client": row["uploaded_by_client"],
-                "uploaded_file_id": row["uploaded_file_id"],
-                "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
-                "client_notes": row["client_notes"],
-                "team_member_notes": row["team_member_notes"],
-                "status": row["status"],
-                "created_at": row["created_at"].isoformat(),
-                "updated_at": row["updated_at"].isoformat(),
-            }
+        logger.info(
+            f"Added required document to practice {practice_id}",
+            extra={
+                "practice_id": practice_id,
+                "doc_id": row["id"],
+            },
+        )
+        await invalidate_cache("zantara:crm_practices_stats:*")
+        return {
+            "id": row["id"],
+            "practice_id": row["practice_id"],
+            "document_type": row["document_type"],
+            "document_label": row["document_label"],
+            "description": row["description"],
+            "is_required": row["is_required"],
+            "uploaded_by_client": row["uploaded_by_client"],
+            "uploaded_file_id": row["uploaded_file_id"],
+            "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
+            "client_notes": row["client_notes"],
+            "team_member_notes": row["team_member_notes"],
+            "status": row["status"],
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
     except HTTPException:
         raise
     except Exception as e:

@@ -220,6 +220,7 @@ class TestCrmPracticesLogs:
         }
         conn.fetchrow = AsyncMock(side_effect=[practice, doc_row])
         conn.execute = AsyncMock()
+        conn.fetchval = AsyncMock(return_value=1)  # the visibility recheck sees it
         with (
             caplog.at_level(logging.INFO),
             patch("backend.app.routers.crm_practices.invalidate_cache", new=AsyncMock()),
@@ -228,6 +229,7 @@ class TestCrmPracticesLogs:
                 practice_id=1,
                 doc=RequiredDocumentCreate(document_type=FAKE_DOCTYPE, document_label="x"),
                 current_user=admin_user,
+                session_user=admin_user,
                 db_pool=pool,
             )
         text = _assert_clean(caplog, FAKE_DOCTYPE)
