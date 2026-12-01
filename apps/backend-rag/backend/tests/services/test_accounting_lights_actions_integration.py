@@ -1128,6 +1128,39 @@ async def test_link_outcome_reports_the_excess_over_the_allowed_ceiling_and_the_
     assert (past.allowed, past.excess_idr) == (False, 1)
 
 
+async def test_the_list_is_one_statement_and_a_newest_row_that_is_not_an_ignore_gives_no_note(
+    db,
+) -> None:
+    from backend.services.accounting.cashout_service import list_bank_transactions
+    from backend.services.accounting.reconcile_service import REOPEN_NOTE
+
+    conn, _ = db
+    txid = await _bank(conn)
+    await ignore_transaction(conn, bank_txn_id=txid, reason="bunga bank", ignored_by=WHO)
+
+    calls: list[str] = []
+
+    class Spy:
+        async def fetch(self, sql, *args):
+            calls.append(sql)
+            return await conn.fetch(sql, *args)
+
+    rows = await list_bank_transactions(Spy(), reconciled_status="ignored")
+    assert len(calls) == 1  # rows and notes share one statement, so one snapshot
+    assert [r["ignore_note"] for r in rows] == ["bunga bank"]
+
+    # a status that still reads ignored while the newest log row is another action's: no note
+    await conn.execute(
+        "INSERT INTO reconciliation_log (bank_txn_id, confirmed_by, confirmed_at, amount_applied_idr, note)"
+        " VALUES ($1, $2, now(), 0, $3)",
+        txid,
+        WHO,
+        REOPEN_NOTE,
+    )
+    rows = await list_bank_transactions(Spy(), reconciled_status="ignored")
+    assert [r["ignore_note"] for r in rows] == [None]
+
+
 async def test_the_linked_and_ignored_list_carries_the_latest_ignore_reason_only_for_ignored(
     db,
 ) -> None:

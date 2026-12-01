@@ -17,7 +17,7 @@ import { ConfirmModal } from "./ConfirmModal";
 import { useDoneToday } from "./DoneTodaySection";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
 import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
-import { useUndoToast } from "./useUndoToast";
+import { dismissUndoToasts, useUndoToast } from "./useUndoToast";
 import { OpenedTransfer, type CandidatePick } from "./OpenedTransfer";
 import {
   ReconciliationTabs,
@@ -306,6 +306,7 @@ export function ReconciliationInbox({
   const openIgnore = (txnId: number) => {
     if (!lock.isFree()) return;
     if (ignoreRef.current?.txnId === txnId) return;
+    dismissUndoToasts();
     setRowError(null);
     setIgnoreForm({ txnId, reason: "" });
   };

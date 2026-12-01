@@ -4,18 +4,29 @@ import { useToast } from "@/components/ui/toast";
 /** How long the way back stays on screen. */
 export const UNDO_TOAST_MS = 10_000;
 
-export const FINISH_FIRST_NOTE =
-  "Finish the open dialog first, then press the button again.";
+type Live = { valid: boolean; dismiss: () => void };
+const live = new Set<Live>();
+
+/**
+ * Every undo toast goes away, and its button stops working, as soon as a new accounting write
+ * starts or a dialog opens: a way back that is offered must be the one for the last thing done.
+ * The persistent way back stays on Done today and on Justified.
+ */
+export function dismissUndoToasts(): void {
+  for (const entry of live) {
+    entry.valid = false;
+    entry.dismiss();
+  }
+  live.clear();
+}
 
 /**
  * A toast that says what happened and carries the button that takes it back ("Payment confirmed
- * — Undo"). The button runs the caller's undo once: a second press while it is running does
- * nothing. When the screen cannot take it now (the undo answers `false`, e.g. another dialog
- * holds the write lock) nothing is consumed: the toast stays, a short note says why, and the
- * button works again as soon as the screen is free.
+ * — Undo"). The button works at most once; while a write is pending the caller's undo answers
+ * `false` and nothing happens (the button can be pressed again).
  */
 export function useUndoToast() {
-  const { toast, dismiss, warning } = useToast();
+  const { toast, dismiss } = useToast();
   return useCallback(
     (
       title: string,
@@ -24,7 +35,9 @@ export function useUndoToast() {
       description?: string,
     ) => {
       let running = false;
-      const id: string = toast({
+      let id = "";
+      const entry: Live = { valid: true, dismiss: () => dismiss(id) };
+      id = toast({
         title,
         description,
         variant: "slip",
@@ -32,16 +45,16 @@ export function useUndoToast() {
         action: {
           label,
           onClick: () => {
-            if (running) return;
+            if (running || !entry.valid) return;
             running = true;
             void (async () => {
               try {
                 const result = await onUndo();
                 if (result === false) {
                   running = false;
-                  warning(FINISH_FIRST_NOTE);
                   return;
                 }
+                live.delete(entry);
                 dismiss(id);
               } catch {
                 running = false;
@@ -50,7 +63,8 @@ export function useUndoToast() {
           },
         },
       });
+      live.add(entry);
     },
-    [toast, dismiss, warning],
+    [toast, dismiss],
   );
 }

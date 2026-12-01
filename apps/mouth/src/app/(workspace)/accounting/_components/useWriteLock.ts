@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { dismissUndoToasts } from "./useUndoToast";
 
 export function useWriteLock() {
   const pendingRef = useRef(false);
@@ -23,6 +24,7 @@ export function useWriteLock() {
   const tryOpenDialog = useCallback((): boolean => {
     if (pendingRef.current || dialogRef.current) return false;
     dialogRef.current = true;
+    dismissUndoToasts();
     sync();
     return true;
   }, [sync]);
@@ -38,6 +40,7 @@ export function useWriteLock() {
   const run = useCallback(
     async (fn: () => Promise<unknown>): Promise<boolean> => {
       pendingRef.current = true;
+      dismissUndoToasts();
       sync();
       try {
         await fn();

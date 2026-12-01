@@ -222,7 +222,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
     `Export to Google Sheets is not ready. ${ASK_ZERO}`,
   ],
   [
-    /statement|Permata|CIMB|file line|unreadable as CSV|not a readable PDF|valid UTF-8|byte order mark|Post Date|bank_code|Balance column|opening balance|closing balance|posting (date|time)|transaction history|cannot parse|not a plain decimal|header|no transactions|row has both|delimiter/i,
+    /statement|Permata|CIMB|file line|unreadable as CSV|not a readable PDF|valid UTF-8|byte order mark|Post Date|bank_code|Balance column|rows do not add up|opening balance does not follow|opening balance|closing balance|posting (date|time)|transaction history|cannot parse|not a plain decimal|header|no transactions|row has both|delimiter/i,
     PLAIN_STATEMENT,
   ],
   // access, session, network
@@ -233,6 +233,14 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [
     /Authentication required/i,
     "Your session ended. Sign in again, then retry.",
+  ],
+  [
+    /runs in a transaction of its own/i,
+    "The action could not start safely. Reload the page and try again.",
+  ],
+  [
+    /invalid reconciled_status/i,
+    "That list filter is not valid. Reload the page and try again.",
   ],
   [
     /Request timeout/i,
@@ -263,5 +271,18 @@ export function accountingMessage(
   for (const [pattern, sentence] of BY_TEXT) {
     if (pattern.test(text)) return sentence;
   }
-  return fallback;
+  return safePassThrough(text) ?? fallback;
+}
+
+/**
+ * An unknown server sentence is shown as it is only when it cannot carry anything internal: no
+ * digit, underscore or slash, no all-caps token of three letters or more, under 200 characters.
+ */
+export function safePassThrough(text: string): string | null {
+  const t = text.trim();
+  if (t.length < 3 || t.length >= 200) return null;
+  if (!/[A-Za-z]{3}/.test(t)) return null;
+  if (/[0-9_/\\]/.test(t) || /\b[A-Z]{3,}\b/.test(t)) return null;
+  const first = t.charAt(0).toUpperCase() + t.slice(1);
+  return `${/[.!?]$/.test(first) ? first : `${first}.`} If it happens again, tell Zero.`;
 }
