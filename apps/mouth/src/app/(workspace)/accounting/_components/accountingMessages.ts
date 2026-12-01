@@ -10,15 +10,15 @@ export const LINK_NOTE =
   "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can reopen it later.";
 
 export const CONFIRM_EMAIL_NOTE =
-  "The client and the team get a 'payment received' email.";
+  "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
 
 export const NO_EMAIL_NOTE = "No email will be sent.";
 
 export const CASH_EMAIL_NOTE =
-  "The client and the team get a 'payment received' email.";
+  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
 
 export const PART_PAYMENT_EMAIL_NOTE =
-  "No email yet: the client gets the 'payment received' email when the invoice is paid in full.";
+  "No email yet: the 'payment received' email goes out when the invoice is paid in full.";
 
 export const HISTORICAL_LABEL = "Record without emails (old payments)";
 

@@ -45,7 +45,59 @@ function renderChoose() {
   );
 }
 
+function renderLong() {
+  const longRef = "REF".concat("0123456789".repeat(8));
+  return render(
+    <OpenedTransfer
+      situation="choose"
+      item={inboxItem({ amount_idr: 3300000, open_candidates: 1, description: longRef })}
+      rowsCount={2}
+      candidates={{
+        txn_id: 1,
+        transfer_amount_idr: 3300000,
+        candidates: [
+          candidate({
+            invoice_amount_idr: 3300000,
+            invoice_number: "INV-".concat("9".repeat(40)),
+            client_name: "CONTOH ".concat("PANJANG".repeat(12)),
+          }),
+        ],
+        recorded_candidates: [],
+      }}
+      loading={false}
+      failed={false}
+      pair={false}
+      nothing={false}
+      pick={null}
+      ignoreForm={null}
+      reasonOk={false}
+      locked={false}
+      rowError={null}
+      onRetry={noop}
+      onChooseAnother={noop}
+      onPick={noop}
+      onConfirm={noop}
+      onLink={noop}
+      onSkip={noop}
+      onIgnore={noop}
+      onIgnoreReason={noop}
+      onSendIgnore={noop}
+      onCancelIgnore={noop}
+    />,
+  );
+}
+
 describe("choose panel on a phone", () => {
+  it("breaks a long bank reference, a long invoice number and truncates a long client", () => {
+    renderLong();
+    expect(screen.getByTestId("cc-bank-memo")).toHaveClass("[overflow-wrap:anywhere]");
+    const cells = Array.from(screen.getByTestId("cc-cand-11").children) as HTMLElement[];
+    const number = cells.find((c) => c.textContent?.startsWith("INV-9999"));
+    const client = cells.find((c) => c.textContent?.startsWith("CONTOH PANJANG"));
+    expect(number).toHaveClass("max-md:[overflow-wrap:anywhere]", "max-md:min-w-0");
+    expect(client).toHaveClass("truncate", "max-md:min-w-0");
+  });
+
   it("stacks the bank box and its amount under 480px, with no fixed width", () => {
     renderChoose();
     const box = screen.getByTestId("cc-bank-box");

@@ -386,7 +386,7 @@ export function OpenedTransfer({
               <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
                 From the bank
               </p>
-              <p className="text-sm font-bold">
+              <p data-testid="cc-bank-memo" className="text-sm font-bold [overflow-wrap:anywhere]">
                 {item.description || "(no memo)"}
               </p>
               <p className="text-sm text-[var(--cc-tx-2)]">
