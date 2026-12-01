@@ -109,6 +109,8 @@ def test_every_answer_of_a_condition_is_in_the_closed_list_of_its_key() -> None:
     for q in data["questions"]:
         assert len(q["answers"]) >= 2 and q["fact_of"] in {"person", "company", "practice"}
         assert len(closed[q["key"]]) == len(q["answers"])
+        for answer in q["answers"]:
+            assert isinstance(answer["label"], str) and answer["label"].strip(), (q["key"], answer)
     for row in data["conditions"]:
         for cond in row["conditions"]:
             assert cond["answers"], row

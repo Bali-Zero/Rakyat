@@ -585,6 +585,41 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "put_practice_situation",
+   "target": "logger.error",
+   "message": "'Failed to answer the situation: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_situation",
+   "target": "logger.info",
+   "message": "'Situation answered on practice %s: %s slots added'",
+   "args": [
+    "practice_id",
+    "len(added)"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_situation",
+   "target": "logger.warning",
+   "message": "'Situation answer on practice %s: stats cache not invalidated (%s)'",
+   "args": [
+    "practice_id",
+    "type(cache_error).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "regenerate_invoice",
    "target": "logger.error",
    "message": "'Failed to regenerate invoice for practice %s: %s'",

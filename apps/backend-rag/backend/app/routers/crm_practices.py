@@ -65,7 +65,7 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
-from backend.services.crm.practice_situation import situation_for_practice
+from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 from backend.services.crm.practice_state_machine import (
     OPEN_INQUIRY_TYPE_CODE,
     STATES_WITHOUT_SERVICE,
@@ -3419,6 +3419,83 @@ async def get_practice_situation(
         raise
     except Exception as e:
         logger.error("Failed to get practice situation: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class SituationAnswer(BaseModel):
+    value: str = Field(min_length=1, max_length=100)
+
+
+@router.put("/{practice_id}/situation/{key}", dependencies=[Depends(visible_process_target)])
+async def put_practice_situation(
+    practice_id: int = Path(..., gt=0),
+    key: str = Path(..., pattern=r"^[a-z][a-z0-9_]{1,39}$"),
+    payload: SituationAnswer = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Confirm one answer about the case; the card rows it turns on become slots (admin, creator
+    or assignee). An answer adds, it never removes: slots that no longer apply are reported.
+
+    The practice is locked before access is decided: visibility and ownership are read on the
+    locked row, so a reassignment committed while the request waited is seen.
+
+    A request that is not well-formed (a key that is not a lowercase identifier, a body without a
+    string ``value`` of 1 to 100 characters) gets the framework's own 422; the codes of the
+    service are for well-formed requests."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                practice = await conn.fetchrow(
+                    "SELECT id, created_by, assigned_to FROM practices WHERE id = $1 FOR UPDATE",
+                    practice_id,
+                )
+                if not practice:
+                    raise HTTPException(status_code=404, detail="Practice not found")
+
+                await require_visible_process(conn, practice_id, session_user)
+
+                user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                    current_user, practice.get("created_by"), practice.get("assigned_to")
+                )
+                if not user_is_admin and not (created_by_match or assigned_to_match):
+                    _deny_practice_mutation(
+                        practice_id,
+                        current_user,
+                        "You don't have permission to answer for this practice",
+                    )
+
+                try:
+                    result = await answer_situation(
+                        conn, practice_id, key, payload.value, current_user.get("email", "system")
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=422 if refused.code == "invalid_answer" else 409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
+
+        added = result["added"]
+        logger.info("Situation answered on practice %s: %s slots added", practice_id, len(added))
+        if added:
+            try:
+                await invalidate_cache("zantara:crm_practices_stats:*")
+            except Exception as cache_error:
+                logger.warning(
+                    "Situation answer on practice %s: stats cache not invalidated (%s)",
+                    practice_id,
+                    type(cache_error).__name__,
+                )
+        return {**result, "added": [_slot_response(slot) for slot in added]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to answer the situation: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
