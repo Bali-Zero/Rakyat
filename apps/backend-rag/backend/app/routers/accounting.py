@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
+from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.accounting import (
@@ -162,7 +163,7 @@ async def get_cashout(
 @router.get("/bank-transactions")
 async def get_bank_transactions(
     reconciled_status: str | None = Query(
-        None, description="unmatched | matched | manual | ignored"
+        None, description="unmatched | matched | manual | ignored | set_aside"
     ),
     limit: int = Query(200, ge=1, le=1000),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
@@ -176,6 +177,7 @@ async def get_bank_transactions(
         "matched",
         "manual",
         "ignored",
+        "set_aside",
     ):
         raise HTTPException(status_code=422, detail="invalid reconciled_status")
     async with db_pool.acquire() as conn:
@@ -944,6 +946,12 @@ class IgnoreTransactionRequest(BaseModel):
     reason: str
 
 
+class SetAsideTransactionRequest(BaseModel):
+    bank_txn_id: _StrictBigId
+    # Unconstrained here for the same reason as the ignore reason: the service refuses.
+    reason: str
+
+
 class ReopenTransactionRequest(BaseModel):
     bank_txn_id: _StrictBigId
 
@@ -1014,13 +1022,45 @@ async def ignore_transaction(
     return _action_json(result)
 
 
+@router.post("/set-aside-transaction")
+async def set_aside_transaction(
+    payload: SetAsideTransactionRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Put an unmatched or ignored credit in the set-aside place. Moves no money."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            result = await reconcile_service.set_aside_transaction(
+                conn,
+                bank_txn_id=payload.bank_txn_id,
+                reason=payload.reason,
+                set_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except ReconcileError as exc:
+        raise _refusal(422, exc) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+    return _action_json(result)
+
+
+@router.get("/set-aside-label")
+async def get_set_aside_label(
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str | None]:
+    """The display label of the set-aside place (the agent), or null when none is configured."""
+    _require_accounting_access(current_user)
+    return {"label": (settings.owner_agent_label or "").strip() or None}
+
+
 @router.post("/reopen-transaction")
 async def reopen_transaction(
     payload: ReopenTransactionRequest,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Put a linked or ignored transfer back to unmatched. Never reopens a confirmed one."""
+    """Put a linked, ignored or set-aside transfer back to unmatched. Never reopens a confirmed one."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:

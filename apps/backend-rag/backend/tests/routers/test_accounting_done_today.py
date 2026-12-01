@@ -125,7 +125,7 @@ def test_b2_shape_and_wita_done_at(mock_db_pool, admin_user) -> None:
     body = resp.json()
     assert set(body) == TOP_KEYS
     assert body["truncated"] is False
-    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 1, "total": 3}
+    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 1, "set_aside": 0, "total": 3}
     assert all(type(v) is int for v in body["counts"].values())
     assert [i["action"] for i in body["items"]] == ["confirmed", "linked", "ignored"]
     for item in body["items"]:
@@ -187,7 +187,7 @@ def test_b3_500_rows_are_not_truncated(mock_db_pool, admin_user) -> None:
 
 def test_empty_result_is_all_zeros(mock_db_pool, admin_user) -> None:
     body = _get(mock_db_pool, admin_user, [])[0].json()
-    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "total": 0}
+    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0, "total": 0}
     assert body["items"] == []
     assert body["truncated"] is False
     assert body["day"] == "2026-11-18"
@@ -203,4 +203,10 @@ def test_b7_b9_module_has_no_write_word_and_no_log_call() -> None:
     assert not re.search(
         r"\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE)\b", text, re.IGNORECASE
     )
-    assert "logger" not in text and "logging" not in text
+    # The one log call is the unknown-status warning (set-aside PR): it names the status
+    # constant and nothing of a row, so the module still never logs what a row holds.
+    assert (
+        text.count("logger.") == 1
+        and 'logger.warning("done today: unknown reconciled_status' in text
+    )
+    assert "row[" not in text.split("logger.warning(")[1].split(")")[0]

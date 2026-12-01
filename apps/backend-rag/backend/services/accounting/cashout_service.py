@@ -121,11 +121,12 @@ async def list_bank_transactions(
         ), newest AS (
             SELECT DISTINCT ON (l.bank_txn_id) l.bank_txn_id, l.note
             FROM reconciliation_log l
-            WHERE l.bank_txn_id IN (SELECT id FROM page WHERE reconciled_status = 'ignored')
+            WHERE l.bank_txn_id IN (
+                SELECT id FROM page WHERE reconciled_status IN ('ignored', 'set_aside'))
             ORDER BY l.bank_txn_id, l.id DESC
         )
         SELECT page.*,
-               CASE WHEN page.reconciled_status = 'ignored'
+               CASE WHEN page.reconciled_status IN ('ignored', 'set_aside')
                          AND newest.note IS NOT NULL
                          AND NOT (newest.note = ANY(${len(params)}::text[]))
                     THEN newest.note END AS ignore_note
