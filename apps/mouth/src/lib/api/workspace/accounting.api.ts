@@ -45,7 +45,12 @@ export interface CashoutRow {
   service_name?: string | null;
 }
 
-export type ReconciledStatus = "unmatched" | "matched" | "manual" | "ignored";
+export type ReconciledStatus =
+  | "unmatched"
+  | "matched"
+  | "manual"
+  | "ignored"
+  | "set_aside";
 
 export interface BankTransaction {
   id: number;
@@ -60,7 +65,7 @@ export interface BankTransaction {
   matched_practice_id: number | null;
   matched_invoice_id: number | null;
   created_at: string | null;
-  /** Ignored transfers only: the reason written at Ignore; absent from an older backend. */
+  /** Ignored and set-aside transfers: the reason typed at Ignore or Set aside; absent from an older backend. */
   ignore_note?: string | null;
 }
 
@@ -120,7 +125,11 @@ export interface MatchCandidatesResponse {
 /** Advice only: the screen never acts on a light by itself. */
 export type InboxLight = "green" | "recorded" | "yellow" | "red";
 
-export type DoneTodayAction = "confirmed" | "linked" | "ignored";
+export type DoneTodayAction =
+  | "confirmed"
+  | "linked"
+  | "ignored"
+  | "set_aside";
 
 /** One transfer handled today (GET /done-today). */
 export interface DoneTodayItem {
@@ -143,6 +152,8 @@ export interface DoneTodayResponse {
     confirmed: number;
     linked: number;
     ignored: number;
+    /** Absent from an older backend. */
+    set_aside?: number;
     total: number;
   };
   items: DoneTodayItem[];
@@ -593,7 +604,31 @@ export const accountingApi = {
     );
   },
 
-  /** Put a linked or ignored transfer back to unmatched. */
+  /** Put an incoming transfer in the set-aside place (the agent's clients). Moves no money. */
+  async setAsideTransaction(
+    bankTxnId: number,
+    reason: string,
+  ): Promise<ReconciliationActionResponse> {
+    return api.post<ReconciliationActionResponse>(
+      "/api/crm/accounting/set-aside-transaction",
+      { bank_txn_id: bankTxnId, reason },
+    );
+  },
+
+  /** The display label of the set-aside place; null when none is set or the call fails (no button then). */
+  async getSetAsideLabel(): Promise<string | null> {
+    try {
+      const res = await api.get<{ label?: string | null }>(
+        "/api/crm/accounting/set-aside-label",
+      );
+      const label = typeof res?.label === "string" ? res.label.trim() : "";
+      return label === "" ? null : label;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Put a linked, ignored or set-aside transfer back to unmatched. */
   async reopenTransaction(
     bankTxnId: number,
   ): Promise<ReconciliationActionResponse> {

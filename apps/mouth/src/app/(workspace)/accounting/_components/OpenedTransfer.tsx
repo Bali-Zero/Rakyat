@@ -16,7 +16,7 @@ import {
   type CcGlyphName,
 } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
-import { IGNORE_NOTE, LINK_NOTE } from "./accountingMessages";
+import { IGNORE_NOTE, LINK_NOTE, SET_ASIDE_NOTE } from "./accountingMessages";
 
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
@@ -286,6 +286,7 @@ export function OpenedTransfer({
   nothing,
   pick,
   ignoreForm,
+  setAsideLabel = null,
   reasonOk,
   locked,
   rowError,
@@ -296,6 +297,7 @@ export function OpenedTransfer({
   onLink,
   onSkip,
   onIgnore,
+  onSetAside,
   onIgnoreReason,
   onSendIgnore,
   onCancelIgnore,
@@ -309,7 +311,13 @@ export function OpenedTransfer({
   pair: boolean;
   nothing: boolean;
   pick: CandidatePick | null;
-  ignoreForm: { txnId: number; reason: string } | null;
+  ignoreForm: {
+    txnId: number;
+    reason: string;
+    kind?: "ignore" | "set_aside";
+  } | null;
+  /** The label of the set-aside place; null hides every "Set aside" control. */
+  setAsideLabel?: string | null;
   reasonOk: boolean;
   locked: boolean;
   rowError: string | null;
@@ -320,11 +328,23 @@ export function OpenedTransfer({
   onLink: () => void;
   onSkip: () => void;
   onIgnore: () => void;
+  onSetAside?: () => void;
   onIgnoreReason: (value: string) => void;
   onSendIgnore: () => void;
   onCancelIgnore: () => void;
 }) {
   const formOpen = ignoreForm?.txnId === item.txn_id;
+  const setAside = formOpen && ignoreForm.kind === "set_aside";
+  const setAsideButton = setAsideLabel !== null && (
+    <button
+      type="button"
+      className={CC_TEXT}
+      disabled={locked}
+      onClick={onSetAside}
+    >
+      Set aside for {setAsideLabel}
+    </button>
+  );
   const table = !pair && !nothing && candidates !== null;
   const note =
     pick?.group === "recorded"
@@ -459,12 +479,20 @@ export function OpenedTransfer({
             className="mt-[22px] flex flex-wrap items-center gap-2.5"
           >
             <p className="basis-full text-base font-semibold">
-              Not a client payment? Write the reason.
+              {setAside
+                ? `Set aside for ${setAsideLabel}? Check the reason.`
+                : "Not a client payment? Write the reason."}
             </p>
             <input
               type="text"
-              aria-label="Reason for ignoring"
-              placeholder="Why is this not a client payment?"
+              aria-label={
+                setAside ? "Reason for setting aside" : "Reason for ignoring"
+              }
+              placeholder={
+                setAside
+                  ? "Why is this set aside?"
+                  : "Why is this not a client payment?"
+              }
               value={ignoreForm.reason}
               disabled={locked}
               onChange={(event) => onIgnoreReason(event.target.value)}
@@ -476,7 +504,7 @@ export function OpenedTransfer({
               disabled={locked || !reasonOk}
               onClick={onSendIgnore}
             >
-              Ignore transfer
+              {setAside ? `Set aside for ${setAsideLabel}` : "Ignore transfer"}
             </button>
             <button
               type="button"
@@ -487,7 +515,7 @@ export function OpenedTransfer({
               Cancel
             </button>
             <p className="basis-full text-sm text-[var(--cc-tx-2)]">
-              {IGNORE_NOTE}
+              {setAside ? SET_ASIDE_NOTE : IGNORE_NOTE}
             </p>
           </div>
         )}
@@ -553,6 +581,7 @@ export function OpenedTransfer({
                   >
                     Ignore
                   </button>
+                  {setAsideButton}
                   <button
                     type="button"
                     className={CC_PRIMARY}
@@ -572,6 +601,7 @@ export function OpenedTransfer({
                   >
                     Skip for now
                   </button>
+                  {setAsideButton}
                   <button
                     type="button"
                     className={CC_PRIMARY}
@@ -599,6 +629,7 @@ export function OpenedTransfer({
                   >
                     Ignore
                   </button>
+                  {setAsideButton}
                   <button
                     type="button"
                     className={CC_PRIMARY}

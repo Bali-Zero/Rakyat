@@ -16,6 +16,7 @@ import { CompanyStrip, useCompanies } from "./CompanyStrip";
 import { ConfirmModal } from "./ConfirmModal";
 import { useDoneToday } from "./DoneTodaySection";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
+import { setAsideReason, useSetAsideLabel } from "./useSetAsideLabel";
 import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
 import { dismissUndoToasts, useUndoToast } from "./useUndoToast";
 import { OpenedTransfer, type CandidatePick } from "./OpenedTransfer";
@@ -107,12 +108,15 @@ export function ReconciliationInbox({
   } | null>(null);
   // Historical mode: payments that arrived in the past are recorded without emails.
   const [historical, setHistorical] = useState(false);
-  const ignoreRef = useRef<{ txnId: number; reason: string } | null>(null);
-  const [ignoreForm, setIgnoreFormState] = useState<{
+  type IgnoreForm = {
     txnId: number;
     reason: string;
-  } | null>(null);
-  const setIgnoreForm = (value: { txnId: number; reason: string } | null) => {
+    kind: "ignore" | "set_aside";
+  };
+  const ignoreRef = useRef<IgnoreForm | null>(null);
+  const [ignoreForm, setIgnoreFormState] = useState<IgnoreForm | null>(null);
+  const setAsideLabel = useSetAsideLabel();
+  const setIgnoreForm = (value: IgnoreForm | null) => {
     ignoreRef.current = value;
     setIgnoreFormState(value);
   };
@@ -308,7 +312,15 @@ export function ReconciliationInbox({
     if (ignoreRef.current?.txnId === txnId) return;
     dismissUndoToasts();
     setRowError(null);
-    setIgnoreForm({ txnId, reason: "" });
+    setIgnoreForm({ txnId, reason: "", kind: "ignore" });
+  };
+  const openSetAside = (txnId: number) => {
+    if (setAsideLabel === null || !lock.isFree()) return;
+    if (ignoreRef.current?.txnId === txnId && ignoreRef.current.kind === "set_aside")
+      return;
+    dismissUndoToasts();
+    setRowError(null);
+    setIgnoreForm({ txnId, reason: setAsideReason(setAsideLabel), kind: "set_aside" });
   };
   const closeIgnore = (txnId: number) => {
     if (!lock.isFree()) return;
@@ -323,9 +335,19 @@ export function ReconciliationInbox({
   const sendIgnore = (txnId: number) => {
     const current = ignoreRef.current;
     if (!current || current.txnId !== txnId) return;
+    if (current.kind === "set_aside" && setAsideLabel === null) return;
     const text = normalizeReason(current.reason);
     const length = Array.from(text).length;
     if (length < MIN_REASON || length > MAX_REASON) return;
+    if (current.kind === "set_aside") {
+      void runAction(
+        txnId,
+        `Set aside for ${setAsideLabel}`,
+        () => accountingApi.setAsideTransaction(txnId, text),
+        "Undo",
+      );
+      return;
+    }
     void runAction(
       txnId,
       "Ignored",
@@ -480,6 +502,7 @@ export function ReconciliationInbox({
   const linkedIgnored = (
     <LinkedIgnoredSection
       version={version}
+      setAsideLabel={setAsideLabel}
       locked={lock.locked}
       exclusive={lock.runWrite}
       onReopened={() => {
@@ -515,6 +538,7 @@ export function ReconciliationInbox({
           nothing={nothing}
           pick={pick}
           ignoreForm={ignoreForm}
+          setAsideLabel={setAsideLabel}
           reasonOk={reasonOk}
           locked={lock.locked}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
@@ -528,6 +552,7 @@ export function ReconciliationInbox({
             setSelectedTxn(rows[(index + 1) % rows.length].txn_id);
           }}
           onIgnore={() => openIgnore(opened.txn_id)}
+          onSetAside={() => openSetAside(opened.txn_id)}
           onIgnoreReason={(text) => setIgnoreReason(opened.txn_id, text)}
           onSendIgnore={() => sendIgnore(opened.txn_id)}
           onCancelIgnore={() => closeIgnore(opened.txn_id)}
