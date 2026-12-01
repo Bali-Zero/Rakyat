@@ -215,7 +215,9 @@ async def test_a_code_absent_from_the_database_changes_nothing_and_does_not_fail
 
 
 @pytest.mark.asyncio
-async def test_applying_413_twice_leaves_the_same_state(db_tx) -> None:
+async def test_replaying_the_insert_statements_of_413_leaves_the_same_state(
+    db_tx,
+) -> None:
     await _after_411(db_tx)
     await db_tx.execute(_half(M413, 0))
     first = (await _conditions(db_tx), await _card_rows(db_tx))
@@ -318,7 +320,7 @@ def _adds(situation: dict, key: str, answer: str) -> dict[str, dict]:
 
 
 @pytest.mark.asyncio
-async def test_a_practice_of_other_epo_gets_one_question_with_seven_answers(
+async def test_a_practice_of_other_epo_gets_one_question_with_eight_answers(
     db_tx, monkeypatch
 ) -> None:
     await _arm(db_tx, monkeypatch)
@@ -330,7 +332,8 @@ async def test_a_practice_of_other_epo_gets_one_question_with_seven_answers(
     assert permit["value"] is None and permit["source"] is None
     assert permit["fact_of"] == "practice"
     assert [a["value"] for a in permit["answers"]] == [
-        "work",
+        "limited_work",
+        "permanent_work",
         "investor",
         "family_spouse",
         "family_child",
@@ -351,7 +354,7 @@ async def test_a_practice_of_other_epo_gets_one_question_with_seven_answers(
     child = _added(situation, "holder_permit_kind", "family_child")
     assert len(spouse) >= 3 and set(child) > set(spouse)
     assert [d for d in child if d not in spouse] == ["birth_certificate"]
-    for answer in ("work", "investor", "remote_worker"):
+    for answer in ("limited_work", "investor", "remote_worker"):
         assert _added(situation, "holder_permit_kind", answer)
     assert "condition_text" not in json.dumps(situation) and "only when" not in json.dumps(
         situation
@@ -374,7 +377,7 @@ async def test_the_merp_card_asks_three_questions_and_the_two_key_row_waits_for_
         "also_needs"
     ] == ["family_tie"]
     assert _added(situation, "family_tie", "spouse") == []
-    assert _added(situation, "applicant_age", "adult_or_married") == ["integration_statement"]
+    assert _added(situation, "applicant_age", "adult") == ["integration_statement"]
 
 
 @pytest.mark.asyncio
@@ -399,7 +402,7 @@ async def test_a_confirmed_answer_satisfies_also_needs_a_proposed_one_does_not(
     assert _adds(situation, "family_tie", "child")["birth_certificate"]["also_needs"] == []
 
     await db_tx.execute(
-        "UPDATE practice_situation SET value = 'adult_or_married' WHERE practice_id = $1", practice
+        "UPDATE practice_situation SET value = 'adult' WHERE practice_id = $1", practice
     )
     situation = await situation_for_practice(db_tx, practice)
     assert _added(situation, "family_tie", "child") == ["birth_certificate"]
@@ -527,3 +530,64 @@ async def test_the_internship_card_asks_whether_the_host_company_sponsors(
     assert _added(situation, "host_company_sponsors", "no") == []
     for entry in _question(situation, "host_company_sponsors")["adds"]["yes"]:
         assert entry["also_needs"] == []
+
+
+# Expectations below are written here, not read from the fixture: a fixture and a migration that
+# agree on a wrong map must still fail.
+
+
+@pytest.mark.asyncio
+async def test_a_child_under_18_is_one_answer_and_a_married_minor_is_another(
+    db_tx, monkeypatch
+) -> None:
+    await _arm(db_tx, monkeypatch)
+    for age, also in (
+        ("unmarried_minor", []),
+        ("married_minor", []),
+        ("adult", ["applicant_age"]),
+    ):
+        practice = await _practice(db_tx, CODE_MERP)
+        await _answer(db_tx, practice, "family_tie", "child", "confirmed")
+        await _answer(db_tx, practice, "applicant_age", age, "confirmed")
+        situation = await situation_for_practice(db_tx, practice)
+        assert _added(situation, "family_tie", "child") == ["birth_certificate"], age
+        assert _adds(situation, "family_tie", "child")["birth_certificate"]["also_needs"] == also, (
+            age
+        )
+    fresh = await situation_for_practice(db_tx, await _practice(db_tx, CODE_MERP))
+    assert [a["value"] for a in _question(fresh, "applicant_age")["answers"]] == [
+        "adult",
+        "married_minor",
+        "unmarried_minor",
+    ]
+    assert _added(fresh, "applicant_age", "adult") == ["integration_statement"]
+    assert _added(fresh, "applicant_age", "married_minor") == [
+        "integration_statement",
+        "birth_certificate",
+    ]
+    assert _added(fresh, "applicant_age", "unmarried_minor") == ["birth_certificate"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["other_epo", "other_erp"])
+async def test_a_limited_work_permit_and_a_permanent_one_do_not_ask_the_same_papers(
+    db_tx, monkeypatch, code: str
+) -> None:
+    await _arm(db_tx, monkeypatch)
+    situation = await situation_for_practice(db_tx, await _practice(db_tx, code))
+    permit = _question(situation, "holder_permit_kind")
+    assert [a["value"] for a in permit["answers"]] == [
+        "limited_work",
+        "permanent_work",
+        "investor",
+        "family_spouse",
+        "family_child",
+        "family_other",
+        "remote_worker",
+        "other",
+    ]
+    assert _added(situation, "holder_permit_kind", "limited_work") == [
+        "work_permit_rptka",
+        "dkptka_payment_proof",
+    ]
+    assert _added(situation, "holder_permit_kind", "permanent_work") == ["dkptka_payment_proof"]

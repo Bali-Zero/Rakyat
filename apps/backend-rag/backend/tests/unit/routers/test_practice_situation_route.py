@@ -127,7 +127,10 @@ def test_200_for_each_human_session_channel(world: World, auth_type: str) -> Non
     assert world.get().status_code == 200
 
 
-def test_a_member_who_neither_created_nor_is_assigned_may_read(world: World) -> None:
+def test_the_visibility_dependency_is_wired_and_a_fake_that_accepts_any_assignee_lets_a_member_read(
+    world: World,
+) -> None:
+    # Wiring only: the fake answers visible for any assignee list, so real visibility is not proved here.
     world.user = {**world.user, "email": "outsider@example.test"}
     assert world.get().status_code == 200
 

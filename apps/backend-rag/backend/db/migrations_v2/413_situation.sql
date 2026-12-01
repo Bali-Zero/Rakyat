@@ -4,7 +4,7 @@
 -- and for each such row the answers under which it applies. Three new tables: the questions, the
 -- condition of a card row (one line per row and question; two lines on a row mean BOTH hold) and the
 -- answers of a practice, which ships empty. The list is the one reviewed on 2026-12-01
--- (sha256 4049522845ce4e4aa731bfc5de713f3b049f2107af3ae98db71ceceb6c273438), resolved by
+-- (sha256 23f8c53d2a56d30d005390d2f4571e3f86217d315f283bc280e0351f07c34325), resolved by
 -- practice_types.code only: a code that is absent from a database inserts nothing and does not fail.
 -- service_card_documents, practices and practice_required_documents keep their columns. A condition is
 -- written only on a card row whose condition_text is still the reviewed sentence and which was not
@@ -49,9 +49,9 @@ END $$;
 INSERT INTO situation_questions (key, question, answers, fact_of, sort_order)
 SELECT v.key, v.question, v.answers::jsonb, v.fact_of, v.sort_order
 FROM (VALUES
-    ('holder_permit_kind', 'Which stay permit does the applicant hold today?', '[{"value": "work", "label": "Work"}, {"value": "investor", "label": "Investor"}, {"value": "family_spouse", "label": "Family unification, as a spouse"}, {"value": "family_child", "label": "Family unification, as a child"}, {"value": "family_other", "label": "Family unification, as another relative"}, {"value": "remote_worker", "label": "Remote worker"}, {"value": "other", "label": "Another permit"}]', 'practice', 1),
+    ('holder_permit_kind', 'Which stay permit does the applicant hold today?', '[{"value": "limited_work", "label": "Work, on a limited stay permit (ITAS)"}, {"value": "permanent_work", "label": "Work, on a permanent stay permit (ITAP)"}, {"value": "investor", "label": "Investor"}, {"value": "family_spouse", "label": "Family unification, as a spouse"}, {"value": "family_child", "label": "Family unification, as a child"}, {"value": "family_other", "label": "Family unification, as another relative"}, {"value": "remote_worker", "label": "Remote worker"}, {"value": "other", "label": "Another permit"}]', 'practice', 1),
     ('family_tie', 'Who is the applicant to the permit holder they join?', '[{"value": "spouse", "label": "Spouse"}, {"value": "child", "label": "Child"}, {"value": "other_relative", "label": "Another relative"}]', 'practice', 2),
-    ('applicant_age', 'Is the applicant 18 or older, or married?', '[{"value": "adult_or_married", "label": "Yes"}, {"value": "unmarried_minor", "label": "No, an unmarried child under 18"}]', 'practice', 3),
+    ('applicant_age', 'Is the applicant 18 or older?', '[{"value": "adult", "label": "Yes, 18 or older"}, {"value": "married_minor", "label": "No, under 18 and married"}, {"value": "unmarried_minor", "label": "No, under 18 and unmarried"}]', 'practice', 3),
     ('host_company_sponsors', 'Is the intern''s host company the sponsor?', '[{"value": "yes", "label": "Yes, the host company"}, {"value": "no", "label": "No, another sponsor"}]', 'practice', 4),
     ('filed_by_company_sponsor', 'Is the application filed by a company sponsor?', '[{"value": "yes", "label": "Yes, a company sponsors"}, {"value": "no", "label": "No company sponsor"}]', 'practice', 5),
     ('parent_has_sponsor', 'Does the baby''s father or mother have a sponsor (penjamin)?', '[{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}]', 'practice', 6),
@@ -96,11 +96,11 @@ FROM (VALUES
     ('kitas_spouse_2yr_extend', 'domicile_letter', 'only when the address on the Indonesian spouse''s ID card (KTP) is outside the work area of the immigration office handling the application', 'sponsor_id_area', '{other_bali_area,outside_bali}'),
     ('kitas_dependent_1yr_offshore', 'birth_certificate', 'only when the applicant is a child joining a parent who holds a stay permit', 'family_tie', '{child}'),
     ('kitas_dependent_1yr_onshore', 'birth_certificate', 'only when the applicant is a child joining a parent who holds a stay permit', 'family_tie', '{child}'),
-    ('kitas_dependent_1yr_extend', 'integration_statement', 'only when the applicant is 18 or older or married (an unmarried child under 18 is exempt)', 'applicant_age', '{adult_or_married}'),
+    ('kitas_dependent_1yr_extend', 'integration_statement', 'only when the applicant is 18 or older or married (an unmarried child under 18 is exempt)', 'applicant_age', '{adult,married_minor}'),
     ('kitas_dependent_1yr_extend', 'birth_certificate', 'only when the applicant is a child joining a parent who holds a stay permit', 'family_tie', '{child}'),
     ('kitas_dependent_2yr_offshore', 'birth_certificate', 'only when the applicant is a child joining a parent who holds a stay permit', 'family_tie', '{child}'),
     ('kitas_dependent_2yr_onshore', 'birth_certificate', 'only when the applicant is a child joining a parent who holds a stay permit', 'family_tie', '{child}'),
-    ('kitas_dependent_2yr_extend', 'integration_statement', 'only when the applicant is 18 or older or married (an unmarried child under 18 is exempt)', 'applicant_age', '{adult_or_married}'),
+    ('kitas_dependent_2yr_extend', 'integration_statement', 'only when the applicant is 18 or older or married (an unmarried child under 18 is exempt)', 'applicant_age', '{adult,married_minor}'),
     ('kitas_dependent_2yr_extend', 'birth_certificate', 'only when the applicant is a child joining a parent who holds a stay permit', 'family_tie', '{child}'),
     ('kitas_remote_worker_onshore', 'company_deed', 'only when the application is filed by a company sponsor', 'filed_by_company_sponsor', '{yes}'),
     ('kitas_remote_worker_onshore', 'company_npwp', 'only when the application is filed by a company sponsor', 'filed_by_company_sponsor', '{yes}'),
@@ -112,9 +112,9 @@ FROM (VALUES
     ('kitas_remote_worker_extend', 'establishment_decree', 'only when the application is filed by a company sponsor', 'filed_by_company_sponsor', '{yes}'),
     ('kitap_retirement_merp', 'domicile_letter', 'only when the sponsor''s identity card (KTP) is from outside Bali', 'sponsor_id_area', '{outside_bali}'),
     ('kitap_investor_merp', 'domicile_letter', 'only when the sponsor''s identity card (KTP) is from outside Bali', 'sponsor_id_area', '{outside_bali}'),
-    ('kitap_dependent_merp', 'integration_statement', 'only when the applicant is 18 or older, or is married (not asked of an unmarried child under 18)', 'applicant_age', '{adult_or_married}'),
+    ('kitap_dependent_merp', 'integration_statement', 'only when the applicant is 18 or older, or is married (not asked of an unmarried child under 18)', 'applicant_age', '{adult,married_minor}'),
     ('kitap_dependent_merp', 'birth_certificate', 'only when the applicant is a child under 18 of the permanent permit holder', 'family_tie', '{child}'),
-    ('kitap_dependent_merp', 'birth_certificate', 'only when the applicant is a child under 18 of the permanent permit holder', 'applicant_age', '{unmarried_minor}'),
+    ('kitap_dependent_merp', 'birth_certificate', 'only when the applicant is a child under 18 of the permanent permit holder', 'applicant_age', '{married_minor,unmarried_minor}'),
     ('kitap_dependent_merp', 'domicile_letter', 'only when the sponsor''s identity card (KTP) is from outside Bali', 'sponsor_id_area', '{outside_bali}'),
     ('other_reset_molina', 'company_deed', 'only when a new account has to be opened: the company has none, or the old one cannot be recovered', 'molina_action', '{new_account}'),
     ('other_reset_molina', 'establishment_decree', 'only when a new account has to be opened: the company has none, or the old one cannot be recovered', 'molina_action', '{new_account}'),
@@ -128,8 +128,8 @@ FROM (VALUES
     ('other_epo', 'birth_certificate', 'only when the holder is a child on a family-unification stay permit', 'holder_permit_kind', '{family_child}'),
     ('other_epo', 'family_member_passport', 'only when the holder has a family-unification stay permit', 'holder_permit_kind', '{family_spouse,family_child,family_other}'),
     ('other_epo', 'family_member_permit', 'only when the holder has a family-unification stay permit', 'holder_permit_kind', '{family_spouse,family_child,family_other}'),
-    ('other_epo', 'work_permit_rptka', 'only when the holder has a limited stay permit for work', 'holder_permit_kind', '{work}'),
-    ('other_epo', 'dkptka_payment_proof', 'only when the holder has a work stay permit', 'holder_permit_kind', '{work}'),
+    ('other_epo', 'work_permit_rptka', 'only when the holder has a limited stay permit for work', 'holder_permit_kind', '{limited_work}'),
+    ('other_epo', 'dkptka_payment_proof', 'only when the holder has a work stay permit', 'holder_permit_kind', '{limited_work,permanent_work}'),
     ('other_epo', 'establishment_decree', 'only when the holder has an investor stay permit', 'holder_permit_kind', '{investor}'),
     ('other_epo', 'company_nib', 'only when the holder has an investor stay permit', 'holder_permit_kind', '{investor}'),
     ('other_epo', 'company_npwp', 'only when the holder has an investor stay permit', 'holder_permit_kind', '{investor}'),
@@ -138,8 +138,8 @@ FROM (VALUES
     ('other_erp', 'birth_certificate', 'only when the holder is a child on a family-unification stay permit', 'holder_permit_kind', '{family_child}'),
     ('other_erp', 'family_member_passport', 'only when the holder has a family-unification stay permit', 'holder_permit_kind', '{family_spouse,family_child,family_other}'),
     ('other_erp', 'family_member_permit', 'only when the holder has a family-unification stay permit', 'holder_permit_kind', '{family_spouse,family_child,family_other}'),
-    ('other_erp', 'work_permit_rptka', 'only when the holder has a limited stay permit for work', 'holder_permit_kind', '{work}'),
-    ('other_erp', 'dkptka_payment_proof', 'only when the holder has a work stay permit', 'holder_permit_kind', '{work}'),
+    ('other_erp', 'work_permit_rptka', 'only when the holder has a limited stay permit for work', 'holder_permit_kind', '{limited_work}'),
+    ('other_erp', 'dkptka_payment_proof', 'only when the holder has a work stay permit', 'holder_permit_kind', '{limited_work,permanent_work}'),
     ('other_erp', 'establishment_decree', 'only when the holder has an investor stay permit', 'holder_permit_kind', '{investor}'),
     ('other_erp', 'company_nib', 'only when the holder has an investor stay permit', 'holder_permit_kind', '{investor}'),
     ('other_erp', 'company_npwp', 'only when the holder has an investor stay permit', 'holder_permit_kind', '{investor}'),

@@ -17,7 +17,7 @@ MIGRATION = Path(__file__).resolve().parents[4] / "db" / "migrations_v2" / "413_
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this migration, not a credential.
 LIST_SHA256 = (
-    "4049522845ce4e4aa731bfc5de713f3b049f2107af3ae98db71ceceb6c273438"  # pragma: allowlist secret
+    "23f8c53d2a56d30d005390d2f4571e3f86217d315f283bc280e0351f07c34325"  # pragma: allowlist secret
 )
 KEY = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
@@ -190,3 +190,50 @@ def test_the_migration_writes_no_other_table_and_changes_no_existing_one() -> No
 def test_the_migration_names_every_migration_whose_sentences_the_list_expects() -> None:
     first = MIGRATION.read_text(encoding="utf-8").splitlines()[0]
     assert first == "-- depends: 396, 405, 406, 408, 409, 411"
+
+
+# The map of the rows the first review corrected, written as literals: checked in the list and in
+# the migration, so a list and a migration that agree on a wrong map fail here.
+PINNED = {
+    ("kitap_dependent_merp", "integration_statement"): {
+        "applicant_age": ["adult", "married_minor"]
+    },
+    ("kitas_dependent_1yr_extend", "integration_statement"): {
+        "applicant_age": ["adult", "married_minor"]
+    },
+    ("kitas_dependent_2yr_extend", "integration_statement"): {
+        "applicant_age": ["adult", "married_minor"]
+    },
+    ("kitap_dependent_merp", "birth_certificate"): {
+        "family_tie": ["child"],
+        "applicant_age": ["married_minor", "unmarried_minor"],
+    },
+    ("other_epo", "work_permit_rptka"): {"holder_permit_kind": ["limited_work"]},
+    ("other_epo", "dkptka_payment_proof"): {
+        "holder_permit_kind": ["limited_work", "permanent_work"]
+    },
+    ("other_erp", "work_permit_rptka"): {"holder_permit_kind": ["limited_work"]},
+    ("other_erp", "dkptka_payment_proof"): {
+        "holder_permit_kind": ["limited_work", "permanent_work"]
+    },
+}
+
+
+def test_the_corrected_age_and_work_permit_rows_carry_the_pinned_answers() -> None:
+    data = _data()
+    questions = {q["key"]: [a["value"] for a in q["answers"]] for q in data["questions"]}
+    assert questions["applicant_age"] == ["adult", "married_minor", "unmarried_minor"]
+    assert questions["holder_permit_kind"][:2] == ["limited_work", "permanent_work"]
+    assert "work" not in questions["holder_permit_kind"]
+    listed = {
+        (row["code"], row["document_type"]): {c["key"]: c["answers"] for c in row["conditions"]}
+        for row in data["conditions"]
+    }
+    sql: dict[tuple, dict] = {}
+    for code, doc, _text, key, answers in _value_rows(
+        _insert("INSERT INTO service_card_document_conditions")
+    ):
+        sql.setdefault((code, doc), {})[key] = answers.strip("{}").split(",")
+    for pair, want in PINNED.items():
+        assert listed[pair] == want, pair
+        assert sql[pair] == want, pair
