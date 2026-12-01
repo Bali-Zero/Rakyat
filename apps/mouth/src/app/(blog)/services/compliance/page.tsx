@@ -13,7 +13,7 @@ import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 export const metadata: Metadata = {
   title: "Indonesia Compliance Retainer | Bali Zero",
   description:
-    "One accountable Indonesian team for your PT PMA: tax filings on Coretax, quarterly LKPM, payroll and BPJS, PSE registration. Published prices, submission receipts every month.",
+    "One accountable Indonesian team for your PT PMA: Coretax tax, quarterly LKPM, payroll, BPJS, PSE registration. Published prices, monthly filing receipts.",
   alternates: {
     canonical: "https://balizero.com/services/compliance",
   },
