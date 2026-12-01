@@ -55,8 +55,12 @@ FILE_421 = (
 FILES = {**FILES_420, "421": FILE_421}
 M_4D = "4db68732-1f66-420e-93f7-cedcad404779"
 M_FA = "fa697daf-8d01-4e03-832a-a00626554a76"
-REAL_DIGEST_P = "c0229b9a0829d4f90061d382d87d2822fa96effd60fcd3ed4d9ef5abbe03a10b"
-REAL_DIGEST_W = "c09b02fbaeb57db95bdfda0935586ce7d5dac136b8fbc5ef12fcfbc404baf114"
+REAL_DIGEST_P = (
+    "c0229b9a0829d4f90061d382d87d2822fa96effd60fcd3ed4d9ef5abbe03a10b"  # pragma: allowlist secret
+)
+REAL_DIGEST_W = (
+    "c09b02fbaeb57db95bdfda0935586ce7d5dac136b8fbc5ef12fcfbc404baf114"  # pragma: allowlist secret
+)
 NAME_P = "Alpha Tester"  # invented
 NAME_W = "Beta Director"  # invented
 BANK_ID, DOC_ID, COMPANY = 885, 26480, 2465
@@ -518,7 +522,7 @@ async def test_5c_only_one_of_the_two_source_rows_raises(pool, present, reason) 
 
 
 BREAKS = [("DELETE FROM companies WHERE id = 2465", "company missing", None)]
-for _code in NEW_TYPES.keys() | {"tax_annual_company", "tax_coretax_activation_company"}:
+for _code in sorted({*NEW_TYPES, "tax_annual_company", "tax_coretax_activation_company"}):
     BREAKS += [
         (
             f"UPDATE practice_types SET is_active = false WHERE code = '{_code}'",

@@ -59,8 +59,8 @@ DECLARE
     bank_id CONSTANT integer := 885;
     document_id CONSTANT integer := 26480;
     document_company CONSTANT integer := 2465;
-    digest_p CONSTANT text := 'c0229b9a0829d4f90061d382d87d2822fa96effd60fcd3ed4d9ef5abbe03a10b';
-    digest_w CONSTANT text := 'c09b02fbaeb57db95bdfda0935586ce7d5dac136b8fbc5ef12fcfbc404baf114';
+    digest_p CONSTANT text := 'c0229b9a0829d4f90061d382d87d2822fa96effd60fcd3ed4d9ef5abbe03a10b';  -- pragma: allowlist secret
+    digest_w CONSTANT text := 'c09b02fbaeb57db95bdfda0935586ce7d5dac136b8fbc5ef12fcfbc404baf114';  -- pragma: allowlist secret
     link_note CONSTANT text := 'manual-tax:2026-10 migration 421';
     client_note CONSTANT text := 'Created for the tax practices of October 2026 (owner order 2026-12-01). Name only: contact data to be completed by the team.';
     opened_at CONSTANT timestamptz := TIMESTAMPTZ '2026-11-30 18:15:00+08';
