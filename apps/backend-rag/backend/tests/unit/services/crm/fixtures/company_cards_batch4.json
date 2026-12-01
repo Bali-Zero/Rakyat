@@ -4,7 +4,8 @@
   "accommodation_cleaning_staff_training_certificate": "Training certificate of an accommodation's cleaning staff",
   "accommodation_cleanliness_briefing_letter": "Attendance letter for an accommodation-cleanliness briefing session",
   "alcohol_distributor_appointment_letter": "Appointment letter from an alcohol Distributor or Sub-Distributor naming the applicant as direct seller",
-  "building_permit": "Building permit of the premises (PBG, or the older IMB)",
+  "building_permit": "Building permit of the premises (PBG, or the older IMB), for the customs location inspection",
+  "building_permit_or_slf": "Building permit (PBG or IMB) or certificate of proper function (SLF) of a premises, whichever the client holds",
   "dam_hygiene_training_certificate": "Hygiene-sanitation training certificate of the operators of a drinking-water depot",
   "environmental_lab_test_results": "Accredited-lab proof that the premises meets the environmental health quality standard",
   "food_handler_health_briefing_letter": "Attendance letter for a food-handler capacity-building session",
@@ -26,7 +27,6 @@
   "shareholder_passport": "Passport bio page of a shareholder of the company (one key per subject: the director's is director_passport)",
   "shareholders_resolution": "Shareholders' resolution (RUPS) recording a change or a dissolution decision, drafted by us and signed by the shareholders",
   "skpl_technical_data_form": "Government technical-data form for the SKPL alcohol direct-seller certificate, prepared by us",
-  "slf_certificate": "Certificate of proper function of a building (SLF), held by the client",
   "slhs_certificate": "Food-hygiene certificate (SLHS) of a premises, held by the client",
   "sls_application_form": "Application form for the Sertifikat Laik Sehat (accommodation health certificate), prepared by us",
   "tourism_business_licence": "The company's business licence in the tourism sector (Perizinan Berusaha), as the SLS and alcohol lists name it"
@@ -427,9 +427,9 @@
      "source": "house"
     },
     {
-     "document_type": "slf_certificate",
-     "label": "Certificate of proper function of the building (SLF)",
-     "client_text": "Only if you are renewing an existing alcohol permit: the certificate of proper function (SLF, Sertifikat Laik Fungsi) of your building.",
+     "document_type": "building_permit_or_slf",
+     "label": "Building permit (PBG or IMB) or proper-function certificate (SLF)",
+     "client_text": "Only if you are renewing an existing alcohol permit: the building permit of your premises (PBG, or the older IMB) or its certificate of proper function (SLF, Sertifikat Laik Fungsi), whichever you hold.",
      "provider": "client",
      "condition_text": "only when renewing an existing alcohol permit",
      "reuse": "client_file",
@@ -483,9 +483,9 @@
     {
      "document_type": "building_permit",
      "label": "Building permit of the premises (PBG or IMB)",
-     "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application, or if you are renewing an existing alcohol permit: the building permit of your premises (PBG, or the older IMB).",
+     "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: the building permit of your premises (PBG, or the older IMB), which the customs office checks your plan against.",
      "provider": "client",
-     "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application, or when renewing an existing alcohol permit",
+     "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
      "reuse": "client_file",
      "source": "official"
     },

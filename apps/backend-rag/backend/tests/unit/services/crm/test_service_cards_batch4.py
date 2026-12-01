@@ -26,7 +26,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this batch, not a credential.
 BATCH_SHA256 = (
-    "f3313132e2c43ca91efcf3d92c92370af1fc328f5774d9e82cf32935b6658663"  # pragma: allowlist secret
+    "b1983c912f80fbde478cde12e0643d093097333f510dff799ea2e4662ae54190"  # pragma: allowlist secret
 )
 STORED = ("document_type", "label", "client_text", "provider", "condition_text", "reuse", "source")
 CODES = [
@@ -244,16 +244,36 @@ def test_only_the_two_revision_cards_ask_nothing_of_every_client() -> None:
     assert sum(len(_asked(c)) for c in _batch()) == 20
 
 
-def test_the_batch_has_ten_condition_sentences_and_the_alcohol_card_four_of_them() -> None:
+GROUPS = {
+    "inspection": (
+        "nppbkc_location_inspection_request",
+        "premises_site_plan",
+        "premises_floor_plan",
+        "building_permit",
+    ),
+    "renewal": ("nppbkc_certificate", "slhs_certificate", "building_permit_or_slf"),
+    "new_registration": (
+        "nppbkc_application_letter",
+        "nppbkc_presentation_readiness_letter",
+        "nitku_registration_proof",
+        "nppbkc_sworn_statement",
+    ),
+}
+
+
+def test_the_batch_has_nine_condition_sentences_each_naming_one_case() -> None:
     sentences = {
         d["condition_text"] for c in _batch() for d in c["documents"] if d["condition_text"]
     }
-    assert len(sentences) == 10
-    alcohol = _by_code()["company_alcohol_bc"]["documents"]
-    used = {d["condition_text"] for d in alcohol if d["condition_text"]}
-    assert len(used) == 4
-    joined = [d["document_type"] for d in alcohol if ", or when " in (d["condition_text"] or "")]
-    assert joined == ["building_permit"]
+    assert len(sentences) == 9
+    assert not [s for s in sentences if ", or " in s], "a sentence joins two cases"
+    alcohol = {d["document_type"]: d for d in _by_code()["company_alcohol_bc"]["documents"]}
+    used = {d["condition_text"] for d in alcohol.values() if d["condition_text"]}
+    assert len(used) == 3
+    assert set().union(*GROUPS.values()) == {k for k, d in alcohol.items() if d["condition_text"]}
+    for name, keys in GROUPS.items():
+        assert len({alcohol[k]["condition_text"] for k in keys}) == 1, name
+    assert len({alcohol[keys[0]]["condition_text"] for keys in GROUPS.values()}) == 3
 
 
 def test_the_migration_is_data_only_and_never_deletes_by_code_alone() -> None:
