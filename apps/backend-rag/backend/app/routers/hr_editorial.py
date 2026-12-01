@@ -12,11 +12,12 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.services.hr.hr_editorial_service import (
@@ -75,7 +76,7 @@ _HTTP_CODES = {
 }
 
 
-def _http_error(exc: HTTPException) -> JSONResponse:
+def _http_error(exc: StarletteHTTPException) -> JSONResponse:
     """An HTTPException raised under this router, in the router's {detail, code} envelope.
 
     Status and headers stay; the detail is shown only when it is plain text."""
@@ -123,7 +124,7 @@ async def _answer(request: Request, handler: Callable) -> Response:
         return _error(403, "self_approval", str(e))
     except RequestValidationError as e:
         return _invalid_request(e)
-    except HTTPException as e:
+    except StarletteHTTPException as e:  # also fastapi.HTTPException, and the body parser's 400
         return _http_error(e)
 
 

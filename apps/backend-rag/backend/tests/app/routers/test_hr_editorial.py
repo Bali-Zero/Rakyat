@@ -7,9 +7,10 @@ from uuid import UUID
 
 import jwt
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.app.core.config import settings
 from backend.app.routers import hr_editorial as mod
@@ -559,7 +560,7 @@ def test_service_errors_map_to_status_code_and_rows(client, service, error, stat
 
 def test_an_unavailable_database_is_still_private(client):
     def unavailable():
-        raise mod.HTTPException(status_code=503, detail="Database unavailable")
+        raise HTTPException(status_code=503, detail="Database unavailable")
 
     client.app.dependency_overrides[mod._service] = unavailable
     r = _call(client, "GET", "/access")
@@ -593,9 +594,12 @@ def test_the_real_pool_dependency_failure_keeps_the_envelope(client):
         (418, "http_error"),
     ],
 )
-def test_every_http_exception_is_normalised_keeping_status_and_headers(client, status, code):
+@pytest.mark.parametrize("exception", [HTTPException, StarletteHTTPException])
+def test_every_http_exception_is_normalised_keeping_status_and_headers(
+    client, status, code, exception
+):
     def refuse():
-        raise mod.HTTPException(status_code=status, detail="No.", headers={"X-Probe": "kept"})
+        raise exception(status_code=status, detail="No.", headers={"X-Probe": "kept"})
 
     client.app.dependency_overrides[mod._service] = refuse
     r = _call(client, "GET", "/access")
@@ -606,7 +610,7 @@ def test_every_http_exception_is_normalised_keeping_status_and_headers(client, s
 
 def test_a_structured_http_detail_is_not_echoed(client):
     def refuse():
-        raise mod.HTTPException(status_code=503, detail={"pool": object.__name__, "dsn": "secret"})
+        raise HTTPException(status_code=503, detail={"pool": object.__name__, "dsn": "secret"})
 
     client.app.dependency_overrides[mod._service] = refuse
     r = _call(client, "GET", "/access")
@@ -694,4 +698,83 @@ def test_text_postgres_cannot_store_is_a_422_naming_the_row(client, bad):
     headers = {"Authorization": f"Bearer {_token(CONTRIBUTOR)}", "Content-Type": "application/json"}
     r = client.post(BASE + "/entries/bulk", content=wire, headers=headers)
     assert (r.status_code, r.json()["code"], r.json()["rows"]) == (422, "validation_error", [1])
+    _assert_private(r)
+
+
+def test_an_unparsable_body_keeps_the_envelope_and_the_privacy_headers(client, service):
+    """FastAPI's body parser raises the Starlette base class: still {detail, code} and no-store."""
+    headers = {"Authorization": f"Bearer {_token(CONTRIBUTOR)}", "Content-Type": "application/json"}
+    r = client.post(BASE + "/entries", content=b"\xff", headers=headers)
+    assert (r.status_code, r.json()["code"]) == (400, "bad_request")
+    _assert_private(r)
+    assert not service.method_calls
+
+
+class _Tx:
+    async def __aenter__(self):
+        return None
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _connection(**results):
+    """A connection whose reads are scripted; every statement it was sent is kept in `sent`."""
+    conn = MagicMock()
+    conn.sent = []
+
+    def spy(name, default):
+        async def run(sql, *args):
+            conn.sent.append(sql)
+            return results.get(name, default)
+
+        return run
+
+    conn.transaction = lambda: _Tx()
+    conn.execute = spy("execute", None)
+    conn.fetchval = spy("fetchval", True)
+    conn.fetchrow = spy("fetchrow", None)
+    conn.fetch = spy("fetch", [])
+    pool = MagicMock()
+    holder = MagicMock()
+    holder.__aenter__ = AsyncMock(return_value=conn)
+    holder.__aexit__ = AsyncMock(return_value=False)
+    pool.acquire.return_value = holder
+    return pool, conn
+
+
+def _real_service(client, pool):
+    client.app.dependency_overrides[mod._service] = lambda: svc.HREditorialService(pool)
+
+
+def test_a_bulk_replay_through_the_real_service_writes_nothing(client):
+    stored = {
+        "src": "id",
+        "id": ENTRY_ID,
+        "team_member_id": ME,
+        "published_on": date(2026, 11, 2),
+        "kind": "article",
+        "title": "A piece",
+        "canonical_proof_url": svc.canonicalize_proof_url("https://example.test/a"),
+    }
+    entry = {k: v for k, v in ENTRY.items() if k != "status"} | {"ledger_status": None}
+    pool, conn = _connection(fetch=[stored], fetchrow=entry)
+    _real_service(client, pool)
+    r = _call(client, "POST", "/entries/bulk", body={"entries": [NEW_ENTRY]})
+    assert (r.status_code, [i["id"] for i in r.json()["items"]]) == (201, [str(ENTRY_ID)])
+    assert not any("INSERT" in sql for sql in conn.sent)
+    _assert_private(r)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [("PUT", f"/entries/{ENTRY_ID}", UPDATE), ("DELETE", f"/entries/{ENTRY_ID}", None)],
+)
+def test_a_foreign_owners_entry_is_a_404_through_the_real_service(client, method, path, body):
+    foreign = {"id": ENTRY_ID, "team_member_id": OTHER, "decision": None, "version": 1}
+    pool, conn = _connection(fetchrow=foreign)
+    _real_service(client, pool)
+    r = _call(client, method, path, body=body)
+    assert (r.status_code, r.json()["code"]) == (404, "not_found")
+    assert not any(sql.lstrip().startswith(("UPDATE", "DELETE")) for sql in conn.sent)
     _assert_private(r)
