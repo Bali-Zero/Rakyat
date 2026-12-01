@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.services.hr.hr_editorial_service import (
@@ -538,34 +539,44 @@ async def set_rates(data: Rates, user: HRWriter, service: Service) -> Any:
     )
 
 
-async def editorial_catch_all(request: Request, rest: str = "") -> Any:
-    """Last route of the router. In the real app a later catch-all (the RAG proxy) fully matches
-    every path and would win over a partial method match: this one gets there first. Any path under
-    the prefix that reaches it is a refusal: 405 when a template matches the path but none takes
-    the method (`Allow`: every method of every matching template), 404 otherwise.
+class _CatchAll:
+    """Last routes of the router: an ASGI app, so the route takes EVERY method token (a function
+    endpoint would default to GET, and a fixed list misses TRACE, CONNECT and extension methods).
 
-    It carries no session gate on purpose: a request without a session never gets here (the auth
-    middleware answers it first), and an OPTIONS without preflight headers passes that middleware
-    unauthenticated. What it says is only the shape of the routes, which the 405 table pins."""
-    _ = rest
-    path = request.scope["path"]
-    methods: set[str] = set()
-    for route in router.routes:
-        if isinstance(route, APIRoute) and route.endpoint is not editorial_catch_all:
-            if route.path_regex.match(path):
-                methods.update(route.methods)
-    if not methods:
-        raise _ApiError(404, "not_found", "Not found")
-    raise StarletteHTTPException(
-        405, "Method Not Allowed", headers={"Allow": ", ".join(sorted(methods))}
-    )
+    In the real app a later catch-all (the RAG proxy) fully matches every path and would win over a
+    partial method match: these routes get there first. Any request under the prefix that reaches
+    them is a refusal: 405 when a template matches the path but none takes the method (`Allow`:
+    every method of every matching template), 404 otherwise. Both go through `_respond`.
+
+    No session gate, on purpose: a request without a session never gets here (the auth middleware
+    answers it first), and an OPTIONS without preflight headers passes that middleware
+    unauthenticated. What it says is only the shape of the routes, which the 405 table pins.
+    """
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        async def refuse(request: Request) -> Response:
+            path = request.scope["path"]
+            methods: set[str] = set()
+            for route in router.routes:
+                if isinstance(route, APIRoute) and route.path_regex.match(path):
+                    methods.update(route.methods)
+            if not methods:
+                raise _ApiError(404, "not_found", "Not found")
+            raise StarletteHTTPException(
+                405, "Method Not Allowed", headers={"Allow": ", ".join(sorted(methods))}
+            )
+
+        response = await _respond(Request(scope, receive, send), refuse)
+        await response(scope, receive, send)
 
 
+editorial_catch_all = _CatchAll()
+# The bare prefix, and everything below it (a trailing slash included), method-independent (None).
 router.routes.append(
-    _EditorialRoute(
-        f"{router.prefix}/{{rest:path}}",
-        editorial_catch_all,
-        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        include_in_schema=False,
+    Route(router.prefix, editorial_catch_all, methods=None, include_in_schema=False)
+)
+router.routes.append(
+    Route(
+        f"{router.prefix}/{{rest:path}}", editorial_catch_all, methods=None, include_in_schema=False
     )
 )

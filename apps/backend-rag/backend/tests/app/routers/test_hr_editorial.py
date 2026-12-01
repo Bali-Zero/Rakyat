@@ -206,13 +206,16 @@ def _assert_private(response):
 
 
 def test_the_endpoint_list_covers_every_route_and_each_carries_the_gate():
-    routes = [r for r in mod.router.routes if isinstance(r, APIRoute)]
-    *endpoints, last = routes
-    assert last.endpoint is mod.editorial_catch_all  # registered after every other route
+    routes = mod.router.routes
+    *endpoints, bare, below = routes
+    assert all(isinstance(r, APIRoute) for r in endpoints)
     assert sum(len(r.methods) for r in endpoints) == len(ENDPOINTS)
     for route in endpoints:
         assert mod.editorial_user in [d.call for d in route.dependant.dependencies]
-    assert not last.dependant.dependencies  # the catch-all answers an OPTIONS without a session
+    # the last two routes are the prefix catch-alls: method-independent, no gate, out of the schema
+    for route in (bare, below):
+        assert (route.methods, route.endpoint) == (None, mod.editorial_catch_all)
+    assert (bare.path, below.path) == (BASE, f"{BASE}/{{rest:path}}")
 
 
 # ─── AUTH GATE ───────────────────────────────────────────────────
@@ -806,20 +809,27 @@ def test_a_foreign_owners_entry_is_a_404_through_the_real_service(client, method
 
 # ─── DISPATCH: the closed envelope boundary (§10.1, §10.5) ───────
 
-ALL_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-TEMPLATES = [
-    r.path
-    for r in mod.router.routes
-    if r.endpoint is not mod.editorial_catch_all and "{rest" not in r.path
-]
+ALL_METHODS = (
+    *("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"),
+    *("PURGE", "PROPFIND", "M-SEARCH", "FOO"),
+)
+TEMPLATES = [r.path for r in mod.router.routes if isinstance(r, APIRoute)]
 
 
 def _concrete(template: str) -> str:
     return template.replace("{entry_id}", str(ENTRY_ID)).replace("{team_member_id}", ME)
 
 
-#: One probe per template, plus the literal that is also a value of {entry_id}.
-PROBES = [*dict.fromkeys(_concrete(t) for t in TEMPLATES), f"{BASE}/entries/bulk"]
+#: One probe per template, the literal that is also a value of {entry_id}, the bare prefix, the
+#: prefix with a slash, a trailing-slash variant of a real route and an unknown subpath.
+PROBES = [
+    *dict.fromkeys(_concrete(t) for t in TEMPLATES),
+    f"{BASE}/entries/bulk",
+    BASE,
+    f"{BASE}/",
+    f"{BASE}/access/",
+    f"{BASE}/no-such-endpoint",
+]
 
 
 def _taken(path: str) -> list[str]:
@@ -828,30 +838,58 @@ def _taken(path: str) -> list[str]:
         {
             m
             for r in mod.router.routes
-            if r.endpoint is not mod.editorial_catch_all and r.path_regex.match(path)
+            if isinstance(r, APIRoute) and r.path_regex.match(path)
             for m in r.methods
         }
     )
 
 
-WRONG_METHODS = [(path, m) for path in PROBES for m in ALL_METHODS if m not in _taken(path)]
+MATRIX = [(path, m) for path in PROBES for m in ALL_METHODS if m not in _taken(path)]
 
 
-def test_the_405_table_covers_every_template_and_the_shared_literal():
-    assert len(TEMPLATES) >= 10 and len(PROBES) == len(set(TEMPLATES)) + 1
+def test_the_matrix_covers_every_template_probe_and_method_token():
+    assert len(TEMPLATES) >= 10 and len(PROBES) == len(set(TEMPLATES)) + 5
     assert _taken(f"{BASE}/entries/bulk") == ["DELETE", "POST", "PUT"]
-    assert len(WRONG_METHODS) > 60
+    assert _taken(BASE) == _taken(f"{BASE}/") == _taken(f"{BASE}/access/") == []
+    assert {m for _, m in MATRIX} == set(ALL_METHODS)
+    assert len(MATRIX) > 150
 
 
-@pytest.mark.parametrize(("path", "method"), WRONG_METHODS)
-def test_a_wrong_method_is_a_405_in_the_envelope_in_both_apps(any_client, service, path, method):
+@pytest.mark.parametrize(("path", "method"), MATRIX)
+def test_every_other_method_token_is_an_enveloped_405_or_404_in_both_apps(
+    any_client, service, path, method
+):
+    """Standard methods and extension tokens alike, matching paths, the bare prefix, a trailing
+    slash and an unknown subpath: no bare Starlette answer and no redirect."""
     headers = {"Authorization": f"Bearer {_token(WRITER)}"}
-    r = any_client.request(method, path, headers=headers)
-    assert r.status_code == 405
-    assert r.headers["allow"] == ", ".join(_taken(path))
+    r = any_client.request(method, path, headers=headers, follow_redirects=False)
+    allowed = _taken(path)
+    assert r.status_code == (405 if allowed else 404)
     _assert_private(r)
+    if allowed:
+        assert r.headers["allow"] == ", ".join(allowed)
     if method != "HEAD":  # a HEAD response has no body
-        assert r.json() == {"detail": "Method Not Allowed", "code": "method_not_allowed"}
+        want = (
+            {"detail": "Method Not Allowed", "code": "method_not_allowed"}
+            if allowed
+            else {
+                "detail": "Not found",
+                "code": "not_found",
+            }
+        )
+        assert r.json() == want
+    assert not service.method_calls
+
+
+@pytest.mark.parametrize("path", ["/access", "/entries/bulk", ""])
+def test_an_anonymous_options_is_the_declared_enveloped_405_in_both_apps(any_client, service, path):
+    r = any_client.options(BASE + path)
+    allowed = _taken(BASE + path)
+    assert r.status_code == (405 if allowed else 404)
+    if allowed:
+        assert r.headers["allow"] == ", ".join(allowed)
+    assert r.json()["code"] == ("method_not_allowed" if allowed else "not_found")
+    _assert_private(r)
     assert not service.method_calls
 
 
@@ -866,15 +904,6 @@ def test_a_registered_sibling_method_still_reaches_its_route(any_client, service
     )
     assert (r.status_code, r.json()["code"]) == (422, "validation_error")
     _assert_private(r)
-
-
-def test_an_unknown_subpath_is_a_404_in_the_envelope_in_both_apps(any_client, service):
-    r = any_client.get(
-        f"{BASE}/no-such-endpoint", headers={"Authorization": f"Bearer {_token(WRITER)}"}
-    )
-    assert (r.status_code, r.json()) == (404, {"detail": "Not found", "code": "not_found"})
-    _assert_private(r)
-    assert not service.method_calls
 
 
 def test_a_request_without_a_session_gets_the_middleware_401_in_both_apps(any_client, service):
