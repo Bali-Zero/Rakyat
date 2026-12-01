@@ -203,10 +203,14 @@ def test_b7_b9_module_has_no_write_word_and_no_log_call() -> None:
     assert not re.search(
         r"\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE)\b", text, re.IGNORECASE
     )
-    # The one log call is the unknown-status warning (set-aside PR): it names the status
-    # constant and nothing of a row, so the module still never logs what a row holds.
-    assert (
-        text.count("logger.") == 1
-        and 'logger.warning("done today: unknown reconciled_status' in text
-    )
-    assert "row[" not in text.split("logger.warning(")[1].split(")")[0]
+    assert "logger" not in text and "logging" not in text
+
+
+def test_every_status_the_sql_admits_has_an_action() -> None:
+    import re
+
+    from backend.services.accounting import done_today_service as m
+
+    admitted = re.search(r"reconciled_status IN \(([^)]*)\)", m.DONE_TODAY_SQL).group(1)
+    for status in re.findall(r"'([a-z_]+)'", admitted):
+        assert status in m._ACTION_OF_STATUS

@@ -7,7 +7,6 @@ confirmation (a partly applied transfer); a reopened transfer is back in the inb
 
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -18,9 +17,6 @@ from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
 
 BUSINESS_TZ = ZoneInfo("Asia/Makassar")
-
-logger = logging.getLogger(__name__)
-_warned_statuses: set[str] = set()
 
 # Items returned at most; counts still cover every handled transfer.
 CAP = 500
@@ -93,13 +89,8 @@ async def load_done_today(
     counts = {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0}
     items = []
     for row in rows:
-        status = row["reconciled_status"]
-        action = _ACTION_OF_STATUS.get(status)
-        if action is None:  # a status added after this reader: counted as ignored, said once
-            if status not in _warned_statuses:
-                _warned_statuses.add(status)
-                logger.warning("done today: unknown reconciled_status %r, read as ignored", status)
-            action = "ignored"
+        # the SQL admits only the statuses this map names, so the lookup cannot miss
+        action = _ACTION_OF_STATUS[row["reconciled_status"]]
         counts[action] += 1
         if len(items) < CAP:
             items.append(_item(row, action))

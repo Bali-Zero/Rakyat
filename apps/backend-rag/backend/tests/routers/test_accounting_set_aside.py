@@ -7,15 +7,12 @@ services/test_accounting_set_aside_integration.py. All values invented.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
-from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 
 import backend.app.routers.accounting as accounting_module
-from backend.services.accounting import done_today_service
 from backend.services.accounting.reconcile_service import ActionResult
 from backend.tests.routers.test_accounting import _build_app
 
@@ -128,30 +125,3 @@ def test_the_bank_transactions_filter_accepts_set_aside_and_still_refuses_others
     bad = client.get(f"{BASE}/bank-transactions", params={"reconciled_status": "set-aside"})
     assert ok.status_code == 200 and conn.fetch.await_args.args[1] == "set_aside"
     assert bad.status_code == 422
-
-
-def test_done_today_reads_an_unknown_status_safely_and_says_so_once(mock_db_pool, caplog) -> None:
-    _pool, conn = mock_db_pool
-    row = {
-        "txn_id": 1,
-        "txn_date": datetime(2026, 11, 17).date(),
-        "amount_idr": 4_000_000,
-        "description": "TRF",
-        "reconciled_status": "a_future_status",
-        "confirmed_at": datetime(2026, 11, 18, 3, 0, tzinfo=UTC),
-        "invoice_number": "INV-1",
-        "client_name": "PT CONTOH SATU",
-    }
-    conn.fetch = AsyncMock(return_value=[row, {**row, "txn_id": 2}])
-    done_today_service._warned_statuses.clear()
-    now = datetime(2026, 11, 18, 10, 30, tzinfo=ZoneInfo("Asia/Makassar"))
-    with (
-        patch.object(accounting_module, "_wita_now", return_value=now),
-        caplog.at_level(logging.WARNING),
-    ):
-        resp = _client(mock_db_pool).get(f"{BASE}/done-today")
-    assert resp.status_code == 200
-    assert resp.json()["counts"]["total"] == 2
-    assert [r.getMessage() for r in caplog.records].count(
-        "done today: unknown reconciled_status 'a_future_status', read as ignored"
-    ) == 1
