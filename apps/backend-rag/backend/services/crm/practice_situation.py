@@ -154,12 +154,15 @@ ON CONFLICT (practice_id, document_type) DO NOTHING
 RETURNING *
 """
 
-# A slot has a file when the client uploaded through it or a document is linked to it.
-_SLOTS_WITHOUT_FILE_SQL = """
+# Only an untouched slot is proposed for removal: still pending and without a file. A slot has a
+# file when the client uploaded through it or a document is linked to it; a slot staff marked by
+# hand (verified, uploaded, rejected) because the paper arrived another way is never reported.
+_UNTOUCHED_SLOTS_SQL = """
 SELECT document_type, document_label
 FROM practice_required_documents
 WHERE practice_id = $1
   AND NOT (COALESCE(uploaded_by_client, false) OR uploaded_file_id IS NOT NULL)
+  AND COALESCE(status, 'pending') = 'pending'
 """
 
 
@@ -168,8 +171,9 @@ async def answer_situation(
 ) -> dict:
     """Confirm one answer about the case and put on the practice the card rows it turns on.
 
-    An answer adds, it never removes: no slot is deleted or rewritten here. A slot without a file
-    that a confirmed answer now contradicts is reported in ``no_longer_applies``, nothing more.
+    An answer adds, it never removes: no slot is deleted or rewritten here. A slot still pending
+    and without a file that a confirmed answer now contradicts is reported in
+    ``no_longer_applies``, nothing more.
     Raises ``CardDocumentRefused`` (codes ``practice_not_found``, ``practice_closed``,
     ``no_card``, ``not_a_question``, ``invalid_answer``) and writes nothing in that case.
     """
@@ -234,7 +238,7 @@ async def answer_situation(
 
         without_file = {
             r["document_type"]: r["document_label"]
-            for r in await conn.fetch(_SLOTS_WITHOUT_FILE_SQL, practice_id)
+            for r in await conn.fetch(_UNTOUCHED_SLOTS_SQL, practice_id)
         }
         no_longer_applies = [
             {"document_type": row["document_type"], "label": without_file[row["document_type"]]}

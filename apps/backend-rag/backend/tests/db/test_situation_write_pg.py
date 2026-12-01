@@ -419,6 +419,49 @@ async def test_changing_an_answer_adds_the_new_rows_and_reports_the_old_ones(
 
 
 @pytest.mark.asyncio
+async def test_a_slot_staff_marked_by_hand_is_never_reported_even_with_no_file_column(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
+    # The paper arrived another way: staff set the status by hand, both file columns stay empty.
+    for document_type, status in (
+        ("marriage_certificate", "verified"),
+        ("family_member_passport", "uploaded"),
+    ):
+        await db_tx.execute(
+            "UPDATE practice_required_documents SET status = $3 "
+            "WHERE practice_id = $1 AND document_type = $2",
+            practice,
+            document_type,
+            status,
+        )
+    marked = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 "
+        "AND document_type IN ('marriage_certificate', 'family_member_passport') ORDER BY id",
+        practice,
+    )
+    assert all(r["uploaded_by_client"] is False and r["uploaded_file_id"] is None for r in marked)
+    label = await db_tx.fetchval(
+        "SELECT document_label FROM practice_required_documents "
+        "WHERE practice_id = $1 AND document_type = 'family_member_permit'",
+        practice,
+    )
+    changed = await _put(db_tx, practice, "holder_permit_kind", "investor")
+    # Only the slot still pending is reported: the list is not empty for want of candidates.
+    assert changed["no_longer_applies"] == [
+        {"document_type": "family_member_permit", "label": label}
+    ]
+    now = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 "
+        "AND document_type IN ('marriage_certificate', 'family_member_passport') ORDER BY id",
+        practice,
+    )
+    assert [dict(r) for r in now] == [dict(r) for r in marked]
+
+
+@pytest.mark.asyncio
 async def test_a_slot_removed_by_hand_comes_back_only_with_its_own_question(
     db_tx, monkeypatch
 ) -> None:
