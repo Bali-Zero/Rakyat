@@ -73,7 +73,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/pph-21-expat-guide"
 ogImage: "/static/insights/tax/pph-21.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "1d3961184ede2c7de5009a250cd3920aa9ece5f6ffea2b455b6f1cca8ab4c9cd"
+source_sha256: "32ac68b9441ebb6242b8f2cee3a42632310813654459b138c0f082d52be23856"
 ---
 
 import {
@@ -81,58 +81,71 @@ import {
   ComparisonTable,
   InfoCard,
   AskZantara,
+  KeyTakeaway,
 } from "@/components/insights/interactive";
+import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
+import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
-# Imposta sul Reddito (PPh 21) per Espatriati in Indonesia 2026
+# PPh 21 per espatriati in Indonesia 2026: aliquote dell'imposta sul reddito, calcolo e busta paga
 
-La PPh 21 è l'imposta sul reddito trattenuta dal tuo stipendio dal datore di lavoro. Se lavori in Indonesia, questa è la tua principale obbligazione fiscale.
+PPh 21 è l'imposta sul reddito trattenuta dal tuo stipendio dal datore di lavoro. Se lavori in Indonesia, questo è il tuo principale obbligo fiscale.
 
-## Aliquote Fiscali 2026
+<KeyTakeaway>
+  **TL;DR:** PPh 21 è l'imposta sul reddito trattenuta dal tuo datore di lavoro indonesiano.
+  Aliquote progressive: 5% (fino a IDR 60M), 15% (60-250M), 25% (250-500M), 30%
+  (500M-5B), 35% (oltre 5B). Detrazione personale PTKP: IDR 54M/anno (single).
+  Dal 2024, i datori di lavoro possono utilizzare il metodo semplificato TER. La ritenuta mensile
+  viene dichiarata dal datore di lavoro — il conguaglio viene effettuato nella SPT annuale.
+</KeyTakeaway>
+
+<HeaderWhatsAppCTA />
+
+## Aliquote fiscali 2026
 
 L'Indonesia utilizza **aliquote fiscali progressive**:
 
 <ComparisonTable
-  title="Scaglioni Fiscali PPh 21"
-  description="Aliquote progressive per il reddito imponibile annuale"
+  title="PPh 21 Tax Brackets"
+  description="Progressive rates for annual taxable income"
   items={[
     {
-      name: "Scaglione 1",
+      name: "Bracket 1",
       values: {
-        "Fascia di Reddito": "0 - 60M IDR",
-        Aliquota: "5%",
-        "Imposta Max": "3M IDR",
+        "Income Range": "IDR 0 - 60M",
+        "Tax Rate": "5%",
+        "Max Tax": "IDR 3M",
       },
     },
     {
-      name: "Scaglione 2",
+      name: "Bracket 2",
       values: {
-        "Fascia di Reddito": "60M - 250M IDR",
-        Aliquota: "15%",
-        "Imposta Max": "28,5M IDR",
+        "Income Range": "IDR 60M - 250M",
+        "Tax Rate": "15%",
+        "Max Tax": "IDR 28.5M",
       },
     },
     {
-      name: "Scaglione 3",
+      name: "Bracket 3",
       values: {
-        "Fascia di Reddito": "250M - 500M IDR",
-        Aliquota: "25%",
-        "Imposta Max": "62,5M IDR",
+        "Income Range": "IDR 250M - 500M",
+        "Tax Rate": "25%",
+        "Max Tax": "IDR 62.5M",
       },
     },
     {
-      name: "Scaglione 4",
+      name: "Bracket 4",
       values: {
-        "Fascia di Reddito": "500M - 5B IDR",
-        Aliquota: "30%",
-        "Imposta Max": "1,35B IDR",
+        "Income Range": "IDR 500M - 5B",
+        "Tax Rate": "30%",
+        "Max Tax": "IDR 1.35B",
       },
     },
     {
-      name: "Scaglione 5",
+      name: "Bracket 5",
       values: {
-        "Fascia di Reddito": "Oltre 5B IDR",
-        Aliquota: "35%",
-        "Imposta Max": "Illimitata",
+        "Income Range": "Over IDR 5B",
+        "Tax Rate": "35%",
+        "Max Tax": "Unlimited",
       },
       highlight: true,
     },
@@ -141,15 +154,15 @@ L'Indonesia utilizza **aliquote fiscali progressive**:
 
 ---
 
-## Calcolatore Tasse
+## Calcolatore fiscale
 
 <Calculator
-  title="Calcolatore PPh 21"
-  description="Stima la tua imposta sul reddito annuale"
+  title="PPh 21 Calculator"
+  description="Estimate your annual income tax"
   fields={[
     {
       id: "monthly",
-      label: "Stipendio Lordo Mensile",
+      label: "Monthly Gross Salary",
       type: "number",
       defaultValue: 50000000,
       min: 0,
@@ -158,7 +171,7 @@ L'Indonesia utilizza **aliquote fiscali progressive**:
     },
     {
       id: "allowances",
-      label: "Indennità Mensili",
+      label: "Monthly Allowances",
       type: "number",
       defaultValue: 10000000,
       min: 0,
@@ -167,32 +180,32 @@ L'Indonesia utilizza **aliquote fiscali progressive**:
     },
     {
       id: "bonus",
-      label: "Bonus Annuale (mesi)",
+      label: "Annual Bonus (months)",
       type: "select",
       options: [
-        { value: "0", label: "Nessun bonus" },
-        { value: "1", label: "1 mese" },
-        { value: "2", label: "2 mesi" },
-        { value: "3", label: "3 mesi" }
+        { value: "0", label: "No bonus" },
+        { value: "1", label: "1 month" },
+        { value: "2", label: "2 months" },
+        { value: "3", label: "3 months" }
       ],
       defaultValue: "1"
     },
     {
       id: "status",
-      label: "Stato Civile (PTKP)",
+      label: "Marital Status (PTKP)",
       type: "select",
       options: [
         { value: "TK0", label: "Single (TK/0)" },
-        { value: "K0", label: "Sposato, senza figli (K/0)" },
-        { value: "K1", label: "Sposato, 1 figlio (K/1)" },
-        { value: "K2", label: "Sposato, 2 figli (K/2)" },
-        { value: "K3", label: "Sposato, 3 figli (K/3)" }
+        { value: "K0", label: "Married, no kids (K/0)" },
+        { value: "K1", label: "Married, 1 child (K/1)" },
+        { value: "K2", label: "Married, 2 children (K/2)" },
+        { value: "K3", label: "Married, 3 children (K/3)" }
       ],
       defaultValue: "TK0"
     },
     {
       id: "npwp",
-      label: "Hai l'NPWP?",
+      label: "Have NPWP?",
       type: "checkbox",
       defaultValue: true
     }
@@ -241,14 +254,14 @@ L'Indonesia utilizza **aliquote fiscali progressive**:
     return {
       total: tax,
       breakdown: [
-        { label: "Reddito Lordo Annuale", amount: annual },
+        { label: "Annual Gross Income", amount: annual },
         { label: `PTKP (${values.status})`, amount: -ptkp },
-        { label: "Reddito Imponibile", amount: taxable },
-        { label: "Tassa Annuale", amount: tax },
-        { label: "Ritenuta Mensile", amount: monthlyTax }
+        { label: "Taxable Income", amount: taxable },
+        { label: "Annual Tax", amount: tax },
+        { label: "Monthly Withholding", amount: monthlyTax }
       ],
       currency: "IDR",
-      note: `Aliquota effettiva: ${effectiveRate}%${!values.npwp ? ' (include la penalità del 20% per mancanza di NPWP)' : ''}`
+      note: `Effective rate: ${effectiveRate}%${!values.npwp ? ' (includes 20% non-NPWP penalty)' : ''}`
     };
 
 }}
@@ -256,76 +269,85 @@ L'Indonesia utilizza **aliquote fiscali progressive**:
 
 ---
 
-## PTKP (Quota Esente da Imposte)
+## PTKP (detrazione fiscale)
 
-La PTKP è l'importo del reddito esente da tassazione:
+PTKP è l'importo di reddito esente da imposta:
 
-| Stato                | Codice | PTKP Annuale   |
-| -------------------- | ------ | -------------- |
-| Single               | TK/0   | 54.000.000 IDR |
-| Coniugato, no figli  | K/0    | 58.500.000 IDR |
-| Coniugato + 1 figlio | K/1    | 63.000.000 IDR |
-| Coniugato + 2 figli  | K/2    | 67.500.000 IDR |
-| Coniugato + 3 figli  | K/3    | 72.000.000 IDR |
+| Stato civile               | Codice | PTKP annuale    |
+| -------------------------- | ------ | --------------- |
+| Single                     | TK/0   | IDR 54,000,000  |
+| Sposato, senza figli       | K/0    | IDR 58,500,000  |
+| Sposato + 1 figlio         | K/1    | IDR 63,000,000  |
+| Sposato + 2 figli          | K/2    | IDR 67,500,000  |
+| Sposato + 3 figli          | K/3    | IDR 72,000,000  |
 
-<InfoCard variant="tip" title="Massimizza la tua PTKP">
+<InfoCard variant="tip" title="Maximize Your PTKP">
 
-  - Registra correttamente i familiari a carico presso le Risorse Umane -
-  Massimo 3 familiari a carico (figli) - I familiari a carico devono convivere
-  con te - Il coniuge conta solo se non lavora
+  - Registra correttamente le persone a carico presso le risorse umane - Massimo 3 persone a carico (figli) -
+  Le persone a carico devono vivere con te - Il coniuge conta solo se non lavora
 </InfoCard>
 
 ---
 
-## Cosa è Tassabile?
+## Cosa è imponibile?
 
-### Incluso nella PPh 21:
+### Incluso nel PPh 21:
 
 - Stipendio base
-- Indennità (alloggio, trasporti, pasti)
-- Bonus e THR (tredicesima)
-- Benefit in natura (alcuni tipi)
+- Indennità (alloggio, trasporto, pasti)
+- Bonus e THR
+- Benefit in natura (alcuni)
 - Stock option (al momento dell'esercizio)
 
 ### Esente:
 
-- Contributi BPJS a carico del datore di lavoro
-- Certi strumenti/attrezzature di lavoro
-- Alcuni rimborsi per viaggi d'affari
+- Contributi BPJS del datore di lavoro
+- Determinati strumenti/attrezzature di lavoro
+- Alcuni rimborsi per trasferte di lavoro
 
 ---
 
-## Niente NPWP = Tasse più Elevate
+## Senza NPWP = imposta più elevata
 
-<InfoCard variant="warning" title="Penalità del 20% senza NPWP">
-Se non possiedi l'NPWP, il tuo datore di lavoro trattiene il **20% in più** di tasse. Questo si accumula rapidamente:
+<InfoCard variant="warning" title="20% Penalty Without NPWP">
+Se non hai un NPWP, il tuo datore di lavoro trattiene **il 20% in più** di imposta. L'importo aumenta rapidamente:
 
-- Con NPWP: 50M IDR di tasse
-- Senza NPWP: 60M IDR di tasse
+- Con NPWP: IDR 50M di imposta
+- Senza NPWP: IDR 60M di imposta
 
-Ottieni il tuo NPWP per evitare questa penalità.
+Ottieni il tuo NPWP per evitare questa sanzione.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+
+La registrazione NPWP, la dichiarazione mensile e la SPT annuale fanno parte dei nostri servizi fiscali. [Scopri il nostro servizio fiscale e BPJS](/services/tax).
 
 </InfoCard>
 
 ---
 
-## Domande Comuni
+## Domande comuni
+
+<ArticleClusterCTA slug="pph-21-expat-guide" />
 
 <AskZantara
-  context="PPh 21, imposta sul reddito, tasse stipendio, tasse espatriati Indonesia"
-  placeholder="Chiedi sulla PPh 21..."
+  context="PPh 21, income tax, salary tax, expat tax Indonesia"
+  placeholder="Ask about PPh 21..."
   suggestedQuestions={[
-    "La PPh 21 è definitiva o posso avere un rimborso?",
-    "Cosa succede se il datore di lavoro non effettua la ritenuta correttamente?",
-    "Come posso verificare che le mie tasse siano corrette?",
-    "Le indennità sono sempre tassabili?",
+    "Is PPh 21 final or can I get refund?",
+    "What if employer doesn't withhold correctly?",
+    "How do I check my tax is correct?",
+    "Are allowances always taxable?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida Fiscale Indonesia per Stranieri](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
-- [NPWP per Stranieri](/insights/tax-legal/npwp-foreigners-guide)
-- [Guida alla Dichiarazione dei Redditi Annuale (SPT)](/insights/tax-legal/annual-tax-return-guide)
+- [Residenza fiscale in Indonesia: la regola dei 183 giorni](/tax/tax-residency-indonesia)
+- [NPWP per stranieri in Indonesia](/tax/npwp-foreigners-guide)
+- [Guida alla dichiarazione dei redditi annuale SPT](/tax/annual-tax-return-guide)
+- [Detrazioni fiscali per espatriati](/tax/tax-deductions-expats-indonesia)
+- [Guida all'e-Filing SPT CoreTax](/tax/coretax-efiling-spt-guide)

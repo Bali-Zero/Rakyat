@@ -74,7 +74,7 @@ canonicalUrl: "https://balizero.com/tax/annual-tax-return-guide"
 ogImage: "/static/insights/tax/spt-filing.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "2321789f3a12a3f7922da738c1e09c80163624a7c816fdc7542c9edee892b75a"
+source_sha256: "d4352dcaded2592496955a81647eb808577c8c70a67fa4bdc3529a513591116d"
 ---
 
 import {
@@ -85,77 +85,73 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Panduan Surat Pemberitahuan Tahunan (SPT) untuk Ekspatriat di Indonesia 2026
+# Panduan SPT Tahunan untuk Ekspatriat di Indonesia 2026
 
-Jika Anda adalah penduduk pajak Indonesia, Anda wajib melaporkan SPT Tahunan paling lambat **31 Maret** setiap tahun. Berikut caranya.
+Jika Anda merupakan wajib pajak dalam negeri Indonesia, Anda wajib menyampaikan SPT Tahunan paling lambat **31 Maret** setiap tahun. Berikut caranya.
 
 ## Tanggal Penting
 
-| Tenggat Waktu  | Apa                                           |
-| -------------- | --------------------------------------------- |
-| **31 Januari** | Pemberi kerja memberikan Bukti Potong 1721-A1 |
-| **31 Maret**   | Tenggat waktu SPT Individu                    |
-| **30 April**   | Tenggat waktu SPT Badan                       |
+| Batas Waktu       | Keterangan                              |
+| ----------------- | --------------------------------------- |
+| **31 Januari**    | Pemberi kerja memberikan Bukti Potong 1721-A1 |
+| **31 Maret**      | Batas waktu SPT Orang Pribadi           |
+| **30 April**      | Batas waktu SPT Badan                   |
 
-<InfoCard variant="warning" title="Jangan Lewatkan Tenggat Waktu">
-Denda keterlambatan lapor: **Rp 100.000** untuk individu
+<InfoCard variant="warning" title="Don't Miss the Deadline">
+Denda keterlambatan pelaporan: **IDR 100.000** untuk orang pribadi
 
-Keterlambatan bayar: **2% per bulan** dari pajak yang belum dibayar
+Keterlambatan pembayaran: **2% per bulan** atas pajak yang belum dibayar
 
-Tetap lapor meskipun Anda tidak memiliki pajak terutang - ini wajib bagi penduduk pajak.
+Tetap laporkan meskipun Anda tidak memiliki pajak terutang — pelaporan wajib bagi wajib pajak dalam negeri.
 
 </InfoCard>
 
 ---
 
-## Formulir Mana yang Anda Gunakan?
+## Formulir Mana yang Digunakan?
 
 <ComparisonTable
-  title="Tipe Formulir SPT"
-  description="Pilih formulir yang tepat untuk situasi Anda"
+  title="SPT Form Types"
+  description="Choose the right form for your situation"
   items={[
     {
       name: "1770SS",
-      subtitle: "Formulir paling sederhana",
+      subtitle: "Simplest form",
       values: {
-        Penghasilan: "Di bawah Rp 60jt/tahun",
-        Sumber: "Hanya satu pemberi kerja",
-        Kompleksitas: "Paling sederhana",
-        "Penghasilan Luar Negeri": "Tidak",
+        Income: "Under IDR 60M/year",
+        Sources: "Single employer only",
+        Complexity: "Simplest",
+        "Foreign Income": "No",
       },
     },
     {
       name: "1770S",
-      subtitle: "Karyawan standar",
+      subtitle: "Standard employee",
       values: {
-        Penghasilan: "Jumlah berapa pun",
-        Sumber: "Hanya pekerjaan",
-        Kompleksitas: "Sedang",
-        "Penghasilan Luar Negeri": "Tidak",
+        Income: "Any amount",
+        Sources: "Employment only",
+        Complexity: "Medium",
+        "Foreign Income": "No",
       },
       highlight: true,
     },
     {
       name: "1770",
-      subtitle: "Formulir lengkap",
+      subtitle: "Full form",
       values: {
-        Penghasilan: "Jumlah berapa pun",
-        Sumber: "Beberapa/bisnis/luar negeri",
-        Kompleksitas: "Paling kompleks",
-        "Penghasilan Luar Negeri": "Ya",
+        Income: "Any amount",
+        Sources: "Multiple/business/foreign",
+        Complexity: "Most complex",
+        "Foreign Income": "Yes",
       },
     },
   ]}
 />
 
-<InfoCard
-  variant="note"
-  title="Kebanyakan Ekspatriat Menggunakan 1770S atau 1770"
->
+<InfoCard variant="note" title="Most Expats Use 1770S or 1770">
 
-  - **1770S**: Jika Anda hanya memiliki penghasilan dari pekerjaan di Indonesia
-  - **1770**: Jika Anda memiliki penghasilan luar negeri, investasi, penghasilan
-  bisnis, atau beberapa sumber
+  - **1770S**: Jika Anda hanya memiliki penghasilan kerja dari Indonesia - **1770**: Jika Anda
+  memiliki penghasilan luar negeri, investasi, penghasilan usaha, atau beberapa sumber penghasilan
 </InfoCard>
 
 ---
@@ -163,93 +159,93 @@ Tetap lapor meskipun Anda tidak memiliki pajak terutang - ini wajib bagi pendudu
 ## Proses Pelaporan
 
 <JourneyMap
-  title="Langkah Pelaporan SPT"
-  description="Cara melaporkan SPT tahunan Anda"
-  estimatedTotal="1-3 jam"
+  title="SPT Filing Steps"
+  description="How to file your annual tax return"
+  estimatedTotal="1-3 hours"
   steps={[
     {
       id: "collect",
-      title: "Kumpulkan Dokumen",
-      description: "Kumpulkan semua dokumentasi penghasilan",
-      duration: "1-2 minggu sebelumnya",
+      title: "Collect Documents",
+      description: "Gather all income documentation",
+      duration: "1-2 weeks before",
       status: "required",
       documents: [
-        "Bukti Potong 1721-A1 (dari pemberi kerja)",
-        "Catatan penghasilan lainnya",
-        "Dokumentasi penghasilan luar negeri",
-        "Sertifikat pajak yang dibayar di luar negeri",
+        "Bukti Potong 1721-A1 (from employer)",
+        "Other income records",
+        "Foreign income documentation",
+        "Foreign tax paid certificates",
       ],
     },
     {
       id: "efin",
-      title: "Dapatkan EFIN (jika baru)",
-      description: "ID Pelaporan Elektronik - hanya sekali saja",
-      duration: "Hari yang sama",
+      title: "Get EFIN (if new)",
+      description: "Electronic Filing ID - one time only",
+      duration: "Same day",
       status: "required",
       tips: [
-        "Ajukan di KPP atau online",
-        "Dibutuhkan untuk akses DJP Online",
-        "Hanya perlu dilakukan sekali",
+        "Apply at KPP or online",
+        "Needed for DJP Online access",
+        "Only need to do once",
       ],
     },
     {
       id: "login",
-      title: "Akses DJP Online",
-      description: "Login ke djponline.pajak.go.id",
-      duration: "5 menit",
+      title: "Access DJP Online",
+      description: "Login to djponline.pajak.go.id",
+      duration: "5 min",
       status: "required",
       tips: [
-        "Gunakan NPWP dan kata sandi",
-        "Atur ulang kata sandi jika lupa",
-        "Disarankan menggunakan browser Chrome",
+        "Use NPWP and password",
+        "Reset password if forgotten",
+        "Chrome browser recommended",
       ],
     },
     {
       id: "fill",
-      title: "Lengkapi Formulir SPT",
-      description: "Isi semua penghasilan dan pengurangan",
-      duration: "30-60 menit",
+      title: "Complete SPT Form",
+      description: "Fill in all income and deductions",
+      duration: "30-60 min",
       status: "required",
       tips: [
-        "Gunakan e-Form atau e-Filing",
-        "Input semua data Bukti Potong",
-        "Laporkan penghasilan luar negeri jika ada",
+        "Use e-Form or e-Filing",
+        "Input all Bukti Potong data",
+        "Report foreign income if applicable",
       ],
     },
     {
       id: "review",
-      title: "Tinjau Perhitungan",
-      description: "Periksa apakah kurang bayar atau lebih bayar",
-      duration: "10 menit",
+      title: "Review Calculation",
+      description: "Check if underpaid or overpaid",
+      duration: "10 min",
       status: "required",
       tips: [
-        "Nihil = tidak ada pembayaran terutang",
-        "Kurang Bayar = harus membayar",
-        "Lebih Bayar = bisa klaim pengembalian (refund)",
+        "Nihil = no payment due",
+        "Kurang Bayar = underpaid (must pay)",
+        "Lebih Bayar = overpaid (can claim refund)",
       ],
     },
     {
       id: "pay",
-      title: "Bayar Kekurangan Bayar (jika ada)",
-      description: "Bayar sebelum mengirim SPT",
-      duration: "Bervariasi",
+      title: "Pay Underpayment (if any)",
+      description: "Pay before submitting SPT",
+      duration: "Varies",
       status: "conditional",
       tips: [
-        "Bayar melalui bank atau online",
-        "Dapatkan NTPN (referensi pembayaran)",
-        "Harus bayar sebelum melapor",
+        "Pay via bank or online",
+        "Get NTPN (payment reference)",
+        "Must pay before filing",
       ],
     },
     {
       id: "submit",
-      title: "Kirim SPT",
-      description: "E-file melalui DJP Online",
-      duration: "5 menit",
+      title: "Submit SPT",
+      description: "E-file through DJP Online",
+      duration: "5 min",
       status: "final",
       tips: [
-        "Terima BPE (tanda terima elektronik)",
-        "Simpan untuk catatan Anda",
-        "Bukti pelaporan",
+        "Receive BPE (electronic receipt)",
+        "Save for your records",
+        "Proof of filing",
       ],
     },
   ]}
@@ -260,58 +256,57 @@ Tetap lapor meskipun Anda tidak memiliki pajak terutang - ini wajib bagi pendudu
 ## Daftar Periksa Dokumen
 
 <Checklist
-  title="Daftar Periksa Pelaporan SPT"
-  description="Semua yang Anda butuhkan untuk melapor"
+  title="SPT Filing Checklist"
+  description="Everything you need to file"
   persistKey="spt-filing-checklist"
   items={[
     {
       id: "bukti-potong",
       label: "Bukti Potong 1721-A1",
-      description:
-        "Dari pemberi kerja - menunjukkan gaji dan pajak yang dipotong",
+      description: "From employer - shows salary and tax withheld",
       required: true,
       category: "income",
     },
     {
       id: "other-income",
-      label: "Catatan penghasilan Indonesia lainnya",
-      description: "Bunga, dividen, sewa, dll.",
+      label: "Other Indonesian income records",
+      description: "Interest, dividends, rental, etc.",
       required: false,
       category: "income",
     },
     {
       id: "foreign-income",
-      label: "Dokumentasi penghasilan luar negeri",
-      description: "Jika Anda memiliki penghasilan di luar negeri",
+      label: "Foreign income documentation",
+      description: "If you have overseas income",
       required: false,
       category: "foreign",
     },
     {
       id: "foreign-tax",
-      label: "Sertifikat pajak yang dibayar di luar negeri",
-      description: "Untuk mengklaim kredit pajak",
+      label: "Foreign tax paid certificates",
+      description: "For claiming tax credits",
       required: false,
       category: "foreign",
     },
     {
       id: "efin",
-      label: "Nomor EFIN",
-      description: "Untuk akses DJP Online",
+      label: "EFIN number",
+      description: "For DJP Online access",
       required: true,
       category: "access",
     },
     {
       id: "npwp",
-      label: "Kartu/nomor NPWP",
-      description: "ID pajak Anda",
+      label: "NPWP card/number",
+      description: "Your tax ID",
       required: true,
       category: "access",
     },
   ]}
   categories={[
-    { id: "income", label: "Dokumen Penghasilan", color: "blue" },
-    { id: "foreign", label: "Luar Negeri", color: "green" },
-    { id: "access", label: "Akses", color: "purple" },
+    { id: "income", label: "Income Docs", color: "blue" },
+    { id: "foreign", label: "Foreign", color: "green" },
+    { id: "access", label: "Access", color: "purple" },
   ]}
   showProgress={true}
   allowExport={true}
@@ -321,13 +316,18 @@ Tetap lapor meskipun Anda tidak memiliki pajak terutang - ini wajib bagi pendudu
 
 ## Kesalahan Umum
 
-<InfoCard variant="error" title="Hindari Kesalahan Ini">
-  1. **Melewatkan tenggat waktu** - Lapor paling lambat 31 Maret 2. **Salah
-  formulir** - Gunakan 1770 jika Anda memiliki penghasilan luar negeri 3.
-  **Melupakan penghasilan luar negeri** - Penduduk wajib melaporkan penghasilan
-  seluruh dunia 4. **Tidak mengklaim kredit pajak luar negeri** - Hindari pajak
-  berganda 5. **Melapor tanpa EFIN** - Dapatkan EFIN terlebih dahulu 6. **Tidak
-  menyimpan catatan** - Simpan BPE dan dokumen pendukung
+<InfoCard variant="error" title="Avoid These Mistakes">
+  1. **Melewati batas waktu** - Laporkan paling lambat 31 Maret 2. **Salah formulir** - Gunakan 1770 jika Anda
+  memiliki penghasilan luar negeri 3. **Lupa melaporkan penghasilan luar negeri** - Wajib pajak dalam negeri harus melaporkan
+  penghasilan dari seluruh dunia 4. **Tidak mengklaim kredit pajak luar negeri** - Hindari pajak berganda
+  5. **Melapor tanpa EFIN** - Dapatkan terlebih dahulu 6. **Tidak menyimpan dokumen**
+  - Simpan BPE dan dokumen pendukung
+</InfoCard>
+
+<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+
+Pendaftaran NPWP, pelaporan bulanan, dan SPT Tahunan merupakan bagian dari layanan pajak kami. [Lihat layanan pajak dan BPJS kami](/services/tax).
+
 </InfoCard>
 
 ---
@@ -335,13 +335,13 @@ Tetap lapor meskipun Anda tidak memiliki pajak terutang - ini wajib bagi pendudu
 ## Pertanyaan Umum
 
 <AskZantara
-  context="pelaporan SPT, tax return Indonesia, pajak tahunan, DJP Online, pelaporan ekspatriat"
-  placeholder="Tanya tentang pelaporan SPT..."
+  context="SPT filing, tax return Indonesia, annual tax, DJP Online, expat filing"
+  placeholder="Ask about SPT filing..."
   suggestedQuestions={[
-    "Bagaimana jika saya terlambat melapor?",
-    "Bisakah saya mendapat bantuan lapor SPT?",
-    "Bagaimana cara klaim pengembalian (refund)?",
-    "Bagaimana jika saya tidak punya penghasilan?",
+    "What if I file late?",
+    "Can I get help filing SPT?",
+    "How do I claim a refund?",
+    "What if I have no income?",
   ]}
 />
 
@@ -349,6 +349,6 @@ Tetap lapor meskipun Anda tidak memiliki pajak terutang - ini wajib bagi pendudu
 
 ## Artikel Terkait
 
-- [Panduan Pajak Indonesia untuk Orang Asing](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
-- [NPWP untuk Orang Asing](/insights/tax-legal/npwp-foreigners-guide)
+- [Panduan Pajak Indonesia untuk Warga Negara Asing](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
+- [NPWP untuk Warga Negara Asing](/insights/tax-legal/npwp-foreigners-guide)
 - [Perjanjian Pajak: Menghindari Pajak Berganda](/insights/tax-legal/tax-treaties-explained)
