@@ -1,0 +1,179 @@
+{
+ "generated_on": "2026-12-01",
+ "rows": [
+  {
+   "code": "kitas_born",
+   "document_type": "marriage_certificate",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Parents' marriage certificate or marriage book",
+    "client_text": "The marriage certificate of the child's parents in the original language, and a translation into Indonesian by a sworn translator (not needed if it is in Indonesian or English).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Parents' marriage certificate or marriage book",
+    "client_text": "Only if the child's parents are formally married: their marriage certificate or marriage book, in the original language and, unless it is in Indonesian or English, with a translation into Indonesian by a sworn translator.",
+    "condition_text": "only when the parents are formally married",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "parents_married",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_born",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor (the person or company that guarantees their stay permit): a copy of that sponsor's identity card (KTP, the Indonesian ID card). If the sponsor is a company, it is the card of an Indonesian representative of the company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "other_born_report",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor (the person or company that guarantees their stay permit): a copy of that sponsor's identity card (KTP, the Indonesian ID card). If the sponsor is a company, it is the card of an Indonesian representative of the company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "other_lapor_lahir_under",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor (the person or company that guarantees their stay permit): a copy of that sponsor's identity card (KTP, the Indonesian ID card). If the sponsor is a company, it is the card of an Indonesian representative of the company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "other_lapor_lahir_up",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor (the person or company that guarantees their stay permit): a copy of that sponsor's identity card (KTP, the Indonesian ID card). If the sponsor is a company, it is the card of an Indonesian representative of the company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "other_born_report",
+   "document_type": "sponsor_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor request letter",
+    "client_text": "Only if you have a sponsor (the person or company that guarantees your stay permit): a request letter from your sponsor.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor request letter",
+    "client_text": "Only if you have a sponsor (the person or company that guarantees your stay permit): a request letter from your sponsor. We prepare it for the sponsor to sign.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "other_lapor_lahir_under",
+   "document_type": "sponsor_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor request letter",
+    "client_text": "Only if you have a sponsor (the person or company that guarantees your stay permit): a request letter from your sponsor.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor request letter",
+    "client_text": "Only if you have a sponsor (the person or company that guarantees your stay permit): a request letter from your sponsor. We prepare it for the sponsor to sign.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "other_lapor_lahir_up",
+   "document_type": "sponsor_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor request letter",
+    "client_text": "Only if you have a sponsor (the person or company that guarantees your stay permit): a request letter from your sponsor.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor request letter",
+    "client_text": "Only if you have a sponsor (the person or company that guarantees your stay permit): a request letter from your sponsor. We prepare it for the sponsor to sign.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": null
+  }
+ ],
+ "cards": [
+  {
+   "code": "other_driving_license",
+   "block": "visa",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "driving_licence_details",
+     "label": "Your details for the driving licence form",
+     "client_text": "For your Indonesian driving licence application: the names of your parents, your blood type, height, weight and marital status. A short note with these details is enough.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "house"
+    }
+   ]
+  }
+ ],
+ "vocabulary_added": {
+  "driving_licence_details": "Details for the driving licence form: parents' names, blood type, height, weight, marital status."
+ }
+}
