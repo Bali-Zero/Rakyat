@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/error-handler";
 import { DeliveryBonusDesk } from "./DeliveryBonusDesk";
 const mocks = vi.hoisted(() => ({
   owner: { sub: "employee-a", epoch: 1 },
@@ -59,6 +61,40 @@ describe("DeliveryBonusDesk", () => {
     vi.clearAllMocks();
     mocks.owner.sub = "employee-a";
   });
+  it.each([403, 404])(
+    "keeps the authorized desk if its next-practice detail returns %i",
+    async (status) => {
+      mocks.request.mockImplementation(async (url: string) => {
+        if (url.includes("/api/crm/"))
+          throw new ApiError("Practice unavailable", status);
+        return { sentSub: "employee-a", data: desk() };
+      });
+      render(<DeliveryBonusDesk />);
+      await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
+      expect(
+        screen.getByRole("heading", { name: "My delivery bonuses" }),
+      ).toBeVisible();
+    },
+  );
+
+  it.each([401, 403, 404])(
+    "clears personal figures if a desk refresh returns %i",
+    async (status) => {
+      mocks.request.mockResolvedValue({
+        sentSub: "employee-a",
+        data: { ...desk(), next_case: null },
+      });
+      render(<DeliveryBonusDesk />);
+      await screen.findByRole("heading", { name: "My delivery bonuses" });
+      mocks.request.mockRejectedValue(new ApiError("Desk unavailable", status));
+      await act(async () => {
+        window.dispatchEvent(new Event("kita:delivery-changed"));
+      });
+      expect(
+        screen.queryByRole("heading", { name: "My delivery bonuses" }),
+      ).toBeNull();
+    },
+  );
   it("shows the issuance, outstanding ITK, payroll month and an independently editable goal", async () => {
     let d = desk();
     mocks.request.mockImplementation(
