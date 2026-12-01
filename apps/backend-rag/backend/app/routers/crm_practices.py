@@ -65,6 +65,7 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.practice_situation import situation_for_practice
 from backend.services.crm.practice_state_machine import (
     OPEN_INQUIRY_TYPE_CODE,
     STATES_WITHOUT_SERVICE,
@@ -3397,6 +3398,27 @@ async def get_card_documents(
         raise
     except Exception as e:
         logger.error("Failed to get card documents: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/{practice_id}/situation")
+async def get_practice_situation(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The closed questions of the practice's service card and what each answer adds (staff)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            situation = await situation_for_practice(conn, practice_id)
+            if situation is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return situation
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice situation: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
