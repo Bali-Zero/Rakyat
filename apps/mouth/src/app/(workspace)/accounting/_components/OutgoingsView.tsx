@@ -281,13 +281,17 @@ export function OutgoingsView() {
       );
       throw err; // the dialog shows the server's message and stays open
     }
-    undoToast("Justified", "Undo", () => void undo(item.id));
+    undoToast("Justified", "Undo", () => undo(item.id));
     setJustifying(null);
     void load();
   };
 
-  const undo = async (id: number) => {
-    if (undoing) return;
+  // Truth is the ref: a toast keeps the closure it was made with, whose `undoing` is stale.
+  const undoingRef = useRef(false);
+  /** false: another undo is running, nothing was sent (the toast keeps its button). */
+  const undo = async (id: number): Promise<boolean> => {
+    if (undoingRef.current) return false;
+    undoingRef.current = true;
     setUndoing(true);
     setUndoError(null);
     try {
@@ -304,8 +308,10 @@ export function OutgoingsView() {
         err as Error,
       );
     } finally {
+      undoingRef.current = false;
       setUndoing(false);
     }
+    return true;
   };
 
   const justifyAllPnbp = async () => {

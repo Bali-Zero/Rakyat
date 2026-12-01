@@ -10,7 +10,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { LinkedIgnoredSection } from "../_components/LinkedIgnoredSection";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({

@@ -14,7 +14,7 @@ import {
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { candidate, inboxItem } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -297,7 +297,7 @@ describe("OpenedTransfer, recorded group (the backend decides, the screen render
     });
     expect(screen.queryByTestId("cc-fx-line")).toBeNull();
     expect(screen.getByTestId("cc-link-refused")).toHaveTextContent(
-      "This transfer is more than the invoice by Rp 955.459, above the allowance.",
+      "This transfer would pass the allowed amount for this invoice by Rp 955.459.",
     );
     expect(screen.getByRole("button", { name: "Link payment" })).toBeDisabled();
   });

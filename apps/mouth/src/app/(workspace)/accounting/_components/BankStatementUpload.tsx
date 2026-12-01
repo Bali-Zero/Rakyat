@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import { formatStatementAmount } from "./formatStatementAmount";
 import { CcGlyph, CC_SECONDARY } from "./CcGlyph";
+import { accountingMessage } from "./accountingMessages";
 import {
   accountingApi,
   type BankStatementImportOutcome,
@@ -91,7 +92,7 @@ export function BankStatementUpload({
   };
 
   const fail = (title: string, err: unknown) => {
-    const detail = (err instanceof Error && err.message) || "Please try again";
+    const detail = accountingMessage(err);
     setMessage(detail);
     setChosen(null, null);
     setPhase("idle");

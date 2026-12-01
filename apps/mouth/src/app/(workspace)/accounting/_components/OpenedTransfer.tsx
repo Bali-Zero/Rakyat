@@ -20,14 +20,12 @@ import { IGNORE_NOTE, LINK_NOTE } from "./accountingMessages";
 
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
+  // The excess is over the ALLOWED amount (the backend's ceiling), not over the invoice: say so.
+  const by = excess === null ? "" : ` by ${rp(excess)}`;
   if (attached !== null && attached > 0) {
-    return `This invoice already has ${rp(attached)} recorded. With this transfer it would be ${
-      excess === null ? "" : `${rp(excess)} `
-    }over the invoice, above the allowance.`;
+    return `This invoice already has ${rp(attached)} recorded. With this transfer it would pass the allowed amount${by}.`;
   }
-  return `This transfer is more than the invoice${
-    excess === null ? "" : ` by ${rp(excess)}`
-  }, above the allowance.`;
+  return `This transfer would pass the allowed amount for this invoice${by}.`;
 }
 
 export type CandidatePick = {
