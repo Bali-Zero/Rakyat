@@ -79,7 +79,7 @@ class OffPayrollError(Exception):
 
 
 class BonusRunRefusedError(Exception):
-    """Closing or paying a bonus month refused. `code`: bonus_run_not_due|out_of_order|closed|changed|not_approved."""
+    """Closing or paying a bonus month refused. `code`: bonus_run_not_due|out_of_order|editorial_pending|closed|changed|not_approved."""
 
     def __init__(self, code: str, msg: str) -> None:
         super().__init__(msg)
@@ -1717,6 +1717,15 @@ class HRService:
         if missing is not None:
             msg = f"Close {missing:%B %Y} first"
             raise BonusRunRefusedError("out_of_order", msg)
+        # Under the exclusive month lock, so no submitter (shared) can add one behind this count.
+        undecided = await conn.fetchval(
+            """SELECT count(*) FROM hr_editorial_entries WHERE decision IS NULL
+               AND published_on >= $1::date AND published_on < $1::date + interval '1 month'""",
+            month,
+        )
+        if undecided > 0:
+            msg = f"{undecided} editorial entries for {month:%B %Y} still need a decision"
+            raise BonusRunRefusedError("editorial_pending", msg)
         figures = await _run_figures(conn, month, as_of)
         if (figures["approved_idr"], figures["pending_count"]) != (
             expected_approved_idr,
