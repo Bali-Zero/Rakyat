@@ -1,8 +1,9 @@
 """The situation of a practice on a real Postgres: migration 413 executed (not parsed) on top of
 396, 405, 406, 408, 409 and 411 in a scratch schema, and the staff read that uses it.
 
-The card tables live in a scratch schema first on the search path; ``practice_types``, ``practices``
-and ``clients`` are the real ones, inside the rolled-back transaction. Invented names only.
+Everything lives in a scratch schema first on the search path, inside the rolled-back transaction:
+the card tables, ``practice_types``, ``practices`` and ``practice_required_documents``. Nothing here
+reads or writes the public tables, whatever other tests left in them. Invented names only.
 """
 
 from __future__ import annotations
@@ -30,19 +31,33 @@ EARLIER = (
     "411_service_cards_batch_3.sql",
 )
 M413 = "413_situation.sql"
-PRD_DDL = """
-CREATE TABLE IF NOT EXISTS practice_required_documents (
-    id SERIAL PRIMARY KEY,
-    practice_id INTEGER NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
-    document_type VARCHAR(50) NOT NULL,
-    document_label VARCHAR(100) NOT NULL,
-    description TEXT,
-    is_required BOOLEAN DEFAULT TRUE,
-    status VARCHAR(20) DEFAULT 'pending',
-    created_by VARCHAR(255),
+SCRATCH_DDL = (
+    f"""
+CREATE TABLE {SCHEMA}.practice_types (
+    id serial PRIMARY KEY, code varchar UNIQUE, is_active boolean
+)
+""",
+    f"""
+CREATE TABLE {SCHEMA}.practices (
+    id serial PRIMARY KEY,
+    practice_type_id integer REFERENCES {SCHEMA}.practice_types(id),
+    status varchar(50) NOT NULL DEFAULT 'in_progress'
+)
+""",
+    f"""
+CREATE TABLE {SCHEMA}.practice_required_documents (
+    id serial PRIMARY KEY,
+    practice_id integer NOT NULL REFERENCES {SCHEMA}.practices(id) ON DELETE CASCADE,
+    document_type varchar(50) NOT NULL,
+    document_label varchar(100) NOT NULL,
+    description text,
+    is_required boolean DEFAULT true,
+    status varchar(20) DEFAULT 'pending',
+    created_by varchar(255),
     UNIQUE (practice_id, document_type)
 )
-"""
+""",
+)
 CARD_FIXTURES = (
     "visa_cards_seed.json",
     "visa_cards_batch1.json",
@@ -74,11 +89,12 @@ def _half(name: str, index: int) -> str:
 
 
 async def _after_411(conn: asyncpg.Connection, *, without: str | None = None) -> None:
-    await conn.execute(PRD_DDL)
     await conn.execute(f"CREATE SCHEMA {SCHEMA}")
     await conn.execute(f"SET LOCAL search_path TO {SCHEMA}, public")
+    for ddl in SCRATCH_DDL:
+        await conn.execute(ddl)
     await conn.executemany(
-        "INSERT INTO public.practice_types (code, name) VALUES ($1, $1)",
+        f"INSERT INTO {SCHEMA}.practice_types (code, is_active) VALUES ($1, true)",
         [(code,) for code in CODES if code != without],
     )
     for name in EARLIER:
@@ -93,14 +109,9 @@ async def _arm(conn: asyncpg.Connection, monkeypatch, *, with_413: bool = True) 
 
 
 async def _practice(conn: asyncpg.Connection, code: str, status: str = "in_progress") -> int:
-    type_id = await conn.fetchval("SELECT id FROM public.practice_types WHERE code = $1", code)
-    client_id = await conn.fetchval(
-        "INSERT INTO clients (full_name) VALUES ('zz situation client') RETURNING id"
-    )
+    type_id = await conn.fetchval(f"SELECT id FROM {SCHEMA}.practice_types WHERE code = $1", code)
     return await conn.fetchval(
-        "INSERT INTO practices (client_id, practice_type_id, status) VALUES ($1, $2, $3) "
-        "RETURNING id",
-        client_id,
+        f"INSERT INTO {SCHEMA}.practices (practice_type_id, status) VALUES ($1, $2) RETURNING id",
         type_id,
         status,
     )
@@ -121,7 +132,7 @@ async def _conditions(conn) -> list[tuple]:
         f"""SELECT pt.code, d.document_type, d.condition_text, c.key, c.answers
             FROM {SCHEMA}.service_card_document_conditions c
             JOIN {SCHEMA}.service_card_documents d ON d.id = c.document_id
-            JOIN public.practice_types pt ON pt.id = d.practice_type_id
+            JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id
             ORDER BY pt.code, d.document_type, c.key"""
     )
     return [tuple(r.values()) for r in rows]
@@ -175,7 +186,7 @@ async def test_a_card_row_whose_sentence_was_edited_gets_no_condition_the_others
     code, doc = CODE_OTHER, "marriage_certificate"
     await db_tx.execute(
         f"UPDATE {SCHEMA}.service_card_documents d SET condition_text = 'only when somebody edited this' "
-        f"FROM public.practice_types pt WHERE pt.id = d.practice_type_id "
+        f"FROM {SCHEMA}.practice_types pt WHERE pt.id = d.practice_type_id "
         f"AND pt.code = $1 AND d.document_type = $2",
         code,
         doc,
@@ -193,7 +204,7 @@ async def test_a_row_added_through_the_request_loop_on_a_listed_key_gets_none(db
     code, doc = CODE_OTHER, "marriage_certificate"
     await db_tx.execute(
         f"UPDATE {SCHEMA}.service_card_documents d SET source = 'request' "
-        f"FROM public.practice_types pt WHERE pt.id = d.practice_type_id "
+        f"FROM {SCHEMA}.practice_types pt WHERE pt.id = d.practice_type_id "
         f"AND pt.code = $1 AND d.document_type = $2",
         code,
         doc,
@@ -237,7 +248,7 @@ async def test_deleting_a_card_row_deletes_its_conditions(db_tx) -> None:
     await db_tx.execute(_half(M413, 0))
     before = len(await _conditions(db_tx))
     await db_tx.execute(
-        f"DELETE FROM {SCHEMA}.service_card_documents d USING public.practice_types pt "
+        f"DELETE FROM {SCHEMA}.service_card_documents d USING {SCHEMA}.practice_types pt "
         f"WHERE pt.id = d.practice_type_id AND pt.code = $1 AND d.document_type = 'birth_certificate'",
         CODE_OTHER,
     )
@@ -436,7 +447,7 @@ async def test_an_inactive_card_row_or_an_inactive_question_is_not_used(db_tx, m
     await _arm(db_tx, monkeypatch)
     practice = await _practice(db_tx, CODE_OTHER)
     await db_tx.execute(
-        f"UPDATE {SCHEMA}.service_card_documents d SET active = false FROM public.practice_types pt "
+        f"UPDATE {SCHEMA}.service_card_documents d SET active = false FROM {SCHEMA}.practice_types pt "
         f"WHERE pt.id = d.practice_type_id AND pt.code = $1 AND d.document_type = 'marriage_certificate'",
         CODE_OTHER,
     )
@@ -492,13 +503,13 @@ async def test_a_closed_practice_an_inactive_card_and_an_unarmed_code_are_not_av
         )
     practice = await _practice(db_tx, CODE_OTHER)
     await db_tx.execute(
-        f"UPDATE {SCHEMA}.service_cards sc SET active = false FROM public.practice_types pt "
+        f"UPDATE {SCHEMA}.service_cards sc SET active = false FROM {SCHEMA}.practice_types pt "
         f"WHERE pt.id = sc.practice_type_id AND pt.code = $1",
         CODE_OTHER,
     )
     assert await situation_for_practice(db_tx, practice) == off
     await db_tx.execute(
-        f"UPDATE {SCHEMA}.service_cards sc SET active = true FROM public.practice_types pt "
+        f"UPDATE {SCHEMA}.service_cards sc SET active = true FROM {SCHEMA}.practice_types pt "
         f"WHERE pt.id = sc.practice_type_id AND pt.code = $1",
         CODE_OTHER,
     )
@@ -591,3 +602,17 @@ async def test_a_limited_work_permit_and_a_permanent_one_do_not_ask_the_same_pap
         "dkptka_payment_proof",
     ]
     assert _added(situation, "holder_permit_kind", "permanent_work") == ["dkptka_payment_proof"]
+
+
+@pytest.mark.asyncio
+async def test_a_practice_type_left_in_the_public_table_by_another_test_does_not_break_the_harness(
+    db_tx,
+) -> None:
+    await db_tx.execute(
+        "INSERT INTO public.practice_types (code, name) VALUES ('ext_b1_voa', 'zz leftover') "
+        "ON CONFLICT (code) DO NOTHING"
+    )
+    await _after_411(db_tx)
+    await db_tx.execute(_half(M413, 0))
+    assert await db_tx.fetchval(f"SELECT count(*) FROM {SCHEMA}.situation_questions") == 13
+    assert len(await _conditions(db_tx)) == len(PAIRS) == 105
