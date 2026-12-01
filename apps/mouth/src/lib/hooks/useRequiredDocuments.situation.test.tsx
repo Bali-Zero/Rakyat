@@ -1153,6 +1153,56 @@ describe("useRequiredDocuments situation", () => {
       expect(onDocumentsChanged).not.toHaveBeenCalled();
     });
 
+    it("sends nothing, announces nothing and renders nothing for an answer in flight while the hook went A, B, A", async () => {
+      serveWithHeldDocuments();
+      const put = deferred<unknown>();
+      apiMock.put.mockReturnValue(put.promise);
+      const onDocumentsChanged = vi.fn();
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          renders += 1;
+          return useRequiredDocuments({ practiceId: id, onDocumentsChanged });
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.answerSituation("lives_with_family", "yes");
+      });
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const rendersBefore = renders;
+      let returned: unknown;
+      await act(async () => {
+        put.resolve(outcomeBody);
+        returned = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(returned).toEqual(outcomeBody);
+      expect(
+        [
+          apiMock.get,
+          apiMock.post,
+          apiMock.put,
+          apiMock.patch,
+          apiMock.delete,
+        ].flatMap((mock) => mock.mock.calls),
+      ).toEqual([]);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+      expect(renders).toBe(rendersBefore);
+    });
+
     it("does not let the request states read of the first A replace those of the second A", async () => {
       const firstRead = deferred<unknown>();
       let calls = 0;
