@@ -20,8 +20,9 @@
 -- service is no longer offered for a new practice, and a new service choice or a manual bonus naming it is
 -- refused. Practices that already exist keep the slots they have, those of a switched-off or reworded row
 -- included, with the label they had.
--- Every guarded statement below is guarded by matching state, not by a record that this migration wrote
--- the row. The limits of the rollback, in plain words: (a) a row that held the new words before the forward
+-- The statements of part 1 are guarded by matching state, not by a record that this migration wrote the
+-- row; the rollback of part 2 and of part 3 also tests the stamp created_by = 'migration_426' on the rows of
+-- part 2. The limits of the rollback, in plain words: (a) a row that held the new words before the forward
 -- half is written back to the old words by the rollback; (b) a row that was already switched off by hand
 -- before the forward half, and still holds the listed words, is switched on again by the rollback (nothing
 -- records the difference); (c) an added row is removed only while it holds created_by = 'migration_426' and the

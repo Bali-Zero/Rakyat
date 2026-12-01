@@ -802,7 +802,9 @@ def test_the_header_states_the_guards_and_every_limit_of_the_rollback_in_plain_w
         line[3:] for line in MIGRATION.read_text(encoding="utf-8").split("\n\n")[0].splitlines()
     )
     for phrase in (
-        "guarded by matching state, not by a record that this migration wrote the row",
+        "The statements of part 1 are guarded by matching state, not by a record that this "
+        "migration wrote the row",
+        "the rollback of part 2 and of part 3 also tests the stamp created_by = 'migration_426'",
         "(a) a row that held the new words before the forward half is written back",
         "(b) a row that was already switched off by hand before the forward half",
         "is switched on again by the rollback (nothing records the difference)",
@@ -818,6 +820,7 @@ def test_the_header_states_the_guards_and_every_limit_of_the_rollback_in_plain_w
         "resolved by practice_types.code only",
     ):
         assert phrase in header, phrase
+    assert "Every guarded statement below is guarded by matching state" not in header
 
 
 # ------------------------------------------------------------------ per kind, against the repository record
