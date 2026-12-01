@@ -340,6 +340,27 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       await waitFor(() => expect(props.onReopened).toHaveBeenCalled());
     });
 
+    it("a move that succeeds shows in the group even when the refresh then fails", async () => {
+      rowsBy();
+      api.setAsideTransaction.mockImplementation(async () => {
+        api.getBankTransactions.mockRejectedValue(new Error("down"));
+        return {} as never;
+      });
+      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+      const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
+      const move = within(ignored).getByRole("button", { name: "Set aside for AGENT" });
+      expect(move.className).toContain("whitespace-normal");
+      fireEvent.click(move);
+      await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
+      const group = await screen.findByTestId("set-aside-group");
+      await waitFor(() => expect(within(group).getByText("ROW IGNORED")).toBeInTheDocument());
+      const moved = within(group).getByText("ROW IGNORED").closest("div.rounded-md") as HTMLElement;
+      expect(within(moved).getByTestId("set-aside-reason")).toHaveTextContent("Client of AGENT");
+      expect(within(moved).queryByRole("button", { name: "Set aside for AGENT" })).toBeNull();
+      expect(within(moved).getByRole("button", { name: "Put back" })).toBeInTheDocument();
+    });
+
     it("a refusal of the move shows under the row", async () => {
       rowsBy();
       api.setAsideTransaction.mockRejectedValue(Object.assign(new Error("x"), { code: "not_set_asideable" }));

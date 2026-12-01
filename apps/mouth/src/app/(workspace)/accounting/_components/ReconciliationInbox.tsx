@@ -193,6 +193,8 @@ export function ReconciliationInbox({
     title: string,
     run: () => Promise<unknown>,
     undoLabel: string,
+    // what the log names: never the agent's label, which the title can carry
+    logTag: string = title,
   ) =>
     lock.runWrite(async () => {
       setRowError(null);
@@ -205,7 +207,7 @@ export function ReconciliationInbox({
         setRowError({ txnId, message: detail });
         error("Action failed", detail);
         logger.error(
-          `accounting ${title} failed txn=${txnId}`,
+          `accounting ${logTag} failed txn=${txnId}`,
           {},
           err as Error,
         );
@@ -345,6 +347,7 @@ export function ReconciliationInbox({
         `Set aside for ${setAsideLabel}`,
         () => accountingApi.setAsideTransaction(txnId, text),
         "Undo",
+        "set aside",
       );
       return;
     }
