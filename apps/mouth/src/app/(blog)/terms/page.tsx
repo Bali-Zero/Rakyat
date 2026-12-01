@@ -40,7 +40,7 @@ export default function TermsOfServicePage() {
           Terms of Service
         </h1>
         <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>
-          Last updated: April 2026
+          Last updated: December 2026
         </p>
       </header>
 
@@ -51,7 +51,8 @@ export default function TermsOfServicePage() {
             compliance, and property due diligence services in Indonesia. All
             services are delivered by licensed Indonesian professionals. Our AI
             assistant (Zantara) provides information and drafts; licensed staff
-            review and sign all filings.
+            review and sign all filings. These services are provided by PT Bayu
+            Bali Nol, trading as Bali Zero, Bali, Indonesia.
           </p>
         </Section>
 
