@@ -586,6 +586,14 @@ async def test_bulk_replay_is_idempotent_and_may_add_new_rows(book: Ed) -> None:
 
 
 @pytest.mark.asyncio
+async def test_bulk_response_keeps_request_order_though_claims_go_in_url_order(book: Ed) -> None:
+    rows = [_payload(3), _payload(1), _payload(2)]
+    out = await book.svc.create_entries_bulk(team_member_id="tm-a", entries=rows)
+    assert [e["id"] for e in out] == [r["id"] for r in rows]
+    assert [e["title"] for e in out] == ["Piece 3", "Piece 1", "Piece 2"]
+
+
+@pytest.mark.asyncio
 async def test_bulk_batch_duplicate_refuses_everything_and_names_both_rows(book: Ed) -> None:
     rows = [
         _payload(1),
