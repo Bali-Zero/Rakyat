@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import asyncpg
@@ -332,8 +332,8 @@ def _service_scripted(monkeypatch, script):
     return service, calls
 
 
-def _deadlock():
-    return asyncpg.DeadlockDetectedError("deadlock detected")
+def _deadlock(rows=None):
+    return _race("deadlock", [0, 1] if rows is None else rows)
 
 
 def _race(cause, rows=None):
@@ -347,11 +347,11 @@ SCRIPTS = [
     ([_race("id", [0]), _race("gone", [1]), "ok"], 3, None),
     ([_race("url", [0]), "ok"], 2, None),
     ([_race("url", [0]), _race("url", [0])], 2, ("duplicate_url", [0])),
-    ([_deadlock(), _deadlock(), _race("url", [2])], 3, ("duplicate_url", [2])),
+    ([_deadlock([1]), _deadlock([1]), _race("url", [2])], 3, ("duplicate_url", [2])),
     ([_race("url", [0]), _race("id", [1]), _race("id", [1])], 3, ("id_conflict", [1])),
     ([_deadlock(), _race("id", [0]), _race("gone", [3])], 3, ("id_conflict", [3])),
-    ([_race("id", [0]), _race("id", [0]), _deadlock()], 3, ("duplicate_url", None)),
-    ([_deadlock(), _deadlock(), _deadlock()], 3, ("duplicate_url", None)),
+    ([_race("id", [0]), _race("id", [0]), _deadlock([1])], 3, ("duplicate_url", [1])),
+    ([_deadlock(), _deadlock(), _deadlock()], 3, ("duplicate_url", [0, 1])),
     ([_race("gone", [0]), _race("gone", [0]), _race("gone", [0])], 3, ("id_conflict", [0])),
 ]
 
@@ -369,6 +369,78 @@ async def test_the_submission_coordinator_has_one_budget_of_three_attempts(
             await service._create("tm", [])
         assert (caught.value.code, caught.value.rows) == outcome
     assert len(calls) == attempts
+
+
+def _deadlocking_pool(*, at_insert: bool):
+    """Postgres aborts every attempt with 40P01: at the n-th INSERT, or at the first month lock."""
+    conn = MagicMock()
+
+    class Tx:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def execute(sql, *args):
+        if not at_insert and "advisory_xact_lock_shared" in sql and args and "-" in str(args[0]):
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+
+    async def fetchval(sql, *args):
+        if "INSERT INTO hr_editorial_entries" in sql:
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return "hr_editorial_contributors" in sql or False
+
+    async def fetch(sql, *args):
+        return []
+
+    conn.transaction = lambda: Tx()
+    conn.execute, conn.fetchval, conn.fetch = execute, fetchval, fetch
+    holder = MagicMock()
+    holder.__aenter__ = AsyncMock(return_value=conn)
+    holder.__aexit__ = AsyncMock(return_value=False)
+    pool = MagicMock()
+    pool.acquire.return_value = holder
+    return pool
+
+
+def _bulk_rows():
+    """Request order [piece-2, piece-1]: the claim order puts index 1 first, index 0 second."""
+    return [
+        {
+            "id": uuid4(),
+            "published_on": date(2026, 11, 20),
+            "kind": "article",
+            "title": f"Piece {n}",
+            "proof_url": f"https://example.com/piece-{n}",
+        }
+        for n in (2, 1)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_bulk_deadlock_at_an_insert_names_the_row_it_was_inserting() -> None:
+    service = ed.HREditorialService(_deadlocking_pool(at_insert=True))
+    with pytest.raises(ed.EditorialConflictError) as caught:
+        await service.create_entries_bulk(team_member_id="tm", entries=_bulk_rows())
+    # the first INSERT of every attempt is the row with the smallest URL: request index 1
+    assert (caught.value.code, caught.value.rows) == ("duplicate_url", [1])
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_single_deadlock_names_row_zero() -> None:
+    service = ed.HREditorialService(_deadlocking_pool(at_insert=True))
+    with pytest.raises(ed.EditorialConflictError) as caught:
+        await service.create_entry(team_member_id="tm", entry=_bulk_rows()[0])
+    assert (caught.value.code, caught.value.rows) == ("duplicate_url", [0])
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_bulk_deadlock_before_any_row_names_every_row() -> None:
+    service = ed.HREditorialService(_deadlocking_pool(at_insert=False))
+    with pytest.raises(ed.EditorialConflictError) as caught:
+        await service.create_entries_bulk(team_member_id="tm", entries=_bulk_rows())
+    assert (caught.value.code, caught.value.rows) == ("duplicate_url", [0, 1])
 
 
 def test_the_docstring_table_names_every_public_method() -> None:

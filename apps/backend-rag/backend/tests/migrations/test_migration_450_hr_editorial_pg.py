@@ -482,6 +482,14 @@ async def test_an_id_that_commits_after_the_snapshot_reruns_the_transaction(
     pause = _Pause(monkeypatch, ed, "_refuse_closed_months")  # runs after the snapshot
     reruns = _Pause(monkeypatch, ed, "_lock_months", after=True)
     reruns.release.set()
+    causes: list[str] = []
+
+    class Spy(ed._Rerun):
+        def __init__(self, cause, rows=None) -> None:
+            causes.append(cause)
+            super().__init__(cause, rows)
+
+    monkeypatch.setattr(ed, "_Rerun", Spy)
     retry = asyncio.create_task(_submit(book, rows, bulk))
     await asyncio.wait_for(pause.reached.wait(), BOUND)
     assert await _count(book, "hr_editorial_entries") == 0
@@ -497,6 +505,8 @@ async def test_an_id_that_commits_after_the_snapshot_reruns_the_transaction(
         await _conflict(asyncio.wait_for(retry, BOUND), "id_conflict", [0])
         assert await _count(book, "hr_editorial_entries") == 1
     assert reruns.calls == 3  # retry, the rival, the retry again: the first attempt rolled back
+    # the insert's ON CONFLICT (id) DO NOTHING returned no row: the primary-key cause, not the URL one
+    assert causes == ["id"]
 
 
 @pytest.mark.asyncio
@@ -1015,6 +1025,66 @@ async def test_a_positive_review_books_one_approved_ledger_row(
     assert (row["created_by"], row["notes"]) == ("fake.admin@example.com", "fine")
     assert row["reason"] == f"[Editorial {kind.title()} · {decision.title()}] " + "T" * 220
     book.cache.assert_awaited_with("zantara:hr_bonuses:*")
+
+
+async def _blocked_on_the_entry_row(book: Ed, task: asyncio.Task) -> None:
+    async def ready() -> bool:
+        return bool(
+            await book.env.pool.fetchval(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                "AND wait_event_type='Lock' AND query LIKE '%FROM hr_editorial_entries WHERE id = $1 FOR UPDATE%'"
+            )
+        )
+
+    await _until(task, ready)
+
+
+@pytest.mark.asyncio
+async def test_two_reviewers_of_one_entry_book_exactly_one_ledger_row(
+    book: Ed, monkeypatch
+) -> None:
+    """The first reviewer stops after its ledger insert, still holding the entry row. The second
+    reviewer waits on that row; once the first commits it finds the entry decided and is refused."""
+    entry = await _create(book)
+    real_book = book.svc._book
+    reached, release = asyncio.Event(), asyncio.Event()
+
+    async def paused_book(*args, **kwargs):
+        result = await real_book(*args, **kwargs)
+        reached.set()
+        await asyncio.wait_for(release.wait(), BOUND)
+        return result
+
+    monkeypatch.setattr(book.svc, "_book", paused_book)
+    first = asyncio.create_task(_review(book, entry))
+    await asyncio.wait_for(reached.wait(), BOUND)
+    assert await _count(book, "hr_bonus_ledger") == 0  # inserted but not committed
+    second = asyncio.create_task(
+        _review(book, entry, reviewer_id="tm-b", reviewer_email="other.admin@example.com")
+    )
+    await _blocked_on_the_entry_row(book, second)
+    release.set()
+    assert (await asyncio.wait_for(first, BOUND))["status"] == "approved"
+    await _conflict(asyncio.wait_for(second, BOUND), "already_reviewed")
+    assert await _count(book, "hr_bonus_ledger") == 1
+    assert await _count(book, "hr_editorial_entries", "decision = 'approved'") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failure_after_the_ledger_insert_rolls_the_booking_back(
+    book: Ed, monkeypatch
+) -> None:
+    entry = await _create(book)
+
+    async def boom(*_args, **_kwargs):
+        raise RuntimeError("failure after the ledger insert and the entry update")
+
+    monkeypatch.setattr(ed, "_fetch_entry", boom)  # the step after both writes, inside the tx
+    with pytest.raises(RuntimeError, match="after the ledger insert"):
+        await _review(book, entry)
+    assert await _count(book, "hr_bonus_ledger") == 0
+    assert await _count(book, "hr_editorial_entries", "decision IS NULL AND ledger_id IS NULL") == 1
+    book.cache.assert_not_awaited()  # no cache invalidation for a rolled-back booking
 
 
 @pytest.mark.asyncio

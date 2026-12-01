@@ -239,7 +239,8 @@ def _same_payload(row: Mapping[str, Any], team_member_id: str, entry: Mapping[st
 class _Rerun(Exception):
     """Internal: a race after the snapshot.
 
-    `cause`: "id" (primary key), "url" (live claim) or "gone" (a replay row deleted since).
+    `cause`: "id" (primary key), "url" (live claim), "gone" (a replay row deleted since) or
+    "deadlock" (40P01). `rows`: the request indexes the failed attempt was working on.
     """
 
     def __init__(self, cause: str, rows: list[int] | None = None) -> None:
@@ -507,14 +508,12 @@ class HREditorialService:
         attempts, url_reruns = 0, 0
         while True:
             attempts += 1
-            rows: list[int] | None = None
             try:
                 return await self._create_once(team_member_id, cleaned)
-            except asyncpg.DeadlockDetectedError:
-                cause = "deadlock"
-                logger.warning("Editorial write deadlocked, attempt %s", attempts)
             except _Rerun as race:
                 cause, rows = race.cause, race.rows
+                if cause == "deadlock":
+                    logger.warning("Editorial write deadlocked, attempt %s", attempts)
             if cause == "url":
                 url_reruns += 1
             if attempts >= DEADLOCK_ATTEMPTS or url_reruns > 1:
@@ -526,7 +525,8 @@ class HREditorialService:
     async def _create_once(
         self, team_member_id: str, cleaned: list[dict[str, Any]]
     ) -> tuple[list[dict[str, Any]], int]:
-        writing: list[int] = []
+        # The request indexes the attempt is working on: all of them until a row-level step starts.
+        at = list(range(len(cleaned)))
         try:
             async with self.db_pool.acquire() as conn:
                 async with conn.transaction():
@@ -568,7 +568,7 @@ class HREditorialService:
                     # One global claim order, so overlapping batches queue instead of deadlocking.
                     new.sort(key=lambda pair: pair[1]["canonical_proof_url"])
                     for index, c in new:
-                        writing = [index]
+                        at = [index]
                         inserted = await conn.fetchval(
                             _INSERT_ENTRY,
                             c["id"],
@@ -584,14 +584,17 @@ class HREditorialService:
                             raise _Rerun("id", [index])
                     items = []
                     for index, c in enumerate(cleaned):
+                        at = [index]
                         item = await _find_entry(conn, c["id"])
                         if item is None:  # a replayed row deleted since the snapshot: read again
                             raise _Rerun("gone", [index])
                         items.append(item)
+        except asyncpg.DeadlockDetectedError:
+            raise _Rerun("deadlock", at) from None
         except asyncpg.UniqueViolationError as e:
             if e.constraint_name != CANONICAL_INDEX:
                 raise
-            raise _Rerun("url", writing) from None
+            raise _Rerun("url", at) from None
         created = len(cleaned) - len(stored)
         logger.info("Editorial entries created: %s of %s sent", created, len(cleaned))
         return items, created
