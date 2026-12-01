@@ -12,6 +12,7 @@ import { dismissUndoToasts } from "./useUndoToast";
 import {
   accountingMessage,
   CASH_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
 } from "./accountingMessages";
 
 const witaToday = () =>
@@ -219,7 +220,11 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
               {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
               {date}.
             </p>
-            <p className="mt-3 text-sm font-medium">{CASH_EMAIL_NOTE}</p>
+            <p className="mt-3 text-sm font-medium">
+              {Number(amount) >= Number(invoice.outstanding_idr)
+                ? CASH_EMAIL_NOTE
+                : PART_PAYMENT_EMAIL_NOTE}
+            </p>
             <div className="mt-6 flex justify-end gap-2">
               <Button
                 variant="outline"

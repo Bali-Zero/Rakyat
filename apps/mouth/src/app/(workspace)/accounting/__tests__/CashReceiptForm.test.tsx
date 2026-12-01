@@ -60,7 +60,7 @@ describe("CashReceiptForm", () => {
     expect(dialog).toHaveTextContent("INV-1");
     expect(dialog).toHaveTextContent("Rp");
     expect(dialog).toHaveTextContent(
-      "The client gets a 'payment received' email.",
+      "The client and the team get a 'payment received' email.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -74,6 +74,29 @@ describe("CashReceiptForm", () => {
     });
     confirmStep();
     await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+  });
+
+  it("a part payment promises no email; the full balance promises the client and the team", async () => {
+    await ready();
+    fireEvent.change(screen.getByLabelText("Amount IDR"), {
+      target: { value: "50" },
+    });
+    step();
+    const part = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    expect(part).toHaveTextContent(
+      "No email yet: the client gets the 'payment received' email when the invoice is paid in full.",
+    );
+    expect(part).not.toHaveTextContent("get a 'payment received' email");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.change(screen.getByLabelText("Amount IDR"), {
+      target: { value: "100" },
+    });
+    step();
+    const full = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    expect(full).toHaveTextContent(
+      "The client and the team get a 'payment received' email.",
+    );
+    expect(full).not.toHaveTextContent("No email yet");
   });
 
   it("keeps the UUID and form data for an ambiguous retry, then reports the receipt", async () => {

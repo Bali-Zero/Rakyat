@@ -163,6 +163,43 @@ describe("accountingMessage", () => {
     expect(sentence).not.toMatch(/bank transaction|practice|invoice \d/i);
   });
 
+  it("a reordered-statement refusal is not told as already uploaded", () => {
+    const sentence = accountingMessage(
+      new Error(
+        "this statement lists a day's transactions in a different order than the statement already stored; nothing was imported",
+      ),
+    );
+    expect(sentence).toBe(
+      "This statement lists a day in a different order than the one already uploaded, so nothing was imported. Upload the bank's original PDF for the whole period, or ask Zero.",
+    );
+    expect(accountingMessage(new Error("statement already stored"))).toBe(
+      "This statement was already stored, so nothing was imported.",
+    );
+  });
+
+  it("a 401 is a session sentence before any text pattern", () => {
+    const err = Object.assign(new Error("Could not validate credentials"), {
+      statusCode: 401,
+    });
+    expect(accountingMessage(err)).toBe("Your session expired. Sign in again.");
+    expect(
+      accountingMessage(new Error("Could not validate credentials")),
+    ).toContain("Google Sheets");
+    const other = Object.assign(new Error("Could not validate credentials"), {
+      statusCode: 403,
+    });
+    expect(accountingMessage(other)).not.toContain("session expired");
+  });
+
+  it("an unset bank format is said so; an invoice without an amount keeps its own sentence", () => {
+    expect(
+      accountingMessage(new Error("BankConfig has no usable amount mode")),
+    ).toBe("This bank statement format isn't set up yet. Ask Zero.");
+    expect(accountingMessage(new Error("invoice 3 has no usable amount"))).toBe(
+      "That invoice has no usable amount. Ask Zero.",
+    );
+  });
+
   it("keeps the cash receipt sentences that are already plain", () => {
     const text = "Select an issuing company.";
     expect(accountingMessage(new Error(text))).toBe(text);

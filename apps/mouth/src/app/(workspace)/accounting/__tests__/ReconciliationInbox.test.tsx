@@ -15,6 +15,7 @@ import {
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
 import {
   CONFIRM_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
   GENERIC_ERROR,
   IGNORE_NOTE,
   LINK_NOTE,
@@ -2614,6 +2615,22 @@ describe("historical mode: recorded without emails", () => {
       CONFIRM_EMAIL_NOTE,
     );
     expect(screen.queryByText(NO_EMAIL_NOTE)).toBeNull();
+  });
+
+  it("a part payment says no email yet, not the paid-in-full promise", async () => {
+    api.getMatchCandidates.mockResolvedValue({
+      txn_id: 1,
+      transfer_amount_idr: 500000,
+      candidates: [candidate({ invoice_amount_idr: 900000 })],
+      recorded_candidates: [],
+    });
+    renderInbox();
+    expect(await screen.findByText("ROW GREEN")).toBeInTheDocument();
+    await openDialog();
+    expect(screen.getByRole("button", { name: "Confirm partial" })).toBeInTheDocument();
+    const note = screen.getByTestId("confirm-email-note");
+    expect(note).toHaveTextContent(PART_PAYMENT_EMAIL_NOTE);
+    expect(note).not.toHaveTextContent(CONFIRM_EMAIL_NOTE);
   });
 
   it("on: the dialog says no emails and Confirm sends historical: true with the same request", async () => {
