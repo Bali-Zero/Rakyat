@@ -1,0 +1,410 @@
+{
+ "generated_on": "2026-12-01",
+ "rows": [
+  {
+   "code": "kitas_working_onshore",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the sponsoring company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": null,
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_working_extend",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the sponsoring company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": null,
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_investor_2yr_onshore",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the sponsoring company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": null,
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_investor_2yr_extend",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the sponsoring company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": null,
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_freelance_onshore",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the sponsoring company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": null,
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "kitap_investor_merp",
+   "document_type": "sponsor_id",
+   "kind": "reword",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card); the electronic one (e-KTP) is asked at the re-entry permit step.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the sponsoring company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose. The electronic one (e-KTP) is asked at the re-entry permit step.",
+    "condition_text": null,
+    "active": true
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_dependent_1yr_onshore",
+   "document_type": "sponsor_id",
+   "kind": "deactivate",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": false
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_dependent_1yr_extend",
+   "document_type": "sponsor_id",
+   "kind": "deactivate",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": false
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_dependent_2yr_onshore",
+   "document_type": "sponsor_id",
+   "kind": "deactivate",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": false
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_dependent_2yr_extend",
+   "document_type": "sponsor_id",
+   "kind": "deactivate",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": false
+   },
+   "condition": null
+  },
+  {
+   "code": "kitas_remote_worker_onshore",
+   "document_type": "sponsor_id",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "Only if a company in Indonesia sponsors your application (your employer abroad is not a sponsor): a copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": "only when the application is filed by a company sponsor",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "filed_by_company_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_remote_worker_onshore",
+   "document_type": "sponsor_letter",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's statement and guarantee letter, with duty stamp",
+    "client_text": "A statement and guarantee letter from your sponsor (the person or organisation guaranteeing you), signed over a duty stamp (meterai). We prepare it for signature.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's statement and guarantee letter, with duty stamp",
+    "client_text": "Only if a company in Indonesia sponsors your application (your employer abroad is not a sponsor): a statement and guarantee letter from the sponsoring company, signed over a duty stamp (meterai). We prepare it for signature.",
+    "condition_text": "only when the application is filed by a company sponsor",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "filed_by_company_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_remote_worker_onshore",
+   "document_type": "application_letter",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Request letter from the sponsor",
+    "client_text": "A request letter from your sponsor (the person or organisation guaranteeing you), asking the immigration office for the permit. We prepare it for signature.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Request letter from the sponsor",
+    "client_text": "Only if a company in Indonesia sponsors your application (your employer abroad is not a sponsor): a request letter from the sponsoring company, asking the immigration office for the permit. We prepare it for signature.",
+    "condition_text": "only when the application is filed by a company sponsor",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "filed_by_company_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_remote_worker_extend",
+   "document_type": "sponsor_id",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "Only if a company in Indonesia sponsors your application (your employer abroad is not a sponsor): a copy of the identity card (KTP, the Indonesian ID card) of an Indonesian representative of the company: usually its director or its HR manager; if the company's owner is a foreigner, an Indonesian staff member. We confirm with you whose.",
+    "condition_text": "only when the application is filed by a company sponsor",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "filed_by_company_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_remote_worker_extend",
+   "document_type": "sponsor_letter",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's statement and guarantee letter, with duty stamp",
+    "client_text": "A statement and guarantee letter from your sponsor (the person or organisation guaranteeing you), signed over a duty stamp (meterai). We prepare it for signature.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's statement and guarantee letter, with duty stamp",
+    "client_text": "Only if a company in Indonesia sponsors your application (your employer abroad is not a sponsor): a statement and guarantee letter from the sponsoring company, signed over a duty stamp (meterai). We prepare it for signature.",
+    "condition_text": "only when the application is filed by a company sponsor",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "filed_by_company_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_remote_worker_extend",
+   "document_type": "application_letter",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Request letter from the sponsor",
+    "client_text": "A request letter from your sponsor (the person or organisation guaranteeing you), asking the immigration office for the permit. We prepare it for signature.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Request letter from the sponsor",
+    "client_text": "Only if a company in Indonesia sponsors your application (your employer abroad is not a sponsor): a request letter from the sponsoring company, asking the immigration office for the permit. We prepare it for signature.",
+    "condition_text": "only when the application is filed by a company sponsor",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "filed_by_company_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_born",
+   "document_type": "application_letter",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's request letter",
+    "client_text": "A request letter from your sponsor (the person or organisation guaranteeing your stay permit), asking for the permit. We prepare it for the sponsor to sign.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's request letter",
+    "client_text": "Only if the baby's father or mother has a sponsor (the person or company that guarantees their stay permit): a request letter from that sponsor, asking for the permit. We prepare it for the sponsor to sign.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "parent_has_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_born",
+   "document_type": "sponsor_letter",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's statement and guarantee letter, with duty stamp",
+    "client_text": "A statement and guarantee letter from your sponsor (the person or organisation guaranteeing you), signed over a duty stamp (meterai). We prepare it for signature.",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's statement and guarantee letter, with duty stamp",
+    "client_text": "Only if the baby's father or mother has a sponsor (the person or company that guarantees their stay permit): a statement and guarantee letter from that sponsor, signed over a duty stamp (meterai). We prepare it for signature.",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "parent_has_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "kitas_born",
+   "document_type": "sponsor_id",
+   "kind": "make_conditional",
+   "old": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "A copy of your sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": null,
+    "active": true
+   },
+   "new": {
+    "label": "Sponsor's identity card (KTP)",
+    "client_text": "Only if the baby's father or mother has a sponsor: a copy of that sponsor's identity card (KTP, the Indonesian ID card).",
+    "condition_text": "only when the baby's father or mother has a sponsor (penjamin)",
+    "active": true
+   },
+   "condition": [
+    {
+     "key": "parent_has_sponsor",
+     "answers": [
+      "yes"
+     ]
+    }
+   ]
+  }
+ ]
+}
