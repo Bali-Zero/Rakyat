@@ -35,9 +35,9 @@
 -- rate, team member) for one short transaction, and no table-level lock beyond what an INSERT takes. No table
 -- rewrite, no constraint or index change.
 --
--- ROLLBACK, exactly (locks the candidates first): the rows carrying this key prefix and migration 417 that are still
+-- ROLLBACK, exactly (locks the candidates first): the rows carrying this key prefix and migration 420 that are still
 -- on_process, with no delivery slot, title, fingerprint or completion, no bonus event, no ledger row, and no
--- document, invoice or document request (those cascade on delete), are deleted. A row that moved on, or that holds
+-- document, invoice, document request, situation answer or required-document row (those cascade on delete), are deleted. A row that moved on, or that holds
 -- any of those, keeps its state.
 DO $$
 DECLARE
@@ -60,17 +60,17 @@ DECLARE
     reason text;
 BEGIN
     IF to_regclass('practices') IS NULL OR to_regclass('clients') IS NULL THEN
-        RAISE NOTICE '417: no practices or clients table here; nothing inserted';
+        RAISE NOTICE '420: no practices or clients table here; nothing inserted';
         RETURN;
     END IF;
     IF jsonb_array_length(batch) <> expected THEN
-        RAISE EXCEPTION '417: the batch holds % rows, expected %', jsonb_array_length(batch), expected;
+        RAISE EXCEPTION '420: the batch holds % rows, expected %', jsonb_array_length(batch), expected;
     END IF;
 
     SELECT count(*) INTO present FROM clients
      WHERE id IN (SELECT (e ->> 0)::integer FROM jsonb_array_elements(batch) e);
     IF present = 0 THEN
-        RAISE NOTICE '417: none of the clients exists here; nothing inserted';
+        RAISE NOTICE '420: none of the clients exists here; nothing inserted';
         RETURN;
     END IF;
 
@@ -111,7 +111,7 @@ BEGIN
             IF NOT FOUND THEN reason := 'team member missing, inactive, not tax or without an email'; END IF;
         END IF;
         IF reason IS NOT NULL THEN
-            RAISE EXCEPTION '417: client % company % code %: %; nothing inserted',
+            RAISE EXCEPTION '420: client % company % code %: %; nothing inserted',
                 r.client_id, r.company_id, r.code, reason;
         END IF;
     END LOOP;
@@ -129,7 +129,7 @@ BEGIN
                r.notes, DATE '2026-11-30', opened_at, opened_at, 'paid', r.company_id,
                'manual-tax:2026-10:' || r.client_id || ':' || r.company_id || ':' || r.code,
                jsonb_build_object('manual_tax_process', jsonb_build_object(
-                   'fiscal_month', '2026-10', 'migration', 417, 'ordered', 'owner, 2026-11-30',
+                   'fiscal_month', '2026-10', 'migration', 420, 'ordered', 'owner, 2026-11-30',
                    'invoice', 'none: paid outside Kita', 'income', 'to be recorded by accounting'))
           FROM practice_types pt, team_members tm
          WHERE pt.code = r.code AND tm.id = r.member_id
@@ -143,21 +143,21 @@ BEGIN
          SELECT 'manual-tax:2026-10:' || (e ->> 0) || ':' || (e ->> 1) || ':' || (e ->> 2)
            FROM jsonb_array_elements(batch) e);
     IF present <> expected THEN
-        RAISE EXCEPTION '417: only % of % practices exist after the insert; nothing inserted', present, expected;
+        RAISE EXCEPTION '420: only % of % practices exist after the insert; nothing inserted', present, expected;
     END IF;
-    RAISE NOTICE '417: % of % practices inserted', inserted, expected;
+    RAISE NOTICE '420: % of % practices inserted', inserted, expected;
 END $$;
 
 -- === ROLLBACK ===
 -- Only the untouched rows: still on_process, no delivery slot, title, fingerprint or completion, no bonus event, no
--- ledger row, no document, invoice or document request. The candidates are locked first (a writer holding a practice
+-- ledger row, no document, invoice, document request, situation answer or required-document row. The candidates are locked first (a writer holding a practice
 -- finishes before the guards are read); the DELETE is a fresh statement, so its guards see what that writer committed.
 DO $$
 BEGIN
     IF to_regclass('practices') IS NULL THEN RETURN; END IF;
     PERFORM 1 FROM practices
      WHERE source_idempotency_key LIKE 'manual-tax:2026-10:%'
-       AND metadata -> 'manual_tax_process' ->> 'migration' = '417'
+       AND metadata -> 'manual_tax_process' ->> 'migration' = '420'
      ORDER BY id FOR UPDATE;
 END $$;
 DO $$
@@ -165,7 +165,7 @@ BEGIN
     IF to_regclass('practices') IS NULL THEN RETURN; END IF;
     DELETE FROM practices p
      WHERE p.source_idempotency_key LIKE 'manual-tax:2026-10:%'
-       AND p.metadata -> 'manual_tax_process' ->> 'migration' = '417'
+       AND p.metadata -> 'manual_tax_process' ->> 'migration' = '420'
        AND p.status = 'on_process'
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_slots s WHERE s.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM practice_delivery_titles t WHERE t.practice_id = p.id)
@@ -175,5 +175,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger l WHERE l.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.practice_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.practice_id = p.id)
-       AND NOT EXISTS (SELECT 1 FROM practice_document_requests q WHERE q.practice_id = p.id);
+       AND NOT EXISTS (SELECT 1 FROM practice_document_requests q WHERE q.practice_id = p.id)
+       AND NOT EXISTS (SELECT 1 FROM practice_situation x WHERE x.practice_id = p.id)
+       AND NOT EXISTS (SELECT 1 FROM practice_required_documents rd WHERE rd.practice_id = p.id);
 END $$;

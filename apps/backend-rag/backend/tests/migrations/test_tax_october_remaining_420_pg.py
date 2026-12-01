@@ -1,4 +1,4 @@
-"""Migration 417 opens the remaining eight tax practices of October 2026 in Final delivery (real Postgres).
+"""Migration 420 opens the remaining eight tax practices of October 2026 in Final delivery (real Postgres).
 
 Same disposable schema and helpers as the 403, 404 and 410 test modules (imported, not copied). The expectations are
 written here as literals, not read from the SQL; one test compares the SQL batch with that literal list. Synthetic
@@ -39,13 +39,13 @@ from backend.tests.migrations.test_tax_october_processes_403_pg import (
 
 pytestmark = pytest.mark.integration
 
-FILE_417 = (
+FILE_420 = (
     Path(__file__).resolve().parents[2]
     / "db"
     / "migrations_v2"
-    / "417_tax_october_2026_remaining_rows.sql"
+    / "420_tax_october_2026_remaining_rows.sql"
 )
-FILES = {"403": FILE_403, "404": FILE_404, "410": FILE_410, "417": FILE_417}
+FILES = {"403": FILE_403, "404": FILE_404, "410": FILE_410, "420": FILE_420}
 M_5D = "5d63fe86-4b88-4ee0-be9b-18bf5996ee91"
 M_4D = "4db68732-1f66-420e-93f7-cedcad404779"
 M_FA = "fa697daf-8d01-4e03-832a-a00626554a76"
@@ -89,8 +89,8 @@ def _split(number: str) -> tuple[str, str]:
     return forward, rollback
 
 
-async def _seed417(conn) -> None:
-    """The seeds of 403, 404 and 410, then 417's types, rates, clients, companies and links."""
+async def _seed420(conn) -> None:
+    """The seeds of 403, 404 and 410, then 420's types, rates, clients, companies and links."""
     await _seed410(conn)
     for code, type_id in NEW_TYPES.items():
         await conn.execute(
@@ -117,13 +117,31 @@ async def _seed417(conn) -> None:
         )
 
 
-async def _prepare417(conn) -> None:
+async def _prepare420(conn) -> None:
     await _prepare410(conn)
     # production's default: a normal client practice is visible to the client
     await conn.execute("ALTER TABLE practices ALTER COLUMN client_visible SET DEFAULT true")
+    # the children 420's rollback also guards: 413's situation tables (real columns) and the legacy required documents
+    await conn.execute(
+        """CREATE TABLE situation_questions (key varchar(40) PRIMARY KEY, question text NOT NULL);
+        INSERT INTO situation_questions VALUES ('applicant_age', 'Is the applicant 18 or older?');
+        CREATE TABLE practice_situation (
+            practice_id integer NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
+            key varchar(40) NOT NULL REFERENCES situation_questions(key),
+            value text NOT NULL,
+            source text NOT NULL CHECK (source IN ('proposed', 'confirmed')),
+            answered_by text,
+            answered_at timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (practice_id, key));
+        CREATE TABLE practice_required_documents (
+            id serial PRIMARY KEY,
+            practice_id integer NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
+            document_type varchar(100) NOT NULL,
+            document_label varchar(200) NOT NULL)"""
+    )
 
 
-async def _rows417(conn) -> list[asyncpg.Record]:
+async def _rows420(conn) -> list[asyncpg.Record]:
     return await conn.fetch(
         "SELECT p.*, pt.code FROM practices p JOIN practice_types pt ON pt.id=p.practice_type_id"
         " WHERE p.source_idempotency_key = ANY($1::text[]) ORDER BY p.source_idempotency_key",
@@ -146,9 +164,9 @@ async def _count(conn, pattern: str = PREFIX) -> int:
 
 
 async def _ready(conn) -> list[asyncpg.Record]:
-    await _prepare417(conn)
-    await _seed417(conn)
-    await _forward(conn, _split("417")[0])
+    await _prepare420(conn)
+    await _seed420(conn)
+    await _forward(conn, _split("420")[0])
     rows = [await _row(conn, i) for i in range(len(ROWS))]
     assert all(r is not None for r in rows)
     return rows
@@ -166,15 +184,15 @@ async def _prove(pool, row: asyncpg.Record, name: str) -> dict:  # noqa: F811
 @pytest.mark.asyncio
 async def test_1_an_empty_database_inserts_nothing_and_passes(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
-        await _prepare417(conn)
-        notices = await _forward(conn, _split("417")[0])
-        assert await _rows417(conn) == []
+        await _prepare420(conn)
+        notices = await _forward(conn, _split("420")[0])
+        assert await _rows420(conn) == []
         assert await conn.fetchval("SELECT count(*) FROM practices") == 2  # the fixture's own two
     assert any("none of the clients exists here" in n for n in notices)
 
 
 def test_2a_the_batch_in_the_sql_equals_the_literal_list_of_this_test() -> None:
-    text = FILE_417.read_text(encoding="utf-8")
+    text = FILE_420.read_text(encoding="utf-8")
     sql_batch = json.loads(
         re.search(r"batch CONSTANT jsonb := '(\[.*?\])'::jsonb;", text, re.S).group(1)
     )
@@ -208,21 +226,21 @@ async def test_2_the_eight_rows_have_the_literal_shape_and_a_second_run_adds_not
             meta = json.loads(r["metadata"]) if isinstance(r["metadata"], str) else r["metadata"]
             assert meta["manual_tax_process"] == {
                 "fiscal_month": "2026-10",
-                "migration": 417,
+                "migration": 420,
                 "ordered": "owner, 2026-11-30",
                 "invoice": "none: paid outside Kita",
                 "income": "to be recorded by accounting",
             }
-        again = await _forward(conn, _split("417")[0])
-        assert len(await _rows417(conn)) == 8
+        again = await _forward(conn, _split("420")[0])
+        assert len(await _rows420(conn)) == 8
         assert any("0 of 8 practices inserted" in n for n in again)
 
 
 @pytest.mark.asyncio
 async def test_3_a_row_that_cannot_be_inserted_raises_and_leaves_nothing(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
-        await _prepare417(conn)
-        await _seed417(conn)
+        await _prepare420(conn)
+        await _seed420(conn)
         await conn.execute(
             f"""CREATE FUNCTION skip_one() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN IF NEW.client_id = {ROWS[-1][0]} AND NEW.source_idempotency_key LIKE '%:{ROWS[-1][2]}'
@@ -231,8 +249,8 @@ async def test_3_a_row_that_cannot_be_inserted_raises_and_leaves_nothing(pool) -
                     FOR EACH ROW EXECUTE FUNCTION skip_one()"""
         )
         with pytest.raises(asyncpg.RaiseError, match="only 7 of 8"):
-            await _forward(conn, _split("417")[0])
-        assert await _rows417(conn) == []
+            await _forward(conn, _split("420")[0])
+        assert await _rows420(conn) == []
 
 
 BREAKS = [
@@ -264,31 +282,31 @@ async def test_4_one_broken_precondition_raises_and_inserts_nothing(
 ) -> None:  # noqa: F811
     c, k, t, m, _fee, _notes = ROWS[index]
     async with pool.acquire() as conn:
-        await _prepare417(conn)
-        await _seed417(conn)
+        await _prepare420(conn)
+        await _seed420(conn)
         await conn.execute(broken.format(c=c, k=k, t=t, m=m))
         with pytest.raises(asyncpg.RaiseError, match="nothing inserted") as caught:
-            await _forward(conn, _split("417")[0])
+            await _forward(conn, _split("420")[0])
         assert reason in str(caught.value)
         # rows 7 and 8 share client, company and member: the first of them names a shared break
         assert f"client {c} company {k} code " in str(caught.value)
         if "{t}" in broken:
             assert f"client {c} company {k} code {t}:" in str(caught.value)
-        assert await _rows417(conn) == []
+        assert await _rows420(conn) == []
 
 
 @pytest.mark.asyncio
 async def test_4b_a_missing_client_while_another_exists_raises(pool) -> None:  # noqa: F811
     """Only some clients exist: the NOTICE branch must not fire, the missing one must raise."""
     async with pool.acquire() as conn:
-        await _prepare417(conn)
-        await _seed417(conn)
+        await _prepare420(conn)
+        await _seed420(conn)
         for client_id, *_ in ROWS[:6]:
             await conn.execute("DELETE FROM client_company_links WHERE client_id = $1", client_id)
             await conn.execute("DELETE FROM clients WHERE id = $1", client_id)
         with pytest.raises(asyncpg.RaiseError, match="client missing or deleted"):
-            await _forward(conn, _split("417")[0])
-        assert await _rows417(conn) == []
+            await _forward(conn, _split("420")[0])
+        assert await _rows420(conn) == []
 
 
 @pytest.mark.asyncio
@@ -396,7 +414,7 @@ async def test_6b_the_two_services_of_one_client_complete_each_on_its_own_upload
     ],
 )
 async def test_6c_the_receipt_is_booked_in_the_month_of_the_proof(pool, instant, month) -> None:  # noqa: F811
-    """A proof on Dec 2 lands in November, on Dec 6 in December: the real receipt writer, rows born by 417."""
+    """A proof on Dec 2 lands in November, on Dec 6 in December: the real receipt writer, rows born by 420."""
     async with pool.acquire() as conn:
         row = (await _ready(conn))[2]
         async with conn.transaction():
@@ -422,12 +440,25 @@ async def test_6c_the_receipt_is_booked_in_the_month_of_the_proof(pool, instant,
 async def test_7a_the_rollback_deletes_the_untouched_rows(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
         await _ready(conn)
-        await conn.execute(_split("417")[1])
-        assert await _rows417(conn) == []
+        await conn.execute(_split("420")[1])
+        assert await _rows420(conn) == []
+
+
+CHILDREN_420 = {
+    **CHILDREN_410,
+    "situation": (
+        "INSERT INTO practice_situation(practice_id,key,value,source)"
+        " VALUES($1,'applicant_age','adult','proposed')"
+    ),
+    "required_document": (
+        "INSERT INTO practice_required_documents(practice_id,document_type,document_label)"
+        " VALUES($1,'passport','Passport')"
+    ),
+}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", sorted(CHILDREN_410))
+@pytest.mark.parametrize("kind", sorted(CHILDREN_420))
 async def test_7b_a_row_with_one_child_record_survives_the_rollback(pool, kind) -> None:  # noqa: F811
     async with pool.acquire() as conn:
         rows = await _ready(conn)
@@ -435,13 +466,13 @@ async def test_7b_a_row_with_one_child_record_survives_the_rollback(pool, kind) 
         await conn.execute("ALTER TABLE hr_bonus_ledger DISABLE TRIGGER USER")
         args = (
             (guarded["id"],)
-            if kind in {"document", "invoice", "document_request"}
+            if kind in {"document", "invoice", "document_request", "situation", "required_document"}
             else (guarded["id"], guarded["code"])
         )
-        statement = CHILDREN_410[kind].replace("5912", str(guarded["client_id"]))
+        statement = CHILDREN_420[kind].replace("5912", str(guarded["client_id"]))
         await conn.execute(statement, *args)
-        await conn.execute(_split("417")[1])
-        left = [r["id"] for r in await _rows417(conn)]
+        await conn.execute(_split("420")[1])
+        left = [r["id"] for r in await _rows420(conn)]
         assert left == [guarded["id"]], kind
 
 
@@ -451,27 +482,27 @@ async def test_7c_a_row_that_differs_only_by_its_status_survives_the_rollback(po
     async with pool.acquire() as conn:
         rows = await _ready(conn)
         await conn.execute("UPDATE practices SET status=$2 WHERE id=$1", rows[0]["id"], status)
-        await conn.execute(_split("417")[1])
-        left = [r["id"] for r in await _rows417(conn)]
+        await conn.execute(_split("420")[1])
+        left = [r["id"] for r in await _rows420(conn)]
         assert left == [rows[0]["id"]]
 
 
 @pytest.mark.asyncio
 async def test_7d_the_rollbacks_of_403_404_410_leave_these_and_this_leaves_theirs(pool) -> None:  # noqa: F811
     async with pool.acquire() as conn:
-        await _prepare417(conn)
-        await _seed417(conn)
-        for number in ("403", "404", "410", "417"):
+        await _prepare420(conn)
+        await _seed420(conn)
+        for number in ("403", "404", "410", "420"):
             await _forward(conn, _split(number)[0])
         assert await _count(conn) == 23 + 2 + 1 + 8
         for number in ("403", "404", "410"):
             await conn.execute(_split(number)[1])
         assert await _count(conn) == 8
-        assert len(await _rows417(conn)) == 8
+        assert len(await _rows420(conn)) == 8
         for number in ("403", "404", "410"):
             await _forward(conn, _split(number)[0])
-        await conn.execute(_split("417")[1])
-        assert await _rows417(conn) == []
+        await conn.execute(_split("420")[1])
+        assert await _rows420(conn) == []
         assert await _count(conn) == 23 + 2 + 1
 
 
@@ -489,7 +520,7 @@ async def test_8_a_waiver_in_flight_survives_the_rollback(pool) -> None:  # noqa
         await holder.fetchrow("SELECT id FROM practices WHERE id=$1 FOR UPDATE", target["id"])
         await holder.execute(CHILDREN["slot"], target["id"], target["code"])
         backend = await rolling.fetchval("SELECT pg_backend_pid()")
-        task = asyncio.create_task(rolling.execute(_split("417")[1]))
+        task = asyncio.create_task(rolling.execute(_split("420")[1]))
         for _ in range(200):  # bounded: the rollback is blocked on the practice row lock
             waiting = await pool.fetchval(
                 "SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1", backend
@@ -507,7 +538,7 @@ async def test_8_a_waiver_in_flight_survives_the_rollback(pool) -> None:  # noqa
         await pool.release(holder)
         await pool.release(rolling)
     async with pool.acquire() as conn:
-        left = [r["id"] for r in await _rows417(conn)]
+        left = [r["id"] for r in await _rows420(conn)]
         assert left == [target["id"]]
         assert (
             await conn.fetchval(
@@ -518,6 +549,6 @@ async def test_8_a_waiver_in_flight_survives_the_rollback(pool) -> None:  # noqa
 
 
 def test_9_the_runner_sees_the_dependency_and_the_rollback_marker() -> None:
-    assert extract_dependencies(FILE_417.read_text(encoding="utf-8")) == [410]
-    forward, rollback = _split("417")
+    assert extract_dependencies(FILE_420.read_text(encoding="utf-8")) == [410]
+    forward, rollback = _split("420")
     assert "DELETE FROM practices" not in forward and "DELETE FROM practices" in rollback
