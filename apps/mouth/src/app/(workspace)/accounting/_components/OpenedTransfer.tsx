@@ -18,6 +18,13 @@ import {
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
 import { IGNORE_NOTE, LINK_NOTE, SET_ASIDE_NOTE } from "./accountingMessages";
 
+// A control that carries the agent's label: the label can be long, so its text wraps at 390 px
+// instead of pushing the row wider (CC_TEXT and CC_PRIMARY never wrap).
+const CC_TEXT_WRAP =
+  "inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+const CC_PRIMARY_WRAP =
+  "inline-flex min-h-11 max-w-full items-center justify-center gap-2 whitespace-normal break-words rounded-[10px] bg-[var(--cc-act)] px-[22px] py-2 text-center text-sm font-bold text-[var(--cc-act-on)] disabled:opacity-50";
+
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
   // The excess is over the ALLOWED amount (the backend's ceiling), not over the invoice: say so.
@@ -338,7 +345,7 @@ export function OpenedTransfer({
   const setAsideButton = setAsideLabel !== null && (
     <button
       type="button"
-      className={CC_TEXT}
+      className={CC_TEXT_WRAP}
       disabled={locked}
       onClick={onSetAside}
     >
@@ -500,7 +507,7 @@ export function OpenedTransfer({
             />
             <button
               type="button"
-              className={CC_PRIMARY}
+              className={setAside ? CC_PRIMARY_WRAP : CC_PRIMARY}
               disabled={locked || !reasonOk}
               onClick={onSendIgnore}
             >

@@ -124,6 +124,18 @@ export function LinkedIgnoredSection({
           setAsideReason(setAsideLabel),
         );
         success(`Set aside for ${setAsideLabel}`);
+        // the row shows where it went at once, even if the refresh below fails
+        setRows((prev) =>
+          prev.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  reconciled_status: "set_aside",
+                  ignore_note: setAsideReason(setAsideLabel),
+                }
+              : r,
+          ),
+        );
         // invalidate every refresh in flight and start the new one right here
         loadReq.current += 1;
         void load();
@@ -174,6 +186,7 @@ export function LinkedIgnoredSection({
                 variant="outline"
                 disabled={locked}
                 onClick={() => moveToSetAside(r.id)}
+                className="h-auto min-h-9 max-w-full whitespace-normal break-words py-1 text-left"
               >
                 Set aside for {setAsideLabel}
               </Button>
@@ -241,7 +254,7 @@ export function LinkedIgnoredSection({
               {mainRows.map(card)}
               {asideRows.length > 0 && (
                 <div data-testid="set-aside-group" className="space-y-2 pt-1">
-                  <h3 className="text-sm font-medium">{asideTitle}</h3>
+                  <h3 className="break-words text-sm font-medium">{asideTitle}</h3>
                   {asideRows.map(card)}
                 </div>
               )}

@@ -2968,4 +2968,32 @@ describe("set aside for the agent", () => {
     expect(onConfirmed).not.toHaveBeenCalled();
     expect(screen.getByTestId("cc-ignore-form")).toBeInTheDocument();
   });
+
+  it("a failure logs the action without the agent's label", async () => {
+    const { logger } = await import("@/lib/logger");
+    vi.mocked(logger.error).mockClear();
+    withLabel();
+    api.setAsideTransaction.mockRejectedValueOnce(new Error("network down"));
+    renderInbox();
+    await ready();
+    fireEvent.click(await setAsideButton());
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await screen.findByRole("alert");
+    const messages = vi.mocked(logger.error).mock.calls.map((c) => String(c[0]));
+    expect(messages).toContain("accounting set aside failed txn=1");
+    expect(messages.join(" ")).not.toContain("AGENT");
+  });
+
+  it("the buttons that carry the label wrap instead of widening the row", async () => {
+    withLabel();
+    renderInbox();
+    await ready();
+    const open = await setAsideButton();
+    expect(open.className).toContain("whitespace-normal");
+    expect(open.className).not.toContain("whitespace-nowrap");
+    fireEvent.click(open);
+    const send = screen.getByRole("button", { name: "Set aside for AGENT" });
+    expect(send.className).toContain("whitespace-normal");
+    expect(send.className).not.toContain("whitespace-nowrap");
+  });
 });
