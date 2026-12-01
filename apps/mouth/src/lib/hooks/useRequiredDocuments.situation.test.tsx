@@ -942,6 +942,143 @@ describe("useRequiredDocuments situation", () => {
         );
     });
 
+    it("does not let the request states launched by an old load replace the new practice's", async () => {
+      const oldRequests = deferred<unknown>();
+      const newRequest = {
+        id: 5,
+        required_document_id: 20,
+        state: "pending",
+        requested_by: "a@example.test",
+        requested_at: "2026-12-01T10:00:00Z",
+      };
+      const oldRequest = { ...newRequest, id: 9, required_document_id: 10 };
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/api/crm/practices/771/document-requests")
+          return oldRequests.promise;
+        if (url === "/api/crm/practices/772/document-requests")
+          return Promise.resolve([newRequest]);
+        if (url.endsWith("/required-documents")) return Promise.resolve([slot]);
+        if (url.endsWith("/card-documents"))
+          return Promise.resolve({ available: true, documents: [] });
+        if (url.endsWith("/situation"))
+          return Promise.resolve({ available: true, questions: [] });
+        return Promise.resolve([]);
+      });
+      const { result, rerender } = mountPractice();
+      // practice 771's documents resolved and launched its request-states read
+      await waitFor(() =>
+        expect(urlsRead()).toContain(
+          "/api/crm/practices/771/document-requests",
+        ),
+      );
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(result.current.requestsBySlot[20]?.id).toBe(5),
+      );
+      const requestsBySlot = result.current.requestsBySlot;
+      await act(async () => {
+        oldRequests.resolve([oldRequest]);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(result.current.requestsBySlot).toBe(requestsBySlot);
+      expect(result.current.requestsBySlot[10]).toBeUndefined();
+    });
+
+    it("makes a loader kept from before the switch do nothing after it", async () => {
+      serveWithHeldDocuments();
+      const { result, rerender } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      const oldRefresh = result.current.refreshQuietly;
+      rerender({ id: 772 });
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      const documents = result.current.documents;
+      const situationQuestions = result.current.situationQuestions;
+      const cardOffers = result.current.cardOffers;
+      apiMock.get.mockClear();
+      await act(async () => {
+        await oldRefresh(true);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      expect(apiMock.get).not.toHaveBeenCalled();
+      expect(result.current.documents).toBe(documents);
+      expect(result.current.situationQuestions).toBe(situationQuestions);
+      expect(result.current.cardOffers).toBe(cardOffers);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("makes every function the hook returns do nothing when it is an obsolete closure", async () => {
+      serveWithHeldDocuments();
+      const onDocumentsChanged = vi.fn();
+      let renders = 0;
+      const { result, rerender } = renderHook(
+        ({ id }: { id: number }) => {
+          renders += 1;
+          return useRequiredDocuments({ practiceId: id, onDocumentsChanged });
+        },
+        { initialProps: { id: 771 } },
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      const old = result.current;
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const rendersBefore = renders;
+      const calls: Record<string, () => Promise<unknown>> = {
+        addDocument: () =>
+          old.addDocument({ document_type: "o", document_label: "O" }),
+        requestDocument: () =>
+          old.requestDocument({
+            document_label: "O",
+            client_text: "t",
+            reason: "r",
+          }),
+        addCardDocument: () => old.addCardDocument("family_card"),
+        answerSituation: () => old.answerSituation("lives_with_family", "yes"),
+        refreshQuietly: () => old.refreshQuietly(true),
+        correctRequestText: () => old.correctRequestText(1, "text"),
+        updateDocument: () => old.updateDocument(10, { status: "verified" }),
+        deleteDocument: () => old.deleteDocument(10),
+        uploadClientDocument: () =>
+          old.uploadClientDocument({
+            required_doc_id: 10,
+            file: "x",
+            file_name: "x.pdf",
+          }),
+        refetch: () => old.refetch(),
+      };
+      for (const [name, call] of Object.entries(calls)) {
+        await act(async () => {
+          await call().catch(() => undefined);
+        });
+        expect(
+          [
+            apiMock.get,
+            apiMock.post,
+            apiMock.put,
+            apiMock.patch,
+            apiMock.delete,
+          ].flatMap((mock) => mock.mock.calls),
+          name,
+        ).toEqual([]);
+      }
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(renders).toBe(rendersBefore);
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
     it("sends a key that needs encoding encoded", async () => {
       serveWithHeldDocuments();
       apiMock.put.mockResolvedValue(outcomeBody);
@@ -960,17 +1097,35 @@ describe("useRequiredDocuments situation", () => {
   });
 
   describe("the shape of a question", () => {
+    it("shows an answer of a repeated value once, the first one, and keeps the read", async () => {
+      const repeated = {
+        ...question,
+        answers: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+          { value: "yes", label: "Yes again" },
+        ],
+      };
+      serve({
+        available: true,
+        questions: [repeated, { ...question, key: "b" }],
+      });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 771 }),
+      );
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toHaveLength(2),
+      );
+      expect(result.current.situationQuestions[0].answers).toEqual([
+        { value: "yes", label: "Yes" },
+        { value: "no", label: "No" },
+      ]);
+      expect(result.current.situationQuestions[1].answers).toEqual(
+        question.answers,
+      );
+    });
+
     it.each([
-      [
-        "two answers of the same value",
-        {
-          ...question,
-          answers: [
-            { value: "yes", label: "Yes" },
-            { value: "yes", label: "Yes again" },
-          ],
-        },
-      ],
       [
         "no list in adds for one of its answers",
         { ...question, adds: { yes: question.adds.yes } },

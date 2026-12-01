@@ -54,6 +54,9 @@ function parseCardOffers(result: CardDocumentsResult | undefined) {
   return keys.size === result.documents.length ? result.documents : [];
 }
 
+/** What a writer says when it is called after the hook moved to another practice. */
+const PRACTICE_CHANGED = "The practice changed";
+
 const NO_QUESTIONS: SituationQuestion[] = [];
 const SITUATION_SOURCES = ["proposed", "confirmed"];
 
@@ -97,7 +100,6 @@ function isSituationQuestion(entry: unknown): entry is SituationQuestion {
   const values = (entry.answers as { value: string }[]).map(
     (answer) => answer.value,
   );
-  if (new Set(values).size !== values.length) return false;
   if (entry.value !== null && typeof entry.value !== "string") return false;
   if (
     entry.source !== null &&
@@ -121,7 +123,19 @@ function parseSituation(result: SituationResult | undefined) {
   if (result?.available !== true || !Array.isArray(result.questions)) return [];
   if (!result.questions.every(isSituationQuestion)) return [];
   const keys = new Set(result.questions.map((q) => q.key));
-  return keys.size === result.questions.length ? result.questions : [];
+  if (keys.size !== result.questions.length) return [];
+  // The schema permits a repeated answer value: it is shown once, the first one wins
+  return result.questions.map((question) => {
+    const seen = new Set<string>();
+    const answers = question.answers.filter((answer) => {
+      if (seen.has(answer.value)) return false;
+      seen.add(answer.value);
+      return true;
+    });
+    return answers.length === question.answers.length
+      ? question
+      : { ...question, answers };
+  });
 }
 
 interface UseRequiredDocumentsOptions {
@@ -153,20 +167,6 @@ export function useRequiredDocuments(
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Where each document request of the practice stands. Asked only after the documents
-  // answered; a failure leaves the rows and the states as they were and says nothing.
-  const fetchRequestStates = useCallback(async () => {
-    if (!practiceId) return;
-    try {
-      const result = await api.get<PracticeDocumentRequest[]>(
-        `/api/crm/practices/${practiceId}/document-requests`,
-      );
-      setRequests(Array.isArray(result) ? result : []);
-    } catch {
-      // swallowed on purpose: the documents of the practice must keep showing
-    }
-  }, [practiceId]);
-
   // Only the newest read of the offers may set them; a change of practice and the
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
@@ -181,10 +181,40 @@ export function useRequiredDocuments(
     [practiceId],
   );
 
+  // The practice the hook serves right now. Every reader and writer below is bound to
+  // the practice it was created for: one that is called after the hook moved on (a
+  // loader the card kept from before the switch) does nothing at all, because the
+  // epoch it would read at call time already belongs to the new practice. Declared
+  // before the auto-fetch effect, so it is set when the first load asks.
+  const livePractice = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    livePractice.current = practiceId;
+    return () => {
+      livePractice.current = undefined;
+    };
+  }, [practiceId]);
+
+  // Where each document request of the practice stands. Asked only after the documents
+  // answered; a failure leaves the rows and the states as they were and says nothing.
+  const fetchRequestStates = useCallback(async () => {
+    if (!practiceId || livePractice.current !== practiceId) return;
+    const epoch = practiceEpoch.current;
+    try {
+      const result = await api.get<PracticeDocumentRequest[]>(
+        `/api/crm/practices/${practiceId}/document-requests`,
+      );
+      // The practice changed while this read was in flight: its states are not set
+      if (epoch !== practiceEpoch.current) return;
+      setRequests(Array.isArray(result) ? result : []);
+    } catch {
+      // swallowed on purpose: the documents of the practice must keep showing
+    }
+  }, [practiceId]);
+
   // The rows of the service card that are not on the practice. Any failure, or a body
   // that is not the expected shape, gives no offers and says nothing.
   const fetchCardOffers = useCallback(async () => {
-    if (!practiceId) return;
+    if (!practiceId || livePractice.current !== practiceId) return;
     const generation = ++offersGeneration.current;
     let offers: CardDocumentOffer[] = [];
     try {
@@ -202,7 +232,7 @@ export function useRequiredDocuments(
   // The closed questions of the case. Same rules as the offers: only the newest read
   // sets them, and any failure or malformed body gives no questions and says nothing.
   const fetchSituation = useCallback(async () => {
-    if (!practiceId) return;
+    if (!practiceId || livePractice.current !== practiceId) return;
     const generation = ++situationGeneration.current;
     let questions: SituationQuestion[] = [];
     try {
@@ -223,7 +253,7 @@ export function useRequiredDocuments(
   // questions reads it launches are detached, unless the caller asks to wait for them.
   const loadPracticeDocuments = useCallback(
     async (quiet: boolean, settleOffers = false) => {
-      if (!practiceId) return;
+      if (!practiceId || livePractice.current !== practiceId) return;
 
       if (!quiet) setIsLoading(true);
       setError(null);
@@ -307,6 +337,8 @@ export function useRequiredDocuments(
   const addDocument = useCallback(
     async (data: RequiredDocumentCreate) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
       setIsLoading(true);
       const epoch = practiceEpoch.current;
@@ -315,6 +347,8 @@ export function useRequiredDocuments(
           `/api/crm/practices/${practiceId}/required-documents`,
           data,
         );
+        // The practice changed during the request: nothing of it is set or announced
+        if (epoch !== practiceEpoch.current) return;
         setDocuments((current) => {
           const existingIndex = current.findIndex(
             (document) => document.id === created.id,
@@ -342,6 +376,8 @@ export function useRequiredDocuments(
   const requestDocument = useCallback(
     async (data: DocumentRequestCreate) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
       setIsLoading(true);
       const epoch = practiceEpoch.current;
@@ -350,6 +386,7 @@ export function useRequiredDocuments(
           `/api/crm/practices/${practiceId}/document-requests`,
           data,
         );
+        if (epoch !== practiceEpoch.current) return result;
         setDocuments((current) =>
           current.some((document) => document.id === result.document.id)
             ? current
@@ -370,12 +407,16 @@ export function useRequiredDocuments(
   const correctRequestText = useCallback(
     async (requestId: number, clientText: string) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
+      const epoch = practiceEpoch.current;
       const body: DocumentRequestTextCorrection = { client_text: clientText };
       const result = await api.patch<DocumentRequestResult>(
         `/api/crm/practices/${practiceId}/document-requests/${requestId}`,
         body,
       );
+      if (epoch !== practiceEpoch.current) return result;
       setDocuments((current) =>
         current.map((document) =>
           document.id === result.document.id ? result.document : document,
@@ -391,13 +432,17 @@ export function useRequiredDocuments(
   const updateDocument = useCallback(
     async (docId: number, data: RequiredDocumentUpdate) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
       setIsLoading(true);
+      const epoch = practiceEpoch.current;
       try {
         const updated = await api.patch<RequiredDocument>(
           `/api/crm/practices/${practiceId}/required-documents/${docId}`,
           data,
         );
+        if (epoch !== practiceEpoch.current) return;
         setDocuments((current) =>
           current.map((document) =>
             document.id === updated.id ? updated : document,
@@ -417,6 +462,8 @@ export function useRequiredDocuments(
   const deleteDocument = useCallback(
     async (docId: number) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
       setIsLoading(true);
       const epoch = practiceEpoch.current;
@@ -424,6 +471,7 @@ export function useRequiredDocuments(
         await api.delete<void>(
           `/api/crm/practices/${practiceId}/required-documents/${docId}`,
         );
+        if (epoch !== practiceEpoch.current) return;
         setDocuments((current) =>
           current.filter((document) => document.id !== docId),
         );
@@ -443,12 +491,17 @@ export function useRequiredDocuments(
   const uploadClientDocument = useCallback(
     async (data: ClientDocumentUpload) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
+      const epoch = practiceEpoch.current;
       await api.post<RequiredDocument>(
         `/api/crm/practices/${practiceId}/upload-client-document`,
         data,
       );
+      if (epoch !== practiceEpoch.current) return;
       await loadPracticeDocuments(true);
+      if (epoch !== practiceEpoch.current) return;
       onDocumentsChanged?.();
     },
     [practiceId, loadPracticeDocuments, onDocumentsChanged],
@@ -459,6 +512,8 @@ export function useRequiredDocuments(
   const addCardDocument = useCallback(
     async (documentType: string) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
       const epoch = practiceEpoch.current;
       const created = await api.post<RequiredDocument>(
@@ -481,6 +536,8 @@ export function useRequiredDocuments(
   const answerSituation = useCallback(
     async (key: string, value: string) => {
       if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
 
       const epoch = practiceEpoch.current;
       const result = await api.put<SituationAnswerResult>(

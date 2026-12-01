@@ -957,6 +957,9 @@ describe.each(LOOKS)(
       ]);
     });
 
+    // What these two tests cannot observe: React does not report a state update on an
+    // unmounted component, so "no setter ran after the unmount" is asserted only through
+    // what a user would see (no toast, no refresh, no fetch, no console warning).
     it("shows no toast and warns nothing for an answer that resolves after the block is gone", async () => {
       const warn = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
