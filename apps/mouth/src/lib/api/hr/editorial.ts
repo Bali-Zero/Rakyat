@@ -16,7 +16,7 @@ export type EditorialStatus = "pending" | EditorialLedgerStatus;
 export interface EditorialEntry {
   id: string;
   team_member_id: string;
-  member_name: string;
+  member_name: string | null;
   /** YYYY-MM-DD */
   published_on: string;
   kind: EditorialKind;
@@ -106,7 +106,7 @@ export type EditorialQueueItem = EditorialEntry & { has_visa_hold: boolean };
 export interface EditorialBookedRow {
   ledger_id: number;
   entry_id: string;
-  member_name: string;
+  member_name: string | null;
   kind: EditorialKind;
   decision: EditorialDecision;
   amount_idr: number;
@@ -131,7 +131,7 @@ export interface EditorialReview {
 export interface EditorialHistoricalRow {
   id: number;
   team_member_id: string;
-  member_name: string;
+  member_name: string | null;
   source_sheet: string;
   source_row: number;
   published_on: string | null;
@@ -152,8 +152,8 @@ export interface EditorialHistoricalPage {
 
 export interface EditorialContributor {
   team_member_id: string;
-  member_name: string;
-  role_label: string;
+  member_name: string | null;
+  role_label: string | null;
   enabled: boolean;
 }
 
@@ -278,9 +278,12 @@ export function editorialErrorMessage(
     error instanceof ApiError &&
     error.detail
   ) {
-    return `${EDITORIAL_ERROR_MESSAGES[code]} (${error.detail})`;
+    return `${EDITORIAL_ERROR_MESSAGES.validation_error} (${error.detail})`;
   }
-  if (code && EDITORIAL_ERROR_MESSAGES[code]) {
+  if (
+    code &&
+    Object.prototype.hasOwnProperty.call(EDITORIAL_ERROR_MESSAGES, code)
+  ) {
     return EDITORIAL_ERROR_MESSAGES[code];
   }
   // A 5xx carries no code, and its detail is internal text (or no text at all).

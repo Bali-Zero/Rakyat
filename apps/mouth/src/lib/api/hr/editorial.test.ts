@@ -64,11 +64,18 @@ describe("editorial client", () => {
       carousel_good: 2,
       carousel_excellent: 3,
     };
-    editorial.updateEditorialEntry("id-1", { ...entry, version: 2 });
+    const update: editorial.EditorialEntryUpdate = {
+      published_on: "2026-11-20",
+      kind: "article",
+      title: "T",
+      proof_url: "https://example.com/a",
+      version: 2,
+    };
+    editorial.updateEditorialEntry("id-1", update);
     editorial.setEditorialContributor("member-a", false);
     editorial.setEditorialRates(rates);
     expect(put.mock.calls).toEqual([
-      [`${BASE}/entries/id-1`, { ...entry, version: 2 }],
+      [`${BASE}/entries/id-1`, update],
       [`${BASE}/config/contributors/member-a`, { enabled: false }],
       [`${BASE}/config/rates`, rates],
     ]);
@@ -79,6 +86,14 @@ describe("editorial client", () => {
 });
 
 describe("editorial error codes", () => {
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "does not read %s as a code of the map",
+    (code) => {
+      const error = new ApiError("server text", 409, { code });
+      expect(editorial.editorialErrorMessage(error)).toBe("server text");
+    },
+  );
+
   it.each([
     "duplicate_url",
     "batch_duplicate_url",
