@@ -230,8 +230,17 @@ def _check_amount(amount: Any) -> int:
 
 def _same_payload(row: Mapping[str, Any], team_member_id: str, entry: Mapping[str, Any]) -> bool:
     return str(row["team_member_id"]) == str(team_member_id) and all(
-        row[k] == entry[k] for k in ("published_on", "kind", "origin", "title", "proof_url")
+        row[k] == entry[k] for k in ("published_on", "kind", "title", "canonical_proof_url")
     )
+
+
+class _Rerun(Exception):
+    """Internal: a race after the snapshot. `cause` is "id" (primary key) or "url" (live claim)."""
+
+    def __init__(self, cause: str, rows: list[int] | None = None) -> None:
+        super().__init__(cause)
+        self.cause = cause
+        self.rows = rows
 
 
 def _duplicate(rows: list[int] | None = None) -> EditorialConflictError:
@@ -305,13 +314,21 @@ async def _require_contributor(conn: Any, team_member_id: str) -> None:
         raise EditorialConflictError("not_contributor", msg)
 
 
+async def _lock_months(conn: Any, days: Sequence[date]) -> None:
+    """Shared month locks, in ascending order."""
+    for year, month in sorted({(d.year, d.month) for d in days}):
+        await _lock_bonus_month(conn, month, year, exclusive=False)
+
+
+async def _refuse_closed_months(conn: Any, days: Sequence[date]) -> None:
+    for year, month in sorted({(d.year, d.month) for d in days}):
+        await _refuse_if_bonus_month_closed(conn, month, year)
+
+
 async def _lock_open_months(conn: Any, days: Sequence[date]) -> None:
     """Shared month locks in ascending order, then refuse if any of the months is closed."""
-    months = sorted({(d.year, d.month) for d in days})
-    for year, month in months:
-        await _lock_bonus_month(conn, month, year, exclusive=False)
-    for year, month in months:
-        await _refuse_if_bonus_month_closed(conn, month, year)
+    await _lock_months(conn, days)
+    await _refuse_closed_months(conn, days)
 
 
 async def _lock_pending_entry(conn: Any, entry_id: UUID) -> Mapping[str, Any]:
@@ -344,6 +361,13 @@ async def _lock_owned_entry(conn: Any, entry_id: UUID, team_member_id: str) -> M
     _require_pending(row)
     return row
 
+
+_CLAIM_SNAPSHOT = """
+    SELECT 'id' AS src, e.* FROM hr_editorial_entries e WHERE e.id = ANY($1::uuid[])
+    UNION ALL
+    SELECT 'url' AS src, e.* FROM hr_editorial_entries e
+    WHERE e.canonical_proof_url = ANY($2::text[]) AND e.decision IS DISTINCT FROM 'rejected'
+"""
 
 _INSERT_ENTRY = """
     INSERT INTO hr_editorial_entries
@@ -461,7 +485,31 @@ class HREditorialService:
     async def _create(
         self, team_member_id: str, cleaned: list[dict[str, Any]]
     ) -> tuple[list[dict[str, Any]], int]:
-        return await _retry_deadlock(lambda: self._create_once(team_member_id, cleaned))
+        """Run the submission again from its month locks when it lost a race after its snapshot.
+
+        A primary-key race or a deadlock gets three attempts in all; a live-URL race gets one more
+        attempt, so that the snapshot can tell an identical replay from a rival's claim.
+        """
+        attempts, url_reruns = 0, 0
+        while True:
+            try:
+                return await self._create_once(team_member_id, cleaned)
+            except asyncpg.DeadlockDetectedError:
+                attempts += 1
+                logger.warning("Editorial write deadlocked, attempt %s", attempts)
+                if attempts >= DEADLOCK_ATTEMPTS:
+                    msg = "Another submission is claiming the same published piece: try again"
+                    raise EditorialConflictError("duplicate_url", msg) from None
+            except _Rerun as race:
+                if race.cause == "id":
+                    attempts += 1
+                    if attempts >= DEADLOCK_ATTEMPTS:
+                        msg = "An entry with this id already exists with other data"
+                        raise EditorialConflictError("id_conflict", msg) from None
+                else:
+                    url_reruns += 1
+                    if url_reruns > 1:
+                        raise _duplicate(race.rows) from None
 
     async def _create_once(
         self, team_member_id: str, cleaned: list[dict[str, Any]]
@@ -472,13 +520,15 @@ class HREditorialService:
                 async with conn.transaction():
                     await _lock_bonus_allocations(conn, exclusive=False)
                     await _require_contributor(conn, team_member_id)
-                    stored = {
-                        r["id"]: r
-                        for r in await conn.fetch(
-                            "SELECT * FROM hr_editorial_entries WHERE id = ANY($1::uuid[])",
-                            [c["id"] for c in cleaned],
-                        )
-                    }
+                    await _lock_months(conn, [c["published_on"] for c in cleaned])
+                    # ONE statement, so one snapshot: ids first (any decision, rejected included),
+                    # then the live claims on the same URLs. Nothing else decides replay or conflict.
+                    snapshot = await conn.fetch(
+                        _CLAIM_SNAPSHOT,
+                        [c["id"] for c in cleaned],
+                        [c["canonical_proof_url"] for c in cleaned],
+                    )
+                    stored = {r["id"]: r for r in snapshot if r["src"] == "id"}
                     clashes = [
                         i
                         for i, c in enumerate(cleaned)
@@ -490,28 +540,17 @@ class HREditorialService:
                         raise EditorialConflictError("id_conflict", msg, clashes)
                     # A replay writes nothing, so it succeeds even after its month closed.
                     new = [(i, c) for i, c in enumerate(cleaned) if c["id"] not in stored]
-                    await _lock_open_months(conn, [c["published_on"] for _, c in new])
-                    # Read again: an identical request may have committed since the id lookup.
-                    live = await conn.fetch(
-                        "SELECT * FROM hr_editorial_entries "
-                        "WHERE canonical_proof_url = ANY($1::text[]) "
-                        "AND decision IS DISTINCT FROM 'rejected'",
-                        [c["canonical_proof_url"] for _, c in new],
-                    )
-                    mine = {c["id"]: (i, c) for i, c in new}
-                    clashes = sorted(
-                        mine[r["id"]][0]
-                        for r in live
-                        if r["id"] in mine
-                        and not _same_payload(r, team_member_id, mine[r["id"]][1])
-                    )
-                    if clashes:
-                        msg = "An entry with this id already exists with other data"
-                        raise EditorialConflictError("id_conflict", msg, clashes)
-                    stored.update((r["id"], r) for r in live if r["id"] in mine)
-                    new = [(i, c) for i, c in new if c["id"] not in stored]
-                    taken = {r["canonical_proof_url"] for r in live if r["id"] not in mine}
-                    duplicates = [i for i, c in new if c["canonical_proof_url"] in taken]
+                    await _refuse_closed_months(conn, [c["published_on"] for _, c in new])
+                    claims = [
+                        (r["canonical_proof_url"], r["id"]) for r in snapshot if r["src"] == "url"
+                    ]
+                    duplicates = [
+                        i
+                        for i, c in new
+                        if any(
+                            u == c["canonical_proof_url"] and who != c["id"] for u, who in claims
+                        )
+                    ]
                     if duplicates:
                         raise _duplicate(duplicates)
                     # One global claim order, so overlapping batches queue instead of deadlocking.
@@ -529,20 +568,14 @@ class HREditorialService:
                             c["proof_url"],
                             c["canonical_proof_url"],
                         )
-                        if inserted is None:  # the same id committed while this one waited
-                            row = await conn.fetchrow(
-                                "SELECT * FROM hr_editorial_entries WHERE id = $1", c["id"]
-                            )
-                            if row is None or not _same_payload(row, team_member_id, c):
-                                msg = "An entry with this id already exists with other data"
-                                raise EditorialConflictError("id_conflict", msg, [index])
-                            stored[c["id"]] = row
+                        if inserted is None:  # the same id committed after the snapshot
+                            raise _Rerun("id")
                     items = [await _fetch_entry(conn, c["id"]) for c in cleaned]
         except asyncpg.UniqueViolationError as e:
             if e.constraint_name != CANONICAL_INDEX:
                 raise
-            raise _duplicate(writing) from None
-        created = sum(c["id"] not in stored for c in cleaned)
+            raise _Rerun("url", writing) from None
+        created = len(cleaned) - len(stored)
         logger.info("Editorial entries created: %s of %s sent", created, len(cleaned))
         return items, created
 
