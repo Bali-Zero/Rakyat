@@ -153,14 +153,24 @@ async def _snapshot(conn: asyncpg.Connection) -> list[tuple]:
     ]
 
 
+MESSAGES = {
+    "practice_not_found": "Practice not found",
+    "practice_closed": "This practice is closed: its subject company cannot be changed.",
+    "company_not_found": "Company not found",
+    "company_not_linked": "This company is not linked to the client of this practice.",
+}
+
+
 async def _refusal(conn: asyncpg.Connection, call, *args: Any) -> str:
-    """The code of the refusal; a refusal issues no write statement and leaves the rows as they were."""
+    """The code of the refusal, whose message is the one the page shows; a refusal issues no write
+    statement and leaves the rows as they were."""
     before = await _snapshot(conn)
     spy = Spy(conn)
     with pytest.raises(SubjectRefused) as info:
         await call(spy, *args)
     assert spy.writes == []
     assert await _snapshot(conn) == before
+    assert info.value.message == MESSAGES[info.value.code]
     return info.value.code
 
 

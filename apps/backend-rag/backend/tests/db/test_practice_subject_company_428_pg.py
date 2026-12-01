@@ -96,7 +96,8 @@ async def test_the_forward_half_lands_one_empty_table_with_its_columns_and_touch
     assert await _has_table(db_tx)
     assert await db_tx.fetchval(f"SELECT count(*) FROM {SCHEMA}.{TABLE}") == 0
     columns = await db_tx.fetch(
-        "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+        "SELECT column_name, data_type, is_nullable, character_maximum_length "
+        "FROM information_schema.columns "
         "WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
         SCHEMA,
         TABLE,
@@ -107,6 +108,12 @@ async def test_the_forward_half_lands_one_empty_table_with_its_columns_and_touch
         ("set_by", "character varying", "NO"),
         ("set_at", "timestamp with time zone", "NO"),
     ]
+    assert {c["column_name"]: c["character_maximum_length"] for c in columns} == {
+        "practice_id": None,
+        "company_id": None,
+        "set_by": 255,
+        "set_at": None,
+    }
     for table, expected in (
         ("practices", ["id", "invoice_company_id"]),
         ("companies", ["id", "company_name"]),

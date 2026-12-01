@@ -45,6 +45,7 @@ SERVICES = {
 }
 BODY = {"company_id": 4}
 WRITES = [("PUT", PATH, BODY, "set"), ("DELETE", PATH, None, "clear")]
+VERBS = {"set": "set", "clear": "cleared"}
 
 
 class FakeTransaction:
@@ -379,5 +380,6 @@ def test_the_log_carries_the_practice_id_never_a_name(
     with caplog.at_level(logging.DEBUG, logger="backend.app.routers.crm_practices"):
         assert world.send(method, url, body).status_code == 200
     blob = "\n".join(r.getMessage() + repr(r.__dict__) for r in caplog.records)
-    assert "Practice 7" in blob
+    messages = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert f"Practice 7 subject company {VERBS[name]}" in messages
     assert COMPANY not in blob and "example.test" not in blob
