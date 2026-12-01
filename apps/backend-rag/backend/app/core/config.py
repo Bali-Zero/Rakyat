@@ -696,6 +696,10 @@ class Settings(BaseSettings):
     # NOTIFICATION SERVICES
     # ========================================
     sendgrid_api_key: str | None = None  # Set via SENDGRID_API_KEY env var
+    # Owner page "agent margin": the marker an agent's clients carry in the weekly cash-out
+    # (e.g. "(XYZ)") and the name to show. Plain config, not secrets; both unset = page off.
+    owner_agent_cashout_marker: str | None = None  # Set via OWNER_AGENT_CASHOUT_MARKER env var
+    owner_agent_label: str | None = None  # Set via OWNER_AGENT_LABEL env var
     smtp_host: str | None = None  # Set via SMTP_HOST env var
     smtp_port: int = Field(default=587, description="SMTP port (default: 587)")
     smtp_user: str | None = None  # Set via SMTP_USER env var
