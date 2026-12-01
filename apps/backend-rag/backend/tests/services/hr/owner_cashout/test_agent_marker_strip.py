@@ -18,3 +18,18 @@ from backend.services.hr.owner_cashout.repository import _without_marker
 )
 def test_without_marker(name, expected):
     assert _without_marker(name, "(AGENT)") == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("CLIENT (AGENT)", "CLIENT"),
+        ("CLIENT (AGENT )", "CLIENT"),
+        ("CLIENT ( agent)", "CLIENT"),
+        ("CLIENT AGENT", "CLIENT"),
+        ("CLIENT (B) (AGENT)", "CLIENT (B)"),
+        ("CLIENT (B)", "CLIENT (B)"),
+    ],
+)
+def test_bare_marker_takes_its_parentheses(name, expected):
+    assert _without_marker(name, "AGENT") == expected
