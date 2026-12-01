@@ -75,6 +75,13 @@ async def use_combined_file(
     return await delivery.reuse(pool, practice_id, key, user, request.document_id, tasks)
 
 
+@staff.post("/{practice_id}/delivery/slots/{key}/remove")
+async def remove_file(
+    practice_id: PracticeId, key: SlotKey, request: ReuseFile, user: Staff, pool: Pool
+) -> dict[str, Any]:
+    return await delivery.remove(pool, practice_id, key, user, request.document_id)
+
+
 @staff.post("/{practice_id}/delivery/slots/{key}/waive")
 async def waive_slot(
     practice_id: PracticeId,
