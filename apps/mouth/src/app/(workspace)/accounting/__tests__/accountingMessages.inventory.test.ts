@@ -13,8 +13,8 @@ const INTERNAL =
   /\d|_|\/|reconciliation_log|bank_transactions|weekly_cashout|SHEET|_ENV|bank transaction|practice \w|invoice \d/;
 
 describe("the accounting server texts", () => {
-  it("the inventory is not empty", () => {
-    expect(TEXTS.length).toBeGreaterThan(100);
+  it("covers every text the backend sources can send (parity is proved in serverTexts.parity.test.ts)", () => {
+    expect(TEXTS.length).toBeGreaterThanOrEqual(151);
   });
 
   it.each(TEXTS)("%s has a mapped plain sentence", (text) => {
