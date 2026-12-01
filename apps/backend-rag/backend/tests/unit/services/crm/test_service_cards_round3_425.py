@@ -39,7 +39,7 @@ MIGRATION = (
 MARK = "-- === ROLLBACK ==="
 # sha256 of the reviewed list of this migration, not a credential.
 LIST_SHA256 = (
-    "6267363e0c2672cb3c8dc92962227a7efb9b3d34628dc535c0e998d375e9296c"  # pragma: allowlist secret
+    "16f646037d217321cb9466330b0ce6ce6ae815b4071d721643a334c8e204fdcb"  # pragma: allowlist secret
 )
 FIELDS = ("label", "client_text", "condition_text", "active")
 TEXT_FIELDS = ("label", "client_text", "condition_text")
@@ -423,6 +423,75 @@ def test_each_passport_card_has_fifty_two_rows_none_asked_of_everyone_and_the_tw
             assert d["source"] in ("official", "house"), where
 
 
+FIRST_PASSPORT_CHILD = {
+    "parents_ekta_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport, and is not "
+        "a child with dual nationality living in or present in Indonesia",
+        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
+        "with dual nationality who lives in or is present in Indonesia (that child has its own "
+        "papers): the e-KTP of both parents. The domicile of both parents must be the same.",
+    ),
+    "parent_passport_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport, is not a "
+        "child with dual nationality living in or present in Indonesia, and a parent holds a "
+        "passport",
+        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
+        "with dual nationality who lives in or is present in Indonesia (that child has its own "
+        "papers), and a parent holds a passport: the parent's passport.",
+    ),
+    "parents_marriage_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport, and is not "
+        "a child with dual nationality living in or present in Indonesia",
+        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
+        "with dual nationality who lives in or is present in Indonesia (that child has its own "
+        "papers): the parents' marriage certificate (Akta Perkawinan).",
+    ),
+    "foreign_parent_permit_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport of a mixed "
+        "marriage, and is not a child with dual nationality living in or present in Indonesia",
+        "Only if the applicant is a child under 17 applying for a first passport of a mixed "
+        "marriage, and not a child with dual nationality who lives in or is present in Indonesia "
+        "(that child has its own papers): the stay permit of the parent who is a foreigner.",
+    ),
+    "parents_statement_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport, and is not "
+        "a child with dual nationality living in or present in Indonesia",
+        "Only if the applicant is a child under 17 applying for a first passport, and not a child "
+        "with dual nationality who lives in or is present in Indonesia (that child has its own "
+        "papers): the statement letter of the parents (Surat Pernyataan Orang Tua).",
+    ),
+    "parents_divorce_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport whose parents "
+        "are divorced, and is not a child with dual nationality living in or present in Indonesia",
+        "Only if the applicant is a child under 17 applying for a first passport whose parents "
+        "are divorced, and not a child with dual nationality who lives in or is present in "
+        "Indonesia (that child has its own papers): the parents' divorce certificate (Akta Cerai).",
+    ),
+    "custody_ruling_fp_child": (
+        "only when the applicant is a child under 17 applying for a first passport whose parents "
+        "are divorced, and is not a child with dual nationality living in or present in Indonesia",
+        "Only if the applicant is a child under 17 applying for a first passport whose parents "
+        "are divorced, and not a child with dual nationality who lives in or is present in "
+        "Indonesia (that child has its own papers): the court decision on who has custody of the "
+        "child.",
+    ),
+}
+
+
+def test_every_general_first_passport_child_row_of_both_passport_cards_excludes_dual_nationality() -> (
+    None
+):
+    for code in (EPASSPORT_5, EPASSPORT_10):
+        docs = {d["document_type"]: d for d in _card(code)["documents"]}
+        general = sorted(k for k in docs if k.endswith("_fp_child") and "dual" not in k)
+        assert general == sorted(FIRST_PASSPORT_CHILD), code
+        for key, (sentence, text) in FIRST_PASSPORT_CHILD.items():
+            assert docs[key]["condition_text"] == sentence, (code, key)
+            assert docs[key]["client_text"] == text, (code, key)
+            assert "not a child with dual nationality" in text, (code, key)
+            assert "is not a child with dual nationality" in sentence, (code, key)
+
+
 def test_every_new_row_fits_the_columns_and_carries_no_staff_wording_or_price() -> None:
     for card in _cards():
         for d in card["documents"]:
@@ -603,9 +672,12 @@ def test_the_practice_read_and_the_required_documents_read_do_not_filter_on_the_
 class _Catalogue:
     """A connection whose ``practice_types`` lookups honour the ``is_active`` filter of the SQL."""
 
+    IDS = {"other_passport_10yr": 72, "other_epassport_10yr": 74}
+
     def __init__(self, active: dict[str, bool]) -> None:
         self.active = active
         self.lookups: list[str] = []
+        self.updates: list[tuple[str, tuple]] = []
         self.conn = MagicMock()
         self.conn.fetchrow = AsyncMock(side_effect=self._fetchrow)
         self.conn.fetchval = AsyncMock(return_value=None)
@@ -631,8 +703,9 @@ class _Catalogue:
                 return None
             if "is_active = true" in sql and not self.active[code]:
                 return None
-            return {"id": 24, "base_price": None, "required_documents": None}
+            return {"id": self.IDS[code], "base_price": None, "required_documents": None}
         if "UPDATE practices" in sql:
+            self.updates.append((sql, args))
             return {
                 "id": 1,
                 "status": "on_process",
@@ -689,7 +762,11 @@ async def test_an_update_that_carries_the_retired_code_is_refused_and_an_active_
         await _update(catalogue, practice_type_code="other_passport_10yr")
     assert refused.value.status_code == 404
     assert catalogue.lookups == ["other_passport_10yr"]
+    assert catalogue.updates == []
 
-    accepted = await _update(catalogue, practice_type_code="other_epassport_10yr")
-    assert accepted["practice_type_code"] == "other_passport_10yr"
+    await _update(catalogue, practice_type_code="other_epassport_10yr")
     assert catalogue.lookups == ["other_passport_10yr", "other_epassport_10yr"]
+    ((sql, args),) = catalogue.updates
+    assert "practice_type_id = $" in sql
+    # the type written is the active one that was sent (74), never the retired one (72)
+    assert 74 in args and 72 not in args
