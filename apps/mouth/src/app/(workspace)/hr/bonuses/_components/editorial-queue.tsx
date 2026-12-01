@@ -19,6 +19,7 @@ import {
   editorialMonthLabel,
   groupedIdr,
   KIND_LABEL,
+  memberLabel,
   ORIGIN_LABEL,
   parseIdr,
   shortIdr,
@@ -110,7 +111,7 @@ function QueueCard({
             )}
           </div>
           <div className="text-sm text-[var(--bz-text-2)]">
-            {item.member_name} · {editorialDate(item.published_on)}
+            {memberLabel(item.member_name)} · {editorialDate(item.published_on)}
           </div>
           <div className="break-words font-semibold text-[var(--bz-text-1)]">
             {item.title}
@@ -332,7 +333,9 @@ export function EditorialQueueView({
                     className="border-t border-[var(--bz-border)]"
                   >
                     <td className="py-2 pr-3">#{row.ledger_id}</td>
-                    <td className="py-2 pr-3">{row.member_name}</td>
+                    <td className="py-2 pr-3">
+                      {memberLabel(row.member_name)}
+                    </td>
                     <td className="py-2 pr-3">
                       {KIND_LABEL[row.kind]} {DECISION_LABEL[row.decision]}
                     </td>

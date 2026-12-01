@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   getEditorialQueue,
@@ -21,12 +21,18 @@ export function useEditorialTabs() {
   const [queueFailed, setQueueFailed] = useState(false);
   const [archiveTotal, setArchiveTotal] = useState<number | null>(null);
 
+  const latestQueueRequest = useRef(0);
+
   const reloadQueue = useCallback(async () => {
+    // Only the newest refresh may write: a slower, older answer could restore a reviewed card.
+    const mine = ++latestQueueRequest.current;
     try {
       const data = await getEditorialQueue();
+      if (mine !== latestQueueRequest.current) return;
       setQueue(data);
       setQueueFailed(false);
     } catch {
+      if (mine !== latestQueueRequest.current) return;
       // A stale queue must not stay actionable.
       setQueue(null);
       setQueueFailed(true);

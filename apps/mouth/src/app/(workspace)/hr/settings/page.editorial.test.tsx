@@ -140,4 +140,62 @@ describe("HR settings: editorial access and rates", () => {
     );
     expect(toast.success).not.toHaveBeenCalled();
   });
+
+  it("reports a rate write that fails after a toggle was saved, and reloads", async () => {
+    put
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new ApiError("Rates refused", 422));
+    render(<HRSettingsPage />);
+    fireEvent.click(await toggle("Contributor B"));
+    fireEvent.change(rate("Carousel · Good"), { target: { value: "60000" } });
+    const configReads = () =>
+      get.mock.calls.filter((c) => !String(c[0]).endsWith("/access")).length;
+    const before = configReads();
+    fireEvent.click(screen.getByRole("button", { name: "Save Settings" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Rates refused"),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(put).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(configReads()).toBeGreaterThan(before));
+  });
+
+  it("stops at the first refused write and never says saved", async () => {
+    put.mockRejectedValue(new ApiError("Toggle refused", 422));
+    render(<HRSettingsPage />);
+    fireEvent.click(await toggle("Contributor B"));
+    fireEvent.change(rate("Carousel · Good"), { target: { value: "60000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Settings" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Toggle refused"),
+    );
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("shows an English fallback for a contributor without a name", async () => {
+    get.mockImplementation(async (url: string) =>
+      url.endsWith("/access")
+        ? access
+        : {
+            contributors: [
+              {
+                team_member_id: "member-z",
+                member_name: null,
+                role_label: null,
+                enabled: false,
+              },
+            ],
+            rates: {
+              article_approved: 5000,
+              carousel_good: 50000,
+              carousel_excellent: 100000,
+            },
+            can_configure: true,
+          },
+    );
+    const { container } = render(<HRSettingsPage />);
+    expect(await toggle("Unknown member")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/null/);
+  });
 });

@@ -11,7 +11,7 @@ import {
   type EditorialConfig,
   type EditorialRates,
 } from "@/lib/api/hr/editorial";
-import { groupedIdr, parseIdr } from "@/lib/hr/editorial-format";
+import { groupedIdr, memberLabel, parseIdr } from "@/lib/hr/editorial-format";
 import { useEditorialAccess } from "@/lib/hr/use-editorial-access";
 import {
   BTN_PRIMARY,
@@ -159,7 +159,7 @@ export function EditorialSettings() {
                   className="flex items-center justify-between gap-3 border-t border-[var(--bz-border)] py-2.5 text-sm text-[var(--bz-text-1)]"
                 >
                   <span>
-                    {c.member_name}
+                    {memberLabel(c.member_name)}
                     {c.role_label && (
                       <span className="text-[var(--bz-text-2)]">
                         {" "}
@@ -171,7 +171,7 @@ export function EditorialSettings() {
                     type="button"
                     role="switch"
                     aria-checked={on}
-                    aria-label={`${c.member_name} can submit editorial entries`}
+                    aria-label={`${memberLabel(c.member_name)} can submit editorial entries`}
                     disabled={!writable || saving}
                     onClick={() =>
                       setEnabled((prev) => ({

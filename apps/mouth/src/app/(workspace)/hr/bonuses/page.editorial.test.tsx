@@ -312,6 +312,95 @@ describe("bonuses page: editorial tabs", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["1", 1],
+    ["100000000", 100000000],
+  ])(
+    "accepts the amount %s at the edge of the range",
+    async (value, amount) => {
+      await openQueue();
+      fireEvent.change(amountOf("Article piece"), { target: { value } });
+      fireEvent.click(
+        card("Article piece").getByRole("button", { name: "Approve → Ledger" }),
+      );
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      expect(post.mock.calls[0][1]).toMatchObject({ amount_idr: amount });
+    },
+  );
+
+  it("drops a reviewed card once the queue is read again", async () => {
+    const healthy = get.getMockImplementation()!;
+    let reviewed = false;
+    get.mockImplementation(async (url: string) =>
+      url.includes("/queue") && reviewed
+        ? { ...QUEUE, items: QUEUE.items.filter((i) => i.id !== "e1") }
+        : healthy(url),
+    );
+    post.mockImplementation(async () => {
+      reviewed = true;
+      return {};
+    });
+    await openQueue();
+    fireEvent.click(
+      card("Article piece").getByRole("button", { name: "Approve → Ledger" }),
+    );
+    await waitFor(() => expect(screen.queryByText("Article piece")).toBeNull());
+    expect(screen.getByText("Carousel piece")).toBeInTheDocument();
+  });
+
+  it("ignores a slower, older queue answer that would restore a reviewed card", async () => {
+    const healthy = get.getMockImplementation()!;
+    let queueReads = 0;
+    let releaseSlow: (value: unknown) => void = () => {};
+    get.mockImplementation(async (url: string) => {
+      if (!url.includes("/queue")) return healthy(url);
+      queueReads += 1;
+      if (queueReads === 2) {
+        return new Promise((resolve) => {
+          releaseSlow = resolve;
+        });
+      }
+      if (queueReads === 3) return { ...QUEUE, items: [] };
+      return QUEUE;
+    });
+    await openQueue();
+    fireEvent.click(
+      card("Article piece").getByRole("button", { name: "Approve → Ledger" }),
+    );
+    await waitFor(() => expect(queueReads).toBe(2));
+    fireEvent.click(
+      card("Carousel piece").getByRole("button", { name: "Good (55k)" }),
+    );
+    await waitFor(() => expect(queueReads).toBe(3));
+    await waitFor(() => expect(screen.queryByText("Article piece")).toBeNull());
+    releaseSlow(QUEUE);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("Article piece")).toBeNull();
+    expect(screen.queryByText("Carousel piece")).toBeNull();
+  });
+
+  it("shows a fallback for a booked row without a member name", async () => {
+    const healthy = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) =>
+      url.includes("/queue")
+        ? {
+            ...QUEUE,
+            items: [queueItem({ member_name: null })],
+            booked: [{ ...QUEUE.booked[0], member_name: null }],
+          }
+        : healthy(url),
+    );
+    render(<BonusesPage />);
+    fireEvent.click(
+      await screen.findByRole("tab", { name: "Editorial Queue (1)" }),
+    );
+    await screen.findByText("Article piece");
+    expect(screen.getAllByText(/Unknown member/).length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(document.body.textContent).not.toMatch(/null/);
+  });
+
   it("shows no actionable card when the queue cannot be read, and retries", async () => {
     const healthy = get.getMockImplementation()!;
     let broken = true;
@@ -352,6 +441,26 @@ describe("bonuses page: historical archive", () => {
     expect(within(row).getAllByText("—")).toHaveLength(3);
     expect(within(row).queryByRole("button")).toBeNull();
     expect(screen.getByText("06/11/2026")).toBeInTheDocument();
+  });
+
+  it("shows an error when the archive cannot be read, and retries", async () => {
+    const healthy = get.getMockImplementation()!;
+    let broken = true;
+    get.mockImplementation(async (url: string) => {
+      if (broken && url.includes("/historical") && url.includes("limit=50")) {
+        throw new Error("down");
+      }
+      return healthy(url);
+    });
+    render(<BonusesPage />);
+    fireEvent.click(
+      await screen.findByRole("tab", { name: /Historical Archive/ }),
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Old piece 1")).toBeNull();
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Old piece 1")).toBeInTheDocument();
   });
 
   it("filters by month, searches and pages, resetting the offset on a new filter", async () => {
