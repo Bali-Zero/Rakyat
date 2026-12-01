@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -22,9 +23,15 @@ import pytest
 from fastapi import HTTPException
 
 from backend.app.core.config import settings
-from backend.app.routers.crm_practices import SituationAnswer, put_practice_situation
+from backend.app.routers.crm_practices import (
+    CardDocumentAdd,
+    SituationAnswer,
+    add_document_from_card,
+    put_practice_situation,
+)
 from backend.services.crm.card_documents import CardDocumentRefused, add_card_document
 from backend.services.crm.practice_situation import answer_situation, situation_for_practice
+from backend.services.crm.service_cards import seed_required_documents_from_card
 
 BACKEND = Path(__file__).resolve().parents[2]
 MIGRATIONS = BACKEND / "db" / "migrations_v2"
@@ -589,15 +596,127 @@ async def test_a_failure_on_the_second_slot_leaves_the_whole_footprint_as_it_was
     assert (await _practice_row(db_tx, practice))[1:] == (True, OLD_AT)
 
 
+@pytest.mark.asyncio
+async def test_a_slot_whose_card_row_does_not_name_the_question_is_never_reported(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+    await add_card_document(db_tx, practice, "birth_certificate", "one-click@example.test")
+    adult = await _put(db_tx, practice, "applicant_age", "adult")
+    # The row names this question and the answer contradicts it: it is reported.
+    assert [r["document_type"] for r in adult["no_longer_applies"]] == ["birth_certificate"]
+    # Another question is answered: the row does not name it, so it is not this answer's to report.
+    area = await _put(db_tx, practice, "sponsor_id_area", "outside_bali")
+    assert _keys(area) == ["domicile_letter"]
+    assert area["no_longer_applies"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_answer_that_is_only_proposed_never_contradicts_a_slot(db_tx, monkeypatch) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+    await add_card_document(db_tx, practice, "birth_certificate", "one-click@example.test")
+    await db_tx.execute(
+        "INSERT INTO practice_situation (practice_id, key, value, source, answered_by, answered_at) "
+        "VALUES ($1, 'applicant_age', 'adult', 'proposed', 'file@example.test', now())",
+        practice,
+    )
+    tie = await _put(db_tx, practice, "family_tie", "child")
+    assert tie["added"] == [] and tie["no_longer_applies"] == []
+    # Confirmed, the same answer does contradict the slot (the control of this case).
+    confirmed = await _put(db_tx, practice, "applicant_age", "adult")
+    assert [r["document_type"] for r in confirmed["no_longer_applies"]] == ["birth_certificate"]
+
+
+@pytest.mark.asyncio
+async def test_a_slot_with_no_status_at_all_is_reported_as_untouched(db_tx, monkeypatch) -> None:
+    # The real column is ``status varchar DEFAULT 'pending'`` without NOT NULL (legacy directory,
+    # ``migrations/037_add_practice_required_docs.sql`` and
+    # ``migrations/migration_054_practice_required_documents.sql``; the CHECK of 054 lets a NULL
+    # through), so a NULL status can exist. It is not a state that staff set: it is a slot nobody
+    # touched.
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, OTHER)
+    await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
+    await db_tx.execute(
+        "UPDATE practice_required_documents SET status = NULL "
+        "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+        practice,
+    )
+    assert await db_tx.fetchval(
+        "SELECT status IS NULL FROM practice_required_documents "
+        "WHERE practice_id = $1 AND document_type = 'marriage_certificate'",
+        practice,
+    )
+    changed = await _put(db_tx, practice, "holder_permit_kind", "investor")
+    assert [r["document_type"] for r in changed["no_longer_applies"]] == FAMILY_SPOUSE
+
+
+@pytest.mark.asyncio
+async def test_a_slot_that_came_from_seeding_is_not_added_twice_by_an_answer(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, MERP)
+    type_id = await db_tx.fetchval("SELECT practice_type_id FROM practices WHERE id = $1", practice)
+    seeded = await seed_required_documents_from_card(db_tx, practice, type_id, USER)
+    assert seeded and seeded > 0
+    after_seed = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 ORDER BY id", practice
+    )
+    first = await _put(db_tx, practice, "applicant_age", "adult")
+    assert _keys(first) == ["integration_statement"]
+    seeded_rows = [dict(r) for r in after_seed]
+    now = await db_tx.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 ORDER BY id", practice
+    )
+    assert [dict(r) for r in now][: len(seeded_rows)] == seeded_rows
+    # Seeding again and answering again add nothing: the keys are one each.
+    await seed_required_documents_from_card(db_tx, practice, type_id, USER)
+    assert _keys(await _put(db_tx, practice, "applicant_age", "adult")) == []
+    kinds = await _slots(db_tx, practice)
+    assert len(kinds) == len(set(kinds)) == len(seeded_rows) + 1
+
+
+@pytest.mark.asyncio
+async def test_answers_recorded_before_a_change_of_practice_type_count_on_the_new_card(
+    db_tx, monkeypatch
+) -> None:
+    # By design: an answer is a fact about the case, kept per practice and key. The new card reads
+    # the answers of the keys it shares, so a recorded answer completes a two-key row there.
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, "kitas_dependent_1yr_extend")
+    old = await _put(db_tx, practice, "applicant_age", "unmarried_minor")
+    assert old["added"] == []
+    await db_tx.execute(
+        "UPDATE practices SET practice_type_id = "
+        "(SELECT id FROM practice_types WHERE code = $2) WHERE id = $1",
+        practice,
+        MERP,
+    )
+    read = await situation_for_practice(db_tx, practice)
+    (age,) = [q for q in read["questions"] if q["key"] == "applicant_age"]
+    assert (age["value"], age["source"]) == ("unmarried_minor", "confirmed")
+    # On the new card birth_certificate needs the tie AND a minor: the old answer is the second key.
+    tie = await _put(db_tx, practice, "family_tie", "child")
+    assert _keys(tie) == ["birth_certificate"]
+
+
 # ------------------------------------------------------------------ refusals write nothing
 
 
 async def _footprint(conn, practice: int) -> tuple:
+    """Every column of the practice's answers (by key) and of its slots (by id), and the row."""
+    answers = await conn.fetch(
+        "SELECT * FROM practice_situation WHERE practice_id = $1 ORDER BY key", practice
+    )
+    slots = await conn.fetch(
+        "SELECT * FROM practice_required_documents WHERE practice_id = $1 ORDER BY id", practice
+    )
     return (
-        await conn.fetch(
-            "SELECT key, value FROM practice_situation WHERE practice_id = $1", practice
-        ),
-        await _slots(conn, practice),
+        [tuple(r.values()) for r in answers],
+        [tuple(r.values()) for r in slots],
         await _practice_row(conn, practice),
     )
 
@@ -615,6 +734,8 @@ async def _refused(conn, practice: int, key: str, value: str) -> str:
 async def test_every_refusal_code_writes_nothing(db_tx, monkeypatch) -> None:
     await _world(db_tx, monkeypatch)
     practice = await _practice(db_tx, OTHER)
+    # An answer and its slots already exist: a refusal that rewrote any column of them would show.
+    await _put(db_tx, practice, "holder_permit_kind", "family_spouse")
     await _rewind(db_tx, practice)
 
     assert await _refused(db_tx, 2_000_000_000, "holder_permit_kind", "investor") == (
@@ -734,6 +855,9 @@ async def _both_waiting_on_a_lock(setup, pids: list[int], tasks: list) -> None:
     for _ in range(200):
         if any(task.done() for task in tasks):
             raise AssertionError("an answer finished without waiting for the practice lock")
+        # The poll runs inside the holder's open transaction, where the statistics snapshot is
+        # frozen at the first read: state and query would stay as they were. Read a fresh one.
+        await setup.execute("SELECT pg_stat_clear_snapshot()")
         waiting = await setup.fetchval(
             "SELECT count(*) FROM pg_stat_activity "
             "WHERE pid = ANY($1::int[]) AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
@@ -818,7 +942,8 @@ async def _wait_for_the_route_lock(setup, pid: int, task) -> None:
     """Wait (bounded) until the route's backend waits on a lock inside a FOR UPDATE query."""
     for _ in range(200):
         if task.done():
-            raise AssertionError("the PUT ended without waiting for the practice lock")
+            raise AssertionError("the route ended without waiting for the practice lock")
+        await setup.execute("SELECT pg_stat_clear_snapshot()")  # fresh, see the helper above
         waiting = await setup.fetchval(
             "SELECT count(*) FROM pg_stat_activity "
             "WHERE pid = $1 AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
@@ -827,33 +952,38 @@ async def _wait_for_the_route_lock(setup, pid: int, task) -> None:
         if waiting == 1:
             return
         await asyncio.sleep(0.05)
+    await setup.execute("SELECT pg_stat_clear_snapshot()")
     seen = await setup.fetchrow(
         "SELECT state, wait_event_type, wait_event, pg_blocking_pids(pid) AS blocked_by, "
         "left(query, 90) AS query FROM pg_stat_activity WHERE pid = $1",
         pid,
     )
-    raise AssertionError(f"the PUT never waited on FOR UPDATE of the practice; last seen {seen}")
+    raise AssertionError(f"the route never waited on FOR UPDATE of the practice; last seen {seen}")
 
 
-async def _put_while_the_practice_is_locked(monkeypatch, reassign_to: str | None):
-    """Member A (the assignee) sends the PUT while another transaction holds the practice locked;
-    that transaction then optionally reassigns the practice and commits. Returns what happened."""
+MEMBER = {
+    "id": "id-a",
+    "email": MEMBER_A,
+    "role": "team",
+    "full_name": "Fixture",
+    "auth_method": "jwt_header",
+}
+
+
+@asynccontextmanager
+async def _route_world(monkeypatch):
+    """A committed scratch schema of its own, a one-connection pool whose connections have it
+    first on the search path, and a roster (``team_members``) for the wider scopes. Yields
+    ``(setup, pool)``; the schema is dropped when the block ends."""
     monkeypatch.setattr(settings, "service_cards_seeding_codes", ARMED)
     setup = await asyncpg.connect(_url())
     pool = None
-    holder = None
-    cache = AsyncMock()
     try:
         await setup.execute(f"DROP SCHEMA IF EXISTS {ROUTE_SCHEMA} CASCADE")
         await _build_committed(setup, ROUTE_SCHEMA)
-        practice = await setup.fetchval(
-            f"INSERT INTO {ROUTE_SCHEMA}.practices "
-            f"(practice_type_id, created_by, assigned_to, client_notification_sent, updated_at) "
-            f"VALUES ((SELECT id FROM {ROUTE_SCHEMA}.practice_types WHERE code = $1), $2, $3, "
-            f"true, '{OLD}') RETURNING id",
-            OTHER,
-            CREATOR_OF,
-            MEMBER_A,
+        await setup.execute(
+            f"CREATE TABLE {ROUTE_SCHEMA}.team_members "
+            f"(email text, role text, department text, active boolean)"
         )
         pool = await asyncpg.create_pool(
             _url(),
@@ -861,72 +991,124 @@ async def _put_while_the_practice_is_locked(monkeypatch, reassign_to: str | None
             max_size=1,
             server_settings={"search_path": f"{ROUTE_SCHEMA},public"},
         )
-        async with pool.acquire() as probe:
-            pid = probe.get_server_pid()
-        member = {
-            "id": "id-a",
-            "email": MEMBER_A,
-            "role": "team",
-            "full_name": "Fixture",
-            "auth_method": "jwt_header",
-        }
-        holder = setup.transaction()
-        await holder.start()
-        await setup.fetchval(
-            f"SELECT id FROM {ROUTE_SCHEMA}.practices WHERE id = $1 FOR UPDATE", practice
-        )
-        with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
-            task = asyncio.create_task(
-                put_practice_situation(
-                    practice_id=practice,
-                    key="holder_permit_kind",
-                    payload=SituationAnswer(value="family_spouse"),
-                    current_user=member,
-                    session_user=member,
-                    db_pool=pool,
-                )
-            )
-            try:
-                await _wait_for_the_route_lock(setup, pid, task)
-                if reassign_to:
-                    await setup.execute(
-                        f"UPDATE {ROUTE_SCHEMA}.practices SET assigned_to = $2 WHERE id = $1",
-                        practice,
-                        reassign_to,
-                    )
-            finally:
-                await holder.commit()
-                holder = None
-                outcome = (await asyncio.gather(task, return_exceptions=True))[0]
-        left = await setup.fetchrow(
-            f"SELECT client_notification_sent, updated_at, assigned_to "
-            f"FROM {ROUTE_SCHEMA}.practices WHERE id = $1",
-            practice,
-        )
-        answers = await setup.fetchval(
-            f"SELECT count(*) FROM {ROUTE_SCHEMA}.practice_situation WHERE practice_id = $1",
-            practice,
-        )
-        slots = await setup.fetch(
-            f"SELECT document_type FROM {ROUTE_SCHEMA}.practice_required_documents "
-            f"WHERE practice_id = $1 ORDER BY id",
-            practice,
-        )
-        return outcome, left, answers, [r["document_type"] for r in slots], cache
+        yield setup, pool
     finally:
-        if holder is not None:
-            await holder.rollback()
         if pool is not None:
             await pool.close()
         await setup.execute(f"DROP SCHEMA IF EXISTS {ROUTE_SCHEMA} CASCADE")
         await setup.close()
 
 
+async def _route_practice(
+    setup, code: str = OTHER, assigned_to: str = MEMBER_A, status: str = "in_progress"
+) -> int:
+    return await setup.fetchval(
+        f"INSERT INTO {ROUTE_SCHEMA}.practices "
+        f"(practice_type_id, status, created_by, assigned_to, client_notification_sent, "
+        f"updated_at) "
+        f"VALUES ((SELECT id FROM {ROUTE_SCHEMA}.practice_types WHERE code = $1), $2, $3, $4, "
+        f"true, '{OLD}') RETURNING id",
+        code,
+        status,
+        CREATOR_OF,
+        assigned_to,
+    )
+
+
+async def _while_the_practice_is_locked(
+    monkeypatch, reassign_to: str | None, make_call, user: dict = MEMBER, wide: bool = False
+):
+    """Member A (the assignee) sends a request through a ROUTE FUNCTION while another transaction
+    holds the practice locked; that transaction then optionally reassigns the practice and
+    commits. ``make_call(practice, pool, user)`` returns the coroutine of the route call. With
+    ``wide`` the caller has the "setup" scope: a roster of two members of that department, so the
+    practice stays visible to the caller after it is reassigned to the other one.
+    Returns what happened: (outcome, the practice row, answers, slots, the cache mock, whether the
+    whole footprint is as it was before the request)."""
+    cache = AsyncMock()
+    holder = None
+    async with _route_world(monkeypatch) as (setup, pool):
+        try:
+            if wide:
+                monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", json.dumps({user["email"]: "setup"}))
+                await setup.executemany(
+                    f"INSERT INTO {ROUTE_SCHEMA}.team_members VALUES ($1, 'team', 'setup', true)",
+                    [(user["email"],), (MEMBER_B,)],
+                )
+            practice = await _route_practice(setup, assigned_to=user["email"])
+            footprint = await _footprint(setup, practice)
+            async with pool.acquire() as probe:
+                pid = probe.get_server_pid()
+            holder = setup.transaction()
+            await holder.start()
+            await setup.fetchval(
+                f"SELECT id FROM {ROUTE_SCHEMA}.practices WHERE id = $1 FOR UPDATE", practice
+            )
+            with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
+                task = asyncio.create_task(make_call(practice, pool, user))
+                try:
+                    await _wait_for_the_route_lock(setup, pid, task)
+                    if reassign_to:
+                        await setup.execute(
+                            f"UPDATE {ROUTE_SCHEMA}.practices SET assigned_to = $2 WHERE id = $1",
+                            practice,
+                            reassign_to,
+                        )
+                finally:
+                    await holder.commit()
+                    holder = None
+                    outcome = (await asyncio.gather(task, return_exceptions=True))[0]
+            left = await setup.fetchrow(
+                f"SELECT client_notification_sent, updated_at, assigned_to "
+                f"FROM {ROUTE_SCHEMA}.practices WHERE id = $1",
+                practice,
+            )
+            answers = await setup.fetchval(
+                f"SELECT count(*) FROM {ROUTE_SCHEMA}.practice_situation WHERE practice_id = $1",
+                practice,
+            )
+            slots = await setup.fetch(
+                f"SELECT document_type FROM {ROUTE_SCHEMA}.practice_required_documents "
+                f"WHERE practice_id = $1 ORDER BY id",
+                practice,
+            )
+            unchanged = await _footprint(setup, practice) == footprint
+            return outcome, left, answers, [r["document_type"] for r in slots], cache, unchanged
+        finally:
+            if holder is not None:
+                await holder.rollback()
+
+
+def _the_put(practice: int, pool, user: dict = MEMBER):
+    return put_practice_situation(
+        practice_id=practice,
+        key="holder_permit_kind",
+        payload=SituationAnswer(value="family_spouse"),
+        current_user=user,
+        session_user=user,
+        db_pool=pool,
+    )
+
+
+def _the_one_click_add(practice: int, pool, user: dict = MEMBER):
+    return add_document_from_card(
+        practice_id=practice,
+        payload=CardDocumentAdd(document_type="marriage_certificate"),
+        current_user=user,
+        session_user=user,
+        db_pool=pool,
+    )
+
+
+async def _put_while_the_practice_is_locked(monkeypatch, reassign_to: str | None):
+    return await _while_the_practice_is_locked(monkeypatch, reassign_to, _the_put)
+
+
 @pytest.mark.asyncio
 async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_nothing(
     monkeypatch,
 ) -> None:
-    outcome, left, answers, slots, cache = await _put_while_the_practice_is_locked(
+    outcome, left, answers, slots, cache, unchanged = await _put_while_the_practice_is_locked(
         monkeypatch, reassign_to=MEMBER_B
     )
     # With the default personal scope the visibility asked again under the lock answers first:
@@ -934,7 +1116,7 @@ async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_noth
     assert isinstance(outcome, HTTPException), outcome
     assert outcome.status_code == 404
     assert left["assigned_to"] == MEMBER_B
-    assert answers == 0 and slots == []
+    assert answers == 0 and slots == [] and unchanged
     assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
     cache.assert_not_awaited()
 
@@ -943,7 +1125,7 @@ async def test_an_assignee_replaced_while_the_put_waits_for_the_lock_writes_noth
 async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
     monkeypatch,
 ) -> None:
-    outcome, left, answers, slots, cache = await _put_while_the_practice_is_locked(
+    outcome, left, answers, slots, cache, unchanged = await _put_while_the_practice_is_locked(
         monkeypatch, reassign_to=None
     )
     assert not isinstance(outcome, BaseException), outcome
@@ -952,6 +1134,101 @@ async def test_the_same_put_answers_when_the_practice_stays_with_its_assignee(
     assert slots == FAMILY_SPOUSE and answers == 1
     assert left["client_notification_sent"] is False and left["updated_at"] > OLD_AT
     cache.assert_awaited_once_with("zantara:crm_practices_stats:*")
+
+
+@pytest.mark.asyncio
+async def test_an_assignee_replaced_while_the_one_click_add_waits_for_the_lock_adds_nothing(
+    monkeypatch,
+) -> None:
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
+        monkeypatch, MEMBER_B, _the_one_click_add
+    )
+    # The visibility asked again under the lock answers first: the practice is no longer A's.
+    assert isinstance(outcome, HTTPException), outcome
+    assert outcome.status_code == 404
+    assert left["assigned_to"] == MEMBER_B
+    assert slots == [] and answers == 0 and unchanged
+    assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
+    cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_same_one_click_add_works_when_the_practice_stays_with_its_assignee(
+    monkeypatch,
+) -> None:
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
+        monkeypatch, None, _the_one_click_add
+    )
+    assert not isinstance(outcome, BaseException), outcome
+    assert outcome["document_type"] == "marriage_certificate"
+    assert slots == ["marriage_certificate"] and answers == 0
+    assert left["client_notification_sent"] is False and left["updated_at"] > OLD_AT
+    cache.assert_awaited_once_with("zantara:crm_practices_stats:*")
+
+
+WIDE_MEMBER = {**MEMBER, "id": "id-c", "email": "member.c@example.test"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_call", [_the_put, _the_one_click_add], ids=["put", "one_click_add"])
+async def test_a_wide_scope_assignee_replaced_while_the_request_waits_gets_403_and_writes_nothing(
+    monkeypatch, make_call
+) -> None:
+    # The caller sees every practice of its department, so the visibility asked again under the
+    # lock still passes after the reassignment to a colleague: only the ownership decision, taken
+    # on the locked row, refuses (403). Nothing is written and the cache is not touched.
+    outcome, left, answers, slots, cache, unchanged = await _while_the_practice_is_locked(
+        monkeypatch, MEMBER_B, make_call, user=WIDE_MEMBER, wide=True
+    )
+    assert isinstance(outcome, HTTPException), outcome
+    assert outcome.status_code == 403
+    assert left["assigned_to"] == MEMBER_B
+    assert answers == 0 and slots == [] and unchanged
+    assert (left["client_notification_sent"], left["updated_at"]) == (True, OLD_AT)
+    cache.assert_not_awaited()
+
+
+# ------------------------------------------------------------------ a refused PUT through the route
+
+
+@pytest.mark.asyncio
+async def test_a_put_the_route_refuses_leaves_the_whole_footprint_as_it_was(monkeypatch) -> None:
+    cache = AsyncMock()
+    visible_non_owner = {**MEMBER, "email": "member.c@example.test"}
+    async with _route_world(monkeypatch) as (setup, pool):
+        monkeypatch.setenv(
+            "PROCESS_VIEW_GRANTS_JSON", json.dumps({visible_non_owner["email"]: "setup"})
+        )
+        await setup.executemany(
+            f"INSERT INTO {ROUTE_SCHEMA}.team_members VALUES ($1, 'team', 'setup', true)",
+            [(visible_non_owner["email"],), (MEMBER_B,)],
+        )
+        closed = await _route_practice(setup, status="completed")
+        open_ = await _route_practice(setup)
+        theirs = await _route_practice(setup, assigned_to=MEMBER_B)
+
+        async def attempt(practice: int, user: dict, value: str) -> HTTPException:
+            before = await _footprint(setup, practice)
+            with patch("backend.app.routers.crm_practices.invalidate_cache", new=cache):
+                with pytest.raises(HTTPException) as caught:
+                    await put_practice_situation(
+                        practice_id=practice,
+                        key="holder_permit_kind",
+                        payload=SituationAnswer(value=value),
+                        current_user=user,
+                        session_user=user,
+                        db_pool=pool,
+                    )
+            assert await _footprint(setup, practice) == before
+            return caught.value
+
+        refused = await attempt(closed, MEMBER, "family_spouse")
+        assert refused.status_code == 409 and refused.detail["code"] == "practice_closed"
+        refused = await attempt(open_, MEMBER, "none_of_them")
+        assert refused.status_code == 422 and refused.detail["code"] == "invalid_answer"
+        refused = await attempt(theirs, visible_non_owner, "family_spouse")
+        assert refused.status_code == 403
+    cache.assert_not_awaited()
 
 
 # ------------------------------------------------------------------ the real public tables
