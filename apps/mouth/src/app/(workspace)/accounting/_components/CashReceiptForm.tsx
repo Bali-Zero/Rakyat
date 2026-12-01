@@ -8,6 +8,7 @@ import { CompanyStrip, useCompanies } from "./CompanyStrip";
 import { useToast } from "@/components/ui/toast";
 import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
+import { dismissUndoToasts } from "./useUndoToast";
 import {
   accountingMessage,
   CASH_EMAIL_NOTE,
@@ -194,7 +195,10 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
               <button
                 className="rounded bg-[var(--bz-accent)] px-4 py-2 text-white disabled:opacity-50"
                 disabled={saving || !canRecord}
-                onClick={() => setConfirming(true)}
+                onClick={() => {
+                  dismissUndoToasts();
+                  setConfirming(true);
+                }}
               >
                 {saving ? "Recording…" : "Record cash receipt"}
               </button>

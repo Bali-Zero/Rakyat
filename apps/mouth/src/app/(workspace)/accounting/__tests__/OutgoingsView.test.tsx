@@ -425,14 +425,20 @@ describe("OutgoingsView", () => {
     );
     await waitFor(() => expect(api.getOutgoings).toHaveBeenCalledTimes(2));
     // the toast's button calls the existing undo endpoint for that debit
-    api.undoOutgoingJustification.mockResolvedValue({
-      txn_id: 1,
-      justification_id: 1,
-      state: "to_justify",
-    });
+    let finish!: (v: unknown) => void;
+    api.undoOutgoingJustification.mockImplementation(
+      () => new Promise((r) => (finish = r)) as never,
+    );
     const slip = toast.toast.mock.calls[0][0];
+    // two presses with the request still pending: exactly one request
     await act(async () => slip.action.onClick());
+    await act(async () => slip.action.onClick());
+    expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
     expect(api.undoOutgoingJustification).toHaveBeenCalledWith(1);
+    await act(async () =>
+      finish({ txn_id: 1, justification_id: 1, state: "to_justify" }),
+    );
+    expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
   });
 
   it("needs a note for Other before Save is enabled", async () => {

@@ -13,7 +13,6 @@ import {
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
-import { FINISH_FIRST_NOTE } from "../_components/useUndoToast";
 import {
   CONFIRM_EMAIL_NOTE,
   GENERIC_ERROR,
@@ -326,7 +325,7 @@ describe("ported reconciliation contract", () => {
   });
 
   it("08: a link error is shown and the row remains", async () => {
-    api.linkRecorded.mockRejectedValueOnce(new Error("link refused"));
+    api.linkRecorded.mockRejectedValueOnce(new Error("link_refused"));
     const onConfirmed = renderInbox();
     await ready();
     await openTab("link", "ROW RECORDED");
@@ -398,7 +397,7 @@ describe("ported reconciliation contract", () => {
   });
 
   it("12: an ignore error keeps the form and server text", async () => {
-    api.ignoreTransaction.mockRejectedValueOnce(new Error("ignore refused"));
+    api.ignoreTransaction.mockRejectedValueOnce(new Error("ignore_refused"));
     const onConfirmed = renderInbox();
     await ready();
     fireEvent.change(await openIgnore(), { target: { value: "abc" } });
@@ -556,7 +555,7 @@ describe("ported reconciliation contract", () => {
     expect(api.reopenTransaction).toHaveBeenCalledTimes(1);
     expect(reopen[0]).toBeDisabled();
     for (const button of reopen) expect(button).toBeDisabled();
-    await act(async () => held.reject(new Error("reopen refused")));
+    await act(async () => held.reject(new Error("reopen_refused")));
     const alerts = await screen.findAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent(GENERIC_ERROR);
@@ -1234,7 +1233,7 @@ describe("ported reconciliation contract", () => {
       send.click();
       cancel.click();
     });
-    await act(async () => held.reject(new Error("refused")));
+    await act(async () => held.reject(new Error("x_refused")));
     expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(screen.getByLabelText("Reason for ignoring")).toHaveValue(
       "valid reason",
@@ -2255,7 +2254,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     api.getMatchCandidates.mockImplementation(async (txnId) =>
       candidatesForTransfer(txnId),
     );
-    api.linkRecorded.mockRejectedValueOnce(new Error("link target failed"));
+    api.linkRecorded.mockRejectedValueOnce(new Error("link_target_failed"));
     renderInbox();
     await screen.findByText("TRANSFER 101");
 
@@ -2794,26 +2793,47 @@ describe("the toast button runs once and is never swallowed", () => {
     expect(api.undoConfirmation).toHaveBeenCalledTimes(1);
   });
 
-  it("Reopen pressed while another dialog is open keeps the toast, says why, and works once the dialog is closed", async () => {
+  it("Link, then open Confirm: the old toast is gone and its button does nothing", async () => {
     renderInbox();
     await ready();
     await openTab("link", "ROW RECORDED");
     fireEvent.click(await screen.findByRole("button", { name: "Link payment" }));
     await waitFor(() => expect(toast.toast).toHaveBeenCalled());
     const slip = lastSlip();
+    expect(toast.dismiss).not.toHaveBeenCalled();
     await openTab("confirm", "ROW GREEN");
     fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
-    expect(screen.getByText("Confirm payment match")).toBeInTheDocument();
-
+    expect(toast.dismiss).toHaveBeenCalled();
     await act(async () => slip.action.onClick());
     expect(api.reopenTransaction).not.toHaveBeenCalled();
-    expect(toast.dismiss).not.toHaveBeenCalled();
-    expect(toast.warning).toHaveBeenCalledWith(FINISH_FIRST_NOTE);
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  it("Link, then close nothing: Reopen works once", async () => {
+    renderInbox();
+    await ready();
+    await openTab("link", "ROW RECORDED");
+    fireEvent.click(await screen.findByRole("button", { name: "Link payment" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    const slip = lastSlip();
     await act(async () => slip.action.onClick());
+    await act(async () => slip.action.onClick());
+    expect(api.reopenTransaction).toHaveBeenCalledTimes(1);
     expect(api.reopenTransaction).toHaveBeenCalledWith(2);
-    expect(toast.dismiss).toHaveBeenCalled();
+  });
+
+  it("Link, then confirm another row (a new write): the old toast is gone", async () => {
+    renderInbox();
+    await ready();
+    await openTab("link", "ROW RECORDED");
+    fireEvent.click(await screen.findByRole("button", { name: "Link payment" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalledTimes(1));
+    const old = lastSlip();
+    await openTab("confirm", "ROW GREEN");
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm (paid|partial)/ }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalledTimes(2));
+    await act(async () => old.action.onClick());
+    expect(api.reopenTransaction).not.toHaveBeenCalled();
   });
 
   it.each([

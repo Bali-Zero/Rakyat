@@ -308,7 +308,7 @@ describe("BankStatementUpload", () => {
     });
     expect(previewPanel).toHaveTextContent("Reading statement…");
 
-    await act(async () => heldPreview.reject(new Error("preview message")));
+    await act(async () => heldPreview.reject(new Error("preview_message")));
     expect(screen.getByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(
       screen.getByRole("region", { name: "Bank statement" }),

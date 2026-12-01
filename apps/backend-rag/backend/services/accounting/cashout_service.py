@@ -72,6 +72,21 @@ async def list_cashout(
     return result
 
 
+def _not_an_ignore_note() -> tuple[str, ...]:
+    from backend.services.accounting import reconcile_service as rs
+
+    return (
+        rs.LINK_NOTE,
+        rs.REOPEN_NOTE,
+        rs.REOPEN_REVERSED_NOTE,
+        rs.UNDO_NOTE,
+        rs.HISTORICAL_NOTE,
+    )
+
+
+_NOT_AN_IGNORE_NOTE = _not_an_ignore_note()
+
+
 async def list_bank_transactions(
     conn: asyncpg.Connection,
     *,
@@ -82,6 +97,7 @@ async def list_bank_transactions(
     """Return bank_transactions, newest first, optionally filtered by status."""
     query_parts = [
         """
+        WITH page AS (
         SELECT bt.id, bt.statement_id, bt.txn_date, bt.description, bt.amount_idr,
                bt.direction, bt.running_balance_idr, bt.bank_account_id,
                bt.reconciled_status, bt.matched_practice_id, bt.matched_invoice_id,
@@ -99,26 +115,29 @@ async def list_bank_transactions(
     query_parts.append(month_condition("bt.txn_date", month, params))
     query_parts.append(f" ORDER BY bt.txn_date DESC, bt.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
+    params.append(list(_NOT_AN_IGNORE_NOTE))
+    query_parts.append(
+        f"""
+        ), newest AS (
+            SELECT DISTINCT ON (l.bank_txn_id) l.bank_txn_id, l.note
+            FROM reconciliation_log l
+            WHERE l.bank_txn_id IN (SELECT id FROM page WHERE reconciled_status = 'ignored')
+            ORDER BY l.bank_txn_id, l.id DESC
+        )
+        SELECT page.*,
+               CASE WHEN page.reconciled_status = 'ignored'
+                         AND newest.note IS NOT NULL
+                         AND NOT (newest.note = ANY(${len(params)}::text[]))
+                    THEN newest.note END AS ignore_note
+        FROM page LEFT JOIN newest ON newest.bank_txn_id = page.id
+        ORDER BY page.txn_date DESC, page.id DESC
+        """
+    )
 
+    # One statement: the rows and the reason written at Ignore share one snapshot. The reason is
+    # the NEWEST log row of an ignored transfer, and only while that row is not another action's.
     rows = await conn.fetch("".join(query_parts), *params)
-    result = [dict(r) for r in rows]
-    # The reason written at Ignore: the latest log row of each ignored transfer, fetched for all
-    # of them at once (one pass over the log, never one search per row).
-    ignored = [r["id"] for r in result if r["reconciled_status"] == "ignored"]
-    notes: dict[int, str | None] = {}
-    if ignored:
-        notes = {n["bank_txn_id"]: n["note"] for n in await conn.fetch(IGNORE_NOTES_SQL, ignored)}
-    for row in result:
-        row["ignore_note"] = notes.get(row["id"]) if row["reconciled_status"] == "ignored" else None
-    return result
-
-
-IGNORE_NOTES_SQL = """
-    SELECT DISTINCT ON (bank_txn_id) bank_txn_id, note
-    FROM reconciliation_log
-    WHERE bank_txn_id = ANY($1::bigint[])
-    ORDER BY bank_txn_id, id DESC
-"""
+    return [dict(r) for r in rows]
 
 
 # Header row for the Google Sheets export — mirrors Asya's "Weekly Cashout"

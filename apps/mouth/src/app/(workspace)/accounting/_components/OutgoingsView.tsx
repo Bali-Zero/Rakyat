@@ -29,7 +29,7 @@ import { ccShort } from "./ccFormat";
 import { CATEGORY_LABELS, JustifyDialog } from "./JustifyDialog";
 import { PNBP_BATCH_LIMIT } from "./pnbpBatch";
 import { accountingMessage } from "./accountingMessages";
-import { useUndoToast } from "./useUndoToast";
+import { dismissUndoToasts, useUndoToast } from "./useUndoToast";
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
 
 const ALL = "all";
@@ -271,6 +271,7 @@ export function OutgoingsView() {
   })();
 
   const justify = async (item: OutgoingItem, body: JustifyOutgoingRequest) => {
+    dismissUndoToasts();
     try {
       await accountingApi.justifyOutgoing(item.id, body);
     } catch (err) {
@@ -291,6 +292,7 @@ export function OutgoingsView() {
   /** false: another undo is running, nothing was sent (the toast keeps its button). */
   const undo = async (id: number): Promise<boolean> => {
     if (undoingRef.current) return false;
+    dismissUndoToasts();
     undoingRef.current = true;
     setUndoing(true);
     setUndoError(null);
@@ -316,6 +318,7 @@ export function OutgoingsView() {
 
   const justifyAllPnbp = async () => {
     if (batchBusy || pnbp.ready.length === 0) return;
+    dismissUndoToasts();
     setBatchBusy(true);
     setBatchError(null);
     try {
@@ -342,6 +345,7 @@ export function OutgoingsView() {
 
   const undoBatch = async (batchId: string) => {
     if (batchBusy) return;
+    dismissUndoToasts();
     setBatchBusy(true);
     setBatchError(null);
     try {
@@ -440,7 +444,10 @@ export function OutgoingsView() {
             {pnbp.ready.length > 0 && !confirmBatch && (
               <button
                 type="button"
-                onClick={() => setConfirmBatch(true)}
+                onClick={() => {
+                  dismissUndoToasts();
+                  setConfirmBatch(true);
+                }}
                 className="rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold"
               >
                 Justify all PNBP ({pnbp.ready.length})
@@ -637,7 +644,10 @@ export function OutgoingsView() {
                           <button
                             type="button"
                             data-testid={`justify-${i.id}`}
-                            onClick={() => setJustifying(i)}
+                            onClick={() => {
+                              dismissUndoToasts();
+                              setJustifying(i);
+                            }}
                             className="text-xs font-semibold underline underline-offset-4"
                           >
                             Justify
