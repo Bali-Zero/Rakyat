@@ -10,7 +10,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { LinkedIgnoredSection } from "../_components/LinkedIgnoredSection";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -242,5 +242,53 @@ describe("LinkedIgnoredSection", () => {
       await screen.findByText("Loading…");
       expect(screen.queryByText("Could not load this list.")).toBeNull();
     });
+  });
+});
+
+describe("LinkedIgnoredSection: the reason written at Ignore", () => {
+  const ignoredRow = (id: number, note?: string | null) =>
+    ({
+      ...(txn(id, `ROW IGNORED ${id}`) as object),
+      reconciled_status: "ignored",
+      ...(note === undefined ? {} : { ignore_note: note }),
+    }) as never;
+  const props = { locked: false, exclusive: vi.fn(), onReopened: vi.fn(), version: 0 };
+
+  it("opens by itself when it holds an ignored row and shows its reason next to it", async () => {
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "ignored"
+        ? [ignoredRow(5, "refund to a customer")]
+        : []) as never,
+    );
+    render(<LinkedIgnoredSection {...props} />);
+    expect(await screen.findByText("ROW IGNORED 5")).toBeInTheDocument();
+    expect(screen.getByTestId("ignore-reason")).toHaveTextContent(
+      "Reason: refund to a customer",
+    );
+    expect(screen.getByRole("button", { name: "Linked and ignored" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("stays closed with only linked rows, and an older backend (no note) shows no reason line", async () => {
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [txn(1, "ROW LINKED")] : []) as never,
+    );
+    const { unmount } = render(<LinkedIgnoredSection {...props} />);
+    await waitFor(() => expect(api.getBankTransactions).toHaveBeenCalledTimes(2));
+    const button = screen.getByRole("button", { name: "Linked and ignored" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("ROW LINKED")).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText("ROW LINKED")).toBeInTheDocument();
+    unmount();
+
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "ignored" ? [ignoredRow(6)] : []) as never,
+    );
+    render(<LinkedIgnoredSection {...props} />);
+    expect(await screen.findByText("ROW IGNORED 6")).toBeInTheDocument();
+    expect(screen.queryByTestId("ignore-reason")).toBeNull();
   });
 });

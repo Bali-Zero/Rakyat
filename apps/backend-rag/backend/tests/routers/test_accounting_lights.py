@@ -470,7 +470,13 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
 
     async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
         assert (invoice_id, practice_id, transfer_idr) == (21, 210, 4_000_000)
-        return SimpleNamespace(allowed=True, fx_idr=1_459, excess_idr=None)
+        return SimpleNamespace(
+            allowed=True,
+            fx_idr=1_459,
+            excess_idr=None,
+            attached_idr=Decimal("1500000"),
+            cash_idr=Decimal("250000"),
+        )
 
     monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
     _pool, conn = mock_db_pool
@@ -517,6 +523,7 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
             "link_allowed": True,
             "link_fx_idr": 1_459,
             "link_excess_idr": None,
+            "link_attached_idr": 1_750_000,
         }
     ]
     sqls = [c.args[0] for c in conn.fetch.await_args_list]

@@ -44,6 +44,7 @@ import "./control-centre.css";
 import { formatIDR } from "@balizero/core/utils";
 import { Money } from "@balizero/core";
 import { OutgoingsView } from "./_components/OutgoingsView";
+import { accountingMessage } from "./_components/accountingMessages";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
   accountingApi,
@@ -287,9 +288,10 @@ function AccountingWorkspace({
       // 503 = sheet not configured yet (Zero must create + share it). The api
       // client throws the backend `detail` as the Error's `.message` (see
       // lib/api/client.ts), so read .message — not .detail (always undefined).
-      const detail =
-        (err instanceof Error && err.message) ||
-        "Export failed — the sheet may not be configured yet.";
+      const detail = accountingMessage(
+        err,
+        "Export failed. The Google Sheet may not be ready yet; ask Zero.",
+      );
       error("Export failed", detail);
       logger.error("accounting export-sheet failed", {}, err as Error);
     } finally {
@@ -309,9 +311,10 @@ function AccountingWorkspace({
     } catch (err) {
       // 422 = undated / non-cashout PDF; importCashout surfaces the backend
       // `detail` as the Error's `.message`.
-      const detail =
-        (err instanceof Error && err.message) ||
-        "Import failed — is this a GABUNGAN cashout PDF?";
+      const detail = accountingMessage(
+        err,
+        "Import failed. Is this a GABUNGAN cashout PDF? Check the file and try again.",
+      );
       error("Import failed", detail);
       logger.error("accounting import-cashout failed", {}, err as Error);
     } finally {

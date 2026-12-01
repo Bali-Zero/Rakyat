@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
 import { CcAmount } from "../_components/CcAmount";
+import { IGNORE_NOTE, LINK_NOTE } from "../_components/accountingMessages";
 import {
   candidate,
   importFixture,
@@ -17,7 +18,7 @@ import {
   previewFixture,
 } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -661,7 +662,7 @@ describe("Accounting control centre", () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
-        "Linking adds this transfer to the cash-out and dates the invoice; a case waiting for payment moves to On Process once its whole invoice is covered. You can reopen this transfer any time from Done today.",
+        LINK_NOTE,
       ),
     ).toBeInTheDocument();
     fireEvent.click(
@@ -690,7 +691,7 @@ describe("Accounting control centre", () => {
     );
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
-        "Ignoring moves no money. You can reopen this transfer any time from Done today.",
+        IGNORE_NOTE,
       ),
     ).toBeInTheDocument();
     const ignoreWithReason = screen.getByRole("button", {
@@ -1144,8 +1145,10 @@ describe("Accounting control centre", () => {
     await screen.findByTestId("cc-ignore-form");
     expectPinnedButtons("cc-opened");
     expect(screen.getByTestId("cc-work")).toHaveClass(
-      "h-[550px]",
-      "grid-rows-[minmax(0,1fr)]",
+      "grid-cols-1",
+      "md:h-[550px]",
+      "md:grid-cols-[344px_minmax(0,1fr)]",
+      "md:grid-rows-[minmax(0,1fr)]",
     );
     expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass(
       "min-h-0",

@@ -51,7 +51,7 @@ export function ReconciliationTabs({
     <div
       role="tablist"
       aria-label="Reconciliation"
-      className="mt-[30px] flex items-center gap-1.5"
+      className="mt-[30px] flex flex-wrap items-center gap-1.5 max-md:mt-4"
     >
       {SITUATIONS.map((key) => {
         const count = counts[key];

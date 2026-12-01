@@ -16,6 +16,17 @@ import {
   type CcGlyphName,
 } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
+import { IGNORE_NOTE, LINK_NOTE } from "./accountingMessages";
+
+/** Why a link is refused: with the money already on the invoice when the backend says it. */
+function refusalSentence(attached: number | null, excess: number | null) {
+  // The excess is over the ALLOWED amount (the backend's ceiling), not over the invoice: say so.
+  const by = excess === null ? "" : ` by ${rp(excess)}`;
+  if (attached !== null && attached > 0) {
+    return `This invoice already has ${rp(attached)} recorded. With this transfer it would pass the allowed amount${by}.`;
+  }
+  return `This transfer would pass the allowed amount for this invoice${by}.`;
+}
 
 export type CandidatePick = {
   txnId: number;
@@ -78,7 +89,7 @@ function PairView({
   ].filter((part): part is string => part !== null);
   return (
     <>
-      <div className="grid grid-cols-[1fr_40px_1fr] items-stretch">
+      <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[1fr_40px_1fr] md:gap-0">
         <BankSide item={item} />
         <span className="mx-auto flex h-[30px] w-[30px] items-center justify-center self-center rounded-full bg-[var(--cc-solid)] font-serif text-lg font-semibold leading-none text-[var(--cc-on)]">
           =
@@ -161,7 +172,7 @@ function CandidateGroup({
               <label
                 key={`${group}-${candidate.invoice_id}`}
                 data-testid={`cc-cand-${candidate.invoice_id}`}
-                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
+                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b max-md:grid-cols-[18px_minmax(0,1fr)_auto] max-md:gap-y-0.5 max-md:py-2 border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
               >
                 <input
                   type="radio"
@@ -193,7 +204,7 @@ function CandidateGroup({
                 {candidate.reasons.length > 0 && (
                   <span
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
-                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere]"
+                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere] max-md:col-span-2"
                   >
                     {candidate.reasons.join(" · ")}
                   </span>
@@ -315,12 +326,15 @@ export function OpenedTransfer({
   const table = !pair && !nothing && candidates !== null;
   const note =
     pick?.group === "recorded"
-      ? "Linking adds this transfer to the cash-out and dates the invoice; a case waiting for payment moves to On Process once its whole invoice is covered. You can reopen this transfer any time from Done today."
+      ? LINK_NOTE
       : nothing
-        ? "Ignoring moves no money. You can reopen this transfer any time from Done today."
+        ? IGNORE_NOTE
         : "Confirming records this payment on the practice, the invoice and the cashout. You can undo it today from Done today. Paid in full, a case waiting for payment moves to On Process.";
   const primaryLabel =
     pick?.group === "recorded" ? "Link payment" : "Confirm payment";
+  // The Ignore button sits in the foot of the pair and the table: say what it is for next to it
+  // (the no-match note already says it).
+  const ignoreHint = !nothing && (pair || table);
   const noteGlyph = pick?.group === "recorded" || nothing ? "undo" : "lock";
   // A recorded candidate is judged by what the backend says linking would do (money already
   // attached to the invoice counts); an open one by its balance.
@@ -402,7 +416,7 @@ export function OpenedTransfer({
           ) : pair && pick ? (
             <PairView item={item} pick={pick} situation={situation} />
           ) : nothing ? (
-            <div className="grid grid-cols-[1fr_40px_1fr] items-stretch">
+            <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[1fr_40px_1fr] md:gap-0">
               <BankSide item={item} />
               <span className="mx-auto flex h-[30px] w-[30px] items-center justify-center self-center rounded-full bg-[var(--cc-solid)] font-serif text-lg font-semibold leading-none text-[var(--cc-on)]">
                 ≠
@@ -468,8 +482,7 @@ export function OpenedTransfer({
               Cancel
             </button>
             <p className="basis-full text-sm text-[var(--cc-tx-2)]">
-              Ignoring moves no money. You can reopen this transfer any time
-              from Done today.
+              {IGNORE_NOTE}
             </p>
           </div>
         )}
@@ -479,9 +492,7 @@ export function OpenedTransfer({
             data-testid="cc-link-refused"
             className="mt-3 flex-none text-sm text-[var(--state-danger)]"
           >
-            This transfer is more than the invoice
-            {verdict.excess === null ? "" : ` by ${rp(verdict.excess)}`}, above
-            the allowance.
+            {refusalSentence(verdict.attached, verdict.excess)}
           </p>
         )}
 
@@ -500,15 +511,25 @@ export function OpenedTransfer({
             data-testid="cc-foot"
             className={
               table
-                ? "mt-4 flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-4"
-                : "mt-[26px] flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-[22px]"
+                ? "mt-4 flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-4 max-md:flex-col max-md:items-stretch"
+                : "mt-[26px] flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-[22px] max-md:flex-col max-md:items-stretch"
             }
           >
-            <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-[var(--cc-tx-2)] [text-wrap:pretty]">
-              <CcGlyph name={noteGlyph} className="mt-0.5 h-4 w-4 flex-none" />
-              {note}
-            </p>
-            <div className="ml-auto flex flex-none items-center gap-1">
+            <div className="min-w-0 flex-1 text-sm text-[var(--cc-tx-2)] [text-wrap:pretty]">
+              <p data-testid="cc-note" className="flex items-start gap-2">
+                <CcGlyph
+                  name={noteGlyph}
+                  className="mt-0.5 h-4 w-4 flex-none"
+                />
+                {note}
+              </p>
+              {ignoreHint && (
+                <p data-testid="cc-ignore-note" className="mt-1 pl-6">
+                  {IGNORE_NOTE}
+                </p>
+              )}
+            </div>
+            <div className="ml-auto flex flex-none items-center gap-1 max-md:ml-0 max-md:flex-wrap">
               {pair ? (
                 <>
                   <button
