@@ -214,6 +214,30 @@ async def test_forward_rollback_forward_works(db_tx) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_guarded_grant_gives_the_read_only_role_select_and_nothing_else(db_tx) -> None:
+    # The grant is decided when the forward half runs, so the role exists first. It is created inside the
+    # rolled-back transaction of this test, only when the database has none, and leaves nothing behind.
+    await db_tx.execute(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly') "
+        "THEN CREATE ROLE nuzantara_readonly NOLOGIN; END IF; END $$"
+    )
+    await _forward(db_tx)
+    table = f"{SCHEMA}.{TABLE}"
+    for privilege, expected in (
+        ("SELECT", True),
+        ("INSERT", False),
+        ("UPDATE", False),
+        ("DELETE", False),
+    ):
+        assert (
+            await db_tx.fetchval(
+                "SELECT has_table_privilege('nuzantara_readonly', $1, $2)", table, privilege
+            )
+            is expected
+        ), privilege
+
+
+@pytest.mark.asyncio
 async def test_the_forward_half_runs_once_a_second_run_is_refused(db_tx) -> None:
     await _forward(db_tx)
     await db_tx.execute("SAVEPOINT s")

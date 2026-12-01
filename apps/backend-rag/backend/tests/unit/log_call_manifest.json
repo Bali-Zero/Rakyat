@@ -531,6 +531,28 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_subject_company",
+   "target": "logger.info",
+   "message": "'Practice %s subject company cleared'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_subject_company",
+   "target": "logger.error",
+   "message": "'Failed to clear the practice subject company: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "delete_required_document",
    "target": "logger.info",
    "message": "'Deleted required document %s from practice %s'",
@@ -612,6 +634,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_practice_subject_company",
+   "target": "logger.error",
+   "message": "'Failed to get the practice subject company: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "get_practices_stats",
    "target": "logger.debug",
    "message": "'get_practices_stats called without user context (internal call)'",
@@ -667,17 +700,6 @@
   {
    "file": "app/routers/crm_practices.py",
    "function": "put_practice_situation",
-   "target": "logger.error",
-   "message": "'Failed to answer the situation: %s'",
-   "args": [
-    "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
-   "function": "put_practice_situation",
    "target": "logger.info",
    "message": "'Situation answered on practice %s: %s slots added'",
    "args": [
@@ -695,6 +717,39 @@
    "args": [
     "practice_id",
     "type(cache_error).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_situation",
+   "target": "logger.error",
+   "message": "'Failed to answer the situation: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_subject_company",
+   "target": "logger.info",
+   "message": "'Practice %s subject company set'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_subject_company",
+   "target": "logger.error",
+   "message": "'Failed to set the practice subject company: %s'",
+   "args": [
+    "type(e).__name__"
    ],
    "fields": {},
    "exc_info": null
