@@ -3614,6 +3614,7 @@ async def get_practice_case(
     caller may not see are neither listed nor counted."""
     try:
         async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
             viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
             result = await case_of_practice(conn, practice_id, viewer)
             if result is None:

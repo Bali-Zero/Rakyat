@@ -288,11 +288,25 @@ async def test_crossed_creates_ten_times_never_deadlock_and_one_makes_the_case()
                 db_pool=pool,
             )
 
+        async with pool.acquire() as first, pool.acquire() as second:
+            pids = [first.get_server_pid(), second.get_server_pid()]
         for i in range(10):
             low, high = ids[2 * i], ids[2 * i + 1]
-            outcomes = await asyncio.gather(
-                call(low, [high]), call(high, [low]), return_exceptions=True
-            )
+            # A third connection holds the LOWER practice; both creates start and the round goes on
+            # only when the server shows both blocked on a FOR UPDATE, then the lock is released.
+            holder = setup.transaction()
+            await holder.start()
+            tasks: list = []
+            try:
+                await setup.fetchval(LOCK_PRACTICE, low)
+                tasks = [
+                    asyncio.create_task(call(low, [high])),
+                    asyncio.create_task(call(high, [low])),
+                ]
+                await _wait_blocked(setup, pids, tasks)
+            finally:
+                await holder.commit()
+                outcomes = await asyncio.gather(*tasks, return_exceptions=True)
             done = [o for o in outcomes if isinstance(o, dict)]
             refused = [o for o in outcomes if isinstance(o, HTTPException)]
             assert len(done) == 1 and len(refused) == 1, (i, outcomes)

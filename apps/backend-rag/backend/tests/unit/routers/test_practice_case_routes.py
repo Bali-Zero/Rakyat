@@ -188,10 +188,37 @@ WRITES = [
 def test_get_answers_the_read_and_asks_for_it_with_the_viewer(world: World) -> None:
     response = world.send("GET")
     assert response.status_code == 200 and response.json() == READ
-    assert world.events == ["visible", "service:read"]
+    assert world.events == ["visible", "visible", "service:read"]
     args = world.doubles["read"].await_args.args
     assert args[1] == 7 and args[2].owners == [CREATOR]
     assert world.cache.await_count == 0
+
+
+def test_get_asks_visibility_again_on_its_own_connection_before_the_read(world: World) -> None:
+    seen: list[tuple[Any, int, dict]] = []
+
+    async def spy(conn: Any, practice_id: int, user: dict) -> None:
+        seen.append((conn, practice_id, user))
+        world.events.append("recheck")
+
+    world.auth_type = "jwt_header"
+    with patch("backend.app.routers.crm_practices.require_visible_process", new=spy):
+        assert world.send("GET").status_code == 200
+    ((conn, practice_id, user),) = seen
+    assert conn is world.conn and practice_id == 7 and user["auth_method"] == "jwt_header"
+    assert world.events.index("recheck") < world.events.index("service:read")
+
+
+def test_get_answers_the_same_404_when_the_second_visibility_check_fails(world: World) -> None:
+    async def gone(conn: Any, practice_id: int, user: dict) -> None:
+        world.events.append("recheck")
+        raise HTTPException(404, "Practice not found")
+
+    with patch("backend.app.routers.crm_practices.require_visible_process", new=gone):
+        response = world.send("GET")
+    assert response.status_code == 404 and response.json()["detail"] == "Practice not found"
+    assert world.events == ["visible", "recheck"]
+    world.doubles["read"].assert_not_awaited()
 
 
 def test_get_is_a_404_when_the_service_finds_no_practice(world: World) -> None:
