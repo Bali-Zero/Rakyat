@@ -1,5 +1,6 @@
 """/api/hr/editorial behind the REAL HybridAuthMiddleware; only the service is faked."""
 
+import json
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 from uuid import UUID
@@ -560,4 +561,51 @@ def test_an_unavailable_database_is_still_private(client):
     r = _call(client, "GET", "/access")
     assert r.status_code == 503
     assert r.json()["detail"] == "Database unavailable"
+    _assert_private(r)
+
+
+@pytest.fixture
+def real_service(client):
+    """The REAL service validation, with no database behind it: these refusals come before any query."""
+    pool = MagicMock()
+    client.app.dependency_overrides[mod._service] = lambda: svc.HREditorialService(pool)
+    yield
+    pool.acquire.assert_not_called()
+
+
+def _row(n, **over):
+    return {
+        **NEW_ENTRY,
+        "id": f"11111111-1111-4111-8111-{n:012d}",
+        "proof_url": f"https://example.test/piece-{n}",
+        **over,
+    }
+
+
+@pytest.mark.usefixtures("real_service")
+def test_rows_are_zero_based_indexes_into_the_submitted_entries(client):
+    body = {"entries": [_row(1), _row(2, proof_url="https://example.test/piece-1")]}
+    r = _call(client, "POST", "/entries/bulk", body=body)
+    assert (r.status_code, r.json()["code"], r.json()["rows"]) == (
+        409,
+        "batch_duplicate_url",
+        [0, 1],
+    )
+    same_id = {"entries": [_row(1), _row(2), _row(1, proof_url="https://example.test/other")]}
+    r = _call(client, "POST", "/entries/bulk", body=same_id)
+    assert (r.status_code, r.json()["code"], r.json()["rows"]) == (409, "id_conflict", [0, 2])
+    _assert_private(r)
+
+
+@pytest.mark.usefixtures("real_service")
+@pytest.mark.parametrize(
+    "bad",
+    [{"title": "a\ud800b"}, {"proof_url": "https://example.test/\ud800"}, {"title": "a\x00b"}],
+)
+def test_text_postgres_cannot_store_is_a_422_naming_the_row(client, bad):
+    # a lone surrogate only travels as a JSON escape: the test client cannot encode it itself
+    wire = json.dumps({"entries": [_row(1), _row(2, **bad)]}).encode("ascii")
+    headers = {"Authorization": f"Bearer {_token(CONTRIBUTOR)}", "Content-Type": "application/json"}
+    r = client.post(BASE + "/entries/bulk", content=wire, headers=headers)
+    assert (r.status_code, r.json()["code"], r.json()["rows"]) == (422, "validation_error", [1])
     _assert_private(r)
