@@ -35,9 +35,31 @@ def _user(email: str, role: str = "team") -> dict[str, Any]:
     return {"id": f"id-{email}", "email": email, "role": role, "full_name": "Fixture"}
 
 
+class FakeTransaction:
+    """Records when the OUTER transaction block is entered and left (the service opens a nested
+    one of its own, a savepoint), and whether it ended on an error."""
+
+    def __init__(self, conn: FakeConn) -> None:
+        self.conn = conn
+
+    async def __aenter__(self) -> FakeTransaction:
+        if self.conn.tx_depth == 0:
+            self.conn.events.append("tx_enter")
+        self.conn.tx_depth += 1
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        self.conn.tx_depth -= 1
+        if self.conn.tx_depth == 0:
+            self.conn.events.append("tx_rollback" if exc_type else "tx_commit")
+        return False
+
+
 class FakeConn:
     def __init__(self) -> None:
         self.queries: list[tuple[str, tuple]] = []
+        self.events: list[str] = []
+        self.tx_depth = 0
         self.visible = True
         self.exists = True
         self.status = "in_progress"
@@ -61,13 +83,13 @@ class FakeConn:
     def sql_like(self, fragment: str) -> list[tuple[str, tuple]]:
         return [q for q in self.queries if fragment in q[0]]
 
-    @asynccontextmanager
-    async def transaction(self):
-        yield
+    def transaction(self) -> FakeTransaction:
+        return FakeTransaction(self)
 
     async def fetchval(self, sql: str, *args: Any) -> Any:
         self.queries.append((sql, args))
         if "FROM practices p WHERE p.id" in sql:
+            self.events.append("visible")
             # The assignment clause binds the owners the caller may see: an empty list sees none.
             owners = args[1] if len(args) > 1 else None
             if owners is not None and not owners:
@@ -79,12 +101,15 @@ class FakeConn:
         self.queries.append((sql, args))
         if self.fail_on and self.fail_on in sql:
             raise RuntimeError(f"boom {CARD_LABEL} {ADMIN} {CARD_TEXT}")
+        if "created_by, assigned_to" in sql:
+            self.events.append("lock" if "FOR UPDATE" in sql else "read")
+            if not self.exists:
+                return None
+            return {"id": 7, "created_by": CREATOR, "assigned_to": ASSIGNEE}
         if "FOR UPDATE" in sql:
             if not self.exists:
                 return None
             return {"status": self.status, "practice_type_id": 10}
-        if "created_by, assigned_to" in sql:
-            return {"id": 7, "created_by": CREATOR, "assigned_to": ASSIGNEE}
         if "LEFT JOIN service_cards" in sql:
             if not self.exists:
                 return None
@@ -166,7 +191,22 @@ class World:
         return self.client().get(URL.format(practice_id))
 
     def post(self, body: dict[str, Any], practice_id: int = 7) -> Any:
-        with patch("backend.app.routers.crm_practices.invalidate_cache", new=self.cache):
+        from backend.app.routers import crm_practices
+
+        real_service = crm_practices.add_card_document
+
+        async def service(*args: Any, **kwargs: Any) -> Any:
+            self.conn.events.append("service")
+            return await real_service(*args, **kwargs)
+
+        async def cache(*args: Any, **kwargs: Any) -> Any:
+            self.conn.events.append("cache")
+            return await self.cache(*args, **kwargs)
+
+        with (
+            patch("backend.app.routers.crm_practices.invalidate_cache", new=cache),
+            patch("backend.app.routers.crm_practices.add_card_document", new=service),
+        ):
             return self.client().post(URL.format(practice_id), json=body)
 
 
@@ -440,3 +480,81 @@ def test_the_offers_carry_the_other_label_in_the_response_but_not_in_the_logs(
         response = world.get()
     assert response.status_code == 200 and OTHER_LABEL in response.text
     assert OTHER_LABEL not in _log_blob(caplog)
+
+
+# ---------------------------------------------------------------- POST: the lock comes first
+
+
+def test_the_practice_is_locked_inside_a_transaction_before_anything_is_decided(
+    world: World,
+) -> None:
+    assert world.post({"document_type": "zz_doc"}).status_code == 201
+    # entry dependency (visible), then: transaction, lock, visibility again, service, commit, cache
+    assert world.conn.events == [
+        "visible",
+        "tx_enter",
+        "lock",
+        "visible",
+        "service",
+        "tx_commit",
+        "cache",
+    ]
+    lock = world.conn.sql_like("created_by, assigned_to")
+    assert len(lock) == 1 and "FOR UPDATE" in lock[0][0] and lock[0][1] == (7,)
+
+
+def test_the_ownership_is_decided_on_the_row_read_under_the_lock(world: World) -> None:
+    world.user = _user(OUTSIDER)
+    assert world.post({"document_type": "zz_doc"}).status_code == 403
+    assert world.conn.events == ["visible", "tx_enter", "lock", "visible", "tx_rollback"]
+
+
+def test_the_visibility_is_asked_again_on_the_same_connection_with_the_session_user(
+    world: World,
+) -> None:
+    seen: list[tuple[Any, int, dict]] = []
+
+    async def spy(conn: Any, practice_id: int, user: dict) -> None:
+        seen.append((conn, practice_id, user))
+        world.conn.events.append("recheck")
+
+    world.auth_type = "jwt_header"
+    with patch("backend.app.routers.crm_practices.require_visible_process", new=spy):
+        assert world.post({"document_type": "zz_doc"}).status_code == 201
+    assert len(seen) == 1
+    conn, practice_id, user = seen[0]
+    assert conn is world.conn and practice_id == 7
+    assert user["email"] == CREATOR and user["auth_method"] == "jwt_header"
+    order = [world.conn.events.index(name) for name in ("lock", "recheck", "service")]
+    assert order == sorted(order)
+
+
+def test_a_404_from_the_recheck_under_the_lock_stops_before_the_service(world: World) -> None:
+    from fastapi import HTTPException
+
+    async def gone(conn: Any, practice_id: int, user: dict) -> None:
+        world.conn.events.append("recheck")
+        raise HTTPException(404, "Practice not found")
+
+    with patch("backend.app.routers.crm_practices.require_visible_process", new=gone):
+        response = world.post({"document_type": "zz_doc"})
+    assert response.status_code == 404
+    assert world.conn.events == ["visible", "tx_enter", "lock", "recheck", "tx_rollback"]
+    assert world.conn.writes() == []
+    world.cache.assert_not_awaited()
+
+
+def test_a_refusal_of_the_service_rolls_the_transaction_back_and_clears_nothing(
+    world: World,
+) -> None:
+    world.conn.status = "completed"
+    assert world.post({"document_type": "zz_doc"}).status_code == 409
+    assert world.conn.events[-2:] == ["service", "tx_rollback"]
+    assert "cache" not in world.conn.events
+    world.cache.assert_not_awaited()
+
+
+def test_the_cache_is_cleared_only_after_the_transaction_has_ended(world: World) -> None:
+    assert world.post({"document_type": "zz_doc"}).status_code == 201
+    events = world.conn.events
+    assert events.index("service") < events.index("tx_commit") < events.index("cache")

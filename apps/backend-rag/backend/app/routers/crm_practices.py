@@ -8,6 +8,8 @@ Refactored: Migrated to asyncpg with connection pooling (2025-12-07)
 import hashlib
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -272,6 +274,38 @@ def _deny_practice_mutation(practice_id: int, current_user: dict[str, Any], deta
         },
     )
     raise HTTPException(status_code=403, detail=detail)
+
+
+@asynccontextmanager
+async def _practice_locked_for_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    denial_message: str,
+) -> AsyncIterator[asyncpg.Record]:
+    """One transaction in which the practice is locked BEFORE access is decided.
+
+    Visibility and ownership are read on the locked row, so a reassignment committed while the
+    request waited for the lock is seen. Yields the locked row; leaving the block commits, an
+    exception inside rolls back. Anything that is not a database write belongs after the block.
+    """
+    async with conn.transaction():
+        practice = await conn.fetchrow(
+            "SELECT id, created_by, assigned_to FROM practices WHERE id = $1 FOR UPDATE",
+            practice_id,
+        )
+        if not practice:
+            raise HTTPException(status_code=404, detail="Practice not found")
+
+        await require_visible_process(conn, practice_id, session_user)
+
+        user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+            current_user, practice.get("created_by"), practice.get("assigned_to")
+        )
+        if not user_is_admin and not (created_by_match or assigned_to_match):
+            _deny_practice_mutation(practice_id, current_user, denial_message)
+        yield practice
 
 
 async def _create_hr_bonus_on_completed(
@@ -3446,26 +3480,13 @@ async def put_practice_situation(
     service are for well-formed requests."""
     try:
         async with db_pool.acquire() as conn:
-            async with conn.transaction():
-                practice = await conn.fetchrow(
-                    "SELECT id, created_by, assigned_to FROM practices WHERE id = $1 FOR UPDATE",
-                    practice_id,
-                )
-                if not practice:
-                    raise HTTPException(status_code=404, detail="Practice not found")
-
-                await require_visible_process(conn, practice_id, session_user)
-
-                user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                    current_user, practice.get("created_by"), practice.get("assigned_to")
-                )
-                if not user_is_admin and not (created_by_match or assigned_to_match):
-                    _deny_practice_mutation(
-                        practice_id,
-                        current_user,
-                        "You don't have permission to answer for this practice",
-                    )
-
+            async with _practice_locked_for_write(
+                conn,
+                practice_id,
+                current_user,
+                session_user,
+                "You don't have permission to answer for this practice",
+            ):
                 try:
                     result = await answer_situation(
                         conn, practice_id, key, payload.value, current_user.get("email", "system")
@@ -3509,45 +3530,39 @@ async def add_document_from_card(
     practice_id: int = Path(..., gt=0),
     payload: CardDocumentAdd = Body(...),
     current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """Put one document of the service card on an open practice (admin, creator or assignee).
 
-    The label and the client text are the card's; the caller sends the key only.
+    The label and the client text are the card's; the caller sends the key only. The practice is
+    locked before access is decided: visibility and ownership are read on the locked row.
     """
     try:
         async with db_pool.acquire() as conn:
-            practice = await conn.fetchrow(
-                "SELECT id, created_by, assigned_to FROM practices WHERE id = $1",
+            async with _practice_locked_for_write(
+                conn,
                 practice_id,
-            )
-            if not practice:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, practice.get("created_by"), practice.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
-                    practice_id,
-                    current_user,
-                    "You don't have permission to add documents to this practice",
-                )
-
-            try:
-                slot = await add_card_document(
-                    conn,
-                    practice_id,
-                    payload.document_type,
-                    current_user.get("email", "system"),
-                )
-            except CardDocumentRefused as refused:
-                if refused.code == "practice_not_found":
-                    raise HTTPException(status_code=404, detail="Practice not found") from refused
-                raise HTTPException(
-                    status_code=409,
-                    detail={"code": refused.code, "message": refused.message},
-                ) from refused
+                current_user,
+                session_user,
+                "You don't have permission to add documents to this practice",
+            ):
+                try:
+                    slot = await add_card_document(
+                        conn,
+                        practice_id,
+                        payload.document_type,
+                        current_user.get("email", "system"),
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
 
         logger.info("Card document %s added on practice %s", slot["id"], practice_id)
         try:
