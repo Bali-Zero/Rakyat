@@ -1469,6 +1469,73 @@ describe("useRequiredDocuments situation", () => {
       },
     );
 
+    it("reads nothing again and announces nothing for a one-click add in flight when the page is left", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, unmount, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.addCardDocument("family_card");
+      });
+      unmount();
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const created = { ...slot, id: 12 };
+      let returned: unknown;
+      await act(async () => {
+        post.resolve(created);
+        returned = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(returned).toEqual(created);
+      expect(apiMock.get).not.toHaveBeenCalled();
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
+    it("changes nothing and launches no read for a document request in flight while the hook went A, B, A", async () => {
+      serveWithHeldDocuments();
+      const post = deferred<unknown>();
+      apiMock.post.mockReturnValue(post.promise);
+      const { result, rerender, onDocumentsChanged } = mountPractice();
+      await waitFor(() =>
+        expect(result.current.situationQuestions).toEqual([question]),
+      );
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = result.current.requestDocument({
+          document_label: "O",
+          client_text: "t",
+          reason: "r",
+        });
+      });
+      rerender({ id: 772 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      rerender({ id: 771 });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      const documents = result.current.documents;
+      const requestsBySlot = result.current.requestsBySlot;
+      for (const mock of Object.values(apiMock)) mock.mockClear();
+      const outcome = { document: { ...slot, id: 13 } };
+      let returned: unknown;
+      await act(async () => {
+        post.resolve(outcome);
+        returned = await pending;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(returned).toEqual(outcome);
+      expect(result.current.documents).toBe(documents);
+      expect(result.current.requestsBySlot).toBe(requestsBySlot);
+      expect(apiMock.get).not.toHaveBeenCalled();
+      expect(onDocumentsChanged).not.toHaveBeenCalled();
+    });
+
     it("still sends a delete started after the page was left, rereads and tells the page, as before", async () => {
       serveWithHeldDocuments();
       apiMock.delete.mockResolvedValue(undefined);
