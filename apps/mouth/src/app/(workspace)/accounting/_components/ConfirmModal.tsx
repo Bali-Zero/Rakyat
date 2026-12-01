@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import { Money } from "@balizero/core";
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
+import { EXACT_TOLERANCE_IDR, fxTolerance, signedRp } from "./fxDifference";
 import {
   accountingApi,
   type BankTransaction,
@@ -43,15 +44,25 @@ export function ConfirmModal({
   const paid = candidate.paid_idr ?? 0;
   const balance = candidate.balance_idr ?? candidate.invoice_amount_idr - paid;
   // The invoice takes at most its balance: of an overpayment the excess stays in the inbox to be
-  // matched. A transfer within the rounding tolerance above the balance is applied whole.
-  const applied = txn.amount_idr <= balance + 1000 ? txn.amount_idr : balance;
+  // matched. A transfer within the FX band above the balance (exchange rate, bank charges) is
+  // applied whole: nothing stays in the inbox.
+  const tol = fxTolerance(candidate);
+  const applied = txn.amount_idr <= balance + tol ? txn.amount_idr : balance;
   const excess = txn.amount_idr - applied;
   const delta = applied - balance;
   // A transfer net of PPh23 withholding (delta < 0 but flagged likely_withheld)
   // still SETTLES the invoice — the withheld tax is recorded separately, not a
   // shortfall. Only a genuine underpayment (short, NOT withholding) is 'partial'.
   const newStatus: "paid" | "partial" =
-    delta >= -1000 || candidate.likely_withheld ? "paid" : "partial";
+    delta >= -tol || candidate.likely_withheld ? "paid" : "partial";
+  // An exchange-rate / bank-charge difference: past the rounding zone, inside the band. It is
+  // shown, never stored: the invoice counts as paid and nothing is sent for it.
+  const fxDelta =
+    !candidate.likely_withheld &&
+    Math.abs(delta) > EXACT_TOLERANCE_IDR &&
+    Math.abs(delta) <= tol
+      ? delta
+      : null;
 
   const handleConfirm = async () => {
     if (inFlight.current) return;
@@ -183,6 +194,12 @@ export function ConfirmModal({
               <Money value={delta} />
             </dd>
           </div>
+          {fxDelta !== null && (
+            <div className="flex justify-between">
+              <dt className="text-[var(--bz-text-2)]">FX difference</dt>
+              <dd className="tabular-nums">{signedRp(fxDelta)}</dd>
+            </div>
+          )}
           {excess > 0 && (
             <div className="flex justify-between gap-3">
               <dt className="text-[var(--bz-text-2)]">Applied here</dt>

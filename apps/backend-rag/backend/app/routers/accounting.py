@@ -65,7 +65,11 @@ from backend.services.accounting.outgoing_justify import (
 )
 from backend.services.accounting.outgoings import load_outgoings
 from backend.services.accounting.period import month_condition
-from backend.services.accounting.reconcile_service import TRANSFER_APPLIED_SQL, ReconcileError
+from backend.services.accounting.reconcile_service import (
+    TRANSFER_APPLIED_SQL,
+    ReconcileError,
+    link_outcome,
+)
 
 # 8 MB is generous for a digital cashout worksheet PDF (Asya's are < 1 MB).
 _MAX_CASHOUT_PDF_BYTES = 8 * 1024 * 1024
@@ -404,6 +408,7 @@ def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
         "service_name": c.service_name,
         "paid_idr": c.paid_idr,
         "balance_idr": c.balance_idr,
+        "fx_tolerance_idr": c.fx_tolerance_idr,
     }
 
 
@@ -451,11 +456,24 @@ async def match_candidates(
             payer_memo=tx["description"] or "",
             open_invoices=recorded_invoices,
         )
+        # A recorded candidate is the whole invoice, whatever is already attached to it: the
+        # outcome of linking this transfer comes from the calculation link_recorded runs.
+        recorded_json = []
+        for c in recorded_candidates:
+            item = _candidate_json(c)
+            outcome = await link_outcome(
+                conn, invoice_id=c.invoice_id, practice_id=c.practice_id, transfer_idr=remaining
+            )
+            if outcome is not None:
+                item["link_allowed"] = outcome.allowed
+                item["link_fx_idr"] = outcome.fx_idr
+                item["link_excess_idr"] = outcome.excess_idr
+            recorded_json.append(item)
         return {
             "txn_id": txn_id,
             "transfer_amount_idr": remaining,
             "candidates": [_candidate_json(c) for c in candidates],
-            "recorded_candidates": [_candidate_json(c) for c in recorded_candidates],
+            "recorded_candidates": recorded_json,
         }
 
 

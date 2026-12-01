@@ -378,6 +378,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
         "service_name",
         "paid_idr",
         "balance_idr",
+        "fx_tolerance_idr",
     }
     assert (
         recorded["recorded_candidates"],
@@ -461,7 +462,16 @@ def test_inbox_classification_runs_off_the_event_loop(mock_db_pool, monkeypatch)
 # ── A7: what exists does not change ──────────────────────────────────────────────────────
 
 
-def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db_pool) -> None:
+def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
+    mock_db_pool, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
+        assert (invoice_id, practice_id, transfer_idr) == (21, 210, 4_000_000)
+        return SimpleNamespace(allowed=True, fx_idr=1_459, excess_idr=None)
+
+    monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(
         return_value={
@@ -494,10 +504,19 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(mock_db
             "service_name": None,
             "paid_idr": 0,
             "balance_idr": 4_000_000,
+            "fx_tolerance_idr": 80_000,
         }
     ]
     assert body["recorded_candidates"] == [
-        {**body["candidates"][0], "invoice_id": 21, "practice_id": 210}
+        {
+            **body["candidates"][0],
+            "invoice_id": 21,
+            "practice_id": 210,
+            # what linking this transfer would do, from the calculation link_recorded runs
+            "link_allowed": True,
+            "link_fx_idr": 1_459,
+            "link_excess_idr": None,
+        }
     ]
     sqls = [c.args[0] for c in conn.fetch.await_args_list]
     assert "<> 'paid'" in sqls[0] and "= 'paid'" in sqls[1] and "<> 'paid'" not in sqls[1]

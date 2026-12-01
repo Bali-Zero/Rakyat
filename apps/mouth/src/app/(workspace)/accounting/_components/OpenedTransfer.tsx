@@ -7,6 +7,7 @@ import type {
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
 import { CcAmount } from "./CcAmount";
 import { ccFull, ccInv, ccShort } from "./ccFormat";
+import { fxDifference, linkVerdict, rp, signedRp } from "./fxDifference";
 import {
   CcGlyph,
   CC_PRIMARY,
@@ -321,6 +322,22 @@ export function OpenedTransfer({
   const primaryLabel =
     pick?.group === "recorded" ? "Link payment" : "Confirm payment";
   const noteGlyph = pick?.group === "recorded" || nothing ? "undo" : "lock";
+  // A recorded candidate is judged by what the backend says linking would do (money already
+  // attached to the invoice counts); an open one by its balance.
+  const verdict =
+    pick?.group === "recorded" ? linkVerdict(pick.candidate) : null;
+  const fx =
+    pick === null
+      ? null
+      : pick.group === "recorded"
+        ? verdict?.kind === "fx"
+          ? verdict.delta
+          : null
+        : fxDifference(
+            item.amount_idr - (item.applied_idr ?? 0),
+            pick.candidate,
+          );
+  const linkRefused = verdict?.kind === "refused";
   return (
     <section
       data-testid="cc-opened"
@@ -457,6 +474,27 @@ export function OpenedTransfer({
           </div>
         )}
 
+        {verdict?.kind === "refused" && !formOpen && (
+          <p
+            data-testid="cc-link-refused"
+            className="mt-3 flex-none text-sm text-[var(--state-danger)]"
+          >
+            This transfer is more than the invoice
+            {verdict.excess === null ? "" : ` by ${rp(verdict.excess)}`}, above
+            the allowance.
+          </p>
+        )}
+
+        {fx !== null && pick !== null && !formOpen && (
+          <p
+            data-testid="cc-fx-line"
+            className="mt-3 flex-none text-sm text-[var(--cc-tx-2)]"
+          >
+            FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
+            {rp(100_000)}). The invoice counts as paid.
+          </p>
+        )}
+
         {!formOpen && !loading && !failed && candidates !== null && (
           <div
             data-testid="cc-foot"
@@ -492,7 +530,7 @@ export function OpenedTransfer({
                   <button
                     type="button"
                     className={CC_PRIMARY}
-                    disabled={locked}
+                    disabled={locked || linkRefused}
                     onClick={situation === "link" ? onLink : onConfirm}
                   >
                     {situation === "link" ? "Link payment" : "Confirm payment"}
@@ -538,7 +576,7 @@ export function OpenedTransfer({
                   <button
                     type="button"
                     className={CC_PRIMARY}
-                    disabled={locked || pick === null}
+                    disabled={locked || pick === null || linkRefused}
                     onClick={pick?.group === "recorded" ? onLink : onConfirm}
                   >
                     {primaryLabel}
