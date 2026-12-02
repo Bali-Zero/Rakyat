@@ -177,6 +177,62 @@ describe("opened transfer payment panel", () => {
     expect(document.querySelector("[data-testid='cc-band']")).toBeNull();
   });
 
+  const many = (first: number, length: number) =>
+    Array.from({ length }, (_, index) =>
+      candidate({
+        invoice_id: first + index,
+        invoice_number: `INV-${first + index}`,
+      }),
+    );
+  const boxOf = (invoiceId: number) =>
+    screen.getByTestId(`cc-cand-${invoiceId}`).parentElement as HTMLElement;
+
+  it("keeps a long list of invoices in a box that scrolls, with its heading and its count outside", () => {
+    renderPanel({
+      item: inboxItem({
+        amount_idr: 3_300_000,
+        description: "TRANSFER CONTOH",
+        company_key: "contoh",
+        open_candidates: 30,
+      }),
+      candidates: many(100, 12),
+    });
+    const box = boxOf(100);
+    expect(box).toHaveClass("max-h-[22rem]", "overflow-y-auto");
+    expect(within(box).getAllByRole("radio")).toHaveLength(12);
+    expect(box).not.toContainElement(screen.getByText("Open invoices"));
+    expect(box).not.toContainElement(
+      screen.getByText("30 invoices have this amount; the 12 closest are shown."),
+    );
+    expect(box).not.toContainElement(screen.getByTestId("cc-foot"));
+    expect(box).not.toContainElement(
+      screen.getByPlaceholderText(
+        "Search a client, a company or an invoice number",
+      ),
+    );
+    expect(document.querySelectorAll(".overflow-y-auto")).toHaveLength(1);
+  });
+
+  it("gives open and recorded invoices a shorter box each, so both stay in view", () => {
+    renderPanel({ candidates: many(100, 12), recorded: many(200, 9) });
+    const open = boxOf(100);
+    const paid = boxOf(200);
+    expect(open).not.toBe(paid);
+    for (const box of [open, paid]) {
+      expect(box).toHaveClass("max-h-[13rem]", "overflow-y-auto");
+      expect(box).not.toHaveClass("max-h-[22rem]");
+      expect(box).not.toContainElement(screen.getByText("Open invoices"));
+      expect(box).not.toContainElement(
+        screen.getByText("Already marked paid"),
+      );
+    }
+    expect(within(open).getAllByRole("radio")).toHaveLength(12);
+    expect(within(paid).getAllByRole("radio")).toHaveLength(9);
+    expect(
+      screen.getByRole("radiogroup", { name: "This pays for" }),
+    ).not.toHaveClass("overflow-y-auto");
+  });
+
   it("uses a ticked sure card before offering a different invoice", () => {
     const selected = candidate({
       invoice_number: "INV-011",
