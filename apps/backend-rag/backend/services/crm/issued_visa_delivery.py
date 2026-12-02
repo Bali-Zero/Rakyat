@@ -179,30 +179,41 @@ async def verified_subject(conn, req, g, drive):
         dates = {calendar(p["dob"]), calendar(p["dob2"])} - {None}
         # Missing evidence on a second matching card cannot select the more populated one.
         # A competing card is not an eligible recipient until it has its own positive proof.
-        if (
-            names
-            and numbers == g["passport"]
+        scan = norm_pp(p["scan"])
+        coherent = (
+            (not numbers or numbers == g["passport"])
+            and (not scan or scan == g["passport"])
             and (not dates or dates == {born})
-            and (not p["scan"] or norm_pp(p["scan"]) == g["passport"])
             and (
                 not p.get("passport_expiry")
                 or not g.get("passport_expiry")
                 or str(p["passport_expiry"]) == g["passport_expiry"]
             )
-        ):
+        )
+        if coherent and subject in possible:
             competing_cards.add(subject)
-        if names and numbers == g["passport"] and dates == {born}:
-            strong.add(subject)
         if (
-            names
+            coherent
+            and names
             and numbers == g["passport"]
-            and not dates
-            and g.get("passport_expiry")
-            and str(p.get("passport_expiry") or "") == g["passport_expiry"]
+            and (
+                dates == {born}
+                or (
+                    not dates
+                    and g.get("passport_expiry")
+                    and str(p.get("passport_expiry") or "") == g["passport_expiry"]
+                )
+            )
         ):
             strong.add(subject)
     if target is None:
         raise Hold("subject_unavailable")
+    if (target["scan"] and norm_pp(target["scan"]) != g["passport"]) or (
+        target.get("passport_expiry")
+        and g.get("passport_expiry")
+        and str(target["passport_expiry"]) != g["passport_expiry"]
+    ):
+        raise Hold("registered_passport_evidence_differs")
     if (
         owner not in strong
         and req.prior_visa_file_id
@@ -357,22 +368,38 @@ async def checked_case(conn, req, g, owner, possible, contenders):
         p.metadata->>'application_reference_number',p.custom_fields->>'application_reference_number'],NULL) refs,
         EXISTS(SELECT 1 FROM visa_records v WHERE v.practice_id=p.id AND upper(trim(v.visa_number))=$2) visa_record
         FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
-        WHERE p.client_id=ANY($1::integer[]) ORDER BY p.id""",
+        WHERE p.client_id=ANY($1::integer[]) OR EXISTS (
+            SELECT 1 FROM unnest(ARRAY[p.metadata->>'application_reference',p.custom_fields->>'application_reference',
+            p.metadata->>'application_number',p.custom_fields->>'application_number',
+            p.metadata->>'application_reference_number',p.custom_fields->>'application_reference_number']) ref
+            WHERE upper(trim(ref))=$3) ORDER BY p.id""",
         ids,
         g["visa_number"],
+        g["reference"],
     )
     issued = date.fromisoformat(g["issue_date"])
     explicit = []
     window = []
     for p in cases:
         allowed = compatible(p["code"], g["visa_type"])
+        refs = {normalized(s) for s in p["refs"] if s}
+        if (
+            p["status"] != "cancelled"
+            and g["reference"] in refs
+            and (
+                refs != {g["reference"]}
+                or (p["client_id"], p["family_member_id"]) not in possible
+                or allowed is False
+                or (req.practice_id is not None and p["id"] != req.practice_id)
+            )
+        ):
+            raise Hold("conflicting_application_reference")
         if (
             p["status"] == "cancelled"
             or (p["client_id"], p["family_member_id"]) not in possible
             or allowed is False
         ):
             continue
-        refs = {normalized(s) for s in p["refs"] if s}
         if refs and refs != {g["reference"]}:
             continue
         if refs or p["visa_record"]:
@@ -404,7 +431,7 @@ async def checked_case(conn, req, g, owner, possible, contenders):
                 for p in cases
                 if (p["client_id"], p["family_member_id"]) == other
                 and p["status"] != "cancelled"
-                and p["code"] in issued_services()
+                and ("visa_b1_voa" if p["code"] == "visa_voa" else p["code"]) in issued_services()
             ]
             if not others or any(
                 compatible(p["code"], g["visa_type"]) is not False for p in others
@@ -415,7 +442,9 @@ async def checked_case(conn, req, g, owner, possible, contenders):
         not explicit
         and len(contenders) == 1
         and owner[1] is not None
-        and all(p["client_id"] == owner[0] for p in window)
+        and all(
+            p["client_id"] == owner[0] and p["family_member_id"] in (None, owner[1]) for p in window
+        )
     ):
         family_cases = [p for p in window if p["family_member_id"] == owner[1]]
         if family_cases:
@@ -429,7 +458,11 @@ async def checked_case(conn, req, g, owner, possible, contenders):
     ):
         raise Hold("visa_record_on_other_subject")
     if req.practice_id is None:
-        if len(contenders) != 1 or req.action != "archive_only":
+        if (
+            len(contenders) != 1
+            or req.action != "archive_only"
+            or any((p["client_id"], p["family_member_id"]) != owner for p in explicit)
+        ):
             raise Hold("practice_or_identity_ambiguous")
         return None
     if (
@@ -487,7 +520,7 @@ async def destination(conn, req, drive):
     return candidates[0]
 
 
-async def reserved_file(conn, key, visa_key, binding, req, folder, sha, fid):
+async def existing_receipt(conn, key, visa_key, binding, req, folder):
     row = await conn.fetchrow(
         "SELECT * FROM issued_visa_receipts WHERE emission_key=$1 OR visa_key=$2 FOR UPDATE",
         key,
@@ -505,6 +538,13 @@ async def reserved_file(conn, key, visa_key, binding, req, folder, sha, fid):
         if row["practice_id"] and row["practice_id"] != req.practice_id:
             raise Hold("existing_practice_conflict")
         return dict(row)
+    return None
+
+
+async def reserved_file(conn, key, visa_key, binding, req, folder, sha, fid):
+    row = await existing_receipt(conn, key, visa_key, binding, req, folder)
+    if row:
+        return row
     if not fid:
         raise Hold("reservation_changed")
     created = await conn.fetchrow(
@@ -850,6 +890,15 @@ async def reconcile(pool, req, data, g, actor):
             slot_proof = await verified_slot(p, slot, g, sha, drive, folder)
             already = slot_proof[0] if slot_proof else None
             fingerprints = {sha, slot_proof[1]} if slot_proof else {sha}
+            prior = await existing_receipt(conn, key, visa_key, binding, req, folder)
+            if prior:
+                fingerprints.add(prior["sha256"])
+                if already and (
+                    prior["file_id"] != slot["file_id"]
+                    or prior["document_id"] not in (None, already)
+                    or prior["sha256"] != slot_proof[1]
+                ):
+                    raise Hold("receipt_conflicts_with_final_slot")
             await check_recorded_destination(conn, req.practice_id, g, fingerprints)
             if not req.apply:
                 return response(
@@ -857,12 +906,7 @@ async def reconcile(pool, req, data, g, actor):
                 )
             r = meta = None
             if not already:
-                prior = await conn.fetchval(
-                    "SELECT file_id FROM issued_visa_receipts WHERE emission_key=$1 OR visa_key=$2",
-                    key,
-                    visa_key,
-                )
-                file_id, stored_sha = prior, sha
+                file_id, stored_sha = (prior["file_id"], prior["sha256"]) if prior else (None, sha)
                 if not file_id:
                     existing = await existing_drive_pdf(drive, folder, g, sha)
                     if existing:
@@ -898,6 +942,22 @@ async def reconcile(pool, req, data, g, actor):
                 if await slot_snapshot(conn, p) != slot:
                     raise Hold("final_slot_changed")
                 if already:
+                    persisted = await reserved_file(
+                        conn, key, visa_key, binding, req, folder, slot_proof[1], slot["file_id"]
+                    )
+                    if (
+                        persisted["file_id"] != slot["file_id"]
+                        or persisted["sha256"] != slot_proof[1]
+                        or persisted["document_id"] not in (None, already)
+                    ):
+                        raise Hold("receipt_conflicts_with_final_slot")
+                    await conn.execute(
+                        """UPDATE issued_visa_receipts SET document_id=$2, practice_id=$3
+                            WHERE emission_key=$1""",
+                        key,
+                        already,
+                        req.practice_id,
+                    )
                     result = await existing_outcome(conn, p, req, already, actor)
                 else:
                     if await case_file_conflict(conn, p, r["file_id"]):

@@ -106,6 +106,20 @@ async def test_lost_upload_and_concurrent_replays_share_one_document(monkeypatch
         with pytest.raises(service.Hold, match="other_recorded_practice"):
             await apply()
         assert await pool.fetchval("SELECT count(*) FROM documents") == 1
+        # A populated final slot and the durable reservation must identify the very same file.
+        await pool.execute("DELETE FROM practice_delivery_fingerprints WHERE practice_id=44")
+        persisted_id = await pool.fetchval("SELECT id FROM documents")
+        monkeypatch.setattr(
+            service, "slot_snapshot", AsyncMock(return_value={"file_id": "fixture-file"})
+        )
+        monkeypatch.setattr(
+            service, "verified_slot", AsyncMock(return_value=(persisted_id, "b" * 64))
+        )
+        for applying in (False, True):
+            req.apply = applying
+            with pytest.raises(service.Hold, match="receipt_conflicts_with_final_slot"):
+                await apply()
+        assert await pool.fetchval("SELECT count(*) FROM documents") == 1
     finally:
         if pool:
             await pool.close()

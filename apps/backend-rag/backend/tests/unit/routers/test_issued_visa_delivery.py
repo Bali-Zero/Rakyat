@@ -347,3 +347,94 @@ async def test_distinct_persisted_bytes_must_agree_on_the_case():
         )
     query, hashes, _ = db.fetch.await_args.args
     assert "sha256=ANY" in query and hashes == ["a" * 64, "b" * 64]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "partial",
+    [
+        {"passport": None, "dob": None},
+        {"passport": None, "scan": "TESTPASSPORT", "dob": None},
+        {"name": None},
+        {"name": "TEST H."},
+    ],
+)
+async def test_partly_empty_cards_cannot_authorize_an_unbound_archive(partial):
+    g = dict(name="TEST HOLDER", passport="TESTPASSPORT", birth_date="1990-01-02")
+    row = dict(
+        cid=1,
+        fid=None,
+        name=g["name"],
+        passport=g["passport"],
+        dob=date(1990, 1, 2),
+        dob2=None,
+        scan=None,
+        passport_expiry=None,
+    )
+    db = AsyncMock()
+    db.fetch.return_value = [row, {**row, "cid": 2, **partial}]
+    req = svc.Instruction(
+        group_hash="a" * 64, action="archive_only", client_id=1, file_content="test", apply=False
+    )
+    _, _, contenders = await svc.verified_subject(db, req, g, AsyncMock())
+    assert contenders == {(1, None), (2, None)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflict", [{"scan": "OTHER"}, {"passport_expiry": date(2030, 1, 2)}])
+async def test_explicit_passport_contradictions_suspend_an_otherwise_matching_target(conflict):
+    g = dict(
+        name="TEST HOLDER",
+        passport="TESTPASSPORT",
+        birth_date="1990-01-02",
+        passport_expiry="2034-01-02",
+    )
+    db = AsyncMock()
+    db.fetch.return_value = [
+        dict(
+            dict(
+                cid=1,
+                fid=None,
+                name=g["name"],
+                passport=g["passport"],
+                dob=date(1990, 1, 2),
+                dob2=None,
+                scan=None,
+                passport_expiry=None,
+            ),
+            **conflict,
+        )
+    ]
+    req = svc.Instruction(
+        group_hash="a" * 64, action="archive_only", client_id=1, file_content="test", apply=False
+    )
+    with pytest.raises(svc.Hold, match="registered_passport_evidence_differs"):
+        await svc.verified_subject(db, req, g, AsyncMock())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "other_case",
+    [
+        {"client_id": 99, "code": "visa_c1_tourism"},
+        {"client_id": 1, "code": "visa_voa"},
+    ],
+)
+async def test_conflicting_global_application_reference_blocks_fallback(other_case):
+    db = AsyncMock()
+    db.fetch.return_value = [
+        dict(id=99, **other_case, family_member_id=None, refs=["REF-0001"], status="on_process")
+    ]
+    req = svc.Instruction(
+        group_hash="a" * 64,
+        action="deliver",
+        client_id=1,
+        practice_id=10,
+        file_content="test",
+        apply=False,
+    )
+    g = dict(visa_type="C1", reference="REF-0001", visa_number="TEST", issue_date="2025-01-01")
+    with pytest.raises(svc.Hold, match="conflicting_application_reference"):
+        await svc.checked_case(db, req, g, (1, None), {(1, None)}, {(1, None)})
+    query, *args = db.fetch.await_args.args
+    assert "OR EXISTS" in query and args[-1] == g["reference"]
