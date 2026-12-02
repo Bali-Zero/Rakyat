@@ -39,7 +39,7 @@ describe("parsePracticeLeadsTo", () => {
   it("accepts the good shape and returns it, with the keys an older API does not send filled in", () => {
     expect(parsePracticeLeadsTo(good())).toEqual({
       questions: good().questions,
-      links: [{ ...link(), decision: null }],
+      links: [{ ...link(), decision: null, opened: [] }],
       closed: false,
       can_act: false,
     });
@@ -250,5 +250,71 @@ describe("parsePracticeLeadsTo", () => {
         expect(parsePracticeLeadsTo(body)).toBeNull();
       },
     );
+  });
+
+  describe("opened", () => {
+    const opened = () => ({
+      practice_id: 31,
+      from_practice_id: 10,
+      code: "zz_code",
+      name: "Zz opened",
+      status: "on_process",
+      opened_at: "2026-12-02T12:00:00+00:00",
+    });
+    const withOpened = (value: unknown) => {
+      const body = good() as Mutable;
+      (body.links as Mutable[])[0].opened = value;
+      return body;
+    };
+
+    it("takes an absent key as an empty list", () => {
+      expect(parsePracticeLeadsTo(good())?.links[0].opened).toEqual([]);
+    });
+
+    it("accepts the entries, with a null code and a null name", () => {
+      const entries = [opened(), { ...opened(), code: null, name: null }];
+      expect(
+        parsePracticeLeadsTo(withOpened(entries))?.links[0].opened,
+      ).toEqual(entries);
+      expect(parsePracticeLeadsTo(withOpened([]))?.links[0].opened).toEqual([]);
+    });
+
+    it.each([[null], ["x"], [5], [{}]])(
+      "refuses an opened that is not a list: %j",
+      (value) => {
+        expect(parsePracticeLeadsTo(withOpened(value))).toBeNull();
+      },
+    );
+
+    it.each([[null], ["x"], [5], [[]]])(
+      "refuses an entry that is not an object: %j",
+      (value) => {
+        expect(parsePracticeLeadsTo(withOpened([value]))).toBeNull();
+      },
+    );
+
+    it.each([
+      ["practice_id", 0],
+      ["practice_id", -1],
+      ["practice_id", 1.5],
+      ["practice_id", "31"],
+      ["practice_id", undefined],
+      ["from_practice_id", 0],
+      ["from_practice_id", -4],
+      ["from_practice_id", "10"],
+      ["from_practice_id", undefined],
+      ["code", 1],
+      ["code", undefined],
+      ["name", 1],
+      ["name", undefined],
+      ["status", 1],
+      ["status", null],
+      ["opened_at", 1],
+      ["opened_at", null],
+    ])("refuses an entry with a wrong %s: %j", (field, value) => {
+      expect(
+        parsePracticeLeadsTo(withOpened([{ ...opened(), [field]: value }])),
+      ).toBeNull();
+    });
   });
 });

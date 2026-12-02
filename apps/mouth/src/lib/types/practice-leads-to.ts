@@ -42,6 +42,16 @@ export interface LeadsToType {
   name: string;
 }
 
+/** A practice opened from a link of this practice. `code` and `name` are its type and may be null. */
+export interface LeadsToOpened {
+  practice_id: number;
+  from_practice_id: number;
+  code: string | null;
+  name: string | null;
+  status: string;
+  opened_at: string;
+}
+
 export interface LeadsToLink {
   id: number;
   to: { key: string; label: string; types: LeadsToType[] };
@@ -54,6 +64,8 @@ export interface LeadsToLink {
   applies: LeadsToApplies;
   waits_for: string[];
   decision: LeadsToDecision | null;
+  /** The practices opened from this link, oldest first. */
+  opened: LeadsToOpened[];
 }
 
 export interface PracticeLeadsTo {
@@ -141,6 +153,27 @@ function isDecisionOrAbsent(value: unknown): boolean {
   return value === undefined || value === null || isDecision(value);
 }
 
+function isPositiveId(value: unknown): value is number {
+  return isId(value) && value > 0;
+}
+
+function isOpened(entry: unknown): entry is LeadsToOpened {
+  if (!isPlainObject(entry)) return false;
+  return (
+    isPositiveId(entry.practice_id) &&
+    isPositiveId(entry.from_practice_id) &&
+    isTextOrNull(entry.code) &&
+    isTextOrNull(entry.name) &&
+    isText(entry.status) &&
+    isText(entry.opened_at)
+  );
+}
+
+/** The key may be absent (an older API): the link then has none opened. Present, it must be right. */
+function isOpenedListOrAbsent(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every(isOpened));
+}
+
 function isLinkBase(entry: Record<string, unknown>): boolean {
   return (
     isId(entry.id) &&
@@ -154,7 +187,8 @@ function isLinkBase(entry: Record<string, unknown>): boolean {
     isOneOf(entry.applies, APPLIES) &&
     Array.isArray(entry.waits_for) &&
     entry.waits_for.every(isText) &&
-    isDecisionOrAbsent(entry.decision)
+    isDecisionOrAbsent(entry.decision) &&
+    isOpenedListOrAbsent(entry.opened)
   );
 }
 
@@ -179,7 +213,11 @@ export function parsePracticeLeadsTo(raw: unknown): PracticeLeadsTo | null {
   if (closed === null || canAct === null) return null;
   return {
     questions,
-    links: links.map((link) => ({ ...link, decision: link.decision ?? null })),
+    links: links.map((link) => ({
+      ...link,
+      decision: link.decision ?? null,
+      opened: link.opened ?? [],
+    })),
     closed,
     can_act: canAct,
   };
