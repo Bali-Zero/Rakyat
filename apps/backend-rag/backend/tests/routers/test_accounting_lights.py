@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 import backend.app.routers.accounting as accounting_module
 from backend.services.accounting.outgoing_justify import OutgoingError
+from backend.services.accounting.payer_memory import build_payer_memory
 from backend.services.accounting.reconcile_service import ActionResult, ReconcileError
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.routers.test_accounting import _build_app  # noqa: F401  (shared app builder)
@@ -512,7 +513,7 @@ def test_inbox_classification_runs_off_the_event_loop(mock_db_pool, monkeypatch)
     _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "x")], [_inv(1, "Contoh Klien")], [])
     resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
     assert resp.status_code == 200
-    assert calls == [accounting_module._classify_inbox]
+    assert calls == [build_payer_memory, accounting_module._classify_inbox]
 
 
 # ── A7: what exists does not change ──────────────────────────────────────────────────────
@@ -1435,7 +1436,7 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
     memo = "TRF DARI PT Example Base BANK DEMO ATM"
     transfers = [_tx(i, 4_000_000, memo) for i in (7, 8)]
     invoices = [dict(_inv(i, "Contoh Klien"), client_id=i) for i in (11, 12)]
-    history = [{"description": memo, "client_id": 11}]
+    history = [{"bank_txn_id": i, "description": memo, "client_id": 11} for i in (5, 6)]
     reason = "payer paid for this client before"
 
     conn.fetch = AsyncMock(side_effect=[transfers, invoices, [], history])

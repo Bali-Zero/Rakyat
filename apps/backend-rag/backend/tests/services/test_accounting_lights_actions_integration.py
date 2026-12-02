@@ -16,6 +16,7 @@ from datetime import date, datetime, timezone
 import asyncpg
 import pytest
 
+from backend.services.accounting.payer_memory import load_payer_memory
 from backend.services.accounting.reconcile_service import (
     LINK_NOTE,
     REASON_REFUSAL,
@@ -434,13 +435,14 @@ async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, m
     client = await conn.fetchval(
         "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
     )
-    old_practice, old_invoice = await _practice(
-        conn, "unpaid" if action == "confirm" else "paid", client_id=client
-    )
+    old_status = "unpaid" if action == "confirm" else "paid"
+    first_practice, first_invoice = await _practice(conn, old_status, client_id=client)
+    old_practice, old_invoice = await _practice(conn, old_status, client_id=client)
     _, expected = await _practice(conn, "unpaid", 7_000_000, client_id=client)
     other_practice, other = await _practice(conn, "unpaid", 7_000_000)
     await conn.execute("UPDATE invoices SET generated_at = '2026-06-24'")
     memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    first = await _bank(conn, description=memo)
     previous = await _bank(conn, description=memo)
     current = await _bank(conn, description=memo, amount=7_000_000)
     # Neither a debit nor an ignored or unmatched credit is evidence for the other client.
@@ -449,10 +451,10 @@ async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, m
             conn, direction=direction, status=status, practice=other_practice, description=memo
         )
 
-    if action == "confirm":
-        await _confirm(conn, previous, old_practice, old_invoice)
-    else:
-        await _link(conn, previous, old_practice, old_invoice)
+    pay = _confirm if action == "confirm" else _link
+    await pay(conn, first, first_practice, first_invoice)
+    assert await load_payer_memory(conn) == {}
+    await pay(conn, previous, old_practice, old_invoice)
 
     reason = "payer paid for this client before"
     async with conn.transaction(readonly=True):
@@ -484,6 +486,27 @@ async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, m
         candidates = (await match_candidates(current, pool, admin))["candidates"]
         search = (await invoice_search(current, "Klien", pool, admin))["results"]
         assert all(reason not in c["reasons"] for c in candidates + search)
+
+
+async def test_split_confirmation_remembers_every_client_only_when_fully_applied(db):
+    conn, _ = db
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    client_b = await conn.fetchval(
+        "INSERT INTO clients (full_name) VALUES ('Example Meadow') RETURNING id"
+    )
+    for _ in range(2):
+        practice, invoice = await _practice(conn, "unpaid", client_id=client_b)
+        await _confirm(conn, await _bank(conn, description=memo), practice, invoice)
+    assert await load_payer_memory(conn) == {"pt example base": client_b}
+
+    split = await _bank(conn, description=memo, amount=8_000_000)
+    practice_a, invoice_a = await _practice(conn, "unpaid")
+    await _confirm(conn, split, practice_a, invoice_a)
+    assert await load_payer_memory(conn) == {"pt example base": client_b}
+
+    practice_b, invoice_b = await _practice(conn, "unpaid", client_id=client_b)
+    await _confirm(conn, split, practice_b, invoice_b)
+    assert await load_payer_memory(conn) == {}
 
 
 async def test_a1_two_part_transfers_are_accepted(db) -> None:

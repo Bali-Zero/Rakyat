@@ -212,6 +212,8 @@ _PAYER_PATTERNS = (
     ),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
+# Limit bank-pattern backtracking for inbox display and payer history.
+PAYER_LINE_CHARS = 256
 # Score of a payer whose every word matches a client word, with at least two matched.
 _FULL_NAME_SCORE = 97.0
 
@@ -229,6 +231,14 @@ def extract_payer_name(description: str) -> str:
 
 def _words(text: str) -> list[str]:
     return re.findall(r"[a-z]+", text.lower())
+
+
+def payer_memory_key(description: str) -> str:
+    """Return a name suitable for payer history from the visible part of the bank line."""
+    payer = extract_payer_name((description or "")[:PAYER_LINE_CHARS]).casefold()
+    if re.search(r"\d{4,}", payer) or re.match(r"inv[ -]?\d", payer):
+        return ""
+    return payer if sum(word not in {"pt", "cv"} for word in _words(payer)) >= 2 else ""
 
 
 def _company_name_tokens(name: str) -> tuple[str, list[str]]:
@@ -280,7 +290,7 @@ def rank_candidates(
     open_invoices: list[OpenInvoice],
     limit: int = CANDIDATE_LIMIT,
     manual_search: bool = False,
-    payer_memory: dict[str, frozenset[int]] | None = None,
+    payer_memory: dict[str, int] | None = None,
 ) -> list[MatchCandidate]:
     """Rank open invoices as candidate matches for one incoming transfer.
 
@@ -290,8 +300,9 @@ def rank_candidates(
     """
     candidates: list[MatchCandidate] = []
     payer = extract_payer_name(payer_memo)
-    clients = payer_memory.get(payer.casefold()) if payer and payer_memory else None
-    remembered_client = next(iter(clients)) if clients and len(clients) == 1 else None
+    remembered_client = None
+    if payer_memory and (key := payer_memory_key(payer_memo)):
+        remembered_client = payer_memory.get(key)
     payer_prefix, company_words = _company_name_tokens(payer)
     permata = is_permata_transfer(payer_memo)
 
@@ -330,13 +341,13 @@ def rank_candidates(
             name = 100.0
             confidence += 0.25
             reasons.append("payer matches the company on the invoice")
-        elif remembered_client is not None and inv.client_id == remembered_client:
-            name = 100.0
-            confidence += 0.25
-            reasons.append("payer paid for this client before")
         elif name >= NAME_HINT_FLOOR:
             confidence += (name / 100.0) * 0.25
             reasons.append(f"payer name ~ client ({name:.0f}%)")
+        elif remembered_client is not None and inv.client_id == remembered_client:
+            name = 95.0
+            confidence += 0.95 * 0.25
+            reasons.append("payer paid for this client before")
         if later_invoice:
             in_window = False
             confidence *= 0.5

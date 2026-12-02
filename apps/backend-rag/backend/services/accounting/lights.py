@@ -55,7 +55,7 @@ def _candidates(
     amount: int,
     day: date,
     memo: str,
-    payer_memory: dict[str, frozenset[int]] | None,
+    payer_memory: dict[str, int] | None,
 ) -> list[MatchCandidate]:
     """Every invoice of the pool whose amount is exact or net (the matcher's own rules).
 
@@ -87,7 +87,7 @@ def classify_transfer(
     payer_memo: str,
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
-    payer_memory: dict[str, frozenset[int]] | None = None,
+    payer_memory: dict[str, int] | None = None,
 ) -> LightResult:
     """One light, four counts and the suggested invoice (if any) for one credit."""
     open_c = _candidates(

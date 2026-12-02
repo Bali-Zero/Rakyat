@@ -56,6 +56,7 @@ from backend.services.accounting.done_today_service import BUSINESS_TZ, load_don
 from backend.services.accounting.lights import YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
+    PAYER_LINE_CHARS,
     MatchCandidate,
     OpenInvoice,
     extract_payer_name,
@@ -743,10 +744,6 @@ async def _invalidate_payment_caches() -> None:
 # ── Lights: the reconciliation inbox and the three actions that move no money ───────────
 
 
-# The payer patterns backtrack on a long run of spaces (16 000 spaces took seconds). The inbox
-# names the payer from the first 256 characters only: the longest bank line in production is
-# 112, so every real line is read whole. Matching (classify_transfer) still reads the whole line.
-PAYER_LINE_CHARS = 256
 # A token of four or more digits is a payment code, not a name: one sending bank puts
 # "PY<8 digits> 261" in the BI-FAST name slot (5 inbox rows on 2026-11-22). Display only:
 # the matcher reads the line as it always did.
@@ -765,7 +762,7 @@ def _classify_inbox(
     txns: list[dict[str, Any]],
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
-    payer_memory: dict[str, frozenset[int]],
+    payer_memory: dict[str, int],
 ) -> tuple[list[dict[str, Any]], list[_RecordedCheck]]:
     """Pure CPU work over in-memory rows; run off the event loop.
 
