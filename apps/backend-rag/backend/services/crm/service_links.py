@@ -23,9 +23,13 @@ from typing import Any
 
 import asyncpg
 
-from backend.services.crm.card_documents import _is_closed
 from backend.services.crm.practice_cases import Viewer
 from backend.services.crm.service_link_openings import opened_by_link
+
+
+def _is_cancelled(status: str | None) -> bool:
+    return (status or "").strip().lower() in {"cancelled", "canceled"}
+
 
 # The two conditions that hide an active link, written once for the read and for the write: a
 # condition on a switched-off question, and a target group with no active practice type.
@@ -147,11 +151,12 @@ async def leads_to_for_practice(
     """The links of the practice's service and what is still unknown about them; None when no
     such practice.
 
-    ``closed`` is true for a completed or cancelled practice. ``can_act`` says whether the caller
-    may decide on this practice: the caller passes the very function its write routes use for
-    access, called here with the creator and the assignee of the row this read has (False when
-    none is given). A decision is shown on its link, ``null`` when there is none. ``opened`` lists
-    what was opened from the link (D5b-B) as the ``viewer`` may see it: none when no viewer is given.
+    ``closed`` is true for a cancelled practice; a completed practice still leads. ``can_act``
+    says whether the caller may decide on this practice: the caller passes the very function its
+    write routes use for access, called here with the creator and the assignee of the row this
+    read has (False when none is given). A decision is shown on its link, ``null`` when there is
+    none. ``opened`` lists what was opened from the link (D5b-B) as the ``viewer`` may see it: none
+    when no viewer is given.
     """
     practice = await conn.fetchrow(
         "SELECT practice_type_id, status, created_by, assigned_to FROM practices WHERE id = $1",
@@ -161,7 +166,7 @@ async def leads_to_for_practice(
         return None
     type_id = practice["practice_type_id"]
     top = {
-        "closed": _is_closed(practice["status"]),
+        "closed": _is_cancelled(practice["status"]),
         "can_act": bool(can_act and can_act(practice["created_by"], practice["assigned_to"])),
     }
     empty: dict[str, Any] = {"questions": [], "links": [], **top}
@@ -260,16 +265,17 @@ async def decide_link(
 ) -> None:
     """Write the decision of one practice on one link, exactly as given (an upsert).
 
-    Refusals, in this order: ``practice_not_found``, ``practice_closed``, ``link_not_available``
-    (the read does not list this link for this practice), ``reason_required`` (``not_needed``
-    without a reason). The reason is trimmed; blank means none. The caller holds the practice lock.
+    Refusals, in this order: ``practice_not_found``, ``practice_closed`` (a cancelled practice),
+    ``link_not_available`` (the read does not list this link for this practice),
+    ``reason_required`` (``not_needed`` without a reason). The reason is trimmed; blank means none.
+    The caller holds the practice lock.
     """
     practice = await conn.fetchrow(
         "SELECT practice_type_id, status FROM practices WHERE id = $1", practice_id
     )
     if practice is None:
         raise LinkRefused("practice_not_found", "Practice not found")
-    if _is_closed(practice["status"]):
+    if _is_cancelled(practice["status"]):
         raise LinkRefused(
             "practice_closed", "This practice is closed: no decision can be recorded."
         )

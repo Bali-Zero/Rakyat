@@ -141,7 +141,7 @@ async def test_a_key_no_link_and_no_card_row_asks_is_refused_as_before_and_write
     assert await _refused(db_tx, usable, "zz_q1", "maybe") == "invalid_answer"
     assert await _refused(db_tx, unusable, "zz_q1", "maybe") == "invalid_answer"
     # A closed practice.
-    closed = await practice(db_tx, other, status="completed")
+    closed = await practice(db_tx, other, status="cancelled")
     assert await _refused(db_tx, closed, "zz_q1", "yes") == "practice_closed"
     # A question that is switched off, though a link names it.
     await db_tx.execute("UPDATE situation_questions SET active = false WHERE key = 'zz_q1'")
@@ -255,3 +255,48 @@ async def test_a_link_answer_is_read_back_by_the_leads_to_read_and_changes_no_sl
         ("zz_q1", "yes", "confirmed")
     ]
     assert await _slots(db_tx, pid) == []
+
+
+@pytest.mark.asyncio
+async def test_a_link_answer_on_a_completed_practice_is_stored_and_creates_no_slot(
+    db_tx, monkeypatch
+) -> None:
+    from backend.services.crm.service_links import leads_to_for_practice
+
+    await arm(db_tx, monkeypatch)
+    other = await type_id(db_tx, OTHER)
+    await group(db_tx, "zz_from", other)
+    await group(db_tx, "zz_to", await type_id(db_tx, "zz_to_type"))
+    await link(db_tx, "zz_from", "zz_to", conditions=(("holder_permit_kind", ["family_spouse"]),))
+    pid = await practice(db_tx, other, status="completed")
+    await db_tx.execute("UPDATE practices SET client_notification_sent = true WHERE id = $1", pid)
+    result = await answer_situation(db_tx, pid, "holder_permit_kind", "family_spouse", USER)
+    assert result["added"] == result["no_longer_applies"] == []
+    assert await _stored(db_tx, pid, "holder_permit_kind") == ("family_spouse", "confirmed", USER)
+    assert await _slots(db_tx, pid) == []
+    assert (
+        await db_tx.fetchval("SELECT client_notification_sent FROM practices WHERE id = $1", pid)
+        is True
+    )
+    assert (await leads_to_for_practice(db_tx, pid))["links"][0]["applies"] == "yes"
+    assert await _refused(db_tx, pid, "family_tie", "child") == "practice_closed"
+    assert await _refused(db_tx, pid, "holder_permit_kind", "invalid") == "invalid_answer"
+    for status in ("cancelled", "canceled"):
+        cancelled = await practice(db_tx, other, status=status)
+        assert (
+            await _refused(db_tx, cancelled, "holder_permit_kind", "family_spouse")
+            == "practice_closed"
+        )
+        assert await _refused(db_tx, cancelled, "family_tie", "child") == "practice_closed"
+
+
+@pytest.mark.asyncio
+async def test_a_question_only_the_card_asks_is_refused_on_a_completed_practice(
+    db_tx, monkeypatch
+) -> None:
+    other, _ = await _world(db_tx, monkeypatch)
+    for status in ("completed", "cancelled", "canceled"):
+        pid = await practice(db_tx, other, status=status)
+        assert (
+            await _refused(db_tx, pid, "holder_permit_kind", "family_spouse") == "practice_closed"
+        )

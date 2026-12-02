@@ -518,7 +518,7 @@ async def test_a_replay_survives_a_cancelled_practice_and_a_switched_off_link(
     await db_tx.execute("UPDATE service_links SET active = false WHERE id = $1", w["link"])
     status, second = await open_(db_tx, w, request_id=request)
     assert status == 200 and second["practice_id"] == first["practice_id"] and second["already"]
-    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    await db_tx.execute("UPDATE practices SET status = 'cancelled' WHERE id = $1", w["source"])
     status, third = await open_(db_tx, w, request_id=request)
     assert status == 200 and third["practice_id"] == first["practice_id"]
 
@@ -564,7 +564,7 @@ async def test_a_replay_of_a_practice_the_caller_cannot_see_is_refused_without_a
 @pytest.mark.asyncio
 async def test_each_refusal_has_its_code_and_writes_nothing(db_tx, monkeypatch) -> None:
     w = await world(db_tx, monkeypatch)
-    for state in ("completed", "cancelled", "canceled"):
+    for state in ("cancelled", "canceled"):
         closed = await practice(db_tx, w, status=state)
         assert await code_of(db_tx, w, closed) == "practice_closed", state
 
@@ -622,7 +622,7 @@ async def test_the_refusals_come_in_the_stated_order(db_tx, monkeypatch) -> None
     conditional = await another(db_tx, w, "cond", conditions=(("zz_q", ["yes"]),))
     await db_tx.execute("UPDATE service_links SET earliest = 'later' WHERE id = $1", conditional)
     stranger = await type_id(db_tx, "zz_stranger_type", name="Stranger")
-    closed = await practice(db_tx, w, status="completed")
+    closed = await practice(db_tx, w, status="cancelled")
     await db_tx.execute(
         "INSERT INTO practice_situation (practice_id, key, value, source) "
         "VALUES ($1, 'zz_q', 'no', 'confirmed')",
@@ -797,6 +797,58 @@ async def test_one_per_person_and_one_per_period_get_no_rule_beyond_the_replay(
 
 
 @pytest.mark.asyncio
+async def test_a_completed_source_whose_case_has_no_open_member_opens_outside_the_case(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    sibling = await practice(db_tx, w, status="completed")
+    case_id = await case_of(db_tx, w["source"], sibling)
+    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    request = uuid4()
+    status, answer = await open_(db_tx, w, request_id=request)
+    assert status == 201 and answer["case"] == "none"
+    assert (
+        await db_tx.fetchval(
+            "SELECT count(*) FROM practice_case_members WHERE practice_id = $1",
+            answer["practice_id"],
+        )
+        == 0
+    )
+    members = {
+        r["practice_id"]
+        for r in await db_tx.fetch(
+            "SELECT practice_id FROM practice_case_members WHERE case_id = $1", case_id
+        )
+    }
+    assert members == {w["source"], sibling}
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_link_openings") == 1
+    status, replay = await open_(db_tx, w, request_id=request)
+    assert status == 200 and replay["practice_id"] == answer["practice_id"]
+    status, again = await open_(db_tx, w)
+    assert status == 200 and again["practice_id"] == answer["practice_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_completed_source_whose_case_still_has_an_open_member_joins_it(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    sibling = await practice(db_tx, w)
+    case_id = await case_of(db_tx, w["source"], sibling)
+    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    status, answer = await open_(db_tx, w)
+    assert status == 201 and answer["case"] == "joined"
+    assert (
+        await db_tx.fetchval(
+            "SELECT count(*) FROM practice_case_members WHERE case_id = $1 AND practice_id = $2",
+            case_id,
+            answer["practice_id"],
+        )
+        == 1
+    )
+
+
+@pytest.mark.asyncio
 async def test_the_new_practice_joins_the_sources_case_and_no_case_is_made_otherwise(
     db_tx, monkeypatch
 ) -> None:
@@ -911,10 +963,10 @@ async def test_a_failure_of_a_later_step_leaves_no_practice_no_row_no_timeline_n
     elif failing == "case":
 
         async def refused_case(*_a: object, **_k: object) -> None:
-            raise CaseRefused("case_not_available", "This case is not available.")
+            raise CaseRefused("already_in_a_case", "This practice is already in a case.")
 
         monkeypatch.setattr(crm_practices, "join_case", refused_case)
-        expected = (409, "case_not_available")
+        expected = (409, "already_in_a_case")
     elif failing == "subject":
 
         async def refused_subject(*_a: object, **_k: object) -> None:
@@ -1142,5 +1194,19 @@ async def test_a_source_without_a_client_is_refused_before_every_later_refusal_a
     assert await code_of(db_tx, w, link_id=2_000_000_000, type_of=stranger) == (
         "practice_without_client"
     )
-    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    await db_tx.execute("UPDATE practices SET status = 'cancelled' WHERE id = $1", w["source"])
     assert await code_of(db_tx, w) == "practice_without_client"
+
+
+@pytest.mark.asyncio
+async def test_a_completed_practice_opens_once_and_replays(db_tx, monkeypatch) -> None:
+    w = await world(db_tx, monkeypatch)
+    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    request = uuid4()
+    status, first = await open_(db_tx, w, request_id=request)
+    assert status == 201
+    status, replay = await open_(db_tx, w, request_id=request)
+    assert status == 200 and replay["practice_id"] == first["practice_id"]
+    status, again = await open_(db_tx, w)
+    assert status == 200 and again["practice_id"] == first["practice_id"]
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_link_openings") == 1

@@ -3919,7 +3919,8 @@ async def get_practice_leads_to(
 ) -> dict[str, Any]:
     """The services this practice may lead to, what is still unknown about each and the decision
     taken on it (staff). ``can_act`` says whether the caller passes the access check of the
-    decision writes below; ``closed`` whether the practice is completed or cancelled."""
+    decision writes below; ``closed`` whether the practice is cancelled (a completed practice
+    still leads)."""
     try:
         async with db_pool.acquire() as conn:
             await require_visible_process(conn, practice_id, session_user)
@@ -4185,11 +4186,17 @@ async def _open_once(
             "request_id_reused", "This request id opened another service."
         ) from reused
 
+    joined = False
     if case_id is not None:
         try:
             await join_case(conn, new_id, case_id, actor, viewer)
         except CaseRefused as refused:
-            raise _opening_refused(refused.code, refused.message) from refused
+            # A case with no open member the caller can see is finished.
+            # Open the service outside that case and leave the case as it is.
+            if refused.code != "case_not_available":
+                raise _opening_refused(refused.code, refused.message) from refused
+        else:
+            joined = True
     carried = False
     subject = ((await subject_of_practice(conn, practice_id)) or {}).get("subject")
     if subject is not None and subject["linked"]:
@@ -4201,7 +4208,7 @@ async def _open_once(
     answer = {
         "practice_id": new_id,
         "already": False,
-        "case": "joined" if case_id is not None else "none",
+        "case": "joined" if joined else "none",
         "subject": "carried" if carried else "none",
     }
     return answer, (client_id, chosen["code"])
@@ -4222,7 +4229,8 @@ async def open_linked_service(
 ) -> dict[str, Any]:
     """Open a linked service from this practice with one click (admin, creator or assignee): a new
     practice of a type of the link's to-group, for the same client and assignee, in the source's case
-    and about its subject company when it has them. Two clicks yield one practice.
+    and about its subject company when it has them. A case with no open member is not joined.
+    Two clicks yield one practice.
 
     Nothing is pushed to the client unless ``notify_client`` is true and this request created the
     practice; the new practice is visible in the client's portal at once, as for every practice.
