@@ -531,6 +531,7 @@ export function ReconciliationInbox({
           }}
         />
         <OpenedTransfer
+          key={opened.txn_id}
           situation={activeSituation}
           item={opened}
           rowsCount={rows.length}

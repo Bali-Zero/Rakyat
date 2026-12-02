@@ -68,6 +68,8 @@ const BY_HAND = "Justify it by hand instead.";
 // Today's detail texts of the accounting routers and services, for a backend that does not send
 // a code. First match wins; the order matters (specific before broad).
 const BY_TEXT: Array<[RegExp, string]> = [
+  [/^type at least 2 characters$/i, "Type at least two characters to search."],
+  [/^type at most 80 characters$/i, "Shorten your search to eighty characters or fewer."],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
   [/has a newer confirmation/i, BY_CODE.newer_entry_first],
