@@ -4,7 +4,7 @@
  */
 
 export const IGNORE_NOTE =
-  "Only for money that is not a client's payment (a refund, a move between our accounts). A client's payment left here keeps the case waiting. You can put it back from Done today \u203A Linked and ignored.";
+  "Moves no money and marks no invoice. It leaves your to-do list with this label. You can put it back from Done today › Linked and ignored.";
 
 export const SET_ASIDE_NOTE =
   "For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can put it back from Done today › Linked and ignored.";

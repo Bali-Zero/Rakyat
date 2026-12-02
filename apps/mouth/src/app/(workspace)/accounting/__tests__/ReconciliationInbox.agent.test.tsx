@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountingApi,
@@ -96,7 +96,7 @@ const renderInbox = (period?: AccountingPeriod) => {
 describe("the agent's tab on the accounting page", () => {
   it("is hidden without a label and nothing is fetched", async () => {
     renderInbox();
-    await screen.findByText("ROW RED");
+    await screen.findAllByText("ROW RED");
     expect(screen.queryByTestId("cc-tab-agent")).toBeNull();
     expect(api.getAgentChannel).not.toHaveBeenCalled();
   });
@@ -226,7 +226,7 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
   });
 
-  it("Set aside from Ignore's form, open the agent tab, Undo from the toast: the transfer leaves the tab's list", async () => {
+  it("Set aside from the classification panel, open the agent tab, Undo from the toast: the transfer leaves the tab's list", async () => {
     api.getSetAsideLabel.mockResolvedValue("AGENT");
     api.setAsideTransaction.mockResolvedValue({} as never);
     api.reopenTransaction.mockResolvedValue({} as never);
@@ -244,9 +244,8 @@ describe("the agent's tab on the accounting page", () => {
       (o?.reconciledStatus === "set_aside" ? asideRows : []) as never,
     );
     renderInbox();
-    await screen.findByText("ROW RED");
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Ignore/ }))[0]);
-    fireEvent.click(await screen.findByRole("button", { name: "Set aside for AGENT instead" }));
+    await screen.findAllByText("ROW RED");
+    fireEvent.click(await screen.findByRole("radio", { name: "Money of AGENT's clients" }));
     fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
     await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(1, "Client of AGENT"));
     asideRows = [aside];
@@ -256,7 +255,7 @@ describe("the agent's tab on the accounting page", () => {
       action: { onClick: () => void };
     };
     asideRows = [];
-    slip.action.onClick();
+    await act(async () => slip.action.onClick());
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.queryByText("ROW ASIDE")).toBeNull());
   });

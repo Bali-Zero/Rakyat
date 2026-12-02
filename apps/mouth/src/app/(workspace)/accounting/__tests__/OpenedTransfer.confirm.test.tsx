@@ -1,5 +1,5 @@
 /**
- * The confirm dialog must paint an opaque panel with colours this app's theme
+ * The payment review must paint an opaque panel with colours this app's theme
  * defines. All names and amounts are invented.
  */
 
@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import { ConfirmModal } from "../_components/ConfirmModal";
+import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { candidate } from "./fixtures";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import {
@@ -24,11 +24,14 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: { confirm: vi.fn() },
 }));
 
-const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+const css = readFileSync(
+  join(process.cwd(), "src/app/(workspace)/accounting/control-centre.css"),
+  "utf8",
+);
 
-function renderModal() {
+function renderPanel() {
   return render(
-    <ConfirmModal
+    <PaymentPanelFixture
       txn={{
         id: 1,
         amount_idr: 500000,
@@ -36,18 +39,15 @@ function renderModal() {
         txn_date: "2026-01-15",
       }}
       candidate={candidate()}
-      onClose={vi.fn()}
-      onConfirmed={vi.fn()}
     />,
   );
 }
 
-describe("ConfirmModal theme", () => {
+describe("Opened transfer theme", () => {
   it("paints the panel with a background variable the theme defines", () => {
-    renderModal();
-    const panel = screen
-      .getByText("Confirm payment match")
-      .closest(".max-w-md") as HTMLElement;
+    renderPanel();
+    const panel = screen.getByRole("region", { name: "Opened transfer" });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(panel).not.toBeNull();
     const bg = Array.from(panel.classList).find((c) =>
       /^bg-\[var\(--[\w-]+\)\]$/.test(c),
@@ -59,7 +59,7 @@ describe("ConfirmModal theme", () => {
 });
 // ── The accountant decides what a difference past the tolerance means ───────
 
-describe("ConfirmModal difference choice", () => {
+describe("Inline difference choice", () => {
   const INVOICE = 1_470_000;
   const lastConfirm = () => vi.mocked(accountingApi.confirm).mock.calls[0][0];
   const render2 = (
@@ -68,7 +68,7 @@ describe("ConfirmModal difference choice", () => {
     historical = false,
   ) =>
     render(
-      <ConfirmModal
+      <PaymentPanelFixture
         txn={{
           id: 7,
           amount_idr: amount,
@@ -80,15 +80,15 @@ describe("ConfirmModal difference choice", () => {
           balance_idr: INVOICE,
           ...over,
         })}
-        onClose={vi.fn()}
-        onConfirmed={vi.fn()}
         historical={historical}
       />,
     );
   const pick = (name: RegExp) =>
     fireEvent.click(screen.getByRole("radio", { name }));
   const button = () =>
-    screen.getByRole("button", { name: /^(Confirm |Choose)/ });
+    screen.getByRole("button", {
+      name: /^(Confirm payment|Choose one above)$/,
+    });
   const send = async () => {
     fireEvent.click(button());
     await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(1));
@@ -99,7 +99,7 @@ describe("ConfirmModal difference choice", () => {
 
   it("short: two options, none selected, confirm disabled and says so", () => {
     render2(1_400_000);
-    expect(screen.getByRole("group")).toHaveTextContent(
+    expect(screen.getByRole("radiogroup")).toHaveTextContent(
       "This transfer is Rp 70.000 less than the invoice.",
     );
     const radios = screen.getAllByRole("radio");
@@ -109,15 +109,12 @@ describe("ConfirmModal difference choice", () => {
     expect(button()).toHaveTextContent("Choose one above");
     // Nobody is promised an email before the accountant has chosen.
     expect(screen.queryByTestId("confirm-email-note")).toBeNull();
-    expect(screen.getByText("New status").nextElementSibling).toHaveTextContent(
-      "—",
-    );
   });
 
   it("short: part payment sends the transfer as partial", async () => {
     render2(1_400_000);
     pick(/Part payment: .*70\.000.* is still owed/);
-    expect(button()).toHaveTextContent("Confirm partial");
+    expect(button()).toHaveTextContent("Confirm payment");
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
       PART_PAYMENT_EMAIL_NOTE,
     );
@@ -131,12 +128,9 @@ describe("ConfirmModal difference choice", () => {
   it("short: paid in full sends the transfer as paid", async () => {
     render2(1_400_000);
     pick(/Paid in full: accept .*70\.000.* less/);
-    expect(button()).toHaveTextContent("Confirm paid");
+    expect(button()).toHaveTextContent("Confirm payment");
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
       CONFIRM_EMAIL_NOTE,
-    );
-    expect(screen.getByText("New status").nextElementSibling).toHaveTextContent(
-      "paid",
     );
     expect(await send()).toMatchObject({
       amount_applied_idr: 1_400_000,
@@ -147,7 +141,7 @@ describe("ConfirmModal difference choice", () => {
 
   it("over: two options, none selected, confirm disabled", () => {
     render2(1_600_000);
-    expect(screen.getByRole("group")).toHaveTextContent(
+    expect(screen.getByRole("radiogroup")).toHaveTextContent(
       "This transfer is Rp 130.000 more than the invoice.",
     );
     const radios = screen.getAllByRole("radio");
@@ -182,12 +176,19 @@ describe("ConfirmModal difference choice", () => {
   });
 
   it("an answer does not carry over to another transfer or another kind of difference", () => {
-    const again = (id: number, amount: number) => (
-      <ConfirmModal
-        txn={{ id, amount_idr: amount, description: "TRF", txn_date: "2026-01-15" }}
-        candidate={candidate({ invoice_amount_idr: INVOICE, balance_idr: INVOICE })}
-        onClose={vi.fn()}
-        onConfirmed={vi.fn()}
+    const again = (id: number, amount: number, invoice = 11) => (
+      <PaymentPanelFixture
+        txn={{
+          id,
+          amount_idr: amount,
+          description: "TRF",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate({
+          invoice_id: invoice,
+          invoice_amount_idr: INVOICE,
+          balance_idr: INVOICE,
+        })}
       />
     );
     const unanswered = () => {
@@ -202,6 +203,12 @@ describe("ConfirmModal difference choice", () => {
     view.rerender(again(8, 1_400_000));
     unanswered();
     pick(/paid in full/i);
+    view.rerender(again(8, 1_400_000, 21));
+    unanswered();
+    pick(/paid in full/i);
+    view.rerender(again(8, 1_400_001, 21));
+    unanswered();
+    pick(/paid in full/i);
     // the difference turns from short to over
     view.rerender(again(8, 1_600_000));
     unanswered();
@@ -214,7 +221,7 @@ describe("ConfirmModal difference choice", () => {
       paid_idr: 6_000_000,
       balance_idr: 4_000_000,
     });
-    expect(screen.getByRole("group")).toHaveTextContent(
+    expect(screen.getByRole("radiogroup")).toHaveTextContent(
       "This transfer is Rp 5.000.000 more than what is left on the invoice.",
     );
   });
@@ -231,6 +238,9 @@ describe("ConfirmModal difference choice", () => {
 
   it("net of withholding there is no question and the request is today's", async () => {
     render2(1_400_000, { likely_withheld: true });
+    expect(screen.getByTestId("cc-opened")).toHaveTextContent(
+      "Withheld tax: Rp 70.000",
+    );
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
     expect(button()).toBeEnabled();
     expect(await send()).toMatchObject({
@@ -254,4 +264,91 @@ describe("ConfirmModal difference choice", () => {
       NO_EMAIL_NOTE,
     );
   });
+});
+
+describe("the request for the reviewed invoice", () => {
+  it.each([
+    ["exact", 500000, {}, null, 500000, "paid", 0, false],
+    ["part payment", 490000, {}, /Part payment/, 490000, "partial", 0, false],
+    [
+      "accepted shortfall",
+      490000,
+      {},
+      /Paid in full/,
+      490000,
+      "paid",
+      0,
+      false,
+    ],
+    ["excess retained", 510000, {}, /Keep the extra/, 510000, "paid", 0, false],
+    ["excess split", 510000, {}, /another invoice/, 500000, "paid", 0, false],
+    [
+      "withheld",
+      490000,
+      { likely_withheld: true },
+      null,
+      490000,
+      "paid",
+      10000,
+      false,
+    ],
+    ["FX", 502000, { fx_tolerance_idr: 3000 }, null, 502000, "paid", 0, false],
+    ["historical", 500000, {}, null, 500000, "paid", 0, true],
+  ] as const)(
+    "%s sends exactly the former dialog payload once on a double click",
+    async (
+      _case,
+      amount,
+      over,
+      choice,
+      applied,
+      status,
+      withheld,
+      historical,
+    ) => {
+      vi.clearAllMocks();
+      let finish!: () => void;
+      vi.mocked(accountingApi.confirm).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({} as never);
+          }),
+      );
+      render(
+        <PaymentPanelFixture
+          txn={{
+            id: 71,
+            amount_idr: amount,
+            description: "TRF CONTOH",
+            txn_date: "2026-01-15",
+          }}
+          candidate={candidate(over)}
+          historical={historical}
+        />,
+      );
+      if (choice) fireEvent.click(screen.getByRole("radio", { name: choice }));
+      expect(accountingApi.confirm).not.toHaveBeenCalled();
+      const button = screen.getByRole("button", { name: "Confirm payment" });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(vi.mocked(accountingApi.confirm).mock.calls).toEqual([
+        [
+          {
+            bank_txn_id: 71,
+            practice_id: 21,
+            invoice_id: 11,
+            amount_applied_idr: applied,
+            new_status: status,
+            payment_method: "bank_transfer",
+            payment_reference: "TRF CONTOH",
+            movement_date: "2026-01-15",
+            pph_withheld_idr: withheld,
+            ...(historical ? { historical: true } : {}),
+          },
+        ],
+      ]);
+      finish();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
 });

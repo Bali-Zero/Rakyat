@@ -15,8 +15,7 @@ import {
   candidate,
   importFixture,
   inboxItem,
-  previewFixture,
-} from "./fixtures";
+  previewFixture, classifyButton } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -319,7 +318,7 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(tab("link"));
-    expect(await screen.findByText("CONTOH TRANSFER TWO")).toBeInTheDocument();
+    expect(await screen.findByTestId("inbox-row-2")).toBeInTheDocument();
     expect(screen.queryByText("CONTOH TRANSFER ONE")).toBeNull();
     expect(screen.getByTestId("inbox-row-2")).toHaveAttribute(
       "aria-current",
@@ -389,7 +388,7 @@ describe("Accounting control centre", () => {
     expect(screen.queryByTestId("cc-done")).toBeNull();
     for (const item of done.items)
       expect(screen.queryByTestId(`done-today-item-${item.txn_id}`)).toBeNull();
-    await within(opened()).findByText("Our invoice");
+    await within(opened()).findByRole("button", {name:"Choose a different invoice"});
   });
 
   it("removes Done today when the route is unavailable", async () => {
@@ -489,7 +488,7 @@ describe("Accounting control centre", () => {
     expect(row).toHaveClass("bg-[var(--cc-sel)]");
     expect(within(row).getByTestId("cc-marker")).toBeInTheDocument();
     fireEvent.click(tab("choose"));
-    await screen.findByText("Which invoice is this payment for?");
+    await screen.findByTestId("cc-cand-11");
     const newlyOpened = screen.getByTestId("inbox-row-3");
     expect(newlyOpened).toHaveAttribute("aria-current", "true");
     const visibleRows = within(
@@ -528,20 +527,21 @@ describe("Accounting control centre", () => {
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
   });
 
-  it("shows the band and pair view with every reason", async () => {
+  it("shows the heading and suggested invoice with every reason", async () => {
     renderCentre();
     await ready();
     expect(
-      await screen.findByText("One invoice matches this transfer"),
+      await screen.findByRole("heading", {name:"Money received"}),
     ).toBeInTheDocument();
     const pair = opened();
-    await within(pair).findByText("Our invoice");
-    expect(pair).toHaveTextContent("From the bank");
+    await within(pair).findByRole("button", {name:"Choose a different invoice"});
+    expect(pair).toHaveTextContent("CONTOH PEMBAYAR");
     expect(pair).toHaveTextContent("Rp12.500.000");
-    expect(pair).toHaveTextContent("Received Mon 16 Nov 2026");
-    expect(within(pair).getByText("=")).toBeInTheDocument();
+    expect(pair).toHaveTextContent("Mon 16 Nov");
+    expect(screen.queryByTestId("cc-band")).toBeNull();
     expect(pair).toHaveTextContent("Rp12.400.000");
-    expect(pair).toHaveTextContent("Example service · issued 6 Nov");
+    expect(pair).toHaveTextContent("Example service");
+    expect(pair).toHaveTextContent("Issued 6 Nov");
     expect(pair).toHaveTextContent(
       "same amount · number in memo · same client",
     );
@@ -549,35 +549,15 @@ describe("Accounting control centre", () => {
 
     fireEvent.click(tab("link"));
     const alreadyPaidPair = opened();
-    await within(alreadyPaidPair).findByText("Our invoice");
-    expect(alreadyPaidPair).toHaveTextContent("Already paid");
+    await within(alreadyPaidPair).findByRole("button", {name:"Choose a different invoice"});
+    expect(alreadyPaidPair).toHaveTextContent("Already marked paid");
     expect(alreadyPaidPair.querySelector('[data-glyph="tick"]')).not.toBeNull();
   });
 
-  it.each([
-    ["confirm", "One invoice matches this transfer", "confirm", "cc-s-confirm"],
-    ["link", "This payment looks already recorded", "link", "cc-s-link"],
-    ["choose", "Which invoice is this payment for?", "choose", "cc-s-choose"],
-    ["nomatch", "No invoice has this amount", "nomatch", "cc-s-nomatch"],
-  ])(
-    "pins the %s band title, glyph and situation class",
-    async (key, title, glyph, situationClass) => {
-      renderCentre();
-      await ready();
-      fireEvent.click(tab(key));
-      const band = await screen.findByTestId("cc-band");
-      expect(band).toHaveTextContent(title);
-      expect(band).toHaveClass(
-        "flex",
-        "h-16",
-        "flex-none",
-        "items-center",
-        "gap-3.5",
-        "px-7",
-        "bg-[var(--cc-solid)]",
-        "text-[var(--cc-on)]",
-      );
-      expect(band.querySelector(`[data-glyph="${glyph}"]`)).not.toBeNull();
+  it.each(["confirm","link","choose","nomatch"])("keeps the %s situation palette on the transfer list and panel", async key => {
+      renderCentre(); await ready(); fireEvent.click(tab(key));
+      const situationClass = "cc-s-" + key;
+      expect(screen.queryByTestId("cc-band")).toBeNull();
       expect(opened()).toHaveClass(situationClass);
       expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass(
         situationClass,
@@ -585,13 +565,13 @@ describe("Accounting control centre", () => {
     },
   );
 
-  it("opens the table without a request when Choose another is clicked", async () => {
+  it("opens the table without a request when Choose a different invoice is clicked", async () => {
     renderCentre();
     await ready();
-    await screen.findByText("One invoice matches this transfer");
+    await screen.findByRole("button", {name:"Choose a different invoice"});
     const calls = api.getMatchCandidates.mock.calls.length;
     fireEvent.click(
-      await screen.findByRole("button", { name: "Choose another" }),
+      await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
     expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(calls);
@@ -601,7 +581,7 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Choose another" }),
+      await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
     const row = screen.getByTestId("cc-cand-11");
     expect(row).toHaveTextContent("INV-000000-00001");
@@ -614,9 +594,9 @@ describe("Accounting control centre", () => {
     const otherYearRow = screen.getByTestId("cc-cand-13");
     expect(within(otherYearRow).getByText("6 Nov 2025")).toBeInTheDocument();
     fireEvent.click(tab("link"));
-    await screen.findByText("This payment looks already recorded");
+    await screen.findByRole("button",{name:"Link payment"});
     fireEvent.click(
-      await screen.findByRole("button", { name: "Choose another" }),
+      await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
     expect(screen.getByTestId("cc-cand-12")).toHaveTextContent(
       "No invoice number",
@@ -627,7 +607,7 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(tab("choose"));
-    await screen.findByText("Which invoice is this payment for?");
+    await screen.findByTestId("cc-cand-11");
     const primary = await screen.findByRole("button", {
       name: "Confirm payment",
     });
@@ -635,6 +615,7 @@ describe("Accounting control centre", () => {
     fireEvent.click(
       within(screen.getByTestId("cc-cand-11")).getByRole("radio"),
     );
+    fireEvent.click(screen.getByRole("radio", {name:/Part payment/}));
     expect(
       screen.getByRole("button", { name: "Confirm payment" }),
     ).toBeEnabled();
@@ -653,7 +634,7 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(tab("choose"));
-    await screen.findByText("Which invoice is this payment for?");
+    await screen.findByTestId("cc-cand-11");
     fireEvent.click(
       within(screen.getByTestId("cc-cand-12")).getByRole("radio"),
     );
@@ -668,12 +649,13 @@ describe("Accounting control centre", () => {
     fireEvent.click(
       within(screen.getByTestId("cc-cand-11")).getByRole("radio"),
     );
+    fireEvent.click(screen.getByRole("radio", {name:/Part payment/}));
     expect(
       screen.getByRole("button", { name: "Confirm payment" }),
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
-        "Confirming records this payment on the practice, the invoice and the cashout. You can undo it today from Done today. Paid in full, a case waiting for payment moves to On Process.",
+        "A part payment leaves the invoice open for the rest. You can undo it today from Done today.",
       ),
     ).toBeInTheDocument();
   });
@@ -682,20 +664,15 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(tab("nomatch"));
-    expect(await screen.findByText("Nothing found")).toBeInTheDocument();
-    expect(opened()).toHaveTextContent("≠");
-    expect(opened()).toHaveTextContent("Our side");
-    expect(opened()).toHaveTextContent("No open or paid invoice of Rp500.000.");
-    expect(opened()).toHaveTextContent(
-      "If it is not a client payment, ignore it with a reason.",
-    );
+    expect(await screen.findByText("No open invoice fits this amount.")).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup",{name:"What is this money?"})).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
         IGNORE_NOTE,
       ),
     ).toBeInTheDocument();
     const ignoreWithReason = screen.getByRole("button", {
-      name: "Ignore with a reason",
+      name: "Save",
     });
     expect(ignoreWithReason).toHaveClass(
       "inline-flex",
@@ -713,24 +690,24 @@ describe("Accounting control centre", () => {
       "text-[var(--cc-act-on)]",
       "disabled:opacity-50",
     );
-    fireEvent.click(ignoreWithReason);
+    expect(ignoreWithReason).toBeDisabled();
     expect(screen.getByTestId("cc-ignore-form")).toBeInTheDocument();
   });
 
-  it("wraps Skip for now and disables it for a single row", async () => {
+  it("wraps Not sure, skip and disables it for a single row", async () => {
     renderCentre();
     await ready();
     fireEvent.click(tab("choose"));
-    await screen.findByText("Which invoice is this payment for?");
-    expect(screen.getByRole("button", { name: "Skip for now" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    await screen.findByTestId("cc-cand-11");
+    expect(screen.getByRole("button", { name: "Not sure, skip" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Not sure, skip" }));
     await waitFor(() =>
       expect(screen.getByTestId("inbox-row-5")).toHaveAttribute(
         "aria-current",
         "true",
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Not sure, skip" }));
     await waitFor(() =>
       expect(screen.getByTestId("inbox-row-3")).toHaveAttribute(
         "aria-current",
@@ -739,20 +716,20 @@ describe("Accounting control centre", () => {
     );
     fireEvent.click(tab("nomatch"));
     expect(
-      await screen.findByRole("button", { name: "Skip for now" }),
+      await screen.findByRole("button", { name: "Not sure, skip" }),
     ).toBeDisabled();
   });
 
-  it("disables TABLE VIEW Skip for now with one row", async () => {
+  it("disables TABLE VIEW Not sure, skip with one row", async () => {
     api.getReconciliationInbox.mockResolvedValue([rows()[2]]);
     renderCentre();
-    await screen.findByText("CONTOH TRANSFER THREE");
+    await screen.findByTestId("inbox-row-3");
     expect(
-      await screen.findByRole("button", { name: "Skip for now" }),
+      await screen.findByRole("button", { name: "Not sure, skip" }),
     ).toBeDisabled();
   });
 
-  it("forgets Choose another when another transfer opens", async () => {
+  it("forgets Choose a different invoice when another transfer opens", async () => {
     const second = inboxItem({
       ...rows()[0],
       txn_id: 6,
@@ -766,7 +743,7 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Choose another" }),
+      await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
     expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("inbox-row-6"));
@@ -776,12 +753,12 @@ describe("Accounting control centre", () => {
       expect(api.getMatchCandidates).toHaveBeenLastCalledWith(1),
     );
     const pairAgain = opened();
-    await within(pairAgain).findByText("Our invoice");
-    expect(pairAgain).toHaveTextContent("From the bank");
-    expect(pairAgain).toHaveTextContent("Received Mon 16 Nov 2026");
+    await within(pairAgain).findByRole("button", {name:"Choose a different invoice"});
+    expect(pairAgain).toHaveTextContent("CONTOH PEMBAYAR");
+    expect(pairAgain).toHaveTextContent("Mon 16 Nov");
     expect(pairAgain).toHaveTextContent("Rp12.400.000");
     expect(
-      within(pairAgain).getByRole("button", { name: "Choose another" }),
+      within(pairAgain).getByRole("button", { name: "Choose a different invoice" }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("cc-cand-11")).toBeNull();
     expect(screen.queryByTestId("cc-cand-13")).toBeNull();
@@ -1009,11 +986,12 @@ describe("Accounting control centre", () => {
     fireEvent.click(tab("confirm"));
     expect(tab("confirm")).toHaveAttribute("aria-selected", "true");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
-    fireEvent.change(screen.getByLabelText("Reason for ignoring"), {
+    fireEvent.click(await classifyButton());
+    fireEvent.click(screen.getByRole("radio",{name:"Bank interest or other"}));
+    fireEvent.change(screen.getByLabelText("Note (optional)"), {
       target: { value: "example reason one" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Ignore transfer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.ignoreTransaction).toHaveBeenCalledTimes(1));
     await waitFor(() => {
       expect(tab("link")).toHaveAttribute("aria-selected", "true");
@@ -1024,11 +1002,12 @@ describe("Accounting control centre", () => {
     });
     expect(opened()).toHaveTextContent("CONTOH TRANSFER TWO");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
-    fireEvent.change(screen.getByLabelText("Reason for ignoring"), {
+    fireEvent.click(await classifyButton());
+    fireEvent.click(screen.getByRole("radio",{name:"Bank interest or other"}));
+    fireEvent.change(screen.getByLabelText("Note (optional)"), {
       target: { value: "example reason two" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Ignore transfer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.ignoreTransaction).toHaveBeenCalledTimes(2));
     expect(await screen.findByTestId("cc-calm")).toBeInTheDocument();
     expect(screen.queryByTestId("cc-opened")).toBeNull();
@@ -1110,55 +1089,12 @@ describe("Accounting control centre", () => {
     }
   });
 
-  it("pins nowrap buttons, footer flex sizing and fixed-height scroll classes", async () => {
-    renderCentre();
-    await ready();
-    await screen.findByTestId("cc-foot");
-    const expectPinnedButtons = (testId: string) => {
-      const container = screen.getByTestId(testId);
-      for (const button of within(container).getAllByRole("button"))
-        expect(button).toHaveClass("shrink-0", "whitespace-nowrap");
-    };
-    expectPinnedButtons("cc-header");
-    expectPinnedButtons("cc-opened");
-    expectPinnedButtons("cc-foot");
-    const foot = screen.getByTestId("cc-foot");
-    expect(foot.firstElementChild).toHaveClass("flex-1", "min-w-0");
-    expect(foot.lastElementChild).toHaveClass("flex-none");
-
-    fireEvent.click(screen.getByRole("button", { name: "Choose another" }));
-    expectPinnedButtons("cc-opened");
-
-    fireEvent.click(tab("nomatch"));
-    await screen.findByText("Nothing found");
-    expectPinnedButtons("cc-opened");
-
-    api.getMatchCandidates.mockRejectedValueOnce(
-      new Error("candidate failure"),
-    );
-    fireEvent.click(tab("link"));
-    await screen.findByText("Could not load the invoices for this transfer.");
-    expectPinnedButtons("cc-opened");
-
-    fireEvent.click(tab("confirm"));
-    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
-    await screen.findByTestId("cc-ignore-form");
-    expectPinnedButtons("cc-opened");
-    expect(screen.getByTestId("cc-work")).toHaveClass(
-      "grid-cols-1",
-      "md:h-[550px]",
-      "md:grid-cols-[344px_minmax(0,1fr)]",
-      "md:grid-rows-[minmax(0,1fr)]",
-    );
-    expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass(
-      "min-h-0",
-      "overflow-y-auto",
-    );
-    expect(screen.getByTestId("cc-scroll")).toHaveClass(
-      "min-h-0",
-      "flex-1",
-      "overflow-y-auto",
-    );
+  it("lets the page scroll and stacks footer controls until desktop", async () => {
+    renderCentre(); await ready(); await screen.findByRole("button",{name:"Choose a different invoice"});
+    expect(opened().className).not.toMatch(/overflow-hidden|max-h-|h-\[/);
+    expect(screen.getByTestId("cc-work").className).not.toContain("550px");
+    expect(screen.queryByTestId("cc-scroll")).toBeNull();
+    expect(screen.getByTestId("cc-foot").firstElementChild).toHaveClass("flex-col","md:flex-row","md:flex-wrap","md:justify-end");
   });
 
   it("pins calm and day-one art and button classes", async () => {
@@ -1180,32 +1116,11 @@ describe("Accounting control centre", () => {
       expect(button).toHaveClass("shrink-0", "whitespace-nowrap");
   });
 
-  it("uses mock glyphs in tabs, band, footer, header and cash-out card", async () => {
-    renderCentre();
-    await ready();
-    await screen.findByTestId("cc-foot");
-    expect(
-      screen.getByTestId("cc-band").querySelector('[data-glyph="confirm"]'),
-    ).not.toBeNull();
-    expect(
-      screen.getByTestId("cc-foot").querySelector('[data-glyph="lock"]'),
-    ).not.toBeNull();
-    expect(
-      screen.getByTestId("cc-header").querySelector('[data-glyph="upload"]'),
-    ).not.toBeNull();
-    expect(
-      screen.getByTestId("cc-cashout-card").querySelector('[data-glyph="out"]'),
-    ).not.toBeNull();
-    fireEvent.click(tab("link"));
-    await screen.findByText("This payment looks already recorded");
-    expect(
-      screen.getByTestId("cc-foot").querySelector('[data-glyph="undo"]'),
-    ).not.toBeNull();
-    fireEvent.click(tab("nomatch"));
-    await screen.findByText("Nothing found");
-    expect(
-      screen.getByTestId("cc-foot").querySelector('[data-glyph="undo"]'),
-    ).not.toBeNull();
+  it("uses the existing glyphs in the suggestion, header and cash-out card", async () => {
+    renderCentre(); await ready(); await screen.findByRole("button",{name:"Choose a different invoice"});
+    expect(opened().querySelector('[data-glyph="tick"]')).not.toBeNull();
+    expect(screen.getByTestId("cc-header").querySelector('[data-glyph="upload"]')).not.toBeNull();
+    expect(screen.getByTestId("cc-cashout-card").querySelector('[data-glyph="out"]')).not.toBeNull();
   });
 
   it("renders cc-more with only the cash-out card", async () => {
@@ -1220,9 +1135,9 @@ describe("Accounting control centre", () => {
     renderCentre();
     await ready();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Choose another" }),
+      await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
-    expect(screen.getByTestId("cc-cand-11")).toHaveClass("min-h-10", "py-1");
-    expect(screen.getByTestId("cc-reasons-11")).toHaveClass("leading-4");
+    expect(screen.getByTestId("cc-cand-11")).toHaveClass("min-h-11", "py-3");
+    expect(screen.getByTestId("cc-reasons-11")).toHaveClass("col-start-2","text-xs");
   });
 });

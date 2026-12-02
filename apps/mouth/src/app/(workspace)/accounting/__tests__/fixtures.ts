@@ -1,3 +1,5 @@
+import { screen, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
 import type {
   BankStatementImportResponse,
   MatchCandidate,
@@ -75,3 +77,12 @@ export const candidate = (
   likely_withheld: false,
   ...over,
 });
+
+/** The classification button once it can be clicked: it is disabled until the candidates load. */
+export async function classifyButton() {
+  const button = await screen.findByRole("button", {
+    name: "Not a client payment",
+  });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}

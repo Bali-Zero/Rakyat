@@ -1,0 +1,312 @@
+import { useRef, useState } from "react";
+import { Money } from "@balizero/core";
+import { useToast } from "@/components/ui/toast";
+import { logger } from "@/lib/logger";
+import {
+  accountingApi,
+  type ReconciliationInboxItem,
+  type MatchCandidate,
+} from "@/lib/api/workspace/accounting.api";
+import {
+  accountingMessage,
+  CONFIRM_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
+  NO_EMAIL_NOTE,
+} from "./accountingMessages";
+import { candidateIdentityParts } from "./CandidateIdentity";
+import { fxTolerance } from "./fxDifference";
+import { useUndoToast } from "./useUndoToast";
+
+type DifferenceChoice = "partial" | "accepted" | "another" | "keep";
+
+/** A difference past the tolerance that the accountant decides: short (not net of PPh23) or over. */
+function differenceKind(
+  transfer: number,
+  balance: number,
+  tol: number,
+  withheld: boolean | undefined,
+): "short" | "over" | null {
+  if (!withheld && balance - transfer > tol) return "short";
+  if (transfer - balance > tol) return "over";
+  return null;
+}
+
+export type DifferenceAnswer = { question: string; choice: DifferenceChoice };
+
+export function paymentReview(
+  item: ReconciliationInboxItem,
+  candidate: MatchCandidate,
+  answer: DifferenceAnswer | null,
+) {
+  const txn = {
+    id: item.txn_id,
+    amount_idr: item.amount_idr - (item.applied_idr ?? 0),
+    description: item.description,
+    txn_date: item.txn_date,
+  };
+  const paid = candidate.paid_idr ?? 0;
+  const balance = candidate.balance_idr ?? candidate.invoice_amount_idr - paid;
+  // A transfer within the FX band of the balance (exchange rate, bank charges) is applied whole:
+  // nothing stays in the inbox.
+  const tol = fxTolerance(candidate);
+  // Past the tolerance the accountant says what the difference means; the panel never decides.
+  const kind = differenceKind(
+    txn.amount_idr,
+    balance,
+    tol,
+    candidate.likely_withheld,
+  );
+  // The answer belongs to the question it was given to: another transfer, invoice, amount or kind
+  // of difference starts unanswered, even if the panel is not remounted.
+  const question = [
+    txn.id,
+    candidate.invoice_id,
+    txn.amount_idr,
+    balance,
+    kind,
+  ].join(":");
+  const decided =
+    kind !== null && answer?.question === question ? answer.choice : null;
+  const pending = kind !== null && decided === null;
+  const keepsExtra = decided === "keep";
+  const applied = kind === "over" && !keepsExtra ? balance : txn.amount_idr;
+  // Before a choice nothing is left in the inbox and nothing is applied yet: the panel shows only
+  // the difference.
+  const shown = pending ? txn.amount_idr : applied;
+  const excess = pending ? 0 : txn.amount_idr - applied;
+  const delta = shown - balance;
+  // A transfer net of PPh23 withholding (delta < 0 but flagged likely_withheld)
+  // still SETTLES the invoice — the withheld tax is recorded separately, not a
+  // shortfall. A genuine underpayment (short, NOT withholding) is the accountant's choice.
+  const newStatus: "paid" | "partial" | null = pending
+    ? null
+    : kind === "short"
+      ? decided === "partial"
+        ? "partial"
+        : "paid"
+      : "paid";
+  const gap = Math.abs(txn.amount_idr - balance);
+  return {
+    txn,
+    candidate,
+    paid,
+    balance,
+    kind,
+    question,
+    decided,
+    pending,
+    applied,
+    excess,
+    delta,
+    newStatus,
+    gap,
+  };
+}
+
+type Review = ReturnType<typeof paymentReview>;
+export function useConfirmPayment() {
+  const { success, error } = useToast();
+  const undoToast = useUndoToast();
+  const inFlight = useRef(false);
+  const [failure, setFailure] = useState<{
+    question: string;
+    message: string;
+  } | null>(null);
+
+  async function confirm(
+    review: Review,
+    historical: boolean,
+    exclusive: (write: () => Promise<unknown>) => Promise<unknown>,
+    onConfirmed: () => void,
+    onUndo?: () => unknown,
+  ) {
+    const { txn, candidate, applied, newStatus, kind, delta, question } =
+      review;
+    if (inFlight.current || newStatus === null) return;
+    inFlight.current = true;
+    try {
+      await exclusive(async () => {
+        setFailure(null);
+        const identity = candidateIdentityParts(candidate);
+        try {
+          await accountingApi.confirm({
+            bank_txn_id: txn.id,
+            practice_id: candidate.practice_id,
+            invoice_id: candidate.invoice_id,
+            amount_applied_idr: applied,
+            new_status: newStatus ?? "paid",
+            payment_method: "bank_transfer",
+            payment_reference: txn.description ?? undefined,
+            movement_date: txn.txn_date,
+            pph_withheld_idr:
+              candidate.likely_withheld && kind !== "over" ? -delta : 0,
+            ...(historical ? { historical: true } : {}),
+          });
+          const what = `${identity.number ? `${identity.number} · ` : ""}${candidate.client_name} marked ${newStatus ?? "paid"}`;
+          if (onUndo) undoToast("Payment confirmed", "Undo", onUndo, what);
+          else success("Payment confirmed", what);
+          onConfirmed();
+        } catch (err) {
+          const sentence = accountingMessage(err);
+          setFailure({ question, message: sentence });
+          error("Confirm failed", sentence);
+          logger.error(
+            `accounting confirm failed txn=${txn.id} inv=${candidate.invoice_id}`,
+            {},
+            err as Error,
+          );
+        }
+      });
+    } finally {
+      inFlight.current = false;
+    }
+  }
+  return { confirm, failure };
+}
+
+export function PaymentNote({
+  review,
+  historical,
+}: {
+  review: Review | null;
+  historical: boolean;
+}) {
+  const part = review?.newStatus === "partial";
+  // Before an invoice is picked, or before the difference is answered, only a payment recorded
+  // without emails can already say who is emailed.
+  const undecided = review === null || review.pending;
+  return (
+    <>
+      {review === null
+        ? "Pick the invoice this money pays for, or say what this money is."
+        : review.pending
+          ? "Say above what the difference means, then confirm."
+          : part
+            ? "A part payment leaves the invoice open for the rest."
+            : historical
+              ? "Marks the invoice paid."
+              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}{" "}
+      {(historical || !undecided) && (
+        <span data-testid="confirm-email-note">
+          {historical
+            ? NO_EMAIL_NOTE
+            : part
+              ? PART_PAYMENT_EMAIL_NOTE
+              : CONFIRM_EMAIL_NOTE}
+        </span>
+      )}
+      {!undecided && " You can undo it today from Done today."}
+    </>
+  );
+}
+
+export function PaymentDifference({
+  review,
+  locked,
+  onAnswer,
+}: {
+  review: Review;
+  locked: boolean;
+  onAnswer: (answer: DifferenceAnswer) => void;
+}) {
+  const {
+    kind,
+    paid,
+    gap,
+    question,
+    decided,
+    candidate,
+    excess,
+    applied,
+    balance,
+  } = review;
+  return (
+    <>
+      {paid > 0 && (
+        <p className="text-sm text-[var(--cc-tx-2)]">
+          Already paid <Money value={paid} /> · Remaining{" "}
+          <Money value={balance} />
+        </p>
+      )}
+      {candidate.likely_withheld && (
+        <p className="text-sm text-[var(--cc-tx-2)]">
+          Looks net of PPh23 withholding — the delta is recorded as withheld
+          tax.
+          {review.delta < 0 && (
+            <>
+              {" "}
+              Withheld tax: <Money value={-review.delta} />.
+            </>
+          )}
+        </p>
+      )}
+      {kind !== null && (
+        <fieldset
+          role="radiogroup"
+          aria-labelledby="cc-difference"
+          className="min-w-0 space-y-2 rounded-xl bg-[var(--cc-wash)] p-4 text-sm"
+        >
+          <legend id="cc-difference" className="font-medium">
+            This transfer is <Money value={gap} />{" "}
+            {kind === "short" ? "less" : "more"} than{" "}
+            {paid > 0 ? "what is left on the invoice" : "the invoice"}.
+          </legend>
+          {(kind === "short"
+            ? ([
+                [
+                  "partial",
+                  <>
+                    Part payment: <Money value={gap} /> is still owed.
+                  </>,
+                ],
+                [
+                  "accepted",
+                  <>
+                    Paid in full: accept <Money value={gap} /> less.
+                  </>,
+                ],
+              ] as const)
+            : ([
+                [
+                  "another",
+                  <>
+                    The extra is for another invoice: <Money value={gap} />{" "}
+                    stays in the inbox to be matched.
+                  </>,
+                ],
+                [
+                  "keep",
+                  <>
+                    Keep the extra with this payment: nothing stays in the
+                    inbox.
+                  </>,
+                ],
+              ] as const)
+          ).map(([value, label]) => (
+            <label key={value} className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="difference-choice"
+                value={value}
+                checked={decided === value}
+                onChange={() => onAnswer({ question, choice: value })}
+                disabled={locked}
+                className="mt-1"
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {excess > 0 && (
+        <p
+          className="text-sm text-[var(--state-warning)]"
+          data-testid="inbox-excess"
+        >
+          Applied here: <Money value={applied} />. <Money value={excess} />{" "}
+          stays in the inbox to be matched.
+        </p>
+      )}
+    </>
+  );
+}

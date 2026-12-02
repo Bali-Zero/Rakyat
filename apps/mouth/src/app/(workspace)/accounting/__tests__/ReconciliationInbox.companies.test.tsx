@@ -12,7 +12,7 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { companyStatus } from "../_components/CompanyStrip";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
-import { candidate, inboxItem, previewFixture, importFixture } from "./fixtures";
+import { candidate, inboxItem, previewFixture, importFixture, classifyButton } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -141,7 +141,7 @@ describe("the companies strip", () => {
       .mockResolvedValueOnce(previewFixture());
     api.importBankStatement.mockResolvedValue(importFixture());
     renderInbox();
-    await screen.findByText("SATU A");
+    await screen.findAllByText("SATU A");
     fireEvent.click(card("co_dua"));
     api.getReconciliationInbox.mockClear();
     api.getBankTransactions.mockClear();
@@ -168,7 +168,7 @@ describe("the companies strip", () => {
     delete response.import.company;
     api.importBankStatement.mockResolvedValue(response);
     renderInbox();
-    await screen.findByText("SATU A");
+    await screen.findAllByText("SATU A");
     fireEvent.click(card("co_dua"));
     api.getReconciliationInbox.mockClear();
     api.getBankTransactions.mockClear();
@@ -201,13 +201,13 @@ describe("the companies strip", () => {
 
   it("shows only the chosen company's transfers, and all again on a second click", async () => {
     renderInbox();
-    await screen.findByText("SATU A");
+    await screen.findAllByText("SATU A");
     expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("2");
     fireEvent.click(card("co_dua"));
     expect(card("co_dua")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("1");
-    expect(screen.getByText("DUA A")).toBeInTheDocument();
-    expect(screen.queryByText("SATU A")).not.toBeInTheDocument();
+    expect(screen.getAllByText("DUA A").length).toBeGreaterThan(0);
+    expect(screen.queryAllByText("SATU A")).toHaveLength(0);
     expect(screen.getByTestId("cc-tab-nomatch")).toBeDisabled();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
       "PT CONTOH DUA: bank data through",
@@ -219,7 +219,7 @@ describe("the companies strip", () => {
 
   it("a company with no statement shows nothing to work on and says so", async () => {
     renderInbox();
-    await screen.findByText("SATU A");
+    await screen.findAllByText("SATU A");
     fireEvent.click(card("co_tiga"));
     expect(screen.queryByTestId("cc-work")).not.toBeInTheDocument();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
@@ -229,18 +229,16 @@ describe("the companies strip", () => {
 
   it("reloads the companies after an action, so their counts follow", async () => {
     renderInbox();
-    await screen.findByText("SATU A");
+    await screen.findAllByText("SATU A");
     fireEvent.click(card("co_dua"));
     const before = api.getCompanies.mock.calls.length;
-    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
-    fireEvent.change(screen.getByLabelText("Reason for ignoring"), {
-      target: { value: "not a client payment" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Ignore transfer" }));
+    fireEvent.click(await classifyButton());
+    fireEvent.click(screen.getByRole("radio", { name: "Bank interest or other" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(api.ignoreTransaction).toHaveBeenCalledWith({
         bank_txn_id: 3,
-        reason: "not a client payment",
+        reason: "Bank interest or other",
       }),
     );
     await waitFor(() =>
@@ -305,6 +303,7 @@ describe("the companies strip, corrections of the gate rounds", () => {
     ]);
     let finishPreview!: (report: ReturnType<typeof previewFixture>) => void;
     api.previewBankStatement.mockReturnValueOnce(new Promise((resolve) => { finishPreview = resolve; }));
+    api.confirm.mockReturnValueOnce(new Promise(() => {}) as never);
     renderInbox();
     await screen.findByTestId("inbox-row-1");
     fireEvent.click(card("co_satu"));
@@ -312,7 +311,7 @@ describe("the companies strip, corrections of the gate rounds", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Confirm payment" }),
     );
-    await screen.findByText("Confirm payment match");
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     for (const key of ["all", "co_satu", "co_dua", "co_tiga"])
       expect(card(key)).toBeDisabled();
     fireEvent.click(card("co_dua"));
@@ -326,13 +325,13 @@ describe("the companies strip, corrections of the gate rounds", () => {
     expect(screen.getByText(/^Already in Kita/)).toBeVisible();
     expect(card("co_satu")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("inbox-row-1")).toHaveAttribute("aria-current", "true");
-    expect(screen.getByText("Confirm payment match")).toBeVisible();
+    expect(api.confirm).toHaveBeenCalledTimes(1);
     expect(api.getReconciliationInbox).not.toHaveBeenCalled();
     expect(api.getBankTransactions).not.toHaveBeenCalled();
     expect(api.getCompanies).not.toHaveBeenCalled();
   });
 
-  it("another transfer cannot be opened while the confirm dialog is open", async () => {
+  it("another transfer cannot be opened while confirmation is pending", async () => {
     const pick = candidate({ invoice_id: 11, practice_id: 21 });
     api.getReconciliationInbox.mockResolvedValue(
       [1, 2].map((txn_id) =>
@@ -346,12 +345,13 @@ describe("the companies strip, corrections of the gate rounds", () => {
         }),
       ),
     );
-    api.confirm.mockResolvedValue({} as never);
+    api.confirm.mockReturnValueOnce(new Promise(() => {}) as never);
     renderInbox();
+    await screen.findByRole("button", {name:"Choose a different invoice"});
     fireEvent.click(
       await screen.findByRole("button", { name: "Confirm payment" }),
     );
-    await screen.findByText("Confirm payment match");
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("inbox-row-1")).toHaveAttribute(
       "aria-current",
       "true",
@@ -363,9 +363,6 @@ describe("the companies strip, corrections of the gate rounds", () => {
     );
     expect(screen.getByTestId("inbox-row-2")).not.toHaveAttribute(
       "aria-current",
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Confirm (paid|partial)$/ }),
     );
     await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     expect(api.confirm.mock.calls[0][0].bank_txn_id).toBe(1);
@@ -399,11 +396,9 @@ describe("the companies strip, corrections of the gate on the spec", () => {
     );
     renderInbox();
     await screen.findAllByText("SATU A");
-    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
-    fireEvent.change(screen.getByLabelText("Reason for ignoring"), {
-      target: { value: "not a client payment" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Ignore transfer" }));
+    fireEvent.click(await classifyButton());
+    fireEvent.click(screen.getByRole("radio", { name: "Bank interest or other" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.ignoreTransaction).toHaveBeenCalledTimes(1));
     const opened = api.ignoreTransaction.mock.calls[0][0].bank_txn_id;
     for (const key of ["all", "co_satu", "co_dua", "co_tiga"])
