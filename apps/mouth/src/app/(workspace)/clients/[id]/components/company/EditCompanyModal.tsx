@@ -144,8 +144,13 @@ export function EditCompanyModal({
 
     setIsSaving(true);
     try {
-      await api.crm.updateCompany(companyId, updates);
-      toast.success("Company updated");
+      const updated = await api.crm.updateCompany(companyId, updates);
+      const warning = updated?.warnings?.[0];
+      if (warning) {
+        toast.warning("Company updated", { description: warning.message });
+      } else {
+        toast.success("Company updated");
+      }
       onSave();
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : null;
