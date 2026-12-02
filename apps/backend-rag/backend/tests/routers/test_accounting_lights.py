@@ -10,7 +10,8 @@ import logging
 import time
 from datetime import date, datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, call, patch
 
 import asyncpg
 import pytest
@@ -335,7 +336,13 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
     open_pool = [_inv(11, "Contoh Klien"), _inv(12, "Orang Lain")]
     recorded_pool = [_inv(21, "Pembayar Lain", 7_000_000)]
     _inbox_conn(mock_db_pool, txns, open_pool, recorded_pool)
-    resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=True)
+    ) as check:
+        resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    check.assert_awaited_once_with(
+        mock_db_pool[1], invoice_id=21, practice_id=210, transfer_idr=7_000_000
+    )
     assert resp.status_code == 200
     items = resp.json()
     assert [i["txn_id"] for i in items] == [4, 3, 2, 1]  # the query's order is kept (newest first)
@@ -393,6 +400,30 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
         and yellow["open_strong"] == 0
     )
     assert red["suggestion"] is None and red["description"] == "" and red["open_candidates"] == 0
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_recorded_inbox_checks_the_remainder_and_stops_at_the_first_allowed(mock_db_pool, allowed):
+    tx = {**_tx(1, 5_000_000, "TRF Contoh Klien"), "applied_idr": 1_000_000}
+    invoices = [_inv(i, "Contoh Klien") for i in (3, 2, 1)]
+    _inbox_conn(mock_db_pool, [tx], [], invoices)
+    outcomes = [None, SimpleNamespace(allowed=allowed), None]
+    with patch.object(accounting_module, "link_outcome", side_effect=outcomes) as check:
+        response = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert response.status_code == 200
+    (item,) = response.json()
+    assert item["light"] == ("recorded" if allowed else "yellow")
+    suggestion = item["suggestion"]
+    if allowed:
+        assert suggestion["invoice_id"] == 2
+    else:
+        assert suggestion is None
+    assert item["recorded_candidates"] == item["recorded_strong"] == 3
+    checked = (1, 2) if allowed else (1, 2, 3)
+    assert check.await_args_list == [
+        call(mock_db_pool[1], invoice_id=i, practice_id=i * 10, transfer_idr=4_000_000)
+        for i in checked
+    ]
 
 
 def test_inbox_handler_issues_only_selects_and_asks_for_credits_unmatched_newest_first(
@@ -466,8 +497,6 @@ def test_inbox_classification_runs_off_the_event_loop(mock_db_pool, monkeypatch)
 def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
     mock_db_pool, monkeypatch
 ) -> None:
-    from types import SimpleNamespace
-
     async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
         assert (invoice_id, practice_id, transfer_idr) == (21, 210, 4_000_000)
         return SimpleNamespace(

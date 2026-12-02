@@ -326,6 +326,57 @@ async def test_a1_a_second_transfer_for_a_fully_attached_invoice_is_refused(db) 
     )
 
 
+@pytest.mark.parametrize(
+    ("first_full", "fallback"),
+    [(True, False), (False, False), (True, True)],
+    ids=["already-linked", "unattached", "next-free-invoice"],
+)
+async def test_inbox_suggests_only_a_linkable_recorded_invoice(
+    db, monkeypatch, first_full, fallback
+):
+    from dataclasses import replace
+    from unittest.mock import MagicMock
+
+    from backend.app.routers.accounting import companies, reconciliation_inbox
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    conn, _ = db
+    account = "000000000000001"
+    entity = replace(ENTITIES[DEFAULT_ENTITY_KEY], bank_account_number=account)
+    monkeypatch.setitem(ENTITIES, DEFAULT_ENTITY_KEY, entity)
+    await conn.execute(
+        "INSERT INTO bank_statements (source_format, account_number) VALUES ('csv', $1)", account
+    )
+    issued = datetime(2026, 6, 24, tzinfo=timezone.utc)
+    pid, first = await _typed_practice(conn, "paid", type_name=None, number="INV-A", issued=issued)
+    if first_full:
+        await _link(conn, await _bank(conn), pid, first)
+    expected = None if first_full else first
+    if fallback:
+        _, expected = await _typed_practice(
+            conn, "paid", type_name=None, number="INV-B", issued=issued
+        )
+    transfer = await _bank(conn)
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    admin = {"role": "admin", "email": WHO}
+
+    async with conn.transaction(readonly=True):
+        rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
+        counters = await companies(db_pool=pool, current_user=admin)
+
+    (row,) = rows
+    assert (row["txn_id"], row["company_key"]) == (transfer, DEFAULT_ENTITY_KEY)
+    assert row["open_candidates"] == row["open_strong"] == 0
+    assert row["recorded_candidates"] == row["recorded_strong"] == (2 if fallback else 1)
+    if expected is None:
+        assert (row["light"], row["suggestion"]) == ("yellow", None)
+    else:
+        assert row["light"] == "recorded" and row["suggestion"]["invoice_id"] == expected
+    company = next(c for c in counters if c["key"] == DEFAULT_ENTITY_KEY)
+    assert company["to_reconcile"] == len(rows) == 1
+
+
 async def test_a1_two_part_transfers_are_accepted(db) -> None:
     conn, _ = db
     pid, iid = await _practice(conn, "paid")
