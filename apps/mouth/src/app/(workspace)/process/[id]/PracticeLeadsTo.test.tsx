@@ -3729,6 +3729,41 @@ describe("opening a link", () => {
       });
     });
 
+    it("a 403 whose detail is text, as the live route sends it: the same sentence, the block reads again, the form and its request_id stay", async () => {
+      const write = await held();
+      apiMock.get.mockResolvedValue(OPEN_READ());
+      await act(async () =>
+        write.reject(new ApiError("Forbidden", 403, { detail: "Forbidden" })),
+      );
+      await settled();
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
+      expect(getsOf()).toBe(2);
+      expect(screen.getByTestId("leads-to-open-form")).toBeTruthy();
+      await userEvent.click(openIt());
+      expect(ids()).toEqual([uuidOf(1), uuidOf(1)]);
+    });
+
+    it.each([
+      ["a 403", () => forbidden()],
+      ["a stale refusal", () => refusal("case_changed", "Zz says so.")],
+    ])(
+      "while the read again after %s is in flight every control of the block is disabled",
+      async (_name, error) => {
+        const write = await held();
+        const again = deferred<unknown>();
+        apiMock.get.mockReturnValue(again.promise);
+        await act(async () => write.reject(error()));
+        await settled();
+        expect(toastMock.error).toHaveBeenCalledTimes(1);
+        expect(blockControls().length).toBeGreaterThan(0);
+        for (const control of blockControls()) expect(control).toBeDisabled();
+        await act(async () => again.resolve(OPEN_READ()));
+        await settled();
+        expect(openIt()).toBeEnabled();
+      },
+    );
+
     it("row 45: the read again fails: what is drawn is kept, the form and its request_id, Open it takes the lost focus", async () => {
       const write = await held();
       apiMock.get.mockRejectedValue(new Error("offline"));
@@ -3745,6 +3780,100 @@ describe("opening a link", () => {
       expect(ids()).toEqual([uuidOf(1), uuidOf(1)]);
       expect(apiMock.post.mock.calls[1][1]).toMatchObject({
         notify_client: true,
+      });
+    });
+  });
+  describe("what a read again does to the form of Open", () => {
+    it("the person can no longer act and then can again: the form does not come back, and a new Open is a new request", async () => {
+      apiMock.put.mockResolvedValue({});
+      apiMock.post.mockResolvedValue(CREATED);
+      await shown(OPEN_READ());
+      await openForm();
+      await userEvent.click(
+        formOf("Zz first").getByRole("checkbox", { name: KICKOFF }),
+      );
+      apiMock.get.mockResolvedValue(
+        acting([COMPANY_Q], ROW_LINKS(), { can_act: false }),
+      );
+      await userEvent.click(answerButton("Yes"));
+      await settled();
+      expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+      apiMock.get.mockResolvedValue(OPEN_READ());
+      await userEvent.click(answerButton("No"));
+      await settled();
+      expect(inRow("Zz first", "Open")).toBeEnabled();
+      expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
+      await openForm();
+      expect(
+        formOf("Zz first").getByRole("checkbox", { name: KICKOFF }),
+      ).not.toBeChecked();
+      await userEvent.click(openIt());
+      expect(apiMock.post).toHaveBeenCalledTimes(1);
+      expect(apiMock.post).toHaveBeenCalledWith(
+        openUrlOf(1),
+        expect.objectContaining({
+          request_id: uuidOf(2),
+          notify_client: false,
+        }),
+      );
+    });
+
+    it("after a saved opening, a second form of Open keeps what the person changes in it", async () => {
+      const first = link(1, "Zz first");
+      const second = link(2, "Zz second");
+      apiMock.post.mockResolvedValue(CREATED);
+      await shown(acting([COMPANY_Q], [first, second]));
+      apiMock.get.mockResolvedValue(
+        acting(
+          [COMPANY_Q],
+          [link(1, "Zz first", { opened: [entry(77)] }), second],
+        ),
+      );
+      await openForm();
+      await userEvent.click(openIt());
+      await settled();
+      await openForm("Zz second");
+      await userEvent.click(
+        formOf("Zz second").getByRole("checkbox", { name: KICKOFF }),
+      );
+      expect(screen.getByTestId("leads-to-open-form")).toBeTruthy();
+      expect(
+        formOf("Zz second").getByRole("checkbox", { name: KICKOFF }),
+      ).toBeChecked();
+      await userEvent.click(openIt("Zz second"));
+      expect(apiMock.post).toHaveBeenCalledTimes(2);
+      expect(apiMock.post.mock.calls[1][1]).toMatchObject({
+        request_id: uuidOf(2),
+        notify_client: true,
+      });
+    });
+
+    it("Not needed on a suggested link whose group has no type opens its form and saves", async () => {
+      const read = acting(
+        [COMPANY_Q],
+        [
+          link(1, "Zz first", {
+            to: { key: "zz_group_1", label: "Zz first", types: [] },
+          }),
+        ],
+      );
+      apiMock.put.mockResolvedValue(read);
+      await shown(read);
+      expect(inRow("Zz first", "Later")).toBeEnabled();
+      expect(inRow("Zz first", "Not needed")).toBeEnabled();
+      expect(
+        within(rowOf("Zz first")).queryByRole("button", { name: "Open" }),
+      ).toBeNull();
+      await userEvent.click(inRow("Zz first", "Not needed"));
+      const area = screen.getByLabelText("Why is it not needed?");
+      expect(area).toHaveFocus();
+      await userEvent.type(area, "Zz reason.");
+      await userEvent.click(inRow("Zz first", "Save"));
+      expect(apiMock.put).toHaveBeenCalledTimes(1);
+      expect(apiMock.put).toHaveBeenCalledWith(decisionUrl(1), {
+        state: "not_needed",
+        reason: "Zz reason.",
       });
     });
   });
@@ -3875,6 +4004,44 @@ describe("a 403 on a decision", () => {
       );
     },
   );
+
+  it("a 403 whose detail is text, as the live route sends it: the decision's sentence, and the block reads again", async () => {
+    apiMock.put.mockRejectedValue(
+      new ApiError("Forbidden", 403, { detail: "Forbidden" }),
+    );
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(cannotAct());
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
+    expect(getsOf()).toBe(2);
+    expect(
+      within(screen.getByTestId("practice-leads-to")).queryByRole("button", {
+        name: "Later",
+      }),
+    ).toBeNull();
+  });
+
+  it("while the read again after a 403 is in flight the sentence is already said and every control of the block is disabled", async () => {
+    const write = deferred<unknown>();
+    const again = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockReturnValue(again.promise);
+    await userEvent.click(inRow("Zz first", "Later"));
+    await act(async () =>
+      write.reject(new ApiError("Forbidden", 403, FORBIDDEN)),
+    );
+    await settled();
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
+    expect(blockControls().length).toBeGreaterThan(0);
+    for (const control of blockControls()) expect(control).toBeDisabled();
+    await act(async () => again.resolve(ACT()));
+    await settled();
+    expect(inRow("Zz first", "Later")).toBeEnabled();
+    expect(getsOf()).toBe(2);
+  });
 
   const pressLaterThenRefuse = async (again: () => Promise<unknown>) => {
     const write = deferred<unknown>();
