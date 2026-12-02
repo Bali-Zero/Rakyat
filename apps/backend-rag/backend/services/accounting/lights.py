@@ -46,6 +46,7 @@ class LightResult:
     recorded_candidates: int
     recorded_strong: int
     suggestion: MatchCandidate | None
+    recorded_ranked: tuple[MatchCandidate, ...] = ()
 
 
 def _candidates(
@@ -92,6 +93,7 @@ def classify_transfer(
     rec_s = [c for c in rec_c if _is_strong(c)]
 
     suggestion: MatchCandidate | None = None
+    recorded_ranked: tuple[MatchCandidate, ...] = ()
     if not open_c and not rec_c:
         light = RED
     elif len(open_s) == 1 and not rec_s:
@@ -99,7 +101,8 @@ def classify_transfer(
         suggestion = open_s[0]
     elif rec_s and not open_s and (len(rec_s) == 1 or not is_permata_transfer(payer_memo)):
         light = RECORDED
-        suggestion = sorted(rec_s, key=lambda c: (-c.confidence, c.invoice_id))[0]
+        recorded_ranked = tuple(sorted(rec_s, key=lambda c: (-c.confidence, c.invoice_id)))
+        suggestion = recorded_ranked[0]
     else:
         light = YELLOW
 
@@ -110,4 +113,5 @@ def classify_transfer(
         recorded_candidates=len(rec_c),
         recorded_strong=len(rec_s),
         suggestion=suggestion,
+        recorded_ranked=recorded_ranked,
     )

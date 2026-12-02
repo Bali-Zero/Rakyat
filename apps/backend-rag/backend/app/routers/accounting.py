@@ -53,7 +53,7 @@ from backend.services.accounting.companies import (
     load_companies,
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
-from backend.services.accounting.lights import classify_transfer
+from backend.services.accounting.lights import YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
     MatchCandidate,
@@ -751,17 +751,21 @@ def _display_payer(name: str) -> str:
     return "" if _PAYMENT_CODE_TOKEN.search(name) else name
 
 
+_RecordedCheck = tuple[dict[str, Any], tuple[MatchCandidate, ...]]
+
+
 def _classify_inbox(
     txns: list[dict[str, Any]],
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[_RecordedCheck]]:
     """Pure CPU work over in-memory rows; run off the event loop.
 
     Each transfer is classified against the invoices of the company that owns its account only.
     """
     pools: dict[str, tuple[list[OpenInvoice], list[OpenInvoice]]] = {}
     items: list[dict[str, Any]] = []
+    checks: list[_RecordedCheck] = []
     for tx in txns:
         key = tx["company_key"]
         if key not in pools:
@@ -801,7 +805,37 @@ def _classify_inbox(
                 "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
             }
         )
-    return items
+        if res.recorded_ranked:
+            checks.append((items[-1], res.recorded_ranked))
+    return items, checks
+
+
+async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_RecordedCheck]) -> None:
+    """Suggest the first recorded invoice that can accept the transfer; none: "To choose".
+
+    A transfer with a standing confirmation is never linked (the link refuses it until its
+    confirmations are undone), so it is not asked about at all.
+    """
+    asked: dict[tuple[int, int, int], bool] = {}
+    for item, ranked in checks:
+        amount = item["amount_idr"]
+        # Only the invoices the candidates read can list are walked, so a suggestion is one of them.
+        for candidate in () if item["applied_idr"] > 0 else ranked[:CANDIDATE_LIMIT]:
+            key = (candidate.invoice_id, candidate.practice_id, amount)
+            if key not in asked:
+                outcome = await link_outcome(
+                    conn,
+                    invoice_id=candidate.invoice_id,
+                    practice_id=candidate.practice_id,
+                    transfer_idr=amount,
+                )
+                asked[key] = outcome is not None and outcome.allowed
+            if asked[key]:
+                item["suggestion"] = _candidate_json(candidate)
+                break
+        else:
+            item["light"] = YELLOW
+            item["suggestion"] = None
 
 
 @router.get("/reconciliation-inbox")
@@ -845,7 +879,11 @@ async def reconciliation_inbox(
         }
         for r in rows
     ]
-    return await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+    items, checks = await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+    if checks:
+        async with db_pool.acquire() as conn:
+            await _check_recorded_links(conn, checks)
+    return items
 
 
 @router.get("/outgoings")
