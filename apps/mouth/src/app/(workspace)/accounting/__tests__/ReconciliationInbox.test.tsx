@@ -189,12 +189,12 @@ const renderedClick = (element: HTMLElement) => {
   >)[propsKey];
   return () => onClick(new MouseEvent("click", { detail: 1 }));
 };
-const openTab = async (key: string, text: string) => {
-  fireEvent.click(tab(key));
-  await waitFor(() =>
-    expect(tab(key)).toHaveAttribute("aria-selected", "true"),
-  );
-  expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+const openTransfer = async (situation: string, text: string) => {
+  const list = within(screen.getByRole("list", { name: "Transfers" }));
+  const button = list.getByText(text).closest("button")!;
+  expect(button).toHaveClass(`cc-s-${situation}`);
+  fireEvent.click(button);
+  await waitFor(() => expect(button).toHaveAttribute("aria-current", "true"));
 };
 const chooseTable = async () => {
   await screen.findByRole("button", { name: "Choose a different invoice" });
@@ -263,6 +263,20 @@ describe("consecutive transfer writes", () => {
     },
   );
 
+  it("opens the following transfer after saving a classification in the middle", async () => {
+    const [green, link, yellow, red] = four();
+    api.getReconciliationInbox.mockResolvedValueOnce([red, yellow, link, green])
+      .mockResolvedValue([red, link, green]);
+    renderInbox();
+    await ready();
+    await openTransfer("choose", "ROW YELLOW");
+    await openIgnore();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-3")).toBeNull());
+    expect(api.ignoreTransaction).toHaveBeenCalledWith(expect.objectContaining({ bank_txn_id: 3 }));
+    expect(row(4)).toHaveAttribute("aria-current", "true");
+  });
+
   it("clears the post-write timer when the inbox unmounts", async () => {
     renderInbox();
     const button = await confirmButton();
@@ -281,38 +295,21 @@ describe("consecutive transfer writes", () => {
 });
 
 describe("ported reconciliation contract", () => {
-  it("01: maps every light and unknown values to their situation tab", async () => {
+  it("01: maps every light and unknown values to their situation in To do", async () => {
     api.getReconciliationInbox.mockResolvedValue([
       ...four(),
       inboxItem({ txn_id: 5, light: "odd" as never, description: "ROW ODD" }),
     ]);
     renderInbox();
     await ready();
-    expect(screen.getByTestId("cc-count-confirm")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-link")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("2");
-    expect(screen.getByTestId("cc-count-nomatch")).toHaveTextContent("1");
-
-    await openTab("confirm", "ROW GREEN");
-    let transfers = within(screen.getByRole("list", { name: "Transfers" }));
-    expect(transfers.getAllByRole("listitem")).toHaveLength(1);
-    expect(transfers.getByText("ROW GREEN")).toBeInTheDocument();
-
-    await openTab("link", "ROW RECORDED");
-    transfers = within(screen.getByRole("list", { name: "Transfers" }));
-    expect(transfers.getAllByRole("listitem")).toHaveLength(1);
-    expect(transfers.getByText("ROW RECORDED")).toBeInTheDocument();
-
-    await openTab("choose", "ROW YELLOW");
-    transfers = within(screen.getByRole("list", { name: "Transfers" }));
-    expect(transfers.getAllByRole("listitem")).toHaveLength(2);
-    expect(transfers.getByText("ROW YELLOW")).toBeInTheDocument();
-    expect(transfers.getByText("ROW ODD")).toBeInTheDocument();
-
-    await openTab("nomatch", "ROW RED");
-    transfers = within(screen.getByRole("list", { name: "Transfers" }));
-    expect(transfers.getAllByRole("listitem")).toHaveLength(1);
-    expect(transfers.getByText("ROW RED")).toBeInTheDocument();
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^5$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2 · Needs your choice 3$/);
+    expect(within(screen.getByRole("list", { name: "Transfers" })).getAllByRole("listitem")).toHaveLength(5);
+    await openTransfer("confirm", "ROW GREEN");
+    await openTransfer("link", "ROW RECORDED");
+    await openTransfer("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW ODD");
+    await openTransfer("nomatch", "ROW RED");
   });
 
   it("02: manually opening a lower row enables its ready panel without a settling delay", async () => {
@@ -341,15 +338,13 @@ describe("ported reconciliation contract", () => {
     }
   });
 
-  it("03: tabs carry counts and filter rows client-side", async () => {
+  it("03: To do counts all rows and opens them client-side", async () => {
     renderInbox();
     await ready();
-    expect(screen.getByTestId("cc-count-confirm")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-link")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-nomatch")).toHaveTextContent("1");
-    await openTab("link", "ROW RECORDED");
-    expect(screen.queryByText("ROW GREEN")).toBeNull();
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^4$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2 · Needs your choice 2$/);
+    await openTransfer("link", "ROW RECORDED");
+    expect(row(1)).toBeVisible();
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(1);
   });
 
@@ -378,7 +373,7 @@ describe("ported reconciliation contract", () => {
   it("05: To link explains linking and marks the recorded suggestion in table view", async () => {
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     expect(
       await screen.findByRole("button", {name:"Link payment"}),
     ).toBeInTheDocument();
@@ -398,7 +393,7 @@ describe("ported reconciliation contract", () => {
   it("06: Link sends only on click with the selected ids", async () => {
     const onConfirmed = renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     expect(api.linkRecorded).not.toHaveBeenCalled();
     fireEvent.click(await linkButton());
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
@@ -413,7 +408,7 @@ describe("ported reconciliation contract", () => {
   it("07: a successful link reloads and reports the write", async () => {
     const onConfirmed = renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(2);
@@ -423,7 +418,7 @@ describe("ported reconciliation contract", () => {
     api.linkRecorded.mockRejectedValueOnce(new Error("link_refused"));
     const onConfirmed = renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(onConfirmed).not.toHaveBeenCalled();
@@ -437,7 +432,7 @@ describe("ported reconciliation contract", () => {
     api.linkRecorded.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     const button = await linkButton();
     fireEvent.click(button);
     fireEvent.click(button);
@@ -710,7 +705,7 @@ describe("ported reconciliation contract", () => {
     api.getMatchCandidates.mockReturnValueOnce(a.promise);
     renderInbox();
     await ready();
-    fireEvent.click(tab("link"));
+    fireEvent.click(row(2));
     await screen.findByRole("button", {name:"Link payment"});
     await act(async () => a.resolve(candidatesFor(1)));
     expect(opened()).toHaveTextContent("PT CONTOH DUA");
@@ -753,8 +748,8 @@ describe("ported reconciliation contract", () => {
     expect(row(5)).toHaveAttribute("aria-current", "true");
     expect(screen.getAllByText("ROW GREEN TWO").length).toBeGreaterThan(0);
     expect(screen.queryByText("Loading inbox…")).toBeNull();
-    await openTab("choose", "ROW YELLOW");
-    await openTab("confirm", "ROW GREEN TWO");
+    await openTransfer("choose", "ROW YELLOW");
+    await openTransfer("confirm", "ROW GREEN TWO");
     await act(async () =>
       reload.resolve([
         inboxItem({ txn_id: 9, light: "green", description: "ROW SERVER" }),
@@ -781,7 +776,7 @@ describe("ported reconciliation contract", () => {
       expect(api.getReconciliationInbox).toHaveBeenCalledTimes(2),
     );
     await waitFor(() => expect(screen.queryByText("ROW GREEN")).toBeNull());
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     fireEvent.change(await openIgnore(), {
       target: { value: "valid second reason" },
     });
@@ -826,13 +821,13 @@ describe("ported reconciliation contract", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(tab("link")).not.toBeDisabled();
+    expect(tab("todo")).toBeEnabled();
     expect(toast.error).toHaveBeenCalledWith(
       "Failed to load reconciliation inbox",
       "Please try again",
     );
-    await openTab("link", "ROW RECORDED");
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("link", "ROW RECORDED");
+    await openTransfer("choose", "ROW YELLOW");
   });
 
   it("24: a truncated candidate group states both counts", async () => {
@@ -871,7 +866,7 @@ describe("ported reconciliation contract", () => {
   it("25: an untruncated candidate group has no truncation sentence", async () => {
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     await screen.findByTestId("cc-cand-11");
     expect(screen.queryByText(/closest are shown/)).toBeNull();
   });
@@ -922,7 +917,7 @@ describe("ported reconciliation contract", () => {
       .mockReturnValueOnce(reload.promise);
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(api.linkRecorded).toHaveBeenCalledTimes(1));
     await waitFor(() =>
@@ -948,14 +943,11 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     fireEvent.click(await confirmButton());
-    fireEvent.click(tab("link"));
-    const link = await screen.findByRole("button", {
-      name: "Link payment",
-    });
+    fireEvent.click(row(2));
+    expect(row(1)).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("button", { name: "Link payment" })).toBeNull();
     const ignore = screen.getByRole("button", { name: "Not a client payment" });
-    expect(link).toBeDisabled();
     expect(ignore).toBeDisabled();
-    fireEvent.click(link);
     fireEvent.click(ignore);
     expect(api.linkRecorded).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
@@ -983,7 +975,7 @@ describe("ported reconciliation contract", () => {
     api.linkRecorded.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
@@ -1007,12 +999,13 @@ describe("ported reconciliation contract", () => {
     api.reopenTransaction.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     fireEvent.click(
       (await screen.findAllByRole("button", { name: "Reopen" }))[0],
     );
-    fireEvent.click(tab("link"));
+    fireEvent.click(tab("todo"));
     const link = await screen.findByRole("button", {
       name: "Link payment",
     });
@@ -1033,7 +1026,7 @@ describe("ported reconciliation contract", () => {
     const onConfirmed = renderInbox();
     await ready();
     fireEvent.change(await openIgnore(), { target: { value: "kept reason" } });
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
     api.getReconciliationInbox.mockResolvedValue(
       four().filter((item) => item.txn_id !== 2),
@@ -1044,7 +1037,7 @@ describe("ported reconciliation contract", () => {
       expect(api.getReconciliationInbox).toHaveBeenCalledTimes(2),
     );
     expect(screen.queryByText("ROW RECORDED")).toBeNull();
-    fireEvent.click(tab("confirm"));
+    fireEvent.click(row(1));
     expect(await openIgnore()).toHaveValue("");
   });
 
@@ -1083,7 +1076,7 @@ describe("ported reconciliation contract", () => {
     api.linkRecorded.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     const recordedRadio = within(
       await screen.findByTestId("cc-cand-12"),
     ).getByRole("radio");
@@ -1116,7 +1109,7 @@ describe("ported reconciliation contract", () => {
   it("36: Confirm then Link in one tick sends only the confirmation", async () => {
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     const openRadio = within(await screen.findByTestId("cc-cand-11")).getByRole(
       "radio",
     );
@@ -1150,12 +1143,13 @@ describe("ported reconciliation contract", () => {
     await act(async () => held.resolve({} as never));
   });
 
-  it("38: a pending statement import locks reconciliation actions", async () => {
+  it.each(["confirm", "link"])("38: a pending statement import locks reconciliation actions (%s)", async (action) => {
     const held = deferred<ReturnType<typeof importFixture>>();
     api.previewBankStatement.mockResolvedValue(previewFixture());
     api.importBankStatement.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
+    if (action === "link") await openTransfer("link", "ROW RECORDED");
     api.getBankTransactions.mockImplementation(async (options) =>
       options?.limit === 1
         ? [bank]
@@ -1169,21 +1163,14 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /Import 3 transactions/i }),
     );
-    const confirm = screen.getByRole("button", { name: "Confirm payment" });
-    const confirmIgnore = screen.getByRole("button", { name: "Not a client payment" });
-    expect(confirm).toBeDisabled();
-    expect(confirmIgnore).toBeDisabled();
-    fireEvent.click(confirm);
-    fireEvent.click(confirmIgnore);
-    await openTab("link", "ROW RECORDED");
-    const link = await screen.findByRole("button", {
-      name: "Link payment",
+    const primary = screen.getByRole("button", {
+      name: action === "confirm" ? "Confirm payment" : "Link payment",
     });
-    const linkIgnore = screen.getByRole("button", { name: "Not a client payment" });
-    expect(link).toBeDisabled();
-    expect(linkIgnore).toBeDisabled();
-    fireEvent.click(link);
-    fireEvent.click(linkIgnore);
+    const ignore = screen.getByRole("button", { name: "Not a client payment" });
+    expect(primary).toBeDisabled();
+    expect(ignore).toBeDisabled();
+    fireEvent.click(primary);
+    fireEvent.click(ignore);
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     const reopen = (
@@ -1199,9 +1186,10 @@ describe("ported reconciliation contract", () => {
     await act(async () => held.resolve(importFixture()));
     await screen.findByText(/transactions added to/);
     await waitFor(() => expect(reopen).toBeEnabled());
-    fireEvent.click(tab("link"));
+    fireEvent.click(tab("todo"));
+    fireEvent.click(row(2));
     await linkButton();
-    fireEvent.click(tab("confirm"));
+    fireEvent.click(row(1));
     await confirmButton();
     await classifyButton();
   });
@@ -1218,7 +1206,7 @@ describe("ported reconciliation contract", () => {
     const importButton = await screen.findByRole("button", {
       name: /Import 3 transactions/i,
     });
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     expect(importButton).toBeDisabled();
     fireEvent.click(importButton);
@@ -1236,7 +1224,7 @@ describe("ported reconciliation contract", () => {
     api.linkRecorded.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     const link = await linkButton();
     const ignore = screen.getByRole("button", { name: "Not a client payment" });
     act(() => {
@@ -1387,8 +1375,8 @@ describe("ported reconciliation contract", () => {
     fireEvent.change(await openIgnore(), { target: { value: "valid reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(tab("link")).not.toBeDisabled();
-    await openTab("choose", "ROW YELLOW");
+    expect(tab("todo")).toBeEnabled();
+    await openTransfer("choose", "ROW YELLOW");
     expect(screen.queryByText("Could not load the inbox.")).toBeNull();
   });
 
@@ -1434,11 +1422,11 @@ describe("ported reconciliation contract", () => {
       .mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     fireEvent.change(await openIgnore(), { target: { value: "valid reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    await openTab("confirm", "ROW GREEN");
+    await openTransfer("confirm", "ROW GREEN");
     fireEvent.change(await openIgnore(), { target: { value: "valid reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Loading inbox…")).toBeInTheDocument();
@@ -1512,7 +1500,7 @@ describe("ported reconciliation contract", () => {
     const importButton = await screen.findByRole("button", {
       name: /Import 3 transactions/i,
     });
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     const link = await linkButton();
     api.previewBankStatement.mockClear();
     const file = new File(["y"], "second.csv");
@@ -1584,19 +1572,19 @@ describe("ported reconciliation contract", () => {
     }
   });
 
-  it("57: an emptied selected tab moves to the first non-empty tab", async () => {
+  it("57: linking the last recorded row advances into the next situation", async () => {
     const reload = deferred<ReturnType<typeof four>>();
     api.getReconciliationInbox
       .mockResolvedValueOnce(four())
       .mockReturnValueOnce(reload.promise);
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() =>
-      expect(tab("confirm")).toHaveAttribute("aria-selected", "true"),
+      expect(row(3)).toHaveAttribute("aria-current", "true"),
     );
-    expect(row(1)).toHaveAttribute("aria-current", "true");
+    expect(tab("todo")).toHaveAttribute("aria-selected", "true");
     await act(async () =>
       reload.resolve(four().filter((item) => item.txn_id !== 2)),
     );
@@ -1607,7 +1595,7 @@ describe("ported reconciliation contract", () => {
     api.linkRecorded.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     expect(
       screen.getByRole("button", { name: "Choose a different invoice" }),
@@ -1619,7 +1607,7 @@ describe("ported reconciliation contract", () => {
   it("59: stale Link handler rejects an open pick changed in the same act", async () => {
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     const openRadio = within(await screen.findByTestId("cc-cand-11")).getByRole(
       "radio",
     );
@@ -1641,7 +1629,7 @@ describe("ported reconciliation contract", () => {
   it("60: stale Confirm handler rejects a recorded pick changed in the same act", async () => {
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-11")).getByRole("radio"),
     );
@@ -1675,7 +1663,7 @@ describe("ported reconciliation contract", () => {
     api.importBankStatement.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     await screen.findByTestId("cc-cand-11");
     const skip = screen.getByRole("button", { name: "Not sure, skip" });
     const ignore = screen.getByRole("button", { name: "Not a client payment" });
@@ -1785,7 +1773,7 @@ describe("ported reconciliation contract", () => {
   it("64: confirming a hand-picked invoice sends that invoice", async () => {
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-13")).getByRole("radio"),
     );
@@ -1857,7 +1845,7 @@ describe("ported reconciliation contract", () => {
     api.importBankStatement.mockReturnValueOnce(held.promise);
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-11")).getByRole("radio"),
     );
@@ -2085,9 +2073,10 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     );
     expect(row(101)).toBeInTheDocument();
     expect(row(102)).toBeInTheDocument();
-    expect(row(101)).toHaveAttribute("aria-current", "true");
-    expect(opened()).toHaveTextContent("TRANSFER 101");
-    expect(screen.getByTestId("cc-count-confirm")).toHaveTextContent("2");
+    expect(row(104)).toHaveAttribute("aria-current", "true");
+    expect(opened()).toHaveTextContent("TRANSFER 104");
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 
@@ -2103,7 +2092,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     const onConfirmed = renderInbox();
     await screen.findAllByText("TRANSFER 101");
 
-    await openTab("link", "TRANSFER 104");
+    await openTransfer("link", "TRANSFER 104");
     fireEvent.click(row(105));
     await waitFor(() =>
       expect(row(105)).toHaveAttribute("aria-current", "true"),
@@ -2127,9 +2116,10 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     );
     expect(row(104)).toBeInTheDocument();
     expect(row(106)).toBeInTheDocument();
-    expect(row(104)).toHaveAttribute("aria-current", "true");
-    expect(opened()).toHaveTextContent("TRANSFER 104");
-    expect(screen.getByTestId("cc-count-link")).toHaveTextContent("2");
+    expect(row(106)).toHaveAttribute("aria-current", "true");
+    expect(opened()).toHaveTextContent("TRANSFER 106");
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 
@@ -2145,7 +2135,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     const onConfirmed = renderInbox();
     await screen.findAllByText("TRANSFER 101");
 
-    await openTab("nomatch", "TRANSFER 110");
+    await openTransfer("nomatch", "TRANSFER 110");
     fireEvent.click(row(112));
     await waitFor(() =>
       expect(row(112)).toHaveAttribute("aria-current", "true"),
@@ -2171,9 +2161,10 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     );
     expect(row(110)).toBeInTheDocument();
     expect(row(111)).toBeInTheDocument();
-    expect(row(110)).toHaveAttribute("aria-current", "true");
-    expect(opened()).toHaveTextContent("TRANSFER 110");
-    expect(screen.getByTestId("cc-count-nomatch")).toHaveTextContent("2");
+    expect(row(101)).toHaveAttribute("aria-current", "true");
+    expect(opened()).toHaveTextContent("TRANSFER 101");
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 6 · Needs your choice 5$/);
     expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
@@ -2187,7 +2178,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     renderInbox();
     await screen.findAllByText("TRANSFER 101");
 
-    await openTab("link", "TRANSFER 104");
+    await openTransfer("link", "TRANSFER 104");
     fireEvent.click(row(105));
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-11053")).getByRole("radio"),
@@ -2225,7 +2216,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     );
     renderInbox();
     await screen.findAllByText("TRANSFER 101");
-    await openTab("choose", "TRANSFER 107");
+    await openTransfer("choose", "TRANSFER 107");
     await screen.findByTestId("cc-cand-11071");
     api.getMatchCandidates.mockClear();
 
@@ -2245,10 +2236,12 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     api.getMatchCandidates.mockClear();
 
     fireEvent.click(await skipButton());
-    await screen.findByTestId("cc-cand-11071");
-    expect(row(107)).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(row(110)).toHaveAttribute("aria-current", "true"));
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
-    expect(api.getMatchCandidates).toHaveBeenLastCalledWith(107);
+    expect(api.getMatchCandidates).toHaveBeenLastCalledWith(110);
+    fireEvent.click(row(112));
+    fireEvent.click(await skipButton());
+    expect(row(101)).toHaveAttribute("aria-current", "true");
   });
 
   it("76: Try again reloads candidates for the failed non-first transfer", async () => {
@@ -2262,7 +2255,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     renderInbox();
     await screen.findAllByText("TRANSFER 101");
 
-    await openTab("choose", "TRANSFER 107");
+    await openTransfer("choose", "TRANSFER 107");
     await screen.findByTestId("cc-cand-11071");
     fireEvent.click(row(108));
     expect(
@@ -2299,7 +2292,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     await within(opened()).findByText("TEST-1032", { exact: false });
     fireEvent.click(screen.getByRole("radio", {name:/another invoice/}));
     fireEvent.click(await confirmButton());
-    fireEvent.click(tab("link"));
+    fireEvent.click(tab("done"));
     await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     expect(api.confirm).toHaveBeenCalledWith({
       bank_txn_id: 103,
@@ -2316,12 +2309,13 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(api.linkRecorded).not.toHaveBeenCalled();
     expect(api.ignoreTransaction).not.toHaveBeenCalled();
 
+    fireEvent.click(tab("todo"));
     await waitFor(() =>
-      expect(screen.getByTestId("cc-count-confirm")).toHaveTextContent("2"),
+      expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/),
     );
-    expect(screen.getByTestId("cc-count-link")).toHaveTextContent("3");
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
     const transfers = within(screen.getByRole("list", { name: "Transfers" }));
-    expect(transfers.getAllByRole("listitem")).toHaveLength(3);
+    expect(transfers.getAllByRole("listitem")).toHaveLength(11);
     expect(row(104)).toBeInTheDocument();
     expect(row(105)).toBeInTheDocument();
     expect(row(106)).toBeInTheDocument();
@@ -2336,7 +2330,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     renderInbox();
     await screen.findAllByText("TRANSFER 101");
 
-    await openTab("choose", "TRANSFER 107");
+    await openTransfer("choose", "TRANSFER 107");
     await screen.findByTestId("cc-cand-11071");
     fireEvent.click(row(108));
     await screen.findByTestId("cc-cand-11081");
@@ -2454,18 +2448,18 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(suggestedIn("Open invoices")).toHaveLength(1);
     expect(suggestedIn("Already marked paid")).toHaveLength(0);
 
-    await openTab("link", "TRANSFER 104");
+    await openTransfer("link", "TRANSFER 104");
     fireEvent.click(
       await within(opened()).findByRole("button", { name: "Choose a different invoice" }),
     );
     expect(suggestedIn("Open invoices")).toHaveLength(0);
     expect(suggestedIn("Already marked paid")).toHaveLength(1);
 
-    await openTab("choose", "TRANSFER 107");
+    await openTransfer("choose", "TRANSFER 107");
     await within(opened()).findByRole("heading", { name: "Open invoices" });
     expect(within(opened()).queryAllByText("Suggested")).toHaveLength(0);
 
-    await openTab("nomatch", "TRANSFER 110");
+    await openTransfer("nomatch", "TRANSFER 110");
     await within(opened()).findByRole("heading", { name: "Open invoices" });
     expect(within(opened()).queryAllByText("Suggested")).toHaveLength(0);
   });
@@ -2567,10 +2561,10 @@ describe("plain words before and after every action", () => {
   it("the foot says what Ignore is for next to the button, and what Link and Confirm do", async () => {
     renderInbox();
     await ready();
-    await openTab("confirm", "ROW GREEN");
+    await openTransfer("confirm", "ROW GREEN");
     await classifyButton();
 
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     await screen.findByRole("button", { name: "Link payment" });
     expect(screen.getByTestId("cc-note")).toHaveTextContent(LINK_NOTE);
 
@@ -2619,7 +2613,7 @@ describe("plain words before and after every action", () => {
   it("after a link the toast offers Reopen and it calls reopen-transaction", async () => {
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(toast.toast).toHaveBeenCalled());
     expect(lastSlip()).toMatchObject({ title: "Linked", action: { label: "Reopen" } });
@@ -2651,7 +2645,7 @@ describe("plain words before and after every action", () => {
     }));
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(
       "This invoice already has Rp 500.000 recorded. With this transfer it would pass the allowed amount by Rp 784.000.",
     );
@@ -2670,7 +2664,7 @@ describe("plain words before and after every action", () => {
       }));
       renderInbox();
       await ready();
-      await openTab("link", "ROW RECORDED");
+      await openTransfer("link", "ROW RECORDED");
       expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(
         "This transfer would pass the allowed amount for this invoice by Rp 784.000.",
       );
@@ -2713,12 +2707,12 @@ describe("the toast button runs once and is never swallowed", () => {
   it("Link, then open Confirm: the old toast is gone and its button does nothing", async () => {
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(toast.toast).toHaveBeenCalled());
     const slip = lastSlip();
     expect(toast.dismiss).not.toHaveBeenCalled();
-    await openTab("confirm", "ROW GREEN");
+    await openTransfer("confirm", "ROW GREEN");
     fireEvent.click(await confirmButton());
     expect(toast.dismiss).toHaveBeenCalled();
     await act(async () => slip.action.onClick());
@@ -2728,7 +2722,7 @@ describe("the toast button runs once and is never swallowed", () => {
   it("Link, then close nothing: Reopen works once", async () => {
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(toast.toast).toHaveBeenCalled());
     const slip = lastSlip();
@@ -2741,11 +2735,11 @@ describe("the toast button runs once and is never swallowed", () => {
   it("Link, then confirm another row (a new write): the old toast is gone", async () => {
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(toast.toast).toHaveBeenCalledTimes(1));
     const old = lastSlip();
-    await openTab("confirm", "ROW GREEN");
+    await openTransfer("confirm", "ROW GREEN");
     fireEvent.click(await confirmButton());
     await waitFor(() => expect(toast.toast).toHaveBeenCalledTimes(2));
     await act(async () => old.action.onClick());
@@ -2775,7 +2769,7 @@ describe("the toast button runs once and is never swallowed", () => {
     }));
     renderInbox();
     await ready();
-    await openTab("link", "ROW RECORDED");
+    await openTransfer("link", "ROW RECORDED");
     expect(await screen.findByTestId("cc-link-refused")).toHaveTextContent(sentence);
     expect(screen.getByTestId("cc-link-refused").textContent).not.toMatch(/over the invoice/);
   });
@@ -2962,7 +2956,7 @@ describe("manual invoice search", () => {
     api.searchInvoices.mockResolvedValue({ results: [found], more: 0 });
     renderInbox();
     await ready();
-    await openTab("nomatch", "ROW RED");
+    await openTransfer("nomatch", "ROW RED");
     await screen.findByText("No open invoice fits this amount.");
     type("o");
     expect(opened()).toHaveTextContent("Type one more letter to search.");
@@ -2982,11 +2976,11 @@ describe("manual invoice search", () => {
     api.searchInvoices.mockResolvedValue({ results: [found], more: 0 });
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     await screen.findByTestId("cc-cand-11");
     type("elm");
     await screen.findByTestId("cc-cand-91");
-    await openTab("nomatch", "ROW RED");
+    await openTransfer("nomatch", "ROW RED");
     await screen.findByText("No open invoice fits this amount.");
     expect(field()).toHaveValue("");
     expect(screen.queryByTestId("cc-cand-91")).toBeNull();
@@ -2997,7 +2991,7 @@ describe("manual invoice search", () => {
       .mockRejectedValueOnce(new Error("database stack details"));
     renderInbox();
     await ready();
-    await openTab("choose", "ROW YELLOW");
+    await openTransfer("choose", "ROW YELLOW");
     await screen.findByTestId("cc-cand-11");
     type(" e ");
     expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();

@@ -1,7 +1,13 @@
 "use client";
 
 import { useAccountingPeriod } from "./accountingPeriod";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import {
@@ -18,10 +24,16 @@ import { useAgentChannel } from "./useAgentChannel";
 import { useSetAsideLabel } from "./useSetAsideLabel";
 import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
 import { useUndoToast } from "./useUndoToast";
-import { OpenedTransfer, type CandidatePick } from "./OpenedTransfer";
+import {
+  answerKey,
+  OpenedTransfer,
+  type CandidatePick,
+} from "./OpenedTransfer";
 import {
   ReconciliationTabs,
   SITUATIONS,
+  normalizeLight,
+  situationForLight,
   type ReconciliationTab,
   type Situation,
 } from "./ReconciliationTabs";
@@ -35,22 +47,18 @@ import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
 import { useWriteLock } from "./useWriteLock";
 
-type Light = "green" | "recorded" | "yellow" | "red";
-
-const SITUATION_BY_LIGHT: Record<Light, Situation> = {
-  green: "confirm",
-  recorded: "link",
-  yellow: "choose",
-  red: "nomatch",
-};
-
-const normalizeLight = (light: string): Light =>
-  light === "green" || light === "recorded" || light === "red"
-    ? light
-    : "yellow";
-
 // The whole waiting list is loaded, not the newest page: counts per company must be complete.
 const INBOX_LIMIT = 1000;
+
+/** The transfer after this one in the list, the first after the last or when it is no longer listed; none when at most one is listed. */
+const followingTransfer = (
+  rows: ReconciliationInboxItem[],
+  txnId: number,
+): number | null => {
+  if (rows.length < 2) return null;
+  const index = rows.findIndex((row) => row.txn_id === txnId);
+  return rows[(index + 1) % rows.length].txn_id;
+};
 
 // Historical mode box: the warning edge says the mode is on; off, it sits on the hairline.
 const HISTORICAL_BOX =
@@ -83,6 +91,8 @@ export function ReconciliationInbox({
     null,
   );
   const [candLoading, setCandLoading] = useState(false);
+  // The state of the open transfer the candidates and the pick were read for.
+  const [candKey, setCandKey] = useState<string | null>(null);
   const [candFailed, setCandFailed] = useState(false);
   const [chooseAnotherTxn, setChooseAnotherTxn] = useState<number | null>(null);
   const pickRef = useRef<CandidatePick | null>(null);
@@ -110,6 +120,10 @@ export function ReconciliationInbox({
   } | null>(null);
   const [version, setVersion] = useState(0);
   const loadReq = useRef(0);
+  // The list as last shown: a write that ends after a reload still finds the row that follows.
+  const rowsRef = useRef<ReconciliationInboxItem[]>([]);
+  // The state now on screen: a handler kept from an earlier one does nothing.
+  const openedKeyRef = useRef<string | null>(null);
   const candReq = useRef(0);
   const {
     data: done,
@@ -156,6 +170,7 @@ export function ReconciliationInbox({
 
   const afterWrite = (txnId: number) => {
     setSettling(true);
+    setSelectedTxn(followingTransfer(rowsRef.current, txnId));
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
     setVersion((v) => v + 1);
     refreshAfterWrite();
@@ -206,50 +221,46 @@ export function ReconciliationInbox({
       }
     });
 
-  const counts: Record<Situation, number> = {
-    confirm: 0,
-    link: 0,
-    choose: 0,
-    nomatch: 0,
+  const groups: Record<Situation, ReconciliationInboxItem[]> = {
+    confirm: [],
+    link: [],
+    choose: [],
+    nomatch: [],
   };
-  const scoped =
-    company === null
-      ? items
-      : items.filter((item) => item.company_key === company);
-  for (const item of scoped) {
-    counts[SITUATION_BY_LIGHT[normalizeLight(item.light)]] += 1;
+  for (const item of items) {
+    if (company === null || item.company_key === company)
+      groups[situationForLight(item.light)].push(item);
   }
+  const rows = SITUATIONS.flatMap((situation) => groups[situation]);
+  const readyCount = groups.confirm.length + groups.link.length;
+  const choiceCount = groups.choose.length + groups.nomatch.length;
 
-  let activeTab: ReconciliationTab | null = null;
+  let activeTab: ReconciliationTab | null = rows.length ? "todo" : null;
   if (selectedTab === "done" && !unavailable) activeTab = "done";
   else if (selectedTab === "agent" && setAsideLabel !== null)
     activeTab = "agent";
-  else if (
-    selectedTab &&
-    selectedTab !== "done" &&
-    selectedTab !== "agent" &&
-    counts[selectedTab] > 0
-  )
-    activeTab = selectedTab;
-  else
-    activeTab = SITUATIONS.find((situation) => counts[situation] > 0) ?? null;
 
-  const activeSituation =
-    activeTab !== "done" && activeTab !== "agent" ? activeTab : null;
-  const rows = activeSituation
-    ? scoped.filter(
-        (item) =>
-          SITUATION_BY_LIGHT[normalizeLight(item.light)] === activeSituation,
-      )
-    : [];
-  const opened = activeSituation
-    ? (rows.find((item) => item.txn_id === selectedTxn) ?? rows[0] ?? null)
-    : null;
+  const opened =
+    activeTab === "todo"
+      ? (rows.find((item) => item.txn_id === selectedTxn) ?? rows[0])
+      : null;
+  const activeSituation = opened ? situationForLight(opened.light) : null;
   const openedId = opened?.txn_id ?? null;
+  const openedKey = opened ? answerKey(opened) : null;
+  // A reload can change the open transfer's state under the panel. Until the candidates of the
+  // state now shown are read, the panel gets none, no pick, and no write goes out.
+  const fresh = openedKey !== null && candKey === openedKey;
+  const shownCandidates = fresh ? candidates : null;
+  const shownPick = fresh && pick?.txnId === openedId ? pick : null;
+  useLayoutEffect(() => {
+    rowsRef.current = rows;
+    openedKeyRef.current = openedKey;
+  });
 
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem) => {
       const token = ++candReq.current;
+      setCandKey(answerKey(item));
       setPick(null);
       setChooseAnotherTxn(null);
       setCandidates(null);
@@ -298,16 +309,18 @@ export function ReconciliationInbox({
     [error],
   );
 
+  // The candidates are read for one state of the open transfer, and again when it changes.
   useEffect(() => {
     if (opened) void loadCandidates(opened);
     else {
       candReq.current += 1;
+      setCandKey(null);
       setPick(null);
       setCandidates(null);
       setCandLoading(false);
       setCandFailed(false);
     }
-  }, [openedId, loadCandidates]);
+  }, [openedKey, loadCandidates]);
 
   const sendClassification = (
     txnId: number,
@@ -339,6 +352,7 @@ export function ReconciliationInbox({
     const current = pickRef.current;
     if (
       !opened ||
+      !fresh ||
       !current ||
       current !== pick ||
       current.txnId !== opened.txn_id ||
@@ -359,14 +373,14 @@ export function ReconciliationInbox({
   };
 
   const defaultPick =
-    opened && candidates
+    opened && shownCandidates
       ? normalizeLight(opened.light) === "green"
-        ? candidates.candidates.find(
+        ? shownCandidates.candidates.find(
             (candidate) =>
               candidate.invoice_id === opened.suggestion?.invoice_id,
           )
         : normalizeLight(opened.light) === "recorded"
-          ? candidates.recorded_candidates.find(
+          ? shownCandidates.recorded_candidates.find(
               (candidate) =>
                 candidate.invoice_id === opened.suggestion?.invoice_id,
             )
@@ -377,12 +391,11 @@ export function ReconciliationInbox({
     (activeSituation === "confirm" || activeSituation === "link") &&
     chooseAnotherTxn !== opened.txn_id &&
     defaultPick !== undefined &&
-    pick?.candidate.invoice_id === defaultPick.invoice_id &&
-    pick.txnId === opened.txn_id;
+    shownPick?.candidate.invoice_id === defaultPick.invoice_id;
   const nothing =
-    candidates !== null &&
-    candidates.candidates.length === 0 &&
-    candidates.recorded_candidates.length === 0 &&
+    shownCandidates !== null &&
+    shownCandidates.candidates.length === 0 &&
+    shownCandidates.recorded_candidates.length === 0 &&
     (opened?.open_candidates ?? 0) <= 0 &&
     (opened?.recorded_candidates ?? 0) <= 0;
 
@@ -397,7 +410,7 @@ export function ReconciliationInbox({
     bankDate.status === "empty"
   )
     view = "dayone";
-  else if (scoped.length === 0) view = "calm";
+  else if (rows.length === 0) view = "calm";
   else view = "work";
 
   const selectedCompany =
@@ -486,7 +499,6 @@ export function ReconciliationInbox({
         className="mt-5 grid grid-cols-1 gap-4 items-start md:grid-cols-[344px_minmax(0,1fr)] md:gap-6"
       >
         <TransferList
-          situation={activeSituation}
           rows={rows}
           openedId={opened.txn_id}
           onOpen={(txnId) => {
@@ -498,12 +510,12 @@ export function ReconciliationInbox({
           situation={activeSituation}
           item={opened}
           rowsCount={rows.length}
-          candidates={candidates}
-          loading={candLoading}
-          failed={candFailed}
+          candidates={shownCandidates}
+          loading={candLoading || !fresh}
+          failed={fresh && candFailed}
           pair={pair}
           nothing={nothing}
-          pick={pick?.txnId === opened.txn_id ? pick : null}
+          pick={shownPick}
           company={companies.rows.find(
             (row) => row.key === (opened.company_key ?? "other"),
           )}
@@ -512,10 +524,12 @@ export function ReconciliationInbox({
           locked={lock.locked || settling}
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
-          onRetry={() => void loadCandidates(opened)}
+          onRetry={() => {
+            if (openedKeyRef.current === openedKey) void loadCandidates(opened);
+          }}
           onChooseAnother={() => setChooseAnotherTxn(opened.txn_id)}
           onPick={(next) => {
-            if (lock.isFree()) {
+            if (openedKeyRef.current === openedKey && lock.isFree()) {
               setRowError(null);
               setPick(next);
             }
@@ -524,6 +538,7 @@ export function ReconciliationInbox({
           onUndo={() => undoConfirmation(opened.txn_id)}
           exclusive={async (write) => {
             if (
+              !fresh ||
               pickRef.current !== pick ||
               pick?.group !== "open" ||
               pick.txnId !== opened.txn_id
@@ -534,8 +549,7 @@ export function ReconciliationInbox({
           onLink={link}
           onSkip={() => {
             if (!lock.isFree()) return;
-            const index = rows.findIndex((row) => row.txn_id === opened.txn_id);
-            setSelectedTxn(rows[(index + 1) % rows.length].txn_id);
+            setSelectedTxn(followingTransfer(rows, opened.txn_id));
           }}
           onClassify={(reason, setAside) =>
             sendClassification(opened.txn_id, reason, setAside)
@@ -573,7 +587,7 @@ export function ReconciliationInbox({
       {(view !== "dayone" || setAsideLabel !== null) && (
         <ReconciliationTabs
           active={activeTab}
-          counts={counts}
+          count={rows.length}
           loaded={items.length > 0 || loadStatus === "ok"}
           done={done}
           doneUnavailable={unavailable}
@@ -583,9 +597,25 @@ export function ReconciliationInbox({
               ? agent.data.totals.set_aside_count + agent.data.invoices.length
               : null
           }
-          onSelect={setSelectedTab}
+          onSelect={(tab) => {
+            if (opened) setSelectedTxn(opened.txn_id);
+            setSelectedTab(tab);
+          }}
           onOpenMoneyOut={onOpenOutgoings}
         />
+      )}
+      {activeTab === "todo" && (
+        <p
+          data-testid="cc-todo-summary"
+          className="my-2 text-sm text-[var(--cc-tx-2)]"
+        >
+          {[
+            readyCount > 0 && `Ready to confirm ${readyCount}`,
+            choiceCount > 0 && `Needs your choice ${choiceCount}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
       )}
       {view !== "dayone" && (
         <label
