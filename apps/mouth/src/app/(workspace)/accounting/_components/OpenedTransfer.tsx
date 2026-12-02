@@ -130,9 +130,15 @@ function CandidateGroup({
   return (
     <div>
       {title && (
-        <h3 className="mt-3.5 text-xs font-semibold text-[var(--cc-tx-2)]">
-          {title}
-        </h3>
+        <header className="mt-3.5 flex items-baseline gap-2 text-xs text-[var(--cc-tx-2)]">
+          <h3 className="font-semibold">{title}</h3>
+          {rows.length > 1 && (
+            <span>
+              {rows.length}
+              <span className="sr-only"> invoices</span>
+            </span>
+          )}
+        </header>
       )}
       {rows.length > 0 && (
         <div

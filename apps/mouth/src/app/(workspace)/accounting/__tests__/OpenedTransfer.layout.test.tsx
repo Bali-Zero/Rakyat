@@ -213,6 +213,29 @@ describe("opened transfer payment panel", () => {
     expect(document.querySelectorAll(".overflow-y-auto")).toHaveLength(1);
   });
 
+  it("says beside each heading how many invoices its list holds, when more than one", () => {
+    const view = renderPanel({
+      candidates: many(100, 12),
+      recorded: many(200, 9),
+    });
+    const beside = (heading: string) =>
+      screen.getByText(heading).parentElement as HTMLElement;
+    expect(screen.getByRole("heading", { name: "Open invoices" })).toBe(
+      screen.getByText("Open invoices"),
+    );
+    expect(beside("Open invoices")).toHaveTextContent(/^Open invoices12 invoices$/);
+    expect(beside("Already marked paid")).toHaveTextContent(
+      /^Already marked paid9 invoices$/,
+    );
+    expect(boxOf(100)).not.toContainElement(beside("Open invoices"));
+    view.unmount();
+    renderPanel({ recorded: many(200, 1) });
+    expect(beside("Open invoices")).toHaveTextContent(/^Open invoices$/);
+    expect(beside("Already marked paid")).toHaveTextContent(
+      /^Already marked paid$/,
+    );
+  });
+
   it("gives open and recorded invoices a shorter box each, so both stay in view", () => {
     renderPanel({ candidates: many(100, 12), recorded: many(200, 9) });
     const open = boxOf(100);
