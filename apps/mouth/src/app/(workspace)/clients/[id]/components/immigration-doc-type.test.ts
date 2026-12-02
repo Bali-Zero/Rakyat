@@ -57,14 +57,14 @@ it.each(["merp", "itk"])(
     expect(
       isImmigrationDocument({
         document_type: "other",
-        document_category: "general",
+        document_category: "other",
         permit_family: family,
       }),
     ).toBe(true);
     expect(
       isImmigrationDocument({
         document_type: "passport",
-        document_category: "identity",
+        document_category: "personal",
         permit_family: family,
       }),
     ).toBe(false);
