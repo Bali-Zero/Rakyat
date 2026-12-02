@@ -196,6 +196,46 @@ describe("AgentChannelView", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
+  it("a failed refresh of the figures shows the error line even with the old figures kept", async () => {
+    const props = {
+      label: "AGENT",
+      onRetry: vi.fn(),
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+    };
+    const { rerender } = render(<AgentChannelView {...props} data={channel()} status="ok" />);
+    await screen.findByText("ROW ASIDE ONE");
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<AgentChannelView {...props} data={channel()} status="failed" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load AGENT's tab. Try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(props.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed refresh of the list after Put back shows the error line while a row remains", async () => {
+    show();
+    const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
+    api.getBankTransactions.mockRejectedValue(new Error("down"));
+    fireEvent.click(within(row).getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load AGENT's tab. Try again.");
+  });
+
+  it("renders an invoice without an issue date", async () => {
+    const base = channel();
+    show({
+      data: channel({
+        invoices: [{ ...base.invoices[0], invoice_id: 9, invoice_number: "INV-DRAFT", issued_on: null }, ...base.invoices],
+      }),
+    });
+    const draft = await screen.findByTestId("agent-invoice-9");
+    expect(draft).toHaveTextContent("INV-DRAFT");
+    expect(draft).toHaveTextContent("CLIENT A");
+    expect(draft.textContent).not.toMatch(/·\s*$/);
+    expect(screen.getByTestId("agent-invoice-1")).toHaveTextContent("2 Dec");
+  });
+
   it("wraps long labels and client names", async () => {
     show({ label: "A".repeat(80) });
     const one = await screen.findByTestId("agent-invoice-1");

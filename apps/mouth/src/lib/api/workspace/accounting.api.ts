@@ -152,7 +152,8 @@ export interface AgentChannelInvoice {
   practice_id: number;
   client_id: number;
   client_name: string;
-  issued_on: string;
+  /** Null for a draft invoice that has no generation date yet. */
+  issued_on: string | null;
   amount_idr: number;
   paid_amount_idr: number;
   paid_date: string | null;
