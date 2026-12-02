@@ -11,6 +11,12 @@
  * development double mount); after every await a block that is gone sets no state and says
  * nothing. `newest` numbers every request the block starts: a read that is not the newest when it
  * answers is dropped. One answer at a time (`busy`), for the whole block.
+ *
+ * Nothing outlives the practice either. `generation` is bumped whenever the block starts for
+ * another url; a request remembers the generation it started in and, after an await in another
+ * one, sets no state, starts no read and shows no toast. What is drawn (the read, the busy flag,
+ * the spoken note) is stored with the url it belongs to and drawn only for the current url, so a
+ * block whose practice changed draws nothing until the new practice's read answers.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -31,7 +37,7 @@ const NOT_SAVED = "The answer was not saved. Try again.";
 const HEADINGS: ReadonlyArray<[LeadsToFactOf, string]> = [
   ["company", "About this company"],
   ["person", "About the permit holder"],
-  ["practice", "About this practice"],
+  ["practice", "For this practice only"],
 ];
 
 const EVERY = {
@@ -65,6 +71,19 @@ function refusalOf(err: unknown): string {
   return NOT_SAVED;
 }
 
+/** What a screen reader hears after an answer was saved and the map read again. */
+function mapSummary(read: PracticeLeadsToRead): string {
+  const count = (applies: LeadsToLink["applies"]) =>
+    read.links.filter((link) => link.applies === applies).length;
+  return `${count("yes")} suggested, ${count("unknown")} depending on an answer, ${count("no")} not relevant.`;
+}
+
+interface View {
+  url: string;
+  read: PracticeLeadsToRead | null;
+  note: string;
+}
+
 function waitedFor(link: LeadsToLink, questions: LeadsToQuestion[]): string {
   const key = link.waits_for[0];
   if (key === undefined) return "";
@@ -94,10 +113,19 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   const url = `/api/crm/practices/${practiceId}/leads-to`;
   const idBase = useId();
   const titleId = `${idBase}-title`;
-  const [read, setRead] = useState<PracticeLeadsToRead | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<View | null>(null);
+  const [busyState, setBusyState] = useState<{
+    url: string;
+    id: number;
+  } | null>(null);
+  const current = view !== null && view.url === url ? view : null;
+  const read = current?.read ?? null;
+  const note = current?.note ?? "";
+  const busy = busyState !== null && busyState.url === url;
   const busyRef = useRef(false);
   const newest = useRef(0);
+  const writes = useRef(0);
+  const generation = useRef(0);
   const mounted = useRef(true);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   // The answer just pressed: it gets the focus back once the block is enabled again, if the
@@ -109,20 +137,29 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   const load = useCallback(
     async (first: boolean) => {
       const mine = ++newest.current;
+      const gen = generation.current;
       let next: PracticeLeadsToRead | null = null;
       try {
         next = parsePracticeLeadsTo(await api.get<unknown>(url));
       } catch {
         next = null;
       }
-      if (!mounted.current || mine !== newest.current) return;
-      if (first || next !== null) setRead(next);
+      if (!mounted.current || gen !== generation.current) return;
+      if (mine !== newest.current) return;
+      if (first) setView({ url, read: next, note: "" });
+      else if (next !== null) {
+        setView({ url, read: next, note: mapSummary(next) });
+      }
     },
     [url],
   );
 
   useEffect(() => {
     mounted.current = true;
+    // Another url is another practice: what was started for the old one is stale from here on.
+    generation.current += 1;
+    busyRef.current = false;
+    refocus.current = null;
     void load(true);
     return () => {
       mounted.current = false;
@@ -143,8 +180,10 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   async function answer(question: LeadsToQuestion, value: string) {
     if (!canEdit || busyRef.current) return;
     if (question.source === "confirmed" && question.value === value) return;
+    const gen = generation.current;
+    const id = ++writes.current;
     busyRef.current = true;
-    setBusy(true);
+    setBusyState({ url, id });
     refocus.current = `${question.key}\u0000${value}`;
     // The write numbers the counter, so a read that started before it loses when it answers.
     newest.current += 1;
@@ -153,14 +192,17 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
         `/api/crm/practices/${practiceId}/situation/${encodeURIComponent(question.key)}`,
         { value },
       );
-      if (!mounted.current) return;
+      if (!mounted.current || gen !== generation.current) return;
       await load(false);
     } catch (err) {
-      if (!mounted.current) return;
+      if (!mounted.current || gen !== generation.current) return;
       toast.error(refusalOf(err));
     } finally {
-      busyRef.current = false;
-      if (mounted.current) setBusy(false);
+      // A write of another practice never releases the guard of the block's current practice.
+      if (gen === generation.current) busyRef.current = false;
+      if (mounted.current) {
+        setBusyState((held) => (held !== null && held.id === id ? null : held));
+      }
     }
   }
 
@@ -177,6 +219,9 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
       <h3 id={titleId} className={styles.title}>
         What this leads to
       </h3>
+      <p className={styles.visuallyHidden} role="status">
+        {note}
+      </p>
 
       {HEADINGS.map(([fact, heading]) => {
         const asked = questions.filter((q) => q.fact_of === fact);
@@ -218,6 +263,11 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
                         disabled={!canEdit || busy}
                         onClick={() => void answer(question, option.value)}
                       >
+                        {confirmed && question.value === option.value ? (
+                          <span className={styles.tick} aria-hidden="true">
+                            {"✓"}
+                          </span>
+                        ) : null}
                         {option.label}
                       </button>
                     ))}
