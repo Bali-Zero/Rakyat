@@ -17,6 +17,50 @@ import { api } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { teamPortalUnreadKey } from "@/hooks/usePortalUnreadMessages";
 import type { PortalMessageThread } from "@/lib/api/crm/crm.types";
+import { formatDate, formatDateTime } from "@/lib/format/date";
+import { WORK_DAY_TIME_ZONE, workDayOf } from "@/lib/format/work-day";
+
+/**
+ * The thread reads like the client's own portal chat (`portal/(authenticated)
+ * /chat/page.tsx`, same `@/lib/format/date` helpers): a clock time on every
+ * message and a separator where the day changes — not "12m ago", which goes
+ * stale on screen and cannot be matched against the client's copy of the
+ * thread. Times are the team's Bali time (WITA) whatever zone the browser is
+ * in, and the separator says so.
+ */
+const MESSAGE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  timeZone: WORK_DAY_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function messageDay(dateStr: string): string {
+  const d = new Date(dateStr);
+  return Number.isNaN(d.getTime()) ? "" : workDayOf(d);
+}
+
+function formatMessageTime(dateStr: string): string {
+  return formatDateTime(dateStr, "en", MESSAGE_TIME_OPTIONS);
+}
+
+function formatDayLabel(dateStr: string, now: Date = new Date()): string {
+  const day = messageDay(dateStr);
+  if (!day) return "";
+  if (day === workDayOf(now)) return "Today";
+  // WITA has no daylight saving, so 24h back is always the previous day.
+  if (day === workDayOf(new Date(now.getTime() - DAY_MS))) return "Yesterday";
+  return formatDate(dateStr, "en", {
+    timeZone: WORK_DAY_TIME_ZONE,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year:
+      day.slice(0, 4) !== workDayOf(now).slice(0, 4) ? "numeric" : undefined,
+  });
+}
 
 export function PortalMessages({
   clientId,
@@ -125,18 +169,6 @@ export function PortalMessages({
     }
   };
 
-  const formatTime = (dateStr: string) => {
-    const d = new Date(dateStr);
-    const now = new Date();
-    const diffMs = now.getTime() - d.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    if (diffMins < 1) return "just now";
-    if (diffMins < 60) return `${diffMins}m ago`;
-    const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return `${diffHours}h ago`;
-    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  };
-
   const unreadCount = messages.filter(
     (m) => m.direction === "client_to_team" && !m.is_read,
   ).length;
@@ -221,54 +253,74 @@ export function PortalMessages({
                 </Button>
               </div>
             )}
-            {messages.map((msg) => {
+            {messages.map((msg, index) => {
               const isTeam = msg.direction === "team_to_client";
+              const day = messageDay(msg.created_at);
+              const startsDay =
+                index === 0 ||
+                day !== messageDay(messages[index - 1].created_at);
               return (
-                <div
-                  key={msg.id}
-                  className={`flex gap-2 ${isTeam ? "justify-end" : "justify-start"}`}
-                >
-                  {!isTeam && (
-                    <div className="w-6 h-6 rounded-full bg-[color-mix(in_srgb,var(--state-info)_18%,transparent)] flex items-center justify-center shrink-0 mt-1">
-                      <User className="w-3 h-3 text-[var(--state-info)]" />
+                <React.Fragment key={msg.id}>
+                  {startsDay && day && (
+                    <div
+                      role="separator"
+                      data-testid="portal-day-separator"
+                      className="flex items-center gap-2 text-[10px] text-[var(--bz-text-2)]"
+                    >
+                      <span className="h-px flex-1 bg-[var(--bz-border)]" />
+                      <span>
+                        {formatDayLabel(msg.created_at)} &middot; WITA
+                      </span>
+                      <span className="h-px flex-1 bg-[var(--bz-border)]" />
                     </div>
                   )}
                   <div
-                    className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${
-                      isTeam
-                        ? "bg-[var(--bz-card)] text-[var(--bz-text-1)]"
-                        : "bg-[color-mix(in_srgb,var(--state-info)_9%,transparent)] text-[var(--bz-text-1)]"
-                    }`}
+                    className={`flex gap-2 ${isTeam ? "justify-end" : "justify-start"}`}
                   >
-                    {msg.subject && (
-                      <p className="text-xs font-semibold mb-1 opacity-70">
-                        {msg.subject}
-                      </p>
+                    {!isTeam && (
+                      <div className="w-6 h-6 rounded-full bg-[color-mix(in_srgb,var(--state-info)_18%,transparent)] flex items-center justify-center shrink-0 mt-1">
+                        <User className="w-3 h-3 text-[var(--state-info)]" />
+                      </div>
                     )}
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                    <div className="flex items-center gap-1 mt-1 text-[10px] text-[var(--bz-text-2)]">
-                      <span>{formatTime(msg.created_at)}</span>
-                      {isTeam && msg.sent_by && (
-                        <span>&middot; {msg.sent_by.split("@")[0]}</span>
+                    <div
+                      className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${
+                        isTeam
+                          ? "bg-[var(--bz-card)] text-[var(--bz-text-1)]"
+                          : "bg-[color-mix(in_srgb,var(--state-info)_9%,transparent)] text-[var(--bz-text-1)]"
+                      }`}
+                    >
+                      {msg.subject && (
+                        <p className="text-xs font-semibold mb-1 opacity-70">
+                          {msg.subject}
+                        </p>
                       )}
-                      {isTeam && (
-                        <CheckCheck
-                          className={`w-3 h-3 ml-1 ${msg.is_read ? "text-[var(--state-info)]" : "text-[var(--bz-text-2)]"}`}
-                        />
-                      )}
-                      {!isTeam && !msg.is_read && (
-                        <span className="text-[var(--state-warning)] font-semibold ml-1">
-                          NEW
-                        </span>
-                      )}
+                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <div className="flex items-center gap-1 mt-1 text-[10px] text-[var(--bz-text-2)]">
+                        <time dateTime={msg.created_at}>
+                          {formatMessageTime(msg.created_at)}
+                        </time>
+                        {isTeam && msg.sent_by && (
+                          <span>&middot; {msg.sent_by.split("@")[0]}</span>
+                        )}
+                        {isTeam && (
+                          <CheckCheck
+                            className={`w-3 h-3 ml-1 ${msg.is_read ? "text-[var(--state-info)]" : "text-[var(--bz-text-2)]"}`}
+                          />
+                        )}
+                        {!isTeam && !msg.is_read && (
+                          <span className="text-[var(--state-warning)] font-semibold ml-1">
+                            NEW
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    {isTeam && (
+                      <div className="w-6 h-6 rounded-full bg-[var(--bz-card)] flex items-center justify-center shrink-0 mt-1">
+                        <Bot className="w-3 h-3 text-[var(--tx-secondary)]" />
+                      </div>
+                    )}
                   </div>
-                  {isTeam && (
-                    <div className="w-6 h-6 rounded-full bg-[var(--bz-card)] flex items-center justify-center shrink-0 mt-1">
-                      <Bot className="w-3 h-3 text-[var(--tx-secondary)]" />
-                    </div>
-                  )}
-                </div>
+                </React.Fragment>
               );
             })}
           </>
