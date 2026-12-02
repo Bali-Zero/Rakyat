@@ -105,6 +105,10 @@ export function ReconciliationTabs({
         Money out <CcGlyph name="arrow" className="h-3.5 w-3.5" />
       </button>
       <span aria-hidden="true" className="flex-1" />
+      <div
+        data-testid="cc-tab-tail"
+        className="flex min-w-0 max-w-full items-center gap-1.5"
+      >
       {agentLabel !== null && (
         <button
           type="button"
@@ -132,7 +136,7 @@ export function ReconciliationTabs({
           aria-selected={active === "done"}
           data-testid="cc-tab-done"
           onClick={() => onSelect("done")}
-          className={`${TAB_BASE} text-[var(--cc-tx-2)] ${active === "done" ? DONE_ACTIVE : ""}`}
+          className={`${TAB_BASE} shrink-0 text-[var(--cc-tx-2)] ${active === "done" ? DONE_ACTIVE : ""}`}
         >
           Done today
           {done !== null && (
@@ -145,6 +149,7 @@ export function ReconciliationTabs({
           )}
         </button>
       )}
+      </div>
     </div>
   );
 }
