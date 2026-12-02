@@ -19,7 +19,7 @@ import {
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
 import { accountingMessage } from "./accountingMessages";
-import { useAccountingMonth } from "./accountingPeriod";
+import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
 import type { AgentChannelStatus } from "./useAgentChannel";
 
@@ -106,13 +106,13 @@ export function AgentChannelView({
   locked: boolean;
   /** Shared runner: returns at once when a write is pending, else runs and clears the flag. */
   exclusive: (fn: () => Promise<unknown>) => Promise<unknown>;
-  /** The page's one refresh signal: the set-aside list reloads whenever it changes (and with the month). */
+  /** The page's one refresh signal: the set-aside list reloads whenever it changes (and with the period). */
   version: number;
   /** A transfer was put back: the page refreshes its counts and this tab's figures. */
   onChanged: () => void;
 }) {
   const { error, success } = useToast();
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const [rows, setRows] = useState<BankTransaction[]>([]);
   const [rowsStatus, setRowsStatus] = useState<"loading" | "ok" | "failed">(
     "loading",
@@ -130,7 +130,7 @@ export function AgentChannelView({
     try {
       const res = await accountingApi.getBankTransactions({
         reconciledStatus: "set_aside",
-        month,
+        period,
       });
       if (loadReq.current !== token) return;
       setRows([...res].sort((a, b) => b.id - a.id));
@@ -142,7 +142,7 @@ export function AgentChannelView({
       setRowsSeen(true);
       logger.error("accounting set-aside load failed", {}, err as Error);
     }
-  }, [month]);
+  }, [period]);
 
   useEffect(() => {
     void loadRows();

@@ -5,7 +5,12 @@ import {
   type AgentChannelResponse,
 } from "@/lib/api/workspace/accounting.api";
 import { AgentChannelView } from "../_components/AgentChannelView";
-import { AccountingMonth } from "../_components/accountingPeriod";
+import {
+  AccountingPeriodContext,
+  OCTOBER_PERIOD,
+  SINCE_NOVEMBER,
+} from "../_components/accountingPeriod";
+import type { AccountingPeriod } from "@/lib/api/workspace/accounting.api";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -155,11 +160,11 @@ describe("AgentChannelView", () => {
     expect(await screen.findByText("ROW ASIDE ONE")).toBeInTheDocument();
   });
 
-  it("lists the set-aside transfers of the period with their reason and asks for set_aside rows with the month", async () => {
+  it("lists the set-aside transfers of the period with their reason and asks for set_aside rows with the period", async () => {
     show();
     expect(await screen.findByText("ROW ASIDE ONE")).toBeInTheDocument();
     expect(screen.getAllByTestId("set-aside-reason")[0]).toHaveTextContent("Reason: Client of AGENT");
-    expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", month: undefined });
+    expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: undefined });
   });
 
   it("Put back reopens the transfer, the row leaves and the page refreshes the figures", async () => {
@@ -300,7 +305,7 @@ describe("AgentChannelView", () => {
     expect(api.getBankTransactions).toHaveBeenCalledTimes(2);
   });
 
-  it("a stale list answer after a quick month change is discarded", async () => {
+  it("a stale list answer after a quick period change is discarded", async () => {
     const calls: Array<(v: unknown[]) => void> = [];
     api.getBankTransactions.mockImplementation(
       () => new Promise((res) => calls.push(res as (v: unknown[]) => void)) as never,
@@ -315,20 +320,20 @@ describe("AgentChannelView", () => {
       status: "ok" as const,
       version: 0,
     };
-    const tree = (m: string) => (
-      <AccountingMonth.Provider value={m}>
+    const tree = (p: AccountingPeriod) => (
+      <AccountingPeriodContext.Provider value={p}>
         <AgentChannelView {...props} />
-      </AccountingMonth.Provider>
+      </AccountingPeriodContext.Provider>
     );
-    const { rerender } = render(tree("2026-11-01"));
+    const { rerender } = render(tree(SINCE_NOVEMBER));
     await waitFor(() => expect(calls.length).toBe(1));
-    rerender(tree("2026-12-01"));
+    rerender(tree(OCTOBER_PERIOD));
     await waitFor(() => expect(calls.length).toBe(2));
-    calls[1]([aside(2, "ROW DECEMBER")]);
-    await screen.findByText("ROW DECEMBER");
-    calls[0]([aside(1, "ROW NOVEMBER")]);
+    calls[1]([aside(2, "ROW OCTOBER")]);
+    await screen.findByText("ROW OCTOBER");
+    calls[0]([aside(1, "ROW SINCE")]);
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText("ROW NOVEMBER")).toBeNull();
-    expect(screen.getByText("ROW DECEMBER")).toBeInTheDocument();
+    expect(screen.queryByText("ROW SINCE")).toBeNull();
+    expect(screen.getByText("ROW OCTOBER")).toBeInTheDocument();
   });
 });

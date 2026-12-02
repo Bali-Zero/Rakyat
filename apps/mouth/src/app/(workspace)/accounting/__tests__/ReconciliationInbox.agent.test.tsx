@@ -2,10 +2,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountingApi,
+  type AccountingPeriod,
   type AgentChannelResponse,
 } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
-import { AccountingMonth } from "../_components/accountingPeriod";
+import {
+  AccountingPeriodContext,
+  OCTOBER_PERIOD,
+  SINCE_NOVEMBER,
+} from "../_components/accountingPeriod";
 import { inboxItem } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
@@ -73,19 +78,19 @@ beforeEach(() => {
   api.getAgentChannel.mockResolvedValue(channel());
 });
 
-const renderInbox = (month?: string) => {
-  const tree = (m?: string) => (
-    <AccountingMonth.Provider value={m}>
+const renderInbox = (period?: AccountingPeriod) => {
+  const tree = (p?: AccountingPeriod) => (
+    <AccountingPeriodContext.Provider value={p}>
       <ReconciliationInbox
         onConfirmed={vi.fn()}
         doneVersion={0}
         onOpenCashout={vi.fn()}
         onOpenOutgoings={vi.fn()}
       />
-    </AccountingMonth.Provider>
+    </AccountingPeriodContext.Provider>
   );
-  const view = render(tree(month));
-  return { ...view, again: (m?: string) => view.rerender(tree(m)) };
+  const view = render(tree(period));
+  return { ...view, again: (p?: AccountingPeriod) => view.rerender(tree(p)) };
 };
 
 describe("the agent's tab on the accounting page", () => {
@@ -122,12 +127,21 @@ describe("the agent's tab on the accounting page", () => {
     expect(await screen.findByTestId("agent-invoice-1")).toBeInTheDocument();
   });
 
-  it("a period change refetches with the month", async () => {
+  it("a period change refetches the channel and the list with the period", async () => {
     api.getSetAsideLabel.mockResolvedValue("AGENT");
-    const { again } = renderInbox("2026-11-01");
-    await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith("2026-11-01"));
-    again("2026-12-01");
-    await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith("2026-12-01"));
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith(SINCE_NOVEMBER));
+    fireEvent.click(await screen.findByTestId("cc-tab-agent"));
+    await waitFor(() =>
+      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: SINCE_NOVEMBER }),
+    );
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith(OCTOBER_PERIOD));
+    await waitFor(() =>
+      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: OCTOBER_PERIOD }),
+    );
+    again(undefined);
+    await waitFor(() => expect(api.getAgentChannel).toHaveBeenLastCalledWith(undefined));
   });
 
   it("Put back in the tab refreshes the channel", async () => {

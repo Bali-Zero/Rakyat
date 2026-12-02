@@ -544,9 +544,11 @@ export const accountingApi = {
   },
 
   /** What the agent's channel invoiced and was paid, and what was set aside for the agent; throws on failure. */
-  async getAgentChannel(month?: string): Promise<AgentChannelResponse> {
+  async getAgentChannel(
+    period?: AccountingPeriod,
+  ): Promise<AgentChannelResponse> {
     return api.get<AgentChannelResponse>(
-      `/api/crm/accounting/agent-channel${qs({ month })}`,
+      `/api/crm/accounting/agent-channel${qs(periodQs(period))}`,
     );
   },
 

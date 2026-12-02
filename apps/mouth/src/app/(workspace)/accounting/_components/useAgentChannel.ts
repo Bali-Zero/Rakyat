@@ -4,7 +4,7 @@ import {
   accountingApi,
   type AgentChannelResponse,
 } from "@/lib/api/workspace/accounting.api";
-import { useAccountingMonth } from "./accountingPeriod";
+import { useAccountingPeriod } from "./accountingPeriod";
 
 export type AgentChannelStatus = "loading" | "ok" | "failed";
 
@@ -15,7 +15,7 @@ const isAgentChannel = (body: unknown): body is AgentChannelResponse => {
 
 /** The agent's channel for the page's period; nothing is fetched while there is no label. */
 export function useAgentChannel(label: string | null, version: number) {
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const [data, setData] = useState<AgentChannelResponse | null>(null);
   const [status, setStatus] = useState<AgentChannelStatus>("loading");
   // Token of the latest load: an older one answering late changes nothing.
@@ -27,7 +27,7 @@ export function useAgentChannel(label: string | null, version: number) {
     const token = ++loadReq.current;
     setStatus("loading");
     try {
-      const res = await accountingApi.getAgentChannel(month);
+      const res = await accountingApi.getAgentChannel(period);
       if (!isAgentChannel(res)) throw new Error("agent-channel body malformed");
       if (loadReq.current !== token) return;
       setData(res);
@@ -37,7 +37,7 @@ export function useAgentChannel(label: string | null, version: number) {
       if (loadReq.current !== token) return;
       setStatus("failed");
     }
-  }, [enabled, month]);
+  }, [enabled, period]);
 
   useEffect(() => {
     void load();
