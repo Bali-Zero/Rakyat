@@ -2,7 +2,7 @@ import type { DoneTodayResponse } from "@/lib/api/workspace/accounting.api";
 import { CcGlyph } from "./CcGlyph";
 
 export type Situation = "confirm" | "link" | "choose" | "nomatch";
-export type ReconciliationTab = Situation | "done";
+export type ReconciliationTab = Situation | "done" | "agent";
 
 export const SITUATIONS: Situation[] = ["confirm", "link", "choose", "nomatch"];
 
@@ -35,6 +35,8 @@ export function ReconciliationTabs({
   loaded,
   done,
   doneUnavailable,
+  agentLabel = null,
+  agentCount = null,
   onSelect,
   onOpenMoneyOut,
 }: {
@@ -43,6 +45,10 @@ export function ReconciliationTabs({
   loaded: boolean;
   done: DoneTodayResponse | null;
   doneUnavailable: boolean;
+  /** The agent's label: with none there is no agent tab. */
+  agentLabel?: string | null;
+  /** Set-aside transfers plus invoices of the period; null until loaded. */
+  agentCount?: number | null;
   onSelect: (tab: ReconciliationTab) => void;
   /** Opens the outgoings still to justify: another view, not a tab of this one. */
   onOpenMoneyOut: () => void;
@@ -99,6 +105,30 @@ export function ReconciliationTabs({
         Money out <CcGlyph name="arrow" className="h-3.5 w-3.5" />
       </button>
       <span aria-hidden="true" className="flex-1" />
+      <div
+        data-testid="cc-tab-tail"
+        className="ml-auto flex min-w-0 max-w-full items-center gap-1.5"
+      >
+      {agentLabel !== null && (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active === "agent"}
+          data-testid="cc-tab-agent"
+          onClick={() => onSelect("agent")}
+          className={`${TAB_BASE} !h-auto !min-h-[42px] min-w-0 max-w-full py-1.5 text-left text-[var(--cc-tx-2)] [overflow-wrap:anywhere] ${active === "agent" ? DONE_ACTIVE : ""}`}
+        >
+          {agentLabel}
+          {agentCount !== null && (
+            <span
+              data-testid="cc-count-agent"
+              className="shrink-0 whitespace-nowrap font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"
+            >
+              {agentCount}
+            </span>
+          )}
+        </button>
+      )}
       {!doneUnavailable && (
         <button
           type="button"
@@ -106,7 +136,7 @@ export function ReconciliationTabs({
           aria-selected={active === "done"}
           data-testid="cc-tab-done"
           onClick={() => onSelect("done")}
-          className={`${TAB_BASE} text-[var(--cc-tx-2)] ${active === "done" ? DONE_ACTIVE : ""}`}
+          className={`${TAB_BASE} shrink-0 text-[var(--cc-tx-2)] ${active === "done" ? DONE_ACTIVE : ""}`}
         >
           Done today
           {done !== null && (
@@ -119,6 +149,7 @@ export function ReconciliationTabs({
           )}
         </button>
       )}
+      </div>
     </div>
   );
 }

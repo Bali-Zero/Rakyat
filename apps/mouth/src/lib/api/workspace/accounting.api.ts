@@ -144,6 +144,35 @@ export interface DoneTodayItem {
   client_name: string | null;
 }
 
+export type AgentInvoiceStatus = "paid" | "partial" | "unpaid";
+
+export interface AgentChannelInvoice {
+  invoice_id: number;
+  invoice_number: string;
+  practice_id: number;
+  client_id: number;
+  client_name: string;
+  /** Null for a draft invoice that has no generation date yet. */
+  issued_on: string | null;
+  amount_idr: number;
+  paid_amount_idr: number;
+  paid_date: string | null;
+  status: AgentInvoiceStatus;
+}
+
+export interface AgentChannelResponse {
+  label: string | null;
+  configured: boolean;
+  clients_count: number;
+  invoices: AgentChannelInvoice[];
+  totals: {
+    invoiced_idr: number;
+    paid_idr: number;
+    set_aside_count: number;
+    set_aside_idr: number;
+  };
+}
+
 export interface DoneTodayResponse {
   /** The WITA day, YYYY-MM-DD. */
   day: string;
@@ -511,6 +540,15 @@ export const accountingApi = {
   async getDoneToday(period?: AccountingPeriod): Promise<DoneTodayResponse> {
     return api.get<DoneTodayResponse>(
       `/api/crm/accounting/done-today${qs(periodQs(period))}`,
+    );
+  },
+
+  /** What the agent's channel invoiced and was paid, and what was set aside for the agent; throws on failure. */
+  async getAgentChannel(
+    period?: AccountingPeriod,
+  ): Promise<AgentChannelResponse> {
+    return api.get<AgentChannelResponse>(
+      `/api/crm/accounting/agent-channel${qs(periodQs(period))}`,
     );
   },
 

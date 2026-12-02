@@ -8,7 +8,7 @@ import { ccDayDate } from "./ccFormat";
 import type { BankDateState } from "./useBankDate";
 
 export type CentreView =
-  "done" | "loading" | "failed" | "dayone" | "calm" | "work";
+  "done" | "agent" | "loading" | "failed" | "dayone" | "calm" | "work";
 
 const EMPTY_CARD =
   "mt-5 flex h-[470px] flex-col items-center justify-center rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] text-[var(--cc-tx-2)]";
@@ -21,6 +21,7 @@ export function ReconciliationBody({
   doneStatus,
   doneUnavailable,
   linkedIgnored,
+  agent = null,
   onRetryInbox,
   onRetryDone,
   onShowDone,
@@ -34,6 +35,8 @@ export function ReconciliationBody({
   doneStatus: DoneTodayStatus;
   doneUnavailable: boolean;
   linkedIgnored: React.ReactNode;
+  /** The agent's tab, shown when its tab is active. */
+  agent?: React.ReactNode;
   onRetryInbox: () => void;
   onRetryDone: () => void;
   onShowDone: () => void;
@@ -41,6 +44,7 @@ export function ReconciliationBody({
   undo?: DoneTodayUndo;
 }) {
   if (view === "work") return work;
+  if (view === "agent") return agent;
   if (view === "loading") {
     return (
       <div className={EMPTY_CARD}>
