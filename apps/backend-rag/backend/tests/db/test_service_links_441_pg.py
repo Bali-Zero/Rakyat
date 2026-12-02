@@ -639,7 +639,7 @@ async def _present(conn, name: str) -> bool:
 
 @pytest.mark.asyncio
 async def test_the_forward_half_creates_the_four_tables_with_their_keys_and_checks(db_tx) -> None:
-    await build(db_tx)
+    await build(db_tx, decisions=False)
     for name in TABLES:
         assert await _present(db_tx, name), name
     keys = {
@@ -681,7 +681,7 @@ async def test_the_forward_half_creates_the_four_tables_with_their_keys_and_chec
 
 @pytest.mark.asyncio
 async def test_the_checks_refuse_what_a_link_cannot_be(db_tx) -> None:
-    await build(db_tx)
+    await build(db_tx, decisions=False)
 
     async def refused(sql: str, *args) -> None:
         await db_tx.execute("SAVEPOINT attempt")
@@ -726,7 +726,7 @@ async def test_the_grant_is_given_to_the_read_only_role_when_it_exists(db_tx) ->
         except asyncpg.PostgresError:
             await db_tx.execute("ROLLBACK TO SAVEPOINT role")
             pytest.skip("the role does not exist and this connection may not create it")
-    await build(db_tx)
+    await build(db_tx, decisions=False)
     for name in TABLES:
         assert await db_tx.fetchval(
             "SELECT has_table_privilege('nuzantara_readonly', $1, 'SELECT')", f"{SCHEMA}.{name}"
@@ -735,7 +735,7 @@ async def test_the_grant_is_given_to_the_read_only_role_when_it_exists(db_tx) ->
 
 @pytest.mark.asyncio
 async def test_the_seed_is_the_compiled_list(db_tx) -> None:
-    await build(db_tx, extra_codes=MEMBER_CODES)
+    await build(db_tx, decisions=False, extra_codes=MEMBER_CODES)
     rows = await db_tx.fetch(
         "SELECT key, question, fact_of, sort_order, answers, active FROM situation_questions "
         "WHERE key = ANY($1::text[]) ORDER BY sort_order",
@@ -777,7 +777,11 @@ async def test_a_database_that_lacks_a_type_code_still_migrates_and_lacks_only_t
     db_tx,
 ) -> None:
     missing = "kitas_working_onshore"
-    await build(db_tx, only_codes=tuple(c for c in {*CARD_CODES, *MEMBER_CODES} if c != missing))
+    await build(
+        db_tx,
+        decisions=False,
+        only_codes=tuple(c for c in {*CARD_CODES, *MEMBER_CODES} if c != missing),
+    )
     members = await db_tx.fetch(
         "SELECT m.group_key, pt.code FROM service_group_members m "
         "JOIN practice_types pt ON pt.id = m.practice_type_id"
@@ -791,7 +795,9 @@ async def test_a_database_that_lacks_a_type_code_still_migrates_and_lacks_only_t
 
 @pytest.mark.asyncio
 async def test_a_database_without_any_member_code_still_migrates(db_tx) -> None:
-    await build(db_tx, only_codes=tuple(c for c in CARD_CODES if c not in MEMBER_CODES))
+    await build(
+        db_tx, decisions=False, only_codes=tuple(c for c in CARD_CODES if c not in MEMBER_CODES)
+    )
     assert await db_tx.fetchval("SELECT count(*) FROM service_group_members") == 0
     assert await db_tx.fetchval("SELECT count(*) FROM service_links") == len(LINKS)
 
@@ -800,7 +806,7 @@ async def test_a_database_without_any_member_code_still_migrates(db_tx) -> None:
 async def test_the_rollback_drops_the_tables_and_the_new_questions_and_nothing_older(
     db_tx,
 ) -> None:
-    await build(db_tx, extra_codes=MEMBER_CODES)
+    await build(db_tx, decisions=False, extra_codes=MEMBER_CODES)
     older_questions = await db_tx.fetch(
         "SELECT key FROM situation_questions WHERE sort_order <= 13 ORDER BY key"
     )
@@ -846,7 +852,7 @@ async def test_the_rollback_drops_the_tables_and_the_new_questions_and_nothing_o
 
 @pytest.mark.asyncio
 async def test_the_foreign_keys_cascade_or_refuse_on_a_delete_as_designed(db_tx) -> None:
-    await build(db_tx)
+    await build(db_tx, decisions=False)
     a = await type_id(db_tx, "zz_fk_a")
     b = await type_id(db_tx, "zz_fk_b")
     await db_tx.execute(

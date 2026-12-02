@@ -33,6 +33,7 @@ EARLIER = (
     "413_situation.sql",
 )
 M441 = "441_service_links.sql"
+M442 = "442_practice_link_decisions.sql"
 DDL = (
     f"""
 CREATE TABLE {SCHEMA}.practice_types (
@@ -45,6 +46,8 @@ CREATE TABLE {SCHEMA}.practices (
     practice_type_id integer REFERENCES {SCHEMA}.practice_types(id),
     status varchar(50) NOT NULL DEFAULT 'in_progress',
     client_notification_sent boolean DEFAULT false,
+    created_by varchar(255),
+    assigned_to varchar(255),
     updated_at timestamptz DEFAULT now()
 )
 """,
@@ -96,8 +99,10 @@ async def build(
     *,
     extra_codes: tuple[str, ...] = (),
     only_codes: tuple[str, ...] | None = None,
+    decisions: bool = True,
 ) -> None:
-    """The scratch schema with the cards, the situation and the links; the seed is in it."""
+    """The scratch schema with the cards, the situation and the links (the seed is in it) and,
+    unless ``decisions`` is False, the decisions on links of 442."""
     await conn.execute(f"CREATE SCHEMA {SCHEMA}")
     await conn.execute(f"SET LOCAL search_path TO {SCHEMA}, public")
     for ddl in DDL:
@@ -114,6 +119,8 @@ async def build(
     for name in EARLIER:
         await conn.execute(_half(name))
     await conn.execute(_half(M441))
+    if decisions:
+        await conn.execute(_half(M442))
 
 
 async def arm(conn: asyncpg.Connection, monkeypatch, *, extra_codes: tuple[str, ...] = ()) -> None:
@@ -214,14 +221,9 @@ def _applies(read: dict) -> dict[str, tuple[str, list[str]]]:
 async def test_a_practice_whose_type_is_in_no_from_group_gets_two_empty_lists(db_tx) -> None:
     await build(db_tx)
     alone = await type_id(db_tx, "zz_alone")
-    assert await leads_to_for_practice(db_tx, await practice(db_tx, alone)) == {
-        "questions": [],
-        "links": [],
-    }
-    assert await leads_to_for_practice(db_tx, await practice(db_tx, None)) == {
-        "questions": [],
-        "links": [],
-    }
+    nothing = {"questions": [], "links": [], "closed": False, "can_act": False}
+    assert await leads_to_for_practice(db_tx, await practice(db_tx, alone)) == nothing
+    assert await leads_to_for_practice(db_tx, await practice(db_tx, None)) == nothing
     assert await leads_to_for_practice(db_tx, 2_000_000_000) is None
 
 
@@ -441,7 +443,7 @@ async def test_links_come_by_sort_order_then_id_and_a_type_in_two_groups_gets_bo
     assert [link["to"]["key"] for link in read["links"]] == ["zz_c", "zz_b", "zz_a"]
 
     closed = await practice(db_tx, both, status="completed")
-    assert await leads_to_for_practice(db_tx, closed) == read
+    assert await leads_to_for_practice(db_tx, closed) == {**read, "closed": True}
 
 
 @pytest.mark.asyncio
