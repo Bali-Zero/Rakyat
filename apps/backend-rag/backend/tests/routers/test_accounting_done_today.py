@@ -76,7 +76,7 @@ def test_b1_outsider_gets_403_and_no_statement_runs(mock_db_pool, outsider_user)
 def test_b1_only_the_bank_month_can_be_filtered() -> None:
     route = next(r for r in accounting_module.router.routes if r.path.endswith("/done-today"))
     assert route.methods == {"GET"}
-    assert [p.name for p in route.dependant.query_params] == ["month"]
+    assert [p.name for p in route.dependant.query_params] == ["month", "since"]
 
 
 @pytest.mark.parametrize(

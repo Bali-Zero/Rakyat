@@ -79,6 +79,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
     /send bank_txn_id or log_id|name the transfer or the confirmation to undo/i,
     "Choose one payment to undo, not two. Reload the page and try again.",
   ],
+  [/send month or since, not both/i, BY_CODE.bad_request],
   [/had a link reopened after this confirmation/i, BY_CODE.link_reopened_since],
   [/has moved on since this confirmation/i, BY_CODE.case_moved_on],
   [/before its undo could be recorded/i, BY_CODE.undo_not_recordable],

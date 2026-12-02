@@ -43,6 +43,19 @@ describe("reconciliation lights API", () => {
     ).toBe(true);
   });
 
+  it("an open period sends since and no month; a month sends month and no since", async () => {
+    fetchMock.mockImplementation(async () => json(200, []));
+    await accountingApi.getReconciliationInbox(50, { since: "2026-11-01" });
+    await accountingApi.getBankTransactions({ period: { month: "2026-10-01" } });
+    await accountingApi.getCashout({ period: undefined });
+    const urls = fetchMock.mock.calls.map(([u]) => String(u));
+    expect(urls[0]).toContain("reconciliation-inbox?limit=50&since=2026-11-01");
+    expect(urls[0]).not.toContain("month=");
+    expect(urls[1]).toContain("bank-transactions?month=2026-10-01");
+    expect(urls[1]).not.toContain("since=");
+    expect(urls[2].endsWith("/api/crm/accounting/cashout")).toBe(true);
+  });
+
   it("linkRecorded POSTs the three ids", async () => {
     fetchMock.mockResolvedValue(
       json(200, {

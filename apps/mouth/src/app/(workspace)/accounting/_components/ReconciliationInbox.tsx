@@ -1,6 +1,6 @@
 "use client";
 
-import { useAccountingMonth } from "./accountingPeriod";
+import { useAccountingPeriod } from "./accountingPeriod";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
@@ -75,7 +75,7 @@ export function ReconciliationInbox({
   onOpenCashout: () => void;
   onOpenOutgoings: () => void;
 }) {
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const { error, success } = useToast();
   const [items, setItems] = useState<ReconciliationInboxItem[]>([]);
   const [loadStatus, setLoadStatus] = useState<"loading" | "ok" | "failed">(
@@ -145,7 +145,7 @@ export function ReconciliationInbox({
     try {
       const rows = await accountingApi.getReconciliationInbox(
         INBOX_LIMIT,
-        month,
+        period,
       );
       if (loadReq.current !== token) return;
       setItems(rows);
@@ -156,7 +156,7 @@ export function ReconciliationInbox({
       error("Failed to load reconciliation inbox", "Please try again");
       logger.error("accounting inbox load failed", {}, err as Error);
     }
-  }, [error, month]);
+  }, [error, period]);
 
   useEffect(() => {
     void load();

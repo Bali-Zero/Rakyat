@@ -114,6 +114,7 @@
  "reconciliation action could not be completed",
  "row has both a debit and a credit amount",
  "send bank_txn_id or log_id, not both",
+ "send month or since, not both",
  "state must be one of 7",
  "statement could not be parsed",
  "statement disagrees with rows already stored (7 new row(s) fall inside the settled period of a stored statement)",

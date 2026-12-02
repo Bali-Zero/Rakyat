@@ -466,17 +466,25 @@ const qs = (params: Record<string, string | number | undefined>): string => {
   return parts.length ? `?${parts.join("&")}` : "";
 };
 
+/** The period the workspace is read over: one calendar month, or every date from `since`. */
+export type AccountingPeriod = { month?: string; since?: string };
+
+const periodQs = (period?: AccountingPeriod) => ({
+  month: period?.month,
+  since: period?.since,
+});
+
 export const accountingApi = {
   /** Weekly cashout rows (Asya's sheet), newest first. */
   async getCashout(opts?: {
-    month?: string;
+    period?: AccountingPeriod;
     weekLabel?: string;
     type?: string;
     limit?: number;
   }): Promise<CashoutRow[]> {
     return api.get<CashoutRow[]>(
       `/api/crm/accounting/cashout${qs({
-        month: opts?.month,
+        ...periodQs(opts?.period),
         week_label: opts?.weekLabel,
         type: opts?.type,
         limit: opts?.limit,
@@ -486,13 +494,13 @@ export const accountingApi = {
 
   /** Parsed bank-statement transactions, newest first; the reconciliation inbox. */
   async getBankTransactions(opts?: {
-    month?: string;
+    period?: AccountingPeriod;
     reconciledStatus?: ReconciledStatus;
     limit?: number;
   }): Promise<BankTransaction[]> {
     return api.get<BankTransaction[]>(
       `/api/crm/accounting/bank-transactions${qs({
-        month: opts?.month,
+        ...periodQs(opts?.period),
         reconciled_status: opts?.reconciledStatus,
         limit: opts?.limit,
       })}`,
@@ -500,16 +508,16 @@ export const accountingApi = {
   },
 
   /** What was confirmed, linked or ignored today (WITA); read-only. */
-  async getDoneToday(month?: string): Promise<DoneTodayResponse> {
+  async getDoneToday(period?: AccountingPeriod): Promise<DoneTodayResponse> {
     return api.get<DoneTodayResponse>(
-      `/api/crm/accounting/done-today${qs({ month })}`,
+      `/api/crm/accounting/done-today${qs(periodQs(period))}`,
     );
   },
 
   /** The issuing companies, each with its bank account and how far its statements reach. */
-  async getCompanies(month?: string): Promise<AccountingCompany[]> {
+  async getCompanies(period?: AccountingPeriod): Promise<AccountingCompany[]> {
     return api.get<AccountingCompany[]>(
-      `/api/crm/accounting/companies${qs({ month })}`,
+      `/api/crm/accounting/companies${qs(periodQs(period))}`,
     );
   },
 
@@ -527,12 +535,12 @@ export const accountingApi = {
   /** Debits newest first with their reading and state; `state` lists one side only. */
   async getOutgoings(opts?: {
     companyKey?: string;
-    month?: string;
+    period?: AccountingPeriod;
     limit?: number;
     state?: OutgoingState;
   }): Promise<OutgoingsResponse> {
     return api.get<OutgoingsResponse>(
-      `/api/crm/accounting/outgoings${qs({ company_key: opts?.companyKey, limit: opts?.limit, state: opts?.state, month: opts?.month })}`,
+      `/api/crm/accounting/outgoings${qs({ company_key: opts?.companyKey, limit: opts?.limit, state: opts?.state, ...periodQs(opts?.period) })}`,
     );
   },
 
@@ -577,10 +585,10 @@ export const accountingApi = {
   /** Unmatched incoming transfers with their light, newest first. */
   async getReconciliationInbox(
     limit?: number,
-    month?: string,
+    period?: AccountingPeriod,
   ): Promise<ReconciliationInboxItem[]> {
     return api.get<ReconciliationInboxItem[]>(
-      `/api/crm/accounting/reconciliation-inbox${qs({ limit, month })}`,
+      `/api/crm/accounting/reconciliation-inbox${qs({ limit, ...periodQs(period) })}`,
     );
   },
 

@@ -47,7 +47,7 @@ def test_outsider_gets_403_and_nothing_is_read(mock_db_pool) -> None:
 def test_only_the_month_can_be_passed() -> None:
     route = next(r for r in accounting_module.router.routes if r.path.endswith("/agent-channel"))
     assert route.methods == {"GET"}
-    assert [p.name for p in route.dependant.query_params] == ["month"]
+    assert [p.name for p in route.dependant.query_params] == ["month", "since"]
 
 
 def test_without_a_team_it_is_not_configured_and_the_database_is_not_touched(mock_db_pool) -> None:
@@ -90,6 +90,15 @@ def test_configured_returns_the_service_body_with_the_stripped_label(mock_db_poo
     kw = svc.await_args.kwargs
     assert kw["team"] == frozenset({"team-a@example.test", "team-b@example.test"})
     assert kw["month"] is None
+
+
+def test_since_is_passed_through(mock_db_pool) -> None:
+    svc = AsyncMock(return_value=BODY)
+    with patch.object(accounting_module, "load_agent_channel", svc):
+        resp = _get(mock_db_pool, params={"since": "2026-11-01"})
+    assert resp.status_code == 200
+    kwargs = svc.await_args.kwargs
+    assert kwargs["since"] == date(2026, 11, 1) and kwargs["month"] is None
 
 
 def test_the_month_is_passed_through(mock_db_pool) -> None:

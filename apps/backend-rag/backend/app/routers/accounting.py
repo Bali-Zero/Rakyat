@@ -147,6 +147,11 @@ def _require_accounting_access(current_user: dict[str, Any]) -> None:
         raise HTTPException(status_code=403, detail="Accounting access denied")
 
 
+def _one_period(month: date | None, since: date | None) -> None:
+    if month is not None and since is not None:
+        raise HTTPException(status_code=422, detail="send month or since, not both")
+
+
 @router.get("/cashout")
 async def get_cashout(
     week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
@@ -155,12 +160,14 @@ async def get_cashout(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Weekly cashout rows (mirrors Asya's sheet), newest first."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
         return await cashout_service.list_cashout(
-            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month
+            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month, since=since
         )
 
 
@@ -173,9 +180,11 @@ async def get_bank_transactions(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Parsed bank statement transactions, newest first."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     if reconciled_status is not None and reconciled_status not in (
         "unmatched",
         "matched",
@@ -186,7 +195,7 @@ async def get_bank_transactions(
         raise HTTPException(status_code=422, detail="invalid reconciled_status")
     async with db_pool.acquire() as conn:
         return await cashout_service.list_bank_transactions(
-            conn, reconciled_status=reconciled_status, limit=limit, month=month
+            conn, reconciled_status=reconciled_status, limit=limit, month=month, since=since
         )
 
 
@@ -734,12 +743,14 @@ async def reconciliation_inbox(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Unmatched incoming transfers, newest first, each with its light and company. Advice only."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
         params = [limit]
-        period = month_condition("bt.txn_date", month, params)
+        period = month_condition("bt.txn_date", month, params, since)
         rows = await conn.fetch(
             f"""
             SELECT bt.id, bt.txn_date, bt.amount_idr, bt.description, bs.account_number,
@@ -778,12 +789,14 @@ async def outgoings(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> dict[str, Any]:
     """Debits newest first, each with its state and justification, bank text read apart."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
         try:
-            kwargs: dict[str, Any] = {"limit": limit, "state": state, "month": month}
+            kwargs: dict[str, Any] = {"limit": limit, "state": state, "month": month, "since": since}
             if company_key is not None:
                 kwargs["company_key"] = company_key
             return await load_outgoings(conn, **kwargs)
@@ -912,11 +925,13 @@ async def companies(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """The issuing companies with bank, account and how far their imported statements reach."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
-        return await load_companies(conn, month=month)
+        return await load_companies(conn, month=month, since=since)
 
 
 def _wita_now() -> dt.datetime:
@@ -928,12 +943,14 @@ async def done_today(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> dict[str, Any]:
     """Transfers handled today (WITA): counts by action and the latest items. Read-only."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     now = _wita_now()
     async with db_pool.acquire() as conn:
-        return await load_done_today(conn, now, month=month)
+        return await load_done_today(conn, now, month=month, since=since)
 
 
 @router.get("/agent-channel")
@@ -941,9 +958,11 @@ async def agent_channel(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> dict[str, Any]:
     """The sales agent's channel: clients, invoices and set-aside totals. Read-only."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     label = (settings.owner_agent_label or "").strip() or None
     team = parse_team_emails(settings.owner_agent_team_emails)
     if label is None or not team:
@@ -955,7 +974,7 @@ async def agent_channel(
             "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
         }
     async with db_pool.acquire() as conn:
-        body = await load_agent_channel(conn, team=team, month=month)
+        body = await load_agent_channel(conn, team=team, month=month, since=since)
     return {"label": label, "configured": True, **body}
 
 

@@ -94,6 +94,7 @@ async def load_outgoings(
     limit: int = 1000,
     state: str = "to_justify",
     month: date | None = None,
+    since: date | None = None,
     company_key: str | None = None,
 ) -> dict[str, Any]:
     """Debits newest first, each with its reading and state, and the totals per kind.
@@ -119,13 +120,13 @@ async def load_outgoings(
     if account:
         row_params.append(account)
         account_filter = " AND regexp_replace(COALESCE(account_number, ''), '[^0-9]', '', 'g') = $3"
-    row_period = month_condition("txn_date", month, row_params)
+    row_period = month_condition("txn_date", month, row_params, since)
     total_params: list[Any] = []
     total_filter = ""
     if account:
         total_params.append(account)
         total_filter = " AND regexp_replace(COALESCE(account_number, ''), '[^0-9]', '', 'g') = $1"
-    total_period = month_condition("txn_date", month, total_params)
+    total_period = month_condition("txn_date", month, total_params, since)
     rows = await conn.fetch(
         f"""
         SELECT * FROM ({_BASE}) b

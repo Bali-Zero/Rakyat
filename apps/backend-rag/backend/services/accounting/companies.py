@@ -74,12 +74,17 @@ def _later(a: date | None, b: date | None) -> date | None:
 
 
 async def load_companies(
-    conn: asyncpg.Connection, *, month: date | None = None
+    conn: asyncpg.Connection, *, month: date | None = None, since: date | None = None
 ) -> list[dict[str, Any]]:
     """Every issuing company, in the registry's order, with its statement coverage."""
-    bounds = month_bounds(month) if month else ()
-    through = "LEAST(MAX(bs.period_end), $2::date)" if month else "MAX(bs.period_end)"
-    overlap = "WHERE bs.period_end >= $1::date AND bs.period_start <= $2::date" if month else ""
+    if since is not None:
+        bounds: tuple[date, ...] = (since,)
+        through = "MAX(bs.period_end)"
+        overlap = "WHERE bs.period_end >= $1::date"
+    else:
+        bounds = month_bounds(month) if month else ()
+        through = "LEAST(MAX(bs.period_end), $2::date)" if month else "MAX(bs.period_end)"
+        overlap = "WHERE bs.period_end >= $1::date AND bs.period_start <= $2::date" if month else ""
     statements = await conn.fetch(
         f"""
         SELECT bs.account_number, bs.account_name, {through} AS through,
@@ -91,7 +96,7 @@ async def load_companies(
         *bounds,
     )
     params = []
-    period = month_condition("bt.txn_date", month, params)
+    period = month_condition("bt.txn_date", month, params, since)
     waiting = await conn.fetch(
         f"""
         SELECT bs.account_number, COUNT(*) AS to_reconcile
