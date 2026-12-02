@@ -948,25 +948,12 @@ async def create_historical_tax_completion(
             return _historical_tax_result(row, completion)
 
 
-@router.post("/", response_model=PracticeResponse)
-async def create_practice(
-    request: Request,
-    practice: PracticeCreate,
-    background_tasks: BackgroundTasks,
-    db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
-) -> PracticeResponse:
-    """
-    Create a new practice for a client
-
-    - **client_id**: ID of the client
-    - **practice_type_code**: Practice type code (retrieved from database)
-    - **status**: Initial status (default: 'inquiry')
-    - **quoted_price**: Price quoted to client
-    - **assigned_to**: Team member email to handle this
-    """
-    # Extract created_by from current user
-    created_by = current_user.get("email", "").lower()
+def _prepare_practice_create(practice: PracticeCreate, current_user: dict) -> None:
+    """The refusals of a creation that need no connection. Pure and idempotent: the route runs it
+    before it acquires a connection and `create_practice_on` runs it again, so that any other
+    caller gets the same refusals."""
+    # An identity without an email fails on this line, as it always did in the route.
+    current_user.get("email", "").lower()
     if "pph" in practice.model_fields_set:
         _require_pph_role(current_user)
 
@@ -987,274 +974,309 @@ async def create_practice(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     practice.practice_type_code = practice_type_code
 
+
+async def create_practice_on(
+    conn: asyncpg.Connection, practice: PracticeCreate, current_user: dict
+) -> dict:
+    """Create a practice on a connection the caller owns and return the new row as a dict.
+
+    The insert and its siblings run in `conn.transaction()`: a savepoint when the caller is already
+    in a transaction, so the caller decides when it commits. Cache invalidation and the kickoff stay
+    with the caller (the route), after the commit."""
+    _prepare_practice_create(practice, current_user)
+    # Extract created_by from current user
+    created_by = current_user.get("email", "").lower()
+    practice_type_code = practice.practice_type_code
+
+    # Get practice_type_id from code
+    practice_type_row = await conn.fetchrow(
+        "SELECT id, base_price, category, name, required_documents FROM practice_types"
+        " WHERE code = $1 AND is_active = true",
+        practice_type_code,
+    )
+
+    if not practice_type_row:
+        if practice_type_code == OPEN_INQUIRY_TYPE_CODE:
+            # The placeholder is seeded by migration 311; its absence is a
+            # deployment gap, not a caller error — say so instead of 404.
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Practice type '{OPEN_INQUIRY_TYPE_CODE}' is not seeded "
+                    "(migration 311 not applied) — cannot open an inquiry without a service"
+                ),
+            )
+        # A retired row (is_active = false, e.g. migration 327) is not
+        # found either: the catalogue route hides it, so must creation.
+        raise HTTPException(
+            status_code=404,
+            detail=f"Practice type '{practice_type_code}' not found or retired",
+        )
+
+    # If family_member_id is set, verify it belongs to the same client.
+    # Rejecting mismatches here avoids confusing UX where a practice
+    # silently lands on the wrong client's family tree.
+    if practice.family_member_id is not None:
+        fm_client_id = await conn.fetchval(
+            "SELECT client_id FROM client_family_members WHERE id = $1",
+            practice.family_member_id,
+        )
+        if fm_client_id is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Family member {practice.family_member_id} not found",
+            )
+        if fm_client_id != practice.client_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Family member does not belong to this client",
+            )
+
+    # Use base_price if no quoted price provided
+    quoted_price = practice.quoted_price or practice_type_row["base_price"]
+
+    # A practice cannot be CREATED straight into Sending Invoice without a price either.
+    try:
+        validate_quoted_price_for_invoice(practice.status, quoted_price, practice.discount_amount)
+    except QuotedPriceRequiredError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    # Auto-assign: if not explicitly set, inherit from client or use creator
+    assigned_to = practice.assigned_to
+    if not assigned_to:
+        client_row = await conn.fetchrow(
+            "SELECT assigned_to FROM clients WHERE id = $1",
+            practice.client_id,
+        )
+        assigned_to = (client_row["assigned_to"] if client_row else None) or created_by
+
+    # Insert practice — conditionally include start_date
+    insert_columns = [
+        "client_id",
+        "practice_type_id",
+        "status",
+        "priority",
+        "quoted_price",
+        "assigned_to",
+        "notes",
+        "internal_notes",
+        "inquiry_date",
+        "created_by",
+    ]
+    insert_values: list[Any] = [
+        practice.client_id,
+        practice_type_row["id"],
+        practice.status,
+        practice.priority,
+        quoted_price,
+        assigned_to,
+        practice.notes,
+        practice.internal_notes,
+        datetime.now(tz=timezone.utc),
+        created_by,
+    ]
+    if practice.start_date is not None:
+        insert_columns.append("start_date")
+        insert_values.append(practice.start_date)
+    if practice.family_member_id is not None:
+        insert_columns.append("family_member_id")
+        insert_values.append(practice.family_member_id)
+
+    # Discount (owner decision Q4=a, 2026-05-06): two dedicated columns
+    # plus an audit entry in metadata.discount_log so we can trace who
+    # applied which discount when, even if discount_amount is later
+    # changed via PATCH.
+    if practice.discount_amount is not None:
+        if practice.discount_amount > 0 and quoted_price is None:
+            raise HTTPException(status_code=400, detail=DISCOUNT_NEEDS_PRICE_DETAIL)
+        if discount_covers_price(practice.discount_amount, quoted_price):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"discount_amount ({practice.discount_amount}) must be lower than "
+                    f"quoted_price ({quoted_price})"
+                ),
+            )
+        insert_columns.append("discount_amount")
+        insert_values.append(practice.discount_amount)
+    if practice.discount_reason is not None and practice.discount_reason.strip():
+        insert_columns.append("discount_reason")
+        insert_values.append(practice.discount_reason.strip())
+    create_metadata: dict[str, Any] = {}
+    if practice.discount_amount is not None and practice.discount_amount > 0:
+        create_metadata["discount_log"] = [
+            {
+                "amount": str(practice.discount_amount),
+                "reason": (practice.discount_reason or "").strip() or None,
+                "applied_by": created_by,
+                "applied_at": datetime.now(tz=timezone.utc).isoformat(),
+                "event": "create",
+            }
+        ]
+    if practice.pph is not None:
+        # K127: same jsonb, same audit idea as discount_log.
+        pph_meta = practice.pph.to_withholding().as_metadata()
+        create_metadata["pph"] = pph_meta
+        create_metadata["pph_log"] = [_pph_log_entry(None, pph_meta, created_by, "create")]
+    if create_metadata:
+        insert_columns.append("metadata")
+        # Pass the dict directly — the api pool registers a jsonb
+        # codec (service_initializer._light_init_connection) so
+        # asyncpg serialises with json.dumps() exactly once.
+        # Calling json.dumps() at this layer would double-encode and
+        # land the value as a JSONB string scalar (the bug shipped
+        # in PR #485 / #492 — observed 2026-05-06 on practice_id=390
+        # where metadata::text was '"{\"discount_log\": ...}"').
+        insert_values.append(create_metadata)
+
+    # Cast jsonb columns explicitly. asyncpg does not register a
+    # JSON codec for `jsonb` by default, so a `json.dumps()` value
+    # passed to a `jsonb` column lands as a JSON-encoded STRING
+    # scalar (i.e. the whole thing is wrapped in another pair of
+    # quotes), not as a parsed object — which silently breaks
+    # `metadata ? 'discount_log'` and any downstream jsonb_path_*
+    # query. Discovered live 2026-05-06 on practice_id=390 where
+    # metadata::text was '"{\"discount_log\": ...}"' instead of
+    # '{"discount_log": ...}'. The matching UPDATE block at
+    # line ~1268 already does `metadata = $1::jsonb`; the INSERT
+    # path now mirrors that.
+    JSONB_COLUMNS = {"metadata", "documents", "missing_documents", "custom_fields"}
+    placeholders = ", ".join(
+        f"${i}::jsonb" if insert_columns[i - 1] in JSONB_COLUMNS else f"${i}"
+        for i in range(1, len(insert_values) + 1)
+    )
+    columns_str = ", ".join(insert_columns)
+
+    async with conn.transaction():
+        practice_row = await conn.fetchrow(
+            f"""
+            INSERT INTO practices ({columns_str})
+            VALUES ({placeholders})
+            RETURNING *
+            """,
+            *insert_values,
+        )
+
+        if not practice_row:
+            raise HTTPException(status_code=500, detail="Failed to create practice")
+
+        new_practice = dict(practice_row)
+        if (
+            await seed_required_documents_from_card(
+                conn,
+                new_practice["id"],
+                dict(practice_type_row).get("id"),
+                created_by,
+            )
+            is None
+        ):
+            await _seed_practice_required_documents(
+                conn,
+                new_practice["id"],
+                dict(practice_type_row).get("required_documents"),
+                created_by,
+            )
+        if practice.invoice_company_id is not None or practice.invoice_company_name:
+            new_practice["invoice_company_id"] = await _resolve_invoice_company_http(
+                conn,
+                practice.client_id,
+                company_id=practice.invoice_company_id,
+                name=practice.invoice_company_name,
+                npwp=practice.invoice_company_npwp,
+                current_user=current_user,
+                allow_tax_create=True,
+            )
+            await conn.execute(
+                "UPDATE practices SET invoice_company_id = $1 WHERE id = $2",
+                new_practice["invoice_company_id"],
+                new_practice["id"],
+            )
+        # Convert UUID to string for Pydantic validation
+        if new_practice.get("uuid"):
+            new_practice["uuid"] = str(new_practice["uuid"])
+
+        # Create a client-visible timeline event (optional; requires timeline_events table)
+        try:
+            practice_type_name = practice_type_row["name"] or practice.practice_type_code
+            practice_category = practice_type_row["category"] or "practice"
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO timeline_events (
+                        client_id, practice_id, event_type, title, description,
+                        event_date, client_visible, color, created_by
+                    )
+                    VALUES ($1, $2, 'milestone', $3, $4, NOW(), true, 'info', $5)
+                    """,
+                    practice.client_id,
+                    new_practice["id"],
+                    f"New {practice_category} case started",
+                    f"{practice_type_name} started",
+                    created_by,
+                )
+        except Exception as e:
+            # Undefined table (timeline_events missing) is safe to ignore during rollout.
+            if getattr(e, "sqlstate", None) != "42P01":
+                logger.warning(
+                    "Could not create timeline event for practice create: %s",
+                    type(e).__name__,
+                )
+
+        # Update client's last_interaction_date
+        await conn.execute(
+            """
+            UPDATE clients
+            SET last_interaction_date = NOW()
+            WHERE id = $1
+            """,
+            practice.client_id,
+        )
+
+        # Log activity
+        await conn.execute(
+            """
+            INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+            VALUES ($1, $2, $3, $4, $5)
+            """,
+            "practice",
+            new_practice["id"],
+            "created",
+            created_by,
+            f"New {practice.practice_type_code} practice created",
+        )
+
+    log_success(
+        logger,
+        "Created practice",
+        practice_id=new_practice["id"],
+        client_id=practice.client_id,
+    )
+    log_database_operation(logger, "CREATE", "practices", record_id=new_practice["id"])
+    return new_practice
+
+
+@router.post("/", response_model=PracticeResponse)
+async def create_practice(
+    request: Request,
+    practice: PracticeCreate,
+    background_tasks: BackgroundTasks,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(get_current_user),
+) -> PracticeResponse:
+    """
+    Create a new practice for a client
+
+    - **client_id**: ID of the client
+    - **practice_type_code**: Practice type code (retrieved from database)
+    - **status**: Initial status (default: 'inquiry')
+    - **quoted_price**: Price quoted to client
+    - **assigned_to**: Team member email to handle this
+    """
+    _prepare_practice_create(practice, current_user)
+
     try:
         async with db_pool.acquire() as conn:
-            # Get practice_type_id from code
-            practice_type_row = await conn.fetchrow(
-                "SELECT id, base_price, category, name, required_documents FROM practice_types"
-                " WHERE code = $1 AND is_active = true",
-                practice_type_code,
-            )
-
-            if not practice_type_row:
-                if practice_type_code == OPEN_INQUIRY_TYPE_CODE:
-                    # The placeholder is seeded by migration 311; its absence is a
-                    # deployment gap, not a caller error — say so instead of 404.
-                    raise HTTPException(
-                        status_code=503,
-                        detail=(
-                            f"Practice type '{OPEN_INQUIRY_TYPE_CODE}' is not seeded "
-                            "(migration 311 not applied) — cannot open an inquiry without a service"
-                        ),
-                    )
-                # A retired row (is_active = false, e.g. migration 327) is not
-                # found either: the catalogue route hides it, so must creation.
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Practice type '{practice_type_code}' not found or retired",
-                )
-
-            # If family_member_id is set, verify it belongs to the same client.
-            # Rejecting mismatches here avoids confusing UX where a practice
-            # silently lands on the wrong client's family tree.
-            if practice.family_member_id is not None:
-                fm_client_id = await conn.fetchval(
-                    "SELECT client_id FROM client_family_members WHERE id = $1",
-                    practice.family_member_id,
-                )
-                if fm_client_id is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail=f"Family member {practice.family_member_id} not found",
-                    )
-                if fm_client_id != practice.client_id:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Family member does not belong to this client",
-                    )
-
-            # Use base_price if no quoted price provided
-            quoted_price = practice.quoted_price or practice_type_row["base_price"]
-
-            # A practice cannot be CREATED straight into Sending Invoice without a price either.
-            try:
-                validate_quoted_price_for_invoice(
-                    practice.status, quoted_price, practice.discount_amount
-                )
-            except QuotedPriceRequiredError as e:
-                raise HTTPException(status_code=422, detail=str(e)) from e
-
-            # Auto-assign: if not explicitly set, inherit from client or use creator
-            assigned_to = practice.assigned_to
-            if not assigned_to:
-                client_row = await conn.fetchrow(
-                    "SELECT assigned_to FROM clients WHERE id = $1",
-                    practice.client_id,
-                )
-                assigned_to = (client_row["assigned_to"] if client_row else None) or created_by
-
-            # Insert practice — conditionally include start_date
-            insert_columns = [
-                "client_id",
-                "practice_type_id",
-                "status",
-                "priority",
-                "quoted_price",
-                "assigned_to",
-                "notes",
-                "internal_notes",
-                "inquiry_date",
-                "created_by",
-            ]
-            insert_values: list[Any] = [
-                practice.client_id,
-                practice_type_row["id"],
-                practice.status,
-                practice.priority,
-                quoted_price,
-                assigned_to,
-                practice.notes,
-                practice.internal_notes,
-                datetime.now(tz=timezone.utc),
-                created_by,
-            ]
-            if practice.start_date is not None:
-                insert_columns.append("start_date")
-                insert_values.append(practice.start_date)
-            if practice.family_member_id is not None:
-                insert_columns.append("family_member_id")
-                insert_values.append(practice.family_member_id)
-
-            # Discount (owner decision Q4=a, 2026-05-06): two dedicated columns
-            # plus an audit entry in metadata.discount_log so we can trace who
-            # applied which discount when, even if discount_amount is later
-            # changed via PATCH.
-            if practice.discount_amount is not None:
-                if practice.discount_amount > 0 and quoted_price is None:
-                    raise HTTPException(status_code=400, detail=DISCOUNT_NEEDS_PRICE_DETAIL)
-                if discount_covers_price(practice.discount_amount, quoted_price):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            f"discount_amount ({practice.discount_amount}) must be lower than "
-                            f"quoted_price ({quoted_price})"
-                        ),
-                    )
-                insert_columns.append("discount_amount")
-                insert_values.append(practice.discount_amount)
-            if practice.discount_reason is not None and practice.discount_reason.strip():
-                insert_columns.append("discount_reason")
-                insert_values.append(practice.discount_reason.strip())
-            create_metadata: dict[str, Any] = {}
-            if practice.discount_amount is not None and practice.discount_amount > 0:
-                create_metadata["discount_log"] = [
-                    {
-                        "amount": str(practice.discount_amount),
-                        "reason": (practice.discount_reason or "").strip() or None,
-                        "applied_by": created_by,
-                        "applied_at": datetime.now(tz=timezone.utc).isoformat(),
-                        "event": "create",
-                    }
-                ]
-            if practice.pph is not None:
-                # K127: same jsonb, same audit idea as discount_log.
-                pph_meta = practice.pph.to_withholding().as_metadata()
-                create_metadata["pph"] = pph_meta
-                create_metadata["pph_log"] = [_pph_log_entry(None, pph_meta, created_by, "create")]
-            if create_metadata:
-                insert_columns.append("metadata")
-                # Pass the dict directly — the api pool registers a jsonb
-                # codec (service_initializer._light_init_connection) so
-                # asyncpg serialises with json.dumps() exactly once.
-                # Calling json.dumps() at this layer would double-encode and
-                # land the value as a JSONB string scalar (the bug shipped
-                # in PR #485 / #492 — observed 2026-05-06 on practice_id=390
-                # where metadata::text was '"{\"discount_log\": ...}"').
-                insert_values.append(create_metadata)
-
-            # Cast jsonb columns explicitly. asyncpg does not register a
-            # JSON codec for `jsonb` by default, so a `json.dumps()` value
-            # passed to a `jsonb` column lands as a JSON-encoded STRING
-            # scalar (i.e. the whole thing is wrapped in another pair of
-            # quotes), not as a parsed object — which silently breaks
-            # `metadata ? 'discount_log'` and any downstream jsonb_path_*
-            # query. Discovered live 2026-05-06 on practice_id=390 where
-            # metadata::text was '"{\"discount_log\": ...}"' instead of
-            # '{"discount_log": ...}'. The matching UPDATE block at
-            # line ~1268 already does `metadata = $1::jsonb`; the INSERT
-            # path now mirrors that.
-            JSONB_COLUMNS = {"metadata", "documents", "missing_documents", "custom_fields"}
-            placeholders = ", ".join(
-                f"${i}::jsonb" if insert_columns[i - 1] in JSONB_COLUMNS else f"${i}"
-                for i in range(1, len(insert_values) + 1)
-            )
-            columns_str = ", ".join(insert_columns)
-
-            async with conn.transaction():
-                practice_row = await conn.fetchrow(
-                    f"""
-                    INSERT INTO practices ({columns_str})
-                    VALUES ({placeholders})
-                    RETURNING *
-                    """,
-                    *insert_values,
-                )
-
-                if not practice_row:
-                    raise HTTPException(status_code=500, detail="Failed to create practice")
-
-                new_practice = dict(practice_row)
-                if (
-                    await seed_required_documents_from_card(
-                        conn,
-                        new_practice["id"],
-                        dict(practice_type_row).get("id"),
-                        created_by,
-                    )
-                    is None
-                ):
-                    await _seed_practice_required_documents(
-                        conn,
-                        new_practice["id"],
-                        dict(practice_type_row).get("required_documents"),
-                        created_by,
-                    )
-                if practice.invoice_company_id is not None or practice.invoice_company_name:
-                    new_practice["invoice_company_id"] = await _resolve_invoice_company_http(
-                        conn,
-                        practice.client_id,
-                        company_id=practice.invoice_company_id,
-                        name=practice.invoice_company_name,
-                        npwp=practice.invoice_company_npwp,
-                        current_user=current_user,
-                        allow_tax_create=True,
-                    )
-                    await conn.execute(
-                        "UPDATE practices SET invoice_company_id = $1 WHERE id = $2",
-                        new_practice["invoice_company_id"],
-                        new_practice["id"],
-                    )
-                # Convert UUID to string for Pydantic validation
-                if new_practice.get("uuid"):
-                    new_practice["uuid"] = str(new_practice["uuid"])
-
-                # Create a client-visible timeline event (optional; requires timeline_events table)
-                try:
-                    practice_type_name = practice_type_row["name"] or practice.practice_type_code
-                    practice_category = practice_type_row["category"] or "practice"
-                    async with conn.transaction():
-                        await conn.execute(
-                            """
-                            INSERT INTO timeline_events (
-                                client_id, practice_id, event_type, title, description,
-                                event_date, client_visible, color, created_by
-                            )
-                            VALUES ($1, $2, 'milestone', $3, $4, NOW(), true, 'info', $5)
-                            """,
-                            practice.client_id,
-                            new_practice["id"],
-                            f"New {practice_category} case started",
-                            f"{practice_type_name} started",
-                            created_by,
-                        )
-                except Exception as e:
-                    # Undefined table (timeline_events missing) is safe to ignore during rollout.
-                    if getattr(e, "sqlstate", None) != "42P01":
-                        logger.warning(
-                            "Could not create timeline event for practice create: %s",
-                            type(e).__name__,
-                        )
-
-                # Update client's last_interaction_date
-                await conn.execute(
-                    """
-                    UPDATE clients
-                    SET last_interaction_date = NOW()
-                    WHERE id = $1
-                    """,
-                    practice.client_id,
-                )
-
-                # Log activity
-                await conn.execute(
-                    """
-                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
-                    VALUES ($1, $2, $3, $4, $5)
-                    """,
-                    "practice",
-                    new_practice["id"],
-                    "created",
-                    created_by,
-                    f"New {practice.practice_type_code} practice created",
-                )
-
-            log_success(
-                logger,
-                "Created practice",
-                practice_id=new_practice["id"],
-                client_id=practice.client_id,
-            )
-            log_database_operation(logger, "CREATE", "practices", record_id=new_practice["id"])
+            new_practice = await create_practice_on(conn, practice, current_user)
 
             await invalidate_cache("zantara:crm_practices_stats:*")
             await invalidate_cache("zantara:crm_clients_stats:*")
