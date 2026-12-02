@@ -238,6 +238,16 @@ describe("AgentChannelView", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load AGENT's tab. Try again.");
   });
 
+  it("Try again after a failed first list load shows the loading line, never the empty sentence", async () => {
+    api.getBankTransactions.mockRejectedValueOnce(new Error("down"));
+    show();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    api.getBankTransactions.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText("No transfer set aside in this period.")).toBeNull();
+  });
+
   it("renders an invoice without an issue date", async () => {
     const base = channel();
     show({

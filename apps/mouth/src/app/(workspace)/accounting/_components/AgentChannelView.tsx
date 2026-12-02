@@ -139,7 +139,6 @@ export function AgentChannelView({
     } catch (err) {
       if (loadReq.current !== token) return;
       setRowsStatus("failed");
-      setRowsSeen(true);
       logger.error("accounting set-aside load failed", {}, err as Error);
     }
   }, [period]);

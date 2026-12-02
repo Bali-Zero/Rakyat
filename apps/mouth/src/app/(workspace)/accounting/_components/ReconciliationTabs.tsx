@@ -107,7 +107,7 @@ export function ReconciliationTabs({
       <span aria-hidden="true" className="flex-1" />
       <div
         data-testid="cc-tab-tail"
-        className="flex min-w-0 max-w-full items-center gap-1.5"
+        className="ml-auto flex min-w-0 max-w-full items-center gap-1.5"
       >
       {agentLabel !== null && (
         <button
@@ -122,7 +122,7 @@ export function ReconciliationTabs({
           {agentCount !== null && (
             <span
               data-testid="cc-count-agent"
-              className="font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"
+              className="shrink-0 whitespace-nowrap font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"
             >
               {agentCount}
             </span>
