@@ -5,10 +5,16 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen } from "@testing-library/react";
-import { vi, describe, it, expect } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { vi, describe, it, expect, beforeEach } from "vitest";
 import { ConfirmModal } from "../_components/ConfirmModal";
 import { candidate } from "./fixtures";
+import { accountingApi } from "@/lib/api/workspace/accounting.api";
+import {
+  CONFIRM_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
+  NO_EMAIL_NOTE,
+} from "../_components/accountingMessages";
 
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn() }),
@@ -49,5 +55,163 @@ describe("ConfirmModal theme", () => {
     expect(bg).toBeDefined();
     const name = /var\((--[\w-]+)\)/.exec(bg as string)![1];
     expect(css).toMatch(new RegExp(`^\\s*${name}\\s*:`, "m"));
+  });
+});
+// ── The accountant decides what a difference past the tolerance means ───────
+
+describe("ConfirmModal difference choice", () => {
+  const INVOICE = 1_470_000;
+  const lastConfirm = () => vi.mocked(accountingApi.confirm).mock.calls[0][0];
+  const render2 = (
+    amount: number,
+    over: Parameters<typeof candidate>[0] = {},
+    historical = false,
+  ) =>
+    render(
+      <ConfirmModal
+        txn={{
+          id: 7,
+          amount_idr: amount,
+          description: "TRF",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate({
+          invoice_amount_idr: INVOICE,
+          balance_idr: INVOICE,
+          ...over,
+        })}
+        onClose={vi.fn()}
+        onConfirmed={vi.fn()}
+        historical={historical}
+      />,
+    );
+  const pick = (name: RegExp) =>
+    fireEvent.click(screen.getByRole("radio", { name }));
+  const button = () =>
+    screen.getByRole("button", { name: /^(Confirm |Choose)/ });
+  const send = async () => {
+    fireEvent.click(button());
+    await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(1));
+    return lastConfirm();
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("short: two options, none selected, confirm disabled and says so", () => {
+    render2(1_400_000);
+    expect(screen.getByRole("group")).toHaveTextContent(
+      "This transfer is Rp 70.000 less than the invoice.",
+    );
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    radios.forEach((r) => expect(r).not.toBeChecked());
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveTextContent("Choose one above");
+    expect(screen.getByText("New status").nextElementSibling).toHaveTextContent(
+      "—",
+    );
+  });
+
+  it("short: part payment sends the transfer as partial", async () => {
+    render2(1_400_000);
+    pick(/Part payment: .*70\.000.* is still owed/);
+    expect(button()).toHaveTextContent("Confirm partial");
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      PART_PAYMENT_EMAIL_NOTE,
+    );
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_400_000,
+      new_status: "partial",
+      pph_withheld_idr: 0,
+    });
+  });
+
+  it("short: paid in full sends the transfer as paid", async () => {
+    render2(1_400_000);
+    pick(/Paid in full: accept .*70\.000.* less/);
+    expect(button()).toHaveTextContent("Confirm paid");
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
+    expect(screen.getByText("New status").nextElementSibling).toHaveTextContent(
+      "paid",
+    );
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_400_000,
+      new_status: "paid",
+      pph_withheld_idr: 0,
+    });
+  });
+
+  it("over: two options, none selected, confirm disabled", () => {
+    render2(1_600_000);
+    expect(screen.getByRole("group")).toHaveTextContent(
+      "This transfer is Rp 130.000 more than the invoice.",
+    );
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    radios.forEach((r) => expect(r).not.toBeChecked());
+    expect(button()).toBeDisabled();
+    expect(screen.queryByTestId("inbox-excess")).toBeNull();
+  });
+
+  it("over: the extra is for another invoice, it stays in the inbox", async () => {
+    render2(1_600_000);
+    pick(/another invoice: .*130\.000.* stays in the inbox/);
+    expect(screen.getByTestId("inbox-excess")).toHaveTextContent("Rp 130.000");
+    expect(await send()).toMatchObject({
+      amount_applied_idr: INVOICE,
+      new_status: "paid",
+    });
+  });
+
+  it("over: keeping the extra applies the whole transfer, nothing stays", async () => {
+    render2(1_600_000);
+    pick(/Keep the extra with this payment/);
+    expect(screen.queryByTestId("inbox-excess")).toBeNull();
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_600_000,
+      new_status: "paid",
+      pph_withheld_idr: 0,
+    });
+  });
+
+  it("inside the tolerance there is no question and the request is today's", async () => {
+    render2(INVOICE + 500);
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(button()).toBeEnabled();
+    expect(await send()).toMatchObject({
+      amount_applied_idr: INVOICE + 500,
+      new_status: "paid",
+    });
+  });
+
+  it("net of withholding there is no question and the request is today's", async () => {
+    render2(1_400_000, { likely_withheld: true });
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(button()).toBeEnabled();
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_400_000,
+      new_status: "paid",
+      pph_withheld_idr: 70_000,
+    });
+  });
+
+  it("historical mode keeps the no-email note whatever is chosen", () => {
+    render2(1_400_000, {}, true);
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+    pick(/Part payment/);
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+    pick(/Paid in full/);
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
   });
 });

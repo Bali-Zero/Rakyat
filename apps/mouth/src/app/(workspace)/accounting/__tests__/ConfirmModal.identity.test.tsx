@@ -46,6 +46,8 @@ function renderModal(
 }
 
 const confirmButton = () => screen.getByRole("button", { name: /^Confirm / });
+const choose = (name: RegExp) =>
+  fireEvent.click(screen.getByRole("radio", { name }));
 const labelled = (label: string) =>
   screen.queryByText(label, { selector: "dt" })?.nextElementSibling ?? null;
 
@@ -107,6 +109,7 @@ describe("the statement, in every status the dialog can present", () => {
     "%s: verbatim, before the button, not hidden",
     (_n, over, amount, button) => {
       renderModal(over, amount);
+      if (button === "Confirm partial") choose(/Part payment/);
       expect(screen.getByRole("button", { name: button })).toBeInTheDocument();
       const statement = screen.getByText(
         (_c, el) =>
@@ -304,6 +307,7 @@ describe("an instalment against what is still owed", () => {
 
   it("a 3M transfer against the 4M balance is still partial", () => {
     renderModal(partly, 3000000);
+    choose(/Part payment/);
     expect(confirmButton()).toHaveTextContent("Confirm partial");
   });
 
@@ -316,6 +320,7 @@ describe("an instalment against what is still owed", () => {
 
   it("an older backend (no balance field) is judged against the invoice amount", () => {
     renderModal({ invoice_amount_idr: 10000000 }, 4000000);
+    choose(/Part payment/);
     expect(confirmButton()).toHaveTextContent("Confirm partial");
   });
 });
@@ -325,12 +330,13 @@ describe("an overpayment applies at most the balance", () => {
 
   it("a 25M transfer against a 10M invoice applies 10M and says what stays in the inbox", async () => {
     renderModal(invoice, 25000000);
+    choose(/another invoice/);
     expect(confirmButton()).toHaveTextContent("Confirm paid");
     expect(labelled("Applied here")).toHaveTextContent("Rp 10.000.000");
-    expect(
-      screen.getByText(/stays in the inbox to be matched/),
-    ).toHaveTextContent("Rp 15.000.000 stays in the inbox to be matched.");
-    expect(screen.getByText(/stays in the inbox/).className).toContain(
+    expect(screen.getByTestId("inbox-excess")).toHaveTextContent(
+      "Rp 15.000.000 stays in the inbox to be matched.",
+    );
+    expect(screen.getByTestId("inbox-excess").className).toContain(
       "text-[var(--state-warning)]",
     );
     // never the success tone while something stays unapplied
@@ -352,7 +358,8 @@ describe("an overpayment applies at most the balance", () => {
       { invoice_amount_idr: 10000000, paid_idr: 6000000, balance_idr: 4000000 },
       9000000,
     );
-    expect(screen.getByText(/stays in the inbox/)).toHaveTextContent(
+    choose(/another invoice/);
+    expect(screen.getByTestId("inbox-excess")).toHaveTextContent(
       "Rp 5.000.000",
     );
     fireEvent.click(confirmButton());
@@ -381,6 +388,7 @@ describe("an overpayment applies at most the balance", () => {
 
   it("a short transfer is applied whole and stays partial", async () => {
     renderModal(invoice, 3000000);
+    choose(/Part payment/);
     expect(confirmButton()).toHaveTextContent("Confirm partial");
     expect(screen.queryByText(/stays in the inbox/)).toBeNull();
     fireEvent.click(confirmButton());

@@ -608,7 +608,8 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Confirm payment" }),
     );
-    // 350,000 are left against a 500,000 invoice: a partial, on the remainder
+    // 350,000 are left against a 500,000 invoice: the accountant says it is a part payment
+    fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Confirm partial$/ }));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(api.confirm).toHaveBeenCalledWith(
@@ -2137,6 +2138,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(dialog).toHaveTextContent("ACCOUNT 1032");
     expect(api.confirm).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("radio", { name: /another invoice/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Confirm paid$/ }));
     await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     expect(api.confirm).toHaveBeenCalledWith({
@@ -2394,6 +2396,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
       expect(tab("link")).toHaveAttribute("aria-selected", "true"),
     );
     expect(screen.getByText("Confirm payment match")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /another invoice/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Confirm paid$/ }));
 
     await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
@@ -2628,6 +2631,7 @@ describe("historical mode: recorded without emails", () => {
     renderInbox();
     expect(await screen.findByText("ROW GREEN")).toBeInTheDocument();
     await openDialog();
+    fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
     expect(screen.getByRole("button", { name: "Confirm partial" })).toBeInTheDocument();
     const note = screen.getByTestId("confirm-email-note");
     expect(note).toHaveTextContent(PART_PAYMENT_EMAIL_NOTE);

@@ -46,6 +46,8 @@ function renderModal(over: Parameters<typeof candidate>[0], amount: number) {
     />,
   );
 }
+const choose = (name: RegExp) =>
+  fireEvent.click(screen.getByRole("radio", { name }));
 const status = () => screen.getByText("New status").nextElementSibling;
 const fxRow = () =>
   screen.queryByText("FX difference", { selector: "dt" })?.nextElementSibling ??
@@ -75,8 +77,9 @@ describe("ConfirmModal inside the FX band", () => {
     expect(status()).toHaveTextContent("paid");
     unmount();
     renderModal({}, INVOICE + BAND + 1);
-    // above the band only the balance is applied and the remainder stays in the inbox
-    expect(screen.getByText(/stays in the inbox/)).toBeInTheDocument();
+    // above the band the accountant chooses; the extra left in the inbox is one of the answers
+    choose(/another invoice/);
+    expect(screen.getByTestId("inbox-excess")).toBeInTheDocument();
     expect(fxRow()).toBeNull();
   });
 
@@ -94,6 +97,7 @@ describe("ConfirmModal inside the FX band", () => {
 
   it("a shortfall beyond the band stays partial, no fee", async () => {
     renderModal({}, INVOICE - BAND - 1);
+    choose(/Part payment/);
     expect(status()).toHaveTextContent("partial");
     expect(fxRow()).toBeNull();
     expect(await send()).not.toHaveProperty("bank_fee_idr");
@@ -118,6 +122,7 @@ describe("ConfirmModal inside the FX band", () => {
 
   it("an older backend without the field keeps the 1.000 rounding zone", () => {
     renderModal({ fx_tolerance_idr: undefined }, INVOICE - 12_000);
+    choose(/Part payment/);
     expect(status()).toHaveTextContent("partial");
     expect(fxRow()).toBeNull();
   });
