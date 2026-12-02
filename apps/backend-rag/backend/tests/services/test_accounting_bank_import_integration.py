@@ -21,6 +21,7 @@ import pytest
 
 from backend.services.accounting import bank_import_service
 from backend.services.accounting.bank_import_service import BankImportError, import_statement
+from backend.services.accounting.bank_pdf_readers import parse_and_preview_statement
 from backend.tests.fixtures.bank_statement_builder import ACCOUNT, at, build_statement
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "db" / "migrations_v2"
@@ -1092,3 +1093,44 @@ async def test_permata_two_identical_rows_of_one_day_survive_both_files(db) -> N
     assert (await _import(conn, longer, "b.pdf")).rows_inserted == 1
     assert (await _import(conn, short, "a.pdf")).nothing_new
     assert (await _counts(conn))[1] == 4
+
+
+# ── Bank Mandiri CSV: stored exactly, once ──────────────────────────────────
+
+_MANDIRI_CSV = "\r\n".join(
+    [
+        "AccountNo;Ccy;PostDate;Remarks;AdditionalDesc;Credit Amount;Debit Amount;Close Balance",
+        "1230004567890;IDR;16 November 2026 14:11:01;PAYER   ONE;PAYER   ONE;3000000.00;0.00;8000000.00",
+        "1230004567890;IDR;16 November 2026 14:11:01;SETORAN;;500000.00;0.00;8500000.00",
+        "1230004567890;IDR;30 November 2026 23:59:00;Biaya Adm;;0.00;25000.00;8475000.00",
+        "",
+    ]
+).encode()
+
+
+async def test_mandiri_csv_is_stored_with_exact_values_and_once(db) -> None:
+    conn, _ = db
+    stmt, report = parse_and_preview_statement(_MANDIRI_CSV)
+    assert (report["total_credit"], report["total_debit"]) == ("3500000.00", "25000.00")
+    assert (report["opening_balance"], report["closing_balance"]) == ("5000000.00", "8475000.00")
+    first = await _import(conn, stmt, "m.csv")
+    assert (first.rows_inserted, first.rows_duplicate, first.nothing_new) == (3, 0, False)
+    got = await conn.fetch(
+        "SELECT * FROM bank_transactions WHERE statement_id = $1 ORDER BY posted_at, balance",
+        first.statement_id,
+    )
+    assert [r["posted_at"].isoformat() for r in got] == [
+        "2026-11-16T14:11:01", "2026-11-16T14:11:01", "2026-11-30T23:59:00",
+    ]  # fmt: skip
+    assert [r["credit"] for r in got] == [Decimal("3000000.00"), Decimal("500000.00"), Decimal("0.00")]
+    assert [r["debit"] for r in got] == [Decimal("0.00"), Decimal("0.00"), Decimal("25000.00")]
+    assert [r["balance"] for r in got] == [Decimal("8000000.00"), Decimal("8500000.00"), Decimal("8475000.00")]
+    assert [r["kind"] for r in got] == ["other", "other", "bank_fee"]
+    assert got[0]["description"] == "PAYER ONE" and {r["bank_account_id"] for r in got} == {"1230004567890"}
+    st = await conn.fetchrow("SELECT * FROM bank_statements WHERE id = $1", first.statement_id)
+    assert (st["bank_code"], st["source_format"]) == ("bank_mandiri", "csv")
+    assert st["opening_balance"] == Decimal("5000000.00")
+    again, _ = parse_and_preview_statement(_MANDIRI_CSV)
+    second = await _import(conn, again, "m.csv")
+    assert (second.nothing_new, second.rows_inserted, second.rows_duplicate) == (True, 0, 3)
+    assert await _counts(conn) == (1, 3)

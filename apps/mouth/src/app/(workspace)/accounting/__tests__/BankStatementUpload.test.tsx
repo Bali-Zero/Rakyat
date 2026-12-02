@@ -61,7 +61,7 @@ describe("BankStatementUpload", () => {
     expect(input().getAttribute("accept")).toMatch(/\.pdf/);
     expect(
       screen.getByText(
-        /CIMB Niaga CSV, Bank Mandiri, BNI and Bank Permata PDF/,
+        /CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri, BNI and Bank Permata PDF statements \(IDR\)\./,
       ),
     ).toBeInTheDocument();
     const pdf = new File(["contoh"], "statement-0000000000.pdf", {
@@ -90,6 +90,17 @@ describe("BankStatementUpload", () => {
     expect(screen.getByText("OK")).toBeInTheDocument();
     expect(screen.getByText("transfer in")).toBeInTheDocument();
     expect(doImport).not.toHaveBeenCalled();
+  });
+
+  it("an account the bank gives by number only shows the number alone", async () => {
+    preview.mockResolvedValue(
+      previewFixture({ account: { number: "0000000000", name: "" } }),
+    );
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    await screen.findByRole("button", { name: /import 3 transactions/i });
+    expect(screen.getByText("0000000000")).toBeInTheDocument();
+    expect(screen.queryByText(/0000000000 ·/)).toBeNull();
   });
 
   it("shows amounts with cents, the period without T, and kinds with spaces", async () => {

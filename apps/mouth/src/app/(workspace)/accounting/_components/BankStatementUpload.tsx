@@ -190,8 +190,8 @@ export function BankStatementUpload({
 
       {!panel && !hideTrigger && (
         <p className="mt-2 text-xs text-[var(--bz-text-2)]">
-          Reads CIMB Niaga CSV, Bank Mandiri, BNI and Bank Permata PDF
-          statements (IDR).
+          Reads CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri,
+          BNI and Bank Permata PDF statements (IDR).
         </p>
       )}
 
@@ -217,7 +217,8 @@ export function BankStatementUpload({
             <div className="space-y-3">
               <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Stat label="Account">
-                  {report.account.number} · {report.account.name}
+                  {report.account.number}
+                  {report.account.name ? ` · ${report.account.name}` : ""}
                 </Stat>
                 <Stat label="Period">
                   {report.period.first.replace("T", " ")} to{" "}
