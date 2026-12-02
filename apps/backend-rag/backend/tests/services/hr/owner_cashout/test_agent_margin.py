@@ -3,14 +3,16 @@
 Real PostgreSQL. All names are placeholders; the weeks sit in 2031 so they never meet real data.
 """
 
-import os
+from contextlib import asynccontextmanager
 from datetime import date
 
-import asyncpg
 import pytest
 
 from backend.migrations.migration_098a_owner_weekly_cashout import UP_SQL
 from backend.services.hr.owner_cashout.repository import get_agent_margin
+from backend.tests.services.test_accounting_lights_actions_integration import (
+    db,  # noqa: F401  (pytest fixture)
+)
 
 pytestmark = [pytest.mark.integration]
 
@@ -19,20 +21,22 @@ W1, W2, W3 = date(2031, 3, 3), date(2031, 3, 10), date(2031, 3, 17)
 FAR = date(2030, 1, 7)  # outside any window below
 
 
+class OnePool:
+    """The one connection of a scratch database, shaped like the pool the repository takes."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self.conn
+
+
 @pytest.fixture
-async def pool():
-    url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
-    try:
-        p = await asyncpg.create_pool(url)
-    except Exception:
-        pytest.skip("PostgreSQL not reachable")
-    async with p.acquire() as c:
-        await c.execute(UP_SQL)
-        await c.execute("DELETE FROM owner_weekly_cashout_weeks WHERE week_start >= '2030-01-01'")
-    yield p
-    async with p.acquire() as c:
-        await c.execute("DELETE FROM owner_weekly_cashout_weeks WHERE week_start >= '2030-01-01'")
-    await p.close()
+async def pool(db):  # noqa: F811
+    conn, _ = db  # a scratch database with the accounting tables the bank side reads
+    await conn.execute(UP_SQL)
+    return OnePool(conn)
 
 
 async def seed(pool, week: date, rows: list[dict]) -> None:

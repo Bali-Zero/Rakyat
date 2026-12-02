@@ -273,6 +273,125 @@ describe("the agent margin page", () => {
     ).toBeInTheDocument();
   });
 
+  const bank = (over = {}) => ({
+    received: {
+      set_aside_count: 3,
+      set_aside_idr: 6_000_000,
+      invoices_paid_count: 2,
+      invoices_paid_idr: 1_000_000,
+      total_idr: 7_000_000,
+      days_from: "2026-01-01",
+      days_to: "2026-03-07",
+    },
+    channel_configured: true,
+    bank_gaps: [],
+    ...over,
+  });
+
+  it("shows what arrived on the bank beside what the sheet says was paid, with the difference", async () => {
+    getAgentMargin.mockResolvedValue(data(bank()));
+    render(<AgentMarginPage />);
+    const t = within(await screen.findByTestId("agent-totals"));
+    expect(t.getByText("Received on the bank")).toBeInTheDocument();
+    const card = t.getByText("Received on the bank").parentElement!;
+    expect(card).toHaveTextContent(/Rp.*7\.000\.000/);
+    expect(card).toHaveTextContent(
+      /Sheet says paid Rp.*20\.000\.000 · difference \+Rp.*13\.000\.000/,
+    );
+  });
+
+  it("shows a negative difference with its own sign", async () => {
+    getAgentMargin.mockResolvedValue(
+      data(bank({ received: { ...bank().received, total_idr: 25_000_000 } })),
+    );
+    render(<AgentMarginPage />);
+    const card = (await screen.findByText("Received on the bank"))
+      .parentElement!;
+    expect(card).toHaveTextContent(/difference -Rp.*5\.000\.000/);
+  });
+
+  it("says which bank days and how many movements the received figure covers", async () => {
+    getAgentMargin.mockResolvedValue(data(bank()));
+    render(<AgentMarginPage />);
+    const line = await screen.findByTestId("agent-bank-days");
+    expect(line).toHaveTextContent(
+      "Bank days 2026-01-01 – 2026-03-07: 3 transfers set aside, 2 invoice payments.",
+    );
+    expect(line).not.toHaveTextContent(/team is not set/);
+  });
+
+  it("says when the team is not set, so the invoices are not counted", async () => {
+    getAgentMargin.mockResolvedValue(data(bank({ channel_configured: false })));
+    render(<AgentMarginPage />);
+    expect(await screen.findByTestId("agent-bank-days")).toHaveTextContent(
+      "Invoices of the agent's clients are not counted: the team is not set.",
+    );
+  });
+
+  it("warns that the bank side is incomplete, in both forms, in the warning colour", async () => {
+    getAgentMargin.mockResolvedValue(
+      data(
+        bank({
+          bank_gaps: [
+            { company_name: "COMPANY ONE", data_through: null },
+            { company_name: "COMPANY TWO", data_through: "2026-02-20" },
+          ],
+        }),
+      ),
+    );
+    render(<AgentMarginPage />);
+    const gaps = await screen.findByTestId("agent-bank-gaps");
+    expect(gaps).toHaveTextContent("The bank side is incomplete:");
+    expect(
+      within(gaps).getByText("COMPANY ONE: no statement"),
+    ).toBeInTheDocument();
+    expect(
+      within(gaps).getByText("COMPANY TWO: bank data through 2026-02-20"),
+    ).toBeInTheDocument();
+    expect(gaps).toHaveClass("text-[var(--state-warning)]");
+  });
+
+  it("shows no warning when every account reaches the period", async () => {
+    getAgentMargin.mockResolvedValue(data(bank()));
+    render(<AgentMarginPage />);
+    await screen.findByTestId("agent-bank-days");
+    expect(screen.queryByTestId("agent-bank-gaps")).toBeNull();
+  });
+
+  it("shows Received in the header of a week that carries it", async () => {
+    getAgentMargin.mockResolvedValue(
+      data({
+        weeks: [
+          {
+            week_start: "2026-02-23",
+            rows: [row()],
+            totals: totals(),
+            received_idr: 4_000_000,
+          },
+          { week_start: "2026-02-16", rows: [row()], totals: totals() },
+        ],
+        ...bank(),
+      }),
+    );
+    render(<AgentMarginPage />);
+    const weeks = await screen.findAllByTestId("agent-week");
+    expect(
+      within(weeks[0]).getByTestId("agent-week-received"),
+    ).toHaveTextContent(/^Received Rp.*4\.000\.000$/);
+    expect(within(weeks[1]).queryByTestId("agent-week-received")).toBeNull();
+  });
+
+  it("an old response without the bank fields renders as before", async () => {
+    getAgentMargin.mockResolvedValue(data());
+    render(<AgentMarginPage />);
+    const t = within(await screen.findByTestId("agent-totals"));
+    expect(t.queryByText("Received on the bank")).toBeNull();
+    expect(screen.queryByTestId("agent-bank-days")).toBeNull();
+    expect(screen.queryByTestId("agent-bank-gaps")).toBeNull();
+    expect(screen.queryByTestId("agent-week-received")).toBeNull();
+    expect(screen.getAllByTestId("agent-week")).toHaveLength(2);
+  });
+
   it("renders nothing and requests nothing for anyone but the owner", () => {
     gate.value = "forbidden";
     const { container } = render(<AgentMarginPage />);

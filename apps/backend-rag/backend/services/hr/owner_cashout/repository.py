@@ -7,10 +7,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import asyncpg
+
+from backend.services.accounting.companies import load_companies
+from backend.services.invoicing.entities import ENTITIES
 
 
 async def get_overview(pool: asyncpg.Pool) -> dict[str, Any]:
@@ -233,6 +237,39 @@ def _usual_pnbp(history: list[asyncpg.Record]) -> dict[str, int]:
     return usual
 
 
+WITA = ZoneInfo("Asia/Makassar")
+
+# Credits set aside for the agent, per day. Read-only.
+SET_ASIDE_BY_DAY_SQL = """
+SELECT bt.txn_date AS day, count(*) AS n, COALESCE(sum(bt.amount_idr), 0) AS total
+FROM bank_transactions bt
+WHERE bt.reconciled_status = 'set_aside' AND bt.direction = 'credit'
+  AND bt.txn_date BETWEEN $1::date AND $2::date
+GROUP BY bt.txn_date
+"""
+
+# Payments of the invoices of the agent's channel (clients created by or assigned to a team
+# email), per WITA day of paid_date. paid_amount_idr is cumulative and paid_date is the date of
+# the LAST payment, so an invoice paid in two instalments counts whole on its last day: an
+# accepted approximation.
+CHANNEL_PAID_BY_DAY_SQL = """
+SELECT (i.paid_date AT TIME ZONE 'Asia/Makassar')::date AS day,
+       count(*) AS n, COALESCE(sum(COALESCE(i.paid_amount_idr, 0)), 0) AS total
+FROM invoices i
+JOIN practices p ON p.id = i.practice_id
+JOIN clients c ON c.id = p.client_id
+WHERE (lower(c.created_by) = ANY($1::text[]) OR lower(c.assigned_to) = ANY($1::text[]))
+  AND i.paid_date IS NOT NULL AND COALESCE(i.paid_amount_idr, 0) > 0
+  AND (i.paid_date AT TIME ZONE 'Asia/Makassar')::date BETWEEN $2::date AND $3::date
+GROUP BY 1
+"""
+
+
+def _in_days(per_day: dict[date, tuple[int, int]], first: date, last: date) -> tuple[int, int]:
+    hits = [v for d, v in per_day.items() if first <= d <= last]
+    return sum(n for n, _ in hits), sum(t for _, t in hits)
+
+
 async def get_agent_margin(
     pool: asyncpg.Pool,
     *,
@@ -240,11 +277,20 @@ async def get_agent_margin(
     label: str | None,
     date_from: date,
     date_to: date,
+    team: frozenset[str] = frozenset(),
+    today: date | None = None,
 ) -> dict[str, Any]:
     """The margin on the clients one sales agent brings, from the BZ rows of the weekly cash-out.
 
     Rows of the agent carry `marker` in client_name. margin = income - PNBP - urgent - RPTKA/IMTA
     - the partner share, the owner's rule; the sheet's own margin is shown beside it.
+
+    Beside the sheet it reads what arrived on the bank, read-only; the margin formula is untouched.
+    Per week `received_idr` is the transfers set aside plus the payments of the team's channel
+    invoices on the 7 days from week_start. The top-level `received` covers EVERY day from
+    date_from to date_to + 6, so money on a day no sheet week covers still counts there (it can
+    exceed the sum of the weeks shown). `bank_gaps` lists the company accounts whose statements
+    stop before min(date_to + 6, today in WITA), or that have none. `today` is for tests.
     """
     history_from = min(date_from, date_to - timedelta(weeks=PNBP_HISTORY_WEEKS))
     async with pool.acquire() as c:
@@ -264,6 +310,23 @@ async def get_agent_margin(
             date_to,
             f"%{_like_escape(marker)}%",
         )
+        days_from, days_to = date_from, date_to + timedelta(days=6)
+        aside_rows = await c.fetch(SET_ASIDE_BY_DAY_SQL, days_from, days_to)
+        paid_rows = (
+            await c.fetch(CHANNEL_PAID_BY_DAY_SQL, sorted(team), days_from, days_to) if team else []
+        )
+        companies = await load_companies(c)
+    aside = {r["day"]: (int(r["n"]), int(r["total"])) for r in aside_rows}
+    paid = {r["day"]: (int(r["n"]), int(r["total"])) for r in paid_rows}
+    reach = min(days_to, today or datetime.now(WITA).date())
+    bank_gaps = []
+    for company in companies:
+        if company["key"] not in ENTITIES:
+            continue
+        through = company["data_through"]
+        if through is None or date.fromisoformat(through) < reach:
+            bank_gaps.append({"company_name": company["company_name"], "data_through": through})
+    bank_gaps.sort(key=lambda g: g["company_name"])
     usual = _usual_pnbp(
         [r for r in rows if r["week_start"] >= date_to - timedelta(weeks=PNBP_HISTORY_WEEKS)]
     )
@@ -303,10 +366,26 @@ async def get_agent_margin(
         week["rows"].append(row)
         _add(week["totals"], row)
         _add(totals, row)
+    for start, week in weeks.items():
+        end = start + timedelta(days=6)
+        week["received_idr"] = _in_days(aside, start, end)[1] + _in_days(paid, start, end)[1]
+    aside_n, aside_idr = _in_days(aside, days_from, days_to)
+    paid_n, paid_idr = _in_days(paid, days_from, days_to)
     return {
         "label": label,
         "date_from": date_from,
         "date_to": date_to,
         "weeks": [weeks[k] for k in sorted(weeks, reverse=True)],
         "totals": totals,
+        "received": {
+            "set_aside_count": aside_n,
+            "set_aside_idr": aside_idr,
+            "invoices_paid_count": paid_n,
+            "invoices_paid_idr": paid_idr,
+            "total_idr": aside_idr + paid_idr,
+            "days_from": days_from,
+            "days_to": days_to,
+        },
+        "channel_configured": bool(team),
+        "bank_gaps": bank_gaps,
     }
