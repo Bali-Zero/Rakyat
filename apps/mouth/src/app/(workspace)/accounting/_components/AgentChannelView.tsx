@@ -95,6 +95,7 @@ export function AgentChannelView({
   onRetry,
   locked,
   exclusive,
+  version,
   onChanged,
 }: {
   label: string;
@@ -105,6 +106,8 @@ export function AgentChannelView({
   locked: boolean;
   /** Shared runner: returns at once when a write is pending, else runs and clears the flag. */
   exclusive: (fn: () => Promise<unknown>) => Promise<unknown>;
+  /** The page's one refresh signal: the set-aside list reloads whenever it changes (and with the month). */
+  version: number;
   /** A transfer was put back: the page refreshes its counts and this tab's figures. */
   onChanged: () => void;
 }) {
@@ -143,7 +146,7 @@ export function AgentChannelView({
 
   useEffect(() => {
     void loadRows();
-  }, [loadRows]);
+  }, [loadRows, version]);
 
   const putBack = (id: number) =>
     exclusive(async () => {
@@ -151,10 +154,9 @@ export function AgentChannelView({
       try {
         await accountingApi.reopenTransaction(id);
         success("Transfer reopened");
-        // the row leaves at once; the refresh then replaces the list
+        // the row leaves at once; onChanged bumps the page's version, which reloads the list once
         setRows((cur) => cur.filter((r) => r.id !== id));
         loadReq.current += 1;
-        void loadRows();
         onChanged();
       } catch (err) {
         const detail = accountingMessage(err);

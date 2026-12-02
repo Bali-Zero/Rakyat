@@ -5,6 +5,7 @@ import {
   type AgentChannelResponse,
 } from "@/lib/api/workspace/accounting.api";
 import { AgentChannelView } from "../_components/AgentChannelView";
+import { AccountingMonth } from "../_components/accountingPeriod";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -94,6 +95,7 @@ const show = (over: Partial<Parameters<typeof AgentChannelView>[0]> = {}) => {
     locked: false,
     exclusive: runWrite,
     onChanged: vi.fn(),
+    version: 0,
     ...over,
   };
   render(<AgentChannelView {...props} />);
@@ -203,6 +205,7 @@ describe("AgentChannelView", () => {
       locked: false,
       exclusive: runWrite,
       onChanged: vi.fn(),
+      version: 0,
     };
     const { rerender } = render(<AgentChannelView {...props} data={channel()} status="ok" />);
     await screen.findByText("ROW ASIDE ONE");
@@ -213,12 +216,20 @@ describe("AgentChannelView", () => {
     expect(props.onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("a failed refresh of the list after Put back shows the error line while a row remains", async () => {
-    show();
-    const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
+  it("a failed refresh of the list after a version bump shows the error line while a row remains", async () => {
+    const props = {
+      label: "AGENT",
+      onRetry: vi.fn(),
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+    };
+    const { rerender } = render(<AgentChannelView {...props} version={0} />);
+    await screen.findByText("ROW ASIDE ONE");
     api.getBankTransactions.mockRejectedValue(new Error("down"));
-    fireEvent.click(within(row).getByRole("button", { name: "Put back" }));
-    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
+    rerender(<AgentChannelView {...props} version={1} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load AGENT's tab. Try again.");
   });
 
@@ -241,5 +252,83 @@ describe("AgentChannelView", () => {
     const one = await screen.findByTestId("agent-invoice-1");
     expect(one.innerHTML).toContain("[overflow-wrap:anywhere]");
     expect(screen.getByRole("heading", { level: 2 }).className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("reloads the set-aside list exactly once per version bump", async () => {
+    const props = {
+      label: "AGENT",
+      onRetry: vi.fn(),
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+    };
+    const { rerender } = render(<AgentChannelView {...props} version={0} />);
+    await screen.findByText("ROW ASIDE ONE");
+    expect(api.getBankTransactions).toHaveBeenCalledTimes(1);
+    api.getBankTransactions.mockResolvedValue([aside(5, "ROW ASIDE TWO")]);
+    rerender(<AgentChannelView {...props} version={1} />);
+    await waitFor(() => expect(screen.queryByText("ROW ASIDE ONE")).toBeNull());
+    expect(api.getBankTransactions).toHaveBeenCalledTimes(2);
+    rerender(<AgentChannelView {...props} version={1} data={channel()} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.getBankTransactions).toHaveBeenCalledTimes(2);
+  });
+
+  it("Put back asks the page once and reloads the list once, through the version", async () => {
+    const props = {
+      label: "AGENT",
+      onRetry: vi.fn(),
+      locked: false,
+      exclusive: runWrite,
+      data: channel(),
+      status: "ok" as const,
+    };
+    let version = 0;
+    const onChanged = vi.fn(() => {
+      version += 1;
+      rerender(<AgentChannelView {...props} onChanged={onChanged} version={version} />);
+    });
+    const { rerender } = render(<AgentChannelView {...props} onChanged={onChanged} version={0} />);
+    const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
+    api.getBankTransactions.mockResolvedValue([aside(5, "ROW ASIDE TWO")]);
+    fireEvent.click(within(row).getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.getBankTransactions).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.getBankTransactions).toHaveBeenCalledTimes(2);
+  });
+
+  it("a stale list answer after a quick month change is discarded", async () => {
+    const calls: Array<(v: unknown[]) => void> = [];
+    api.getBankTransactions.mockImplementation(
+      () => new Promise((res) => calls.push(res as (v: unknown[]) => void)) as never,
+    );
+    const props = {
+      label: "AGENT",
+      onRetry: vi.fn(),
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+      version: 0,
+    };
+    const tree = (m: string) => (
+      <AccountingMonth.Provider value={m}>
+        <AgentChannelView {...props} />
+      </AccountingMonth.Provider>
+    );
+    const { rerender } = render(tree("2026-11-01"));
+    await waitFor(() => expect(calls.length).toBe(1));
+    rerender(tree("2026-12-01"));
+    await waitFor(() => expect(calls.length).toBe(2));
+    calls[1]([aside(2, "ROW DECEMBER")]);
+    await screen.findByText("ROW DECEMBER");
+    calls[0]([aside(1, "ROW NOVEMBER")]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("ROW NOVEMBER")).toBeNull();
+    expect(screen.getByText("ROW DECEMBER")).toBeInTheDocument();
   });
 });
