@@ -17,7 +17,11 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { ClientDocument } from "@/lib/api/crm/crm.types";
 import { extractDriveFileId } from "./utils";
-import { isImmigrationDocType } from "./immigration-doc-type";
+import {
+  isImmigrationDocument,
+  isItkDocument,
+  isEpoDocument,
+} from "./immigration-doc-type";
 import { documentPermitLabel } from "./permit-label";
 import { COMPLETED_PILL, CURRENT_PILL } from "./permit-status-pills";
 import { AiRecap } from "./AiRecap";
@@ -108,28 +112,6 @@ function permitDisplayLabel(doc: ClientDocument): string {
   }
   return documentPermitLabel(doc) || formatDocType(doc.document_type);
 }
-
-/** An EPO (Exit Permit Only) document, matched case-insensitively on its
- * type, category, family and label. It belongs to the history, with its date,
- * never to a card grid of its own. */
-function isEpoDocument(
-  d: Pick<
-    ClientDocument,
-    "document_type" | "document_category" | "permit_family" | "permit_label"
-  >,
-): boolean {
-  return /(^|[^a-z])epo([^a-z]|$)|exit[\s_-]*permit/i.test(
-    `${d.document_type ?? ""} ${d.document_category ?? ""} ${d.permit_family ?? ""} ${d.permit_label ?? ""}`,
-  );
-}
-
-/** An ITK is a stay permit (visit stay), a history kind like the KITAS family. */
-const isItkDocument = (
-  d: Pick<ClientDocument, "document_type" | "permit_family">,
-): boolean =>
-  /(^|[^a-z])itk([^a-z]|$)/i.test(
-    `${d.document_type ?? ""} ${d.permit_family ?? ""}`,
-  );
 
 /** What a file IS, for the "Other files of this permit" list: the document
  * kind, not the permit name ("e-Visa", "KITAS card", "Sponsor letter"). */
@@ -239,16 +221,6 @@ export function ImmigrationTab({
   };
 
   // Immigration docs: visas, permits, work authorizations — NO passports (shown in Overview)
-  const isPassport = (d: ClientDocument) =>
-    d.document_type?.toLowerCase().includes("passport");
-  const isImmigrationDocument = (d: ClientDocument) =>
-    !isPassport(d) &&
-    (d.document_category === "immigration" ||
-      isImmigrationDocType(d.document_type) ||
-      isStayPermitType(d.document_type) ||
-      isMerpDocument(d) ||
-      isItkDocument(d) ||
-      isEpoDocument(d));
   // Live only: a removed, archived or rejected document is neither current,
   // nor history, nor counted here. It is listed once, in Documents.
   const immigrationDocs = documents.filter(
