@@ -52,6 +52,7 @@
  "an undo runs in a transaction of its own, not inside another",
  "at most 7 debits in one go",
  "bank statement could not be stored",
+ "bank statement history could not be checked",
  "bank transaction 7 has confirmations: undo its confirmations first",
  "bank transaction 7 has no confirmation to undo",
  "bank transaction 7 has only 7 left to apply, not 7",

@@ -434,7 +434,7 @@ export interface BankStatementKindSum {
 }
 
 /** Report of a parsed statement (bank_parser.build_preview_report). */
-export interface BankStatementPreview {
+interface StatementReport {
   account: { number: string; name: string };
   period: { first: string; last: string };
   row_count: number;
@@ -447,7 +447,23 @@ export interface BankStatementPreview {
   kinds: Record<string, BankStatementKindSum>;
 }
 
+type StatementCompany = { key: string; name: string } | null;
+type StatementGap = { after: string; before: string };
+
+export interface BankStatementPreview extends StatementReport {
+  company?: StatementCompany;
+  history_segments?: number;
+  stored: {
+    rows: number;
+    uploaded_at: string | null;
+    uploaded_by: string | null;
+  };
+  gaps: StatementGap[];
+}
+
 export interface BankStatementImportOutcome {
+  company?: StatementCompany;
+  gaps: StatementGap[];
   statement_id: number | null;
   rows_inserted: number;
   rows_duplicate: number;
@@ -455,7 +471,7 @@ export interface BankStatementImportOutcome {
   nothing_new: boolean;
 }
 
-export interface BankStatementImportResponse extends BankStatementPreview {
+export interface BankStatementImportResponse extends StatementReport {
   import: BankStatementImportOutcome;
 }
 

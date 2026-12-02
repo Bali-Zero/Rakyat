@@ -28,6 +28,41 @@ type Phase = "idle" | "previewing" | "ready" | "importing" | "done";
 
 export const BANK_FILE_INPUT_ID = "bank-statement-file";
 
+const baliDate = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Makassar", ...options });
+const calendar = baliDate({
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+});
+const day = baliDate({ weekday: "short", day: "numeric", month: "short" });
+const clock = baliDate({
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+const shortDay = (date: Date) => day.format(date).replace(",", "");
+
+function storedDetails(stored: BankStatementPreview["stored"]) {
+  const at = stored.uploaded_at && new Date(stored.uploaded_at);
+  const who = stored.uploaded_by?.split("@")[0];
+  const when =
+    at &&
+    (calendar.format(at) === calendar.format(new Date())
+      ? "today"
+      : `on ${shortDay(at)}`);
+  return (
+    (at ? ` ${when} at ${clock.format(at)}` : "") +
+    (who ? ` by ${who.charAt(0).toUpperCase()}${who.slice(1)}` : "")
+  );
+}
+
+function bankTime(timestamp: string) {
+  // posted_at is the bank's wall time, without a UTC offset.
+  const date = new Date(timestamp + "+08:00");
+  return `${shortDay(date)} ${clock.format(date)}`;
+}
+
 function Stat({
   label,
   children,
@@ -45,13 +80,17 @@ function Stat({
 
 export function BankStatementUpload({
   onImported,
+  onRecognised,
+  selectedCompany,
   locked = false,
   exclusive,
   title,
   status,
   hideTrigger = false,
 }: {
-  onImported: () => void;
+  onImported: (key: string | null | undefined) => void;
+  onRecognised?: (key: string | null | undefined) => void;
+  selectedCompany?: { key: string; company_name: string } | null;
   /** Another write of the tab is pending or a dialog is open: Import waits. */
   locked?: boolean;
   /** Shared one-write-at-a-time runner of the tab. */
@@ -76,6 +115,7 @@ export function BankStatementUpload({
   const [outcome, setOutcome] = useState<BankStatementImportOutcome | null>(
     null,
   );
+  const [selection, setSelection] = useState<typeof selectedCompany>(null);
   const [message, setMessage] = useState<string | null>(null);
   // Synchronous guard: a second click can land before React re-renders.
   const inFlight = useRef(false);
@@ -104,13 +144,19 @@ export function BankStatementUpload({
     if (!chosen || inFlight.current) return;
     inFlight.current = true;
     setChosen(chosen, null);
+    setSelection(selectedCompany);
     setOutcome(null);
     setMessage(null);
     setPhase("previewing");
     try {
       const res = await accountingApi.previewBankStatement(chosen);
       setChosen(chosen, res);
-      setPhase("ready");
+      if (res.balance_check.ok && res.stored?.rows === res.row_count) {
+        setPhase("done");
+        onRecognised?.(res.company === null ? null : res.company?.key);
+      } else {
+        setPhase("ready");
+      }
     } catch (err) {
       fail("Statement preview failed", err);
     } finally {
@@ -131,7 +177,7 @@ export function BankStatementUpload({
         const res = await accountingApi.importBankStatement(file);
         setOutcome(res.import);
         setPhase("done");
-        onImported();
+        onImported(res.import.company === null ? null : res.import.company?.key);
       } catch (err) {
         fail("Statement import failed", err);
       } finally {
@@ -145,6 +191,14 @@ export function BankStatementUpload({
   const mismatches = report?.balance_check.mismatch_positions.length ?? 0;
   const balanceOk = report?.balance_check.ok ?? false;
 
+  // A backend one release behind sends none of company, stored and gaps: the card then says
+  // nothing about them rather than something false.
+  const storedRows = report?.stored?.rows ?? 0;
+  const allStored =
+    report &&
+    (outcome ? outcome.nothing_new : balanceOk && storedRows === report.row_count);
+  const history = outcome ?? report;
+  const gaps = history?.gaps ?? [];
   const panel = phase !== "idle" || message || report || outcome;
 
   return (
@@ -215,6 +269,16 @@ export function BankStatementUpload({
 
           {report && (
             <div className="space-y-3">
+              {report.company !== undefined && (
+                <p className="text-sm">
+                  {report.company
+                    ? `Statement of ${report.company.name}.` +
+                      (selection && selection.key !== report.company.key
+                        ? ` You had ${selection.company_name} selected: this file belongs to ${report.company.name}.`
+                        : "")
+                    : "This account is not one of the four company accounts: it is kept under Other."}
+                </p>
+              )}
               <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Stat label="Account">
                   {report.account.number}
@@ -277,6 +341,12 @@ export function BankStatementUpload({
                 </tbody>
               </table>
 
+              {!outcome && storedRows > 0 && storedRows < report.row_count && (
+                <p className="text-sm">
+                  {report.row_count - storedRows} new transactions,{" "}
+                  {storedRows} already in Kita.
+                </p>
+              )}
               {(phase === "ready" || phase === "importing") && (
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" onClick={reset} disabled={busy}>
@@ -289,28 +359,61 @@ export function BankStatementUpload({
                     {phase === "importing" && (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     )}
-                    Import {report.row_count} transactions
+                    Import {report.row_count - storedRows}{" "}
+                    {storedRows > 0 ? "new transactions" : "transactions"}
                   </Button>
                 </div>
               )}
             </div>
           )}
 
-          {outcome && (
-            <div className="space-y-1 text-sm" role="status">
+          {allStored && (
+            <div
+              className="space-y-2 text-sm text-[var(--cc-confirm-ink)]"
+              role="status"
+            >
               <p>
-                {outcome.nothing_new
-                  ? "Nothing new: every transaction of this statement was already stored."
-                  : `${outcome.rows_inserted} new transactions stored, ${outcome.rows_duplicate} already stored.`}
+                Already in Kita. All {report.row_count} transactions of this
+                file were stored{outcome ? "" : storedDetails(report.stored)}.
+                Nothing to do.
               </p>
-              {outcome.history_segments > 1 && (
-                <p className="text-[var(--state-warning)]">
-                  The stored history of this account has{" "}
-                  {outcome.history_segments} separate segments: a statement for
-                  a period in between has not been uploaded yet.
-                </p>
-              )}
+              <Button variant="outline" onClick={reset}>
+                Close
+              </Button>
             </div>
+          )}
+          {outcome && !allStored && (
+            <p className="text-sm" role="status">
+              {outcome.rows_inserted} transactions added
+              {outcome.company === undefined
+                ? ""
+                : ` to ${outcome.company?.name ?? "Other"}`}
+              .
+              {outcome.rows_duplicate > 0 &&
+                ` ${outcome.rows_duplicate} were already in Kita.`}
+            </p>
+          )}
+          {(outcome || allStored) && gaps.length > 0 && (
+            <div
+              className="space-y-1 text-sm text-[var(--state-warning)]"
+              role="status"
+            >
+              {gaps.slice(0, 3).map((gap) => (
+                <p key={gap.before}>
+                  Missing from this account&apos;s history: nothing between{" "}
+                  {bankTime(gap.after)} and {bankTime(gap.before)}. Download
+                  that period from the bank and upload it.
+                </p>
+              ))}
+              {gaps.length > 3 && <p>and {gaps.length - 3} more</p>}
+            </div>
+          )}
+          {(outcome || allStored) &&
+            (history?.history_segments ?? 0) - 1 > gaps.length && (
+            <p className="text-sm text-[var(--state-warning)]" role="status">
+              Part of this account&apos;s history is missing. Download the full
+              period from the bank and upload it.
+            </p>
           )}
         </section>
       )}

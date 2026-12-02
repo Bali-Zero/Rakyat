@@ -100,7 +100,7 @@ describe("AccountingPage Done today", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
-    await screen.findByText(/new transactions stored/);
+    await screen.findByText(/transactions added to/);
     await vi.waitFor(() => {
       expect(api.getDoneToday.mock.calls.length).toBe(doneCalls + 1);
       expect(api.getSummary.mock.calls.length).toBe(summaryCalls + 1);

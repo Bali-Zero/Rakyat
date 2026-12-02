@@ -291,13 +291,13 @@ describe("AccountingPage", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
-    await screen.findByText(/new transactions stored/);
+    await screen.findByText(/transactions added to/);
     await vi.waitFor(() => {
       expect(api.getReconciliationInbox.mock.calls.length).toBe(inboxCalls + 1);
       expect(api.getSummary.mock.calls.length).toBe(summaryCalls + 1);
     });
     // the result line survives the list reload
-    expect(screen.getByText(/new transactions stored/)).toBeInTheDocument();
+    expect(screen.getByText(/transactions added to/)).toBeInTheDocument();
   });
 
   it("enters the outgoings view from Money out and comes back", async () => {

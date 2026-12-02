@@ -39,6 +39,11 @@ def company_key_for_account(account_number: str | None) -> str | None:
     return None
 
 
+def statement_company(account_number: str | None) -> dict[str, str] | None:
+    key = company_key_for_account(account_number)
+    return {"key": key, "name": ENTITIES[key].company_name} if key else None
+
+
 def account_key_for_account(account_number: str | None) -> str | None:
     """A stable, account-specific key for an account outside the registry."""
     digits = _digits(account_number)

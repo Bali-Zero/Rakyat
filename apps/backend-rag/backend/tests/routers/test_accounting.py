@@ -508,8 +508,9 @@ class TestBankStatementPreview:
         assert body["closing_balance"] == "9217400.00"
         assert body["balance_check"] == {"ok": True, "mismatch_positions": []}
         assert body["kinds"]["transfer_out"] == {"count": 1, "total": "2000000.00"}
-        # preview only: the database is never touched
-        assert not pool.acquire.called
+        assert body["company"] is None and body["gaps"] == []
+        assert body["stored"] == {"rows": 0, "uploaded_at": None, "uploaded_by": None}
+        pool.acquire.assert_called_once()
         assert not conn.execute.called
 
     def test_tampered_row_reported(self, mock_db_pool, asya_user) -> None:

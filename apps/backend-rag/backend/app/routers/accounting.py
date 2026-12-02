@@ -44,10 +44,7 @@ from backend.services.accounting.agent_channel_service import (
 )
 from backend.services.accounting.bank_import_service import BankImportError
 from backend.services.accounting.bank_parser import BankParseError
-from backend.services.accounting.bank_pdf_readers import (
-    parse_and_preview_statement,
-    preview_statement,
-)
+from backend.services.accounting.bank_pdf_readers import parse_and_preview_statement
 from backend.services.accounting.companies import (
     OTHER_KEY,
     account_key_for_account,
@@ -310,6 +307,7 @@ async def _read_statement_upload(file: UploadFile) -> bytes:
 @router.post("/bank-statement/preview")
 async def preview_bank_statement(
     file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Parse a bank statement and return a summary report. Writes nothing."""
@@ -317,10 +315,17 @@ async def preview_bank_statement(
     data = await _read_statement_upload(file)
 
     try:
-        # off the event loop: parse + report in one total call
-        return await asyncio.to_thread(preview_statement, data)
+        statement, report = await asyncio.to_thread(parse_and_preview_statement, data)
     except BankParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        async with db_pool.acquire() as conn:
+            history = await bank_import_service.preview_history(conn, statement)
+    except Exception as exc:  # driver errors may include values from the file
+        logger.error("accounting bank preview: history lookup failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="bank statement history could not be checked") from None
+    return {**report, **history}
 
 
 @router.post("/bank-statement/import")
@@ -364,6 +369,8 @@ async def import_bank_statement(
             "rows_duplicate": result.rows_duplicate,
             "history_segments": result.history_segments,
             "nothing_new": result.nothing_new,
+            "company": result.company,
+            "gaps": result.gaps,
         },
     }
 
