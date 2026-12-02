@@ -95,6 +95,16 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
         recorded_invoices=[inv, replace(inv, invoice_id=2)],
     )
     assert result.suggestion is None
+    # Two strong recorded invoices on a Bank Permata line stay a manual choice: nothing to walk.
+    assert result.recorded_ranked == ()
+    single = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=memo,
+        open_invoices=[],
+        recorded_invoices=[inv],
+    )
+    assert [c.invoice_id for c in single.recorded_ranked] == [1]
 
 
 @pytest.mark.parametrize(

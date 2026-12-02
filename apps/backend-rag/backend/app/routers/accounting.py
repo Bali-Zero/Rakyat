@@ -804,17 +804,26 @@ def _classify_inbox(
 
 
 async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_RecordedCheck]) -> None:
-    """Suggest the first recorded invoice that can accept the remaining transfer."""
+    """Suggest the first recorded invoice that can accept the transfer; none: "To choose".
+
+    A transfer with a standing confirmation is never linked (the link refuses it until its
+    confirmations are undone), so it is not asked about at all.
+    """
+    asked: dict[tuple[int, int, int], bool] = {}
     for item, ranked in checks:
-        remaining = item["amount_idr"] - item["applied_idr"]
-        for candidate in ranked:
-            outcome = await link_outcome(
-                conn,
-                invoice_id=candidate.invoice_id,
-                practice_id=candidate.practice_id,
-                transfer_idr=remaining,
-            )
-            if outcome is not None and outcome.allowed:
+        amount = item["amount_idr"]
+        # Only the invoices the candidates read can list are walked, so a suggestion is one of them.
+        for candidate in () if item["applied_idr"] > 0 else ranked[:CANDIDATE_LIMIT]:
+            key = (candidate.invoice_id, candidate.practice_id, amount)
+            if key not in asked:
+                outcome = await link_outcome(
+                    conn,
+                    invoice_id=candidate.invoice_id,
+                    practice_id=candidate.practice_id,
+                    transfer_idr=amount,
+                )
+                asked[key] = outcome is not None and outcome.allowed
+            if asked[key]:
                 item["suggestion"] = _candidate_json(candidate)
                 break
         else:

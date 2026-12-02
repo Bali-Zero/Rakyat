@@ -327,12 +327,12 @@ async def test_a1_a_second_transfer_for_a_fully_attached_invoice_is_refused(db) 
 
 
 @pytest.mark.parametrize(
-    ("first_full", "fallback"),
-    [(True, False), (False, False), (True, True)],
-    ids=["already-linked", "unattached", "next-free-invoice"],
+    ("first_full", "fallback", "applied"),
+    [(True, False, False), (False, False, False), (True, True, False), (False, False, True)],
+    ids=["already-linked", "unattached", "next-free-invoice", "partly-applied"],
 )
 async def test_inbox_suggests_only_a_linkable_recorded_invoice(
-    db, monkeypatch, first_full, fallback
+    db, monkeypatch, first_full, fallback, applied
 ):
     from dataclasses import replace
     from unittest.mock import MagicMock
@@ -351,12 +351,32 @@ async def test_inbox_suggests_only_a_linkable_recorded_invoice(
     pid, first = await _typed_practice(conn, "paid", type_name=None, number="INV-A", issued=issued)
     if first_full:
         await _link(conn, await _bank(conn), pid, first)
-    expected = None if first_full else first
+    expected = None if first_full or applied else first
     if fallback:
         _, expected = await _typed_practice(
             conn, "paid", type_name=None, number="INV-B", issued=issued
         )
-    transfer = await _bank(conn)
+    transfer = await _bank(conn, amount=5_000_000 if applied else 4_000_000)
+    if applied:
+        # 1,000,000 of the transfer is confirmed on another case: what is left fits the paid
+        # invoice exactly, yet the link refuses a transfer with a standing confirmation.
+        other, bill = await _practice(conn, "unpaid", 1_000_000)
+        await confirm_payment(
+            conn,
+            bank_txn_id=transfer,
+            practice_id=other,
+            invoice_id=bill,
+            amount_applied_idr=1_000_000,
+            new_status="paid",
+            confirmed_by=WHO,
+            margin_idr=1_000_000,
+            movement_date=date(2026, 6, 25),
+        )
+        await _expect_refusal(
+            conn,
+            _link(conn, transfer, pid, first),
+            f"bank transaction {transfer} has confirmations: undo its confirmations first",
+        )
     pool = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = conn
     admin = {"role": "admin", "email": WHO}

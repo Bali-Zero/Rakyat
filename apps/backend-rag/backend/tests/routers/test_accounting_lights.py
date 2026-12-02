@@ -402,9 +402,33 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
     assert red["suggestion"] is None and red["description"] == "" and red["open_candidates"] == 0
 
 
-@pytest.mark.parametrize("allowed", [True, False])
-def test_recorded_inbox_checks_the_remainder_and_stops_at_the_first_allowed(mock_db_pool, allowed):
+def test_a_partly_applied_transfer_is_never_read_as_to_link(mock_db_pool) -> None:
+    # The link refuses a transfer with a standing confirmation: no question is even asked.
     tx = {**_tx(1, 5_000_000, "TRF Contoh Klien"), "applied_idr": 1_000_000}
+    _inbox_conn(mock_db_pool, [tx], [], [_inv(1, "Contoh Klien")])
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=True)
+    ) as check:
+        (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert (item["light"], item["suggestion"]) == ("yellow", None)
+    assert item["recorded_strong"] == 1
+    check.assert_not_awaited()
+
+
+def test_the_same_question_is_asked_once_for_transfers_of_the_same_amount(mock_db_pool) -> None:
+    txns = [_tx(i, 4_000_000, "TRF Contoh Klien") for i in (2, 1)]
+    _inbox_conn(mock_db_pool, txns, [], [_inv(1, "Contoh Klien")])
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=False)
+    ) as check:
+        items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert [(i["light"], i["suggestion"]) for i in items] == [("yellow", None)] * 2
+    check.assert_awaited_once()
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
+    tx = _tx(1, 4_000_000, "TRF Contoh Klien")
     invoices = [_inv(i, "Contoh Klien") for i in (3, 2, 1)]
     _inbox_conn(mock_db_pool, [tx], [], invoices)
     outcomes = [None, SimpleNamespace(allowed=allowed), None]
