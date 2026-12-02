@@ -80,11 +80,11 @@ def _item(row: Any, action: str) -> dict[str, Any]:
 
 
 async def load_done_today(
-    conn: asyncpg.Connection, now: datetime, *, month: date | None = None
+    conn: asyncpg.Connection, now: datetime, *, month: date | None = None, since: date | None = None
 ) -> dict[str, Any]:
     start, end = window_bounds(now)
     params = [start, end]
-    period = month_condition("bt.txn_date", month, params)
+    period = month_condition("bt.txn_date", month, params, since)
     rows = await conn.fetch(DONE_TODAY_SQL.format(period=period), *params)
     counts = {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0}
     items = []

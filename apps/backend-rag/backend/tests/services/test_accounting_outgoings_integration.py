@@ -301,3 +301,18 @@ async def test_month_bounds_filter_before_limit_and_totals(db) -> None:
     assert (scoped["n"], scoped["total_idr"]) == (2, 500)
     history = await load_outgoings(db)
     assert (history["n"], history["total_idr"]) == (4, 1000)
+
+
+async def test_since_is_an_open_period_for_rows_and_totals(db) -> None:
+    sid = await _statement(db)
+    for when, amount in [
+        (datetime(2026, 10, 31), 100),
+        (datetime(2026, 11, 1), 200),
+        (datetime(2026, 12, 1), 400),
+    ]:
+        await _row(db, sid, "bank_fee", amount, "OPEN PERIOD", when)
+    open_period = await load_outgoings(db, since=date(2026, 11, 1))
+    assert {i["txn_date"] for i in open_period["items"]} == {date(2026, 11, 1), date(2026, 12, 1)}
+    assert (open_period["n"], open_period["total_idr"]) == (2, 600)
+    november = await load_outgoings(db, month=date(2026, 11, 1))
+    assert (november["n"], november["total_idr"]) == (1, 200)

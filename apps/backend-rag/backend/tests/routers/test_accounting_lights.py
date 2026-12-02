@@ -992,7 +992,7 @@ def test_outgoings_returns_the_service_reading_with_the_limit(mock_db_pool) -> N
         resp = _client(mock_db_pool).get(f"{BASE}/outgoings", params={"limit": 50})
     assert resp.status_code == 200
     assert resp.json() == reading
-    assert load.await_args.kwargs == {"limit": 50, "state": "to_justify", "month": None}
+    assert load.await_args.kwargs == {"limit": 50, "state": "to_justify", "month": None, "since": None}
 
 
 @pytest.mark.parametrize("limit", [0, 5001])
@@ -1122,7 +1122,7 @@ def test_outgoings_passes_the_state_filter_and_refuses_an_unknown_one(mock_db_po
     with patch.object(accounting_module, "load_outgoings", AsyncMock(return_value=reading)) as load:
         ok = _client(mock_db_pool).get(f"{BASE}/outgoings", params={"state": "justified"})
         bad = _client(mock_db_pool).get(f"{BASE}/outgoings", params={"state": "nope"})
-    assert ok.status_code == 200 and load.await_args.kwargs == {"limit": 1000, "state": "justified", "month": None}
+    assert ok.status_code == 200 and load.await_args.kwargs == {"limit": 1000, "state": "justified", "month": None, "since": None}
     assert bad.status_code == 422
 
 
@@ -1137,6 +1137,7 @@ def test_outgoings_passes_one_company_key_to_the_service(mock_db_pool) -> None:
         "limit": 1000,
         "state": "to_justify",
         "month": None,
+        "since": None,
         "company_key": DEFAULT_ENTITY_KEY,
     }
 
@@ -1226,3 +1227,32 @@ def test_batch_undo_passes_the_uuid_and_refuses_one_that_is_not(mock_db_pool) ->
     assert str(u.await_args.kwargs["batch_id"]) == BATCH
     assert u.await_args.kwargs["undone_by"] == "admin@example.test"
     assert bad.status_code == 422 and u.await_count == 1
+
+
+OPEN_PERIOD_PATHS = [
+    "cashout",
+    "bank-transactions",
+    "reconciliation-inbox",
+    "outgoings",
+    "companies",
+    "done-today",
+    "agent-channel",
+]
+
+
+@pytest.mark.parametrize("path", OPEN_PERIOD_PATHS)
+def test_month_and_since_together_are_refused(mock_db_pool, path) -> None:
+    resp = _client(mock_db_pool).get(
+        f"{BASE}/{path}", params={"month": "2026-11-01", "since": "2026-11-01"}
+    )
+    assert resp.status_code == 422
+    assert resp.json() == {"detail": "send month or since, not both"}
+
+
+def test_since_reaches_the_service_without_a_month(mock_db_pool) -> None:
+    reading = {"items": [], "by_kind": [], "n": 0, "total_idr": 0}
+    with patch.object(accounting_module, "load_outgoings", AsyncMock(return_value=reading)) as load:
+        resp = _client(mock_db_pool).get(f"{BASE}/outgoings", params={"since": "2026-11-01"})
+    assert resp.status_code == 200
+    kwargs = load.await_args.kwargs
+    assert kwargs["since"] == date(2026, 11, 1) and kwargs["month"] is None

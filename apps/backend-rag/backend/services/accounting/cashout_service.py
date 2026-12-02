@@ -25,6 +25,7 @@ async def list_cashout(
     type_filter: str | None = None,
     limit: int = 200,
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Return weekly_cashout rows, newest first, optionally filtered.
 
@@ -59,7 +60,7 @@ async def list_cashout(
         query_parts.append(f" AND wc.type = ${idx}")
         params.append(type_filter)
         idx += 1
-    query_parts.append(month_condition("wc.movement_date", month, params))
+    query_parts.append(month_condition("wc.movement_date", month, params, since))
     query_parts.append(f" ORDER BY wc.movement_date DESC, wc.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
 
@@ -93,6 +94,7 @@ async def list_bank_transactions(
     reconciled_status: str | None = None,
     limit: int = 200,
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Return bank_transactions, newest first, optionally filtered by status."""
     query_parts = [
@@ -112,7 +114,7 @@ async def list_bank_transactions(
         query_parts.append(f" AND bt.reconciled_status = ${idx}")
         params.append(reconciled_status)
         idx += 1
-    query_parts.append(month_condition("bt.txn_date", month, params))
+    query_parts.append(month_condition("bt.txn_date", month, params, since))
     query_parts.append(f" ORDER BY bt.txn_date DESC, bt.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
     params.append(list(_NOT_AN_IGNORE_NOTE))

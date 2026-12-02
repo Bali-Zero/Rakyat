@@ -66,11 +66,16 @@ def _iso(value: date | None) -> str | None:
 
 
 async def load_agent_channel(
-    conn: asyncpg.Connection, *, team: frozenset[str], month: date | None
+    conn: asyncpg.Connection, *, team: frozenset[str], month: date | None, since: date | None = None
 ) -> dict[str, Any]:
     emails = sorted(team)
     window = ""
-    if month is not None:
+    if since is not None:
+        issued = _WITA_DATE % "i.generated_at"
+        paid = _WITA_DATE % "i.paid_date"
+        window = f" AND ({issued} >= $2::date OR {paid} >= $2::date)"
+        invoice_rows = await conn.fetch(CHANNEL_INVOICES_SQL.format(window=window), emails, since)
+    elif month is not None:
         first, last = month_bounds(month)
         issued = _WITA_DATE % "i.generated_at"
         paid = _WITA_DATE % "i.paid_date"
@@ -85,7 +90,7 @@ async def load_agent_channel(
     clients_count = await conn.fetchval(CHANNEL_CLIENTS_SQL, emails)
 
     params: list[Any] = []
-    period = month_condition("bt.txn_date", month, params)
+    period = month_condition("bt.txn_date", month, params, since)
     aside = await conn.fetchrow(SET_ASIDE_SQL.format(period=period), *params)
 
     invoices = []
