@@ -147,6 +147,31 @@ async def test_month_window_statuses_ordering_and_the_outside_client_never_appea
     }
 
 
+async def test_an_invoice_settled_on_less_reads_paid_and_a_part_payment_does_not(db) -> None:
+    conn, _ = db
+    await _prepare(conn)
+    client = await _client(conn, "Client A", created_by="team-a@example.test")
+    settled = await _invoice(conn, client, "INV-1", 1000, issued=_at(2026, 12, 2), paid=930)
+    part = await _invoice(conn, client, "INV-2", 1000, issued=_at(2026, 12, 3), paid=930)
+    await conn.execute(
+        "UPDATE practices SET payment_status = 'paid' WHERE id ="
+        " (SELECT practice_id FROM invoices WHERE id = $1)",
+        settled,
+    )
+    await conn.execute(
+        "UPDATE practices SET payment_status = 'partial' WHERE id ="
+        " (SELECT practice_id FROM invoices WHERE id = $1)",
+        part,
+    )
+
+    res = await load_agent_channel(conn, team=TEAM, month=DEC)
+
+    by_id = {i["invoice_id"]: i for i in res["invoices"]}
+    assert by_id[settled]["status"] == "paid"
+    assert by_id[settled]["paid_amount_idr"] == 930  # what was received stays visible
+    assert by_id[part]["status"] == "partial"
+
+
 async def test_ordering_is_issue_date_then_id_descending(db) -> None:
     conn, _ = db
     await _prepare(conn)

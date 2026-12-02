@@ -35,3 +35,20 @@ def test_commas_whitespace_and_case_are_normalised() -> None:
 )
 def test_payment_status(amount, paid, status) -> None:
     assert payment_status(amount, paid) == status
+
+
+@pytest.mark.parametrize(
+    ("amount", "paid", "recorded", "status"),
+    [
+        # settled on less: the accountant recorded the case as paid
+        (100, 93, "paid", "paid"),
+        # GUILT of an over-match: only a recorded "paid" settles a shortfall
+        (100, 93, "partial", "partial"),
+        (100, 93, None, "partial"),
+        # INNOCENCE: a case marked paid with nothing received on the invoice is not touched
+        (100, 0, "paid", "unpaid"),
+        (100, 100, "unpaid", "paid"),
+    ],
+)
+def test_payment_status_with_the_recorded_status(amount, paid, recorded, status) -> None:
+    assert payment_status(amount, paid, recorded) == status

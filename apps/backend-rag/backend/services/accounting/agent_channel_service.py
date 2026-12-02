@@ -30,7 +30,8 @@ SELECT i.id AS invoice_id, i.invoice_number, i.practice_id, p.client_id, c.full_
        {_WITA_DATE % "i.generated_at"} AS issued_on,
        COALESCE(i.amount_idr, 0) AS amount_idr,
        COALESCE(i.paid_amount_idr, 0) AS paid_amount_idr,
-       {_WITA_DATE % "i.paid_date"} AS paid_date
+       {_WITA_DATE % "i.paid_date"} AS paid_date,
+       p.payment_status AS recorded_status
 FROM invoices i
 JOIN practices p ON p.id = i.practice_id
 JOIN clients c ON c.id = p.client_id
@@ -53,11 +54,13 @@ def parse_team_emails(raw: str | None) -> frozenset[str]:
     return frozenset(part.lower() for part in re.split(r"[,\s]+", raw) if part.strip())
 
 
-def payment_status(amount_idr: int, paid_amount_idr: int) -> str:
+def payment_status(amount_idr: int, paid_amount_idr: int, recorded: str | None = None) -> str:
     if amount_idr > 0 and paid_amount_idr >= amount_idr:
         return "paid"
     if 0 < paid_amount_idr < amount_idr:
-        return "partial"
+        # Less than the invoice was received and the accountant recorded the case as paid (an
+        # exchange-rate, bank-charge or agreed difference): it is settled, not partly paid.
+        return "paid" if recorded == "paid" else "partial"
     return "unpaid"
 
 
@@ -108,7 +111,7 @@ async def load_agent_channel(
                 "amount_idr": amount,
                 "paid_amount_idr": paid_amount,
                 "paid_date": _iso(row["paid_date"]),
-                "status": payment_status(amount, paid_amount),
+                "status": payment_status(amount, paid_amount, row["recorded_status"]),
             }
         )
     return {
