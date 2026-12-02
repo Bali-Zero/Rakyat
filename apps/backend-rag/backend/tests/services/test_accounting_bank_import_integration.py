@@ -600,10 +600,15 @@ async def test_i7_a_real_hole_is_two_segments_and_the_missing_statement_closes_i
     conn, _ = db
     await _import(conn, _stmt(_ledger(1, 2)))
     holed = await _import(conn, _stmt(_ledger(5, 6)))  # days 3-4 not imported yet
+    gap = {"after": at(2, 16).isoformat(), "before": at(5, 9).isoformat()}
+    assert holed.gaps == [gap]
+    assert (await bank_import_service.preview_history(conn, _stmt(_ledger(3, 4))))["gaps"] == [gap]
     assert holed.history_segments == 2
     assert await conn.fetchval("SELECT history_segments FROM bank_statements WHERE id=$1", holed.statement_id) == 2
     closed = await _import(conn, _stmt(_ledger(3, 4)))
     assert closed.history_segments == 1
+    assert closed.gaps == []
+    assert (await bank_import_service.preview_history(conn, _stmt(_ledger(3, 4))))["gaps"] == []
 
 
 async def test_i7_three_segments(db) -> None:
@@ -1134,3 +1139,88 @@ async def test_mandiri_csv_is_stored_with_exact_values_and_once(db) -> None:
     second = await _import(conn, again, "m.csv")
     assert (second.nothing_new, second.rows_inserted, second.rows_duplicate) == (True, 0, 3)
     assert await _counts(conn) == (1, 3)
+
+
+async def test_gap_boundaries_ignore_insertion_order_at_a_same_second_joint(db) -> None:
+    conn, _ = db
+
+    def debit(day, amount):
+        return (at(day), "DIRECT DEBIT", amount, "0.00")
+
+    # Insert the later half first: at the shared instant, id order now runs
+    # backwards through the balances. The two halves still make one chain.
+    await _import(conn, build_statement([debit(2, "7.00")], opening="90.00"))
+    await _import(conn, build_statement([debit(3, "5.00")], opening="83.00"))
+    early = build_statement([debit(1, "6.00"), debit(2, "4.00")], opening="100.00")
+    joined = await _import(conn, early)
+    assert joined.history_segments == 1 and joined.gaps == []
+    assert (await bank_import_service.preview_history(conn, early))["gaps"] == []
+
+    # 94.00 was already used at the joint. Its next opening is the gap head.
+    holed = await _import(conn, build_statement([debit(5, "3.00")], opening="94.00"))
+    assert holed.history_segments == 2
+    assert holed.gaps == [{"after": at(3).isoformat(), "before": at(5).isoformat()}]
+
+
+async def test_preview_identifies_exact_stored_occurrences_and_latest_upload_without_writing(
+    db, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from backend.services.accounting.companies import ENTITIES
+
+    conn, _ = db
+    owner = {"key": "sample", "name": "Sample Company"}
+    monkeypatch.setitem(
+        ENTITIES,
+        "sample",
+        SimpleNamespace(
+            key="sample",
+            company_name="Sample Company",
+            bank_account_number=ACCOUNT,
+        ),
+    )
+    # A debit, reversal and identical debit at one chain joint. Only the last
+    # ordinal is new when the first two rows have been stored.
+    debit = (at(2), "DIRECT DEBIT", "10.00", "0.00")
+    reversal = (at(2), "REMITTANCE CR - BIFAST", "0.00", "10.00")
+    rows = [debit, reversal, debit]
+    statement = build_statement(rows, opening="100.00")
+
+    async def preview(expected_count, who=None, stamp=None):
+        before = await _counts(conn)
+        result = await bank_import_service.preview_history(conn, statement)
+        assert result == {
+            "stored": {"rows": expected_count, "uploaded_at": stamp, "uploaded_by": who},
+            "company": owner,
+            "gaps": [],
+        }
+        assert await _counts(conn) == before
+
+    await preview(0)
+    for count, who in ((2, "first@example.test"), (3, "next@example.test")):
+        result = await import_statement(
+            conn,
+            build_statement(rows[:count], opening="100.00"),
+            uploaded_by=who,
+            source_filename=None,
+        )
+        assert result.company == owner and result.gaps == []
+        assert result.rows_inserted == (2 if count == 2 else 1)
+        assert await _counts(conn) == (count - 1, count)
+        stamp = await conn.fetchval(
+            "SELECT uploaded_at FROM bank_statements WHERE id = $1", result.statement_id
+        )
+        await preview(count, who, stamp.isoformat())
+
+    # A later upload on the same account held none of this file's rows.
+    tail = build_statement([(at(3), "DIRECT DEBIT", "1.00", "0.00")], opening="90.00")
+    await _import(conn, tail)
+    await preview(3, who, stamp.isoformat())
+    repeated = await _import(conn, statement)
+    assert repeated.nothing_new and repeated.company == owner and repeated.gaps == []
+    assert await _counts(conn) == (3, 4)
+    other = build_statement(rows, opening="100.00", account="9990000000")
+    unknown = await bank_import_service.preview_history(conn, other)
+    assert unknown["company"] is None and unknown["stored"]["rows"] == 0
+    assert (await _import(conn, other)).company is None

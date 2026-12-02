@@ -12,7 +12,7 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { companyStatus } from "../_components/CompanyStrip";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
-import { candidate, inboxItem } from "./fixtures";
+import { candidate, inboxItem, previewFixture, importFixture } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -125,6 +125,38 @@ const renderInbox = () =>
 const card = (key: string) => screen.getByTestId(`cc-company-${key}`);
 
 describe("the companies strip", () => {
+  it("lands on the owner of an already stored file, then on All after importing an unlisted account", async () => {
+    const owner = { key: "co_satu", name: "PT CONTOH SATU" };
+    api.previewBankStatement
+      .mockResolvedValueOnce(
+        previewFixture({
+          company: owner,
+          stored: { rows: 3, uploaded_at: null, uploaded_by: null },
+        }),
+      )
+      .mockResolvedValueOnce(previewFixture());
+    api.importBankStatement.mockResolvedValue(importFixture());
+    renderInbox();
+    await screen.findByText("SATU A");
+    fireEvent.click(card("co_dua"));
+    const file = new File(["sample"], "sample.csv");
+    const choose = () =>
+      fireEvent.change(screen.getByTestId("bank-statement-input"), {
+        target: { files: [file] },
+      });
+    choose();
+    await screen.findByText(
+      "Statement of PT CONTOH SATU. You had PT CONTOH DUA selected: this file belongs to PT CONTOH SATU.",
+    );
+    expect(card("co_satu")).toHaveAttribute("aria-checked", "true");
+    choose();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Import 3 transactions" }),
+    );
+    await screen.findByText("3 transactions added to Other.");
+    expect(card("all")).toHaveAttribute("aria-checked", "true");
+  });
+
   it("asks for the whole waiting list, not the newest page", async () => {
     renderInbox();
     await screen.findByTestId("cc-companies");

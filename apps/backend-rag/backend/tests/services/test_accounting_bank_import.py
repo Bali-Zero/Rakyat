@@ -194,10 +194,20 @@ GOOD = statement_text(ROWS, opening="1000.00").encode()
 
 
 def _ok_result() -> ImportResult:
-    return ImportResult(statement_id=7, rows_inserted=2, rows_duplicate=0, history_segments=1, nothing_new=False)
+    return ImportResult(
+        statement_id=7,
+        rows_inserted=2,
+        rows_duplicate=0,
+        history_segments=1,
+        nothing_new=False,
+        company={"key": "test", "name": "Test Company"},
+        gaps=[],
+    )
 
 
-def test_i8_success_returns_the_preview_report_plus_the_import_result(mock_db_pool, monkeypatch) -> None:
+def test_i8_success_returns_the_preview_report_plus_the_import_result(
+    mock_db_pool, monkeypatch
+) -> None:
     fake = AsyncMock(return_value=_ok_result())
     monkeypatch.setattr(bank_import_service, "import_statement", fake)
     resp = _post(mock_db_pool, ADMIN, URL_IMPORT, GOOD, name="Statement.CSV")
@@ -205,8 +215,13 @@ def test_i8_success_returns_the_preview_report_plus_the_import_result(mock_db_po
     body = resp.json()
     assert body["row_count"] == 2 and body["balance_check"]["ok"] is True  # the preview report
     assert body["import"] == {
-        "statement_id": 7, "rows_inserted": 2, "rows_duplicate": 0,
-        "history_segments": 1, "nothing_new": False,
+        "statement_id": 7,
+        "rows_inserted": 2,
+        "rows_duplicate": 0,
+        "history_segments": 1,
+        "nothing_new": False,
+        "company": {"key": "test", "name": "Test Company"},
+        "gaps": [],
     }
     fake.assert_awaited_once()
     kwargs = fake.await_args.kwargs
@@ -216,13 +231,23 @@ def test_i8_success_returns_the_preview_report_plus_the_import_result(mock_db_po
 
 
 def test_i8_nothing_new_is_reported_with_200(mock_db_pool, monkeypatch) -> None:
-    res = ImportResult(statement_id=None, rows_inserted=0, rows_duplicate=2, history_segments=1, nothing_new=True)
+    res = ImportResult(
+        statement_id=None,
+        rows_inserted=0,
+        rows_duplicate=2,
+        history_segments=1,
+        nothing_new=True,
+        company=None,
+        gaps=[],
+    )
     monkeypatch.setattr(bank_import_service, "import_statement", AsyncMock(return_value=res))
     resp = _post(mock_db_pool, ADMIN, URL_IMPORT, GOOD)
     assert resp.status_code == 200 and resp.json()["import"]["nothing_new"] is True
 
 
-def test_i8_a_refusal_of_the_service_is_a_422_with_its_fixed_text(mock_db_pool, monkeypatch) -> None:
+def test_i8_a_refusal_of_the_service_is_a_422_with_its_fixed_text(
+    mock_db_pool, monkeypatch
+) -> None:
     msg = "statement disagrees with rows already stored (1 stored row(s) in its period are not in it)"
     monkeypatch.setattr(bank_import_service, "import_statement", AsyncMock(side_effect=BankImportError(msg)))
     resp = _post(mock_db_pool, ADMIN, URL_IMPORT, GOOD)
@@ -316,18 +341,25 @@ def test_i8_the_handlers_only_database_writes_happen_inside_import_statement(
     assert state["calls"] > 0  # the import really did use the connection, and only inside
 
 
+@pytest.mark.parametrize(
+    ("url", "service", "detail"),
+    [
+        (URL_IMPORT, "import_statement", "bank statement could not be stored"),
+        (URL_PREVIEW, "preview_history", "bank statement history could not be checked"),
+    ],
+)
 def test_i9_a_database_error_never_puts_its_text_in_the_body_or_the_log(
-    mock_db_pool, monkeypatch, caplog: pytest.LogCaptureFixture
+    mock_db_pool, monkeypatch, caplog: pytest.LogCaptureFixture, url, service, detail
 ) -> None:
     class Boom(asyncpg.PostgresError):
         pass
 
     monkeypatch.setattr(
-        bank_import_service, "import_statement", AsyncMock(side_effect=Boom(f"detail {SENTINEL}"))
+        bank_import_service, service, AsyncMock(side_effect=Boom(f"detail {SENTINEL}"))
     )
     with caplog.at_level(logging.DEBUG):
-        resp = _post(mock_db_pool, ADMIN, URL_IMPORT, GOOD, name=f"{SENTINEL}.csv")
-    assert resp.status_code == 500
+        resp = _post(mock_db_pool, ADMIN, url, GOOD, name=f"{SENTINEL}.csv")
+    assert resp.status_code == 500 and resp.json()["detail"] == detail
     assert SENTINEL not in resp.text
     assert SENTINEL not in caplog.text
     assert any("Boom" in r.getMessage() for r in caplog.records)

@@ -1162,7 +1162,7 @@ describe("ported reconciliation contract", () => {
     expect(api.reopenTransaction).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
     await act(async () => held.resolve(importFixture()));
-    await screen.findByText(/new transactions stored/);
+    await screen.findByText(/transactions added to/);
     await waitFor(() => expect(reopen).toBeEnabled());
     fireEvent.click(tab("link"));
     expect(

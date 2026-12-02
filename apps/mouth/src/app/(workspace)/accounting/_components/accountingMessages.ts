@@ -243,6 +243,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "The file is too large. Upload the original bank file without other pages.",
   ],
   [
+    /bank statement history could not be checked/i,
+    "We couldn’t check which transactions are already in Kita. Try uploading the file again.",
+  ],
+  [
     /bank statement could not be stored/i,
     "The statement could not be saved. Try again; if it happens again, tell Zero.",
   ],

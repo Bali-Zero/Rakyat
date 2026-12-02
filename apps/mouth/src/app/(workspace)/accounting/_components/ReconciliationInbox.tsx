@@ -599,7 +599,9 @@ export function ReconciliationInbox({
         hideTrigger={view === "dayone"}
         locked={lock.locked}
         exclusive={lock.runWrite}
-        onImported={() => {
+        selectedCompany={selectedCompany}
+        onImported={(key) => {
+          setCompany(key);
           void bankDate.reload();
           refreshAfterWrite();
         }}

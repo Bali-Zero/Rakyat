@@ -21,8 +21,10 @@ from typing import Any
 from backend.services.accounting.bank_parser import (
     TIMESTAMP_JITTER,
     ParsedStatement,
+    ParsedTxn,
     check_running_balance,
 )
+from backend.services.accounting.companies import statement_company
 
 _SOURCE_FILENAME_MAX = 255
 _LOCK_NAMESPACE = 363  # second key of the per-account advisory lock
@@ -43,33 +45,91 @@ class ImportResult:
     rows_duplicate: int
     history_segments: int  # unbroken balance chains in the account's stored history (I7)
     nothing_new: bool
+    company: dict[str, str] | None
+    gaps: list[dict[str, str]]
 
 
 def _round_idr(value: Decimal) -> int:
     return int(value.to_integral_value(rounding=ROUND_HALF_UP))
 
 
-async def _history_segments(conn: Any, account: str) -> int:
-    """Spec I7: how many unbroken balance chains the account's stored history holds, counted
-    without regard to order. For each amount v: B(v) = rows whose balance before is v, A(v) =
-    rows whose balance is v; the answer is the sum of max(0, B(v) - A(v)), or 1 if that is 0."""
-    return await conn.fetchval(
+def _ordinals(txns: list[ParsedTxn]) -> list[int]:
+    # Ordinals: identical rows of this statement (a zero amount, or a debit, its reversal and the
+    # same debit again within one second) are numbered oldest first, so all are kept.
+    seen: dict[tuple[Any, ...], int] = {}
+    ordinals: list[int] = []
+    for t in txns:
+        key = (t.posted_at, t.debit, t.credit, t.balance)
+        ordinals.append(seen.get(key, 0))
+        seen[key] = ordinals[-1] + 1
+    return ordinals
+
+
+async def _history(conn: Any, account: str) -> tuple[int, list[dict[str, str]]]:
+    """Match openings and closings by amount, pooling all rows at the same instant.
+    A positive final shortage counts chain heads. Date those heads at the first
+    instants when the running shortage reaches each of those levels."""
+    heads = await conn.fetch(
         """
-        WITH b AS (
-            SELECT balance - credit + debit AS v, count(*) AS n
-            FROM bank_transactions
-            WHERE bank_account_id = $1 AND posted_at IS NOT NULL
-            GROUP BY 1),
-        a AS (
-            SELECT balance AS v, count(*) AS n
-            FROM bank_transactions
-            WHERE bank_account_id = $1 AND posted_at IS NOT NULL
-            GROUP BY 1)
-        SELECT greatest(coalesce(sum(greatest(b.n - coalesce(a.n, 0), 0)), 0), 1)::int
-        FROM b LEFT JOIN a ON a.v = b.v
+        WITH movements AS (
+            SELECT posted_at, balance - credit + debit AS amount, 1 AS needed
+            FROM bank_transactions WHERE bank_account_id = $1 AND posted_at IS NOT NULL
+            UNION ALL
+            SELECT posted_at, balance, -1
+            FROM bank_transactions WHERE bank_account_id = $1 AND posted_at IS NOT NULL
+        ), shortages AS (
+            SELECT posted_at, amount,
+                   sum(sum(needed)) OVER (PARTITION BY amount ORDER BY posted_at) AS running,
+                   sum(sum(needed)) OVER (PARTITION BY amount) AS total
+            FROM movements GROUP BY amount, posted_at
+        ), levels AS (
+            SELECT posted_at, least(total, running) AS level,
+                   greatest(0, max(running) OVER (PARTITION BY amount ORDER BY posted_at
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)) AS earlier_peak
+            FROM shortages WHERE total > 0
+        )
+        SELECT posted_at, sum(level - earlier_peak)::int AS heads,
+               (SELECT max(t.posted_at) FROM bank_transactions t
+                WHERE t.bank_account_id = $1 AND t.posted_at < levels.posted_at) AS previous
+        FROM levels WHERE level > earlier_peak GROUP BY posted_at ORDER BY posted_at
         """,
         account,
     )
+    segments = max(1, sum(row["heads"] for row in heads))
+    gaps = [
+        {"after": row["previous"].isoformat(), "before": row["posted_at"].isoformat()}
+        for row in heads[1:]
+    ]
+    return segments, gaps
+
+
+async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, Any]:
+    txns = statement.transactions
+    account = statement.account_number
+    async with conn.transaction(isolation="repeatable_read", readonly=True):
+        latest = await conn.fetchrow(
+            """
+            SELECT count(*) OVER () AS rows, s.uploaded_at, s.uploaded_by
+            FROM unnest($2::timestamp[], $3::numeric[], $4::numeric[], $5::numeric[], $6::int[])
+                 AS f(posted_at, debit, credit, balance, dup_ordinal)
+            JOIN bank_transactions t USING (posted_at, debit, credit, balance, dup_ordinal)
+            JOIN bank_statements s ON s.id = t.statement_id
+            WHERE t.bank_account_id = $1
+            ORDER BY s.uploaded_at DESC, s.id DESC LIMIT 1
+            """,
+            account, [t.posted_at for t in txns], [t.debit for t in txns],
+            [t.credit for t in txns], [t.balance for t in txns], _ordinals(txns),
+        )
+        _, gaps = await _history(conn, account)
+    return {
+        "company": statement_company(account),
+        "stored": {
+            "rows": latest["rows"] if latest else 0,
+            "uploaded_at": latest["uploaded_at"].isoformat() if latest else None,
+            "uploaded_by": latest["uploaded_by"] if latest and latest["uploaded_by"] != "unknown" else None,
+        },
+        "gaps": gaps,
+    }
 
 
 async def _finalize_statement(
@@ -134,14 +194,7 @@ async def import_statement(
     if not account:  # I2
         raise BankImportError("statement has no account number")
 
-    # Ordinals: identical rows of this statement (a zero amount, or a debit, its reversal and the
-    # same debit again within one second) are numbered oldest first, so all are kept.
-    seen: dict[tuple[Any, ...], int] = {}
-    ordinals: list[int] = []
-    for t in txns:
-        key = (t.posted_at, t.debit, t.credit, t.balance)
-        ordinals.append(seen.get(key, 0))
-        seen[key] = ordinals[-1] + 1
+    ordinals = _ordinals(txns)
 
     stamps = [t.posted_at for t in txns if t.posted_at is not None]  # all of them, by the guard
     first_at, last_at = min(stamps), max(stamps)
@@ -245,10 +298,10 @@ async def import_statement(
                 )
             # I7: describes the history as it will be (also on the nothing-new path, where it
             # is simply the current count)
-            segments = await _history_segments(conn, account)
+            segments, gaps = await _history(conn, account)
             if inserted == 0:  # I4
                 raise _NothingNew
             await _finalize_statement(conn, statement_id, inserted, duplicate, segments)
     except _NothingNew:
-        return ImportResult(None, 0, len(txns), segments, True)
-    return ImportResult(statement_id, inserted, duplicate, segments, False)
+        return ImportResult(None, 0, len(txns), segments, True, statement_company(account), gaps)
+    return ImportResult(statement_id, inserted, duplicate, segments, False, statement_company(account), gaps)
