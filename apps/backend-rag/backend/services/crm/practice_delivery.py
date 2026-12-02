@@ -1032,11 +1032,18 @@ async def remove(pool: Any, practice_id: int, key: str, user: dict, document_id:
 
 
 async def apply_document_milestone(
-    conn: Any, practice_row: dict, view: dict, key: str, *, issued_on: date | None = None
+    conn: Any,
+    practice_row: dict,
+    view: dict,
+    key: str,
+    *,
+    issued_on: date | None = None,
+    share_documents: bool = True,
 ) -> None:
     """Apply the validated attachment, including a confirmed combined permit, under the practice lock."""
     if view["bonus_slot"] == key:
-        await publish(conn, practice_row, [key])
+        if share_documents:
+            await publish(conn, practice_row, [key])
         await record_delivery_bonus(
             conn,
             practice_row["id"],
@@ -1127,7 +1134,9 @@ async def delivered_practice(conn: Any, p: dict) -> bool:
     )
 
 
-async def finish(conn: Any, p: dict, view: dict, actor: str, *, record: bool = True) -> None:
+async def finish(
+    conn: Any, p: dict, view: dict, actor: str, *, record: bool = True, share_documents: bool = True
+) -> None:
     """Complete an open practice under its row lock and the lock of its slot documents (P2).
 
     Publishes every filled slot, writes the completion row, the status (status-log row and NOTIFY come
@@ -1143,19 +1152,24 @@ async def finish(conn: Any, p: dict, view: dict, actor: str, *, record: bool = T
         p["client_id"],
     ):
         raise HTTPException(409, "The practice company is no longer linked to this client")
-    await publish(
-        conn,
-        p,
-        [
-            row_key
-            for s in view["slots"]
-            if s["document_id"]
-            for row_key in (
-                s["key"],
-                *(extra_key(s["key"], d["document_id"]) for d in s["documents"] if s["multi_file"]),
-            )
-        ],
-    )
+    if share_documents:
+        await publish(
+            conn,
+            p,
+            [
+                row_key
+                for s in view["slots"]
+                if s["document_id"]
+                for row_key in (
+                    s["key"],
+                    *(
+                        extra_key(s["key"], d["document_id"])
+                        for d in s["documents"]
+                        if s["multi_file"]
+                    ),
+                )
+            ],
+        )
     if record:
         await conn.execute(
             """INSERT INTO practice_delivery_completions(practice_id,service_code,delivered_by)
@@ -1186,7 +1200,7 @@ async def finish(conn: Any, p: dict, view: dict, actor: str, *, record: bool = T
                 earned_at=earned_at,
             )
     await audit(conn, practice_id, actor, "Final documents delivered and practice completed")
-    if p["client_visible"] is not False:
+    if share_documents and p["client_visible"] is not False:
         await conn.execute(
             """INSERT INTO timeline_events(client_id,practice_id,event_type,title,description,event_date,client_visible,color,created_by)
                VALUES($1,$2,'completion','Case completed',$4,now(),true,'success',$3)""",
