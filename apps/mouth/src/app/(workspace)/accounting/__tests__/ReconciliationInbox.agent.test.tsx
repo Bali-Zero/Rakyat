@@ -1,0 +1,156 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  accountingApi,
+  type AgentChannelResponse,
+} from "@/lib/api/workspace/accounting.api";
+import { ReconciliationInbox } from "../_components/ReconciliationInbox";
+import { AccountingMonth } from "../_components/accountingPeriod";
+import { inboxItem } from "./fixtures";
+
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
+vi.mock("@/lib/logger");
+vi.mock("@/lib/api/workspace/accounting.api", () => ({
+  accountingApi: {
+    getReconciliationInbox: vi.fn(),
+    getMatchCandidates: vi.fn(),
+    getBankTransactions: vi.fn(),
+    getDoneToday: vi.fn(),
+    getSetAsideLabel: vi.fn(),
+    getAgentChannel: vi.fn(),
+    reopenTransaction: vi.fn(),
+    setAsideTransaction: vi.fn(),
+  },
+}));
+
+const api = vi.mocked(accountingApi);
+
+const channel = (): AgentChannelResponse => ({
+  label: "AGENT",
+  configured: true,
+  clients_count: 1,
+  invoices: [
+    {
+      invoice_id: 1,
+      invoice_number: "INV-000000-00001",
+      practice_id: 10,
+      client_id: 5,
+      client_name: "CLIENT A",
+      issued_on: "2026-12-02",
+      amount_idr: 1000,
+      paid_amount_idr: 0,
+      paid_date: null,
+      status: "unpaid",
+    },
+  ],
+  totals: { invoiced_idr: 1000, paid_idr: 0, set_aside_count: 4, set_aside_idr: 9000 },
+});
+
+const done = {
+  day: "2026-12-02",
+  timezone: "Asia/Makassar",
+  counts: { confirmed: 0, linked: 0, ignored: 0, total: 0 },
+  items: [],
+  truncated: false,
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.getReconciliationInbox.mockResolvedValue([
+    inboxItem({ txn_id: 1, light: "red", description: "ROW RED" }),
+  ]);
+  api.getMatchCandidates.mockResolvedValue({
+    txn_id: 1,
+    transfer_amount_idr: 500000,
+    candidates: [],
+    recorded_candidates: [],
+  } as never);
+  api.getBankTransactions.mockResolvedValue([]);
+  api.getDoneToday.mockResolvedValue(done);
+  api.getSetAsideLabel.mockResolvedValue(null);
+  api.getAgentChannel.mockResolvedValue(channel());
+});
+
+const renderInbox = (month?: string) => {
+  const tree = (m?: string) => (
+    <AccountingMonth.Provider value={m}>
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+      />
+    </AccountingMonth.Provider>
+  );
+  const view = render(tree(month));
+  return { ...view, again: (m?: string) => view.rerender(tree(m)) };
+};
+
+describe("the agent's tab on the accounting page", () => {
+  it("is hidden without a label and nothing is fetched", async () => {
+    renderInbox();
+    await screen.findByText("ROW RED");
+    expect(screen.queryByTestId("cc-tab-agent")).toBeNull();
+    expect(api.getAgentChannel).not.toHaveBeenCalled();
+  });
+
+  it("is shown with the label and a badge of set-aside transfers plus invoices", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    renderInbox();
+    const tab = await screen.findByTestId("cc-tab-agent");
+    expect(tab).toHaveTextContent("AGENT");
+    expect(tab).toHaveAttribute("role", "tab");
+    expect(await screen.findByTestId("cc-count-agent")).toHaveTextContent("5");
+  });
+
+  it("shows no badge until the channel has loaded", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.getAgentChannel.mockImplementation(() => new Promise(() => {}));
+    renderInbox();
+    await screen.findByTestId("cc-tab-agent");
+    expect(screen.queryByTestId("cc-count-agent")).toBeNull();
+  });
+
+  it("selecting it renders the view", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    renderInbox();
+    fireEvent.click(await screen.findByTestId("cc-tab-agent"));
+    expect(await screen.findByTestId("cc-agent")).toBeInTheDocument();
+    expect(screen.getByTestId("cc-tab-agent")).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByTestId("agent-invoice-1")).toBeInTheDocument();
+  });
+
+  it("a period change refetches with the month", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    const { again } = renderInbox("2026-11-01");
+    await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith("2026-11-01"));
+    again("2026-12-01");
+    await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith("2026-12-01"));
+  });
+
+  it("Put back in the tab refreshes the channel", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.getBankTransactions.mockResolvedValue([
+      {
+        id: 7,
+        description: "ROW ASIDE",
+        txn_date: "2026-12-02",
+        amount_idr: 1,
+        reconciled_status: "set_aside",
+        ignore_note: "Client of AGENT",
+        direction: "credit",
+      } as never,
+    ]);
+    api.reopenTransaction.mockResolvedValue({} as never);
+    renderInbox();
+    fireEvent.click(await screen.findByTestId("cc-tab-agent"));
+    await screen.findByText("ROW ASIDE");
+    const before = api.getAgentChannel.mock.calls.length;
+    api.getBankTransactions.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
+    await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.queryByText("ROW ASIDE")).toBeNull());
+  });
+});

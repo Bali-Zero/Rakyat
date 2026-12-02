@@ -15,7 +15,9 @@ import { BankStatementUpload, BANK_FILE_INPUT_ID } from "./BankStatementUpload";
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
 import { ConfirmModal } from "./ConfirmModal";
 import { useDoneToday } from "./DoneTodaySection";
+import { AgentChannelView } from "./AgentChannelView";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
+import { useAgentChannel } from "./useAgentChannel";
 import { setAsideReason, useSetAsideLabel } from "./useSetAsideLabel";
 import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
 import { dismissUndoToasts, useUndoToast } from "./useUndoToast";
@@ -116,6 +118,9 @@ export function ReconciliationInbox({
   const ignoreRef = useRef<IgnoreForm | null>(null);
   const [ignoreForm, setIgnoreFormState] = useState<IgnoreForm | null>(null);
   const setAsideLabel = useSetAsideLabel();
+  // Bumped when a transfer moves to or from the agent's tab: its count and figures reload.
+  const [agentVersion, setAgentVersion] = useState(0);
+  const agent = useAgentChannel(setAsideLabel, agentVersion);
   const setIgnoreForm = (value: IgnoreForm | null) => {
     ignoreRef.current = value;
     setIgnoreFormState(value);
@@ -166,6 +171,7 @@ export function ReconciliationInbox({
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
     if (ignoreRef.current?.txnId === txnId) setIgnoreForm(null);
     setVersion((v) => v + 1);
+    setAgentVersion((v) => v + 1);
     void load();
     void companies.reload();
     onConfirmed();
@@ -179,6 +185,7 @@ export function ReconciliationInbox({
         await accountingApi.reopenTransaction(txnId);
         success("Transfer put back");
         setVersion((v) => v + 1);
+        setAgentVersion((v) => v + 1);
         void load();
         void companies.reload();
         onConfirmed();
@@ -230,12 +237,19 @@ export function ReconciliationInbox({
 
   let activeTab: ReconciliationTab | null = null;
   if (selectedTab === "done" && !unavailable) activeTab = "done";
-  else if (selectedTab && selectedTab !== "done" && counts[selectedTab] > 0)
+  else if (selectedTab === "agent" && setAsideLabel !== null) activeTab = "agent";
+  else if (
+    selectedTab &&
+    selectedTab !== "done" &&
+    selectedTab !== "agent" &&
+    counts[selectedTab] > 0
+  )
     activeTab = selectedTab;
   else
     activeTab = SITUATIONS.find((situation) => counts[situation] > 0) ?? null;
 
-  const activeSituation = activeTab !== "done" ? activeTab : null;
+  const activeSituation =
+    activeTab !== "done" && activeTab !== "agent" ? activeTab : null;
   const rows = activeSituation
     ? scoped.filter(
         (item) =>
@@ -435,6 +449,7 @@ export function ReconciliationInbox({
 
   let view: CentreView;
   if (activeTab === "done") view = "done";
+  else if (activeTab === "agent") view = "agent";
   else if (items.length === 0 && loadStatus === "loading") view = "loading";
   else if (items.length === 0 && loadStatus === "failed") view = "failed";
   else if (
@@ -508,6 +523,7 @@ export function ReconciliationInbox({
       setAsideLabel={setAsideLabel}
       locked={lock.locked}
       exclusive={lock.runWrite}
+      onMovedToAside={() => setAgentVersion((v) => v + 1)}
       onReopened={() => {
         void load();
         void companies.reload();
@@ -515,6 +531,24 @@ export function ReconciliationInbox({
       }}
     />
   );
+  const agentView =
+    setAsideLabel !== null ? (
+      <AgentChannelView
+        label={setAsideLabel}
+        data={agent.data}
+        status={agent.status}
+        onRetry={() => void agent.retry()}
+        locked={lock.locked}
+        exclusive={lock.runWrite}
+        onChanged={() => {
+          setAgentVersion((v) => v + 1);
+          setVersion((v) => v + 1);
+          void load();
+          void companies.reload();
+          onConfirmed();
+        }}
+      />
+    ) : null;
   const work =
     activeSituation && opened ? (
       <div
@@ -593,6 +627,12 @@ export function ReconciliationInbox({
           loaded={items.length > 0 || loadStatus === "ok"}
           done={done}
           doneUnavailable={unavailable}
+          agentLabel={setAsideLabel}
+          agentCount={
+            agent.data
+              ? agent.data.totals.set_aside_count + agent.data.invoices.length
+              : null
+          }
           onSelect={setSelectedTab}
           onOpenMoneyOut={onOpenOutgoings}
         />
@@ -626,6 +666,7 @@ export function ReconciliationInbox({
         doneStatus={doneStatus}
         doneUnavailable={unavailable}
         linkedIgnored={linkedIgnored}
+        agent={agentView}
         onRetryInbox={() => void load()}
         onRetryDone={() => void retryDone()}
         onShowDone={() => setSelectedTab("done")}

@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Collapsed list of transfers linked or ignored, each with a Reopen button, and the set-aside
- * transfers in their own group with a Put back button. An ignored row can move to the set-aside
- * place in one tap with the reason "Client of <label>" (no form: Reopen is one tap too).
+ * Collapsed list of transfers linked or ignored, each with a Reopen button. The set-aside
+ * transfers live in the agent's tab. An ignored row can move there in one tap with the reason
+ * "Client of <label>" (no form: Reopen is one tap too); the row then leaves and a line says so.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -26,6 +26,7 @@ export function LinkedIgnoredSection({
   locked,
   exclusive,
   onReopened,
+  onMovedToAside,
 }: {
   /** True while any write of the tab is pending or the confirm dialog is open. */
   locked: boolean;
@@ -33,9 +34,11 @@ export function LinkedIgnoredSection({
   exclusive: (fn: () => Promise<unknown>) => Promise<unknown>;
   /** Bumped by the inbox after a write: the open list reloads. */
   version: number;
-  /** The label of the set-aside place; null hides the group and every "Set aside" button. */
+  /** The label of the set-aside place; null hides every "Set aside" button. */
   setAsideLabel?: string | null;
   onReopened: () => void;
+  /** An ignored row moved to the agent's tab: its count refreshes. */
+  onMovedToAside?: () => void;
 }) {
   const { error, success } = useToast();
   // null: the person has not touched it yet, so it opens by itself when it holds ignored rows.
@@ -54,13 +57,13 @@ export function LinkedIgnoredSection({
   // Token of the latest refresh: an older one answering late never replaces the list.
   const loadReq = useRef(0);
 
-  const hasSetAside = setAsideLabel !== null;
+  const [movedTo, setMovedTo] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const token = ++loadReq.current;
     setLoadStatus("loading");
     try {
-      const [linked, ignored, setAside] = await Promise.all([
+      const [linked, ignored] = await Promise.all([
         accountingApi.getBankTransactions({
           reconciledStatus: "manual",
           period,
@@ -69,15 +72,9 @@ export function LinkedIgnoredSection({
           reconciledStatus: "ignored",
           period,
         }),
-        hasSetAside
-          ? accountingApi.getBankTransactions({
-              reconciledStatus: "set_aside",
-              period,
-            })
-          : Promise.resolve([] as BankTransaction[]),
       ]);
       if (loadReq.current !== token) return;
-      setRows([...linked, ...ignored, ...setAside].sort((a, b) => b.id - a.id));
+      setRows([...linked, ...ignored].sort((a, b) => b.id - a.id));
       setLoadStatus("ok");
     } catch (err) {
       if (loadReq.current !== token) return;
@@ -85,7 +82,7 @@ export function LinkedIgnoredSection({
       error("Failed to load linked and ignored transfers", "Please try again");
       logger.error("accounting linked/ignored load failed", {}, err as Error);
     }
-  }, [error, period, hasSetAside]);
+  }, [error, period]);
 
   useEffect(() => {
     void load();
@@ -97,6 +94,7 @@ export function LinkedIgnoredSection({
   const reopen = (id: number) =>
     exclusive(async () => {
       setRowError(null);
+      setMovedTo(null);
       try {
         await accountingApi.reopenTransaction(id);
         success("Transfer reopened");
@@ -124,21 +122,13 @@ export function LinkedIgnoredSection({
           setAsideReason(setAsideLabel),
         );
         success(`Set aside for ${setAsideLabel}`);
-        // the row shows where it went at once, even if the refresh below fails
-        setRows((prev) =>
-          prev.map((r) =>
-            r.id === id
-              ? {
-                  ...r,
-                  reconciled_status: "set_aside",
-                  ignore_note: setAsideReason(setAsideLabel),
-                }
-              : r,
-          ),
-        );
+        // the row leaves at once, even if the refresh below fails
+        setRows((prev) => prev.filter((r) => r.id !== id));
+        setMovedTo(setAsideLabel);
         // invalidate every refresh in flight and start the new one right here
         loadReq.current += 1;
         void load();
+        onMovedToAside?.();
         onReopened();
       } catch (err) {
         const detail = accountingMessage(err);
@@ -149,12 +139,7 @@ export function LinkedIgnoredSection({
     });
 
   const card = (r: BankTransaction) => {
-    const isSetAside = r.reconciled_status === "set_aside";
-    const status = isSetAside
-      ? "Set aside"
-      : r.reconciled_status === "ignored"
-        ? "Ignored"
-        : "Linked";
+    const status = r.reconciled_status === "ignored" ? "Ignored" : "Linked";
     return (
       <div
         key={r.id}
@@ -169,10 +154,9 @@ export function LinkedIgnoredSection({
             <p className="text-xs text-[var(--bz-text-2)] tabular-nums">
               {r.txn_date} · {status} · <Money value={r.amount_idr} />
             </p>
-            {(r.reconciled_status === "ignored" || isSetAside) &&
-              r.ignore_note && (
+            {r.reconciled_status === "ignored" && r.ignore_note && (
                 <p
-                  data-testid={isSetAside ? "set-aside-reason" : "ignore-reason"}
+                  data-testid="ignore-reason"
                   className="break-words text-xs text-[var(--bz-text-2)]"
                 >
                   Reason: {r.ignore_note}
@@ -197,7 +181,7 @@ export function LinkedIgnoredSection({
               disabled={locked}
               onClick={() => reopen(r.id)}
             >
-              {isSetAside ? "Put back" : "Reopen"}
+              Reopen
             </Button>
           </div>
         </div>
@@ -210,13 +194,6 @@ export function LinkedIgnoredSection({
     );
   };
 
-  const mainRows = rows.filter((r) => r.reconciled_status !== "set_aside");
-  const asideRows = rows.filter((r) => r.reconciled_status === "set_aside");
-  const asideTitle =
-    setAsideLabel === null
-      ? `Set aside (${asideRows.length})`
-      : `Set aside for ${setAsideLabel} (${asideRows.length})`;
-
   return (
     <section className="rounded-lg border">
       <button
@@ -227,6 +204,15 @@ export function LinkedIgnoredSection({
       >
         Linked and ignored
       </button>
+      {movedTo !== null && (
+        <p
+          role="status"
+          data-testid="moved-to-agent"
+          className="border-t px-3 py-2 text-sm text-[var(--bz-text-2)] [overflow-wrap:anywhere]"
+        >
+          {`Moved to the ${movedTo} tab.`}
+        </p>
+      )}
       {open && (
         <div className="space-y-2 border-t p-3">
           {rows.length === 0 && loadStatus === "loading" ? (
@@ -250,15 +236,7 @@ export function LinkedIgnoredSection({
               Nothing linked or ignored yet.
             </p>
           ) : (
-            <>
-              {mainRows.map(card)}
-              {asideRows.length > 0 && (
-                <div data-testid="set-aside-group" className="space-y-2 pt-1">
-                  <h3 className="text-sm font-medium [overflow-wrap:anywhere]">{asideTitle}</h3>
-                  {asideRows.map(card)}
-                </div>
-              )}
-            </>
+            rows.map(card)
           )}
         </div>
       )}
