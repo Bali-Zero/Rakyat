@@ -127,6 +127,30 @@ def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> Non
     assert extract_payer_name(line) == expected
 
 
+def test_a_bank_code_inside_a_note_or_another_shape_is_not_a_bank_mandiri_payer() -> None:
+    # The sender's note of a same-bank transfer can itself look like the interbank shape.
+    noted = "CENAIDJA/AL LI 123456 MCM InhouseTrf DARI EXAMPLE BASE GROUP Transfer Fee CENAIDJA/AL LI 123456"
+    assert extract_payer_name(noted) == "EXAMPLE BASE GROUP"
+    assert _name_score(noted, "Al Li") < NAME_HINT_FLOOR
+    # A note that quotes the same-bank wording does not open the payer slot without the marker.
+    assert extract_payer_name("InhouseTrf DARI SOMEONE ELSE Transfer Fee refund") == ""
+    # Another bank's line that carries "<bank code>/" keeps giving no name.
+    assert extract_payer_name("INCOMING SKN NISPIDJA/AP. 123456/INV-202611-01382 K036404079240 x") == ""
+
+
+def test_a_long_run_of_spaces_costs_the_bank_mandiri_patterns_nothing() -> None:
+    import time
+
+    lines = [
+        "20261118CENAIDJA010O0200000001 CENAIDJA/A" + " " * 60_000 + "X",
+        "MCM InhouseTrf DARI A" + " " * 60_000 + "X",
+    ]
+    started = time.process_time()
+    assert [extract_payer_name(line) for line in lines] == ["", ""]
+    # Processor time, not wall time: linear work takes milliseconds, quadratic work half a minute.
+    assert time.process_time() - started < 5.0
+
+
 def test_a_bank_mandiri_line_is_judged_by_its_payer_not_by_the_note_around_it() -> None:
     # GUILT: on the whole line the sender's own note ("Working Permit") reads as a name.
     assert fuzz.token_set_ratio(MANDIRI_INHOUSE.lower(), "permit working") >= NAME_HINT_FLOOR
