@@ -57,14 +57,17 @@ async def _full(conn) -> dict[str, list[dict]]:
     }
 
 
-async def _practice(conn, status: str | None, amount: int = 4_000_000) -> tuple[int, int]:
-    """One practice with the given payment status and one 4,000,000 invoice."""
-    cid = await conn.fetchval(
-        "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
-    )
+async def _practice(
+    conn, status: str | None, amount: int = 4_000_000, *, client_id: int | None = None
+) -> tuple[int, int]:
+    """One practice and invoice, for a new client unless one was supplied."""
+    if client_id is None:
+        client_id = await conn.fetchval(
+            "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
+        )
     pid = await conn.fetchval(
         "INSERT INTO practices (client_id, payment_status) VALUES ($1, $2) RETURNING id",
-        cid,
+        client_id,
         status,
     )
     iid = await conn.fetchval(
@@ -76,7 +79,14 @@ async def _practice(conn, status: str | None, amount: int = 4_000_000) -> tuple[
 
 
 async def _bank(
-    conn, *, direction="credit", status="unmatched", practice=None, invoice=None, amount=4_000_000
+    conn,
+    *,
+    direction="credit",
+    status="unmatched",
+    practice=None,
+    invoice=None,
+    amount=4_000_000,
+    description="TRF Contoh Klien",
 ) -> int:
     sid = await conn.fetchval("SELECT id FROM bank_statements ORDER BY id LIMIT 1")
     if sid is None:
@@ -84,7 +94,7 @@ async def _bank(
     return await conn.fetchval(
         "INSERT INTO bank_transactions (statement_id, txn_date, description, amount_idr, direction,"
         " reconciled_status, matched_practice_id, matched_invoice_id)"
-        " VALUES ($1, $2, 'TRF Contoh Klien', $7, $3, $4, $5, $6) RETURNING id",
+        " VALUES ($1, $2, $8, $7, $3, $4, $5, $6) RETURNING id",
         sid,
         date(2026, 6, 25),
         direction,
@@ -92,6 +102,7 @@ async def _bank(
         practice,
         invoice,
         amount,
+        description,
     )
 
 
@@ -395,6 +406,84 @@ async def test_inbox_suggests_only_a_linkable_recorded_invoice(
         assert row["light"] == "recorded" and row["suggestion"]["invoice_id"] == expected
     company = next(c for c in counters if c["key"] == DEFAULT_ENTITY_KEY)
     assert company["to_reconcile"] == len(rows) == 1
+
+
+@pytest.mark.parametrize("action", ["confirm", "link"])
+async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, monkeypatch):
+    from dataclasses import replace
+    from unittest.mock import MagicMock
+
+    from backend.app.routers.accounting import (
+        invoice_search,
+        match_candidates,
+        reconciliation_inbox,
+    )
+    from backend.services.accounting.reconcile_service import undo_confirmation
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    conn, _ = db
+    account = "000000000000017"
+    entity = replace(ENTITIES[DEFAULT_ENTITY_KEY], bank_account_number=account)
+    monkeypatch.setitem(ENTITIES, DEFAULT_ENTITY_KEY, entity)
+    await conn.execute(
+        "INSERT INTO bank_statements (source_format, account_number) VALUES ('csv', $1)", account
+    )
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    admin = {"role": "admin", "email": WHO}
+    client = await conn.fetchval(
+        "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
+    )
+    old_practice, old_invoice = await _practice(
+        conn, "unpaid" if action == "confirm" else "paid", client_id=client
+    )
+    _, expected = await _practice(conn, "unpaid", 7_000_000, client_id=client)
+    other_practice, other = await _practice(conn, "unpaid", 7_000_000)
+    await conn.execute("UPDATE invoices SET generated_at = '2026-06-24'")
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    previous = await _bank(conn, description=memo)
+    current = await _bank(conn, description=memo, amount=7_000_000)
+    # Neither a debit nor an ignored or unmatched credit is evidence for the other client.
+    for direction, status in [("debit", "matched"), ("credit", "ignored"), ("credit", "unmatched")]:
+        await _bank(
+            conn, direction=direction, status=status, practice=other_practice, description=memo
+        )
+
+    if action == "confirm":
+        await _confirm(conn, previous, old_practice, old_invoice)
+    else:
+        await _link(conn, previous, old_practice, old_invoice)
+
+    reason = "payer paid for this client before"
+    async with conn.transaction(readonly=True):
+        rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
+        row = next(r for r in rows if r["txn_id"] == current)
+        assert (row["light"], row["open_strong"], row["suggestion"]["invoice_id"]) == (
+            "green",
+            1,
+            expected,
+        )
+        assert reason in row["suggestion"]["reasons"]
+        candidates = (await match_candidates(current, pool, admin))["candidates"]
+        search = (await invoice_search(current, "Klien", pool, admin))["results"]
+        for matches in [candidates, search]:
+            assert {c["invoice_id"]: reason in c["reasons"] for c in matches} == {
+                expected: True,
+                other: False,
+            }
+
+    if action == "confirm":
+        await undo_confirmation(conn, bank_txn_id=previous, undone_by=WHO)
+    else:
+        await reopen_transaction(conn, bank_txn_id=previous, reopened_by=WHO)
+
+    async with conn.transaction(readonly=True):
+        rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
+        row = next(r for r in rows if r["txn_id"] == current)
+        assert (row["light"], row["open_strong"], row["suggestion"]) == ("yellow", 0, None)
+        candidates = (await match_candidates(current, pool, admin))["candidates"]
+        search = (await invoice_search(current, "Klien", pool, admin))["results"]
+        assert all(reason not in c["reasons"] for c in candidates + search)
 
 
 async def test_a1_two_part_transfers_are_accepted(db) -> None:

@@ -50,7 +50,12 @@ class LightResult:
 
 
 def _candidates(
-    pool: list[OpenInvoice], *, amount: int, day: date, memo: str
+    pool: list[OpenInvoice],
+    *,
+    amount: int,
+    day: date,
+    memo: str,
+    payer_memory: dict[str, frozenset[int]] | None,
 ) -> list[MatchCandidate]:
     """Every invoice of the pool whose amount is exact or net (the matcher's own rules).
 
@@ -66,6 +71,7 @@ def _candidates(
         transfer_date=day,
         payer_memo=memo,
         open_invoices=fits,
+        payer_memory=payer_memory,
         limit=len(fits),
     )
 
@@ -81,13 +87,22 @@ def classify_transfer(
     payer_memo: str,
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
+    payer_memory: dict[str, frozenset[int]] | None = None,
 ) -> LightResult:
     """One light, four counts and the suggested invoice (if any) for one credit."""
     open_c = _candidates(
-        open_invoices, amount=transfer_amount_idr, day=transfer_date, memo=payer_memo
+        open_invoices,
+        amount=transfer_amount_idr,
+        day=transfer_date,
+        memo=payer_memo,
+        payer_memory=payer_memory,
     )
     rec_c = _candidates(
-        recorded_invoices, amount=transfer_amount_idr, day=transfer_date, memo=payer_memo
+        recorded_invoices,
+        amount=transfer_amount_idr,
+        day=transfer_date,
+        memo=payer_memo,
+        payer_memory=payer_memory,
     )
     open_s = [c for c in open_c if _is_strong(c)]
     rec_s = [c for c in rec_c if _is_strong(c)]

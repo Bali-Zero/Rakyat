@@ -70,6 +70,7 @@ from backend.services.accounting.outgoing_justify import (
     undo_justification,
 )
 from backend.services.accounting.outgoings import load_outgoings
+from backend.services.accounting.payer_memory import load_payer_memory
 from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import (
     TRANSFER_APPLIED_SQL,
@@ -416,7 +417,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
     """The invoices of one pool (a SELECT; the predicate is one of the two constants above)."""
     rows = await conn.fetch(
         f"""
-        SELECT i.id AS invoice_id, i.practice_id, i.amount_idr,
+        SELECT i.id AS invoice_id, i.practice_id, p.client_id, i.amount_idr,
                i.generated_at, COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr,
                c.full_name AS client_name, billed.company_name AS bill_to_company,
                i.invoice_number, pt.name AS service_name, i.issuer_entity_key,
@@ -433,6 +434,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
         OpenInvoice(
             invoice_id=r["invoice_id"],
             practice_id=r["practice_id"],
+            client_id=r.get("client_id"),
             client_name=r["client_name"] or "",
             amount_idr=_finite_int(r["amount_idr"]),
             generated_at=r["generated_at"].date() if r["generated_at"] else None,
@@ -516,6 +518,7 @@ async def match_candidates(
         company_key = company_key_for_account(tx["account_number"])
         open_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=False), company_key)
         recorded_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=True), company_key)
+        payer_memory = await load_payer_memory(conn)
         # What is left of the transfer: a partly applied one is matched on its remainder.
         remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
         candidates = rank_candidates(
@@ -523,12 +526,14 @@ async def match_candidates(
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=open_invoices,
+            payer_memory=payer_memory,
         )
         recorded_candidates = rank_candidates(
             transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=recorded_invoices,
+            payer_memory=payer_memory,
         )
         # A recorded candidate is the whole invoice, whatever is already attached to it: the
         # outcome of linking this transfer comes from the calculation link_recorded runs.
@@ -578,6 +583,7 @@ async def invoice_search(
             await _fetch_invoice_pool(conn, recorded=False),
             company_key_for_account(tx["account_number"]),
         )
+        payer_memory = await load_payer_memory(conn)
 
     matches: list[tuple[bool, OpenInvoice]] = []
     for inv in invoices:
@@ -595,6 +601,7 @@ async def invoice_search(
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
         open_invoices=page,
+        payer_memory=payer_memory,
         limit=len(page),
         manual_search=True,
     )
@@ -758,6 +765,7 @@ def _classify_inbox(
     txns: list[dict[str, Any]],
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
+    payer_memory: dict[str, frozenset[int]],
 ) -> tuple[list[dict[str, Any]], list[_RecordedCheck]]:
     """Pure CPU work over in-memory rows; run off the event loop.
 
@@ -783,6 +791,7 @@ def _classify_inbox(
             payer_memo=tx["description"],
             open_invoices=own_open,
             recorded_invoices=own_recorded,
+            payer_memory=payer_memory,
         )
         items.append(
             {
@@ -866,6 +875,7 @@ async def reconciliation_inbox(
         )
         open_invoices = await _fetch_invoice_pool(conn, recorded=False)
         recorded_invoices = await _fetch_invoice_pool(conn, recorded=True)
+        payer_memory = await load_payer_memory(conn)
     txns = [
         {
             "id": r["id"],
@@ -879,7 +889,9 @@ async def reconciliation_inbox(
         }
         for r in rows
     ]
-    items, checks = await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+    items, checks = await asyncio.to_thread(
+        _classify_inbox, txns, open_invoices, recorded_invoices, payer_memory
+    )
     if checks:
         async with db_pool.acquire() as conn:
             await _check_recorded_links(conn, checks)

@@ -271,7 +271,7 @@ def test_inbox_default_limit_is_200_and_is_passed_to_the_query(mock_db_pool) -> 
     _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
     assert conn.fetch.await_args_list[0].args[1] == 200
     _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox?limit=17")
-    assert conn.fetch.await_args_list[3].args[1] == 17
+    assert conn.fetch.await_args_list[4].args[1] == 17
 
 
 # ── the inbox ────────────────────────────────────────────────────────────────────────────
@@ -279,7 +279,7 @@ def test_inbox_default_limit_is_200_and_is_passed_to_the_query(mock_db_pool) -> 
 
 def _inbox_conn(mock_db_pool, txns, open_pool, recorded_pool) -> None:
     _pool, conn = mock_db_pool
-    conn.fetch = AsyncMock(side_effect=[txns, open_pool, recorded_pool])
+    conn.fetch = AsyncMock(side_effect=[txns, open_pool, recorded_pool, []])
 
 
 def test_inbox_names_the_payer_the_bank_line_carries(mock_db_pool) -> None:
@@ -459,7 +459,7 @@ def test_inbox_handler_issues_only_selects_and_asks_for_credits_unmatched_newest
     for name in ("execute", "fetchrow", "fetchval"):
         assert not getattr(conn, name).called, name
     sqls = [c.args[0] for c in conn.fetch.await_args_list]
-    assert len(sqls) == 3 and all(s.lstrip().upper().startswith("SELECT") for s in sqls)
+    assert len(sqls) == 4 and all(s.lstrip().upper().startswith("SELECT") for s in sqls)
     first = " ".join(sqls[0].split())
     assert "bt.direction = 'credit' AND bt.reconciled_status = 'unmatched'" in first
     assert "ORDER BY bt.txn_date DESC, bt.id DESC LIMIT $1" in first
@@ -544,7 +544,7 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
             "description": "TRF Contoh Klien",
         }
     )
-    conn.fetch = AsyncMock(side_effect=[[_inv(11, "Contoh Klien")], [_inv(21, "Contoh Klien")]])
+    conn.fetch = AsyncMock(side_effect=[[_inv(11, "Contoh Klien")], [_inv(21, "Contoh Klien")], []])
     resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
     assert resp.status_code == 200
     body = resp.json()
@@ -771,7 +771,7 @@ def test_a_non_finite_invoice_amount_is_zero_in_the_inbox_and_in_match_candidate
             "description": "TRF Contoh Klien",
         }
     )
-    conn.fetch = AsyncMock(side_effect=[rows, [_inv(21, "Contoh Klien", amount=bad)]])
+    conn.fetch = AsyncMock(side_effect=[rows, [_inv(21, "Contoh Klien", amount=bad)], []])
     resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
     assert resp.status_code == 200
     body = resp.json()
@@ -855,7 +855,7 @@ def test_the_cents_of_an_invoice_amount_are_truncated_in_the_classifier_and_in_m
             "description": "TRF Contoh Klien",
         }
     )
-    conn.fetch = AsyncMock(side_effect=[[_inv(11, "Contoh Klien", amount=cents)], []])
+    conn.fetch = AsyncMock(side_effect=[[_inv(11, "Contoh Klien", amount=cents)], [], []])
     cand = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()["candidates"][0]
     assert (cand["invoice_amount_idr"], cand["amount_delta_idr"]) == (4_000_000, 0)
 
@@ -884,7 +884,7 @@ def test_identity_keys_are_in_every_candidate_of_both_routes_and_in_the_suggesti
             "description": "TRF Contoh Klien",
         }
     )
-    conn.fetch = AsyncMock(side_effect=[[_inv(11, "Contoh Klien")], [_inv(21, "Contoh Klien")]])
+    conn.fetch = AsyncMock(side_effect=[[_inv(11, "Contoh Klien")], [_inv(21, "Contoh Klien")], []])
     body = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()
     for c in body["candidates"] + body["recorded_candidates"]:
         assert IDENTITY_KEYS <= set(c)
@@ -894,6 +894,7 @@ def test_identity_keys_are_in_every_candidate_of_both_routes_and_in_the_suggesti
         side_effect=[
             [_tx(1, 4_000_000, "TRF Contoh Klien")],
             [_inv(11, "Contoh Klien")],
+            [],
             [],
         ]
     )
@@ -919,7 +920,7 @@ def test_null_sources_yield_three_nulls_and_values_pass_through(mock_db_pool) ->
     full = _inv_id(
         12, "Contoh B", invoice_number="INV-000000-00001", service_name="Example service"
     )
-    conn.fetch = AsyncMock(side_effect=[[nulls, full], []])
+    conn.fetch = AsyncMock(side_effect=[[nulls, full], [], []])
     cands = {
         c["invoice_id"]: c
         for c in _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()["candidates"]
@@ -944,7 +945,7 @@ def test_a_row_without_the_new_columns_still_yields_nulls(mock_db_pool) -> None:
             "description": "",
         }
     )
-    conn.fetch = AsyncMock(side_effect=[[row], []])
+    conn.fetch = AsyncMock(side_effect=[[row], [], []])
     cand = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()["candidates"][0]
     assert (cand["invoice_number"], cand["service_name"]) == (None, None)
 
@@ -974,13 +975,13 @@ def test_candidates_of_equal_confidence_keep_the_order_of_the_pool_rows_given(
         _inv_id(32, "Contoh A", invoice_number="INV-000000-00009"),
         _inv_id(33, "Contoh A", invoice_number="INV-000000-00001"),
     ]
-    conn.fetch = AsyncMock(side_effect=[rows, []])
+    conn.fetch = AsyncMock(side_effect=[rows, [], []])
     body = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()
     assert [c["invoice_id"] for c in body["candidates"]] == [31, 32, 33]
 
 
 _POOL_SQL_HEAD = (
-    "SELECT i.id AS invoice_id, i.practice_id, i.amount_idr, i.generated_at, "
+    "SELECT i.id AS invoice_id, i.practice_id, p.client_id, i.amount_idr, i.generated_at, "
     "COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr, c.full_name AS client_name, "
     "billed.company_name AS bill_to_company, i.invoice_number, pt.name AS service_name, i.issuer_entity_key, "
     "GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0)) AS paid_idr "
@@ -994,9 +995,10 @@ _POOL_SQL_HEAD = (
 def test_each_pool_query_is_pinned_in_full(mock_db_pool) -> None:
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(return_value=_txn_row())
-    conn.fetch = AsyncMock(side_effect=[[], []])
+    conn.fetch = AsyncMock(side_effect=[[], [], []])
     _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
-    open_sql, recorded_sql = [" ".join(c.args[0].split()) for c in conn.fetch.await_args_list]
+    open_sql, recorded_sql, history_sql = [" ".join(c.args[0].split()) for c in conn.fetch.await_args_list]
+    assert "bt.reconciled_status IN ('matched', 'manual')" in history_sql
     assert open_sql == _POOL_SQL_HEAD + (
         "WHERE COALESCE(p.payment_status, 'unpaid') <> 'paid'"
         " AND p.status IS DISTINCT FROM 'cancelled'"
@@ -1339,13 +1341,12 @@ def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, 
         paid_idr=100_000,
     )
     foreign = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
-    conn.fetch = AsyncMock(
-        return_value=[
-            first,
-            dict(first, invoice_id=2, issuer_entity_key=foreign),
-            dict(first, invoice_id=3, paid_idr=4_000_000),
-        ]
-    )
+    pool_rows = [
+        first,
+        dict(first, invoice_id=2, issuer_entity_key=foreign),
+        dict(first, invoice_id=3, paid_idr=4_000_000),
+    ]
+    conn.fetch = AsyncMock(side_effect=[pool_rows, []])
     body = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": q}).json()
     assert body["more"] == 0
     (result,) = body["results"]
@@ -1353,8 +1354,8 @@ def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, 
     assert result["balance_idr"] == 3_900_000
     assert result["amount_delta_idr"] == -3_800_000  # below the automatic proposal floor
     assert result["fx_tolerance_idr"] == 80_000
-    assert accounting_module._OPEN_POOL_SQL in conn.fetch.await_args.args[0]
-    conn.fetch.assert_awaited_once()
+    assert accounting_module._OPEN_POOL_SQL in conn.fetch.await_args_list[0].args[0]
+    assert conn.fetch.await_count == 2
     conn.execute.assert_not_called()
 
 
@@ -1366,12 +1367,12 @@ def test_invoice_search_orders_before_cutting_and_matches_candidate_shape(mock_d
     invoices = [_inv(i, "Example Elm", gen=datetime(2026, 6, i)) for i in range(1, 25)]
     invoices[0]["bill_to_company"] = "Elm Orchard"
     invoices[1]["client_name"] = "Elm Grove"
-    conn.fetch = AsyncMock(return_value=invoices)
+    conn.fetch = AsyncMock(side_effect=[invoices, []])
     client = _client(mock_db_pool)
     result = client.get(SEARCH, params={"txn_id": 7, "q": "elm"}).json()
     assert result["more"] == 4
     assert [c["invoice_id"] for c in result["results"]] == [2, 1, *range(24, 6, -1)]
-    conn.fetch.side_effect = [invoices, []]
+    conn.fetch.side_effect = [invoices, [], []]
     proposals = client.get(f"{BASE}/match-candidates/7").json()["candidates"]
     assert len(proposals) == 20
     assert result["results"][1] == {**proposals[0], "bill_to_company": "Elm Orchard"}
@@ -1426,3 +1427,37 @@ def test_invoice_search_requires_accounting_access(mock_db_pool):
     resp = _client(mock_db_pool, OUTSIDER).get(SEARCH, params={"txn_id": 1, "q": "ab"})
     assert resp.status_code == 403
     mock_db_pool[1].fetchrow.assert_not_called()
+
+
+def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_pool):
+    _, conn = mock_db_pool
+    client = _client(mock_db_pool)
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    transfers = [_tx(i, 4_000_000, memo) for i in (7, 8)]
+    invoices = [dict(_inv(i, "Contoh Klien"), client_id=i) for i in (11, 12)]
+    history = [{"description": memo, "client_id": 11}]
+    reason = "payer paid for this client before"
+
+    conn.fetch = AsyncMock(side_effect=[transfers, invoices, [], history])
+    rows = client.get(f"{BASE}/reconciliation-inbox").json()
+    assert [(r["light"], r["suggestion"]["invoice_id"]) for r in rows] == [("green", 11)] * 2
+    assert all(reason in r["suggestion"]["reasons"] for r in rows)
+    history_query = conn.fetch.await_args_list[-1].args[0]
+    assert "bt.matched_practice_id" in history_query
+    assert conn.fetch.await_count == 4
+
+    conn.fetchrow = AsyncMock(
+        return_value=dict(transfers[0], direction="credit", reconciled_status="unmatched")
+    )
+    for url, key, reads in [
+        (f"{BASE}/match-candidates/7", "candidates", [invoices, [], history]),
+        (f"{BASE}/invoice-search?txn_id=7&q=Klien", "results", [invoices, history]),
+    ]:
+        conn.fetch = AsyncMock(side_effect=reads)
+        candidates = client.get(url).json()[key]
+        assert {c["invoice_id"]: reason in c["reasons"] for c in candidates} == {
+            11: True,
+            12: False,
+        }
+        assert conn.fetch.await_count == len(reads)
+        assert conn.fetch.await_args_list[-1].args == (history_query,)
