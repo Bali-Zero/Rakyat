@@ -197,6 +197,10 @@ _PAYER_PATTERNS = (
     re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b"),
     re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
     re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
+    # Bank Mandiri. From another bank: "<date><bank code>010O<ref> <bank code>/<NAME> <digits>".
+    re.compile(r"\b[A-Z]{4}ID[A-Z0-9]{2}/" + _NAME + r"\s+\d{6,}\b"),
+    # Bank Mandiri, same bank: "<note> MCM InhouseTrf DARI <NAME> Transfer Fee <note>".
+    re.compile(r"\bInhouseTrf DARI\s+" + _PERMATA_NAME + r"\s+Transfer Fee\b"),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Score of a payer whose every word matches a client word, with at least two matched.

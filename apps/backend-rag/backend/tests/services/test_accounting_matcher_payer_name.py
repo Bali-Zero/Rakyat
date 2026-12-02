@@ -22,6 +22,11 @@ ATM = "ATM Prima TRF FR MARIO ROSSINELLI 9999999999979803 BANK PERMATA TRANSFER 
 SKN = "INCOMING SKN NISPIDJA/AP. 1/MARIO ROSSINELLI K036404079240 /PURP/IVPT///ROC/x"
 SWIFT = "INCOMING SWIFT 2026111300218668 MARIO ROSSINELLI /ROC/ref/URI/x"
 GATEWAY = "20261102SAHMIDJA010O0223071847 INV-202611-01382 BFS FR SAHMIDJA UN INV-202611-013"
+MANDIRI = "20261118CENAIDJA010O0200000001 CENAIDJA/MARIO ROSSINELLI 770000000099102"
+MANDIRI_INHOUSE = (
+    "Working Permit Working Permit MCM InhouseTrf DARI EXAMPLE BASE GROUP"
+    " Transfer Fee Working Permit99102"
+)
 DAY = date(2026, 11, 4)
 REASON = "invoice number in bank memo"
 
@@ -107,10 +112,32 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
         ("AtmBersama TRF FR 9999999999999999 BRI", ""),
         ("API TRF FR 803777000900 API_TXN ref", ""),
         ("", ""),
+        (MANDIRI, "MARIO ROSSINELLI"),
+        (
+            "20261130NISPIDJA010O0100000002 NISPIDJA/EXAMPLE PADEL CENTER PT 130000000099102",
+            "EXAMPLE PADEL CENTER PT",
+        ),
+        (MANDIRI_INHOUSE, "EXAMPLE BASE GROUP"),
+        ("ATMB trf Credt OM000001 /0020000000/ATB-0000000000028 16000000000099105", ""),
+        ("PRMA CR Transf 1230004567890 6010000000000001 S1ACIR0000/000001 /PRM-IR-BCA99105", ""),
+        ("Bunga 17506", ""),
     ],
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
     assert extract_payer_name(line) == expected
+
+
+def test_a_bank_mandiri_line_is_judged_by_its_payer_not_by_the_note_around_it() -> None:
+    # GUILT: on the whole line the sender's own note ("Working Permit") reads as a name.
+    assert fuzz.token_set_ratio(MANDIRI_INHOUSE.lower(), "permit working") >= NAME_HINT_FLOOR
+    assert _name_score(MANDIRI_INHOUSE, "Permit Working") < NAME_HINT_FLOOR
+    assert _name_score(MANDIRI_INHOUSE, "PT Example Base Group") >= NAME_HINT_FLOOR
+    # The bank glues its code to the first name ("CENAIDJA/MARIO"): the payer alone reads whole.
+    whole_line = fuzz.token_set_ratio(MANDIRI.lower(), "mario rossinelli")
+    assert _name_score(MANDIRI, "Mario Rossinelli") > whole_line
+    # INNOCENCE: the light a named interbank transfer already had
+    assert _classify(MANDIRI, _inv(1, "Mario Rossinelli")).light == GREEN
+    assert _classify(MANDIRI, _inv(1, "Unrelated Client")).light == YELLOW
 
 
 def test_a_cut_surname_reaches_the_floor_where_the_whole_line_did_not() -> None:
