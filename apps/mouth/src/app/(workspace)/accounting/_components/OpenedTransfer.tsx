@@ -16,7 +16,14 @@ import {
   type CcGlyphName,
 } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
-import { IGNORE_NOTE, LINK_NOTE } from "./accountingMessages";
+import { IGNORE_NOTE, LINK_NOTE, SET_ASIDE_NOTE } from "./accountingMessages";
+
+// A control that carries the agent's label: the label can be long, so its text wraps at 390 px
+// instead of pushing the row wider (CC_TEXT and CC_PRIMARY never wrap).
+const CC_TEXT_WRAP =
+  "inline-flex min-h-10 max-w-full min-w-0 items-center whitespace-normal [overflow-wrap:anywhere] px-2 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+const CC_PRIMARY_WRAP =
+  "inline-flex min-h-11 max-w-full min-w-0 items-center justify-center gap-2 whitespace-normal [overflow-wrap:anywhere] rounded-[10px] bg-[var(--cc-act)] px-[22px] py-2 text-center text-sm font-bold text-[var(--cc-act-on)] disabled:opacity-50";
 
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
@@ -286,6 +293,7 @@ export function OpenedTransfer({
   nothing,
   pick,
   ignoreForm,
+  setAsideLabel = null,
   reasonOk,
   locked,
   rowError,
@@ -296,6 +304,7 @@ export function OpenedTransfer({
   onLink,
   onSkip,
   onIgnore,
+  onSetAside,
   onIgnoreReason,
   onSendIgnore,
   onCancelIgnore,
@@ -309,7 +318,13 @@ export function OpenedTransfer({
   pair: boolean;
   nothing: boolean;
   pick: CandidatePick | null;
-  ignoreForm: { txnId: number; reason: string } | null;
+  ignoreForm: {
+    txnId: number;
+    reason: string;
+    kind?: "ignore" | "set_aside";
+  } | null;
+  /** The label of the set-aside place; null hides every "Set aside" control. */
+  setAsideLabel?: string | null;
   reasonOk: boolean;
   locked: boolean;
   rowError: string | null;
@@ -320,11 +335,25 @@ export function OpenedTransfer({
   onLink: () => void;
   onSkip: () => void;
   onIgnore: () => void;
+  onSetAside?: () => void;
   onIgnoreReason: (value: string) => void;
   onSendIgnore: () => void;
   onCancelIgnore: () => void;
 }) {
   const formOpen = ignoreForm?.txnId === item.txn_id;
+  const setAside = formOpen && ignoreForm.kind === "set_aside";
+  // Offered inside Ignore's form, never in the foot: on md+ the opened card is a fixed 550 px and
+  // its foot never wraps, so one more control there pushed Confirm, Link and Ignore out of view.
+  const setAsideButton = setAsideLabel !== null && (
+    <button
+      type="button"
+      className={CC_TEXT_WRAP}
+      disabled={locked}
+      onClick={onSetAside}
+    >
+      Set aside for {setAsideLabel} instead
+    </button>
+  );
   const table = !pair && !nothing && candidates !== null;
   const note =
     pick?.group === "recorded"
@@ -458,13 +487,21 @@ export function OpenedTransfer({
             data-testid="cc-ignore-form"
             className="mt-[22px] flex flex-wrap items-center gap-2.5"
           >
-            <p className="basis-full text-base font-semibold">
-              Not a client payment? Write the reason.
+            <p className="basis-full text-base font-semibold [overflow-wrap:anywhere]">
+              {setAside
+                ? `Set aside for ${setAsideLabel}? Check the reason.`
+                : "Not a client payment? Write the reason."}
             </p>
             <input
               type="text"
-              aria-label="Reason for ignoring"
-              placeholder="Why is this not a client payment?"
+              aria-label={
+                setAside ? "Reason for setting aside" : "Reason for ignoring"
+              }
+              placeholder={
+                setAside
+                  ? "Why is this set aside?"
+                  : "Why is this not a client payment?"
+              }
               value={ignoreForm.reason}
               disabled={locked}
               onChange={(event) => onIgnoreReason(event.target.value)}
@@ -472,11 +509,11 @@ export function OpenedTransfer({
             />
             <button
               type="button"
-              className={CC_PRIMARY}
+              className={setAside ? CC_PRIMARY_WRAP : CC_PRIMARY}
               disabled={locked || !reasonOk}
               onClick={onSendIgnore}
             >
-              Ignore transfer
+              {setAside ? `Set aside for ${setAsideLabel}` : "Ignore transfer"}
             </button>
             <button
               type="button"
@@ -486,8 +523,9 @@ export function OpenedTransfer({
             >
               Cancel
             </button>
+            {!setAside && setAsideButton}
             <p className="basis-full text-sm text-[var(--cc-tx-2)]">
-              {IGNORE_NOTE}
+              {setAside ? SET_ASIDE_NOTE : IGNORE_NOTE}
             </p>
           </div>
         )}

@@ -14,7 +14,11 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
-  accountingApi: { getBankTransactions: vi.fn(), reopenTransaction: vi.fn() },
+  accountingApi: {
+    getBankTransactions: vi.fn(),
+    reopenTransaction: vi.fn(),
+    setAsideTransaction: vi.fn(),
+  },
 }));
 
 const api = vi.mocked(accountingApi);
@@ -291,4 +295,94 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     expect(await screen.findByText("ROW IGNORED 6")).toBeInTheDocument();
     expect(screen.queryByTestId("ignore-reason")).toBeNull();
   });
+
+  describe("set aside", () => {
+    const rowsBy = () =>
+      api.getBankTransactions.mockImplementation(async (opts) => {
+        const s = opts?.reconciledStatus;
+        if (s === "ignored")
+          return [{ ...(txn(3, "ROW IGNORED") as object), reconciled_status: "ignored", ignore_note: "refund" }] as never;
+        if (s === "set_aside")
+          return [
+            { ...(txn(5, "ROW ASIDE") as object), reconciled_status: "set_aside", ignore_note: "Client of AGENT" },
+          ] as never;
+        return [] as never;
+      });
+    const runWrite = async (fn: () => Promise<unknown>) => {
+      await fn();
+      return true;
+    };
+    const props = { locked: false, exclusive: runWrite, onReopened: vi.fn() };
+
+    it("shows the set-aside group with its count, reason and Put back, and Put back reopens it", async () => {
+      rowsBy();
+      api.reopenTransaction.mockResolvedValue({} as never);
+      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+      const group = await screen.findByTestId("set-aside-group");
+      expect(within(group).getByRole("heading")).toHaveTextContent("Set aside for AGENT (1)");
+      expect(within(group).getByText("ROW ASIDE")).toBeInTheDocument();
+      expect(within(group).getByTestId("set-aside-reason")).toHaveTextContent("Client of AGENT");
+      expect(api.getBankTransactions.mock.calls.map((c) => c[0]?.reconciledStatus).sort()).toEqual(["ignored", "manual", "set_aside"]);
+      fireEvent.click(within(group).getByRole("button", { name: "Put back" }));
+      await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(5));
+    });
+
+    it("an ignored row moves to set aside in one tap with the prefilled reason", async () => {
+      rowsBy();
+      api.setAsideTransaction.mockResolvedValue({} as never);
+      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+      const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
+      fireEvent.click(within(ignored).getByRole("button", { name: "Set aside for AGENT" }));
+      await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
+      expect(toast.success).toHaveBeenCalledWith("Set aside for AGENT");
+      await waitFor(() => expect(props.onReopened).toHaveBeenCalled());
+    });
+
+    it("a move that succeeds shows in the group even when the refresh then fails", async () => {
+      rowsBy();
+      api.setAsideTransaction.mockImplementation(async () => {
+        api.getBankTransactions.mockRejectedValue(new Error("down"));
+        return {} as never;
+      });
+      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+      const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
+      const move = within(ignored).getByRole("button", { name: "Set aside for AGENT" });
+      expect(move.className).toContain("whitespace-normal");
+      expect(move.className).toContain("[overflow-wrap:anywhere]");
+      fireEvent.click(move);
+      await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
+      const group = await screen.findByTestId("set-aside-group");
+      await waitFor(() => expect(within(group).getByText("ROW IGNORED")).toBeInTheDocument());
+      const moved = within(group).getByText("ROW IGNORED").closest("div.rounded-md") as HTMLElement;
+      expect(within(moved).getByTestId("set-aside-reason")).toHaveTextContent("Client of AGENT");
+      expect(within(moved).queryByRole("button", { name: "Set aside for AGENT" })).toBeNull();
+      expect(within(moved).getByRole("button", { name: "Put back" })).toBeInTheDocument();
+    });
+
+    it("a refusal of the move shows under the row", async () => {
+      rowsBy();
+      api.setAsideTransaction.mockRejectedValue(Object.assign(new Error("x"), { code: "not_set_asideable" }));
+      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+      const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
+      fireEvent.click(within(ignored).getByRole("button", { name: "Set aside for AGENT" }));
+      expect(await within(ignored).findByRole("alert")).toHaveTextContent(
+        "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.",
+      );
+    });
+
+    it("without a label there is no group, no set-aside request and no button", async () => {
+      rowsBy();
+      render(<LinkedIgnoredSection version={0} {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+      await screen.findByText("ROW IGNORED");
+      expect(screen.queryByTestId("set-aside-group")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Set aside/ })).toBeNull();
+      expect(api.getBankTransactions.mock.calls.map((c) => c[0]?.reconciledStatus).sort()).toEqual(["ignored", "manual"]);
+    });
+  });
+
 });
