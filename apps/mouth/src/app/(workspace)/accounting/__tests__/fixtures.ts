@@ -78,11 +78,13 @@ export const candidate = (
   ...over,
 });
 
-/** The classification button once it can be clicked: it is disabled until the candidates load. */
-export async function classifyButton() {
-  const button = await screen.findByRole("button", {
-    name: "Not a client payment",
-  });
-  await waitFor(() => expect(button).toBeEnabled());
+async function enabledFootButton(name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled(), { timeout: 3000 });
   return button;
 }
+
+export const classifyButton = () => enabledFootButton("Not a client payment");
+export const confirmButton = () => enabledFootButton("Confirm payment");
+export const linkButton = () => enabledFootButton("Link payment");
+export const skipButton = () => enabledFootButton("Not sure, skip");

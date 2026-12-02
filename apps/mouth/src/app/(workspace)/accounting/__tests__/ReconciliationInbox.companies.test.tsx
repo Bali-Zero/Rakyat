@@ -12,7 +12,7 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { companyStatus } from "../_components/CompanyStrip";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
-import { candidate, inboxItem, previewFixture, importFixture, classifyButton } from "./fixtures";
+import { candidate, inboxItem, previewFixture, importFixture, classifyButton, confirmButton } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -308,9 +308,7 @@ describe("the companies strip, corrections of the gate rounds", () => {
     await screen.findByTestId("inbox-row-1");
     fireEvent.click(card("co_satu"));
     choose();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Confirm payment" }),
-    );
+    fireEvent.click(await confirmButton());
     await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     for (const key of ["all", "co_satu", "co_dua", "co_tiga"])
       expect(card(key)).toBeDisabled();
@@ -348,9 +346,7 @@ describe("the companies strip, corrections of the gate rounds", () => {
     api.confirm.mockReturnValueOnce(new Promise(() => {}) as never);
     renderInbox();
     await screen.findByRole("button", {name:"Choose a different invoice"});
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Confirm payment" }),
-    );
+    fireEvent.click(await confirmButton());
     await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("inbox-row-1")).toHaveAttribute(
       "aria-current",

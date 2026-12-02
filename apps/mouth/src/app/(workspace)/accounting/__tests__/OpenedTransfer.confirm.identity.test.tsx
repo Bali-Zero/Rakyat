@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
+import { PART_PAYMENT_EMAIL_NOTE } from "../_components/accountingMessages";
 import { candidate } from "./fixtures";
 
 const toast = vi.hoisted(() => ({
@@ -54,6 +55,15 @@ const confirmButton = () => screen.getByRole("button", { name: /^Confirm / });
 const choose = (name: RegExp) =>
   fireEvent.click(screen.getByRole("radio", { name }));
 const opened = () => screen.getByTestId("cc-opened");
+
+function expectPartialNote() {
+  expect(screen.getByTestId("cc-note")).toHaveTextContent(
+    "part payment leaves the invoice open",
+  );
+  expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+    PART_PAYMENT_EMAIL_NOTE,
+  );
+}
 
 describe("the compact invoice identity", () => {
   it("shows the number, issued date, service and invoice amount", () => {
@@ -240,8 +250,11 @@ describe("an instalment against what is still owed", () => {
 
   it("a 3M transfer against the 4M balance is still partial", () => {
     renderPanel(partly, 3000000);
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a01.000.000 less than what is left on the invoice.",
+    );
     choose(/Part payment/);
-    expect(confirmButton()).toHaveTextContent("Confirm payment");
+    expectPartialNote();
   });
 
   it("with nothing paid there are no Already paid / Remaining lines", () => {
@@ -254,7 +267,7 @@ describe("an instalment against what is still owed", () => {
   it("an older backend (no balance field) is judged against the invoice amount", () => {
     renderPanel({ invoice_amount_idr: 10000000 }, 4000000);
     choose(/Part payment/);
-    expect(confirmButton()).toHaveTextContent("Confirm payment");
+    expectPartialNote();
   });
 });
 
@@ -320,12 +333,12 @@ describe("an overpayment applies at most the balance", () => {
   it("a short transfer is applied whole and stays partial", async () => {
     renderPanel(invoice, 3000000);
     choose(/Part payment/);
-    expect(confirmButton()).toHaveTextContent("Confirm payment");
+    expectPartialNote();
     expect(screen.queryByText(/stays in the inbox/)).toBeNull();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalled());
     expect(accountingApi.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ amount_applied_idr: 3000000 }),
+      expect.objectContaining({ amount_applied_idr: 3000000, new_status: "partial" }),
     );
   });
 });

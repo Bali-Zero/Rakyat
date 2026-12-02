@@ -241,16 +241,16 @@ export function PaymentDifference({
         </p>
       )}
       {kind !== null && (
-        <fieldset
+        <div
           role="radiogroup"
           aria-labelledby="cc-difference"
           className="min-w-0 space-y-2 rounded-xl bg-[var(--cc-wash)] p-4 text-sm"
         >
-          <legend id="cc-difference" className="font-medium">
+          <p id="cc-difference" className="font-medium">
             This transfer is <Money value={gap} />{" "}
             {kind === "short" ? "less" : "more"} than{" "}
             {paid > 0 ? "what is left on the invoice" : "the invoice"}.
-          </legend>
+          </p>
           {(kind === "short"
             ? ([
                 [
@@ -296,7 +296,7 @@ export function PaymentDifference({
               <span>{label}</span>
             </label>
           ))}
-        </fieldset>
+        </div>
       )}
       {excess > 0 && (
         <p

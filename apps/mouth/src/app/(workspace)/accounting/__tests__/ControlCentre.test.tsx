@@ -15,7 +15,7 @@ import {
   candidate,
   importFixture,
   inboxItem,
-  previewFixture, classifyButton } from "./fixtures";
+  previewFixture, classifyButton, skipButton } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -700,14 +700,14 @@ describe("Accounting control centre", () => {
     fireEvent.click(tab("choose"));
     await screen.findByTestId("cc-cand-11");
     expect(screen.getByRole("button", { name: "Not sure, skip" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Not sure, skip" }));
+    fireEvent.click(await skipButton());
     await waitFor(() =>
       expect(screen.getByTestId("inbox-row-5")).toHaveAttribute(
         "aria-current",
         "true",
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Not sure, skip" }));
+    fireEvent.click(await skipButton());
     await waitFor(() =>
       expect(screen.getByTestId("inbox-row-3")).toHaveAttribute(
         "aria-current",

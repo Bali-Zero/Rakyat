@@ -98,6 +98,12 @@ export function ReconciliationInbox({
   const [agentVersion, setAgentVersion] = useState(0);
   const agent = useAgentChannel(setAsideLabel, agentVersion);
   const lock = useWriteLock();
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), 500);
+    return () => clearTimeout(timer);
+  }, [settling]);
   const [rowError, setRowError] = useState<{
     txnId: number;
     message: string;
@@ -149,6 +155,7 @@ export function ReconciliationInbox({
   };
 
   const afterWrite = (txnId: number) => {
+    setSettling(true);
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
     setVersion((v) => v + 1);
     refreshAfterWrite();
@@ -502,7 +509,7 @@ export function ReconciliationInbox({
           )}
           historical={historical}
           setAsideLabel={setAsideLabel}
-          locked={lock.locked}
+          locked={lock.locked || settling}
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
           onRetry={() => void loadCandidates(opened)}

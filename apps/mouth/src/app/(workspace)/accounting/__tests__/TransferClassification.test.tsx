@@ -126,6 +126,33 @@ describe("classify the transfer", () => {
       );
     },
   );
+  it.each([
+    ["   ", "Bank interest or other"],
+    ["  a  \t  b  ", "Bank interest or other: a b"],
+  ])("stores the normalized optional detail %j", (detail, expected) => {
+    const { onClassify } = mount();
+    fireEvent.click(screen.getByRole("radio", { name: "Bank interest or other" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: detail } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onClassify).toHaveBeenCalledExactlyOnceWith(expected, false);
+  });
+
+  it("ignores a multi-click on Save", () => {
+    vi.useFakeTimers();
+    try {
+      const { onClassify } = mount();
+      fireEvent.click(screen.getByRole("radio", { name: "Bank interest or other" }));
+      const save = screen.getByRole("button", { name: "Save" });
+      expect(save).toBeEnabled();
+      fireEvent.click(save, { detail: 2 });
+      expect(onClassify).not.toHaveBeenCalled();
+      fireEvent.click(save, { detail: 1 });
+      expect(onClassify).toHaveBeenCalledExactlyOnceWith("Bank interest or other", false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers the agent tile only with a label and sends the set-aside reason without a field", () => {
     const { onClassify } = mount("Example Desk");
     fireEvent.click(

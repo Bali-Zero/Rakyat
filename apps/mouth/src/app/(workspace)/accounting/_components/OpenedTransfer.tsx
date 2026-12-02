@@ -297,6 +297,7 @@ export function OpenedTransfer({
   onSkip,
   onClassify,
 }: Props) {
+  const activePick = pick?.txnId === item.txn_id ? pick : null;
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<InvoiceSearchResponse | string | null>(
     null,
@@ -346,13 +347,13 @@ export function OpenedTransfer({
 
   const ready = !failed && !loading && candidates?.txn_id === item.txn_id;
   const formOpen = ready && (nothing || manualQuestion);
-  const sure = ready && pair && pick && !term;
+  const sure = ready && pair && activePick && !term;
   const review =
-    ready && pick?.group === "open" && pick.txnId === item.txn_id
-      ? paymentReview(item, pick.candidate, difference)
+    ready && activePick?.group === "open"
+      ? paymentReview(item, activePick.candidate, difference)
       : null;
   const verdict =
-    pick?.group === "recorded" ? linkVerdict(pick.candidate) : null;
+    activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
   const fx = review
     ? fxDifference(review.txn.amount_idr, review.candidate)
     : verdict?.kind === "fx"
@@ -375,7 +376,7 @@ export function OpenedTransfer({
     ? setAside
       ? `Set aside for ${setAsideLabel}`
       : "Save"
-    : pick?.group === "recorded"
+    : activePick?.group === "recorded"
       ? "Link payment"
       : review?.pending
         ? "Choose one above"
@@ -385,8 +386,8 @@ export function OpenedTransfer({
     !ready ||
     (formOpen
       ? !reason || Array.from(reason).length > 200
-      : !pick || review?.pending || verdict?.kind === "refused");
-  const groupProps = { item, situation, pick, onPick, locked };
+      : !activePick || review?.pending || verdict?.kind === "refused");
+  const groupProps = { item, situation, pick: activePick, onPick, locked };
 
   function submit() {
     if (disabled || activeTxn.current !== item.txn_id) return;
@@ -394,7 +395,7 @@ export function OpenedTransfer({
       const current = classificationReason(draftRef.current, setAsideLabel);
       if (current && Array.from(current).length <= 200)
         onClassify(current, draftRef.current.tile === "agent");
-    } else if (pick?.group === "recorded") onLink();
+    } else if (activePick?.group === "recorded") onLink();
     else if (review)
       void payment.confirm(review, historical, exclusive, onConfirmed, onUndo);
   }
@@ -487,7 +488,7 @@ export function OpenedTransfer({
             </p>
           ) : sure ? (
             <>
-              <SuggestedInvoice pick={pick} />
+              <SuggestedInvoice pick={activePick} />
               <button
                 type="button"
                 className={CC_TEXT}
@@ -628,7 +629,10 @@ export function OpenedTransfer({
                 : CC_PRIMARY
             }
             disabled={disabled}
-            onClick={submit}
+            onClick={(event) => {
+              if (event.detail > 1) return;
+              submit();
+            }}
           >
             {primary}
           </button>
@@ -643,7 +647,7 @@ export function OpenedTransfer({
             ) : (
               IGNORE_NOTE
             )
-          ) : pick?.group === "recorded" ? (
+          ) : activePick?.group === "recorded" ? (
             LINK_NOTE
           ) : (
             <PaymentNote review={review} historical={historical} />

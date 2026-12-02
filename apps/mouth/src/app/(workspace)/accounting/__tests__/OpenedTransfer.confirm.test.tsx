@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { candidate } from "./fixtures";
@@ -99,8 +99,8 @@ describe("Inline difference choice", () => {
 
   it("short: two options, none selected, confirm disabled and says so", () => {
     render2(1_400_000);
-    expect(screen.getByRole("radiogroup")).toHaveTextContent(
-      "This transfer is Rp 70.000 less than the invoice.",
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a070.000 less than the invoice.",
     );
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(2);
@@ -141,8 +141,8 @@ describe("Inline difference choice", () => {
 
   it("over: two options, none selected, confirm disabled", () => {
     render2(1_600_000);
-    expect(screen.getByRole("radiogroup")).toHaveTextContent(
-      "This transfer is Rp 130.000 more than the invoice.",
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a0130.000 more than the invoice.",
     );
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(2);
@@ -221,8 +221,8 @@ describe("Inline difference choice", () => {
       paid_idr: 6_000_000,
       balance_idr: 4_000_000,
     });
-    expect(screen.getByRole("radiogroup")).toHaveTextContent(
-      "This transfer is Rp 5.000.000 more than what is left on the invoice.",
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a05.000.000 more than what is left on the invoice.",
     );
   });
 
@@ -248,6 +248,14 @@ describe("Inline difference choice", () => {
       new_status: "paid",
       pph_withheld_idr: 70_000,
     });
+  });
+
+  it("a historical payment in full omits the case transition", () => {
+    render2(INVOICE, {}, true);
+    const note = screen.getByTestId("cc-note");
+    expect(note).toHaveTextContent("Marks the invoice paid.");
+    expect(note).toHaveTextContent(NO_EMAIL_NOTE);
+    expect(note).not.toHaveTextContent("moves to On Process");
   });
 
   it("historical mode keeps the no-email note whatever is chosen", () => {
@@ -347,7 +355,7 @@ describe("the request for the reviewed invoice", () => {
           },
         ],
       ]);
-      finish();
+      await act(async () => finish());
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
