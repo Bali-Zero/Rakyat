@@ -75,57 +75,65 @@ tags:
 canonicalUrl: "https://balizero.com/id/digital-nomad/remote-work-tax"
 ogImage: "/static/insights/lifestyle/remote-work-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "a11fc823562ddaf4546c9a3cb6c5fe2f3789e949f429eb0934bc77cae8c4eed1"
+source_sha256: "5640f893e64840ff37a9ba4e488f96f9a79976981e8f807c2b295cd042bbfbc7"
 ---
 
-# Pajak Penghasilan Kerja Jarak Jauh Indonesia 2026: Panduan Pajak Digital Nomad
+import {
+  DecisionTree,
+  ComparisonTable,
+  Calculator,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Berikut adalah cara kerja perpajakan ketika Anda bekerja tanpa terikat lokasi di Indonesia.
+# Pajak Kerja Jarak Jauh Indonesia 2026: Panduan Pajak Digital Nomad
 
-## Pertanyaan Kunci
+Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Berikut cara perpajakan bekerja ketika Anda tidak terikat pada lokasi di Indonesia.
+
+## Pertanyaan Utama
 
 <DecisionTree
-  title="Apakah Anda Penduduk Pajak?"
-  description="Tentukan status Anda"
+  title="Are You Tax Resident?"
+  description="Determine your status"
   nodes={[
     {
       id: "start",
-      question: "Berapa lama berada di Indonesia tahun ini?",
+      question: "How long in Indonesia this year?",
       options: [
-        { label: "Kurang dari 183 hari", next: "nonresident" },
-        { label: "183 hari atau lebih", next: "resident-check" },
+        { label: "Less than 183 days", next: "nonresident" },
+        { label: "183 days or more", next: "resident-check" },
       ],
     },
     {
       id: "resident-check",
-      question: "Apakah Anda berniat tinggal di Indonesia?",
+      question: "Do you intend to stay in Indonesia?",
       options: [
-        { label: "Ya, saya tinggal di sini", next: "resident" },
-        { label: "Hanya memperpanjang kunjungan", next: "complex" },
+        { label: "Yes, I live here", next: "resident" },
+        { label: "Just extended stay", next: "complex" },
       ],
     },
     {
       id: "nonresident",
       result: {
-        title: "Status Non-Penduduk Pajak",
+        title: "Non-Resident Status",
         description:
-          "Kurang dari 183 hari umumnya berarti tidak menjadi penduduk pajak Indonesia. Kewajiban pajak Anda bergantung pada aturan negara asal dan sumber penghasilan Anda.",
+          "Under 183 days generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
       },
     },
     {
       id: "resident",
       result: {
-        title: "Penduduk Pajak",
+        title: "Tax Resident",
         description:
-          "Lebih dari 183 hari dengan niat tinggal berarti menjadi penduduk pajak Indonesia. Anda dikenai pajak atas penghasilan worldwide (seluruh dunia). Perlu memiliki NPWP dan pelaporan pajak tahunan.",
+          "Over 183 days with intent to stay means Indonesian tax residency. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
       },
     },
     {
       id: "complex",
       result: {
-        title: "Situasi Bergantung",
+        title: "Situation Depends",
         description:
-          "Area abu-abu yang memerlukan analisis. Faktor-faktor meliputi: niat, ikatan dengan Indonesia, jenis visa, dan di mana penghasilan Anda diterima. Pertimbangkan nasihat pajak profesional.",
+          "Gray area requiring analysis. Factors include: intent, ties to Indonesia, visa type, where you're paid. Consider professional tax advice.",
       },
     },
   ]}
@@ -133,71 +141,71 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
 
 ---
 
-## Penjelasan Penduduk Pajak
+## Penjelasan tentang Domisili Pajak
 
-<InfoCard variant="warning" title="Aturan 183 Hari">
-**Pemicu penduduk pajak Indonesia:**
+<InfoCard variant="warning" title="The 183-Day Rule">
+**Pemicu domisili pajak Indonesia:**
 
-1. Hadir di Indonesia **183+ hari** dalam 12 bulan, ATAU
-2. Tinggal di Indonesia dengan **niat untuk tinggal**
+1. Berada di Indonesia selama **183+ hari** dalam 12 bulan, ATAU
+2. Bertempat tinggal di Indonesia dengan **niat untuk menetap**
 
-**Jika menjadi penduduk pajak:**
+**Jika merupakan subjek pajak dalam negeri:**
 
-- Dikenai pajak atas penghasilan worldwide (seluruh dunia)
-- Harus memiliki NPWP
-- Harus melaporkan SPT Tahunan
+- Dikenai pajak atas penghasilan dari seluruh dunia
+- Wajib memiliki NPWP
+- Wajib menyampaikan SPT Tahunan
 
-Ini berlaku tanpa memandang jenis visa!
+Ini berlaku terlepas dari jenis visa!
 
 </InfoCard>
 
 ---
 
-## Skenario Pekerja Jarak Jauh Umum
+## Skenario Umum Pekerja Jarak Jauh
 
 <ComparisonTable
-  title="Skenario Pajak"
-  description="Berbagai situasi"
+  title="Tax Scenarios"
+  description="Different situations"
   items={[
     {
-      name: "Wisatawan/Kunjungan Singkat",
-      subtitle: "< 183 hari",
+      name: "Tourist/Short Stay",
+      subtitle: "< 183 days",
       values: {
-        "Penduduk Pajak Indo": "Tidak",
-        "Pajak Indo yang Harus Dibayar": "Hanya atas penghasilan sumber Indo",
-        "Pajak Negara Asal": "Biasanya tetap berlaku",
-        "Tindakan yang Diperlukan": "Ikuti aturan negara asal",
+        "Indo Tax Resident": "No",
+        "Indo Tax Due": "Only on Indo-source income",
+        "Home Country Tax": "Usually still applies",
+        "Action Needed": "Follow home country rules",
       },
     },
     {
-      name: "Nomad Perpanjangan",
-      subtitle: "183+ hari, tanpa niat tinggal",
+      name: "Extended Nomad",
+      subtitle: "183+ days, no intent",
       values: {
-        "Penduduk Pajak Indo": "Mungkin",
-        "Pajak Indo yang Harus Dibayar": "Tidak jelas - dapatkan nasihat",
-        "Pajak Negara Asal": "Mungkin tetap berlaku",
-        "Tindakan yang Diperlukan": "Cari nasihat pajak",
+        "Indo Tax Resident": "Possibly",
+        "Indo Tax Due": "Unclear - get advice",
+        "Home Country Tax": "May still apply",
+        "Action Needed": "Seek tax advice",
       },
       highlight: true,
     },
     {
-      name: "Ekspat yang Telah Berpindah",
-      subtitle: "Tinggal di Indonesia",
+      name: "Settled Expat",
+      subtitle: "Living in Indonesia",
       values: {
-        "Penduduk Pajak Indo": "Ya",
-        "Pajak Indo yang Harus Dibayar": "Penghasilan worldwide (seluruh dunia)",
-        "Pajak Negara Asal": "Periksa aturan perjanjian",
-        "Tindakan yang Diperlukan": "NPWP + pelaporan tahunan",
+        "Indo Tax Resident": "Yes",
+        "Indo Tax Due": "Worldwide income",
+        "Home Country Tax": "Check treaty rules",
+        "Action Needed": "NPWP + annual filing",
       },
     },
     {
-      name: "Pemegang KITAS",
-      subtitle: "Izin kerja",
+      name: "KITAS Holder",
+      subtitle: "Work permit",
       values: {
-        "Penduduk Pajak Indo": "Ya",
-        "Pajak Indo yang Harus Dibayar": "Penghasilan worldwide (seluruh dunia)",
-        "Pajak Negara Asal": "Periksa aturan perjanjian",
-        "Tindakan yang Diperlukan": "NPWP + bulanan + tahunan",
+        "Indo Tax Resident": "Yes",
+        "Indo Tax Due": "Worldwide income",
+        "Home Country Tax": "Check treaty rules",
+        "Action Needed": "NPWP + monthly + annual",
       },
     },
   ]}
@@ -205,49 +213,49 @@ Ini berlaku tanpa memandang jenis visa!
 
 ---
 
-## Bekerja dengan Visa Wisatawan
+## Bekerja dengan Visa Turis
 
-<InfoCard variant="warning" title="Area Abu-Abu">
+<InfoCard variant="warning" title="The Gray Area">
 **Secara teknis:**
-- Visa wisata = tidak diizinkan bekerja
+- Visa turis = tidak diizinkan bekerja
 - Bekerja jarak jauh untuk klien asing = area abu-abu
-- Indonesia belum secara aktif menegakkan aturan pada pekerja jarak jauh
-- Namun aturan bisa diterapkan
+- Indonesia belum secara aktif melakukan penegakan terhadap pekerja jarak jauh
+- Namun, aturan dapat ditegakkan
 
-**Realitanya:**
+**Kenyataannya:**
 
-- Banyak digital nomad bekerja dengan visa wisata
-- Tidak sepenuhnya legal jika "bekerja"
-- Penegakan hukum saat ini rendah
-- Risiko adalah untuk Anda menilai
+- Banyak digital nomad bekerja dengan visa turis
+- Secara teknis tidak legal jika “bekerja”
+- Penegakan saat ini rendah
+- Risiko perlu Anda nilai sendiri
 
-Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Remote Worker Visa).
+Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Visa Pekerja Jarak Jauh).
 
 </InfoCard>
 
 ---
 
-## Jika Anda Menjadi Penduduk Pajak
+## Jika Anda Merupakan Subjek Pajak Dalam Negeri
 
 ### Kewajiban Anda
 
-| Kewajiban              | Detail                     |
-| ----------------------- | --------------------------- |
-| Dapatkan NPWP          | Nomor ID pajak             |
-| Laporkan penghasilan worldwide | Semua sumber secara global        |
-| Ajukan SPT Tahunan      | Sebelum 31 Maret           |
-| Bayar pajak yang terutang | Tarif progresif hingga 35% |
-| Laporkan aset asing     | Jika berlaku               |
+| Kewajiban              | Rincian                         |
+| ---------------------- | ------------------------------- |
+| Mendapatkan NPWP       | Nomor identitas pajak           |
+| Melaporkan penghasilan global | Semua sumber di seluruh dunia |
+| Menyampaikan SPT Tahunan | Paling lambat 31 Maret        |
+| Membayar pajak terutang | Tarif progresif hingga 35%     |
+| Melaporkan aset luar negeri | Jika berlaku                 |
 
 ### Kalkulator Pajak
 
 <Calculator
-  title="Estimasi Pajak Penghasilan"
-  description="Pajak Indonesia atas penghasilan jarak jauh"
+  title="Income Tax Estimate"
+  description="Indonesian tax on remote income"
   fields={[
     {
       id: "monthly",
-      label: "Penghasilan Bulanan (IDR)",
+      label: "Monthly Income (IDR)",
       type: "number",
       defaultValue: 30000000,
       min: 0
@@ -257,22 +265,22 @@ Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Remote Worker Visa
       label: "Status",
       type: "select",
       options: [
-        { value: "resident", label: "Penduduk Pajak" },
-        { value: "nonresident", label: "Non-Penduduk" }
+        { value: "resident", label: "Tax Resident" },
+        { value: "nonresident", label: "Non-Resident" }
       ],
       defaultValue: "resident"
     }
   ]}
   calculateResult={(values) => {
     const annual = values.monthly * 12;
-    const ptkp = 54000000; // Pengurangan standar
+    const ptkp = 54000000; // Standard deduction
 
     let taxable, tax;
 
     if (values.resident === "resident") {
       taxable = Math.max(0, annual - ptkp);
 
-      // Tarif progresif
+      // Progressive rates
       if (taxable <= 60000000) {
         tax = taxable * 0.05;
       } else if (taxable <= 250000000) {
@@ -285,7 +293,7 @@ Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Remote Worker Visa
         tax = 3000000 + 28500000 + 62500000 + 1350000000 + (taxable - 5000000000) * 0.35;
       }
     } else {
-      // Tarif tetap untuk non-penduduk
+      // Non-resident flat rate
       taxable = annual;
       tax = annual * 0.20;
     }
@@ -293,13 +301,13 @@ Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Remote Worker Visa
     return {
       total: Math.round(tax),
       breakdown: [
-        { label: "Penghasilan tahunan", amount: annual },
-        { label: values.resident === "resident" ? "Setelah pengurangan PTKP" : "Kena pajak (tarif tetap)", amount: Math.round(taxable) },
-        { label: "Pajak tahunan estimasi", amount: Math.round(tax) },
-        { label: "Ekuivalen pajak bulanan", amount: Math.round(tax / 12) }
+        { label: "Annual income", amount: annual },
+        { label: values.resident === "resident" ? "After PTKP deduction" : "Taxable (flat rate)", amount: Math.round(taxable) },
+        { label: "Estimated annual tax", amount: Math.round(tax) },
+        { label: "Monthly tax equivalent", amount: Math.round(tax / 12) }
       ],
       currency: "IDR",
-      note: values.resident === "resident" ? "Tarif progresif 5-35%" : "Tarif tetap 20% untuk non-penduduk"
+      note: values.resident === "resident" ? "Progressive rates 5-35%" : "Flat 20% for non-residents"
     };
 
 }}
@@ -309,34 +317,34 @@ Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Remote Worker Visa
 
 ## Pajak Negara Asal
 
-### Jangan Lupa Negara Asal
+### Jangan Lupakan Negara Asal
 
-<InfoCard variant="note" title="Risiko Pajak Ganda">
-**Anda mungkin masih wajib bayar pajak di negara asal:**
+<InfoCard variant="note" title="Double Tax Risk">
+**Anda mungkin masih berutang pajak di negara asal:**
 
-- Warga AS: Dikenai pajak atas penghasilan worldwide tanpa terkecuali
-- Sebagian besar negara: Penduduk pajak membayar pajak di negara asal
-- Perjanjian: Mungkin mengurangi tetapi tidak menghilangkan
-- Pelaporan: Mungkin perlu melaporkan penghasilan asing
+- Warga negara AS: Dikenai pajak atas penghasilan global tanpa pengecualian
+- Sebagian besar negara: Subjek pajak dalam negeri membayar pajak di negara asal
+- Perjanjian pajak: Dapat mengurangi, tetapi tidak menghapuskan
+- Pelaporan: Mungkin perlu melaporkan penghasilan luar negeri
 
 **Periksa dengan negara asal Anda!**
 
-- Aturan penduduk pajak di sana
-- Pelaporan penghasilan asing
+- Aturan domisili pajak di sana
+- Pelaporan penghasilan luar negeri
 - Manfaat perjanjian pajak
-- Kredit pajak asing
+- Kredit pajak luar negeri
 </InfoCard>
 
-### Negara Asal Umum
+### Negara Asal yang Umum
 
-| Negara     | Jika Anda Meninggalkan            |
-| ----------- | ----------------------- |
-| USA         | Tetap dikenai pajak sebagai warga negara  |
-| UK          | Mungkin tetap menjadi penduduk pajak    |
-| Australia   | Uji coba 183 hari berlaku    |
-| Canada      | Bergantung pada ikatan         |
-| Netherlands | Harus keluar secara resmi      |
-| Germany     | Bergantung pada ikatan         |
+| Negara      | Jika Anda Meninggalkan Negara |
+| ----------- | ----------------------------- |
+| USA         | Tetap dikenai pajak sebagai warga negara |
+| UK          | Mungkin tetap menjadi subjek pajak dalam negeri |
+| Australia   | Uji 183 hari berlaku          |
+| Canada      | Bergantung pada ikatan        |
+| Netherlands | Wajib keluar secara formal    |
+| Germany     | Bergantung pada ikatan        |
 
 ---
 
@@ -346,46 +354,46 @@ Untuk kepatuhan penuh, pertimbangkan Visa Digital Nomad E33G (Remote Worker Visa
 
 Indonesia memiliki perjanjian pajak dengan banyak negara yang:
 
-- Mencegah pemajakan ganda
-- Menentukan negara mana yang memajak apa
-- Memungkinkan kredit pajak asing
-- Mungkin mengurangi tarif
+- Mencegah pajak berganda
+- Menentukan negara mana yang mengenakan pajak atas apa
+- Memungkinkan kredit pajak luar negeri
+- Dapat mengurangi tarif
 
-### Manfaat Kunci Perjanjian
+### Manfaat Utama Perjanjian
 
-| Jenis Penghasilan     | Manfaat Perjanjian                |
-| --------------- | ----------------------------- |
-| Pekerjaan      | Biasanya dipajak di tempat pelaksanaan |
-| Usaha mandiri | Bergantung pada PE (Permanent Establishment)                 |
-| Dividen       | Tarif yang dikurangi                 |
-| Bunga          | Tarif yang dikurangi                 |
- Royalti       | Tarif yang dikurangi                 |
+| Jenis Penghasilan | Manfaat Perjanjian                  |
+| ----------------- | ----------------------------------- |
+| Ketenagakerjaan   | Biasanya dikenai pajak di tempat pekerjaan dilakukan |
+| Usaha mandiri     | Bergantung pada BUT                  |
+| Dividen           | Tarif lebih rendah                  |
+| Bunga             | Tarif lebih rendah                  |
+| Royalti           | Tarif lebih rendah                  |
 
 ---
 
-## Opsi Strukturisasi
+## Opsi Struktur
 
-### Untuk Kerja Jarak Jauh yang Sesuai Hukum
+### Untuk Kerja Jarak Jauh yang Patuh
 
-| Opsi              | Cara Kerjanya                        |
-| ------------------- | ----------------------------------- |
-| PT PMA              | Perusahaan Indonesia, Anda sebagai direktur |
-| Perusahaan asing     | Tetap dipekerjakan oleh entitas asing   |
-| Freelance dengan NPWP | Usaha mandiri di Indonesia          |
-| Tetap non-penduduk   | Kurang dari 183 hari                      |
+| Opsi                 | Cara Kerjanya                         |
+| -------------------- | ------------------------------------- |
+| PT PMA               | Perusahaan Indonesia, Anda sebagai direktur |
+| Perusahaan asing     | Tetap dipekerjakan oleh entitas asing |
+| Freelance dengan NPWP | Bekerja mandiri di Indonesia         |
+| Tetap non-residen    | Kurang dari 183 hari                 |
 
-<InfoCard variant="tip" title="Untuk Tinggal Lama">
-**Jika tinggal jangka panjang:**
+<InfoCard variant="tip" title="For Longer Stays">
+**Jika tinggal dalam jangka panjang:**
 
 Pertimbangkan struktur **PT PMA**:
 
-- Otorisasi kerja yang sah
+- Otorisasi kerja yang legal
 - Posisi pajak yang jelas
-- Bisa memfaktur klien
+- Dapat menagih klien
 - Akses rekening bank
 - Status profesional
 
-Ya, ada biaya dan kompleksitas, tetapi memberikan kejelasan.
+Ya, ada biaya dan kompleksitas, tetapi struktur ini memberikan kejelasan.
 
 </InfoCard>
 
@@ -393,51 +401,57 @@ Ya, ada biaya dan kompleksitas, tetapi memberikan kejelasan.
 
 ## Kepatuhan Praktis
 
-### Jika Anda Menjadi Penduduk Pajak
+### Jika Anda Menjadi Subjek Pajak Dalam Negeri
 
-| Langkah             | Kapan                               |
-| ---------------- | ---------------------------------- |
-| Dapatkan NPWP         | Saat menjadi penduduk, sebelum pelaporan Maret |
-| Lacak semua penghasilan | Sepanjang tahun                    |
-| Hitung pajak    | Pada akhir tahun                        |
-| Ajukan SPT         | Sebelum 31 Maret                        |
-| Bayar sisa yang terutang | Sebelum 31 Maret                        |
+| Langkah              | Kapan                              |
+| -------------------- | ---------------------------------- |
+| Mendapatkan NPWP     | Saat menjadi subjek pajak dalam negeri, sebelum pelaporan Maret |
+| Melacak seluruh penghasilan | Sepanjang tahun             |
+| Menghitung pajak     | Pada akhir tahun                   |
+| Menyampaikan SPT     | Paling lambat 31 Maret             |
+| Membayar saldo yang terutang | Paling lambat 31 Maret      |
 
-### Dokumentasi untuk Dijaga
+### Dokumen yang Perlu Disimpan
 
-| Dokumen          | Tujuan                 |
-| ----------------- | ----------------------- |
-| Hari di Indonesia | Bukti status penduduk   |
-| Catatan penghasilan    | Semua sumber             |
-| Pajak asing dibayar  | Untuk kredit             |
-| Pernyataan bank   | Dukungan klaim penghasilan   |
-| Kontrak         | Bukti pengaturan        |
+| Dokumen              | Tujuan                             |
+| -------------------- | ---------------------------------- |
+| Hari di Indonesia    | Membuktikan status domisili        |
+| Catatan penghasilan  | Semua sumber                       |
+| Pajak luar negeri yang dibayar | Untuk kredit               |
+| Rekening koran       | Mendukung klaim penghasilan        |
+| Kontrak              | Bukti pengaturan                   |
+
+<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+
+Pendaftaran NPWP, pelaporan bulanan, dan SPT Tahunan merupakan bagian dari layanan perpajakan kami. [Lihat layanan pajak dan BPJS kami](/services/tax).
+
+</InfoCard>
 
 ---
 
 ## Kesalahan Umum
 
-| Kesalahan                        | Risiko                        |
-| ------------------------------ | --------------------------- |
-| Mengabaikan aturan 183 hari          | Liabilitas pajak tak terduga    |
-| Asumsi visa wisata = tidak ada pajak | Bukan cara kerja penduduk pajak |
-| Tidak melaporkan penghasilan asing   | Penghindaran pajak                 |
-| Pemajakan ganda                | Tidak menggunakan perjanjian         |
-| Tidak ada dokumentasi               | Masalah audit              |
+| Kesalahan                      | Risiko                            |
+| ------------------------------ | --------------------------------- |
+| Mengabaikan aturan 183 hari    | Kewajiban pajak tak terduga       |
+| Menganggap visa turis = tidak ada pajak | Bukan cara kerja domisili pajak |
+| Tidak melaporkan penghasilan luar negeri | Penggelapan pajak          |
+| Pajak berganda                 | Tidak memanfaatkan perjanjian     |
+| Tidak ada dokumentasi          | Masalah saat pemeriksaan          |
 
 ---
 
-## Kapan Harus Minta Bantuan
+## Kapan Harus Mendapatkan Bantuan
 
-<InfoCard variant="warning" title="Cari Nasihat Profesional Jika:">
-- Anda sudah lebih dari 183 hari
-- Anda memiliki penghasilan signifikan
-- Anda tidak yakin tentang status penduduk pajak
-- Anda memiliki banyak sumber penghasilan
-- Negara asal memiliki aturan kompleks
-- Anda ingin struktur dengan benar
+<InfoCard variant="warning" title="Seek Professional Advice If:">
+- Anda berada di Indonesia lebih dari 183 hari
+- Anda memiliki penghasilan yang signifikan
+- Anda tidak yakin mengenai domisili pajak
+- Anda memiliki beberapa sumber penghasilan
+- Negara asal memiliki aturan yang kompleks
+- Anda ingin menyusun struktur dengan benar
 
-Kesalahan pajak mahal. Nasihat yang baik sepadan.
+Kesalahan pajak mahal. Nasihat yang baik sepadan dengan biayanya.
 
 </InfoCard>
 
@@ -446,13 +460,13 @@ Kesalahan pajak mahal. Nasihat yang baik sepadan.
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Pajak kerja jarak jauh Indonesia, pajak digital nomad, penduduk pajak, pajak freelancer"
-  placeholder="Tanya tentang pajak kerja jarak jauh..."
+  context="Remote work tax Indonesia, digital nomad tax, tax residency, freelancer tax"
+  placeholder="Ask about remote work taxes..."
   suggestedQuestions={[
-    "Apakah saya bayar pajak jika saya dengan visa wisata?",
-    "Bisakah saya tinggal di bawah 183 hari untuk menghindari pajak?",
-    "Apakah saya butuh NPWP sebagai digital nomad?",
-    "Bagaimana cara kerja perjanjian pajak?",
+    "Do I pay tax if I'm on tourist visa?",
+    "Can I stay under 183 days to avoid tax?",
+    "Do I need NPWP as digital nomad?",
+    "How do tax treaties work?",
   ]}
 />
 
@@ -460,6 +474,6 @@ Kesalahan pajak mahal. Nasihat yang baik sepadan.
 
 ## Artikel Terkait
 
-- [Freelancing Secara Legal di Indonesia](/insights/lifestyle/freelancing-legally-indonesia)
+- [Freelance Secara Legal di Indonesia](/insights/lifestyle/freelancing-legally-indonesia)
 - [Visa Digital Nomad Indonesia](/visas/e33g-remote-worker-visa-guide)
 - [Panduan Pajak Penghasilan Pribadi](/taxes/pph-21-expat-guide)

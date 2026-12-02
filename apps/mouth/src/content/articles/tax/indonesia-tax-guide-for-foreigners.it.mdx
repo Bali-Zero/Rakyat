@@ -60,7 +60,7 @@ faq:
     answer: "Si applicano aliquote progressive: 5% sul reddito fino a 60 milioni di IDR, 15% su 60-250 milioni di IDR, 25% su 250-500 milioni di IDR, 30% su 500 milioni - 5 miliardi di IDR e 35% oltre i 5 miliardi di IDR. I non residenti pagano una ritenuta d'acconto fissa del 20% sui redditi di fonte indonesiana."
   - question: "Gli espatriati in Indonesia pagano le tasse sul reddito estero?"
     answer: "Secondo la PMK 18/2021, il reddito di fonte estera è tassato allo 0% se non rimesso in Indonesia, a condizione che si soddisfino specifiche condizioni. Ciò crea un sistema fiscale territoriale a beneficio degli espatriati che guadagnano da clienti o datori di lavoro all'estero."
-source_sha256: "e1662d517a748f96990900ec5c54c970d8fbd7a6e8c2cfe16e30f17f5a1c827c"
+source_sha256: "9c1ede26b9b4b656be5b614d591577bd89c0a265eae1c8a14a415f4f588adeff"
 ---
 
 import {
@@ -76,11 +76,11 @@ import {
   LegalDecoder,
 } from "@/components/insights/interactive";
 
-# Guida alle imposte in Indonesia per stranieri 2026
+# Guida fiscale Indonesia per stranieri 2026
 
-Vivere o svolgere attività d'impresa in Indonesia da straniero comporta obblighi fiscali che possono risultare complessi. La buona notizia? Il sistema fiscale indonesiano, pur essendo articolato, segue regole logiche e comprenderle può farti risparmiare denaro e stress.
+Vivere o fare affari in Indonesia come straniero comporta obblighi fiscali che possono risultare complessi. La buona notizia? Il sistema fiscale indonesiano, pur essendo complesso, segue regole logiche e comprenderle può farti risparmiare denaro e stress.
 
-Questa guida completa illustra la fiscalità indonesiana dalla prospettiva di uno straniero, coprendo tutto, dalla determinazione del tuo status di residente fiscale alla presentazione della dichiarazione dei redditi annuale.
+Questa guida completa spiega la fiscalità indonesiana dal punto di vista di uno straniero, coprendo tutto: dalla determinazione del tuo status di residenza fiscale alla presentazione della dichiarazione dei redditi annuale.
 
 <ConfidenceMeter
   title="Information Confidence"
@@ -107,9 +107,9 @@ Questa guida completa illustra la fiscalità indonesiana dalla prospettiva di un
 
 ---
 
-## Sei un residente fiscale?
+## Sei residente fiscale?
 
-La domanda più importante per ogni straniero in Indonesia: **sei un residente fiscale?** Questo determina se l'Indonesia tassa solo il tuo reddito indonesiano oppure il tuo reddito mondiale.
+La domanda più importante per ogni straniero in Indonesia: **sei residente fiscale?** Questo determina se Indonesia tassa solo il tuo reddito indonesiano oppure il tuo reddito mondiale.
 
 <DecisionTree
   title="Determine Your Tax Residency Status"
@@ -303,7 +303,7 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
 />
 
 <InfoCard variant="important" title="The 183-Day Rule">
-I 183 giorni non devono essere consecutivi. L'Indonesia conta i giorni in qualsiasi **periodo di 12 mesi**, che può estendersi su anni solari diversi. I giorni di ingresso e di uscita contano entrambi come giorni interi.
+I 183 giorni non devono essere consecutivi. Indonesia conta i giorni in qualsiasi **periodo di 12 mesi**, che può estendersi su più anni solari. Sia il giorno di ingresso sia quello di uscita contano come giorni interi.
 
 Esempio: se arrivi il 1° ottobre 2024 e conti 12 mesi in avanti fino al 30 settembre 2026, il totale dei giorni trascorsi in Indonesia durante questo periodo determina la residenza.
 
@@ -311,7 +311,7 @@ Esempio: se arrivi il 1° ottobre 2024 e conti 12 mesi in avanti fino al 30 sett
 
 ---
 
-## Comprendere le tipologie di imposte indonesiane
+## Comprendere le tipologie fiscali indonesiane
 
 <LegalDecoder
   title="Key Tax Terms for Foreigners"
@@ -411,9 +411,9 @@ Esempio: se arrivi il 1° ottobre 2024 e conti 12 mesi in avanti fino al 30 sett
 
 ---
 
-## Aliquote dell'imposta sul reddito per le persone fisiche
+## Aliquote dell'imposta sul reddito delle persone fisiche
 
-L'Indonesia utilizza un sistema di **aliquote fiscali progressive** per il reddito individuale:
+Indonesia utilizza un sistema di **aliquote fiscali progressive** per il reddito individuale:
 
 <ComparisonTable
   title="2026 Individual Income Tax Rates"
@@ -482,7 +482,7 @@ L'Indonesia utilizza un sistema di **aliquote fiscali progressive** per il reddi
 />
 
 <InfoCard variant="tip" title="How Progressive Tax Works">
-Non paghi il 35% su tutto il tuo reddito se guadagni oltre IDR 5 miliardi. Ciascuno scaglione si applica solo al reddito che rientra in quella fascia.
+Non paghi il 35% su tutto il tuo reddito se guadagni oltre IDR 5 miliardi. Ogni fascia si applica solo al reddito compreso in tale intervallo.
 
 **Esempio:** se guadagni IDR 300 milioni all'anno:
 
@@ -494,7 +494,7 @@ Non paghi il 35% su tutto il tuo reddito se guadagni oltre IDR 5 miliardi. Ciasc
 
 ---
 
-## Calcolatore delle imposte
+## Calcolatore fiscale
 
 <Calculator
   title="Indonesian Income Tax Calculator"
@@ -646,35 +646,35 @@ ctaAction={() => window.open('/contact?service=tax-consultation', '\_blank')}
 >
   PTKP
 </GlossaryTerm>
-è la tua franchigia fiscale. Viene sottratta dal reddito lordo prima del calcolo
-dell'imposta.
+è la tua franchigia esente da imposta. Viene dedotta dal reddito lordo prima del
+calcolo dell'imposta.
 
 | Stato civile                | Codice | PTKP annuale    |
 | --------------------------- | ------ | --------------- |
-| Celibe/nubile, nessun familiare a carico | TK/0 | IDR 54.000.000 |
-| Celibe/nubile + 1 familiare a carico | TK/1 | IDR 58.500.000 |
-| Celibe/nubile + 2 familiari a carico | TK/2 | IDR 63.000.000 |
-| Celibe/nubile + 3 familiari a carico | TK/3 | IDR 67.500.000 |
-| Sposato/a, senza figli     | K/0    | IDR 58.500.000 |
-| Sposato/a + 1 figlio       | K/1    | IDR 63.000.000 |
-| Sposato/a + 2 figli        | K/2    | IDR 67.500.000 |
-| Sposato/a + 3 figli        | K/3    | IDR 72.000.000 |
+| Single, senza persone a carico | TK/0 | IDR 54,000,000 |
+| Single + 1 persona a carico | TK/1   | IDR 58,500,000 |
+| Single + 2 persone a carico | TK/2   | IDR 63,000,000 |
+| Single + 3 persone a carico | TK/3   | IDR 67,500,000 |
+| Sposato, senza figli        | K/0    | IDR 58,500,000 |
+| Sposato + 1 figlio          | K/1    | IDR 63,000,000 |
+| Sposato + 2 figli           | K/2    | IDR 67,500,000 |
+| Sposato + 3 figli           | K/3    | IDR 72,000,000 |
 
 <InfoCard variant="note" title="Dependents Definition">
 
-  I familiari a carico devono: - Essere familiari per consanguineità (3
-  generazioni) o matrimonio (in linea retta) - Vivere nel tuo nucleo familiare -
-  Non percepire redditi propri - Possono essere richiesti al massimo 3 familiari
-  a carico
+  Le persone a carico devono essere: - Familiari per consanguineità (3
+  generazioni) o matrimonio (in linea retta) - Conviventi nel tuo nucleo
+  familiare - Non percettori di reddito proprio - È possibile dichiarare al
+  massimo 3 persone a carico
 </InfoCard>
 
 ---
 
 ## Convenzioni fiscali: evitare la doppia imposizione
 
-L'Indonesia ha <GlossaryTerm term="Tax Treaty" definition="Perjanjian Penghindaran Pajak Berganda (P3B) - agreements between Indonesia and other countries to prevent the same income being taxed twice." indonesian="Perjanjian Penghindaran Pajak Berganda">convenzioni fiscali</GlossaryTerm> con oltre 70 Paesi per evitare la doppia imposizione. Se il tuo Paese di origine ha una convenzione con l'Indonesia, potresti beneficiare di:
+Indonesia ha <GlossaryTerm term="Tax Treaty" definition="Perjanjian Penghindaran Pajak Berganda (P3B) - agreements between Indonesia and other countries to prevent the same income being taxed twice." indonesian="Perjanjian Penghindaran Pajak Berganda">convenzioni fiscali</GlossaryTerm> con oltre 70 Paesi per evitare la doppia imposizione. Se il tuo Paese di residenza ha una convenzione con Indonesia, potresti beneficiare di:
 
-- **Aliquote di ritenuta ridotte** su dividendi, interessi e royalty
+- **Aliquote di ritenuta ridotte** su dividendi, interessi e royalties
 - **Crediti d'imposta** per le imposte indonesiane pagate
 - **Regole di spareggio** per conflitti di residenza
 
@@ -749,13 +749,13 @@ L'Indonesia ha <GlossaryTerm term="Tax Treaty" definition="Perjanjian Penghindar
 />
 
 <InfoCard variant="tip" title="Claiming Treaty Benefits">
-Per richiedere le aliquote convenzionali ridotte, normalmente sono necessari:
+Per richiedere aliquote convenzionali ridotte, in genere sono necessari:
 
 1. **SKD (Surat Keterangan Domisili)** - Certificato di residenza fiscale del tuo Paese di origine
-2. **DGT Form** - Modulo indonesiano per richiedere i benefici della convenzione
-3. **Documentazione** - Prova che sei il beneficiario effettivo del reddito
+2. **Modulo DGT** - Modulo indonesiano per richiedere i benefici della convenzione
+3. **Documentazione** - Prova di essere il beneficiario effettivo del reddito
 
-Presenta questi documenti al soggetto pagatore indonesiano prima del pagamento per garantire l'applicazione della ritenuta corretta.
+Presenta questi documenti al pagatore indonesiano prima del pagamento per garantire l'applicazione della ritenuta corretta.
 
 </InfoCard>
 
@@ -848,7 +848,7 @@ Presenta questi documenti al soggetto pagatore indonesiano prima del pagamento p
 <InfoCard variant="warning" title="No NPWP = Higher Taxes">
 
   Se non hai NPWP, la tua ritenuta fiscale è **del 20% più alta** delle aliquote
-  normali. Questo può incidere significativamente nell'arco di un anno. Ottieni
+  normali. Questo può incidere notevolmente nell'arco di un anno. Ottieni il tuo
   NPWP non appena diventi residente fiscale.
 </InfoCard>
 
@@ -963,48 +963,48 @@ Presenta questi documenti al soggetto pagatore indonesiano prima del pagamento p
 
 Sanzioni per presentazione tardiva:
 
-- Persone fisiche: IDR 100.000
+- Persona fisica: IDR 100.000
 - Società: IDR 1.000.000
 
-Pagamento tardivo: 2% al mese sull'imposta non pagata
+Ritardo nel pagamento: 2% al mese sull'imposta non pagata
 
 </InfoCard>
 
 ---
 
-## Situazioni fiscali particolari
+## Situazioni fiscali speciali
 
 ### Lavoratori da remoto / nomadi digitali
 
 <InfoCard variant="warning" title="Digital Nomad Tax Gray Area">
-L'Indonesia non dispone di un regime fiscale specifico per i "nomadi digitali". Tecnicamente:
+Indonesia non dispone di un regime fiscale specifico per i “nomadi digitali”. Dal punto di vista tecnico:
 
 - Lavoro svolto in Indonesia = reddito potenzialmente di fonte indonesiana
 - 183+ giorni = residente fiscale, reddito mondiale imponibile
 - I visti turistici non modificano gli obblighi fiscali
 
-**Realtà**: molti nomadi digitali non si registrano. Questo comporta un rischio. L'ufficio delle imposte è sempre più consapevole della presenza di lavoratori da remoto.
+**Nella pratica**: molti nomadi digitali non si registrano. È un rischio. L'ufficio fiscale è sempre più consapevole della presenza di lavoratori da remoto.
 
-**Approccio più sicuro**: resta sotto i 183 giorni oppure valuta la registrazione volontaria se rimani più a lungo.
+**Approccio più sicuro**: resta sotto i 183 giorni oppure considera la registrazione volontaria se rimani più a lungo.
 
 </InfoCard>
 
-### Titolari di Second Home Visa
+### Titolari del Second Home Visa
 
 Il nuovo **Second Home Visa** (prima concessione di 5 anni, rinnovabile fino a un massimo cumulativo di 10 anni) non crea automaticamente la residenza fiscale, ma:
 
 - 183+ giorni attivano comunque la residenza
-- Potrebbe essere necessario dimostrare che il reddito non proviene dall'Indonesia
-- Valuta la registrazione volontaria NPWP per servizi bancari/proprietà
+- Potrebbe essere necessario dimostrare che il reddito non proviene da Indonesia
+- Considera la registrazione volontaria a NPWP per attività bancarie o immobiliari
 
 ### Espatriati in assegnazione
 
-Se il tuo datore di lavoro nel Paese di origine ti assegna in Indonesia:
+Se il datore di lavoro del tuo Paese di origine ti assegna a Indonesia:
 
 - Di norma diventi residente fiscale indonesiano
 - Potresti avere diritto alla **tax equalization** (il datore di lavoro copre la differenza)
-- Verifica eventuali accordi di **imposta ipotetica**
-- Coordìnati con consulenti fiscali nel Paese di origine e nel Paese ospitante
+- Verifica eventuali accordi di **hypothetical tax**
+- Coordìnati con consulenti fiscali del Paese di origine e del Paese ospitante
 
 ---
 
@@ -1015,19 +1015,19 @@ Se il tuo datore di lavoro nel Paese di origine ti assegna in Indonesia:
 Maggiorazione fiscale del 20% senza NPWP. Ottienilo non appena diventi residente.
 
 **2. Mancare la scadenza di presentazione**
-SPT è dovuta entro il 31 marzo. Ritardo = sanzioni. Imposta un promemoria.
+SPT scade il 31 marzo. Ritardo = sanzioni. Imposta un promemoria.
 
 **3. Ignorare il reddito estero**
-I residenti devono dichiarare il reddito mondiale. Conti bancari esteri, investimenti, redditi da locazione: tutto è imponibile.
+I residenti devono dichiarare il reddito mondiale. Conti bancari esteri, investimenti, reddito da locazione: tutto è imponibile.
 
 **4. Usare il tipo di modulo sbagliato**
 Usare il 1770SS quando hai più fonti di reddito. Usa il modulo corretto per la tua situazione.
 
-**5. Non richiedere i benefici della convenzione fiscale**
+**5. Non richiedere i benefici della convenzione**
 Se sei tassato al 20% ma il tuo Paese ha una convenzione al 10%, stai pagando troppo.
 
-**6. Non conservare documentazione**
-Conserva buste paga, Bukti Potong ed estratti conto bancari per 10 anni. L'ufficio delle imposte può effettuare un controllo.
+**6. Nessuna documentazione**
+Conserva buste paga, Bukti Potong ed estratti conto bancari per 10 anni. L'ufficio fiscale può effettuare controlli.
 
 </InfoCard>
 
@@ -1035,7 +1035,7 @@ Conserva buste paga, Bukti Potong ed estratti conto bancari per 10 anni. L'uffic
 
 ## Hai bisogno di aiuto?
 
-La fiscalità indonesiana può essere complessa, soprattutto per gli stranieri con molteplici fonti di reddito o situazioni transfrontaliere. Se hai domande specifiche:
+La fiscalità indonesiana può essere complessa, soprattutto per stranieri con più fonti di reddito o situazioni transfrontaliere. Se hai domande specifiche:
 
 <AskZantara
   context="Indonesian taxation, PPh, NPWP registration, SPT filing, tax treaties, expat tax"
@@ -1049,9 +1049,9 @@ La fiscalità indonesiana può essere complessa, soprattutto per gli stranieri c
   ]}
 />
 
-<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+<InfoCard variant="tip" title="Hai bisogno di assistenza per la dichiarazione fiscale indonesiana?">
 
-La registrazione NPWP, la rendicontazione mensile e la SPT annuale fanno parte del nostro lavoro fiscale. [Scopri il nostro servizio fiscale e BPJS](/services/tax).
+La registrazione NPWP, la dichiarazione mensile e la SPT annuale fanno parte dei nostri servizi fiscali. [Scopri il nostro servizio fiscale e BPJS](/services/tax).
 
 </InfoCard>
 
@@ -1059,42 +1059,14 @@ La registrazione NPWP, la rendicontazione mensile e la SPT annuale fanno parte d
 
 ## Articoli correlati
 
-- [Registrazione NPWP per stranieri: guida passo dopo passo](/taxes/npwp-foreigners-guide)
+- [Registrazione NPWP per stranieri: guida passo per passo](/taxes/npwp-foreigners-guide)
 - [Guida alla dichiarazione dei redditi annuale (SPT) per espatriati](/insights/tax-legal/annual-tax-return-guide)
 - [Convenzioni fiscali: evitare la doppia imposizione](/insights/tax-legal/tax-treaties-explained)
-- [Imposta sul reddito societario in Indonesia](/taxes/corporate-income-tax)
-- [Imposte per freelance in Indonesia](/taxes/freelancer-tax-guide)
+- [Imposta sul reddito delle società in Indonesia](/taxes/corporate-income-tax)
+- [Tasse per freelance in Indonesia](/taxes/freelancer-tax-guide)
 - [Residenza fiscale in Indonesia: spiegazione della regola dei 183 giorni](/insights/tax/tax-residency-indonesia)
-- [Imposta sul reddito da locazione in Indonesia 2026: PPh Final del 10% per ville e immobili](/insights/tax/rental-income-tax-indonesia)
-- [Ritenuta d'acconto in Indonesia 2026: guida completa a PPh](/insights/tax/withholding-tax-guide)
-
----
-
-## Opinioni e Discussioni in Corso
-
-<InfoCard
-  variant="note"
-  title="⚠️ Nota: Questa sezione contiene OPINIONI e discussioni non ancora confermate ufficialmente"
->
-
-  Le informazioni seguenti provengono da discussioni pubbliche, articoli di
-  settore e analisi di esperti. **Non sono confermate da fonti governative
-  ufficiali** e potrebbero non realizzarsi.
-</InfoCard>
-
-### Possibili sviluppi fiscali 2026-2027 (OPINIONE)
-
-Basandosi sulle discussioni in corso nel settore fiscale indonesiano:
-
-1. **Carbon Tax (Pajak Karbon)** - Si discute un'espansione della carbon tax oltre il settore energetico. Attualmente applicata solo alle centrali a carbone, potrebbe estendersi a trasporti e industria manifatturiera. _Nessuna data confermata._
-
-2. **Digital Services Tax espansa** - C'è discussione su una possibile espansione della tassazione dei servizi digitali per includere più piattaforme e creatori di contenuti. Alcune opinioni indicano che potrebbe interessare anche i freelancer che lavorano per clienti esteri.
-
-3. **Semplificazione NPWP per stranieri** - Alcuni esperti ritengono che il processo di registrazione NPWP per stranieri sarà ulteriormente semplificato con l'integrazione NIK-NPWP.
-
-4. **Tax holiday per startup tech** - Si discute di possibili incentivi fiscali aggiuntivi per startup tecnologiche, ma nulla è stato annunciato ufficialmente.
-
-**Ricorda**: Queste sono solo discussioni. Per decisioni importanti, attendi conferme ufficiali da pajak.go.id o consulta un professionista fiscale.
+- [Imposta sul reddito da locazione Indonesia 2026: PPh finale al 10% per ville e immobili](/insights/tax/rental-income-tax-indonesia)
+- [Ritenuta d'acconto Indonesia 2026: guida completa a PPh](/insights/tax/withholding-tax-guide)
 
 ---
 
@@ -1103,5 +1075,6 @@ Basandosi sulle discussioni in corso nel settore fiscale indonesiano:
   Questa guida ha esclusivamente scopo informativo e non costituisce consulenza
   fiscale. Le leggi fiscali cambiano frequentemente e le circostanze individuali
   variano. Consulta sempre un professionista fiscale qualificato per una
-  consulenza specifica alla tua situazione. Ultimo aggiornamento: gennaio 2026.
+  consulenza specifica per la tua situazione. Ultimo aggiornamento: gennaio
+  2026.
 </InfoCard>
