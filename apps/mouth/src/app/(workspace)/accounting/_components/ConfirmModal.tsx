@@ -69,9 +69,8 @@ export function ConfirmModal({
   const identity = candidateIdentityParts(candidate);
   const paid = candidate.paid_idr ?? 0;
   const balance = candidate.balance_idr ?? candidate.invoice_amount_idr - paid;
-  // The invoice takes at most its balance: of an overpayment the excess stays in the inbox to be
-  // matched. A transfer within the FX band above the balance (exchange rate, bank charges) is
-  // applied whole: nothing stays in the inbox.
+  // A transfer within the FX band of the balance (exchange rate, bank charges) is applied whole:
+  // nothing stays in the inbox.
   const tol = fxTolerance(candidate);
   // Past the tolerance the accountant says what the difference means; the dialog never decides.
   const kind = differenceKind(
@@ -80,8 +79,21 @@ export function ConfirmModal({
     tol,
     candidate.likely_withheld,
   );
-  const [choice, setChoice] = useState<DifferenceChoice | null>(null);
-  const decided = kind === null ? null : choice;
+  // The answer belongs to the question it was given to: another transfer, invoice, amount or kind
+  // of difference starts unanswered, even if the dialog is not remounted.
+  const question = [
+    txn.id,
+    candidate.invoice_id,
+    txn.amount_idr,
+    balance,
+    kind,
+  ].join(":");
+  const [answer, setAnswer] = useState<{
+    question: string;
+    choice: DifferenceChoice;
+  } | null>(null);
+  const decided =
+    kind !== null && answer?.question === question ? answer.choice : null;
   const pending = kind !== null && decided === null;
   const keepsExtra = decided === "keep";
   const applied = kind === "over" && !keepsExtra ? balance : txn.amount_idr;
@@ -294,7 +306,8 @@ export function ConfirmModal({
           <fieldset className="mt-4 space-y-2 text-sm">
             <legend className="font-medium">
               This transfer is <Money value={gap} />{" "}
-              {kind === "short" ? "less" : "more"} than the invoice.
+              {kind === "short" ? "less" : "more"} than{" "}
+              {paid > 0 ? "what is left on the invoice" : "the invoice"}.
             </legend>
             {(kind === "short"
               ? ([
@@ -334,7 +347,7 @@ export function ConfirmModal({
                   name="difference-choice"
                   value={value}
                   checked={decided === value}
-                  onChange={() => setChoice(value)}
+                  onChange={() => setAnswer({ question, choice: value })}
                   disabled={busy}
                   className="mt-1"
                 />

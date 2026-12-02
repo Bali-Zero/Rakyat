@@ -181,6 +181,44 @@ describe("ConfirmModal difference choice", () => {
     });
   });
 
+  it("an answer does not carry over to another transfer or another kind of difference", () => {
+    const again = (id: number, amount: number) => (
+      <ConfirmModal
+        txn={{ id, amount_idr: amount, description: "TRF", txn_date: "2026-01-15" }}
+        candidate={candidate({ invoice_amount_idr: INVOICE, balance_idr: INVOICE })}
+        onClose={vi.fn()}
+        onConfirmed={vi.fn()}
+      />
+    );
+    const unanswered = () => {
+      screen.getAllByRole("radio").forEach((r) => expect(r).not.toBeChecked());
+      expect(button()).toBeDisabled();
+      expect(button()).toHaveTextContent("Choose one above");
+    };
+    const view = render(again(7, 1_400_000));
+    pick(/paid in full/i);
+    expect(button()).toBeEnabled();
+    // the same shortfall on another transfer
+    view.rerender(again(8, 1_400_000));
+    unanswered();
+    pick(/paid in full/i);
+    // the difference turns from short to over
+    view.rerender(again(8, 1_600_000));
+    unanswered();
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
+  });
+
+  it("on an invoice already paid in part the difference is against what is left", () => {
+    render2(9_000_000, {
+      invoice_amount_idr: 10_000_000,
+      paid_idr: 6_000_000,
+      balance_idr: 4_000_000,
+    });
+    expect(screen.getByRole("group")).toHaveTextContent(
+      "This transfer is Rp 5.000.000 more than what is left on the invoice.",
+    );
+  });
+
   it("inside the tolerance there is no question and the request is today's", async () => {
     render2(INVOICE + 500);
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
