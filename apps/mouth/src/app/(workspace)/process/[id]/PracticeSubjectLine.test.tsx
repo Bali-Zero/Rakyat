@@ -106,15 +106,23 @@ const noButton = (name: string) =>
 const getsOf = () => apiMock.get.mock.calls.length;
 
 function mount(
-  props: { canEdit?: boolean; cockpit?: boolean; strict?: boolean } = {},
+  props: {
+    canEdit?: boolean;
+    cockpit?: boolean;
+    strict?: boolean;
+    outside?: boolean;
+  } = {},
 ) {
-  const { strict = false, ...rest } = props;
+  const { strict = false, outside = false, ...rest } = props;
   const element = (
-    <PracticeSubjectLine
-      practiceId={10}
-      canEdit={rest.canEdit ?? true}
-      cockpit={rest.cockpit ?? false}
-    />
+    <>
+      <PracticeSubjectLine
+        practiceId={10}
+        canEdit={rest.canEdit ?? true}
+        cockpit={rest.cockpit ?? false}
+      />
+      {outside ? <button type="button">Elsewhere</button> : null}
+    </>
   );
   return render(strict ? <StrictMode>{element}</StrictMode> : element);
 }
@@ -439,6 +447,13 @@ describe("a write that fails", () => {
       () =>
         new ApiError("Conflict", 409, { detail: { code: "practice_closed" } }),
     ],
+    [
+      "a 409 with a blank message",
+      () =>
+        new ApiError("Conflict", 409, {
+          detail: { code: "practice_closed", message: "   " },
+        }),
+    ],
   ])("%s: generic sentence, no re-read", async (_name, make) => {
     const user = await openAndChooseTwo();
     apiMock.put.mockRejectedValue(make());
@@ -660,6 +675,306 @@ describe("nothing outlives the line", () => {
         description: "Example One Ltd",
       }),
     );
+  });
+});
+
+// ------------------------------------------------------- 10. where the focus goes
+
+describe("where the focus goes", () => {
+  const focused = () => document.activeElement;
+  // What a browser does when the focused button is disabled while a request runs (jsdom keeps
+  // the disabled button as the active element, so focus is moved to a scratch input and dropped).
+  const loseFocus = () =>
+    act(async () => {
+      const scratch = document.createElement("input");
+      document.body.appendChild(scratch);
+      scratch.focus();
+      scratch.blur();
+      scratch.remove();
+    });
+
+  it("goes to the select when Change is pressed", async () => {
+    const user = userEvent.setup();
+    await shown(SET_ONE);
+    button("Change").focus();
+    await user.keyboard("{Enter}");
+    expect(focused()).toBe(select());
+  });
+
+  it("goes to Change when Cancel is pressed", async () => {
+    const user = userEvent.setup();
+    await shown(SET_ONE);
+    await user.click(button("Change"));
+    button("Cancel").focus();
+    await user.keyboard("{Enter}");
+    expect(focused()).toBe(button("Change"));
+  });
+
+  it("goes to Change when a Save succeeded", async () => {
+    const user = await openAndChooseTwo();
+    apiMock.put.mockResolvedValue(SET_TWO);
+    button("Save").focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(focused()).toBe(button("Change")));
+  });
+
+  it("goes to the select when a Remove succeeded, candidates left", async () => {
+    const user = userEvent.setup();
+    await shown(SET_ONE);
+    await user.click(button("Change"));
+    apiMock.delete.mockResolvedValue(readOf(null, [ONE, TWO]));
+    button("Remove").focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(stateOfLine()).toBe("unset"));
+    expect(focused()).toBe(select());
+  });
+
+  it("is left alone when a Remove succeeded and the line is gone", async () => {
+    const user = userEvent.setup();
+    await shown(SET_ONE);
+    await user.click(button("Change"));
+    apiMock.delete.mockResolvedValue(readOf(null, []));
+    button("Remove").focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(line()).toBeNull());
+    await settled();
+    expect(focused()).toBe(document.body);
+    expect(toastMock.success).toHaveBeenCalledWith("Subject company removed");
+  });
+
+  it.each(["Save", "Remove"])("returns to %s on failure", async (name) => {
+    const user = await openAndChooseTwo();
+    const answer = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    apiMock.delete.mockReturnValue(answer.promise);
+    button(name).focus();
+    await user.keyboard("{Enter}");
+    await loseFocus();
+    expect(focused()).toBe(document.body);
+    await act(async () => {
+      answer.reject(new Error("offline"));
+    });
+    await waitFor(() => expect(focused()).toBe(button(name)));
+  });
+
+  it.each(["Save", "Remove"])(
+    "returns to %s when the answer is a wrong body",
+    async (name) => {
+      const user = await openAndChooseTwo();
+      const answer = deferred<unknown>();
+      apiMock.put.mockReturnValue(answer.promise);
+      apiMock.delete.mockReturnValue(answer.promise);
+      button(name).focus();
+      await user.keyboard("{Enter}");
+      await loseFocus();
+      expect(focused()).toBe(document.body);
+      await act(async () => {
+        answer.resolve({ x: 1 });
+      });
+      await waitFor(() => expect(focused()).toBe(button(name)));
+      expect(toastMock.error).toHaveBeenCalledWith(NOT_SAVED);
+      expect(toastMock.success).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the focus on Save while the re-read is pending", async () => {
+    const user = await openAndChooseTwo();
+    const answer = deferred<unknown>();
+    const late = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    apiMock.get.mockReturnValueOnce(late.promise);
+    button("Save").focus();
+    await user.keyboard("{Enter}");
+    await loseFocus();
+    await act(async () => {
+      answer.reject(conflict("company_not_linked"));
+    });
+    await waitFor(() => expect(getsOf()).toBe(2));
+    await waitFor(() => expect(focused()).toBe(button("Save")));
+    await act(async () => {
+      late.resolve(SET_ONE);
+    });
+    await settled();
+    expect(focused()).toBe(button("Save"));
+    expect(button("Save").disabled).toBe(false);
+  });
+
+  it("makes no focus call when a pending re-read removes the choice", async () => {
+    const user = await openAndChooseTwo();
+    const answer = deferred<unknown>();
+    const late = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    apiMock.get.mockReturnValueOnce(late.promise);
+    button("Save").focus();
+    await user.keyboard("{Enter}");
+    await loseFocus();
+    await act(async () => {
+      answer.reject(conflict("company_not_linked"));
+    });
+    await waitFor(() => expect(focused()).toBe(button("Save")));
+    const watch = watchFocus();
+    try {
+      await act(async () => {
+        late.resolve(readOf(SUBJECT_ONE, [SELECTED_ONE]));
+      });
+      await settled();
+    } finally {
+      watch.stop();
+    }
+    // jsdom keeps the now disabled Save as the active element (a browser may drop it).
+    expect(watch.calls).toEqual([]);
+    expect(button("Save").disabled).toBe(true);
+    expect(select().value).toBe("");
+  });
+
+  // Every focus() call from now on, with the label of the element and whether it was disabled
+  // at that moment: it shows whether the focus effect ran before or after the re-read applied.
+  const watchFocus = () => {
+    const original = HTMLElement.prototype.focus;
+    const calls: [string | null, boolean][] = [];
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(function (this: HTMLElement, options) {
+        calls.push([this.textContent, (this as HTMLButtonElement).disabled]);
+        return original.call(this, options);
+      });
+    return { calls, stop: () => spy.mockRestore() };
+  };
+
+  // Save refused as stale, the re-read answers at once (an already resolved mock).
+  async function staleRefusalThenAnswer(reread: unknown) {
+    const user = await openAndChooseTwo();
+    const answer = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    apiMock.get.mockResolvedValueOnce(reread);
+    button("Save").focus();
+    await user.keyboard("{Enter}");
+    await loseFocus();
+    const watch = watchFocus();
+    try {
+      await act(async () => {
+        answer.reject(conflict("company_not_linked"));
+      });
+      await settled();
+    } finally {
+      watch.stop();
+    }
+    return watch.calls;
+  }
+
+  it("leaves the focus on the body when the re-read removes the choice", async () => {
+    const calls = await staleRefusalThenAnswer(
+      readOf(SUBJECT_ONE, [SELECTED_ONE]),
+    );
+    // The re-read is applied before the focus effect runs: Save is already disabled when
+    // the effect calls focus(), so the call changes nothing.
+    expect(calls).toEqual([["Save", true]]);
+    expect(button("Save").disabled).toBe(true);
+    expect(focused()).toBe(document.body);
+  });
+
+  it("leaves the focus on the body when the re-read removes the line", async () => {
+    const calls = await staleRefusalThenAnswer(readOf(null, []));
+    expect(line()).toBeNull();
+    expect(calls).toEqual([]);
+    expect(focused()).toBe(document.body);
+  });
+
+  // A parent that renders again (the test's rerender of the same element, no action of the
+  // person) must not apply a request that was already applied.
+  const again = (view: ReturnType<typeof mount>) =>
+    act(async () => {
+      view.rerender(
+        <>
+          <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />
+          {null}
+        </>,
+      );
+    });
+
+  it("holds a Cancel request while a Save from the same tick runs", async () => {
+    await openAndChooseTwo();
+    const cancel = button("Cancel");
+    const save = button("Save");
+    const answer = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    await loseFocus();
+    const watch = watchFocus();
+    try {
+      await act(async () => {
+        cancel.click();
+        save.click();
+      });
+      // One PUT is sent, the editor is closed and the Change button is drawn disabled.
+      expect(apiMock.put).toHaveBeenCalledTimes(1);
+      expect(apiMock.put).toHaveBeenCalledWith(URL, { company_id: 2 });
+      expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
+      expect(button("Change").disabled).toBe(true);
+      expect(watch.calls).toEqual([]);
+      expect(focused()).toBe(document.body);
+      await act(async () => {
+        answer.resolve(SET_TWO);
+      });
+      await waitFor(() => expect(focused()).toBe(button("Change")));
+    } finally {
+      watch.stop();
+    }
+    expect(watch.calls).toEqual([["Change", false]]);
+    expect(button("Change").disabled).toBe(false);
+    expect(text()).toContain("About company: Example Two Ltd");
+  });
+
+  it("applies a request to the select once", async () => {
+    const user = userEvent.setup();
+    apiMock.get.mockResolvedValue(SET_ONE);
+    const view = mount();
+    await screen.findByTestId("practice-subject-line");
+    await user.click(button("Change"));
+    expect(focused()).toBe(select());
+    await act(async () => {
+      select().blur();
+    });
+    expect(focused()).toBe(document.body);
+    await again(view);
+    expect(focused()).toBe(document.body);
+  });
+
+  it("applies a request to a button once", async () => {
+    const user = userEvent.setup();
+    apiMock.get.mockResolvedValue(SET_ONE);
+    const view = mount();
+    await screen.findByTestId("practice-subject-line");
+    await user.click(button("Change"));
+    await user.selectOptions(select(), "2");
+    apiMock.put.mockResolvedValue(SET_TWO);
+    await user.click(button("Save"));
+    await waitFor(() => expect(focused()).toBe(button("Change")));
+    await act(async () => {
+      button("Change").blur();
+    });
+    expect(focused()).toBe(document.body);
+    await again(view);
+    expect(focused()).toBe(document.body);
+  });
+
+  it("is not stolen from where the person went meanwhile", async () => {
+    const user = userEvent.setup();
+    apiMock.get.mockResolvedValue(SET_ONE);
+    mount({ outside: true });
+    await screen.findByTestId("practice-subject-line");
+    await user.click(button("Change"));
+    await user.selectOptions(select(), "2");
+    const answer = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    await user.click(button("Save"));
+    const elsewhere = button("Elsewhere");
+    elsewhere.focus();
+    await act(async () => {
+      answer.resolve(SET_TWO);
+    });
+    await waitFor(() => expect(stateOfLine()).toBe("set"));
+    await settled();
+    expect(focused()).toBe(elsewhere);
   });
 });
 

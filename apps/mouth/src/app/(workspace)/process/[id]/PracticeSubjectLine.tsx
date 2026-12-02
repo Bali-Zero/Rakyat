@@ -9,9 +9,9 @@
  *
  * Nothing outlives the line. `mounted` is true while it is mounted (again true after the
  * development double mount); after every await a line that is gone sets no state, says nothing
- * and sends nothing. `newest` numbers every request the line starts, and only the answer of the
- * newest one may set the state, so a read that answers after a write has answered cannot
- * overwrite it.
+ * and sends nothing. `newest` numbers every request the line starts. A read that is not the
+ * newest request any more when it answers is dropped, so a read that answers after a later write
+ * started does not overwrite it; a write sets the state from its own answer.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -30,6 +30,8 @@ const HINT =
   "The company this practice is for. The invoice company is set separately.";
 /** The refusals that say the list of candidates the person chose from is out of date. */
 const STALE_CODES = ["company_not_linked", "company_not_found"];
+
+type FocusTarget = "select" | "change" | "save" | "remove";
 
 interface Props {
   practiceId: number;
@@ -86,6 +88,15 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
   const busyRef = useRef(false);
   const newest = useRef(0);
   const mounted = useRef(true);
+  // Where the focus goes once the line is enabled and drawn again: the control the person
+  // just used is gone or was disabled while the request ran.
+  const focusNext = useRef<FocusTarget | null>(null);
+  const targets = {
+    select: useRef<HTMLSelectElement>(null),
+    change: useRef<HTMLButtonElement>(null),
+    save: useRef<HTMLButtonElement>(null),
+    remove: useRef<HTMLButtonElement>(null),
+  };
 
   // A read that fails or has a wrong body draws nothing the first time; when the line is
   // read again after a refusal, it keeps what it shows.
@@ -112,6 +123,16 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
     };
   }, [load]);
 
+  // Focus moves only when it is on nothing: never from where the person has gone meanwhile.
+  // A target that is not drawn (the line is gone) gets nothing.
+  useEffect(() => {
+    if (busy || focusNext.current === null) return;
+    const element = targets[focusNext.current].current;
+    focusNext.current = null;
+    const active = document.activeElement;
+    if (!active || active === document.body) element?.focus();
+  });
+
   if (read === null) return null;
   const { subject, candidates } = read;
   if (subject === null && (candidates.length === 0 || !canEdit)) return null;
@@ -129,10 +150,12 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
       ? candidates.find((c) => c.company_id === subject.company_id)
       : undefined;
     setChoice(current ? String(current.company_id) : "");
+    focusNext.current = "select";
     setEditing(true);
   };
 
-  const close = () => {
+  const close = (next: FocusTarget | null) => {
+    focusNext.current = next;
     setEditing(false);
     setChoice("");
   };
@@ -142,8 +165,8 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
     if (kind === "save" && value === "") return;
     busyRef.current = true;
     setBusy(true);
-    // A write starts only when no other request of the line is in flight except a read that
-    // began after a refusal: counting it makes that read's late answer lose.
+    // The write increments the counter, so a read that started before it loses when it answers
+    // later.
     newest.current += 1;
     try {
       const raw =
@@ -153,11 +176,12 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
       if (!mounted.current) return;
       const next = parsePracticeSubjectRead(raw);
       if (next === null) {
+        focusNext.current = kind;
         toast.error(NOT_SAVED);
         return;
       }
       setRead(next);
-      close();
+      close(kind === "save" ? "change" : "select");
       if (kind === "save") {
         toast.success(
           "Subject company set",
@@ -169,6 +193,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
     } catch (err) {
       if (!mounted.current) return;
       const refusal = refusalOf(err);
+      focusNext.current = kind;
       toast.error(refusal.message);
       if (refusal.reread) void load(false);
     } finally {
@@ -193,6 +218,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
         </div>
         {canEdit && subject && !editing ? (
           <Button
+            ref={targets.change}
             size="sm"
             variant="outline"
             className="shrink-0"
@@ -209,6 +235,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
             Company this practice is about
           </label>
           <select
+            ref={targets.select}
             id={selectId}
             className={styles.select}
             value={value}
@@ -223,6 +250,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
             ))}
           </select>
           <Button
+            ref={targets.save}
             size="sm"
             className="shrink-0"
             disabled={busy || value === "" || unchanged}
@@ -237,11 +265,12 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
                 variant="outline"
                 className="shrink-0"
                 disabled={busy}
-                onClick={close}
+                onClick={() => close("change")}
               >
                 Cancel
               </Button>
               <Button
+                ref={targets.remove}
                 size="sm"
                 variant="outline"
                 className="shrink-0"
