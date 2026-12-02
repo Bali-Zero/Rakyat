@@ -80,6 +80,7 @@ function Stat({
 
 export function BankStatementUpload({
   onImported,
+  onRecognised,
   selectedCompany,
   locked = false,
   exclusive,
@@ -87,7 +88,8 @@ export function BankStatementUpload({
   status,
   hideTrigger = false,
 }: {
-  onImported: (key: string | null) => void;
+  onImported: (key: string | null | undefined) => void;
+  onRecognised?: (key: string | null | undefined) => void;
   selectedCompany?: { key: string; company_name: string } | null;
   /** Another write of the tab is pending or a dialog is open: Import waits. */
   locked?: boolean;
@@ -149,9 +151,9 @@ export function BankStatementUpload({
     try {
       const res = await accountingApi.previewBankStatement(chosen);
       setChosen(chosen, res);
-      if (res.stored?.rows === res.row_count) {
+      if (res.balance_check.ok && res.stored?.rows === res.row_count) {
         setPhase("done");
-        onImported(res.company?.key ?? null);
+        onRecognised?.(res.company === null ? null : res.company?.key);
       } else {
         setPhase("ready");
       }
@@ -175,7 +177,7 @@ export function BankStatementUpload({
         const res = await accountingApi.importBankStatement(file);
         setOutcome(res.import);
         setPhase("done");
-        onImported(res.import.company?.key ?? null);
+        onImported(res.import.company === null ? null : res.import.company?.key);
       } catch (err) {
         fail("Statement import failed", err);
       } finally {
@@ -194,8 +196,9 @@ export function BankStatementUpload({
   const storedRows = report?.stored?.rows ?? 0;
   const allStored =
     report &&
-    (outcome ? outcome.nothing_new : storedRows === report.row_count);
-  const gaps = outcome?.gaps ?? (allStored ? (report.gaps ?? []) : []);
+    (outcome ? outcome.nothing_new : balanceOk && storedRows === report.row_count);
+  const history = outcome ?? report;
+  const gaps = history?.gaps ?? [];
   const panel = phase !== "idle" || message || report || outcome;
 
   return (
@@ -338,8 +341,8 @@ export function BankStatementUpload({
                 </tbody>
               </table>
 
-              {!outcome && !allStored && storedRows > 0 && (
-                <p>
+              {!outcome && storedRows > 0 && storedRows < report.row_count && (
+                <p className="text-sm">
                   {report.row_count - storedRows} new transactions,{" "}
                   {storedRows} already in Kita.
                 </p>
@@ -390,7 +393,7 @@ export function BankStatementUpload({
                 ` ${outcome.rows_duplicate} were already in Kita.`}
             </p>
           )}
-          {gaps.length > 0 && (
+          {(outcome || allStored) && gaps.length > 0 && (
             <div
               className="space-y-1 text-sm text-[var(--state-warning)]"
               role="status"
@@ -404,6 +407,13 @@ export function BankStatementUpload({
               ))}
               {gaps.length > 3 && <p>and {gaps.length - 3} more</p>}
             </div>
+          )}
+          {(outcome || allStored) &&
+            (history?.history_segments ?? 0) - 1 > gaps.length && (
+            <p className="text-sm text-[var(--state-warning)]" role="status">
+              Part of this account&apos;s history is missing. Download the full
+              period from the bank and upload it.
+            </p>
           )}
         </section>
       )}

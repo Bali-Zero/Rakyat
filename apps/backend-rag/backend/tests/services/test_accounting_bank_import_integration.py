@@ -1162,6 +1162,31 @@ async def test_gap_boundaries_ignore_insertion_order_at_a_same_second_joint(db) 
     assert holed.gaps == [{"after": at(3).isoformat(), "before": at(5).isoformat()}]
 
 
+async def test_gap_starts_at_the_last_row_before_a_post_gap_timestamp_inversion(db) -> None:
+    conn, _ = db
+    before_hole = at(1, 9)
+    head = at(5, 10, 0, 1)
+    await _import(conn, build_statement([(before_hole, "DIRECT DEBIT", "10.00", "0.00")], opening="100.00"))
+    late = build_statement(
+        [(head, "DIRECT DEBIT", "10.00", "0.00"), (at(5, 10), "DIRECT DEBIT", "10.00", "0.00")],
+        opening="200.00",
+    )
+    result = await _import(conn, late)
+    assert result.history_segments == 2
+    assert result.gaps == [{"after": before_hole.isoformat(), "before": head.isoformat()}]
+
+
+@pytest.mark.parametrize("second", [0, 1])
+async def test_heads_at_or_within_jitter_of_the_first_row_have_no_dated_gap(db, second) -> None:
+    conn, _ = db
+    await _import(conn, build_statement([(at(1, 0), "DIRECT DEBIT", "10.00", "0.00")], opening="100.00"))
+    later = build_statement([(at(1, 0, 0, second), "DIRECT DEBIT", "10.00", "0.00")], opening="200.00")
+    result = await _import(conn, later)
+    assert result.history_segments == 2 and result.gaps == []
+    preview = await bank_import_service.preview_history(conn, later)
+    assert preview["history_segments"] == 2 and preview["gaps"] == []
+
+
 async def test_preview_identifies_exact_stored_occurrences_and_latest_upload_without_writing(
     db, monkeypatch
 ):
@@ -1193,6 +1218,7 @@ async def test_preview_identifies_exact_stored_occurrences_and_latest_upload_wit
         assert result == {
             "stored": {"rows": expected_count, "uploaded_at": stamp, "uploaded_by": who},
             "company": owner,
+            "history_segments": 1,
             "gaps": [],
         }
         assert await _counts(conn) == before

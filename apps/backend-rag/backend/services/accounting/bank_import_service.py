@@ -90,15 +90,17 @@ async def _history(conn: Any, account: str) -> tuple[int, list[dict[str, str]]]:
         )
         SELECT posted_at, sum(level - earlier_peak)::int AS heads,
                (SELECT max(t.posted_at) FROM bank_transactions t
-                WHERE t.bank_account_id = $1 AND t.posted_at < levels.posted_at) AS previous
+                WHERE t.bank_account_id = $1 AND t.posted_at < levels.posted_at - $2::interval) AS previous
         FROM levels WHERE level > earlier_peak GROUP BY posted_at ORDER BY posted_at
         """,
         account,
+        TIMESTAMP_JITTER,
     )
     segments = max(1, sum(row["heads"] for row in heads))
     gaps = [
         {"after": row["previous"].isoformat(), "before": row["posted_at"].isoformat()}
         for row in heads[1:]
+        if row["previous"] is not None
     ]
     return segments, gaps
 
@@ -120,7 +122,7 @@ async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, An
             account, [t.posted_at for t in txns], [t.debit for t in txns],
             [t.credit for t in txns], [t.balance for t in txns], _ordinals(txns),
         )
-        _, gaps = await _history(conn, account)
+        segments, gaps = await _history(conn, account)
     return {
         "company": statement_company(account),
         "stored": {
@@ -129,6 +131,7 @@ async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, An
             "uploaded_by": latest["uploaded_by"] if latest and latest["uploaded_by"] != "unknown" else None,
         },
         "gaps": gaps,
+        "history_segments": segments,
     }
 
 

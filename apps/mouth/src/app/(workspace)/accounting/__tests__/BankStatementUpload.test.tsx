@@ -57,6 +57,7 @@ describe("BankStatementUpload", () => {
   const company = { key: "sample", name: "Sample Company" };
   const gap = { after: "2026-11-25T16:05:00", before: "2026-11-26T11:58:00" };
   const missing = "Missing from this account's history: nothing between Wed 25 Nov 16:05 and Thu 26 Nov 11:58. Download that period from the bank and upload it.";
+  const undated = "Part of this account's history is missing. Download the full period from the bank and upload it.";
 
   it("U0: the input takes a PDF as well as a CSV, a PDF is previewed like a CSV, and the page names the formats", async () => {
     preview.mockResolvedValue(previewFixture());
@@ -197,9 +198,11 @@ describe("BankStatementUpload", () => {
         }),
       );
       const onImported = vi.fn();
+      const onRecognised = vi.fn();
       render(
         <BankStatementUpload
           onImported={onImported}
+          onRecognised={onRecognised}
           selectedCompany={{ key: "second", company_name: "Second Company" }}
         />,
       );
@@ -221,7 +224,8 @@ describe("BankStatementUpload", () => {
       );
       expect(screen.getAllByText(/^Missing from this account/)).toHaveLength(3);
       expect(screen.getByText("and 2 more")).toBeVisible();
-      expect(onImported).toHaveBeenCalledExactlyOnceWith("sample");
+      expect(onRecognised).toHaveBeenCalledExactlyOnceWith("sample");
+      expect(onImported).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(screen.queryByText(/Already in Kita/)).toBeNull();
       expect(doImport).not.toHaveBeenCalled();
@@ -243,8 +247,8 @@ describe("BankStatementUpload", () => {
           },
         }),
       );
-      const onImported = vi.fn();
-      render(<BankStatementUpload onImported={onImported} />);
+      const onRecognised = vi.fn();
+      render(<BankStatementUpload onImported={vi.fn()} onRecognised={onRecognised} />);
       choose(csv());
       expect(
         await screen.findByText(
@@ -256,7 +260,7 @@ describe("BankStatementUpload", () => {
           "This account is not one of the four company accounts: it is kept under Other.",
         ),
       ).toBeVisible();
-      expect(onImported).toHaveBeenCalledExactlyOnceWith(null);
+      expect(onRecognised).toHaveBeenCalledExactlyOnceWith(null);
     } finally {
       vi.useRealTimers();
     }
@@ -289,7 +293,7 @@ describe("BankStatementUpload", () => {
     });
     expect(
       screen.getByText("2 new transactions, 1 already in Kita."),
-    ).toBeVisible();
+    ).toHaveClass("text-sm");
     expect(screen.getByText("Statement of Sample Company.")).toBeVisible();
     fireEvent.click(btn);
     expect(
@@ -307,6 +311,7 @@ describe("BankStatementUpload", () => {
     delete old.company;
     delete old.stored;
     delete old.gaps;
+    delete old.history_segments;
     preview.mockResolvedValue(old as ReturnType<typeof previewFixture>);
     const done = importFixture();
     const outcome: Partial<(typeof done)["import"]> = done.import;
@@ -323,7 +328,60 @@ describe("BankStatementUpload", () => {
     expect(screen.queryByText(/statement of|kept under other/i)).toBeNull();
     await screen.findByText("3 transactions added.");
     expect(screen.queryByText(/missing from this account/i)).toBeNull();
-    expect(onImported).toHaveBeenCalledExactlyOnceWith(null);
+    expect(onImported).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it("recognises a stored preview with no company field and explains an undated gap", async () => {
+    const report = previewFixture({
+      stored: { rows: 3, uploaded_at: null, uploaded_by: null },
+      history_segments: 2,
+    });
+    delete report.company;
+    preview.mockResolvedValue(report);
+    const onRecognised = vi.fn();
+    render(<BankStatementUpload onImported={vi.fn()} onRecognised={onRecognised} />);
+    choose(csv());
+    expect(await screen.findByText(undated)).toBeVisible();
+    expect(onRecognised).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it("uses the import's history count for an undated gap", async () => {
+    preview.mockResolvedValue(previewFixture());
+    doImport.mockResolvedValue(importFixture({ history_segments: 2 }));
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    fireEvent.click(await screen.findByRole("button", { name: "Import 3 transactions" }));
+    expect(await screen.findByText(undated)).toBeVisible();
+  });
+
+  it("says nothing about missing history before the import that may complete it, and names an undated hole beside a dated one", async () => {
+    preview.mockResolvedValue(previewFixture({ history_segments: 2 }));
+    doImport.mockResolvedValue(
+      importFixture({ history_segments: 3, gaps: [gap] }),
+    );
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    const start = await screen.findByRole("button", {
+      name: "Import 3 transactions",
+    });
+    expect(screen.queryByText(undated)).toBeNull();
+    fireEvent.click(start);
+    expect(await screen.findByText(undated)).toBeVisible();
+    expect(screen.getByText(missing)).toBeVisible();
+  });
+
+  it("rejects a fully stored file with a broken balance", async () => {
+    preview.mockResolvedValue(previewFixture({
+      balance_check: { ok: false, mismatch_positions: [2] },
+      stored: { rows: 3, uploaded_at: null, uploaded_by: null },
+    }));
+    const onRecognised = vi.fn();
+    render(<BankStatementUpload onImported={vi.fn()} onRecognised={onRecognised} />);
+    choose(csv());
+    expect(await screen.findByRole("alert")).toHaveTextContent(/running balance does not add up/i);
+    expect(screen.queryByText(/already in Kita/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /import/i })).toBeDisabled();
+    expect(onRecognised).not.toHaveBeenCalled();
   });
 
   it("U4: a preview error shows a plain sentence, toasts, and re-enables the input", async () => {

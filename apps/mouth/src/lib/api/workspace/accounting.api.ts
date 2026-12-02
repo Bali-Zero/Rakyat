@@ -451,7 +451,8 @@ type StatementCompany = { key: string; name: string } | null;
 type StatementGap = { after: string; before: string };
 
 export interface BankStatementPreview extends StatementReport {
-  company: StatementCompany;
+  company?: StatementCompany;
+  history_segments?: number;
   stored: {
     rows: number;
     uploaded_at: string | null;
@@ -461,7 +462,7 @@ export interface BankStatementPreview extends StatementReport {
 }
 
 export interface BankStatementImportOutcome {
-  company: StatementCompany;
+  company?: StatementCompany;
   gaps: StatementGap[];
   statement_id: number | null;
   rows_inserted: number;

@@ -13,6 +13,7 @@ export const previewFixture = (
   period: { first: "2026-01-02", last: "2026-01-30" },
   row_count: 3,
   company: null,
+  history_segments: 1,
   stored: { rows: 0, uploaded_at: null, uploaded_by: null },
   gaps: [],
   opening_balance: "1000000.00",
