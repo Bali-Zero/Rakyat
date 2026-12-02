@@ -9,14 +9,21 @@ and is the same for a closed practice. A link is listed only when it is active, 
 a switched-off question and its target group holds an active type. ``asked_by_links`` tells the
 situation write that a LISTED link asks a question about this type (the same selection), so the
 question may be answered where the card has no row for it.
+
+A person may also decide about a listed link on one practice ("later" or "not needed", D5b-A):
+a note for people, stored in ``practice_link_decisions``, that changes nothing else. The read
+shows it; ``decide_link`` and ``clear_decision`` write it, the first only on a link the read lists.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import asyncpg
+
+from backend.services.crm.card_documents import _is_closed
 
 # The two conditions that hide an active link, written once for the read and for the write: a
 # condition on a switched-off question, and a target group with no active practice type.
@@ -32,7 +39,7 @@ _TARGET_HAS_ACTIVE_TYPE = """EXISTS (
 )"""
 
 _LINKS_SQL = f"""
-SELECT l.id, l.to_group, g.label AS to_label, l.one_per, l.period, l.earliest,
+SELECT l.id, l.from_group, l.to_group, g.label AS to_label, l.one_per, l.period, l.earliest,
        l.needs_document_type, l.reason, l.source
 FROM service_links l
 JOIN service_group_members m ON m.group_key = l.from_group AND m.practice_type_id = $1
@@ -66,6 +73,44 @@ ORDER BY sort_order
 
 _ANSWERS_SQL = "SELECT key, value, source FROM practice_situation WHERE practice_id = $1"
 
+_DECISIONS_SQL = """
+SELECT link_id, state, reason, decided_by, decided_at
+FROM practice_link_decisions
+WHERE practice_id = $1
+"""
+
+# "The read lists this link for this type": the same selection as _LINKS_SQL, by its own fragments.
+_LISTED_SQL = f"""
+SELECT EXISTS (
+    SELECT 1
+    FROM service_links l
+    JOIN service_group_members m ON m.group_key = l.from_group AND m.practice_type_id = $1
+    WHERE l.id = $2 AND l.active AND {_NO_SWITCHED_OFF_QUESTION} AND {_TARGET_HAS_ACTIVE_TYPE}
+)
+"""
+
+_UPSERT_DECISION_SQL = """
+INSERT INTO practice_link_decisions (practice_id, link_id, state, reason, decided_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (practice_id, link_id) DO UPDATE
+SET state = EXCLUDED.state, reason = EXCLUDED.reason,
+    decided_by = EXCLUDED.decided_by, decided_at = now()
+"""
+
+_DELETE_DECISION_SQL = "DELETE FROM practice_link_decisions WHERE practice_id = $1 AND link_id = $2"
+
+DECISION_STATES = ("later", "not_needed")
+
+
+class LinkRefused(Exception):
+    """A decision the service will not take: ``code`` for the route, ``message`` for the person."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 _ASKED_SQL = f"""
 SELECT EXISTS (
     SELECT 1
@@ -90,16 +135,32 @@ async def asked_by_links(conn: asyncpg.Connection, practice_type_id: int | None,
     return bool(await conn.fetchval(_ASKED_SQL, practice_type_id, key))
 
 
-async def leads_to_for_practice(conn: asyncpg.Connection, practice_id: int) -> dict | None:
+async def leads_to_for_practice(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    *,
+    can_act: Callable[[str | None, str | None], bool] | None = None,
+) -> dict | None:
     """The links of the practice's service and what is still unknown about them; None when no
-    such practice."""
+    such practice.
+
+    ``closed`` is true for a completed or cancelled practice. ``can_act`` says whether the caller
+    may decide on this practice: the caller passes the very function its write routes use for
+    access, called here with the creator and the assignee of the row this read has (False when
+    none is given). A decision is shown on its link, ``null`` when there is none.
+    """
     practice = await conn.fetchrow(
-        "SELECT practice_type_id FROM practices WHERE id = $1", practice_id
+        "SELECT practice_type_id, status, created_by, assigned_to FROM practices WHERE id = $1",
+        practice_id,
     )
     if practice is None:
         return None
     type_id = practice["practice_type_id"]
-    empty: dict[str, list] = {"questions": [], "links": []}
+    top = {
+        "closed": _is_closed(practice["status"]),
+        "can_act": bool(can_act and can_act(practice["created_by"], practice["assigned_to"])),
+    }
+    empty: dict[str, Any] = {"questions": [], "links": [], **top}
     if type_id is None:
         return empty
 
@@ -117,6 +178,7 @@ async def leads_to_for_practice(conn: asyncpg.Connection, practice_id: int) -> d
             {"id": line["id"], "code": line["code"], "name": line["name"]}
         )
 
+    decisions = {r["link_id"]: r for r in await conn.fetch(_DECISIONS_SQL, practice_id)}
     given = {r["key"]: r for r in await conn.fetch(_ANSWERS_SQL, practice_id)}
     confirmed = {key: r["value"] for key, r in given.items() if r["source"] == "confirmed"}
 
@@ -129,9 +191,11 @@ async def leads_to_for_practice(conn: asyncpg.Connection, practice_id: int) -> d
         )
         waits_for = [c["key"] for c in its_conditions if c["key"] not in confirmed]
         applies = "no" if outside else ("unknown" if waits_for else "yes")
+        decided = decisions.get(row["id"])
         links.append(
             {
                 "id": row["id"],
+                "from_group": row["from_group"],
                 "to": {
                     "key": row["to_group"],
                     "label": row["to_label"],
@@ -145,6 +209,17 @@ async def leads_to_for_practice(conn: asyncpg.Connection, practice_id: int) -> d
                 "source": row["source"],
                 "applies": applies,
                 "waits_for": waits_for,
+                "conditions": [
+                    {"key": c["key"], "answers": list(c["answers"])} for c in its_conditions
+                ],
+                "decision": None
+                if decided is None
+                else {
+                    "state": decided["state"],
+                    "reason": decided["reason"],
+                    "decided_by": decided["decided_by"],
+                    "decided_at": decided["decided_at"].isoformat(),
+                },
                 "_keys": [c["key"] for c in its_conditions],
             }
         )
@@ -166,4 +241,42 @@ async def leads_to_for_practice(conn: asyncpg.Connection, practice_id: int) -> d
             )
     for link in links:
         del link["_keys"]
-    return {"questions": questions, "links": links}
+    return {"questions": questions, "links": links, **top}
+
+
+async def decide_link(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    link_id: int,
+    state: str,
+    reason: str | None,
+    decided_by: str,
+) -> None:
+    """Write the decision of one practice on one link, exactly as given (an upsert).
+
+    Refusals, in this order: ``practice_not_found``, ``practice_closed``, ``link_not_available``
+    (the read does not list this link for this practice), ``reason_required`` (``not_needed``
+    without a reason). The reason is trimmed; blank means none. The caller holds the practice lock.
+    """
+    practice = await conn.fetchrow(
+        "SELECT practice_type_id, status FROM practices WHERE id = $1", practice_id
+    )
+    if practice is None:
+        raise LinkRefused("practice_not_found", "Practice not found")
+    if _is_closed(practice["status"]):
+        raise LinkRefused(
+            "practice_closed", "This practice is closed: no decision can be recorded."
+        )
+    type_id = practice["practice_type_id"]
+    if type_id is None or not await conn.fetchval(_LISTED_SQL, type_id, link_id):
+        raise LinkRefused("link_not_available", "This service is not offered for this practice.")
+    cleaned = (reason or "").strip() or None
+    if state == "not_needed" and cleaned is None:
+        raise LinkRefused("reason_required", "Say why this is not needed.")
+    await conn.execute(_UPSERT_DECISION_SQL, practice_id, link_id, state, cleaned, decided_by)
+
+
+async def clear_decision(conn: asyncpg.Connection, practice_id: int, link_id: int) -> None:
+    """Take a decision back. A missing decision, a link that is no longer listed, an unknown link
+    and a closed practice are all fine: a decision can always be taken back."""
+    await conn.execute(_DELETE_DECISION_SQL, practice_id, link_id)

@@ -17,7 +17,14 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
@@ -99,7 +106,12 @@ from backend.services.crm.practice_subject_company import (
     subject_of_practice,
 )
 from backend.services.crm.service_cards import seed_required_documents_from_card
-from backend.services.crm.service_links import leads_to_for_practice
+from backend.services.crm.service_links import (
+    LinkRefused,
+    clear_decision,
+    decide_link,
+    leads_to_for_practice,
+)
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
 from backend.services.invoicing.client_email_outcome import (
@@ -3881,14 +3893,19 @@ async def delete_practice_subject_company(
 @router.get("/{practice_id}/leads-to")
 async def get_practice_leads_to(
     practice_id: int = Path(..., gt=0),
-    current_user: dict = Depends(process_session),
+    session_user: dict = Depends(process_session),
+    current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
-    """The services this practice may lead to, and what is still unknown about each (staff)."""
+    """The services this practice may lead to, what is still unknown about each and the decision
+    taken on it (staff). ``can_act`` says whether the caller passes the access check of the
+    decision writes below; ``closed`` whether the practice is completed or cancelled."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, current_user)
-            leads_to = await leads_to_for_practice(conn, practice_id)
+            await require_visible_process(conn, practice_id, session_user)
+            leads_to = await leads_to_for_practice(
+                conn, practice_id, can_act=_may_decide_on(current_user)
+            )
             if leads_to is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
             return leads_to
@@ -3896,6 +3913,104 @@ async def get_practice_leads_to(
         raise
     except Exception as e:
         logger.error("Failed to get practice leads-to: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+def _may_decide_on(current_user: dict[str, Any]):
+    """The access check of the decision writes (admin, creator or assignee), as a function of the
+    creator and the assignee of a practice: the same derivation `_practice_locked_for_write` uses."""
+
+    def may(created_by: str | None, assigned_to: str | None) -> bool:
+        is_admin, created, assigned = _practice_ownership_flags(
+            current_user, created_by, assigned_to
+        )
+        return is_admin or created or assigned
+
+    return may
+
+
+class LinkDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["later", "not_needed"]
+    reason: str | None = Field(default=None, max_length=500)
+
+
+DECISION_DENIAL = "You don't have permission to decide for this practice"
+
+
+@router.put(
+    "/{practice_id}/leads-to/{link_id}/decision", dependencies=[Depends(visible_process_target)]
+)
+async def put_practice_link_decision(
+    practice_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0),
+    payload: LinkDecision = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Say "later" or "not needed" about a service this practice may lead to (admin, creator or
+    assignee). The practice is locked before access is decided, as for an answer. Answers with the
+    read, computed in the same transaction."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn, practice_id, current_user, session_user, DECISION_DENIAL
+            ):
+                try:
+                    await decide_link(
+                        conn,
+                        practice_id,
+                        link_id,
+                        payload.state,
+                        payload.reason,
+                        current_user.get("email", "system"),
+                    )
+                except LinkRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
+                return await leads_to_for_practice(
+                    conn, practice_id, can_act=_may_decide_on(current_user)
+                )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decide on a practice link: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete(
+    "/{practice_id}/leads-to/{link_id}/decision", dependencies=[Depends(visible_process_target)]
+)
+async def delete_practice_link_decision(
+    practice_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take a decision back (admin, creator or assignee). Always fine, even on a closed practice
+    or for a link that is no longer listed. Answers with the read."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn, practice_id, current_user, session_user, DECISION_DENIAL
+            ):
+                await clear_decision(conn, practice_id, link_id)
+                return await leads_to_for_practice(
+                    conn, practice_id, can_act=_may_decide_on(current_user)
+                )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to take back a practice link decision: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

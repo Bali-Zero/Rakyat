@@ -531,6 +531,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_link_decision",
+   "target": "logger.error",
+   "message": "'Failed to take back a practice link decision: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "delete_practice_subject_company",
    "target": "logger.info",
    "message": "'Practice %s subject company cleared'",
@@ -702,6 +713,17 @@
    "function": "post_practice_case",
    "target": "logger.error",
    "message": "'Failed to write the practice case: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_link_decision",
+   "target": "logger.error",
+   "message": "'Failed to decide on a practice link: %s'",
    "args": [
     "type(e).__name__"
    ],

@@ -86,7 +86,7 @@ class World:
         self.auth_type: str | None = None
         self.order: list[str] = []
 
-        async def service(conn: Any, practice_id: int) -> Any:
+        async def service(conn: Any, practice_id: int, **kwargs: Any) -> Any:
             self.order.append("read")
             return self.result
 
@@ -187,4 +187,9 @@ def test_the_route_is_a_staff_route_only() -> None:
         if "leads-to" in getattr(route, "path", "")
         for method in route.methods
     }
-    assert staff == {("GET", "/api/crm/practices/{practice_id}/leads-to")}
+    base = "/api/crm/practices/{practice_id}/leads-to"
+    assert staff == {
+        ("GET", base),
+        ("PUT", base + "/{link_id}/decision"),
+        ("DELETE", base + "/{link_id}/decision"),
+    }
