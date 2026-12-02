@@ -75,26 +75,35 @@ tags:
 canonicalUrl: "https://balizero.com/digital-nomad/bali-digital-nomad-guide"
 ogImage: "/static/insights/lifestyle/bali-nomad.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "30343be64b27afc428fbe60b20e560c6050e6e32d3aef32263d795a10c6d1b38"
+source_sha256: "c5729f083fb26c74bdc13c2a2bea58c337fb44d743b0a47c25049a4fa2325ac5"
 ---
+
+import {
+  DecisionTree,
+  ComparisonTable,
+  Calculator,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Panduan Digital Nomad Bali 2026: Semua yang Anda Butuhkan
 
-Bali tetap menjadi salah satu tujuan digital nomad terbaik di dunia. Berikut adalah panduan lengkap untuk tinggal dan bekerja secara remote di Pulau Dewata.
+Bali tetap menjadi salah satu destinasi digital nomad terbaik di dunia. Berikut panduan lengkap Anda untuk tinggal dan bekerja jarak jauh di Pulau Dewata.
 
 ## Mengapa Bali?
 
-<InfoCard variant="note" title="Daya Tarik Bali">
+<InfoCard variant="note" title="Bali's Appeal">
 **Apa yang membuat Bali istimewa bagi para nomad:**
 
 - Biaya hidup terjangkau
-- Cuaca bagus sepanjang tahun
+- Cuaca yang bagus sepanjang tahun
 - Ruang coworking yang sangat baik
 - Komunitas nomad yang dinamis
 - Internet yang andal (di area wisata)
 - Lingkungan yang indah
 - Pilihan gaya hidup sehat
-- Zona waktu cocok untuk banyak pasar
+- Zona waktu yang cocok untuk banyak pasar
 
 Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
 
@@ -105,25 +114,25 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
 ## Pilih Basis Anda
 
 <DecisionTree
-  title="Di Mana di Bali?"
-  description="Temukan area ideal Anda"
+  title="Where in Bali?"
+  description="Find your ideal area"
   nodes={[
     {
       id: "start",
-      question: "Apa 'vibe' Anda?",
+      question: "What's your vibe?",
       options: [
-        { label: "Sosial, malam hari, pantai", next: "party" },
-        { label: "Alam, yoga, spiritualitas", next: "spiritual" },
-        { label: "Selancar, kebugaran, komunitas", next: "surf" },
-        { label: "Tenang, lokal, otentik", next: "quiet" },
+        { label: "Social, nightlife, beach", next: "party" },
+        { label: "Nature, yoga, spirituality", next: "spiritual" },
+        { label: "Surfing, fitness, community", next: "surf" },
+        { label: "Quiet, local, authentic", next: "quiet" },
       ],
     },
     {
       id: "party",
-      question: "Tingkat anggaran?",
+      question: "Budget level?",
       options: [
-        { label: "Hemat", next: "kuta" },
-        { label: "Menengah dan ke atas", next: "seminyak" },
+        { label: "Budget-conscious", next: "kuta" },
+        { label: "Mid-range and up", next: "seminyak" },
       ],
     },
     {
@@ -131,7 +140,7 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
       result: {
         title: "Ubud",
         description:
-          "Jantung budaya Bali. Sawah terasering, yoga, makanan sehat, dunia seni. Tempo lebih lambat, alam, retreat. Harga moderat. Cocok untuk tinggal lama.",
+          "Cultural heart of Bali. Rice terraces, yoga, healthy food, art scene. Slower pace, nature, retreats. Moderate prices. Good for longer stays.",
       },
     },
     {
@@ -139,15 +148,15 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
       result: {
         title: "Canggu",
         description:
-          "Ibukota digital nomad Bali. Coworking bagus, tempat selancar, kebugaran. Ramai tapi tidak menindas. Tempat di mana kebanyakan nomad berakhir.",
+          "Digital nomad capital of Bali. Great coworking, surf breaks, fitness scene. Buzzing but not overwhelming. Where most nomads end up.",
       },
     },
     {
       id: "quiet",
-      question: "Pantai atau pegunungan?",
+      question: "Beach or mountains?",
       options: [
-        { label: "Pantai", next: "sanur" },
-        { label: "Pegunungan/Dingin", next: "munduk" },
+        { label: "Beach", next: "sanur" },
+        { label: "Mountains/Cooler", next: "munduk" },
       ],
     },
     {
@@ -155,7 +164,7 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
       result: {
         title: "Kuta/Legian",
         description:
-          "Ramah anggaran, dekat dengan bandara, banyak pilihan. Ramai dan penuh wisatawan tapi murah. Bagus untuk tinggal singkat.",
+          "Budget-friendly, close to airport, lots of options. Busy and touristy but affordable. Good for short stays.",
       },
     },
     {
@@ -163,7 +172,7 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
       result: {
         title: "Seminyak",
         description:
-          "Area pantai kelas atas. Toko kelontong, restoran, klub pantai. Harga lebih tinggi tapi lebih elegan. Bagus bagi mereka yang menginginkan kenyamanan.",
+          "Upscale beach area. Boutiques, restaurants, beach clubs. Higher prices but more refined. Good for those wanting comfort.",
       },
     },
     {
@@ -171,15 +180,15 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
       result: {
         title: "Sanur",
         description:
-          "Kota pantai santai. Lebih tenang, orang-orang tua, air tenang. Bagus untuk kerja fokus. Kehadiran nomad yang berkembang. Harga bagus.",
+          "Relaxed beach town. Quieter, older crowd, calm waters. Good for focus work. Growing nomad presence. Good value.",
       },
     },
     {
       id: "munduk",
       result: {
-        title: "Bali Utara (Munduk/Sidemen)",
+        title: "North Bali (Munduk/Sidemen)",
         description:
-          "Area pegunungan, iklim sejuk, sawah terasering, air terjun. Sangat damai. Infrastruktur terbatas tapi membaik. Untuk mereka yang mencari kesunyian.",
+          "Mountain areas, cooler climate, rice terraces, waterfalls. Very peaceful. Limited infrastructure but improving. For those seeking solitude.",
       },
     },
   ]}
@@ -190,63 +199,63 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
 ## Perbandingan Area
 
 <ComparisonTable
-  title="Area Nomad Bali"
-  description="Bandingkan pilihan Anda"
+  title="Bali Nomad Areas"
+  description="Compare your options"
   items={[
     {
       name: "Canggu",
-      subtitle: "Pusat nomad",
+      subtitle: "Nomad central",
       values: {
-        Coworking: "Sangat Baik (10+)",
-        Internet: "Baik hingga Sangat Bagus",
-        Cost: "IDR 15-30M/bulan",
-        Vibe: "Sosial, aktif",
-        "Best for": "Pencari komunitas",
+        Coworking: "Excellent (10+)",
+        Internet: "Good to great",
+        Cost: "IDR 15-30M/month",
+        Vibe: "Social, active",
+        "Best for": "Community seekers",
       },
       highlight: true,
     },
     {
       name: "Ubud",
-      subtitle: "Hub budaya",
+      subtitle: "Cultural hub",
       values: {
-        Coworking: "Baik (5-6)",
-        Internet: "Baik",
-        Cost: "IDR 12-25M/bulan",
-        Vibe: "Damai, spiritual",
-        "Best for": "Fokus wellness",
+        Coworking: "Good (5-6)",
+        Internet: "Good",
+        Cost: "IDR 12-25M/month",
+        Vibe: "Peaceful, spiritual",
+        "Best for": "Wellness focus",
       },
     },
     {
       name: "Seminyak",
-      subtitle: "Pantai kelas atas",
+      subtitle: "Upscale beach",
       values: {
-        Coworking: "Terbatas",
-        Internet: "Baik",
-        Cost: "IDR 20-40M/bulan",
-        Vibe: "Elegan, makan-minum",
-        "Best for": "Pencari kenyamanan",
+        Coworking: "Limited",
+        Internet: "Good",
+        Cost: "IDR 20-40M/month",
+        Vibe: "Polished, dining",
+        "Best for": "Comfort seekers",
       },
     },
     {
       name: "Sanur",
-      subtitle: "Pantai tenang",
+      subtitle: "Quiet beach",
       values: {
-        Coworking: "Sedikit",
-        Internet: "Baik",
-        Cost: "IDR 10-20M/bulan",
-        Vibe: "Santai, keluarga",
-        "Best for": "Fokus + kedamaian",
+        Coworking: "Few",
+        Internet: "Good",
+        Cost: "IDR 10-20M/month",
+        Vibe: "Relaxed, family",
+        "Best for": "Focus + peace",
       },
     },
     {
       name: "Uluwatu",
-      subtitle: "Surga selancar",
+      subtitle: "Surf haven",
       values: {
-        Coworking: "Berkembang",
-        Internet: "Berbeda-beda",
-        Cost: "IDR 15-35M/bulan",
-        Vibe: "Selancar, di tebing",
-        "Best for": "Pecinta selancar",
+        Coworking: "Growing",
+        Internet: "Variable",
+        Cost: "IDR 15-35M/month",
+        Vibe: "Surfy, cliff-top",
+        "Best for": "Surfers",
       },
     },
   ]}
@@ -257,17 +266,17 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
 ## Anggaran Bulanan
 
 <Calculator
-  title="Anggaran Bulanan Bali"
-  description="Estimasi biaya Anda"
+  title="Bali Monthly Budget"
+  description="Estimate your costs"
   fields={[
     {
       id: "lifestyle",
-      label: "Gaya Hidup",
+      label: "Lifestyle",
       type: "select",
       options: [
-        { value: "budget", label: "Hemat (kamar dasar, makanan lokal)" },
-        { value: "mid", label: "Menengah (villa bagus, campuran makan)" },
-        { value: "comfort", label: "Nyaman (villa kolam renang, restoran)" }
+        { value: "budget", label: "Budget (basic room, local food)" },
+        { value: "mid", label: "Mid-range (nice villa, mix of eating)" },
+        { value: "comfort", label: "Comfortable (pool villa, restaurants)" }
       ],
       defaultValue: "mid"
     },
@@ -288,8 +297,8 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
       label: "Coworking?",
       type: "select",
       options: [
-        { value: "yes", label: "Ya - langganan bulanan" },
-        { value: "no", label: "Tidak - kerja dari rumah" }
+        { value: "yes", label: "Yes - monthly pass" },
+        { value: "no", label: "No - work from home" }
       ],
       defaultValue: "yes"
     }
@@ -333,15 +342,15 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
     return {
       total: total,
       breakdown: [
-        { label: "Akomodasi", amount: rent },
-        { label: "Makanan & Minuman", amount: foodCost },
-        { label: "Transport (skuter)", amount: transportCost },
-        { label: "Gaya Hidup/hiburan", amount: lifestyleCost },
+        { label: "Accommodation", amount: rent },
+        { label: "Food & drinks", amount: foodCost },
+        { label: "Transport (scooter)", amount: transportCost },
+        { label: "Lifestyle/entertainment", amount: lifestyleCost },
         { label: "Coworking", amount: cowork },
-        { label: "Utilitas & telepon", amount: utilities + phone }
+        { label: "Utilities & phone", amount: utilities + phone }
       ],
       currency: "IDR",
-      note: `~USD ${Math.round(total / 16000).toLocaleString()}/bulan`
+      note: `~USD ${Math.round(total / 16000).toLocaleString()}/month`
     };
 
 }}
@@ -353,22 +362,28 @@ Lebih dari 100.000 digital nomad menjadikan Bali rumah mereka.
 
 ### Visa Terbaik untuk Nomad
 
-| Visa          | Durasi           | Cocok Untuk         |
+| Visa          | Durasi           | Terbaik Untuk       |
 | ------------- | ---------------- | ------------------- |
-| VOA           | 30+30 hari       | Tinggal singkat     |
+| VOA           | 30+30 hari       | Masa tinggal singkat |
 | E33G          | Hingga 1 tahun   | Visa Digital Nomad  |
 | Second Home   | 5 tahun          | Jangka panjang, kaya |
-| Remote Worker | Kategori khusus  | Kerja remote        |
+| Remote Worker | Kategori khusus  | Bekerja jarak jauh  |
 
-<InfoCard variant="tip" title="Strategi Visa">
-**Pendekatan nomad umum:**
+<InfoCard variant="tip" title="Visa Strategy">
+**Pendekatan nomad yang umum:**
 
 1. Masuk dengan VOA (30 hari)
 2. Perpanjang sekali (+30 hari)
-3. Jika tinggal lebih lama, keluar ke Singapura
-4. Kembali dengan VOA baru atau ajukan E33G Digital Nomad Visa
+3. Jika tinggal lebih lama, keluar ke Singapore
+4. Kembali dengan VOA baru atau ajukan Visa Digital Nomad E33G
 
-Banyak nomad melakukan "visa run" setiap 60 hari atau mendapatkan E33G Digital Nomad Visa untuk tinggal jangka panjang.
+Banyak nomad melakukan "visa run" setiap 60 hari atau mendapatkan Visa Digital Nomad E33G untuk masa tinggal jangka panjang.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Need your visa or KITAS handled?">
+
+Pengajuan dan dokumen terkaitnya merupakan bagian dari layanan visa kami. [Lihat layanan visa dan KITAS kami](/services/visa).
 
 </InfoCard>
 
@@ -377,75 +392,75 @@ Banyak nomad melakukan "visa run" setiap 60 hari atau mendapatkan E33G Digital N
 ## Persiapan Awal
 
 <Checklist
-  title="Persiapan Nomad Bali"
-  description="Kebutuhan minggu pertama"
+  title="Bali Nomad Setup"
+  description="First week essentials"
   persistKey="bali-setup-checklist"
   items={[
     {
       id: "sim",
-      label: "Dapatkan kartu SIM lokal",
-      description: "Telkomsel atau XL di bandara/toko",
+      label: "Get local SIM card",
+      description: "Telkomsel or XL at airport/shops",
       required: true,
       category: "tech",
     },
     {
       id: "grab",
-      label: "Unduh aplikasi Grab",
-      description: "Untuk transportasi dan pengiriman makanan",
+      label: "Download Grab app",
+      description: "For transport and food delivery",
       required: true,
       category: "apps",
     },
     {
       id: "gojek",
-      label: "Unduh aplikasi GoJek",
-      description: "Transportasi alternatif, makanan, pembayaran",
+      label: "Download GoJek app",
+      description: "Alternative transport, food, payments",
       required: true,
       category: "apps",
     },
     {
       id: "scooter",
-      label: "Sewa atau beli skuter",
-      description: "Esensial untuk berkeliling",
+      label: "Rent or buy scooter",
+      description: "Essential for getting around",
       required: true,
       category: "transport",
     },
     {
       id: "accommodation",
-      label: "Temukan akomodasi jangka panjang",
-      description: "Setelah hotel/Airbnb awal",
+      label: "Find longer-term accommodation",
+      description: "After initial hotel/Airbnb",
       required: true,
       category: "living",
     },
     {
       id: "coworking",
-      label: "Coba ruang coworking",
-      description: "Langganan harian sebelum berkomitmen",
+      label: "Try coworking spaces",
+      description: "Day passes before committing",
       required: false,
       category: "work",
     },
     {
       id: "bank",
-      label: "Pertimbangkan rekening bank lokal",
-      description: "Untuk tinggal lama - membuat hidup lebih mudah",
+      label: "Consider local bank account",
+      description: "For longer stays - makes life easier",
       required: false,
       category: "finance",
     },
     {
       id: "community",
-      label: "Bergabung dengan komunitas nomad",
-      description: "Grup Facebook, pertemuan",
+      label: "Join nomad communities",
+      description: "Facebook groups, meetups",
       required: false,
       category: "social",
     },
   ]}
   categories={[
-    { id: "tech", label: "Teknologi", color: "blue" },
-    { id: "apps", label: "Aplikasi", color: "green" },
-    { id: "transport", label: "Transportasi", color: "amber" },
-    { id: "living", label: "Hidup", color: "purple" },
-    { id: "work", label: "Kerja", color: "cyan" },
-    { id: "finance", label: "Keuangan", color: "red" },
-    { id: "social", label: "Sosial", color: "pink" },
+    { id: "tech", label: "Tech", color: "blue" },
+    { id: "apps", label: "Apps", color: "green" },
+    { id: "transport", label: "Transport", color: "amber" },
+    { id: "living", label: "Living", color: "purple" },
+    { id: "work", label: "Work", color: "cyan" },
+    { id: "finance", label: "Finance", color: "red" },
+    { id: "social", label: "Social", color: "pink" },
   ]}
   showProgress={true}
 />
@@ -454,24 +469,24 @@ Banyak nomad melakukan "visa run" setiap 60 hari atau mendapatkan E33G Digital N
 
 ## Situasi Internet
 
-### Tempat Anda Mendapatkan Internet Bagus
+### Di Mana Anda Akan Mendapatkan Internet yang Baik
 
-| Lokasi              | Kecepatan       | Keandalan        |
-| --------------------- | ----------- | ------------- |
-| Ruang coworking      | 50-200 Mbps | Sangat Baik     |
-| Villa modern         | 20-100 Mbps | Baik            |
-| Kafe (area wisata)   | 10-50 Mbps  | Berbeda-beda    |
-| Area pedesaan        | Berbeda-beda | Kurang andal    |
+| Lokasi                | Kecepatan   | Keandalan          |
+| --------------------- | ----------- | ------------------ |
+| Ruang coworking       | 50-200 Mbps | Sangat baik        |
+| Vila modern           | 20-100 Mbps | Baik               |
+| Kafe (area wisata)    | 10-50 Mbps  | Bervariasi         |
+| Area pedesaan         | Bervariasi  | Kurang andal       |
 
-### Tips untuk Kerja yang Andal
+### Tips untuk Bekerja dengan Andal
 
-| Tips                      | Alasan              |
-| ------------------------ | ---------------- |
-| Coworking untuk panggilan      | Keandalan terbaik |
-| Data seluler cadangan       | Opsi cadangan     |
+| Tips                        | Alasan              |
+| --------------------------- | ------------------- |
+| Coworking untuk panggilan   | Keandalan terbaik   |
+| Data seluler cadangan       | Opsi failover       |
 | Uji sebelum menyewa         | Verifikasi kecepatan |
-| Hindari jam puncak         | Untuk panggilan video |
-| Pilih fiber jika mungkin    | Lebih stabil      |
+| Hindari jam sibuk           | Untuk panggilan video |
+| Pilih fiber jika memungkinkan | Lebih stabil      |
 
 ---
 
@@ -479,104 +494,104 @@ Banyak nomad melakukan "visa run" setiap 60 hari atau mendapatkan E33G Digital N
 
 ### Pilihan Terbaik
 
-| Space          | Area        | Vibe                 |
-| -------------- | ----------- | -------------------- |
-| Dojo           | Canggu      | Besar, sosial, kolam renang |
-| Outpost        | Canggu/Ubud | Profesional, acara   |
-| Hubud          | Ubud        | Pionir, komunitas    |
-| Tropical Nomad | Canggu      | Ramah anggaran       |
-| Livit Hub      | Sanur       | Tenang, fokus        |
+| Ruang         | Area        | Suasana                    |
+| ------------- | ----------- | -------------------------- |
+| Dojo          | Canggu      | Besar, sosial, kolam renang |
+| Outpost       | Canggu/Ubud | Profesional, acara         |
+| Hubud         | Ubud        | Pelopor, komunitas         |
+| Tropical Nomad | Canggu      | Ramah anggaran             |
+| Livit Hub     | Sanur       | Tenang, fokus              |
 
-Langganan bulanan khas: IDR 2-4M (~$125-250)
+Tiket bulanan biasanya: IDR 2-4M (~$125-250)
 
 ---
 
-## Esensi Skuter
+## Hal Penting tentang Skuter
 
-<InfoCard variant="warning" title="Keamanan Skuter">
+<InfoCard variant="warning" title="Scooter Safety">
 **Penting:**
 
-- Perizinan Mengemudi Internasional diperlukan (atau lisensi Indo)
-- Helm selalu (ini hukumnya)
+- International Driving Permit diperlukan (atau SIM Indonesia)
+- Selalu gunakan helm (ini hukum)
 - Asuransi direkomendasikan
-- Hindari berkendara malam mabuk (kecelakaan umum)
+- Hindari berkendara saat mabuk pada malam hari (kecelakaan umum terjadi)
 - Pelajari pola lalu lintas lokal
-- Sewa atau beli jangka panjang
+- Sewa atau beli untuk jangka panjang
 
-Kecelakaan skuter adalah risiko #1 bagi nomad di Bali.
+Kecelakaan skuter adalah risiko nomor satu bagi para nomad di Bali.
 
 </InfoCard>
 
 ### Biaya Skuter
 
-| Opsi         | Biaya          |
-| ------------ | ------------- |
-| Sewa harian  | IDR 70-100K   |
-| Sewa bulanan | IDR 800K-1.5M |
-| Sewa tahunan | IDR 8-15M     |
-| Beli bekas   | IDR 10-20M    |
+| Pilihan        | Biaya         |
+| -------------- | ------------- |
+| Sewa harian    | IDR 70-100K   |
+| Sewa bulanan   | IDR 800K-1.5M |
+| Sewa tahunan   | IDR 8-15M     |
+| Beli bekas     | IDR 10-20M    |
 
 ---
 
-## Kesehatan & Keamanan
+## Kesehatan & Keselamatan
 
 ### Tetap Sehat
 
-| Masalah      | Pencegahan                      |
-| ---------- | ------------------------------- |
-| Bali belly | Makan di tempat bersih, probiotik |
-| Demam Berdarah     | Perlindungan nyamuk             |
-| Matahari        | Tabir surya, hidrasi            |
-| Lalu lintas    | Mengemudi hati-hati, helm         |
-| Air      | Jangan minum air keran           |
+| Masalah    | Pencegahan                         |
+| ---------- | ---------------------------------- |
+| Bali belly | Makan di tempat bersih, probiotik  |
+| Dengue     | Perlindungan dari nyamuk           |
+| Matahari   | Tabir surya, hidrasi               |
+| Lalu lintas | Berkendara hati-hati, helm        |
+| Air        | Jangan minum air keran             |
 
-### Barang Esensial
+### Barang Penting
 
 - Asuransi perjalanan (dapatkan!)
-- P3K dasar
-- Pengusir nyamuk
+- Kotak P3K dasar
+- Obat nyamuk
 - Tabir surya
-- Botol air (isi ulang)
+- Botol air minum (isi ulang)
 
 ---
 
 ## Komunitas & Sosial
 
-## Bertemu Nomad Lain
+### Bertemu Nomad Lain
 
-| Platform         | Penggunaan                                     |
-| ---------------- | ----------------------------------------- |
-| Grup Facebook  | "Digital Nomads Bali", "Canggu Community" |
-| Acara coworking | Lokakarya, jam santai                      |
-| Olahraga           | Klub lari, grup selancar                |
-| Meetup.com       | Berbagai kelompok minat                   |
-| Bumble BFF       | Mencocokkan teman                        |
+| Platform          | Kegunaan                                  |
+| ----------------- | ----------------------------------------- |
+| Grup Facebook     | "Digital Nomads Bali", "Canggu Community" |
+| Acara coworking   | Workshop, happy hour                      |
+| Olahraga          | Klub lari, grup selancar                  |
+| Meetup.com        | Berbagai kelompok minat                   |
+| Bumble BFF        | Mencari teman                             |
 
 ### Kalender Sosial
 
-| Hari              | Acara Umum      |
-| ---------------- | ------------------ |
-| Senin           | Hari pemulihan       |
-| Selasa-Rabu     | Pertemuan, lokakarya |
-| Jumat           | Klub pantai        |
-| Sabtu         | Perjalanan sehari    |
+| Hari             | Acara Umum          |
+| ---------------- | ------------------- |
+| Senin            | Hari pemulihan      |
+| Selasa-Kamis     | Meetup, workshop    |
+| Jumat            | Beach club          |
+| Sabtu            | Perjalanan sehari   |
 | Minggu           | Pantai, brunch      |
 
 ---
 
 ## Tantangan Umum
 
-<InfoCard variant="warning" title="Siapkan Diri">
-**Realita:**
+<InfoCard variant="warning" title="Be Prepared For">
+**Pengecekan realitas:**
 
 - **Visa run** - Setiap 60-180 hari
-- **Pemadaman internet** - Perlu rencana cadangan
-- **Kecelakaan skuter** - Hati-hati
+- **Gangguan internet** - Perlu rencana cadangan
+- **Kecelakaan skuter** - Berhati-hatilah
 - **Jarak dari rumah** - Zona waktu, keluarga
-- **Tantangan produktivitas** - Pantai menggoda
-- **Legalitas jangka panjang** - Tidak secara resmi "diizinkan" bekerja dengan visa wisata
+- **Tantangan produktivitas** - Pantai sangat menggoda
+- **Legalitas jangka panjang** - Secara resmi tidak "diizinkan" bekerja dengan visa turis
 
-Bali menakjubkan, tapi tidak tanpa tantangan.
+Bali luar biasa, tetapi bukan tanpa tantangan.
 
 </InfoCard>
 
@@ -586,27 +601,27 @@ Bali menakjubkan, tapi tidak tanpa tantangan.
 
 ### Keseimbangan Kerja-Hidup
 
-| Praktik             | Manfaat               |
-| -------------------- | --------------------- |
-| Tetapkan jam kerja   | Pertahankan produktivitas |
-| Pisahkan ruang        | Ruang kerja vs santai   |
-| Manajemen zona waktu | Jadwalkan bijak       |
-| Olahraga rutin       | Tetap sehat          |
-| Koneksi komunitas    | Lawan isolasi      |
-| Jelajahi Bali         | Jangan hanya bekerja       |
+| Praktik                 | Manfaat                    |
+| ----------------------- | -------------------------- |
+| Tetapkan jam kerja      | Menjaga produktivitas      |
+| Pisahkan ruang          | Ruang kerja vs bersantai   |
+| Manajemen zona waktu    | Jadwalkan dengan bijak     |
+| Olahraga rutin          | Tetap sehat                |
+| Koneksi komunitas       | Mengatasi isolasi          |
+| Jelajahi Bali           | Jangan hanya bekerja       |
 
 ---
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Digital nomad Bali, remote work Bali, gaya hidup nomad, coworking Bali, tinggal di Bali"
-  placeholder="Tanya tentang kehidupan nomad Bali..."
+  context="Digital nomad Bali, remote work Bali, nomad lifestyle, coworking Bali, living in Bali"
+  placeholder="Ask about Bali nomad life..."
   suggestedQuestions={[
-    "Apa area terbaik untuk pemula?",
-    "Berapa anggaran yang saya butuhkan untuk Bali?",
-    "Apakah legal bekerja dengan visa wisata?",
-    "Bagaimana cara menemukan akomodasi?",
+    "What's the best area for first-timers?",
+    "How much should I budget for Bali?",
+    "Is it legal to work on tourist visa?",
+    "How do I find accommodation?",
   ]}
 />
 
