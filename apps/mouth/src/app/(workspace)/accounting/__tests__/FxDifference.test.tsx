@@ -4,7 +4,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import { ConfirmModal } from "../_components/ConfirmModal";
+import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { OpenedTransfer } from "../_components/OpenedTransfer";
 import {
   fxDifference,
@@ -14,7 +14,13 @@ import {
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { candidate, inboxItem } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
+const toast = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+  toast: vi.fn(),
+  dismiss: vi.fn(),
+  warning: vi.fn(),
+}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -26,9 +32,9 @@ beforeEach(() => vi.clearAllMocks());
 const INVOICE = 2_300_000;
 const BAND = 46_000;
 
-function renderModal(over: Parameters<typeof candidate>[0], amount: number) {
+function renderPanel(over: Parameters<typeof candidate>[0], amount: number) {
   return render(
-    <ConfirmModal
+    <PaymentPanelFixture
       txn={{
         id: 1,
         amount_idr: amount,
@@ -41,27 +47,23 @@ function renderModal(over: Parameters<typeof candidate>[0], amount: number) {
         fx_tolerance_idr: BAND,
         ...over,
       })}
-      onClose={vi.fn()}
-      onConfirmed={vi.fn()}
     />,
   );
 }
 const choose = (name: RegExp) =>
   fireEvent.click(screen.getByRole("radio", { name }));
-const status = () => screen.getByText("New status").nextElementSibling;
-const fxRow = () =>
-  screen.queryByText("FX difference", { selector: "dt" })?.nextElementSibling ??
-  null;
+const status = () => screen.getByTestId("cc-note");
+const fxRow = () => screen.queryByTestId("cc-fx-line");
 const send = async () => {
   fireEvent.click(screen.getByRole("button", { name: /^Confirm / }));
   await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalled());
   return vi.mocked(accountingApi.confirm).mock.calls[0][0];
 };
 
-describe("ConfirmModal inside the FX band", () => {
+describe("PaymentPanelFixture inside the FX band", () => {
   it("an excess is applied whole, paid, with the FX row and no fee", async () => {
-    renderModal({}, INVOICE + 1_459);
-    expect(status()).toHaveTextContent("paid");
+    renderPanel({}, INVOICE + 1_459);
+    expect(status()).toHaveTextContent("Marks the invoice paid");
     expect(fxRow()).toHaveTextContent("+Rp 1.459");
     expect(screen.queryByText(/stays in the inbox/)).toBeNull();
     const body = await send();
@@ -73,10 +75,10 @@ describe("ConfirmModal inside the FX band", () => {
   });
 
   it("the edge of the band is accepted, one rupiah above is not", () => {
-    const { unmount } = renderModal({}, INVOICE + BAND);
-    expect(status()).toHaveTextContent("paid");
+    const { unmount } = renderPanel({}, INVOICE + BAND);
+    expect(status()).toHaveTextContent("Marks the invoice paid");
     unmount();
-    renderModal({}, INVOICE + BAND + 1);
+    renderPanel({}, INVOICE + BAND + 1);
     // above the band the accountant chooses; the extra left in the inbox is one of the answers
     choose(/another invoice/);
     expect(screen.getByTestId("inbox-excess")).toBeInTheDocument();
@@ -84,8 +86,8 @@ describe("ConfirmModal inside the FX band", () => {
   });
 
   it("a shortfall is paid, shown, and no bank fee is sent for it", async () => {
-    renderModal({}, INVOICE - 12_000);
-    expect(status()).toHaveTextContent("paid");
+    renderPanel({}, INVOICE - 12_000);
+    expect(status()).toHaveTextContent("Marks the invoice paid");
     expect(fxRow()).toHaveTextContent("\u2212Rp 12.000");
     const body = await send();
     expect(body).toMatchObject({
@@ -96,21 +98,21 @@ describe("ConfirmModal inside the FX band", () => {
   });
 
   it("a shortfall beyond the band stays partial, no fee", async () => {
-    renderModal({}, INVOICE - BAND - 1);
+    renderPanel({}, INVOICE - BAND - 1);
     choose(/Part payment/);
-    expect(status()).toHaveTextContent("partial");
+    expect(status()).toHaveTextContent("part payment leaves the invoice open");
     expect(fxRow()).toBeNull();
     expect(await send()).not.toHaveProperty("bank_fee_idr");
   });
 
   it("the rounding zone shows no FX row", () => {
-    renderModal({}, INVOICE + 1_000);
-    expect(status()).toHaveTextContent("paid");
+    renderPanel({}, INVOICE + 1_000);
+    expect(status()).toHaveTextContent("Marks the invoice paid");
     expect(fxRow()).toBeNull();
   });
 
   it("net of withholding stays the withholding's: no FX row, no fee", async () => {
-    renderModal({ likely_withheld: true }, INVOICE - 46_000);
+    renderPanel({ likely_withheld: true }, INVOICE - 46_000);
     expect(fxRow()).toBeNull();
     const body = await send();
     expect(body).toMatchObject({
@@ -121,9 +123,9 @@ describe("ConfirmModal inside the FX band", () => {
   });
 
   it("an older backend without the field keeps the 1.000 rounding zone", () => {
-    renderModal({ fx_tolerance_idr: undefined }, INVOICE - 12_000);
+    renderPanel({ fx_tolerance_idr: undefined }, INVOICE - 12_000);
     choose(/Part payment/);
-    expect(status()).toHaveTextContent("partial");
+    expect(status()).toHaveTextContent("part payment leaves the invoice open");
     expect(fxRow()).toBeNull();
   });
 });
@@ -178,20 +180,16 @@ function renderOpened(
       pair={false}
       nothing={false}
       pick={{ txnId: 1, group: "open", candidate: cand }}
-      ignoreForm={null}
-      reasonOk={false}
       locked={false}
       rowError={null}
       onRetry={noop}
       onChooseAnother={noop}
       onPick={noop}
-      onConfirm={noop}
+      onConfirmed={noop}
+      exclusive={(write) => write()}
+      onClassify={noop}
       onLink={noop}
       onSkip={noop}
-      onIgnore={noop}
-      onIgnoreReason={noop}
-      onSendIgnore={noop}
-      onCancelIgnore={noop}
     />,
   );
 }
@@ -259,20 +257,16 @@ function renderRecorded(
       pair={false}
       nothing={false}
       pick={{ txnId: 1, group: "recorded", candidate: cand }}
-      ignoreForm={null}
-      reasonOk={false}
       locked={false}
       rowError={null}
       onRetry={noop}
       onChooseAnother={noop}
       onPick={noop}
-      onConfirm={noop}
+      onConfirmed={noop}
+      exclusive={(write) => write()}
+      onClassify={noop}
       onLink={onLink}
       onSkip={noop}
-      onIgnore={noop}
-      onIgnoreReason={noop}
-      onSendIgnore={noop}
-      onCancelIgnore={noop}
     />,
   );
 }

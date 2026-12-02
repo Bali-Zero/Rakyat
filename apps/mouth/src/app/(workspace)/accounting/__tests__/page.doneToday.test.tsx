@@ -68,7 +68,7 @@ beforeEach(() => {
 describe("AccountingPage Done today", () => {
   it("the cashout view has no Done tab and opening it sends no new done load", async () => {
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByText("No cashout rows yet.")).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("AccountingPage Done today", () => {
     expect(
       await screen.findByRole("tab", { name: /^done today/i }),
     ).toHaveTextContent("0");
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
   });
 
@@ -89,7 +89,7 @@ describe("AccountingPage Done today", () => {
     api.previewBankStatement.mockResolvedValue(previewFixture());
     api.importBankStatement.mockResolvedValue(importFixture());
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     await screen.findByRole("tab", { name: /^done today/i });
     const doneCalls = api.getDoneToday.mock.calls.length;
     const summaryCalls = api.getSummary.mock.calls.length;
@@ -128,7 +128,7 @@ describe("AccountingPage Done today", () => {
   const toUndo = async () => {
     api.getDoneToday.mockResolvedValue(confirmedToday);
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByTestId("cc-tab-done"));
     fireEvent.click(await screen.findByTestId("done-today-undo-5"));
     fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));

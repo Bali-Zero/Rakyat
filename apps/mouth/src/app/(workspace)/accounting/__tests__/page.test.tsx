@@ -107,7 +107,7 @@ beforeEach(() => {
 describe("AccountingPage", () => {
   it("opens on everything since November and offers the three periods in order", async () => {
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     const select = screen.getByLabelText("Period") as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
       "From November 2026",
@@ -125,11 +125,11 @@ describe("AccountingPage", () => {
 
   it("October sends that one month and All dates sends no period", async () => {
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.change(screen.getByLabelText("Period"), {
       target: { value: "october" },
     });
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     const month = { month: "2026-10-01" };
     expect(api.getReconciliationInbox).toHaveBeenLastCalledWith(1000, month);
     expect(api.getCashout).toHaveBeenLastCalledWith({ limit: 200, period: month });
@@ -140,7 +140,7 @@ describe("AccountingPage", () => {
     fireEvent.change(screen.getByLabelText("Period"), {
       target: { value: "archive" },
     });
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getReconciliationInbox).toHaveBeenLastCalledWith(
       1000,
       undefined,
@@ -150,14 +150,14 @@ describe("AccountingPage", () => {
 
   it("86: the control-centre container carries the P2 padding classes", async () => {
     const { container } = render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(container.firstElementChild).toHaveClass("px-4", "pb-2", "pt-1.5");
     expect(container.firstElementChild).not.toHaveClass("p-6");
   });
 
   it("U6: opens on the control centre and can enter and leave cashout", async () => {
     render(<AccountingPage />);
-    expect(await screen.findByText("CONTOH TRANSFER")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", {name:"CONTOH TRANSFER"})).toBeInTheDocument();
     expect(
       screen.getByLabelText(/upload bank statement \(csv or pdf\)/i),
     ).toBeInTheDocument();
@@ -171,7 +171,7 @@ describe("AccountingPage", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Back to reconciliation" }),
     );
-    expect(await screen.findByText("CONTOH TRANSFER")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", {name:"CONTOH TRANSFER"})).toBeInTheDocument();
     expect(api.importBankStatement).not.toHaveBeenCalled();
   });
 
@@ -183,7 +183,7 @@ describe("AccountingPage", () => {
       row(3, {}),
     ]);
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     const cells = async (name: string) =>
       Array.from(
@@ -213,7 +213,7 @@ describe("AccountingPage", () => {
       }),
     ]);
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByText("Income (in)")).toBeInTheDocument();
     expect(screen.getByText("Outgoing (out)")).toBeInTheDocument();
@@ -241,7 +241,7 @@ describe("AccountingPage", () => {
       cashoutRow(2, { direction: "out", type: "manual" }),
     ]);
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     const finalPrice = async (name: string) => {
       const cells = (await screen.findByText(name))
@@ -266,7 +266,7 @@ describe("AccountingPage", () => {
       replaced: 0,
     });
     const { container } = render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     await screen.findByText("No cashout rows yet.");
     const pdf = new File(["x"], "contoh.pdf", { type: "application/pdf" });
@@ -281,7 +281,7 @@ describe("AccountingPage", () => {
     api.previewBankStatement.mockResolvedValue(previewFixture());
     api.importBankStatement.mockResolvedValue(importFixture());
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     const inboxCalls = api.getReconciliationInbox.mock.calls.length;
     const summaryCalls = api.getSummary.mock.calls.length;
 
@@ -310,7 +310,7 @@ describe("AccountingPage", () => {
       justified_total_idr: 0,
     });
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getOutgoings).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("cc-money-out"));
     expect(
@@ -319,7 +319,7 @@ describe("AccountingPage", () => {
     expect(await screen.findByText("Nothing to justify.")).toBeInTheDocument();
     expect(api.getOutgoings).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("back-to-centre"));
-    expect(await screen.findByText("CONTOH TRANSFER")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", {name:"CONTOH TRANSFER"})).toBeInTheDocument();
     expect(screen.queryByTestId("outgoings")).toBeNull();
   });
 });
