@@ -21,6 +21,7 @@ from backend.services.crm.card_documents import (
     practice_card_state,
 )
 from backend.services.crm.service_cards import seeding_armed_for
+from backend.services.crm.service_links import asked_by_links
 
 _ROWS_SQL = """
 SELECT d.document_type, d.label, d.client_text, c.key, c.answers, q.active AS question_active,
@@ -173,7 +174,9 @@ async def answer_situation(
 
     An answer adds, it never removes: no slot is deleted or rewritten here. A slot still pending
     and without a file that a confirmed answer now contradicts is reported in
-    ``no_longer_applies``, nothing more.
+    ``no_longer_applies``, nothing more. A question that a link the leads-to read lists (active,
+    not hidden by a switched-off question or an empty target) asks about the practice's service is
+    accepted as well (D5a): it is stored, and creates a slot only where a card row names it.
     Raises ``CardDocumentRefused`` (codes ``practice_not_found``, ``practice_closed``,
     ``no_card``, ``not_a_question``, ``invalid_answer``) and writes nothing in that case.
     """
@@ -197,12 +200,20 @@ async def answer_situation(
             """,
             practice["practice_type_id"],
         )
-        if card is None or not card["active"] or not seeding_armed_for(card["code"]):
+        usable = card is not None and card["active"] and seeding_armed_for(card["code"])
+        # A question that a link asks about this service may be answered where the card has no
+        # row for it, or no card at all: the answer is stored and creates no slot.
+        asked = await asked_by_links(conn, practice["practice_type_id"], key)
+        if not usable and not asked:
             raise CardDocumentRefused("no_card", "This service has no card in use.")
 
-        rows = await _structured_rows(conn, practice["practice_type_id"], practice_id)
+        rows = (
+            await _structured_rows(conn, practice["practice_type_id"], practice_id)
+            if usable
+            else {}
+        )
         question = await conn.fetchrow(_QUESTION_SQL, key)
-        if question is None or not any(key in row["needs"] for row in rows.values()):
+        if question is None or not (asked or any(key in row["needs"] for row in rows.values())):
             raise CardDocumentRefused(
                 "not_a_question", "The card of this service has no such question."
             )

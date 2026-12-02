@@ -99,6 +99,7 @@ from backend.services.crm.practice_subject_company import (
     subject_of_practice,
 )
 from backend.services.crm.service_cards import seed_required_documents_from_card
+from backend.services.crm.service_links import leads_to_for_practice
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
 from backend.services.invoicing.client_email_outcome import (
@@ -3852,6 +3853,27 @@ async def delete_practice_subject_company(
         raise
     except Exception as e:
         logger.error("Failed to clear the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/{practice_id}/leads-to")
+async def get_practice_leads_to(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The services this practice may lead to, and what is still unknown about each (staff)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            leads_to = await leads_to_for_practice(conn, practice_id)
+            if leads_to is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return leads_to
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice leads-to: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

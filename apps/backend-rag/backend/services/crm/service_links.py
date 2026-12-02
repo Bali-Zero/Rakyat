@@ -1,0 +1,169 @@
+"""What a practice leads to (D5a): the links from the practice's service to other services.
+
+A link joins two groups of practice types (a service is sold as several types), may carry
+conditions (a closed question of ``situation_questions`` and the answers under which it applies,
+all of them have to hold) and is read here against the practice's own answers. Only a CONFIRMED
+answer decides: a link is ``yes`` when every condition has a confirmed answer among its answers,
+``no`` as soon as one confirmed answer is outside them, else ``unknown``. The read writes nothing
+and is the same for a closed practice. A link is listed only when it is active, has no condition on
+a switched-off question and its target group holds an active type. ``asked_by_links`` tells the
+situation write that a LISTED link asks a question about this type (the same selection), so the
+question may be answered where the card has no row for it.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import asyncpg
+
+# The two conditions that hide an active link, written once for the read and for the write: a
+# condition on a switched-off question, and a target group with no active practice type.
+_NO_SWITCHED_OFF_QUESTION = """NOT EXISTS (
+    SELECT 1 FROM service_link_conditions hc
+    JOIN situation_questions hq ON hq.key = hc.key
+    WHERE hc.link_id = l.id AND NOT hq.active
+)"""
+_TARGET_HAS_ACTIVE_TYPE = """EXISTS (
+    SELECT 1 FROM service_group_members tm
+    JOIN practice_types tp ON tp.id = tm.practice_type_id
+    WHERE tm.group_key = l.to_group AND tp.is_active
+)"""
+
+_LINKS_SQL = f"""
+SELECT l.id, l.to_group, g.label AS to_label, l.one_per, l.period, l.earliest,
+       l.needs_document_type, l.reason, l.source
+FROM service_links l
+JOIN service_group_members m ON m.group_key = l.from_group AND m.practice_type_id = $1
+JOIN service_groups g ON g.key = l.to_group
+WHERE l.active AND {_NO_SWITCHED_OFF_QUESTION} AND {_TARGET_HAS_ACTIVE_TYPE}
+ORDER BY l.sort_order, l.id
+"""
+
+_CONDITIONS_SQL = """
+SELECT c.link_id, c.key, c.answers
+FROM service_link_conditions c
+JOIN situation_questions q ON q.key = c.key
+WHERE c.link_id = ANY($1::bigint[])
+ORDER BY q.sort_order, c.key
+"""
+
+_TYPES_SQL = """
+SELECT m.group_key, pt.id, pt.code, pt.name
+FROM service_group_members m
+JOIN practice_types pt ON pt.id = m.practice_type_id
+WHERE m.group_key = ANY($1::text[]) AND pt.is_active
+ORDER BY pt.name, pt.id
+"""
+
+_QUESTIONS_SQL = """
+SELECT key, question, fact_of, answers
+FROM situation_questions
+WHERE active AND key = ANY($1::text[])
+ORDER BY sort_order
+"""
+
+_ANSWERS_SQL = "SELECT key, value, source FROM practice_situation WHERE practice_id = $1"
+
+_ASKED_SQL = f"""
+SELECT EXISTS (
+    SELECT 1
+    FROM service_links l
+    JOIN service_group_members m ON m.group_key = l.from_group AND m.practice_type_id = $1
+    JOIN service_link_conditions c ON c.link_id = l.id
+    WHERE l.active AND {_NO_SWITCHED_OFF_QUESTION} AND {_TARGET_HAS_ACTIVE_TYPE} AND c.key = $2
+)
+"""
+
+
+def _answers_of(raw: Any) -> list[dict]:
+    return json.loads(raw) if isinstance(raw, str) else list(raw)
+
+
+async def asked_by_links(conn: asyncpg.Connection, practice_type_id: int | None, key: str) -> bool:
+    """True when a link the read would list for this type has a condition on this key: active, from
+    a group holding the type, with no condition on a switched-off question and with at least one
+    active type in its target group (the same two filters as ``leads_to_for_practice``)."""
+    if practice_type_id is None:
+        return False
+    return bool(await conn.fetchval(_ASKED_SQL, practice_type_id, key))
+
+
+async def leads_to_for_practice(conn: asyncpg.Connection, practice_id: int) -> dict | None:
+    """The links of the practice's service and what is still unknown about them; None when no
+    such practice."""
+    practice = await conn.fetchrow(
+        "SELECT practice_type_id FROM practices WHERE id = $1", practice_id
+    )
+    if practice is None:
+        return None
+    type_id = practice["practice_type_id"]
+    empty: dict[str, list] = {"questions": [], "links": []}
+    if type_id is None:
+        return empty
+
+    link_rows = await conn.fetch(_LINKS_SQL, type_id)
+    if not link_rows:
+        return empty
+
+    conditions: dict[int, list[asyncpg.Record]] = {}
+    for line in await conn.fetch(_CONDITIONS_SQL, [row["id"] for row in link_rows]):
+        conditions.setdefault(line["link_id"], []).append(line)
+
+    types: dict[str, list[dict]] = {}
+    for line in await conn.fetch(_TYPES_SQL, sorted({row["to_group"] for row in link_rows})):
+        types.setdefault(line["group_key"], []).append(
+            {"id": line["id"], "code": line["code"], "name": line["name"]}
+        )
+
+    given = {r["key"]: r for r in await conn.fetch(_ANSWERS_SQL, practice_id)}
+    confirmed = {key: r["value"] for key, r in given.items() if r["source"] == "confirmed"}
+
+    links = []
+    for row in link_rows:
+        its_conditions = conditions.get(row["id"], [])
+        outside = any(
+            c["key"] in confirmed and confirmed[c["key"]] not in c["answers"]
+            for c in its_conditions
+        )
+        waits_for = [c["key"] for c in its_conditions if c["key"] not in confirmed]
+        applies = "no" if outside else ("unknown" if waits_for else "yes")
+        links.append(
+            {
+                "id": row["id"],
+                "to": {
+                    "key": row["to_group"],
+                    "label": row["to_label"],
+                    "types": types[row["to_group"]],
+                },
+                "one_per": row["one_per"],
+                "period": row["period"],
+                "earliest": row["earliest"],
+                "needs_document_type": row["needs_document_type"],
+                "reason": row["reason"],
+                "source": row["source"],
+                "applies": applies,
+                "waits_for": waits_for,
+                "_keys": [c["key"] for c in its_conditions],
+            }
+        )
+
+    keys = sorted({key for link in links for key in link["_keys"]})
+    questions = []
+    if keys:
+        for question in await conn.fetch(_QUESTIONS_SQL, keys):
+            own = given.get(question["key"])
+            questions.append(
+                {
+                    "key": question["key"],
+                    "question": question["question"],
+                    "fact_of": question["fact_of"],
+                    "answers": _answers_of(question["answers"]),
+                    "value": own["value"] if own else None,
+                    "source": own["source"] if own else None,
+                }
+            )
+    for link in links:
+        del link["_keys"]
+    return {"questions": questions, "links": links}
