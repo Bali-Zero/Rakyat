@@ -379,6 +379,11 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "/api/crm/internal/companies/{company_uuid}/documents/upload",
         "wa-mirror intake standalone company document upload — same X-CRM-Write-Key gate as upsert-by-phone.",
     ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/internal/issued-evisas/reconcile",
+        "WA mirror CRM write key and scope-specific HMAC checked on the signed body.",
+    ),
     # ── BOT-V4 broker: dedicated WA_BROKER_KEY checked in-router ──
     IntentionalPublicMutation(
         "POST",
@@ -746,7 +751,7 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "is a constant-time `hmac.compare_digest` against "
         "`GARUDA_XENDIT_CALLBACK_TOKEN` (wired in "
         "`service_initializer.py:1490-1493`) and is fail-closed even if that "
-        "env var is left unset: `compare_digest(received, \"\")` only "
+        'env var is left unset: `compare_digest(received, "")` only '
         "succeeds for `received == ''`, and an empty/missing header is "
         "already rejected by the preceding `if not received` branch — so a "
         "misconfiguration cannot silently open this route the way the "
@@ -933,10 +938,7 @@ def test_every_public_mutating_route_is_accounted_for(app: FastAPI) -> None:
     public prefix (or a widened PUBLIC_ENDPOINTS entry that newly covers an
     existing mutation) fails here immediately, forcing a reviewed decision:
     justified-safe, declared-hole, or narrow the prefix."""
-    rows = [
-        (m, path, find_entry(path, method=m) is not None)
-        for m, path, _ in _iter_mutating(app)
-    ]
+    rows = [(m, path, find_entry(path, method=m) is not None) for m, path, _ in _iter_mutating(app)]
     unaccounted = _unaccounted(rows)
     assert not unaccounted, (
         f"{len(unaccounted)} mutating route(s) bypass HybridAuthMiddleware "
@@ -994,9 +996,7 @@ def test_no_stale_justified_entries(app: FastAPI) -> None:
     longer public, is stale — delete it (mirrors route_risk_registry.py's own
     `test_no_dead_registry_entries`)."""
     live_public = {
-        (m, path)
-        for m, path, _ in _iter_mutating(app)
-        if find_entry(path, method=m) is not None
+        (m, path) for m, path, _ in _iter_mutating(app) if find_entry(path, method=m) is not None
     }
     stale = [
         f"{e.method} {e.path}"

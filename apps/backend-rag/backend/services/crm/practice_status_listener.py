@@ -236,6 +236,13 @@ class PracticeStatusListener:
             new_payment,
         )
 
+        if (
+            data.get("issued_visa_silent") is True
+            and new_status == "completed"
+            and old_payment == new_payment
+        ):
+            return
+
         payment_in = old_payment != "paid" and new_payment == "paid"
         milestone = old_status != new_status and new_status in _CLIENT_NOTIFY_STATUSES
         if (payment_in or milestone) and await self._recorded_without_notifications(

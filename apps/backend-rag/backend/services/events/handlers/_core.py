@@ -204,7 +204,7 @@ def register_handlers(
         # ── Bridge outbox: notify Pro of practice lifecycle ──────────
         try:
             async with db_pool.acquire() as conn:
-                if new_status == "completed":
+                if new_status == "completed" and payload.get("issued_visa_silent") is not True:
                     await insert_outbox_event(
                         conn,
                         event_type="crm.practice_completed",
