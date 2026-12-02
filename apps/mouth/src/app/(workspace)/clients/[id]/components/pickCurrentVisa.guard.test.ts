@@ -217,3 +217,49 @@ it("keeps the issued visa available and prefers the subsequent stay permit for t
     false,
   );
 });
+
+it.each(["itas", "itap"])(
+  "uses the issued %s in either order and retains the entry visa",
+  (type) => {
+    const entry = doc({
+      id: 1,
+      practice_id: 5,
+      document_type: "evisa",
+      issue_date: "2025-01-01",
+      expiry_date: "2032-01-01",
+    });
+    const stay = doc({
+      id: 2,
+      practice_id: 5,
+      document_type: type,
+      issue_date: "2025-03-01",
+      expiry_date: "2026-03-01",
+    });
+    const imk = doc({
+      id: 3,
+      practice_id: 5,
+      document_type: "imk",
+      expiry_date: "2040-01-01",
+    });
+    for (const docs of [
+      [entry, stay, imk],
+      [imk, stay, entry],
+    ]) {
+      expect(pickCurrentVisa(docs)?.id).toBe(stay.id);
+      expect(isSamePermit(stay, entry)).toBe(true);
+    }
+    expect(
+      pickCurrentVisa([
+        entry,
+        { ...stay, issue_date: undefined, expiry_date: "2024-02-03" },
+      ])?.id,
+    ).toBe(entry.id);
+    expect(isSamePermit(stay, { ...entry, issue_date: undefined })).toBe(false);
+    expect(pickCurrentVisa([entry, { ...stay, practice_id: 6 }])?.id).toBe(
+      entry.id,
+    );
+    expect(
+      pickCurrentVisa([doc({ id: 7, document_type: "kartu_identitas" })]),
+    ).toBeUndefined();
+  },
+);

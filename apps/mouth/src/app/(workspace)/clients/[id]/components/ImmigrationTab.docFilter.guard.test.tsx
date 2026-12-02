@@ -71,3 +71,23 @@ describe("ImmigrationTab — document filter", () => {
     },
   );
 });
+
+it("keeps the older entry visa available with its current stay permit", () => {
+  const text = shown([
+    {
+      ...doc(1, "evisa"),
+      practice_id: 5,
+      issue_date: "2025-01-01",
+      expiry_date: "2032-01-01",
+    },
+    {
+      ...doc(2, "itas"),
+      practice_id: 5,
+      issue_date: "2025-03-01",
+      expiry_date: "2026-03-01",
+    },
+    { ...doc(3, "imk"), practice_id: 5 },
+  ]);
+  expect(text).toContain("other files of this permit");
+  expect(text).toMatch(/e[ -]?visa/);
+});

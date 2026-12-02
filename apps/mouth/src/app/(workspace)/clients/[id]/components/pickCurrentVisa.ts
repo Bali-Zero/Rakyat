@@ -15,18 +15,24 @@ const VISA_TYPE_MARKERS = [
 
 // A MERP (re-entry permit) rides along with the current permit; it is never
 // the permit itself, even when its stored document_type is a generic "visa".
-const isMerp = (doc: ClientDocument): boolean =>
+export const isReentryDocument = (
+  doc: Pick<ClientDocument, "document_type" | "permit_family">,
+): boolean =>
   doc.permit_family === "merp" ||
-  (doc.document_type?.toLowerCase().includes("merp") ?? false);
+  /\b(?:merp|imk)\b/i.test((doc.document_type ?? "").replaceAll("_", " "));
+
+export const isStayPermitType = (type?: string | null): boolean =>
+  /\b(?:k?itas|k?itap|itk)\b/i.test((type ?? "").replaceAll("_", " "));
 
 const isVisaDocument = (doc: ClientDocument): boolean =>
   // An absent category is accepted: the Immigration tab's own filter already
   // keyed on the document type, and old rows carry no category.
   (!doc.document_category || doc.document_category === "immigration") &&
-  !isMerp(doc) &&
-  VISA_TYPE_MARKERS.some((marker) =>
-    doc.document_type?.toLowerCase().includes(marker),
-  );
+  !isReentryDocument(doc) &&
+  (isStayPermitType(doc.document_type) ||
+    VISA_TYPE_MARKERS.some((marker) =>
+      doc.document_type?.toLowerCase().includes(marker),
+    ));
 
 const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
   /^e[ -]?visa$/i.test(doc.document_type?.trim() ?? "");
@@ -37,7 +43,8 @@ const typeOf = (doc: ClientDocument): string =>
 /** A stay-permit document (the card itself): KITAS/ITAS, KITAP/ITAP, ITK. */
 export const isStayPermitDocument = (doc: ClientDocument): boolean =>
   !isElectronicEntryVisa(doc) &&
-  /kitas|itas|kitap|itap|\bitk\b|stay/.test(typeOf(doc));
+  (isStayPermitType(typeOf(doc)) ||
+    /\bstay\b/.test(typeOf(doc).replaceAll("_", " ")));
 
 /**
  * Two documents of the SAME permit: same holder and the same permit number
@@ -59,9 +66,8 @@ export function isSamePermit(a: ClientDocument, b: ClientDocument): boolean {
     if (
       isElectronicEntryVisa(entry) &&
       isStayPermitDocument(stay) &&
-      (!entry.issue_date ||
-        !stay.issue_date ||
-        toTime(stay.issue_date) >= toTime(entry.issue_date))
+      toTime(entry.issue_date) > 0 &&
+      toTime(stay.issue_date) >= toTime(entry.issue_date)
     )
       return true;
   }

@@ -34,6 +34,8 @@ import {
 import { ValidityTrack } from "./ValidityTrack";
 import {
   isSamePermit,
+  isStayPermitType,
+  isReentryDocument as isMerpDocument,
   isStayPermitDocument,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
@@ -148,12 +150,6 @@ function documentKindLabel(doc: ClientDocument): string {
 // (it is not itself a stay permit) — before this resolver existed it fell
 // into the generic "Other" bucket instead of riding along with the current
 // permit it re-enters on.
-const isMerpDocument = (
-  d: Pick<ClientDocument, "document_type" | "permit_family">,
-) =>
-  d.permit_family === "merp" ||
-  (d.document_type?.toLowerCase().includes("merp") ?? false);
-
 /** Shared download handler — same proxy-download logic renderDocCard used. */
 /** The Drive id of a document's file: from the Drive URL, else the stored
  * file id, else a file URL. A document with none has nothing to download. */
@@ -189,6 +185,7 @@ export const isVisaFamilyDocument = (
 ) => {
   const t = d.document_type?.toLowerCase() ?? "";
   return (
+    isStayPermitType(t) ||
     t.includes("kitas") ||
     t.includes("kitap") ||
     t.includes("visa") || // also matches "e-visa" / "evisa"
@@ -248,6 +245,8 @@ export function ImmigrationTab({
     !isPassport(d) &&
     (d.document_category === "immigration" ||
       isImmigrationDocType(d.document_type) ||
+      isStayPermitType(d.document_type) ||
+      isMerpDocument(d) ||
       isItkDocument(d) ||
       isEpoDocument(d));
   // Live only: a removed, archived or rejected document is neither current,
