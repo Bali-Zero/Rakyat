@@ -124,6 +124,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "Cash was already recorded on this invoice, so this payment is more than what is left. Check the invoice first.",
   ],
   [
+    /invoice is already paid: this payment would exceed/i,
+    "This invoice is already paid, and this transfer would go over its amount. Reload the page and pick another invoice, or leave this transfer for now.",
+  ],
+  [
     /has only .* left to apply/i,
     "This transfer has less money left to match than the amount you tried. Reload the page and check what remains.",
   ],

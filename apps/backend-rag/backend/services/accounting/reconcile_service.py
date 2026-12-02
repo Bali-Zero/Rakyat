@@ -60,6 +60,9 @@ _CASH_APPLIED = """
       AND payment_method='cash' AND reversed_by_id IS NULL
 """
 
+# The refusal of a confirmation on a paid case whose invoice has no room left for it.
+INVOICE_ALREADY_PAID = "The invoice is already paid: this payment would exceed its amount."
+
 # The note of a confirmation recorded in historical mode: a payment that arrived in the past,
 # reconciled now. The practice listener sends no email for the change it made.
 HISTORICAL_NOTE = "historical: recorded without notifications"
@@ -359,6 +362,22 @@ async def confirm_payment(
                 )
                 if status_before == "paid" or balance is None or amount_applied_idr > balance:
                     raise ReconcileError("Cash is already recorded. This payment exceeds the remaining balance.")
+
+            # 1d. On a case already paid a confirmation obeys the ceiling a link obeys: what is
+            #     attached to the invoice (transfers linked or confirmed) plus this payment may not
+            #     pass the invoice's amount by more than the FX band. The page offers such an
+            #     invoice only as a link; a list read before the other payment still offers a
+            #     confirmation, and without this the invoice was paid twice.
+            if invoice_id is not None and invoice_amount is not None and status_before == "paid":
+                position = await link_position(
+                    conn,
+                    invoice_id=invoice_id,
+                    practice_id=practice_id,
+                    invoice_amount=Decimal(invoice_amount),
+                    transfer_idr=Decimal(amount_applied_idr),
+                )
+                if not position.allowed:
+                    raise ReconcileError(INVOICE_ALREADY_PAID)
 
         # 2. Update practices — SAME columns/path the CRM PATCH writes (superscar #9).
         #    The invoice amount fills actual_price only while it is still NULL. A case that

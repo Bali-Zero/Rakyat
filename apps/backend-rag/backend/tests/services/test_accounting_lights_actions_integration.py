@@ -17,6 +17,7 @@ import asyncpg
 import pytest
 
 from backend.services.accounting.reconcile_service import (
+    INVOICE_ALREADY_PAID,
     LINK_NOTE,
     REASON_REFUSAL,
     REOPEN_NOTE,
@@ -1468,13 +1469,16 @@ async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_
     assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 1
 
 
+@pytest.mark.parametrize("invoice_idr", [8_000_000, 4_000_000])
 async def test_a5_a_link_holding_the_practice_and_a_confirm_on_the_same_invoice_do_not_deadlock(
-    db,
+    db, invoice_idr
 ) -> None:
     """The link arrives first and is parked (its UPDATE of the bank row fires the trigger);
-    then the confirm arrives. Both complete, in that order, with consistent rows."""
+    then the confirm arrives and queues. On an invoice of two such transfers both complete, in
+    that order, with consistent rows. On an invoice of one, the confirm then sees the link's
+    payment attached and is refused, as the link is in the test above: the invoice is paid once."""
     conn, dbname = db
-    pid, iid = await _practice(conn, "paid")
+    pid, iid = await _practice(conn, "paid", amount=invoice_idr)
     t_link = await _bank(conn)
     t_confirm = await _bank(conn)
     await _park_trigger(conn, "bank_transactions", 8, "WHEN (NEW.reconciled_status = 'manual')")
@@ -1483,14 +1487,49 @@ async def test_a5_a_link_holding_the_practice_and_a_confirm_on_the_same_invoice_
             c, 8, lambda x: _link(x, t_link, pid, iid), lambda x: _confirm(x, t_confirm, pid, iid)
         )
     assert not isinstance(a, BaseException), a
-    assert not isinstance(b, BaseException), b
+    both = invoice_idr == 8_000_000
+    if both:
+        assert not isinstance(b, BaseException), b
+    else:
+        assert isinstance(b, ReconcileError) and str(b) == INVOICE_ALREADY_PAID, b
     rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
     assert [(r["id"], r["reconciled_status"]) for r in rows] == [
         (t_link, "manual"),
-        (t_confirm, "matched"),
+        (t_confirm, "matched" if both else "unmatched"),
     ]
-    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 2  # link + confirm
-    assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 2
+    written = 2 if both else 1  # the link, and the confirm when the invoice has room for it
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == written
+    assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == written
+    assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid) == (
+        4_000_000 if both else 0
+    )
+
+
+async def test_a5_two_confirms_crossing_on_one_invoice_pay_it_once(db) -> None:
+    """Two transfers are confirmed on one invoice at the same moment. The first is parked after
+    it took the practice lock; the second queues behind it, then reads the first's payment and
+    is refused."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid")
+    t_first = await _bank(conn)
+    t_second = await _bank(conn)
+    await _park_trigger(conn, "practices", 7)
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c,
+            7,
+            lambda x: _confirm(x, t_first, pid, iid),
+            lambda x: _confirm(x, t_second, pid, iid),
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and str(b) == INVOICE_ALREADY_PAID, b
+    rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
+    assert [(r["id"], r["reconciled_status"]) for r in rows] == [
+        (t_first, "matched"),
+        (t_second, "unmatched"),
+    ]
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
+    assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 1
     assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid) == 4_000_000
 
 
