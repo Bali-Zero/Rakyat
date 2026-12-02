@@ -343,16 +343,19 @@ export function ConfirmModal({
             ))}
           </fieldset>
         )}
-        <p
-          data-testid="confirm-email-note"
-          className="mt-2 text-sm font-medium"
-        >
-          {historical
-            ? NO_EMAIL_NOTE
-            : newStatus === "partial"
-              ? PART_PAYMENT_EMAIL_NOTE
-              : CONFIRM_EMAIL_NOTE}
-        </p>
+        {/* Who is emailed depends on the choice: before it, only a historical payment can say. */}
+        {(historical || !pending) && (
+          <p
+            data-testid="confirm-email-note"
+            className="mt-2 text-sm font-medium"
+          >
+            {historical
+              ? NO_EMAIL_NOTE
+              : newStatus === "partial"
+                ? PART_PAYMENT_EMAIL_NOTE
+                : CONFIRM_EMAIL_NOTE}
+          </p>
+        )}
         {failure && (
           <p role="alert" className="mt-3 text-sm text-[var(--state-danger)]">
             {failure}

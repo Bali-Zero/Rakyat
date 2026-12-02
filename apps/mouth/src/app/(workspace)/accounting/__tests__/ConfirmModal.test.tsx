@@ -107,6 +107,8 @@ describe("ConfirmModal difference choice", () => {
     radios.forEach((r) => expect(r).not.toBeChecked());
     expect(button()).toBeDisabled();
     expect(button()).toHaveTextContent("Choose one above");
+    // Nobody is promised an email before the accountant has chosen.
+    expect(screen.queryByTestId("confirm-email-note")).toBeNull();
     expect(screen.getByText("New status").nextElementSibling).toHaveTextContent(
       "—",
     );
