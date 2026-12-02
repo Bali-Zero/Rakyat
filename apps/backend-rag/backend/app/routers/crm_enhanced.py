@@ -1035,7 +1035,7 @@ async def get_client_profile(
         documents = await conn.fetch(
             f"""
             SELECT
-                d.id, d.document_type, d.document_category,
+                d.id, d.client_id, d.document_type, d.document_category,
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
                 d.status, d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
                 d.family_member_id,

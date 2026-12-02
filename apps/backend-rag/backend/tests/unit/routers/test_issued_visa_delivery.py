@@ -222,6 +222,7 @@ async def test_family_ambiguity_verified_by_passport_expiry_or_older_grant(monke
         "passport_expiry": date(2034, 4, 12),
     }
     c = AsyncMock()
+    c.fetchval.return_value = False
     c.fetch.return_value = [row]
     req = svc.Instruction(
         group_hash="a" * 64,
@@ -269,3 +270,34 @@ def test_private_route_only_skips_generic_auth_on_exact_post():
     (route,) = [x for x in PUBLIC_ENDPOINTS if x.prefix == url]
     assert route.matches(url, "POST")
     assert not route.matches(url, "GET") and not route.matches(url + "/other", "POST")
+
+
+@pytest.mark.asyncio
+async def test_silent_milestone_preserves_existing_visibility(monkeypatch):
+    publish = AsyncMock()
+    bonus = AsyncMock()
+    milestone = AsyncMock()
+    monkeypatch.setattr(final, "publish", publish)
+    monkeypatch.setattr(final, "record_delivery_bonus", bonus)
+    monkeypatch.setattr(final, "record_visa_milestone", milestone)
+    await final.apply_document_milestone(
+        AsyncMock(),
+        {"id": 1, "code": "synthetic", "assigned_to": "fixture", "client_visible": True},
+        {"bonus_slot": "electronic_visa", "bonus_trigger": "electronic_visa_issued"},
+        "electronic_visa",
+        issued_on=date(2025, 1, 1),
+        share_documents=False,
+    )
+    publish.assert_not_awaited()
+    bonus.assert_awaited_once()
+    milestone.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_changed_database_evidence_rejects_commit():
+    conn = AsyncMock()
+    conn.fetchval.side_effect = [8, 9]
+    data = svc.DatabaseEvidence(conn)
+    assert await data.fetchval("SELECT number FROM example WHERE id=$1", 1) == 8
+    with pytest.raises(svc.Hold, match="identity_or_destination_changed"):
+        await data.recheck()

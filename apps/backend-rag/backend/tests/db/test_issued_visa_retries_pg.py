@@ -33,6 +33,8 @@ async def test_lost_upload_and_concurrent_replays_share_one_document(monkeypatch
             await c.execute("""
                 CREATE TABLE clients(id integer PRIMARY KEY);
                 CREATE TABLE practices(id integer PRIMARY KEY);
+                CREATE TABLE practice_delivery_fingerprints(practice_id int, sha256 text);
+                CREATE TABLE visa_records(practice_id int, visa_number text);
                 CREATE TABLE client_family_members(id integer PRIMARY KEY);
                 CREATE TABLE documents(id serial PRIMARY KEY,client_id int,family_member_id int,practice_id int,
                   document_type text,document_category text,file_name text,storage_type text,file_id text,
@@ -81,8 +83,12 @@ async def test_lost_upload_and_concurrent_replays_share_one_document(monkeypatch
         async def apply():
             return await service.reconcile(pool, req, data, g, "fixture")
 
+        # A failed first upload must not latch a practice whose evidence later changes.
+        req.practice_id = 88
         with pytest.raises(TimeoutError):
             await apply()
+        assert await pool.fetchval("SELECT practice_id FROM issued_visa_receipts") is None
+        req.practice_id = None
         assert await pool.fetchval("SELECT count(*) FROM issued_visa_receipts") == 1
         assert await pool.fetchval("SELECT count(*) FROM documents") == 0
         a, b = await asyncio.gather(apply(), apply())
@@ -94,6 +100,12 @@ async def test_lost_upload_and_concurrent_replays_share_one_document(monkeypatch
             and json.loads(doc["ocr_extracted_data"])["raw_response"]["visa_number"] == "VISA-TEST"
         )
         assert len(stored) == 1
+        await pool.execute(
+            "INSERT INTO practice_delivery_fingerprints VALUES(44,$1)", service.digest(data)
+        )
+        with pytest.raises(service.Hold, match="other_recorded_practice"):
+            await apply()
+        assert await pool.fetchval("SELECT count(*) FROM documents") == 1
     finally:
         if pool:
             await pool.close()

@@ -1032,11 +1032,18 @@ async def remove(pool: Any, practice_id: int, key: str, user: dict, document_id:
 
 
 async def apply_document_milestone(
-    conn: Any, practice_row: dict, view: dict, key: str, *, issued_on: date | None = None
+    conn: Any,
+    practice_row: dict,
+    view: dict,
+    key: str,
+    *,
+    issued_on: date | None = None,
+    share_documents: bool = True,
 ) -> None:
     """Apply the validated attachment, including a confirmed combined permit, under the practice lock."""
     if view["bonus_slot"] == key:
-        await publish(conn, practice_row, [key])
+        if share_documents:
+            await publish(conn, practice_row, [key])
         await record_delivery_bonus(
             conn,
             practice_row["id"],

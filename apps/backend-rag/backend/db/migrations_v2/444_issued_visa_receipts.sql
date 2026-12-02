@@ -5,7 +5,7 @@ CREATE TABLE issued_visa_receipts (
     visa_key text NOT NULL UNIQUE,
     holder_binding text NOT NULL,
     client_id integer NOT NULL REFERENCES clients(id),
-    family_member_id integer REFERENCES client_family_members(id),
+    family_member_id bigint REFERENCES client_family_members(id),
     practice_id integer REFERENCES practices(id),
     folder_id text NOT NULL,
     file_id text NOT NULL UNIQUE,

@@ -14,7 +14,7 @@ class UnverifiedIssuedPDF(ValueError):
     pass
 
 
-def business_today():
+def business_today() -> date:
     from zoneinfo import ZoneInfo
 
     return datetime.now(ZoneInfo("Asia/Makassar")).date()
@@ -24,7 +24,7 @@ def normalized(value: str | None) -> str:
     return " ".join(unicodedata.normalize("NFC", value or "").upper().split())
 
 
-def parse_layout(text: str):
+def parse_layout(text: str) -> dict[str, str] | None:
     pages = text.rstrip("\f").split("\f")
     page = pages[0]
     lines = [line for line in page.splitlines() if line.strip()]
@@ -47,16 +47,16 @@ def parse_layout(text: str):
             if caption.upper() not in page.upper():
                 raise ValueError("missing_bilingual_caption")
 
-        def one(pattern):
+        def one(pattern: str) -> str:
             matches = re.findall(pattern, page, re.I | re.M)
             if len(matches) != 1:
                 raise ValueError("field_count")
             return matches[0]
 
-        def identifier(label):
+        def identifier(label: str) -> str:
             return normalized(one(r"\b" + label + r"[ \t]*:[ \t]*([A-Z0-9./-]{5,40})(?=\s|$)"))
 
-        def calendar(label):
+        def calendar(label: str) -> date:
             raw = one(r"\b" + label + r"[ \t]*:[ \t]*(\d{2}/\d{2}/\d{4})(?=\s|$)")
             return datetime.strptime(raw, "%d/%m/%Y").date()
 
@@ -128,7 +128,7 @@ def parse_layout(text: str):
         raise UnverifiedIssuedPDF("unverified_issued_pdf") from exc
 
 
-def read_grant(data: bytes, vision_fields=None):
+def read_grant(data: bytes, vision_fields: dict[str, str] | None = None) -> dict[str, str]:
     if not data.startswith(b"%PDF-"):
         raise UnverifiedIssuedPDF("not_pdf")
     try:

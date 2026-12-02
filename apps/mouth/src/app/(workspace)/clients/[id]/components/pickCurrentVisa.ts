@@ -61,7 +61,7 @@ export function isSamePermit(a: ClientDocument, b: ClientDocument): boolean {
       isStayPermitDocument(stay) &&
       (!entry.issue_date ||
         !stay.issue_date ||
-        stay.issue_date >= entry.issue_date)
+        toTime(stay.issue_date) >= toTime(entry.issue_date))
     )
       return true;
   }
