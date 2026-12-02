@@ -4,10 +4,11 @@ from datetime import date
 from typing import Annotated, Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, Path
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.app.dependencies import get_database_pool
+from backend.app.deps.crm_service_write import verify_crm_write_key
 from backend.app.deps.process_access import process_session
 from backend.app.routers.portal import get_current_client
 from backend.services.crm import practice_delivery as delivery
@@ -135,3 +136,21 @@ async def get_delivered_documents(
 
 router.include_router(staff)
 router.include_router(portal_router)
+
+
+@router.post("/api/crm/internal/issued-evisas/reconcile", include_in_schema=False)
+async def reconcile_issued_visa(
+    request: Request, pool: Pool, actor: Annotated[str, Depends(verify_crm_write_key)]
+) -> dict[str, Any]:
+    from backend.services.crm import issued_visa_delivery as issued
+
+    instruction, data, grant = await issued.authenticated_request(request)
+    try:
+        return await issued.reconcile(pool, instruction, data, grant, actor)
+    except issued.Hold as exc:
+        return issued.response("held", str(exc))
+    except HTTPException:
+        return issued.response("held", "delivery_precondition_changed")
+    except Exception:
+        # SQL/Drive messages can contain record values. The Pro worker retries an unconfirmed call.
+        raise HTTPException(503, "Issued visa delivery could not be verified") from None

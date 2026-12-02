@@ -28,11 +28,15 @@ const isVisaDocument = (doc: ClientDocument): boolean =>
     doc.document_type?.toLowerCase().includes(marker),
   );
 
+const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
+  /^e[ -]?visa$/i.test(doc.document_type?.trim() ?? "");
+
 const typeOf = (doc: ClientDocument): string =>
   `${doc.document_type ?? ""} ${doc.permit_family ?? ""}`.toLowerCase();
 
 /** A stay-permit document (the card itself): KITAS/ITAS, KITAP/ITAP, ITK. */
 export const isStayPermitDocument = (doc: ClientDocument): boolean =>
+  !isElectronicEntryVisa(doc) &&
   /kitas|itas|kitap|itap|\bitk\b|stay/.test(typeOf(doc));
 
 /**
@@ -45,6 +49,22 @@ export function isSamePermit(a: ClientDocument, b: ClientDocument): boolean {
   if (a.id === b.id) return false;
   if ((a.family_member_id ?? null) !== (b.family_member_id ?? null))
     return false;
+  // The entry visa and stay permit have different official numbers.
+  if (
+    a.client_id === b.client_id &&
+    a.practice_id &&
+    a.practice_id === b.practice_id
+  ) {
+    const [entry, stay] = isElectronicEntryVisa(a) ? [a, b] : [b, a];
+    if (
+      isElectronicEntryVisa(entry) &&
+      isStayPermitDocument(stay) &&
+      (!entry.issue_date ||
+        !stay.issue_date ||
+        stay.issue_date >= entry.issue_date)
+    )
+      return true;
+  }
   if (a.permit_number && b.permit_number)
     return a.permit_number === b.permit_number;
   if (!a.expiry_date || a.expiry_date !== b.expiry_date) return false;
@@ -55,6 +75,14 @@ export function isSamePermit(a: ClientDocument, b: ClientDocument): boolean {
 
 const toTime = (value?: string | null): number =>
   value ? Date.parse(value) || 0 : 0;
+
+// A recovered entry visa keeps its official issue date when determining recency.
+const receivedOrIssued = (doc: ClientDocument): number =>
+  toTime(
+    isElectronicEntryVisa(doc) && doc.issue_date
+      ? doc.issue_date
+      : doc.created_at,
+  );
 
 // The client's current visa/KITAS for the Overview card.
 //
@@ -97,7 +125,7 @@ export const pickCurrentPermitFor = (
       if (diff > 0 || (diff === 0 && dated && doc.id > dated.id)) dated = doc;
     } else {
       const diff = undated
-        ? toTime(doc.created_at) - toTime(undated.created_at)
+        ? receivedOrIssued(doc) - receivedOrIssued(undated)
         : 1;
       if (diff > 0 || (diff === 0 && undated && doc.id > undated.id))
         undated = doc;
@@ -105,7 +133,7 @@ export const pickCurrentPermitFor = (
   }
 
   const winner =
-    !dated || (undated && toTime(undated.created_at) > toTime(dated.created_at))
+    !dated || (undated && receivedOrIssued(undated) > receivedOrIssued(dated))
       ? undated
       : dated;
   if (!winner || isStayPermitDocument(winner)) return winner;

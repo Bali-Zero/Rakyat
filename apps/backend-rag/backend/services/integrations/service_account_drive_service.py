@@ -384,6 +384,7 @@ class ServiceAccountDriveService:
         mime_type: str | None = None,
         user_id: str | None = None,  # Kept for API compatibility
         app_properties: dict[str, str] | None = None,
+        reserved_file_id: str | None = None,
     ) -> dict[str, Any]:
         """Upload a file to Google Drive folder."""
         if not mime_type:
@@ -394,6 +395,8 @@ class ServiceAccountDriveService:
                 mime_type = "image/jpeg"
 
         file_metadata: dict[str, Any] = {"name": file_name, "parents": [folder_id]}
+        if reserved_file_id:
+            file_metadata["id"] = reserved_file_id
         if app_properties:
             file_metadata["appProperties"] = dict(app_properties)
 

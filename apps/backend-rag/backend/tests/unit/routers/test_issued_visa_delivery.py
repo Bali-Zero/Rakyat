@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import HTTPException
+from googleapiclient.errors import HttpError
+from httplib2 import Response
+from starlette.requests import Request
+
+from backend.services.crm import issued_visa_delivery as svc
+from backend.services.crm import practice_delivery as final
+
+
+def body_request(body, secret, stamp=None, wrong=False):
+    stamp = str(stamp or int(time.time()))
+    sig = hmac.new(
+        secret.encode(), (stamp + "." + hashlib.sha256(body).hexdigest()).encode(), hashlib.sha256
+    ).hexdigest()
+    scope = {
+        "type": "http",
+        "headers": [
+            (b"x-issued-evisa-time", stamp.encode()),
+            (b"x-issued-evisa-signature", ("0" * 64 if wrong else sig).encode()),
+        ],
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return Request(scope, receive)
+
+
+@pytest.mark.asyncio
+async def test_signed_request_scope_and_freshness(monkeypatch):
+    key = "fixture-key-" * 4
+    group = "a" * 64
+    monkeypatch.setenv("ISSUED_EVISA_GRANT_KEY", key)
+    monkeypatch.setenv("ISSUED_EVISA_GROUP_SHA256", group)
+    monkeypatch.setattr(svc, "read_grant", lambda data, attestation: {"proof": True})
+    inst = {
+        "file_content": base64.b64encode(b"%PDF-synthetic").decode(),
+        "client_id": 1,
+        "group_hash": group,
+        "action": "archive_only",
+        "apply": False,
+    }
+
+    def request(obj=inst, **kw):
+        return body_request(json.dumps(obj).encode(), key, **kw)
+
+    authorized, data, fields = await svc.authenticated_request(request())
+    assert authorized.client_id == 1 and data.startswith(b"%PDF") and fields["proof"]
+    for r in (
+        request(wrong=True),
+        request(stamp=int(time.time()) - 301),
+        request(dict(inst, group_hash="b" * 64)),
+    ):
+        with pytest.raises(HTTPException) as err:
+            await svc.authenticated_request(r)
+        assert err.value.status_code == 403
+    monkeypatch.delenv("ISSUED_EVISA_GROUP_SHA256")
+    with pytest.raises(HTTPException) as err:
+        await svc.authenticated_request(request())
+    assert err.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_reserved_id_reused_after_lost_ack():
+    data = b"%PDF-synthetic"
+    rid = "reserved-test-id"
+    folder = "test-folder"
+    info = {
+        "id": rid,
+        "parents": [folder],
+        "mimeType": "application/pdf",
+        "trashed": False,
+        "sha256Checksum": svc.digest(data),
+    }
+    store = {}
+
+    async def get(fid, checksums):
+        if fid not in store:
+            raise HttpError(Response({"status": "404"}), b"{}")
+        return store[fid]
+
+    async def upload(*args, reserved_file_id):
+        assert reserved_file_id == rid
+        store[rid] = info
+        raise TimeoutError("lost acknowledgement")
+
+    d = MagicMock()
+    d.get_file_metadata = AsyncMock(side_effect=get)
+    d.upload_file_to_folder = AsyncMock(side_effect=upload)
+    receipt = {
+        "file_id": rid,
+        "folder_id": folder,
+        "emission_key": "x" * 64,
+        "sha256": svc.digest(data),
+    }
+    with pytest.raises(TimeoutError):
+        await svc.store_original(d, receipt, data)
+    assert await svc.store_original(d, receipt, data) == info
+    assert d.upload_file_to_folder.await_count == 1
+    store[rid] = {**info, "parents": ["wrong-folder"]}
+    with pytest.raises(svc.Hold):
+        await svc.store_original(d, receipt, data)
+
+
+@pytest.mark.asyncio
+async def test_subject_separates_household_and_contradictory_dob():
+    g = {"passport": "X00000009", "name": "TEST HOLDER", "birth_date": "1990-01-02"}
+    person = {
+        "cid": 1,
+        "fid": 8,
+        "passport": g["passport"],
+        "name": g["name"],
+        "dob": date(1990, 1, 2),
+        "dob2": None,
+        "scan": None,
+    }
+    c = AsyncMock()
+    c.fetch.return_value = [
+        {**person, "cid": 7, "fid": None, "name": None, "passport": None, "scan": None},
+        person,
+    ]
+    d = MagicMock()
+    r = MagicMock(client_id=1, family_member_id=8, passport_document_id=None)
+    owner, _, strong = await svc.verified_subject(c, r, g, d)
+    assert owner == (1, 8) and strong == {owner}
+    r.family_member_id = None
+    with pytest.raises(svc.Hold):
+        await svc.verified_subject(c, r, g, d)
+    r.family_member_id = 8
+    c.fetch.side_effect = [[{**person, "dob2": date(1990, 2, 2)}], []]
+    with pytest.raises(svc.Hold):
+        await svc.verified_subject(c, r, g, d)
+
+
+@pytest.mark.asyncio
+async def test_existing_unpaid_slot_does_not_close(monkeypatch):
+    done = AsyncMock()
+    monkeypatch.setattr(final, "finish", done)
+    p = {"id": 4, "status": "on_process", "payment_status": "partial"}
+    req = MagicMock(action="deliver", apply=True)
+    assert (await svc.existing_outcome(AsyncMock(), p, req, 9, "system"))["outcome"] == "linked"
+    done.assert_not_awaited()
+    p.update(status="completed")
+    assert (await svc.existing_outcome(AsyncMock(), p, req, 9, "system"))[
+        "outcome"
+    ] == "already_delivered"
+    done.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_paid_completion_is_silent_and_does_not_republish_other_documents(monkeypatch):
+    done = AsyncMock()
+    monkeypatch.setattr(final, "finish", done)
+    monkeypatch.setattr(final, "lock_slot_documents", AsyncMock())
+    monkeypatch.setattr(final, "state", AsyncMock(return_value={"proof": True}))
+    monkeypatch.setattr(final, "proof_kind", lambda _: "electronic_visa_issued")
+    p = {"id": 4, "status": "on_process", "payment_status": "paid"}
+    req = MagicMock(action="deliver", apply=True)
+    db = AsyncMock()
+    assert (await svc.existing_outcome(db, p, req, 3, "system"))["outcome"] == "completed"
+    assert done.await_args.kwargs == {"share_documents": False}
+    assert "issued_visa_silent" in db.execute.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_occupied_slot_is_never_replaced(monkeypatch):
+    monkeypatch.setattr(
+        final,
+        "state",
+        AsyncMock(
+            return_value={
+                "slots": [{"key": "electronic_visa", "document_id": 90, "waiver_reason": None}]
+            }
+        ),
+    )
+    db = AsyncMock()
+    with pytest.raises(svc.Hold):
+        await svc.write_slot(db, {"status": "completed", "id": 4}, 12, {}, "a" * 64, "service")
+    db.execute.assert_not_awaited()
+
+
+def test_current_accounting_rule_is_unchanged():
+    for p in (
+        {"status": "sending_invoice", "payment_status": "paid"},
+        {"status": "on_process", "payment_status": "partial"},
+    ):
+        with pytest.raises(HTTPException):
+            final.require_open(p)
+    final.require_open({"status": "on_process", "payment_status": "paid"})
