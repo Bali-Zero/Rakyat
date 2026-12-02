@@ -85,24 +85,33 @@ def _body(**fields: Any) -> dict[str, Any]:
     return {"practice_type_id": 4, "request_id": str(uuid4()), **fields}
 
 
+# A decorator is evaluated at collection, once per worker: a UUID minted there differs between
+# workers. The bodies of a parametrize list carry this fixed one.
+FIXED_REQUEST = "3f2b8c1e-6a4d-4f70-9b1e-5d2c7a8e9f01"
+
+
+def _fixed(**fields: Any) -> dict[str, Any]:
+    return {"practice_type_id": 4, "request_id": FIXED_REQUEST, **fields}
+
+
 @pytest.mark.parametrize(
     "body",
     [
-        _body(surprise=True),
-        _body(acknowledged="true"),
-        _body(notify_client="yes"),
-        _body(notify_client=1),
-        _body(acknowledged=None),
-        {**_body(), "request_id": "not-a-uuid"},
-        {**_body(), "request_id": 12},
+        _fixed(surprise=True),
+        _fixed(acknowledged="true"),
+        _fixed(notify_client="yes"),
+        _fixed(notify_client=1),
+        _fixed(acknowledged=None),
+        {**_fixed(), "request_id": "not-a-uuid"},
+        {**_fixed(), "request_id": 12},
         {"practice_type_id": 4},
-        {"request_id": str(uuid4())},
-        _body(practice_type_id=0),
-        _body(practice_type_id=-3),
-        _body(practice_type_id="4"),
-        _body(practice_type_id=True),
-        _body(practice_type_id=2_147_483_648),
-        _body(practice_type_id=None),
+        {"request_id": FIXED_REQUEST},
+        _fixed(practice_type_id=0),
+        _fixed(practice_type_id=-3),
+        _fixed(practice_type_id="4"),
+        _fixed(practice_type_id=True),
+        _fixed(practice_type_id=2_147_483_648),
+        _fixed(practice_type_id=None),
     ],
     ids=lambda b: ",".join(f"{k}={v!r}"[:28] for k, v in b.items() if k != "request_id")[:90],
 )
