@@ -283,7 +283,7 @@ describe("OutgoingsView", () => {
       "e-billing 820261120000001",
     ]);
     expect(cells(2)[4]).toMatch(/12\.000\.000/);
-    expect(api.getOutgoings).toHaveBeenCalledWith({ companyKey: "test", month: undefined, state: "to_justify" });
+    expect(api.getOutgoings).toHaveBeenCalledWith({ companyKey: "test", period: undefined, state: "to_justify" });
     expect(screen.queryByText(/Showing the newest/)).toBeNull();
   });
 
@@ -355,7 +355,7 @@ describe("OutgoingsView", () => {
     ).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(group).getByRole("button", { name: /^Justified/ }));
     await screen.findByTestId("outgoing-6");
-    expect(api.getOutgoings).toHaveBeenLastCalledWith({ companyKey: "test", month: undefined, state: "justified" });
+    expect(api.getOutgoings).toHaveBeenLastCalledWith({ companyKey: "test", period: undefined, state: "justified" });
     expect(screen.queryByTestId("outgoing-1")).toBeNull();
     expect(
       within(group).getByRole("button", { name: "Justified (3)" }),

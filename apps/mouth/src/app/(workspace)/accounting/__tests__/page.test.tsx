@@ -105,18 +105,37 @@ beforeEach(() => {
 });
 
 describe("AccountingPage", () => {
-  it("opens on November and restores full history only when selected", async () => {
+  it("opens on everything since November and offers the three periods in order", async () => {
     render(<AccountingPage />);
     await screen.findByText("CONTOH TRANSFER");
-    expect(api.getReconciliationInbox).toHaveBeenCalledWith(1000, "2026-11-01");
-    expect(api.getDoneToday).toHaveBeenCalledWith("2026-11-01");
-    expect(api.getCashout).toHaveBeenCalledWith({
-      limit: 200,
-      month: "2026-11-01",
+    const select = screen.getByLabelText("Period") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "From November 2026",
+      "October 2026",
+      "All dates (history)",
+    ]);
+    expect(select.selectedOptions[0].textContent).toBe("From November 2026");
+    const since = { since: "2026-11-01" };
+    expect(api.getReconciliationInbox).toHaveBeenCalledWith(1000, since);
+    expect(api.getDoneToday).toHaveBeenCalledWith(since);
+    expect(api.getCompanies).toHaveBeenCalledWith(since);
+    expect(api.getCashout).toHaveBeenCalledWith({ limit: 200, period: since });
+    expect(api.getSummary).toHaveBeenCalledWith({ periodStart: "2026-11-01" });
+  });
+
+  it("October sends that one month and All dates sends no period", async () => {
+    render(<AccountingPage />);
+    await screen.findByText("CONTOH TRANSFER");
+    fireEvent.change(screen.getByLabelText("Period"), {
+      target: { value: "october" },
     });
-    expect(api.getSummary).toHaveBeenCalledWith({
-      periodStart: "2026-11-01",
-      periodEnd: "2026-11-30",
+    await screen.findByText("CONTOH TRANSFER");
+    const month = { month: "2026-10-01" };
+    expect(api.getReconciliationInbox).toHaveBeenLastCalledWith(1000, month);
+    expect(api.getCashout).toHaveBeenLastCalledWith({ limit: 200, period: month });
+    expect(api.getSummary).toHaveBeenLastCalledWith({
+      periodStart: "2026-10-01",
+      periodEnd: "2026-10-31",
     });
     fireEvent.change(screen.getByLabelText("Period"), {
       target: { value: "archive" },

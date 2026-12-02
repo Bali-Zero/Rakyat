@@ -6,7 +6,7 @@
  * place in one tap with the reason "Client of <label>" (no form: Reopen is one tap too).
  */
 
-import { useAccountingMonth } from "./accountingPeriod";
+import { useAccountingPeriod } from "./accountingPeriod";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ export function LinkedIgnoredSection({
   const { error, success } = useToast();
   // null: the person has not touched it yet, so it opens by itself when it holds ignored rows.
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const [rows, setRows] = useState<BankTransaction[]>([]);
   // Status of the LATEST STARTED refresh; with no rows it picks loading / empty / failure.
   const [loadStatus, setLoadStatus] = useState<"loading" | "ok" | "failed">(
@@ -63,16 +63,16 @@ export function LinkedIgnoredSection({
       const [linked, ignored, setAside] = await Promise.all([
         accountingApi.getBankTransactions({
           reconciledStatus: "manual",
-          month,
+          period,
         }),
         accountingApi.getBankTransactions({
           reconciledStatus: "ignored",
-          month,
+          period,
         }),
         hasSetAside
           ? accountingApi.getBankTransactions({
               reconciledStatus: "set_aside",
-              month,
+              period,
             })
           : Promise.resolve([] as BankTransaction[]),
       ]);
@@ -85,7 +85,7 @@ export function LinkedIgnoredSection({
       error("Failed to load linked and ignored transfers", "Please try again");
       logger.error("accounting linked/ignored load failed", {}, err as Error);
     }
-  }, [error, month, hasSetAside]);
+  }, [error, period, hasSetAside]);
 
   useEffect(() => {
     void load();

@@ -10,7 +10,7 @@
  * Nothing here enters the cash-out.
  */
 
-import { useAccountingMonth } from "./accountingPeriod";
+import { useAccountingPeriod } from "./accountingPeriod";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Money } from "@balizero/core";
@@ -146,7 +146,7 @@ function KindButton({
 }
 
 export function OutgoingsView() {
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const companies = useCompanies();
   const { success, error } = useToast();
   const undoToast = useUndoToast();
@@ -199,7 +199,7 @@ export function OutgoingsView() {
         setStatus("ok");
         return;
       }
-      const res = await accountingApi.getOutgoings({ companyKey: company, state: tab, month });
+      const res = await accountingApi.getOutgoings({ companyKey: company, state: tab, period });
       if (loadReq.current !== token) return;
       setData(res);
       setStatus("ok");
@@ -208,7 +208,7 @@ export function OutgoingsView() {
       if (loadReq.current !== token) return;
       setStatus("failed");
     }
-  }, [company, tab, month]);
+  }, [company, tab, period]);
 
   useEffect(() => {
     void load();
@@ -559,7 +559,7 @@ export function OutgoingsView() {
                   {b.n} PNBP justified together today ·{" "}
                   <Money compact value={b.total} />
                 </span>
-                {b.n === b.activeCount || (!month && b.activeCount == null) ? (
+                {b.n === b.activeCount || (!period && b.activeCount == null) ? (
                   <button
                     type="button"
                     disabled={batchBusy}
