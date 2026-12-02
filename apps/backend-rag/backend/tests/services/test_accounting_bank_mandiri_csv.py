@@ -125,6 +125,37 @@ def test_a_newest_first_export_is_read_oldest_first() -> None:
     assert check_running_balance(stmt.transactions) == []
 
 
+def test_an_order_nothing_decides_keeps_the_export_oldest_first() -> None:
+    # One second, a debit and its reversal: dates and balance chain read the same both ways.
+    rows = [
+        ("16 November 2026 14:11:01", "TRANSFER KELUAR", "", "0.00", "100.00", "900.00"),
+        ("16 November 2026 14:11:01", "KOREKSI", "", "100.00", "0.00", "1000.00"),
+    ]
+    stmt, report = parse_and_preview_statement(_csv(rows))
+    assert stmt.order_decided_by == "default"
+    assert [x.direction for x in stmt.transactions] == ["debit", "credit"]
+    assert (stmt.opening_balance, stmt.closing_balance) == (Decimal("1000.00"), Decimal("1000.00"))
+    assert (report["opening_balance"], report["closing_balance"]) == ("1000.00", "1000.00")
+    assert report["balance_check"]["ok"] is True
+
+
+def test_amounts_with_cents_are_exact() -> None:
+    rows = [
+        ("16 November 2026 09:00:00", "SETORAN TUNAI", "", "1000.58", "0.00", "6000.68"),
+        ("17 November 2026 09:00:00", "Biaya Adm Bulanan", "", "0.00", "0.10", "6000.58"),
+        ("18 November 2026 09:00:00", "Bunga Rekening", "", "12345.67", "0.00", "18346.25"),
+    ]
+    stmt, report = parse_and_preview_statement(_csv(rows))
+    t = stmt.transactions
+    assert [x.credit for x in t] == [Decimal("1000.58"), Decimal("0.00"), Decimal("12345.67")]
+    assert [x.debit for x in t] == [Decimal("0.00"), Decimal("0.10"), Decimal("0.00")]
+    assert [x.balance for x in t] == [Decimal("6000.68"), Decimal("6000.58"), Decimal("18346.25")]
+    assert stmt.opening_balance == Decimal("5000.10")
+    assert (report["opening_balance"], report["closing_balance"]) == ("5000.10", "18346.25")
+    assert (report["total_credit"], report["total_debit"]) == ("13346.25", "0.10")
+    assert report["balance_check"]["ok"] is True
+
+
 def test_a_final_line_without_a_line_end_and_a_byte_order_mark_are_read() -> None:
     data = b"\xef\xbb\xbf" + _csv().rstrip()
     assert parse_and_preview_statement(data)[0].account_number == ACCT

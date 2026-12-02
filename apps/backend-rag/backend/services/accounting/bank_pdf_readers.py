@@ -1191,7 +1191,9 @@ def parse_mandiri_csv(text: str) -> ParsedStatement:
         txns.append(txn)
     if not txns:
         raise BankParseError(_NO_ROWS)
-    txns, decided_by = _orient_oldest_first(txns)
+    ordered, decided_by = _orient_oldest_first(txns)
+    if decided_by != "default":  # undecided: this export is oldest first, so the file's order stands
+        txns = ordered
     account = txns[0].raw_row["AccountNo"]
     return ParsedStatement(
         account_number=account,
