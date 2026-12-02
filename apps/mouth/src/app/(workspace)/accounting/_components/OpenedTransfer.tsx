@@ -38,6 +38,11 @@ import {
 import { dismissUndoToasts } from "./useUndoToast";
 
 const SELECTED = "bg-[var(--cc-sel)]";
+/** The state an answer belongs to: what decides the default answer and what is left to match.
+    When a reload changes it, the panel and the candidates read for it start again. */
+export const answerKey = (item: ReconciliationInboxItem): string =>
+  `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}`;
+
 /** A long list of invoices scrolls inside its own box, so the answer below it stays in reach. */
 const PICK_BOX = "max-h-[22rem] overflow-y-auto";
 /** Two lists share the panel: each box is shorter, so both stay in view with their headings. */
@@ -339,12 +344,13 @@ export function OpenedTransfer({
     setDraft(value);
   }
   const [difference, setDifference] = useState<DifferenceAnswer | null>(null);
-  const [searchedTxn, setSearchedTxn] = useState(item.txn_id);
+  const stateKey = answerKey(item);
+  const [answeredKey, setAnsweredKey] = useState(stateKey);
   const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
-  const activeTxn = useRef(item.txn_id);
-  if (searchedTxn !== item.txn_id) {
-    activeTxn.current = item.txn_id;
-    setSearchedTxn(item.txn_id);
+  const activeKey = useRef(stateKey);
+  if (answeredKey !== stateKey) {
+    activeKey.current = stateKey;
+    setAnsweredKey(stateKey);
     setQuery("");
     setAnswer(null);
     setShowBank(false);
@@ -441,7 +447,7 @@ export function OpenedTransfer({
   const groupProps = { item, situation, pick: activePick, onPick, locked };
 
   function submit() {
-    if (disabled || activeTxn.current !== item.txn_id) return;
+    if (disabled || activeKey.current !== stateKey) return;
     if (formOpen) {
       const current = classificationReason(draftRef.current, setAsideLabel);
       if (current && Array.from(current).length <= 200)

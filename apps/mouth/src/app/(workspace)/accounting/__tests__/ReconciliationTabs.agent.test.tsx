@@ -68,6 +68,9 @@ describe("ReconciliationTabs: the agent tab at the end of the bar", () => {
     const badge = screen.getByTestId("cc-count-agent");
     expect(badge.className).toContain("shrink-0");
     expect(badge.className).toContain("whitespace-nowrap");
-    expect(screen.getByTestId("cc-tab-tail").className).toContain("ml-auto");
+    const tail = screen.getByTestId("cc-tab-tail");
+    expect(tail.className).toContain("ml-auto");
+    expect(tail.previousElementSibling?.className).toContain("flex-1");
+    expect(tail.previousElementSibling?.getAttribute("aria-hidden")).toBe("true");
   });
 });

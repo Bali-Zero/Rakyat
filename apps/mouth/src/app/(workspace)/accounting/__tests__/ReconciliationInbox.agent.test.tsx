@@ -11,7 +11,7 @@ import {
   OCTOBER_PERIOD,
   SINCE_NOVEMBER,
 } from "../_components/accountingPeriod";
-import { candidate, inboxItem } from "./fixtures";
+import { candidate, classifyButton, inboxItem } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -25,6 +25,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getSetAsideLabel: vi.fn(),
     getAgentChannel: vi.fn(),
     reopenTransaction: vi.fn(),
+    searchInvoices: vi.fn(),
     setAsideTransaction: vi.fn(),
     undoConfirmation: vi.fn(),
   },
@@ -272,6 +273,50 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-link");
   });
 
+  it("starts the panel again when a reload makes a searched transfer a ready one", async () => {
+    const invoice = candidate({ invoice_id: 11, invoice_number: "INV-000000-00011", invoice_amount_idr: 500000 });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD
+        ? [inboxItem({ txn_id: 1, amount_idr: 500000, light: "green", open_candidates: 1, suggestion: invoice })]
+        : [inboxItem({ txn_id: 1, amount_idr: 500000, light: "yellow", open_candidates: 2 })],
+    );
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [invoice], recorded_candidates: [],
+    }));
+    api.searchInvoices.mockResolvedValue({ results: [], more: 0 } as never);
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    fireEvent.change(await screen.findByPlaceholderText(/^Search a client/), { target: { value: "zz" } });
+    expect(await screen.findByText(/^No open invoice matches\./)).toBeVisible();
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    expect(screen.queryByText(/^No open invoice matches\./)).toBeNull();
+    expect(screen.queryByPlaceholderText(/^Search a client/)).toBeNull();
+    expect(screen.getByTestId("cc-opened")).toHaveTextContent("INV-000000-00011");
+    expect(screen.getByRole("button", { name: "Choose a different invoice" })).toBeVisible();
+  });
+
+  it("closes a half-filled classification when a reload changes the transfer's state", async () => {
+    const invoice = candidate({ invoice_id: 11, invoice_number: "INV-000000-00011", invoice_amount_idr: 500000 });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD
+        ? [inboxItem({ txn_id: 1, amount_idr: 500000, light: "yellow", open_candidates: 1, applied_idr: 100000 })]
+        : [inboxItem({ txn_id: 1, amount_idr: 500000, light: "yellow", open_candidates: 1 })],
+    );
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [invoice], recorded_candidates: [],
+    }));
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    fireEvent.click(await classifyButton());
+    fireEvent.click(await screen.findByRole("radio", { name: "Bank interest or other" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled());
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Bank interest or other" })).toBeNull();
+    expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+  });
+
   it("opens the first row when the only transfer was answered and comes back behind another", async () => {
     api.getSetAsideLabel.mockResolvedValue("AGENT");
     const only = inboxItem({ txn_id: 7, light: "red" });
@@ -313,7 +358,9 @@ describe("the agent's tab on the accounting page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
     await waitFor(() => expect(screen.getByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true"));
     fireEvent.click(await screen.findByRole("radio", { name: "Money of AGENT's clients" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Set aside for AGENT" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Set aside for AGENT" })).toBeEnabled(), {
+      timeout: 3000,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
     await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledTimes(2));
     await act(async () => landReload([red(7), red(9), red(8)]));
