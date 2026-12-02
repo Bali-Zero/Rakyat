@@ -28,10 +28,14 @@ from decimal import Decimal
 import pdfplumber
 
 from backend.services.accounting.bank_parser import (
+    _MAX_STATEMENT_LINES,
     BankParseError,
     ParsedStatement,
     ParsedTxn,
+    _orient_oldest_first,
+    _parse_decimal,
     _total,
+    _trim,
     build_preview_report,
     parse_cimb_statement,
 )
@@ -237,7 +241,7 @@ class _MandiriRow:
     credit: Decimal
     balance: Decimal
     reference: str
-    remark: str
+    remark: list[str]  # its lines as printed, joined by _mandiri_remark once the row is whole
 
 
 def _value_line(lines: list[list[Word]], first: str, second: str | None = None) -> list[Word]:
@@ -330,6 +334,30 @@ def _mandiri_blocks(body: list[Word]) -> list[list[Word]]:
     return blocks
 
 
+# Kopra wraps the remark inside a narrow column, and the page keeps no trace of where a space
+# stood. Two line ends carry none. A run of characters too long for one line is cut where the
+# line ends, so its first part stands alone on a full line: 20 characters or more on real
+# statements, where a line holding one run and ending at a space was never longer than 19. And a
+# run may be cut after its hyphen. Every other line end was a space. Measured against the bank's
+# own CSV of the same statement, which prints each remark on one line.
+_MANDIRI_FULL_RUN = 20
+
+
+def _mandiri_remark_lines(words: list[Word]) -> list[str]:
+    return [" ".join(w.text for w in line) for line in _lines(words, tol=2.0)]
+
+
+def _mandiri_remark(lines: list[str]) -> str:
+    out = ""
+    for text in lines:
+        last = text.rsplit(" ", 1)[-1]
+        cut = (" " not in text and len(text) >= _MANDIRI_FULL_RUN) or (
+            len(last) > 1 and last.endswith("-")
+        )
+        out += text if cut else text + " "
+    return out.strip()
+
+
 def _mandiri_rows(body: list[Word]) -> list[_MandiriRow]:
     rows: list[_MandiriRow] = []
     for block in _mandiri_blocks(body):
@@ -369,7 +397,15 @@ def _mandiri_rows(body: list[Word]) -> list[_MandiriRow]:
         remark = [w for w in block if _REMARK_X <= w.x0 < _REF_X]
         ref = [w for w in block if _REF_X <= w.x0 < _AMOUNT_X]
         rows.append(
-            _MandiriRow(line[0].top, posted, debit, credit, balance, _text(ref), _text(remark))
+            _MandiriRow(
+                line[0].top,
+                posted,
+                debit,
+                credit,
+                balance,
+                _text(ref),
+                _mandiri_remark_lines(remark),
+            )
         )
     return rows
 
@@ -389,6 +425,27 @@ def _orient(rows: list, opening: Decimal, closing: Decimal) -> list:
     return rows if breaks(rows) <= breaks(rows[::-1]) else rows[::-1]
 
 
+def _mandiri_carried(above: list[Word]) -> list[Word] | None:
+    """What a later page prints above its table when it has no summary block of its own.
+
+    Kopra prints the summary on the first page only. A later page starts with the page title and
+    the 'Created' line; when the page break cut a row, the rest of that row's remark and
+    reference follows, in their own columns, before the table. Those words are returned. None
+    when anything else stands there: it is read as a summary block and must be a whole one."""
+    carried: list[Word] = []
+    for line in _lines(above):
+        head = line[0]
+        if head.x0 < _REMARK_X:
+            title = [w.text for w in line] == ["Account", "Statement"]
+            if not (title or head.text == "Created"):
+                return None
+        elif all(w.x0 < _AMOUNT_X for w in line):
+            carried += line
+        else:
+            return None
+    return carried
+
+
 def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
     """Bank Mandiri Kopra 'Account Statement' pages -> ParsedStatement (oldest row first)."""
     header: _MandiriHeader | None = None
@@ -397,11 +454,23 @@ def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
         table = next((w.top for w in words if w.text == "Posting" and w.x0 < 60), None)
         if table is None:
             raise BankParseError("statement page has no transaction table")
-        page_header = _mandiri_header([w for w in words if w.top < table - 1])
-        if header is None:
-            header = page_header
-        elif page_header != header:
-            raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
+        above = [w for w in words if w.top < table - 1]
+        carried = None if header is None else _mandiri_carried(above)
+        if carried is None:
+            page_header = _mandiri_header(above)
+            if header is None:
+                header = page_header
+            elif page_header != header:
+                raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
+        elif carried:
+            if not rows:
+                # the end of a remark with no row before it: a block of text and no amounts
+                raise BankParseError("a statement row block does not have exactly one amount line")
+            cut = rows[-1]
+            cut.remark += _mandiri_remark_lines([w for w in carried if w.x0 < _REF_X])
+            cut.reference = " ".join(
+                [cut.reference, _text([w for w in carried if w.x0 >= _REF_X])]
+            ).strip()
         foot = min((w.top for w in words if "questions" in w.text), default=float("inf"))
         rows += _mandiri_rows([w for w in words if table + 6 < w.top < foot - 3])
     if header is None:
@@ -422,7 +491,14 @@ def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
     ):
         raise BankParseError("statement rows do not add up to the totals printed in its header")
     txns = [
-        _txn(r.posted_at, r.remark, r.debit, r.credit, r.balance, {"Reference No.": r.reference})
+        _txn(
+            r.posted_at,
+            _mandiri_remark(r.remark),
+            r.debit,
+            r.credit,
+            r.balance,
+            {"Reference No.": r.reference},
+        )
         for r in rows
     ]
     return ParsedStatement(
@@ -1096,6 +1172,113 @@ def _bni_in_journal_column(cols: tuple[Word, Word, Word | None], w: Word) -> boo
     return desc_h is not None and desc_h.x0 - 40 <= w.x0 < desc_h.x1 + 1
 
 
+# ── Bank Mandiri CSV export ─────────────────────────────────────────────────
+
+_MANDIRI_CSV_HEADER = (
+    "AccountNo", "Ccy", "PostDate", "Remarks", "AdditionalDesc",
+    "Credit Amount", "Debit Amount", "Close Balance",
+)  # fmt: skip
+_MANDIRI_CSV_MONTHS = {
+    **{m: i for i, m in enumerate(
+        ("january", "february", "march", "april", "may", "june", "july", "august",
+         "september", "october", "november", "december"), 1)},
+    **{m: i for i, m in enumerate(
+        ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus",
+         "september", "oktober", "november", "desember"), 1)},
+}  # fmt: skip
+_MANDIRI_CSV_STAMP = re.compile(
+    r"([0-9]{1,2}) ([A-Za-z]+) ([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2})"
+)
+
+
+def is_mandiri_csv(text: str) -> bool:
+    """True when the first non-blank line of the text is the Bank Mandiri CSV header."""
+    for line in text.removeprefix("\ufeff").split("\n"):
+        if line.strip(" \t\r"):
+            return tuple(_trim(c) for c in line.rstrip("\r").split(";")) == _MANDIRI_CSV_HEADER
+    return False
+
+
+def _mandiri_csv_stamp(raw: str, line: int) -> datetime:
+    m = _MANDIRI_CSV_STAMP.fullmatch(_trim(raw))
+    month = _MANDIRI_CSV_MONTHS.get(m.group(2).lower()) if m else None
+    try:
+        if m is None or month is None:
+            raise ValueError
+        return datetime(
+            int(m.group(3)), month, int(m.group(1)), int(m.group(4)), int(m.group(5)), int(m.group(6))
+        )
+    except ValueError:
+        raise BankParseError(f"file line {line}: PostDate is not a timestamp") from None
+
+
+def _mandiri_csv_amount(raw: str, what: str, line: int, allow_minus: bool = False) -> Decimal:
+    try:
+        return _parse_decimal(raw, what, allow_minus=allow_minus)
+    except BankParseError as exc:
+        raise BankParseError(f"file line {line}: {exc}") from exc
+
+
+def parse_mandiri_csv(text: str) -> ParsedStatement:
+    """Bank Mandiri CSV export (';' separated, 8 fields, no quoting) -> ParsedStatement.
+
+    Each row is built by the same `_txn` and `_kind` as the Bank Mandiri PDF reader, so one
+    movement read from either file is the same stored row. Balances are not checked here (as in
+    the CIMB reader): the importer refuses a chain that does not add up.
+    """
+    text = text.removeprefix("\ufeff")
+    if text.count("\n") + 1 > _MAX_STATEMENT_LINES:
+        raise BankParseError("statement has too many lines")
+    lines = text.replace("\r\n", "\n").split("\n")
+    while lines and not lines[-1].strip(" \t"):
+        lines.pop()
+    accounts: set[str] = set()
+    txns: list[ParsedTxn] = []
+    first = next(i for i, ln in enumerate(lines) if ln.strip(" \t"))  # the header, by detection
+    for n, line in enumerate(lines[first + 1 :], start=first + 2):
+        if "\x00" in line or "\r" in line:
+            raise BankParseError(
+                f"file line {n}: unreadable as CSV (a field is too large or the text is malformed)"
+            )
+        cells = [_trim(c) for c in line.split(";")]
+        if len(cells) != len(_MANDIRI_CSV_HEADER):
+            raise BankParseError(f"file line {n}: row does not have exactly 8 fields")
+        row = dict(zip(_MANDIRI_CSV_HEADER, cells, strict=True))
+        accounts.add(row["AccountNo"])
+        if len(accounts) > 1:
+            raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
+        if row["Ccy"] != "IDR":
+            raise BankParseError(_NOT_IDR)
+        posted = _mandiri_csv_stamp(row["PostDate"], n)
+        credit = _mandiri_csv_amount(row["Credit Amount"], "Credit Amount", n)
+        debit = _mandiri_csv_amount(row["Debit Amount"], "Debit Amount", n)
+        balance = _mandiri_csv_amount(row["Close Balance"], "Close Balance", n, allow_minus=True)
+        if debit > 0 and credit > 0:
+            raise BankParseError(f"file line {n}: row has both a debit and a credit amount")
+        remark = " ".join(row["Remarks"].split())
+        extra = " ".join(row["AdditionalDesc"].split())
+        description = f"{remark} {extra}" if extra and extra != remark else remark
+        txn = _txn(posted, remark, debit, credit, balance, row)
+        txn.description = description  # the kind above came from the Remarks alone, as in the PDF
+        txns.append(txn)
+    if not txns:
+        raise BankParseError(_NO_ROWS)
+    ordered, decided_by = _orient_oldest_first(txns)
+    if decided_by != "default":  # undecided: this export is oldest first, so the file's order stands
+        txns = ordered
+    account = txns[0].raw_row["AccountNo"]
+    return ParsedStatement(
+        account_number=account,
+        account_name="",
+        metadata={"Account No.": account, "Currency": "IDR"},
+        transactions=txns,
+        order_decided_by=decided_by,
+        bank_code="bank_mandiri",
+        source_format="csv",
+        kept_columns=_MANDIRI_CSV_HEADER,
+    )
+
+
 # ── the one entry point of the upload ───────────────────────────────────────
 
 _UNKNOWN = "file is not a bank statement this page reads (CIMB Niaga CSV, Bank Mandiri, BNI or Bank Permata PDF)"
@@ -1120,6 +1303,8 @@ def _parse(data: bytes) -> ParsedStatement:
         )  # one BOM is left in the text, the CIMB parser removes exactly one
     except UnicodeDecodeError:
         raise BankParseError("file is not valid UTF-8 text") from None
+    if is_mandiri_csv(text):
+        return parse_mandiri_csv(text)
     return parse_cimb_statement(text)
 
 

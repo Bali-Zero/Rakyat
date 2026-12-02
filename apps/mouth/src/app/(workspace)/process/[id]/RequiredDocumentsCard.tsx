@@ -50,8 +50,10 @@ import {
   DocumentRequestState,
   DocumentStatus,
   PracticeDocumentRequest,
+  SituationQuestion,
   DOCUMENT_TYPE_OPTIONS,
 } from "@/lib/types/required-documents";
+import { CaseQuestions } from "./CaseQuestions";
 
 interface RequiredDocumentsCardProps {
   readOnly?: boolean;
@@ -294,6 +296,7 @@ function offerErrorMessage(err: unknown): string {
 }
 
 const NO_OFFERS: CardDocumentOffer[] = [];
+const NO_QUESTIONS: SituationQuestion[] = [];
 
 /** Where the focus goes when the row that had it leaves the block. */
 interface FocusPlan {
@@ -688,6 +691,8 @@ export function RequiredDocumentsCard({
     correctRequestText: correctRequestTextOrAbsent,
     cardOffers: cardOffersOrAbsent,
     addCardDocument: addCardDocumentOrAbsent,
+    situationQuestions: situationQuestionsOrAbsent,
+    answerSituation: answerSituationOrAbsent,
     refetch,
     refreshQuietly: refreshQuietlyOrAbsent,
   } = useRequiredDocuments({ practiceId, onDocumentsChanged });
@@ -700,6 +705,9 @@ export function RequiredDocumentsCard({
     typeof addCardDocumentOrAbsent | undefined;
   const refreshQuietly = refreshQuietlyOrAbsent as
     typeof refreshQuietlyOrAbsent | undefined;
+  const situationQuestions = situationQuestionsOrAbsent ?? NO_QUESTIONS;
+  const answerSituation = answerSituationOrAbsent as
+    typeof answerSituationOrAbsent | undefined;
   const offerButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusPlan = useRef<FocusPlan | null>(null);
   const [addingOffer, setAddingOffer] = useState<string | null>(null);
@@ -715,6 +723,17 @@ export function RequiredDocumentsCard({
         focusPlan={focusPlan}
         adding={addingOffer}
         setAdding={setAddingOffer}
+      />
+    ) : null;
+  const caseBlock = (look: boolean) =>
+    !readOnly && answerSituation ? (
+      <CaseQuestions
+        key={practiceId}
+        practiceId={practiceId}
+        questions={situationQuestions}
+        onAnswer={answerSituation}
+        onStale={() => (refreshQuietly ? refreshQuietly(true) : refetch())}
+        cockpit={look}
       />
     ) : null;
 
@@ -838,6 +857,8 @@ export function RequiredDocumentsCard({
             </span>
           )}
         </header>
+
+        {caseBlock(true)}
 
         {hasRows ? (
           <div className={styles.list}>
@@ -1080,6 +1101,8 @@ export function RequiredDocumentsCard({
           </div>
         )}
       </div>
+
+      {caseBlock(false)}
 
       {/* Document List */}
       <div className="divide-y">

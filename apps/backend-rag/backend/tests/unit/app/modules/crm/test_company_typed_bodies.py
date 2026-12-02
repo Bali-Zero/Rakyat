@@ -39,6 +39,7 @@ COMPANIES = "/api/crm/companies"
 class FakeConn:
     def __init__(self) -> None:
         self.fetchrow = AsyncMock()
+        self.fetch = AsyncMock(return_value=[])  # no company like this one
         self.fetchval = AsyncMock(return_value=1)
         self.execute = AsyncMock()
 

@@ -7,6 +7,12 @@ import {
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
 import { useToast } from "@/components/ui/toast";
 import { formatIDR } from "@balizero/core/utils";
+import { Button } from "@/components/ui/button";
+import { dismissUndoToasts } from "./useUndoToast";
+import {
+  accountingMessage,
+  CASH_EMAIL_NOTE,
+} from "./accountingMessages";
 
 const witaToday = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(
@@ -27,6 +33,8 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
   const search = useRef(0);
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
+  // The step between "Record cash receipt" and the write: nothing is sent before "Record cash".
+  const [confirming, setConfirming] = useState(false);
   const [searchStatus, setSearchStatus] = useState("");
   const canRecord =
     !!invoice &&
@@ -81,13 +89,13 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
         `Outstanding balance ${formatIDR(r.outstanding_idr)}`,
       );
       requestId.current = crypto.randomUUID();
+      setConfirming(false);
       onDone();
     } catch (cause) {
+      setConfirming(false);
       error(
         "Check cash receipt",
-        cause instanceof Error
-          ? cause.message + ". Retry the same receipt if needed."
-          : "Confirmation unavailable. Retry the same receipt.",
+        `${accountingMessage(cause)} If you try again, the same receipt is not recorded twice.`,
       );
     } finally {
       pending.current = false;
@@ -187,13 +195,47 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
               <button
                 className="rounded bg-[var(--bz-accent)] px-4 py-2 text-white disabled:opacity-50"
                 disabled={saving || !canRecord}
-                onClick={() => void submit()}
+                onClick={() => {
+                  dismissUndoToasts();
+                  setConfirming(true);
+                }}
               >
                 {saving ? "Recording…" : "Record cash receipt"}
               </button>
             </>
           )}
         </fieldset>
+      )}
+      {confirming && invoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div
+            role="dialog"
+            aria-label="Confirm cash receipt"
+            className="w-full max-w-md rounded-xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-6 shadow-xl"
+          >
+            <h3 className="text-lg font-semibold">Record this cash?</h3>
+            <p className="mt-4 text-sm">
+              {formatIDR(Number(amount))} received in cash from{" "}
+              {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
+              {date}.
+            </p>
+            <p className="mt-3 text-sm font-medium">
+              {CASH_EMAIL_NOTE}
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={saving}
+                onClick={() => setConfirming(false)}
+              >
+                Back
+              </Button>
+              <Button disabled={saving} onClick={() => void submit()}>
+                Record cash
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

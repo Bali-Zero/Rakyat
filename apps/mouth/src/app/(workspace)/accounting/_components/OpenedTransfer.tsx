@@ -1,34 +1,67 @@
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import type {
-  MatchCandidate,
-  MatchCandidatesResponse,
-  ReconciliationInboxItem,
+import {
+  accountingApi,
+  type AccountingCompany,
+  type InvoiceSearchResponse,
+  type MatchCandidate,
+  type MatchCandidatesResponse,
+  type ReconciliationInboxItem,
 } from "@/lib/api/workspace/accounting.api";
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
 import { CcAmount } from "./CcAmount";
-import { ccFull, ccInv, ccShort } from "./ccFormat";
-import {
-  CcGlyph,
-  CC_PRIMARY,
-  CC_SECONDARY,
-  CC_TEXT,
-  type CcGlyphName,
-} from "./CcGlyph";
+import { ccDayDate, ccInv, ccShort } from "./ccFormat";
+import { fxDifference, linkVerdict, rp, signedRp } from "./fxDifference";
+import { CcGlyph, CC_PRIMARY, CC_SECONDARY, CC_TEXT } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
+import {
+  accountingMessage,
+  IGNORE_NOTE,
+  LINK_NOTE,
+  SET_ASIDE_NOTE,
+} from "./accountingMessages";
+import { plainTransferReason } from "./plainTransferReason";
+import {
+  type DifferenceAnswer,
+  OtherCompanyQuestion,
+  PaymentDifference,
+  PaymentNote,
+  paymentReview,
+  useConfirmPayment,
+} from "./PaymentReview";
+import {
+  classificationReason,
+  emptyClassification,
+  TransferClassification,
+  type Classification,
+} from "./TransferClassification";
+import { dismissUndoToasts } from "./useUndoToast";
+
+const SELECTED = "bg-[var(--cc-sel)]";
+/** The state an answer belongs to: what decides the default answer and what is left to match.
+    When a reload changes it, the panel and the candidates read for it start again. */
+export const answerKey = (item: ReconciliationInboxItem): string =>
+  `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}`;
+
+/** A long list of invoices scrolls inside its own box, so the answer below it stays in reach. */
+const PICK_BOX = "max-h-[22rem] overflow-y-auto";
+/** Two lists share the panel: each box is shorter, so both stay in view with their headings. */
+const PICK_BOX_PAIR = "max-h-[13rem] overflow-y-auto";
+
+/** Why a link is refused: with the money already on the invoice when the backend says it. */
+function refusalSentence(attached: number | null, excess: number | null) {
+  // The excess is over the ALLOWED amount (the backend's ceiling), not over the invoice: say so.
+  const by = excess === null ? "" : ` by ${rp(excess)}`;
+  if (attached !== null && attached > 0) {
+    return `This invoice already has ${rp(attached)} recorded. With this transfer it would pass the allowed amount${by}.`;
+  }
+  return `This transfer would pass the allowed amount for this invoice${by}.`;
+}
 
 export type CandidatePick = {
   txnId: number;
   group: "open" | "recorded";
   candidate: MatchCandidate;
-};
-
-const PICKED_ROW = "bg-[var(--cc-sel)]";
-
-const BAND: Record<Situation, { title: string; glyph: CcGlyphName }> = {
-  confirm: { title: "One invoice matches this transfer", glyph: "confirm" },
-  link: { title: "This payment looks already recorded", glyph: "link" },
-  choose: { title: "Which invoice is this payment for?", glyph: "choose" },
-  nomatch: { title: "No invoice has this amount", glyph: "nomatch" },
 };
 
 /** "Rp Y of Rp X still to match": a transfer partly applied by earlier confirmations. */
@@ -43,79 +76,34 @@ function StillToMatch({ item }: { item: ReconciliationInboxItem }) {
   );
 }
 
-function BankSide({ item }: { item: ReconciliationInboxItem }) {
+function SuggestedInvoice({ pick }: { pick: CandidatePick }) {
+  const c = pick.candidate;
+  const identity = candidateIdentityParts(c);
   return (
-    <div className="rounded-[12px] bg-[var(--cc-wash)] px-6 pb-6 pt-[22px]">
-      <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
-        From the bank
-      </p>
-      <span className="mb-4 mt-2 block text-[26px] font-medium leading-[1.1]">
-        <CcAmount value={item.amount_idr} />
-      </span>
-      <StillToMatch item={item} />
-      <p className="text-sm font-bold">{item.description || "(no memo)"}</p>
-      <p className="mt-0.5 text-sm text-[var(--cc-tx-2)]">
-        Received {ccFull(item.txn_date)}
-      </p>
-    </div>
-  );
-}
-
-function PairView({
-  item,
-  pick,
-  situation,
-}: {
-  item: ReconciliationInboxItem;
-  pick: CandidatePick;
-  situation: Situation;
-}) {
-  const identity = candidateIdentityParts(pick.candidate);
-  const secondary = [
-    identity.service,
-    identity.date ? `issued ${ccShort(identity.date)}` : null,
-  ].filter((part): part is string => part !== null);
-  return (
-    <>
-      <div className="grid grid-cols-[1fr_40px_1fr] items-stretch">
-        <BankSide item={item} />
-        <span className="mx-auto flex h-[30px] w-[30px] items-center justify-center self-center rounded-full bg-[var(--cc-solid)] font-serif text-lg font-semibold leading-none text-[var(--cc-on)]">
-          =
-        </span>
-        <div className="rounded-[12px] border border-[var(--cc-edge)] px-6 pb-6 pt-[22px]">
-          <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
-            Our invoice
-          </p>
-          <span className="mb-4 mt-2 block text-[26px] font-medium leading-[1.1]">
-            <CcAmount value={pick.candidate.invoice_amount_idr} />
-          </span>
-          <p className="text-sm font-bold">
-            {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
-            {pick.candidate.client_name}
-          </p>
-          {secondary.length > 0 && (
-            <p className="mt-0.5 text-sm text-[var(--cc-tx-2)]">
-              {secondary.join(" · ")}
-            </p>
-          )}
-          {situation === "link" && (
-            <p className="mt-0.5 text-sm text-[var(--cc-tx-2)]">Already paid</p>
-          )}
-        </div>
-      </div>
-      <p className="mt-[22px] flex items-center gap-2.5 text-base">
-        <CcGlyph
-          name="tick"
-          className="h-5 w-5 flex-none text-[var(--cc-ink)]"
-        />
-        {pick.candidate.reasons.join(" · ")}
-      </p>
-      {situation === "link" && (
-        <p className="mt-2 text-sm text-[var(--cc-tx-2)]">
-          Link it instead of confirming it again.
+    <div className="flex items-start gap-3 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-sel)] p-4">
+      <CcGlyph name="tick" className="h-5 w-5 shrink-0 text-[var(--cc-ink)]" />
+      <div className="min-w-0">
+        <p className="font-semibold">{c.client_name}</p>
+        <p className="text-sm">
+          {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
+          {identity.service && <>{identity.service} · </>}
+          <CcAmount value={c.invoice_amount_idr} />
         </p>
-      )}
-    </>
+        <p className="text-sm text-[var(--cc-tx-2)]">
+          {[
+            ...c.reasons.map(plainTransferReason),
+            pick.group === "recorded" && "Already marked paid",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        {identity.date && (
+          <p className="text-xs text-[var(--cc-tx-2)]">
+            Issued {ccShort(identity.date)}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -128,8 +116,10 @@ function CandidateGroup({
   situation,
   pick,
   onPick,
+  locked,
+  box = PICK_BOX,
 }: {
-  title: string;
+  title?: string;
   rows: MatchCandidate[];
   count: number;
   group: CandidatePick["group"];
@@ -137,16 +127,28 @@ function CandidateGroup({
   situation: Situation;
   pick: CandidatePick | null;
   onPick: (pick: CandidatePick) => void;
+  locked: boolean;
+  box?: string;
 }) {
-  const truncated = count > rows.length;
-  if (rows.length === 0 && !truncated) return null;
+  const truncated = count > rows.length && rows.length > 0;
+  if (rows.length === 0 && count === 0) return null;
   return (
     <div>
-      <h3 className="mt-3.5 text-xs font-semibold text-[var(--cc-tx-2)]">
-        {title}
-      </h3>
+      {title && (
+        <header className="mt-3.5 flex items-baseline gap-2 text-xs text-[var(--cc-tx-2)]">
+          <h3 className="font-semibold">{title}</h3>
+          {rows.length > 1 && (
+            <span>
+              {rows.length}
+              <span className="sr-only"> invoices</span>
+            </span>
+          )}
+        </header>
+      )}
       {rows.length > 0 && (
-        <div className="mt-3 overflow-hidden rounded-[12px] border border-[var(--cc-edge)]">
+        <div
+          className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box}`}
+        >
           {rows.map((candidate) => {
             const identity = candidateIdentityParts(candidate);
             const picked =
@@ -160,41 +162,53 @@ function CandidateGroup({
               <label
                 key={`${group}-${candidate.invoice_id}`}
                 data-testid={`cc-cand-${candidate.invoice_id}`}
-                className={`grid min-h-10 grid-cols-[18px_150px_minmax(50px,auto)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-x-3.5 border-b border-[var(--cc-hair)] px-[18px] py-1 text-sm last:border-b-0 ${picked ? PICKED_ROW : ""}`}
+                className={`grid min-h-11 grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-b border-[var(--cc-hair)] px-4 py-3 text-sm last:border-b-0 ${picked ? SELECTED : ""}`}
               >
                 <input
                   type="radio"
                   name={`cc-pick-${item.txn_id}`}
+                  disabled={locked}
                   checked={picked}
                   onChange={() =>
                     onPick({ txnId: item.txn_id, group, candidate })
                   }
                   className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)]"
                 />
-                <span className="font-serif font-semibold">
-                  {identity.number ?? NO_INVOICE_NUMBER}
-                </span>
-                <span className="text-[var(--cc-tx-2)]">
-                  {identity.date ? ccInv(identity.date, item.txn_date) : ""}
-                </span>
-                <span className="truncate">{identity.service ?? ""}</span>
-                <span className="truncate font-semibold">
-                  {candidate.client_name}
+                <span className="min-w-0">
+                  <strong>{candidate.client_name}</strong> ·{" "}
+                  {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
+                  {identity.service && <>{identity.service} · </>}
+                  <CcAmount value={candidate.invoice_amount_idr} />
                   {suggested && (
-                    <span className="ml-2 rounded bg-[var(--cc-pill)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--cc-ink)]">
+                    <span className="ml-2 text-xs font-semibold text-[var(--cc-ink)]">
                       Suggested
                     </span>
                   )}
                 </span>
-                <span className="text-right font-medium">
-                  <CcAmount value={candidate.invoice_amount_idr} />
-                </span>
+                {candidate.other_company && (
+                  <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
+                    Invoice of {candidate.issuer_company_name}
+                  </span>
+                )}
                 {candidate.reasons.length > 0 && (
                   <span
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
-                    className="col-span-5 col-start-2 text-xs leading-4 text-[var(--cc-tx-2)] [overflow-wrap:anywhere]"
+                    className="col-start-2 text-xs text-[var(--cc-tx-2)]"
                   >
-                    {candidate.reasons.join(" · ")}
+                    {candidate.reasons.map(plainTransferReason).join(" · ")}
+                  </span>
+                )}
+                {(identity.date ||
+                  (candidate.bill_to_company &&
+                    candidate.bill_to_company !== candidate.client_name)) && (
+                  <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
+                    {[
+                      identity.date && ccInv(identity.date, item.txn_date),
+                      candidate.bill_to_company !== candidate.client_name &&
+                        candidate.bill_to_company,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 )}
               </label>
@@ -218,25 +232,22 @@ function TableGroups({
   candidates,
   pick,
   onPick,
+  locked,
 }: {
   item: ReconciliationInboxItem;
   situation: Situation;
   candidates: MatchCandidatesResponse;
   pick: CandidatePick | null;
   onPick: (pick: CandidatePick) => void;
+  locked: boolean;
 }) {
-  const empty =
-    candidates.candidates.length === 0 &&
-    candidates.recorded_candidates.length === 0 &&
-    item.open_candidates <= 0 &&
-    item.recorded_candidates <= 0;
+  const box =
+    candidates.candidates.length > 0 &&
+    candidates.recorded_candidates.length > 0
+      ? PICK_BOX_PAIR
+      : PICK_BOX;
   return (
     <>
-      {empty && (
-        <p className="py-2 text-center text-sm text-[var(--cc-tx-2)]">
-          No plausible invoice match. Leave unmatched or handle manually.
-        </p>
-      )}
       <CandidateGroup
         title="Open invoices"
         rows={candidates.candidates}
@@ -245,49 +256,30 @@ function TableGroups({
         item={item}
         situation={situation}
         pick={pick}
+        locked={locked}
         onPick={onPick}
+        box={box}
       />
       <CandidateGroup
-        title="Already paid"
+        title="Already marked paid"
         rows={candidates.recorded_candidates}
         count={item.recorded_candidates}
         group="recorded"
         item={item}
         situation={situation}
         pick={pick}
+        locked={locked}
         onPick={onPick}
+        box={box}
       />
     </>
   );
 }
 
-export function OpenedTransfer({
-  situation,
-  item,
-  rowsCount,
-  candidates,
-  loading,
-  failed,
-  pair,
-  nothing,
-  pick,
-  ignoreForm,
-  reasonOk,
-  locked,
-  rowError,
-  onRetry,
-  onChooseAnother,
-  onPick,
-  onConfirm,
-  onLink,
-  onSkip,
-  onIgnore,
-  onIgnoreReason,
-  onSendIgnore,
-  onCancelIgnore,
-}: {
+type Props = {
   situation: Situation;
   item: ReconciliationInboxItem;
+  company?: AccountingCompany | null;
   rowsCount: number;
   candidates: MatchCandidatesResponse | null;
   loading: boolean;
@@ -295,265 +287,464 @@ export function OpenedTransfer({
   pair: boolean;
   nothing: boolean;
   pick: CandidatePick | null;
-  ignoreForm: { txnId: number; reason: string } | null;
-  reasonOk: boolean;
+  setAsideLabel?: string | null;
+  historical?: boolean;
   locked: boolean;
+  isFree?: () => boolean;
   rowError: string | null;
   onRetry: () => void;
   onChooseAnother: () => void;
-  onPick: (pick: CandidatePick) => void;
-  onConfirm: () => void;
+  onPick: (pick: CandidatePick | null) => void;
+  onConfirmed: () => void;
+  onUndo?: () => unknown;
+  exclusive: (write: () => Promise<unknown>) => Promise<unknown>;
   onLink: () => void;
   onSkip: () => void;
-  onIgnore: () => void;
-  onIgnoreReason: (value: string) => void;
-  onSendIgnore: () => void;
-  onCancelIgnore: () => void;
-}) {
-  const formOpen = ignoreForm?.txnId === item.txn_id;
-  const table = !pair && !nothing && candidates !== null;
-  const note =
-    pick?.group === "recorded"
-      ? "Linking adds this transfer to the cash-out and dates the invoice; the case does not change. You can reopen this transfer any time from Done today."
-      : nothing
-        ? "Ignoring moves no money. You can reopen this transfer any time from Done today."
-        : "Confirming records this payment on the practice, the invoice and the cashout. You can undo it today from Done today. Paid in full, a case waiting for payment moves to On Process.";
-  const primaryLabel =
-    pick?.group === "recorded" ? "Link payment" : "Confirm payment";
-  const noteGlyph = pick?.group === "recorded" || nothing ? "undo" : "lock";
+  onClassify: (reason: string, setAside: boolean) => void;
+};
+
+export function OpenedTransfer({
+  situation,
+  item,
+  company,
+  rowsCount,
+  candidates,
+  loading,
+  failed,
+  pair,
+  nothing: noProposals,
+  pick,
+  setAsideLabel = null,
+  historical = false,
+  locked,
+  isFree = () => !locked,
+  rowError,
+  onRetry,
+  onChooseAnother,
+  onPick,
+  onConfirmed,
+  onUndo,
+  exclusive,
+  onLink,
+  onSkip,
+  onClassify,
+}: Props) {
+  const activePick = pick?.txnId === item.txn_id ? pick : null;
+  const [query, setQuery] = useState("");
+  const [answer, setAnswer] = useState<InvoiceSearchResponse | string | null>(
+    null,
+  );
+  const [showBank, setShowBank] = useState(false);
+  const [manualQuestion, setManualQuestion] = useState(false);
+  const [draft, setDraft] = useState(emptyClassification);
+  // Event handlers must see a tile change, edit or cancellation immediately, even in the same tick.
+  const draftRef = useRef(draft);
+  function changeDraft(value: Classification) {
+    draftRef.current = value;
+    setDraft(value);
+  }
+  const [difference, setDifference] = useState<DifferenceAnswer | null>(null);
+  const stateKey = answerKey(item);
+  const [answeredKey, setAnsweredKey] = useState(stateKey);
+  const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
+  const activeKey = useRef(stateKey);
+  if (answeredKey !== stateKey) {
+    activeKey.current = stateKey;
+    setAnsweredKey(stateKey);
+    setQuery("");
+    setAnswer(null);
+    setShowBank(false);
+    setManualQuestion(false);
+    changeDraft(emptyClassification);
+    setDifference(null);
+  }
+  const term = query.trim();
+  const searching = term.length >= 2;
+  const nothing = noProposals && !term;
+  useEffect(() => {
+    if (!searching) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await accountingApi.searchInvoices(item.txn_id, term);
+        if (current) setAnswer(response);
+      } catch (err) {
+        if (current) setAnswer(accountingMessage(err));
+      }
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [item.txn_id, searching, term]);
+
+  const ready = !failed && !loading && candidates?.txn_id === item.txn_id;
+  const formOpen = ready && (nothing || manualQuestion);
+  const sure = ready && pair && activePick && !term;
+  const review =
+    ready && activePick?.group === "open"
+      ? paymentReview(item, activePick.candidate, difference)
+      : null;
+  const companyQuestion = review?.candidate.other_company
+    ? review.question
+    : null;
+  if (approvedQuestion !== null && approvedQuestion !== companyQuestion)
+    setApprovedQuestion(null);
+  const approved =
+    companyQuestion !== null &&
+    !!company?.company_name &&
+    !!review?.candidate.issuer_company_name &&
+    approvedQuestion === companyQuestion;
+  const companyPending = companyQuestion !== null && !approved;
+  const payment = useConfirmPayment(
+    approved && !formOpen ? companyQuestion : null,
+  );
+  const verdict =
+    activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
+  const fx = review
+    ? fxDifference(review.txn.amount_idr, review.candidate)
+    : verdict?.kind === "fx"
+      ? verdict.delta
+      : null;
+  const reason = classificationReason(draft, setAsideLabel);
+  const setAside = draft.tile === "agent" && !!setAsideLabel;
+  const payer =
+    typeof item.payer_name === "string" ? item.payer_name.trim() : "";
+  const memo = item.description?.trim() ? item.description : "";
+  const unassigned = item.company_key === null || item.company_key === "other";
+  const metadata = [
+    ccDayDate(item.txn_date),
+    company?.bank_name,
+    unassigned ? "Unassigned bank account" : company?.company_name,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const primary = formOpen
+    ? setAside
+      ? `Set aside for ${setAsideLabel}`
+      : "Save"
+    : activePick?.group === "recorded"
+      ? "Link payment"
+      : review?.pending || companyPending
+        ? "Choose one above"
+        : "Confirm payment";
+  const disabled =
+    locked ||
+    !ready ||
+    (formOpen
+      ? !reason || Array.from(reason).length > 200
+      : !activePick ||
+        review?.pending ||
+        companyPending ||
+        verdict?.kind === "refused");
+  const results = typeof answer === "object" ? answer?.results : undefined;
+  const ownInvoices =
+    results?.filter((invoice) => !invoice.other_company) ?? [];
+  const otherInvoices =
+    results?.filter((invoice) => invoice.other_company) ?? [];
+  const searchBox =
+    ownInvoices.length && otherInvoices.length ? PICK_BOX_PAIR : PICK_BOX;
+  const groupProps = { item, situation, pick: activePick, onPick, locked };
+
+  function submit() {
+    if (disabled || activeKey.current !== stateKey) return;
+    if (formOpen) {
+      const current = classificationReason(draftRef.current, setAsideLabel);
+      if (current && Array.from(current).length <= 200)
+        onClassify(current, draftRef.current.tile === "agent");
+    } else if (activePick?.group === "recorded") onLink();
+    else if (review)
+      void payment.confirm(review, historical, exclusive, onConfirmed, onUndo);
+  }
+
   return (
     <section
       data-testid="cc-opened"
       aria-label="Opened transfer"
-      className={`${SITUATION_CLASS[situation]} flex min-h-0 flex-col overflow-hidden rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] text-[var(--cc-tx)]`}
+      className={`${SITUATION_CLASS[situation]} min-w-0 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
     >
-      <div
-        data-testid="cc-band"
-        className="flex h-16 flex-none items-center gap-3.5 bg-[var(--cc-solid)] px-7 text-[var(--cc-on)]"
-      >
-        <CcGlyph
-          name={BAND[situation].glyph}
-          className="h-[26px] w-[26px] flex-none"
-        />
-        <h2 className="text-xl font-semibold">{BAND[situation].title}</h2>
-      </div>
-      <div
-        className={
-          table
-            ? "flex min-h-0 flex-1 flex-col px-7 py-5"
-            : "flex min-h-0 flex-1 flex-col px-7 pb-6 pt-[26px]"
-        }
-      >
-        {table && (
-          <div className="grid flex-none grid-cols-[1fr_auto] items-center gap-5 rounded-[12px] bg-[var(--cc-wash)] px-[22px] py-3">
-            <div>
-              <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
-                From the bank
+      <header className="space-y-1 border-b border-[var(--cc-hair)] pb-4">
+        <h2 className="text-xs font-semibold text-[var(--cc-tx-2)]">
+          Money received
+        </h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3
+            className="min-w-0 text-xl font-semibold"
+            data-testid={!payer && memo ? "cc-bank-memo" : undefined}
+          >
+            {payer || memo || "(no memo)"}
+          </h3>
+          <span className="text-2xl font-semibold">
+            <CcAmount value={item.amount_idr} />
+          </span>
+        </div>
+        <StillToMatch item={item} />
+        <p className="text-sm text-[var(--cc-tx-2)]">{metadata}</p>
+        {payer && memo && (
+          <>
+            <button
+              type="button"
+              className={CC_TEXT}
+              aria-expanded={showBank}
+              onClick={() => setShowBank(!showBank)}
+            >
+              {showBank ? "Hide bank line" : "Show bank line"}
+            </button>
+            {showBank && (
+              <p data-testid="cc-bank-memo" className="text-sm">
+                {memo}
               </p>
-              <p className="text-sm font-bold">
-                {item.description || "(no memo)"}
-              </p>
-              <p className="text-sm text-[var(--cc-tx-2)]">
-                Received {ccFull(item.txn_date)}
-              </p>
-              <StillToMatch item={item} />
-            </div>
-            <span className="text-[26px] font-medium leading-none">
-              <CcAmount value={item.amount_idr} />
-            </span>
-          </div>
+            )}
+          </>
         )}
-        <div data-testid="cc-scroll" className="min-h-0 flex-1 overflow-y-auto">
+      </header>
+
+      {(!manualQuestion || !ready) && (
+        <div className="space-y-3">
+          <h3 id="cc-pays-for" className="font-semibold">
+            This pays for
+          </h3>
+          {!sure && (
+            <input
+              type="search"
+              aria-label="Search a client, a company or an invoice number"
+              placeholder="Search a client, a company or an invoice number"
+              maxLength={80}
+              value={query}
+              disabled={locked || !ready}
+              className="h-10 w-full min-w-0 rounded-[10px] border border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3 text-sm"
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value.trim() !== term) {
+                  setAnswer(null);
+                  if (searching || value.trim().length >= 2) onPick(null);
+                  changeDraft(emptyClassification);
+                }
+                setQuery(value);
+              }}
+            />
+          )}
           {failed ? (
             <div>
-              <p className="text-sm text-[var(--state-danger)]">
+              <p role="alert" className="text-sm text-[var(--state-danger)]">
                 Could not load the invoices for this transfer.
               </p>
               <button
                 type="button"
-                className={`${CC_SECONDARY} mt-3`}
+                className={`${CC_SECONDARY} mt-2`}
+                disabled={locked}
                 onClick={onRetry}
               >
                 Try again
               </button>
             </div>
-          ) : loading || candidates === null ? (
-            <div className="flex items-center justify-center py-4 text-[var(--cc-tx-2)]">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Ranking
-              candidates…
-            </div>
-          ) : pair && pick ? (
-            <PairView item={item} pick={pick} situation={situation} />
+          ) : !ready ? (
+            <p role="status" className="flex items-center text-sm">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Ranking candidates…
+            </p>
+          ) : sure ? (
+            <>
+              <SuggestedInvoice pick={activePick} />
+              <button
+                type="button"
+                className={CC_TEXT}
+                disabled={locked}
+                onClick={onChooseAnother}
+              >
+                Choose a different invoice
+              </button>
+            </>
           ) : nothing ? (
-            <div className="grid grid-cols-[1fr_40px_1fr] items-stretch">
-              <BankSide item={item} />
-              <span className="mx-auto flex h-[30px] w-[30px] items-center justify-center self-center rounded-full bg-[var(--cc-solid)] font-serif text-lg font-semibold leading-none text-[var(--cc-on)]">
-                ≠
-              </span>
-              <div className="rounded-[12px] border-[1.5px] border-dashed border-[var(--cc-line-control)] px-6 pb-6 pt-[22px]">
-                <p className="text-xs font-semibold text-[var(--cc-tx-2)]">
-                  Our side
+            <p className="text-sm">No open invoice fits this amount.</p>
+          ) : searching ? (
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold">Search results</h4>
+              {answer === null ? (
+                <p role="status">Searching…</p>
+              ) : typeof answer === "string" ? (
+                <p role="alert" className="text-sm text-[var(--state-danger)]">
+                  {answer}
                 </p>
-                <p className="mb-3.5 mt-2.5 text-xl font-bold leading-[1.2]">
-                  Nothing found
-                </p>
+              ) : !answer.results.length ? (
                 <p className="text-sm">
-                  No open or paid invoice of{" "}
-                  <CcAmount value={item.amount_idr} />.
+                  No open invoice matches. Check the spelling, or the invoice
+                  may already be paid.
                 </p>
-                <p className="mt-0.5 text-sm text-[var(--cc-tx-2)]">
-                  If it is not a client payment, ignore it with a reason.
-                </p>
-              </div>
+              ) : (
+                <>
+                  <div role="radiogroup" aria-labelledby="cc-pays-for">
+                    <CandidateGroup
+                      rows={ownInvoices}
+                      count={ownInvoices.length}
+                      box={searchBox}
+                      group="open"
+                      {...groupProps}
+                    />
+                    <CandidateGroup
+                      title="Invoices of another company"
+                      rows={otherInvoices}
+                      count={otherInvoices.length}
+                      box={searchBox}
+                      group="open"
+                      {...groupProps}
+                    />
+                  </div>
+                  {answer.more > 0 && (
+                    <p className="text-sm">
+                      {answer.more} more match. Type more letters.
+                    </p>
+                  )}
+                </>
+              )}
             </div>
+          ) : noProposals && term.length === 1 ? (
+            <p className="text-sm text-[var(--cc-tx-2)]">
+              Type one more letter to search.
+            </p>
           ) : (
-            <TableGroups
-              item={item}
-              situation={situation}
-              candidates={candidates}
-              pick={pick}
-              onPick={onPick}
-            />
+            <div role="radiogroup" aria-labelledby="cc-pays-for">
+              <TableGroups candidates={candidates} {...groupProps} />
+            </div>
           )}
         </div>
-
-        {formOpen && (
-          <div
-            data-testid="cc-ignore-form"
-            className="mt-[22px] flex flex-wrap items-center gap-2.5"
-          >
-            <p className="basis-full text-base font-semibold">
-              Not a client payment? Write the reason.
-            </p>
-            <input
-              type="text"
-              aria-label="Reason for ignoring"
-              placeholder="Why is this not a client payment?"
-              value={ignoreForm.reason}
-              disabled={locked}
-              onChange={(event) => onIgnoreReason(event.target.value)}
-              className="h-10 min-w-[240px] flex-1 rounded-[10px] border border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3 text-sm text-[var(--cc-tx)]"
-            />
-            <button
-              type="button"
-              className={CC_PRIMARY}
-              disabled={locked || !reasonOk}
-              onClick={onSendIgnore}
-            >
-              Ignore transfer
-            </button>
+      )}
+      {formOpen ? (
+        <>
+          <TransferClassification
+            agent={setAsideLabel}
+            draft={draft}
+            onChange={changeDraft}
+            locked={locked}
+          />
+          {!nothing && (
             <button
               type="button"
               className={CC_TEXT}
               disabled={locked}
-              onClick={onCancelIgnore}
+              onClick={() => {
+                if (!isFree()) return;
+                changeDraft(emptyClassification);
+                setManualQuestion(false);
+              }}
             >
-              Cancel
+              Back to the invoices
             </button>
-            <p className="basis-full text-sm text-[var(--cc-tx-2)]">
-              Ignoring moves no money. You can reopen this transfer any time
-              from Done today.
+          )}
+        </>
+      ) : (
+        <>
+          {review && (
+            <PaymentDifference
+              review={review}
+              locked={locked}
+              onAnswer={setDifference}
+            />
+          )}
+          {companyQuestion && review && (
+            <OtherCompanyQuestion
+              issuer={review.candidate.issuer_company_name}
+              receiver={company?.company_name}
+              approved={approved}
+              locked={locked}
+              onChange={(checked) =>
+                setApprovedQuestion(checked ? companyQuestion : null)
+              }
+            />
+          )}
+          {verdict?.kind === "refused" && (
+            <p
+              data-testid="cc-link-refused"
+              className="text-sm text-[var(--state-danger)]"
+            >
+              {refusalSentence(verdict.attached, verdict.excess)}
             </p>
-          </div>
-        )}
-
-        {!formOpen && !loading && !failed && candidates !== null && (
-          <div
-            data-testid="cc-foot"
-            className={
-              table
-                ? "mt-4 flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-4"
-                : "mt-[26px] flex flex-none items-center gap-4 border-t border-[var(--cc-hair)] pt-[22px]"
-            }
+          )}
+          {fx !== null && (
+            <p
+              data-testid="cc-fx-line"
+              className="text-sm text-[var(--cc-tx-2)]"
+            >
+              FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
+              {rp(100_000)}). The invoice counts as paid.
+            </p>
+          )}
+        </>
+      )}
+      <footer
+        data-testid="cc-foot"
+        className="space-y-2 border-t border-[var(--cc-hair)] pt-4"
+      >
+        <div className="flex flex-col items-stretch gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
+          <button
+            type="button"
+            className={CC_TEXT}
+            disabled={locked || rowsCount <= 1}
+            onClick={onSkip}
           >
-            <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-[var(--cc-tx-2)] [text-wrap:pretty]">
-              <CcGlyph name={noteGlyph} className="mt-0.5 h-4 w-4 flex-none" />
-              {note}
-            </p>
-            <div className="ml-auto flex flex-none items-center gap-1">
-              {pair ? (
-                <>
-                  <button
-                    type="button"
-                    className={CC_TEXT}
-                    disabled={locked}
-                    onClick={onChooseAnother}
-                  >
-                    Choose another
-                  </button>
-                  <button
-                    type="button"
-                    className={CC_TEXT}
-                    disabled={locked}
-                    onClick={onIgnore}
-                  >
-                    Ignore
-                  </button>
-                  <button
-                    type="button"
-                    className={CC_PRIMARY}
-                    disabled={locked}
-                    onClick={situation === "link" ? onLink : onConfirm}
-                  >
-                    {situation === "link" ? "Link payment" : "Confirm payment"}
-                  </button>
-                </>
-              ) : nothing ? (
-                <>
-                  <button
-                    type="button"
-                    className={CC_TEXT}
-                    disabled={locked || rowsCount === 1}
-                    onClick={onSkip}
-                  >
-                    Skip for now
-                  </button>
-                  <button
-                    type="button"
-                    className={CC_PRIMARY}
-                    disabled={locked}
-                    onClick={onIgnore}
-                  >
-                    Ignore with a reason
-                  </button>
-                </>
-              ) : table ? (
-                <>
-                  <button
-                    type="button"
-                    className={CC_TEXT}
-                    disabled={locked || rowsCount === 1}
-                    onClick={onSkip}
-                  >
-                    Skip for now
-                  </button>
-                  <button
-                    type="button"
-                    className={CC_TEXT}
-                    disabled={locked}
-                    onClick={onIgnore}
-                  >
-                    Ignore
-                  </button>
-                  <button
-                    type="button"
-                    className={CC_PRIMARY}
-                    disabled={locked || pick === null}
-                    onClick={pick?.group === "recorded" ? onLink : onConfirm}
-                  >
-                    {primaryLabel}
-                  </button>
-                </>
-              ) : null}
-            </div>
-          </div>
-        )}
-        {rowError && (
-          <p role="alert" className="mt-3 text-sm text-[var(--state-danger)]">
-            {rowError}
-          </p>
-        )}
-      </div>
+            Not sure, skip
+          </button>
+          {!formOpen && (
+            <button
+              type="button"
+              className={CC_TEXT}
+              disabled={locked || !ready}
+              onClick={() => {
+                if (!isFree()) return;
+                dismissUndoToasts();
+                setManualQuestion(true);
+              }}
+            >
+              Not a client payment
+            </button>
+          )}
+          <button
+            type="button"
+            className={
+              setAside
+                ? `${CC_PRIMARY} !h-auto min-h-11 max-w-full !whitespace-normal py-2`
+                : CC_PRIMARY
+            }
+            disabled={disabled}
+            onClick={(event) => {
+              if (event.detail > 1) return;
+              submit();
+            }}
+          >
+            {primary}
+          </button>
+        </div>
+        <p
+          data-testid="cc-note"
+          className="text-sm text-[var(--cc-tx-2)] md:text-right"
+        >
+          {formOpen ? (
+            setAside ? (
+              SET_ASIDE_NOTE
+            ) : (
+              IGNORE_NOTE
+            )
+          ) : activePick?.group === "recorded" ? (
+            LINK_NOTE
+          ) : (
+            <>
+              <PaymentNote review={review} historical={historical} />
+              {approved &&
+                " It is marked as paid on another company's account."}
+            </>
+          )}
+        </p>
+      </footer>
+      {rowError && (
+        <p role="alert" className="text-sm text-[var(--state-danger)]">
+          {rowError}
+        </p>
+      )}
+      {!formOpen && review && payment.failure?.question === review.question && (
+        <p role="alert" className="text-sm text-[var(--state-danger)]">
+          {payment.failure.message}
+        </p>
+      )}
     </section>
   );
 }

@@ -85,84 +85,97 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/id/property/buying-property-bali-foreigners-guide"
 ogImage: "/static/insights/property/bali-property-guide.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "da302c8177c70506ea208b5cc76cd05116eb217003a40e5a20b9ae026716e27b"
+source_sha256: "f3cf138bfc10e3c02213c7481969e57261d1d8b258f76bef770c0eb023b4f40f"
 ---
 
-# Membeli Properti di Bali: Apa yang Asing Bisa (dan Tidak Bisa) Lakukan
+import {
+  DecisionTree,
+  Calculator,
+  ComparisonTable,
+  JourneyMap,
+  Checklist,
+  InfoCard,
+  GlossaryTerm,
+  ConfidenceMeter,
+  AskZantara,
+  LegalDecoder,
+} from "@/components/insights/interactive";
 
-Mari kita mulai dengan kebenaran pahitnya: **asing tidak dapat memiliki tanah hak milik di Indonesia**. Ini termasuk Bali. Tidak ada pengecualian, tidak ada jalan keluar yang sepenuhnya legal dan bebas risiko.
+# Membeli Properti di Bali: Apa yang Bisa (dan Tidak Bisa) Dilakukan oleh Warga Asing
 
-Tapi ini tidak berarti asing tidak bisa berinvestasi dalam properti Indonesia. Ada jalur yang sah—masing-masing dengan kompromi. Panduan ini menjelaskan opsi Anda secara jujur, mencakup risiko yang kebanyakan agen tidak akan ceritakan.
+Mari mulai dengan kenyataan pahit: **warga asing tidak dapat memiliki tanah dengan status freehold di Indonesia**. Ini termasuk Bali. Tidak ada pengecualian, tidak ada celah yang sepenuhnya legal dan bebas risiko.
+
+Namun, ini tidak berarti warga asing tidak dapat berinvestasi dalam properti di Indonesia. Ada jalur yang sah—masing-masing dengan komprominya sendiri. Panduan ini menjelaskan pilihan Anda secara jujur, termasuk risiko yang tidak akan diberitahukan oleh sebagian besar agen.
 
 <ConfidenceMeter
   title="Information Confidence"
   items={[
     {
-      label: "Tipe Hak Tanah",
+      label: "Land Rights Types",
       confidence: 98,
-      source: "Undang-Undang Pokok Agraria (UUPA) & PP 18/2021",
+      source: "Agrarian Law (UUPA) & PP 18/2021",
     },
     {
-      label: "Aturan Kepemilikan Asing",
+      label: "Foreign Ownership Rules",
       confidence: 97,
-      source: "Peraturan Pemerintah 2024",
+      source: "Government Regulations 2024",
     },
     {
-      label: "Aturan Properti PT PMA",
+      label: "PT PMA Property Rules",
       confidence: 93,
-      source: "BKPM & Peraturan Investasi",
+      source: "BKPM & Investment Regulations",
     },
     {
-      label: "Praktik Sewa Tanah",
+      label: "Leasehold Practices",
       confidence: 88,
-      source: "Praktik pasar + masukan notaris",
+      source: "Market practices + notary input",
     },
     {
-      label: "Harga Pasar Saat Ini",
+      label: "Current Market Prices",
       confidence: 75,
-      source: "Data pasar, bervariasi per wilayah",
+      source: "Market data, varies by area",
     },
   ]}
 />
 
 ---
 
-## Kebenaran Fundamental
+## Fakta Mendasar
 
-<InfoCard variant="error" title="Fakta Hukum Kritis">
-Di bawah Undang-Undang Pokok Agraria (UUPA 1960), hanya warga negara Indonesia yang dapat memegang **Hak Milik** (kepemilikan tanah hak milik) atas tanah.
+<InfoCard variant="error" title="Critical Legal Fact">
+Berdasarkan Undang-Undang Pokok Agraria Indonesia (UUPA 1960), hanya warga negara Indonesia yang dapat memegang **Hak Milik** atas tanah.
 
-Ini bukan aturan yang bisa dilangkahi dengan struktur hukum yang cerdik. Setiap pengaturan yang mengklaim memberikan "hak milik efektif" kepada asing beroperasi di area abu-abu hukum dengan risiko signifikan.
+Ini bukan aturan yang dapat dihindari dengan struktur hukum yang cerdik. Setiap pengaturan yang mengklaim memberi warga asing "freehold efektif" berada dalam area abu-abu hukum dengan risiko yang signifikan.
 
 </InfoCard>
 
-Memahami fondasi ini sangat penting sebelum menjelajahi opsi Anda.
+Memahami dasar ini sangat penting sebelum menelusuri pilihan Anda.
 
 ---
 
-## Memahami Hak Tanah Indonesia
+## Memahami Hak Atas Tanah di Indonesia
 
 <LegalDecoder
-  title="Tipe Sertifikat Tanah Indonesia"
+  title="Indonesian Land Title Types"
   documentRef="UU 5/1960 (UUPA) & PP 18/2021"
   documentType="UU"
   status="active"
-  summary="Indonesia memiliki berbagai jenis hak tanah dengan aturan kepemilikan, durasi, dan keteralihan yang berbeda."
+  summary="Indonesia has multiple land right types with different ownership rules, durations, and transferability."
   sections={[
     {
       id: "hak-milik",
       original:
         "Hak milik adalah hak turun-temurun, terkuat dan terpenuh yang dapat dipunyai orang atas tanah.",
       explanation:
-        "Hak Milik adalah kepemilikan tanah hak penuh—hak tanah terkuat di Indonesia. Ini warisan, abadi, dan memberikan kontrol penuh atas tanah. Hanya warga negara Indonesia yang dapat memegang Hak Milik.",
+        "Hak Milik is full freehold ownership—the strongest land right in Indonesia. It's hereditary, perpetual, and gives complete control over the land. Only Indonesian citizens can hold Hak Milik.",
       keyPoints: [
-        "Hak tanah terkuat dan paling lengkap",
-        "Abadi (tidak ada kadaluarsa)",
-        "Warisan (diteruskan kepada ahli waris)",
-        "HANYA warga negara Indonesia",
+        "Strongest and most complete land right",
+        "Perpetual (no expiration)",
+        "Hereditary (passes to heirs)",
+        "Indonesian citizens ONLY",
       ],
       impact:
-        "Sebagai orang asing, Anda tidak dapat memiliki Hak Milik secara langsung. Struktur apa pun yang mengklaim memberikan Anda Hak Milik bermasalah secara hukum.",
+        "As a foreigner, you cannot own Hak Milik directly. Any structure claiming to give you Hak Milik is legally problematic.",
       severity: "high",
       reference: "UUPA Pasal 20-27",
     },
@@ -171,15 +184,15 @@ Memahami fondasi ini sangat penting sebelum menjelajahi opsi Anda.
       original:
         "Hak pakai adalah hak untuk menggunakan dan/atau memungut hasil dari tanah yang dikuasai langsung oleh Negara atau tanah milik orang lain.",
       explanation:
-        "Hak Pakai (Right to Use) adalah cara legal utama bagi asing untuk memegang hak properti di Indonesia. Ini memberikan hak untuk menggunakan dan menikmati manfaat dari tanah selama periode tertentu.",
+        "Hak Pakai (Right to Use) is the primary legal way for foreigners to hold property rights in Indonesia. It grants the right to use and enjoy benefits from land for a specified period.",
       keyPoints: [
-        "Tersedia untuk asing dengan visa yang sah",
-        "Periode awal: 30 tahun",
-        "Dapat diperpanjang: +20 tahun, kemudian +30 tahun (total 80 tahun)",
-        "Dapat dihipotekan dan dialihkan",
+        "Available to foreigners with valid visa",
+        "Initial term: 30 years",
+        "Extendable: +20 years, then +30 years (80 years total)",
+        "Can be mortgaged and transferred",
       ],
       impact:
-        "Ini adalah jalur legal utama Anda. Hak Pakai memberikan hak properti nyata, meskipun bukan hak milik.",
+        "This is your main legal pathway. Hak Pakai gives real property rights, though not freehold.",
       severity: "medium",
       reference: "PP 18/2021",
     },
@@ -188,15 +201,15 @@ Memahami fondasi ini sangat penting sebelum menjelajahi opsi Anda.
       original:
         "Hak sewa adalah hak mempergunakan tanah milik orang lain dengan membayar uang sewa.",
       explanation:
-        "Hak Sewa (Leasehold) adalah hak kontraktual untuk menggunakan tanah milik orang lain selama periode tertentu. Pemilik tanah mempertahankan Hak Milik; Anda hanya memiliki perjanjian sewa.",
+        "Hak Sewa (Leasehold) is a contractual right to use someone else's land for a specified period. The landowner retains Hak Milik; you only have a rental agreement.",
       keyPoints: [
-        "Hanya pengaturan kontraktual",
-        "Pemilik tanah menyimpan Hak Milik",
-        "Istilah umum: 25-30 tahun",
-        "Dapat diperpanjang dengan kesepakatan",
+        "Contractual arrangement only",
+        "Landowner keeps Hak Milik",
+        "Typical terms: 25-30 years",
+        "Can be extended by agreement",
       ],
       impact:
-        "Sewa umum untuk villa tetapi memberikan hak yang lebih lemah daripada Hak Pakai. Hak Anda sepenuhnya bergantung pada kontrak.",
+        "Leasehold is common for villas but gives weaker rights than Hak Pakai. Your rights depend entirely on the contract.",
       severity: "medium",
       reference: "UUPA Pasal 44-45",
     },
@@ -205,15 +218,15 @@ Memahami fondasi ini sangat penting sebelum menjelajahi opsi Anda.
       original:
         "Hak guna bangunan adalah hak untuk mendirikan dan mempunyai bangunan-bangunan atas tanah yang bukan miliknya sendiri.",
       explanation:
-        "HGB (Building Rights) memungkinkan Anda membangun dan memiliki bangunan di tanah yang tidak sepenuhnya milik Anda. Ini umumnya dipegang oleh perusahaan (termasuk PT PMA) untuk proyek pengembangan.",
+        "HGB (Building Rights) allows you to construct and own buildings on land you don't own outright. It's commonly held by companies (including PT PMA) for development projects.",
       keyPoints: [
-        "Hak untuk membangun dan memiliki struktur",
-        "Periode awal: 30 tahun",
-        "Dapat diperpanjang: +20 tahun, kemudian +30 tahun",
-        "Tersedia untuk perusahaan PT PMA",
+        "Right to build and own structures",
+        "Initial term: 30 years",
+        "Extendable: +20 years, then +30 years",
+        "Available to PT PMA companies",
       ],
       impact:
-        "PT PMA biasanya memegang HGB untuk investasi properti. Bangunannya milik Anda; tanahnya hanya memiliki hak penggunaan.",
+        "PT PMA typically holds HGB for property investments. The building is yours; the land has usage rights only.",
       severity: "medium",
       reference: "UUPA Pasal 35-40",
     },
@@ -222,310 +235,310 @@ Memahami fondasi ini sangat penting sebelum menjelajahi opsi Anda.
 
 ---
 
-## Opsi Legal Anda
+## Pilihan Hukum Anda
 
 <DecisionTree
-  title="Temukan Jalur Properti Anda"
-  description="Temukan struktur legal terbaik untuk investasi properti Bali Anda"
+  title="Find Your Property Pathway"
+  description="Discover the best legal structure for your Bali property investment"
   nodes={[
     {
       id: "start",
-      question: "Apa tujuan utama Anda?",
+      question: "What is your primary goal?",
       options: [
         {
-          label: "Kediaman pribadi (tinggal di Bali)",
+          label: "Personal residence (live in Bali)",
           nextNodeId: "residence-visa",
         },
-        { label: "Investasi (pendapatan sewa)", nextNodeId: "investment-type" },
+        { label: "Investment (rental income)", nextNodeId: "investment-type" },
         {
-          label: "Fasilitas bisnis (kantor/toko)",
+          label: "Business premises (office/shop)",
           nextNodeId: "business-property",
         },
-        { label: "Proyek pengembangan", nextNodeId: "development" },
+        { label: "Development project", nextNodeId: "development" },
       ],
     },
     {
       id: "residence-visa",
-      question: "Apa status visa yang Anda miliki atau rencanakan?",
+      question: "What visa status do you have or plan to get?",
       options: [
         {
-          label: "KITAS/KITAP (kerja, investor, pasangan)",
+          label: "KITAS/KITAP (work, investor, spouse)",
           nextNodeId: "budget-residence",
         },
         { label: "Second Home Visa", nextNodeId: "budget-residence" },
         { label: "Retirement Visa (55+)", nextNodeId: "budget-residence" },
-        { label: "Hanya visa wisata", nextNodeId: "result-lease-tourist" },
+        { label: "Tourist visa only", nextNodeId: "result-lease-tourist" },
       ],
     },
     {
       id: "budget-residence",
-      question: "Apa anggaran Anda?",
+      question: "What's your budget?",
       options: [
         {
-          label: "Di bawah IDR 5 miliar (~$300k)",
+          label: "Under IDR 5 billion (~$300k)",
           nextNodeId: "result-hp-apartment",
         },
         {
-          label: "IDR 5-15 miliar ($300k-$1M)",
+          label: "IDR 5-15 billion ($300k-$1M)",
           nextNodeId: "result-hp-house",
         },
-        { label: "Di atas IDR 15 miliar ($1M+)", nextNodeId: "result-hp-luxury" },
+        { label: "Over IDR 15 billion ($1M+)", nextNodeId: "result-hp-luxury" },
       ],
     },
     {
       id: "investment-type",
-      question: "Jenis properti investasi apa?",
+      question: "What type of investment property?",
       options: [
-        { label: "Villa tunggal untuk sewa", nextNodeId: "investment-scale" },
+        { label: "Single villa for rental", nextNodeId: "investment-scale" },
         {
-          label: "Unit apartemen/kondo",
+          label: "Apartment/condo unit",
           nextNodeId: "result-strata-investment",
         },
         {
-          label: "Beberapa unit/pendembangan kecil",
+          label: "Multiple units/small development",
           nextNodeId: "development",
         },
         {
-          label: "Banking tanah (tahan untuk apresiasi)",
+          label: "Land banking (hold for appreciation)",
           nextNodeId: "result-land-warning",
         },
       ],
     },
     {
       id: "investment-scale",
-      question: "Apa skala investasi Anda?",
+      question: "What's your investment scale?",
       options: [
         {
-          label: "Satu properti, tidak terlibat langsung",
+          label: "Single property, hands-off",
           nextNodeId: "result-lease-villa",
         },
         {
-          label: "Investasi serius, ingin kontrol",
+          label: "Serious investment, want control",
           nextNodeId: "result-pma-villa",
         },
       ],
     },
     {
       id: "business-property",
-      question: "Apakah Anda memiliki perusahaan PT PMA?",
+      question: "Do you have a PT PMA company?",
       options: [
-        { label: "Ya, saya punya PT PMA", nextNodeId: "result-pma-commercial" },
+        { label: "Yes, I have PT PMA", nextNodeId: "result-pma-commercial" },
         {
-          label: "Tidak, tapi bersedia mendirikan satu",
+          label: "No, but willing to establish one",
           nextNodeId: "result-pma-setup",
         },
         {
-          label: "Tidak, lebih suka struktur sederhana",
+          label: "No, prefer simpler structure",
           nextNodeId: "result-lease-commercial",
         },
       ],
     },
     {
       id: "development",
-      question: "Skala pengembangan apa?",
+      question: "What scale of development?",
       options: [
-        { label: "Kecil (2-5 unit)", nextNodeId: "result-pma-small-dev" },
-        { label: "Sedang (5-20 unit)", nextNodeId: "result-pma-medium-dev" },
-        { label: "Besar (20+ unit)", nextNodeId: "result-pma-large-dev" },
+        { label: "Small (2-5 units)", nextNodeId: "result-pma-small-dev" },
+        { label: "Medium (5-20 units)", nextNodeId: "result-pma-medium-dev" },
+        { label: "Large (20+ units)", nextNodeId: "result-pma-large-dev" },
       ],
     },
     {
       id: "result-hp-apartment",
       isResult: true,
-      title: "Apartemen Hak Pakai",
-      description: "Beli apartemen dengan sertifikat strata hak pakai",
+      title: "Hak Pakai Apartment",
+      description: "Purchase an apartment with Hak Pakai strata title",
       recommendation:
-        "Untuk anggaran di bawah IDR 5B, pertimbangkan apartemen di gedung strata-title dimana asing dapat memegang Hak Pakai. Aturan nilai minimum berlaku. Ini adalah struktur legal paling sederhana untuk asing.",
+        "For budgets under IDR 5B, consider apartments in strata-title buildings where foreigners can hold Hak Pakai. Minimum value regulations apply. This is the simplest legal structure for foreigners.",
       nextSteps: [
-        "Cek persyaratan nilai minimum untuk wilayah Anda",
-        "Temukan properti strata-title",
-        "Verifikasi reputasi pengembang",
-        "Gunakan notaris terpercaya (PPAT)",
+        "Check minimum value requirements for your area",
+        "Find strata-title properties",
+        "Verify developer reputation",
+        "Use reputable notary (PPAT)",
       ],
     },
     {
       id: "result-hp-house",
       isResult: true,
-      title: "Rumah/Villa Hak Pakai",
-      description: "Beli rumah atau villa dengan sertifikat hak pakai",
+      title: "Hak Pakai House/Villa",
+      description: "Purchase a house or villa with Hak Pakai title",
       recommendation:
-        "Dengan KITAS/KITAP yang sah, Second Home Visa, atau pensiun visa, Anda dapat membeli properti berlahan (rumah dengan tanah) pada Hak Pakai. Awal 30 tahun, dapat diperpanjang hingga 80 tahun total.",
+        "With a valid KITAS/KITAP, Second Home Visa, or retirement visa, you can purchase landed property (house with land) on Hak Pakai. Initial 30 years, extendable to 80 years total.",
       nextSteps: [
-        "Verifikasi properti memiliki sertifikat Hak Milik bersih",
-        "Ubah ke Hak Pakai atas nama Anda",
-        "Due diligence status tanah",
-        "Anggaran untuk biaya konversi",
+        "Verify property has clean Hak Milik certificate",
+        "Convert to Hak Pakai in your name",
+        "Due diligence on land status",
+        "Budget for conversion costs",
       ],
     },
     {
       id: "result-hp-luxury",
       isResult: true,
-      title: "Properti Mewah Hak Pakai",
-      description: "Properti high-end dengan struktur Hak Pakai",
+      title: "Hak Pakai Luxury Property",
+      description: "High-end property with Hak Pakai structure",
       recommendation:
-        "Properti mewah dapat dipegang pada Hak Pakai. Untuk properti di atas IDR 15B, pertimbangkan apakah struktur PT PMA menawarkan manfaat tambahan untuk perencanaan warisan atau operasi sewa.",
+        "Luxury properties can be held on Hak Pakai. For properties over IDR 15B, consider whether PT PMA structure offers additional benefits for estate planning or rental operations.",
       nextSteps: [
-        "Pertimbangkan kompromi Hak Pakai vs PT PMA",
-        "Implikasi perencanaan warisan",
-        "Strategi properti ganda",
-        "Struktur legal profesional",
+        "Consider Hak Pakai vs PT PMA trade-offs",
+        "Estate planning implications",
+        "Multiple property strategy",
+        "Professional legal structuring",
       ],
     },
     {
       id: "result-lease-tourist",
       isResult: true,
-      title: "Hanya Sewa",
-      description: "Tanpa visa jangka panjang, sewa adalah satu-satunya pilihan Anda",
+      title: "Leasehold Only",
+      description: "Without long-term visa, leasehold is your only option",
       recommendation:
-        "Pada visa wisata, Anda tidak dapat memegang Hak Pakai untuk properti residensial. Sewa (Hak Sewa) adalah pilihan Anda—Anda pada dasarnya menyewa jangka panjang. Ini memberikan hak yang lebih lemah daripada kepemilikan.",
+        "On tourist visa, you cannot hold Hak Pakai for residential property. Leasehold (Hak Sewa) is your option—you're essentially renting long-term. This gives weaker rights than ownership.",
       nextSteps: [
-        "Pertimbangkan mendapatkan visa yang sesuai terlebih dahulu",
-        "Negosiasikan kontrak sewa yang kuat",
-        "Sertakan opsi perpanjangan",
-        "Daftarkan sewa di kantor tanah",
+        "Consider getting eligible visa first",
+        "Negotiate strong lease contract",
+        "Include renewal options",
+        "Register lease at land office",
       ],
     },
     {
       id: "result-lease-villa",
       isResult: true,
-      title: "Investasi Sewa Villa",
-      description: "Sewa jangka panjang villa untuk bisnis sewa",
+      title: "Leasehold Villa Investment",
+      description: "Long-term lease on villa for rental business",
       recommendation:
-        "Untuk investasi villa tunggal tanpa terlibat langsung, sewa dapat bekerja. Anda menyewa tanah jangka panjang (25-30 tahun) dan membeli/membangun villa. Lebih sederhana daripada PT PMA tetapi dengan kontrol yang lebih sedikit dan opsi keluar yang lebih lemah.",
+        "For hands-off single villa investment, leasehold can work. You lease the land long-term (25-30 years) and either buy/build the villa. Simpler than PT PMA but with less control and weaker exit options.",
       nextSteps: [
-        "Temukan tanah Hak Milik dengan pemilik yang bersedia",
-        "Negosiasikan sewa awal 25-30 tahun",
-        "Bangun sesuai atau beli yang ada",
-        "Kontrak kuat dengan hak perpanjangan",
+        "Find Hak Milik land with willing owner",
+        "Negotiate 25-30 year initial lease",
+        "Build-to-suit or buy existing",
+        "Strong contract with renewal rights",
       ],
     },
     {
       id: "result-pma-villa",
       isResult: true,
-      title: "Investasi Villa PT PMA",
-      description: "Struktur perusahaan untuk investasi villa serius",
+      title: "PT PMA Villa Investment",
+      description: "Corporate structure for serious villa investment",
       recommendation:
-        "PT PMA memegang HGB adalah struktur paling kuat untuk bisnis investasi villa. Membutuhkan investasi IDR 10B+ tetapi memberikan kontrol korporat penuh, kemampuan beroperasi bisnis sewa secara legal, dan jalur keluar yang lebih jelas.",
+        "PT PMA holding HGB is the most robust structure for villa investment businesses. Requires IDR 10B+ investment but gives full corporate control, ability to operate rental business legally, and clearer exit path.",
       nextSteps: [
-        "Dirikan PT PMA dengan KBLI pariwisata",
-        "Akuisisi HGB atau ubah dari Hak Milik",
-        "Lisensi operasional (OSS)",
-        "Setup manajemen properti",
+        "Establish PT PMA with tourism KBLI",
+        "Acquire HGB or convert from Hak Milik",
+        "Operational licenses (OSS)",
+        "Property management setup",
       ],
     },
     {
       id: "result-strata-investment",
       isResult: true,
-      title: "Investasi Strata Title",
-      description: "Unit apartemen/kondo untuk investasi",
+      title: "Strata Title Investment",
+      description: "Apartment/condo unit for investment",
       recommendation:
-        "Asing dapat memiliki apartemen strata-title pada Hak Pakai. Bagus untuk investasi tanpa terlibat langsung dengan manajemen gedung menangani sewa. Persyaratan nilai minimum berlaku.",
+        "Foreigners can own strata-title apartments on Hak Pakai. Good for hands-off investment with building management handling rentals. Minimum value requirements apply.",
       nextSteps: [
-        "Riset pengembangan strata",
-        "Cek kuota kepemilikan asing",
-        "Tinjau manajemen gedung",
-        "Pahami peraturan sewa",
+        "Research strata developments",
+        "Check foreign ownership quota",
+        "Review building management",
+        "Understand rental regulations",
       ],
     },
     {
       id: "result-land-warning",
       isResult: true,
-      title: "Banking Tanah - Risiko Tinggi",
-      description: "Menahan tanah mentah untuk apresiasi",
+      title: "Land Banking - High Risk",
+      description: "Holding raw land for appreciation",
       recommendation:
-        "Banking tanah sebagai asing sangat berisiko. Anda tidak dapat memegang Hak Milik. Penunjukan (nominee) ilegal. PT PMA dapat memegang HGB tetapi harus menunjukkan tujuan bisnis. Pertimbangkan jalur ini hanya dengan panduan legal ahli.",
+        "Land banking as a foreigner is extremely risky. You cannot hold Hak Milik. Nominee arrangements are illegal. PT PMA can hold HGB but must show business purpose. Consider this path only with expert legal guidance.",
       nextSteps: [
-        "Pahami batasan hukum",
-        "PT PMA dengan KBLI pengembangan",
-        "Harus memiliki rencana bisnis nyata",
-        "Strategi berisiko tinggi",
+        "Understand legal limitations",
+        "PT PMA with development KBLI",
+        "Must have genuine business plan",
+        "High-risk strategy",
       ],
     },
     {
       id: "result-pma-commercial",
       isResult: true,
-      title: "Properti Komersial PT PMA",
-      description: "Gunakan PT PMA yang ada untuk fasilitas bisnis",
+      title: "PT PMA Commercial Property",
+      description: "Use existing PT PMA for business premises",
       recommendation:
-        "PT PMA Anda dapat memegang HGB untuk properti komersial. Pastikan kode KBLI Anda memungkinkan kepemilikan properti. Properti harus terkait dengan tujuan bisnis Anda.",
+        "Your PT PMA can hold HGB for commercial property. Ensure your KBLI codes allow property ownership. Property should relate to your business purpose.",
       nextSteps: [
-        "Verifikasi kompatibilitas KBLI",
-        "Akuisisi properti HGB",
-        "Daftar di OSS",
-        "Pertimbangkan analisis sewa vs beli",
+        "Verify KBLI compatibility",
+        "Acquire HGB property",
+        "Register with OSS",
+        "Consider lease vs buy analysis",
       ],
     },
     {
       id: "result-pma-setup",
       isResult: true,
-      title: "PT PMA Baru untuk Properti",
-      description: "Dirikan PT PMA untuk memegang properti komersial",
+      title: "New PT PMA for Property",
+      description: "Establish PT PMA to hold commercial property",
       recommendation:
-        "Jika Anda membutuhkan fasilitas bisnis dan tidak memiliki PT PMA, mendirikannya memberikan kemampuan untuk memegang HGB. Investasi minimum IDR 10B diperlukan.",
+        "If you need business premises and don't have PT PMA, establishing one gives you the ability to hold HGB. Minimum IDR 10B investment required.",
       nextSteps: [
-        "Dirikan PT PMA terlebih dahulu",
-        "Sertakan kode KBLI yang relevan",
-        "Kemudian akuisisi properti pada HGB",
-        "Pertimbangkan kepatuhan berkelanjutan",
+        "Establish PT PMA first",
+        "Include relevant KBLI codes",
+        "Then acquire property on HGB",
+        "Consider ongoing compliance",
       ],
     },
     {
       id: "result-lease-commercial",
       isResult: true,
-      title: "Sewa Komersial",
-      description: "Sewa fasilitas bisnis tanpa PT PMA",
+      title: "Commercial Lease",
+      description: "Lease business premises without PT PMA",
       recommendation:
-        "Jika Anda tidak ingin kompleksitas PT PMA, menyewa ruang komersial sederhana. Banyak asing beroperasi seperti ini, terutama untuk bisnis kecil.",
+        "If you don't want PT PMA complexity, leasing commercial space is straightforward. Many foreigners operate this way, especially for smaller businesses.",
       nextSteps: [
-        "Temukan ruang komersial yang sesuai",
-        "Negosiasikan istilah sewa",
-        "Pertimbangkan biaya fit-out",
-        "Cek zonasi/izin",
+        "Find suitable commercial space",
+        "Negotiate lease terms",
+        "Consider fit-out costs",
+        "Check zoning/permits",
       ],
     },
     {
       id: "result-pma-small-dev",
       isResult: true,
-      title: "Pengembangan Kecil PT PMA",
-      description: "Proyek pengembangan 2-5 unit",
+      title: "PT PMA Small Development",
+      description: "2-5 unit development project",
       recommendation:
-        "Pengembangan kecil dapat bekerja melalui PT PMA dengan kode KBLI properti. Investasi minimum IDR 10B. Pertimbangkan JV dengan pemilik tanah lokal.",
+        "Small developments can work through PT PMA with property development KBLI codes. IDR 10B minimum investment. Consider JV with local landowner.",
       nextSteps: [
-        "Dirikan PT PMA",
-        "Kode KBLI pengembangan",
-        "Akuisisi HGB atau struktur JV",
-        "Izin bangunan (PBG)",
-        "Strategi pre-sales",
+        "Establish PT PMA",
+        "Development KBLI codes",
+        "Acquire HGB or JV structure",
+        "Building permits (PBG)",
+        "Pre-sales strategy",
       ],
     },
     {
       id: "result-pma-medium-dev",
       isResult: true,
-      title: "Pengembangan Menengah PT PMA",
-      description: "Proyek pengembangan 5-20 unit",
+      title: "PT PMA Medium Development",
+      description: "5-20 unit development project",
       recommendation:
-        "Pengembangan skala menengah membutuhkan struktur PT PMA yang solid, modalisasi yang memadai, dan manajemen proyek profesional. Izin lingkungan mungkin diperlukan.",
+        "Medium-scale development requires solid PT PMA structure, adequate capitalization, and professional project management. Environmental permits may be required.",
       nextSteps: [
-        "PT PMA dengan modal kuat",
-        "Penasihat profesional",
-        "Penilaian lingkungan",
-        "Pre-sales dan pembiayaan",
-        "Manajemen konstruksi",
+        "Well-capitalized PT PMA",
+        "Professional advisors",
+        "Environmental assessment",
+        "Pre-sales and financing",
+        "Construction management",
       ],
     },
     {
       id: "result-pma-large-dev",
       isResult: true,
-      title: "Pengembangan Besar PT PMA",
-      description: "Proyek pengembangan 20+ unit",
+      title: "PT PMA Large Development",
+      description: "20+ unit development project",
       recommendation:
-        "Pengembangan besar membutuhkan modal signifikan, struktur tingkat institusi, dan sering kali kemitraan lokal. Studi lingkungan AMDAL diperlukan. Pertimbangkan JV dengan pengembang yang mapan.",
+        "Large developments need significant capital, institutional-grade structures, and often local partnerships. AMDAL environmental studies required. Consider JV with established developer.",
       nextSteps: [
-        "Modalisasi PT PMA utama",
-        "JV dengan pengembang lokal",
-        "Studi lingkungan lengkap",
-        "Pembiayaan proyek",
-        "Struktur legal dan pajak",
+        "Major PT PMA capitalization",
+        "JV with local developer",
+        "Full environmental studies",
+        "Project financing",
+        "Legal and tax structuring",
       ],
     },
   ]}
@@ -533,86 +546,86 @@ Memahami fondasi ini sangat penting sebelum menjelajahi opsi Anda.
 
 ---
 
-## Opsi 1: Hak Pakai (Hak Menggunakan)
+## Opsi 1: Hak Pakai (Hak untuk Menggunakan)
 
 <GlossaryTerm
   term="Hak Pakai"
-  definition="Hak Menggunakan - Hak tanah yang memungkinkan asing menggunakan dan menikmati tanah untuk tujuan residensial hingga 80 tahun."
+  definition="Right to Use - A land right that allows foreigners to use and enjoy land for residential purposes for up to 80 years."
   indonesian="Hak Pakai"
   relatedTerms={["Hak Milik", "HGB", "PPAT"]}
 >
   Hak Pakai
 </GlossaryTerm>
-adalah **cara paling sah** bagi asing untuk memegang hak properti di
+adalah **cara paling sah** bagi warga asing untuk memiliki hak atas properti di
 Indonesia.
 
-### Siapa yang Dapat Mendapatkan Hak Pakai?
+### Siapa yang Dapat Memperoleh Hak Pakai?
 
-Asing dengan:
+Warga asing dengan:
 
 - KITAS (kerja, investor, pasangan, pensiun)
 - KITAP (penduduk tetap)
-- Second Home Visa (penyediaan pertama 5 tahun, dapat diperpanjang hingga 10 tahun kumulatif)
+- Second Home Visa (pemberian awal 5 tahun, dapat diperpanjang hingga total 10 tahun)
 - Status diplomatik/konsuler
 
 ### Cara Kerjanya
 
-1. **Temukan properti** dengan sertifikat Hak Milik bersih
+1. **Temukan properti** dengan sertifikat Hak Milik yang bersih
 2. **Negosiasikan pembelian** dengan pemilik
-3. **Ubah** dari Hak Milik ke Hak Pakai (pemilik melepaskan Hak Milik; Anda menerima Hak Pakai)
-4. **Daftar** di Kantor Tanah setempat (BPN)
+3. **Konversikan** dari Hak Milik menjadi Hak Pakai (pemilik tanah melepaskan Hak Milik; Anda menerima Hak Pakai)
+4. **Daftarkan** di Kantor Pertanahan setempat (BPN)
 
 <ComparisonTable
-  title="Istilah Hak Pakai"
-  description="Durasi dan aturan perpanjangan untuk Hak Pakai"
+  title="Hak Pakai Terms"
+  description="Duration and extension rules for Hak Pakai"
   items={[
     {
-      name: "Periode Awal",
+      name: "Initial Term",
       values: {
-        Duration: "30 tahun",
-        Requirements: "Visa yang sah, nilai properti min.",
-        Process: "Pendaftaran di BPN",
+        Duration: "30 years",
+        Requirements: "Valid visa, property min. values",
+        Process: "Registration at BPN",
       },
     },
     {
-      name: "Perpanjangan Pertama",
+      name: "First Extension",
       values: {
-        Duration: "+20 tahun",
-        Requirements: "Visa yang sah, tanah masih digunakan",
-        Process: "Ajukan sebelum kadaluarsa",
+        Duration: "+20 years",
+        Requirements: "Valid visa, land still in use",
+        Process: "Apply before expiry",
       },
     },
     {
-      name: "Perpanjangan Kedua",
+      name: "Second Extension",
       values: {
-        Duration: "+30 tahun",
-        Requirements: "Visa yang sah, tanah masih digunakan",
-        Process: "Ajukan sebelum kadaluarsa",
+        Duration: "+30 years",
+        Requirements: "Valid visa, land still in use",
+        Process: "Apply before expiry",
       },
     },
     {
-      name: "Total Maksimum",
+      name: "Total Maximum",
       values: {
-        Duration: "80 tahun",
-        Requirements: "Harus mempertahankan status visa yang sah",
-        Process: "Perpanjangan ganda",
+        Duration: "80 years",
+        Requirements: "Must maintain valid visa status",
+        Process: "Multiple extensions",
       },
       highlight: true,
     },
   ]}
 />
 
-<InfoCard variant="warning" title="Nilai Minimum Hak Pakai">
-Peraturan pemerintah menetapkan **nilai properti minimum** untuk asing Hak Pakai:
+<InfoCard variant="warning" title="Hak Pakai Minimum Values">
+Peraturan pemerintah menetapkan **nilai minimum properti** untuk Hak Pakai bagi warga asing:
 
-| Lokasi           | Rumah/Villa   | Apartemen       |
-| ---------------- | ------------- | --------------- |
-| Bali             | IDR 5 miliar  | IDR 2 miliar    |
-| Jakarta          | IDR 5 miliar  | IDR 3 miliar    |
-| Kota besar lain  | IDR 3 miliar  | IDR 1 miliar    |
-| Wilayah lain     | IDR 2 miliar  | IDR 750 juta    |
+| Lokasi             | Rumah/Vila    | Apartemen       |
+| ------------------ | ------------- | --------------- |
+| Bali               | IDR 5 miliar  | IDR 2 miliar    |
+| Jakarta            | IDR 5 miliar  | IDR 3 miliar    |
+| Kota besar lainnya | IDR 3 miliar  | IDR 1 miliar    |
+| Wilayah lainnya    | IDR 2 miliar  | IDR 750 juta    |
 
-_Nilai sebagai PP 18/2021 - verifikasi persyaratan saat ini_
+_Nilai berdasarkan PP 18/2021 - verifikasi persyaratan terkini_
 
 </InfoCard>
 
@@ -620,146 +633,146 @@ _Nilai sebagai PP 18/2021 - verifikasi persyaratan saat ini_
 
 **Kelebihan:**
 
-- Sah, diakui secara hukum
-- Dapat hipotek properti
-- Dapat menjual atau mengalihkan
-- Jangka panjang (hingga 80 tahun)
-- Terdaftar di Kantor Tanah
+- Sah dan diakui secara hukum
+- Properti dapat dijaminkan
+- Dapat dijual atau dialihkan
+- Jangka waktu panjang (hingga 80 tahun)
+- Terdaftar di Kantor Pertanahan
 
 **Kekurangan:**
 
-- Membutuhkan visa jangka panjang yang sah
+- Memerlukan visa jangka panjang yang sah
 - Persyaratan nilai minimum
 - Biaya konversi
-- Bukan hak milik sejati
+- Bukan freehold sejati
 - Harus diperpanjang secara berkala
 
 ---
 
-## Opsi 2: Sewa (Hak Sewa)
+## Opsi 2: Leasehold (Hak Sewa)
 
-Sewa adalah **pengaturan kontraktual** dimana Anda menyewa tanah dari pemilik Indonesia untuk periode yang panjang.
+Leasehold adalah **pengaturan kontraktual** di mana Anda menyewa tanah dari pemilik Indonesia untuk jangka waktu yang panjang.
 
-### Cara Sewa Bekerja
+### Cara Kerja Leasehold
 
-1. **Temukan pemilik tanah** dengan Hak Milik yang bersedia disewakan jangka panjang
+1. **Temukan pemilik tanah** dengan Hak Milik yang bersedia menyewakan untuk jangka panjang
 2. **Negosiasikan sewa** (biasanya 25-30 tahun)
 3. **Bayar sewa di muka** (praktik umum)
-4. **Bangun atau beli** bangunan di atas tanah
-5. **Notarisasi kontrak** dan daftarkan opsional
+4. **Bangun atau beli** bangunan di atas tanah tersebut
+5. **Notariskan kontrak** dan daftarkan bila diperlukan
 
 <JourneyMap
-  title="Proses Properti Sewa"
-  description="Langkah-langkah untuk mengakuisisi villa sewa di Bali"
-  estimatedTotal="2-4 bulan"
+  title="Leasehold Property Process"
+  description="Steps to acquire a leasehold villa in Bali"
+  estimatedTotal="2-4 months"
   steps={[
     {
       id: "search",
-      title: "Pencarian Properti",
-      description: "Temukan tanah yang sesuai dengan pemilik yang bersedia",
-      duration: "2-8 minggu",
+      title: "Property Search",
+      description: "Find suitable land with willing owner",
+      duration: "2-8 weeks",
       status: "required",
       tips: [
-        "Bekerja dengan agen terpercaya",
-        "Verifikasi sertifikat tanah (Hak Milik)",
-        "Cek zonasi (residensial/komersial)",
-        "Nilai akses dan utilitas",
+        "Work with reputable agents",
+        "Verify land certificate (Hak Milik)",
+        "Check zoning (residential/commercial)",
+        "Assess access and utilities",
       ],
       warnings: [
-        "Hindari penawaran 'nominee'",
-        "Cek sengketa atau beban",
+        "Avoid 'nominee' offers",
+        "Check for disputes or encumbrances",
       ],
     },
     {
       id: "due-diligence",
       title: "Due Diligence",
-      description: "Verifikasi status tanah dan kepemilikan",
-      duration: "1-2 minggu",
+      description: "Verify land status and ownership",
+      duration: "1-2 weeks",
       status: "required",
       documents: [
-        "Sertifikat tanah asli (SHM)",
-        "Identitas pemilik",
-        "Riwayat pembayaran pajak (PBB)",
-        "Izin lokasi",
+        "Original land certificate (SHM)",
+        "Identity of owner",
+        "Tax payment history (PBB)",
+        "Location permits",
       ],
       tips: [
-        "Juri pengacara independen",
-        "Cek di BPN (Kantor Tanah)",
-        "Verifikasi tidak ada hipotek atau klaim",
-        "Konfirmasi batas fisik",
+        "Hire independent lawyer",
+        "Check at BPN (Land Office)",
+        "Verify no mortgages or claims",
+        "Confirm physical boundaries",
       ],
-      warnings: ["Jangan pernah melewatkan due diligence", "Hati-hati dengan 'deal' mendesak"],
+      warnings: ["Never skip due diligence", "Be wary of 'urgent' deals"],
     },
     {
       id: "negotiation",
-      title: "Negosiasi",
-      description: "Setuju pada istilah dengan pemilik tanah",
-      duration: "1-2 minggu",
+      title: "Negotiation",
+      description: "Agree on terms with landowner",
+      duration: "1-2 weeks",
       status: "required",
       tips: [
-        "Istilah umum: 25-30 tahun awal",
-        "Sertakan opsi perpanjangan",
-        "Negosiasikan istilah kepemilikan bangunan",
-        "Jelaskan kompensasi pada kadaluarsa",
+        "Typical term: 25-30 years initial",
+        "Include extension options",
+        "Negotiate building ownership terms",
+        "Clarify compensation on expiry",
       ],
     },
     {
       id: "contract",
-      title: "Penyusunan Kontrak",
-      description: "Dokumentasi legal dari sewa",
-      duration: "1-2 minggu",
+      title: "Contract Drafting",
+      description: "Legal documentation of the lease",
+      duration: "1-2 weeks",
       status: "required",
       documents: [
-        "Perjanjian sewa (notaris)",
-        "Perjanjian kepemilikan bangunan",
-        "Kuasa hukum (jika berlaku)",
+        "Lease agreement (notarized)",
+        "Building ownership agreement",
+        "Power of attorney (if applicable)",
       ],
       tips: [
-        "Gunakan notaris terpercaya",
-        "Memiliki pengacara meninjau",
-        "Sertakan istilah khusus untuk perpanjangan",
-        "Tentukan kompensasi pada akhir periode",
+        "Use reputable notary",
+        "Have lawyer review",
+        "Include specific terms for renewals",
+        "Define compensation at end of term",
       ],
-      warnings: ["Kontrak umum berisiko", "Hindari perjanjian lisan"],
+      warnings: ["Generic contracts are risky", "Avoid verbal agreements"],
     },
     {
       id: "payment",
-      title: "Pembayaran",
-      description: "Bayar jumlah sewa",
-      duration: "1 hari",
+      title: "Payment",
+      description: "Pay the lease amount",
+      duration: "1 day",
       status: "required",
       tips: [
-        "Bayar melalui notaris jika mungkin",
-        "Dapatkan bukti resmi",
-        "Simpan semua catatan pembayaran",
-        "Pertimbangkan jadwal pembayaran untuk jumlah besar",
+        "Pay through notary if possible",
+        "Get official receipts",
+        "Keep all payment records",
+        "Consider payment schedule for large amounts",
       ],
     },
     {
       id: "registration",
-      title: "Pendaftaran",
-      description: "Pendaftaran opsional tetapi disarankan",
-      duration: "2-4 minggu",
+      title: "Registration",
+      description: "Optional but recommended registration",
+      duration: "2-4 weeks",
       status: "optional",
       documents: [
-        "Perjanjian sewa notaris",
-        "Salinan sertifikat tanah",
-        "Bukti pembayaran",
+        "Notarized lease agreement",
+        "Land certificate copy",
+        "Payment proof",
       ],
       tips: [
-        "Daftar di BPN untuk perlindungan tambahan",
-        "Menciptakan catatan publik dari hak Anda",
+        "Register at BPN for additional protection",
+        "Creates public record of your rights",
       ],
     },
   ]}
 />
 
-<InfoCard variant="tip" title="Tips Sewa">
+<InfoCard variant="tip" title="Leasehold Tips">
 
-  **Kontrak sewa yang baik meliputi:** - Istilah dan opsi perpanjangan yang jelas
-  (misalnya, 25+25+25 tahun) - Klausul kepemilikan bangunan (Anda memiliki struktur) -
-  Rumus kompensasi jika tidak diperpanjang - Larangan pemilik menjual selama
-  sewa - Hak untuk menyewakan kembali (untuk bisnis sewa) - Ketentuan keluar/beliout yang jelas
+  **Kontrak leasehold yang baik mencakup:** - Jangka waktu yang jelas serta opsi perpanjangan
+  (misalnya, 25+25+25 tahun) - Klausul kepemilikan bangunan (Anda memiliki struktur bangunan) -
+  Rumus kompensasi jika tidak diperpanjang - Larangan bagi pemilik menjual selama masa
+  sewa - Hak untuk menyewakan kembali (untuk bisnis sewa) - Ketentuan keluar/buyout yang jelas
 </InfoCard>
 
 ### Kelebihan dan Kekurangan
@@ -769,46 +782,46 @@ Sewa adalah **pengaturan kontraktual** dimana Anda menyewa tanah dari pemilik In
 - Tidak ada investasi minimum
 - Tidak ada persyaratan visa
 - Lebih sederhana daripada Hak Pakai
-- Dapat membangun villa sendiri
+- Dapat membangun vila sendiri
 - Biaya masuk lebih rendah
 
 **Kekurangan:**
 
-- Perlindungan hukum yang lebih lemah
+- Perlindungan hukum lebih lemah
 - Hak bergantung pada kontrak
-- Pemilik tanah menyimpan Hak Milik
+- Pemilik tanah tetap memegang Hak Milik
 - Perpanjangan tidak dijamin
-- Sulit untuk menjual/mengalihkan
+- Lebih sulit untuk dijual/dialihkan
 
 ---
 
-## Opsi 3: Kepemilikan PT PMA
+## Opsi 3: Kepemilikan melalui PT PMA
 
-Sebuah <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Modal Asing - Perusahaan tanggung jawab terbatas asing di Indonesia." indonesian="Perseroan Terbatas Penanaman Modal Asing" relatedTerms={["HGB", "KBLI", "OSS"]}>PT PMA</GlossaryTerm> (perusahaan investasi asing) dapat memegang hak properti melalui HGB (Hak Guna Bangunan).
+Sebuah <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Modal Asing - A foreign-invested limited liability company in Indonesia." indonesian="Perseroan Terbatas Penanaman Modal Asing" relatedTerms={["HGB", "KBLI", "OSS"]}>PT PMA</GlossaryTerm> (perusahaan penanaman modal asing) dapat memegang hak atas properti melalui HGB (Hak Guna Bangunan).
 
-### Kapan PT PMA Berarti
+### Kapan PT PMA Masuk Akal
 
-- Bisnis sewa villa
+- Bisnis sewa vila
 - Pengembangan properti
 - Kebutuhan properti komersial
-- Investasi properti ganda
+- Investasi pada beberapa properti
 - Perencanaan warisan (saham perusahaan lebih mudah dialihkan)
 
 ### Cara Kerjanya
 
 1. **Dirikan PT PMA** dengan kode KBLI yang sesuai
-2. **Perusahaan mengakuisisi HGB** di tanah
+2. **Perusahaan memperoleh HGB** atas tanah
 3. **Bangun atau beli** properti melalui perusahaan
-4. **Perusahaan beroperasi** bisnis sewa atau pengembangan
-5. **Anda kontrol** melalui kepemilikan saham
+4. **Perusahaan menjalankan** bisnis sewa atau pengembangan
+5. **Anda mengendalikan** melalui kepemilikan saham
 
 <Calculator
-  title="Kalkulator Investasi Properti PT PMA"
-  description="Estimasi total biaya untuk struktur properti PT PMA"
+  title="PT PMA Property Investment Calculator"
+  description="Estimate total costs for PT PMA property structure"
   fields={[
     {
       id: "property-value",
-      label: "Nilai Properti",
+      label: "Property Value",
       type: "number",
       defaultValue: 8000000000,
       min: 3000000000,
@@ -817,29 +830,29 @@ Sebuah <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Moda
     },
     {
       id: "structure",
-      label: "Tipe Properti",
+      label: "Property Type",
       type: "select",
       options: [
-        { value: "existing", label: "Villa/bangunan yang ada" },
-        { value: "land-build", label: "Tanah + bangun" }
+        { value: "existing", label: "Existing villa/building" },
+        { value: "land-build", label: "Land + build" }
       ],
       defaultValue: "existing"
     },
     {
       id: "have-pma",
-      label: "Sudah punya PT PMA?",
+      label: "Already have PT PMA?",
       type: "checkbox",
       defaultValue: false
     },
     {
       id: "location",
-      label: "Lokasi",
+      label: "Location",
       type: "select",
       options: [
         { value: "seminyak", label: "Seminyak/Canggu (premium)" },
         { value: "ubud", label: "Ubud" },
         { value: "sanur", label: "Sanur" },
-        { value: "other", label: "Wilayah lain" }
+        { value: "other", label: "Other areas" }
       ],
       defaultValue: "seminyak"
     }
@@ -849,31 +862,31 @@ Sebuah <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Moda
     const breakdown = [];
     const propertyValue = Number(values['property-value']);
 
-    // Biaya properti
+    // Property cost
     total += propertyValue;
-    breakdown.push({ label: "Akuisisi Properti", amount: propertyValue });
+    breakdown.push({ label: "Property Acquisition", amount: propertyValue });
 
-    // Setup PT PMA jika diperlukan
+    // PT PMA setup if needed
     if (!values['have-pma']) {
       const pmaSetup = 65000000;
       total += pmaSetup;
-      breakdown.push({ label: "Pendirian PT PMA", amount: pmaSetup });
+      breakdown.push({ label: "PT PMA Establishment", amount: pmaSetup });
     }
 
-    // Legal & notaris
+    // Legal & notary
     const legalFees = propertyValue * 0.025;
     total += legalFees;
-    breakdown.push({ label: "Legal & Notaris (2.5%)", amount: legalFees });
+    breakdown.push({ label: "Legal & Notary (2.5%)", amount: legalFees });
 
-    // BPHTB (pajak transfer)
+    // BPHTB (transfer tax)
     const bphtb = (propertyValue - 80000000) * 0.05;
     total += bphtb;
-    breakdown.push({ label: "Pajak Transfer BPHTB (5%)", amount: bphtb });
+    breakdown.push({ label: "BPHTB Transfer Tax (5%)", amount: bphtb });
 
-    // Konversi/pendaftaran HGB
+    // HGB conversion/registration
     const hgbCost = 15000000;
     total += hgbCost;
-    breakdown.push({ label: "Pendaftaran HGB", amount: hgbCost });
+    breakdown.push({ label: "HGB Registration", amount: hgbCost });
 
     // Due diligence
     const ddCost = 10000000;
@@ -884,11 +897,11 @@ Sebuah <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Moda
       total,
       breakdown,
       currency: "IDR",
-      note: "Tidak termasuk renovasi, furnitur, dan biaya operasional berkelanjutan"
+      note: "Excludes renovation, furniture, and ongoing operational costs"
     };
 
 }}
-ctaText="Dapatkan Nasihat Profesional"
+ctaText="Get Professional Advice"
 ctaAction={() => window.open('/contact?service=property', '\_blank')}
 />
 
@@ -897,202 +910,208 @@ ctaAction={() => window.open('/contact?service=property', '\_blank')}
 **Kelebihan:**
 
 - Struktur asing terkuat untuk bisnis
-- Kepemilikan legal yang jelas melalui perusahaan
-- Dapat beroperasi bisnis sewa secara legal
+- Kepemilikan hukum yang jelas melalui perusahaan
+- Dapat menjalankan bisnis sewa secara legal
 - Saham dapat dialihkan (strategi keluar)
-- Properti ganda mungkin
+- Memungkinkan kepemilikan beberapa properti
 
 **Kekurangan:**
 
-- Biaya setup tinggi (investasi IDR 10B+)
+- Biaya pendirian tinggi (investasi IDR 10 miliar+)
 - Persyaratan kepatuhan berkelanjutan
-- Pajak korporat atas pendapatan sewa
+- Pajak badan atas pendapatan sewa
 - Kewajiban pelaporan tahunan
 - Struktur lebih kompleks
 
 ---
 
-## Yang Harus Dihindari: Perangkap Nominee
+## Yang Harus Dihindari: Jebakan Nominee
 
-<InfoCard variant="error" title="ILEGAL: Penunjukan Nominee">
-Struktur "nominee" adalah dimana orang Indonesia memegang Hak Milik atas nama mereka, tetapi Anda adalah pemilik "nyata" melalui perjanjian sampingan.
+<InfoCard variant="error" title="ILLEGAL: Nominee Arrangements">
+Struktur "nominee" adalah ketika seorang warga negara Indonesia memegang Hak Milik atas namanya, tetapi Anda adalah pemilik "sebenarnya" melalui perjanjian sampingan.
 
-**Ini ILEGAL** di bawah hukum Indonesia. Pasal 26(2) Undang-Undang Agraria membatalkan setiap pengaturan yang dirancang untuk menghindari pembatasan kepemilikan asing.
+**Ini ILEGAL** berdasarkan hukum Indonesia. Pasal 26(2) Undang-Undang Pokok Agraria membatalkan setiap pengaturan yang dirancang untuk menghindari pembatasan kepemilikan asing.
 
 **Risiko:**
 
-- Nominee secara legal memiliki segalanya
-- Perjanjian sampingan tidak dapat dituntut
+- Nominee secara hukum memiliki semuanya
+- Perjanjian sampingan tidak dapat ditegakkan
 - Nominee dapat menjual tanpa persetujuan Anda
-- Anda tidak memiliki jalur hukum
-- Hukuman pidana mungkin bagi kedua belah pihak
+- Anda tidak memiliki upaya hukum
+- Sanksi pidana mungkin berlaku bagi kedua pihak
 
-**Tidak peduli seberapa banyak Anda percaya seseorang—jangan lakukan ini.**
+**Seberapa pun Anda memercayai seseorang—jangan lakukan ini.**
 
 </InfoCard>
 
-Setiap tahun, asing kehilangan properti karena:
+Setiap tahun, warga asing kehilangan properti karena:
 
-- "Dipercaya" nominee meninggal dan keluarga mengklaim properti
-- Nominee bercerai dan pasangan mengklaim properti
-- Nominee memiliki utang dan properti disita
+- Nominee yang "tepercaya" meninggal dan keluarga menuntut properti tersebut
+- Nominee bercerai dan pasangannya menuntut properti tersebut
+- Nominee memiliki utang dan propertinya disita
 - Nominee memutuskan untuk menyimpannya
 
-Tidak ada **struktur nominee yang aman**. Siapa pun yang mengatakan sebaliknya tidak berinformasi atau tidak jujur.
+Tidak ada **struktur nominee yang aman**. Siapa pun yang mengatakan sebaliknya tidak memahami aturan atau tidak jujur.
 
 ---
 
-## Daftar Periksa Due Diligence
+## Checklist Due Diligence
 
 <Checklist
-  title="Due Diligence Properti"
-  description="Pemeriksaan penting sebelum membeli properti di Bali"
+  title="Property Due Diligence"
+  description="Essential checks before buying property in Bali"
   persistKey="property-dd-checklist"
   items={[
     {
       id: "certificate",
-      label: "Verifikasi sertifikat tanah asli (SHM/HGB)",
-      description: "Lihat aslinya, bukan salinan. Cek di BPN jika diperlukan.",
+      label: "Verify original land certificate (SHM/HGB)",
+      description: "See the original, not a copy. Check at BPN if needed.",
       required: true,
       category: "legal",
     },
     {
       id: "owner-id",
-      label: "Verifikasi identitas pemilik",
-      description: "Nama pada sertifikat harus cocok dengan ID penjual secara persis",
+      label: "Verify owner identity",
+      description: "Name on certificate must match seller's ID exactly",
       required: true,
       category: "legal",
     },
     {
       id: "bpn-check",
-      label: "Cek status tanah di BPN",
-      description: "Konfirmasi tidak ada sengketa, hipotek, atau beban",
+      label: "Check land status at BPN",
+      description: "Confirm no disputes, mortgages, or encumbrances",
       required: true,
       category: "legal",
     },
     {
       id: "boundaries",
-      label: "Verifikasi batas fisik",
-      description: "Bandingkan peta sertifikat dengan tanah aktual",
+      label: "Verify physical boundaries",
+      description: "Compare certificate map with actual land",
       required: true,
       category: "physical",
     },
     {
       id: "zoning",
-      label: "Cek zonasi/penggunaan tanah",
-      description: "Konfirmasi penggunaan yang diizinkan (residensial, komersial, dll)",
+      label: "Check zoning/land use",
+      description: "Confirm permitted use (residential, commercial, etc.)",
       required: true,
       category: "legal",
     },
     {
       id: "pbb",
-      label: "Verifikasi pembayaran pajak PBB",
-      description: "Minta bukti pembayaran pajak properti",
+      label: "Verify PBB tax payments",
+      description: "Request proof of property tax payments",
       required: true,
       category: "financial",
     },
     {
       id: "imb-pbg",
-      label: "Cek izin bangunan (IMB/PBG)",
-      description: "Untuk bangunan yang ada, verifikasi izin dalam keadaan baik",
+      label: "Check building permits (IMB/PBG)",
+      description: "For existing buildings, verify permits are in order",
       required: false,
       category: "legal",
     },
     {
       id: "access",
-      label: "Verifikasi akses jalan",
-      description: "Pastikan akses legal ke jalan umum",
+      label: "Verify road access",
+      description: "Ensure legal access to public road",
       required: true,
       category: "physical",
     },
     {
       id: "utilities",
-      label: "Cek ketersediaan utilitas",
-      description: "Listrik PLN, air PDAM, internet",
+      label: "Check utility availability",
+      description: "PLN electricity, PDAM water, internet",
       required: true,
       category: "physical",
     },
     {
       id: "neighbors",
-      label: "Bicaralah dengan tetangga",
-      description: "Tanya tentang area, sengketa, rencana pengembangan",
+      label: "Talk to neighbors",
+      description: "Ask about area, disputes, development plans",
       required: false,
       category: "physical",
     },
     {
       id: "environmental",
-      label: "Penilaian lingkungan",
-      description: "Cek risiko banjir, drainase, stabilitas tanah",
+      label: "Environmental assessment",
+      description: "Check flood risk, drainage, soil stability",
       required: false,
       category: "physical",
     },
     {
       id: "pricing",
-      label: "Bandingkan harga pasar",
-      description: "Riset penjualan yang sebanding di area",
+      label: "Compare market prices",
+      description: "Research comparable sales in the area",
       required: true,
       category: "financial",
     },
     {
       id: "independent-lawyer",
-      label: "Libatkan pengacara independen",
-      description: "Bukan rekomendasi penjual atau agen",
+      label: "Engage independent lawyer",
+      description: "Not the seller's or agent's recommendation",
       required: true,
       category: "professional",
     },
     {
       id: "notary",
-      label: "Pilih PPAT terpercaya",
-      description: "Pejabat akta tanah untuk transaksi",
+      label: "Choose reputable PPAT",
+      description: "Land deed official for the transaction",
       required: true,
       category: "professional",
     },
   ]}
   categories={[
-    { id: "legal", label: "Verifikasi Legal", color: "blue" },
-    { id: "physical", label: "Pemeriksaan Fisik", color: "green" },
-    { id: "financial", label: "Keuangan", color: "amber" },
-    { id: "professional", label: "Bantuan Profesional", color: "purple" },
+    { id: "legal", label: "Legal Verification", color: "blue" },
+    { id: "physical", label: "Physical Inspection", color: "green" },
+    { id: "financial", label: "Financial", color: "amber" },
+    { id: "professional", label: "Professional Help", color: "purple" },
   ]}
   showProgress={true}
   allowExport={true}
 />
 
----
+<InfoCard variant="tip" title="Want the land checked before you sign?">
 
-## Biaya dan Pajak
+Pemeriksaan sertifikat tanah, struktur kepemilikan asing, dan saran investasi merupakan bagian dari layanan properti kami. [Lihat layanan properti kami](/services/property).
 
-| Item Biaya                     | Tingkat                         | Catatan                 |
-| ----------------------------- | ---------------------------- | --------------------- |
-| **BPHTB** (Pajak Transfer)      | 5% dari (harga jual - IDR 80M) | Dibayar oleh pembeli         |
-| **PPh** (Pajak Penghasilan)          | 2.5% dari harga jual           | Dibayar oleh penjual        |
-| **Biaya Notaris/PPAT**          | 0.5-1%                       | Dapat dinegosiasikan            |
-| **Biaya Hukum**                | 1-2.5%                       | Bergantung pada kompleksitas |
-| **PBB** (Pajak Properti Tahunan) | 0.1-0.3% dari NJOP             | Dibayar tahunan           |
-| **Konversi HGB/HP**         | IDR 10-20M                   | Di Kantor Tanah        |
-
-<InfoCard variant="tip" title="Negosiasikan Biaya">
-
-  Dalam praktik, siapa yang membayar apa dapat dinegosiasikan: - BPHTB secara teknis tanggung jawab pembeli
-  - PPh tanggung jawab penjual - Notaris/hukum dapat dibagi -
-  Selalu jelaskan sebelumnya
 </InfoCard>
 
 ---
 
-## Punya Pertanyaan?
+## Biaya dan Pajak
 
-Investasi properti di Bali kompleks. Jika Anda memiliki pertanyaan spesifik tentang situasi Anda:
+| Item Biaya                    | Tarif                        | Catatan               |
+| ----------------------------- | ---------------------------- | --------------------- |
+| **BPHTB** (Pajak Peralihan)   | 5% dari (harga jual - IDR 80M) | Dibayar pembeli       |
+| **PPh** (Pajak Penghasilan)   | 2,5% dari harga jual         | Dibayar penjual       |
+| **Biaya Notaris/PPAT**        | 0,5-1%                       | Dapat dinegosiasikan  |
+| **Biaya Hukum**               | 1-2,5%                       | Bergantung kompleksitas |
+| **PBB** (Pajak Properti Tahunan) | 0,1-0,3% dari NJOP        | Dibayar setiap tahun  |
+| **Konversi HGB/HP**           | IDR 10-20M                   | Di Kantor Pertanahan  |
+
+<InfoCard variant="tip" title="Negotiate Costs">
+
+  Dalam praktiknya, pihak yang membayar setiap biaya dapat dinegosiasikan: - BPHTB secara teknis merupakan
+  tanggung jawab pembeli - PPh merupakan tanggung jawab penjual - Biaya notaris/hukum dapat dibagi -
+  Selalu perjelas terlebih dahulu
+</InfoCard>
+
+---
+
+## Ada Pertanyaan?
+
+Investasi properti di Bali bersifat kompleks. Jika Anda memiliki pertanyaan spesifik mengenai situasi Anda:
 
 <AskZantara
-  context="Properti Bali, kepemilikan asing, Hak Pakai, sewa, properti PT PMA, hukum properti Indonesia"
-  placeholder="Tanya tentang situasi properti Anda..."
+  context="Bali property, foreign ownership, Hak Pakai, leasehold, PT PMA property, Indonesian real estate law"
+  placeholder="Ask about your specific property situation..."
   suggestedQuestions={[
-    "Apakah saya dapat membeli villa di Bali dengan visa wisata?",
-    "Apa yang lebih aman: Hak Pakai atau sewa?",
-    "Bagaimana cara memverifikasi sertifikat tanah asli?",
-    "Apakah PT PMA dapat membeli properti residensial?",
-    "Apa yang terjadi ketika Hak Pakai kadaluarsa?",
+    "Can I buy a villa in Bali with a tourist visa?",
+    "What's safer: Hak Pakai or leasehold?",
+    "How do I verify a land certificate is genuine?",
+    "Can PT PMA buy residential property?",
+    "What happens when Hak Pakai expires?",
   ]}
 />
 
@@ -1100,17 +1119,18 @@ Investasi properti di Bali kompleks. Jika Anda memiliki pertanyaan spesifik tent
 
 ## Artikel Terkait
 
-- [Hak Pakai vs Hak Milik: Memahami Hak Tanah](/property/leasehold-vs-freehold)
-- [Properti Sewa di Bali: Yang Perlu Diketahui](/property/leasehold-vs-freehold)
+- [Hak Pakai vs Hak Milik: Memahami Hak Atas Tanah](/property/leasehold-vs-freehold)
+- [Properti Leasehold di Bali: Hal yang Perlu Diketahui](/property/leasehold-vs-freehold)
 - [PT PMA untuk Investasi Properti](/property/rental-property-investment)
-- [Daftar Periksa Due Diligence Properti](/property/property-due-diligence-bali)
+- [Checklist Due Diligence Properti](/property/property-due-diligence-bali)
 - [Izin Bangunan: Perubahan IMB ke PBG](/insights/property/imb-pbg-building-permit)
 
 ---
 
 <InfoCard variant="note" title="Disclaimer">
 
-  Panduan ini hanya untuk tujuan informasi dan tidak merupakan nasihat hukum. Hukum properti kompleks dan keadaan individu bervariasi. Selalu
-  libatkan profesional legal yang berkualifikasi sebelum membuat investasi properti. Terakhir
+  Panduan ini hanya untuk tujuan informasi dan bukan merupakan nasihat hukum.
+  Hukum properti bersifat kompleks dan keadaan setiap individu berbeda. Selalu
+  gunakan tenaga profesional hukum yang berkualifikasi sebelum melakukan investasi properti. Terakhir
   diperbarui: Januari 2026.
 </InfoCard>

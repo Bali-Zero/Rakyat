@@ -1,25 +1,39 @@
 "use client";
 
-import { useAccountingMonth } from "./accountingPeriod";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useAccountingPeriod } from "./accountingPeriod";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import {
   accountingApi,
-  type BankTransaction,
-  type MatchCandidate,
   type MatchCandidatesResponse,
   type ReconciliationInboxItem,
 } from "@/lib/api/workspace/accounting.api";
 import { BankStatementUpload, BANK_FILE_INPUT_ID } from "./BankStatementUpload";
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
-import { ConfirmModal } from "./ConfirmModal";
 import { useDoneToday } from "./DoneTodaySection";
+import { AgentChannelView } from "./AgentChannelView";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
-import { OpenedTransfer, type CandidatePick } from "./OpenedTransfer";
+import { useAgentChannel } from "./useAgentChannel";
+import { useSetAsideLabel } from "./useSetAsideLabel";
+import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
+import { useUndoToast } from "./useUndoToast";
+import {
+  answerKey,
+  OpenedTransfer,
+  type CandidatePick,
+} from "./OpenedTransfer";
 import {
   ReconciliationTabs,
   SITUATIONS,
+  normalizeLight,
+  situationForLight,
   type ReconciliationTab,
   type Situation,
 } from "./ReconciliationTabs";
@@ -33,27 +47,18 @@ import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
 import { useWriteLock } from "./useWriteLock";
 
-type Light = "green" | "recorded" | "yellow" | "red";
-
-const SITUATION_BY_LIGHT: Record<Light, Situation> = {
-  green: "confirm",
-  recorded: "link",
-  yellow: "choose",
-  red: "nomatch",
-};
-
-const normalizeLight = (light: string): Light =>
-  light === "green" || light === "recorded" || light === "red"
-    ? light
-    : "yellow";
-
 // The whole waiting list is loaded, not the newest page: counts per company must be complete.
 const INBOX_LIMIT = 1000;
 
-const MIN_REASON = 3;
-const MAX_REASON = 200;
-const normalizeReason = (raw: string): string =>
-  raw.trim().replace(/\s+/g, " ");
+/** The transfer after this one in the list, the first after the last or when it is no longer listed; none when at most one is listed. */
+const followingTransfer = (
+  rows: ReconciliationInboxItem[],
+  txnId: number,
+): number | null => {
+  if (rows.length < 2) return null;
+  const index = rows.findIndex((row) => row.txn_id === txnId);
+  return rows[(index + 1) % rows.length].txn_id;
+};
 
 // Historical mode box: the warning edge says the mode is on; off, it sits on the hairline.
 const HISTORICAL_BOX =
@@ -72,7 +77,7 @@ export function ReconciliationInbox({
   onOpenCashout: () => void;
   onOpenOutgoings: () => void;
 }) {
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const { error, success } = useToast();
   const [items, setItems] = useState<ReconciliationInboxItem[]>([]);
   const [loadStatus, setLoadStatus] = useState<"loading" | "ok" | "failed">(
@@ -86,6 +91,8 @@ export function ReconciliationInbox({
     null,
   );
   const [candLoading, setCandLoading] = useState(false);
+  // The state of the open transfer the candidates and the pick were read for.
+  const [candKey, setCandKey] = useState<string | null>(null);
   const [candFailed, setCandFailed] = useState(false);
   const [chooseAnotherTxn, setChooseAnotherTxn] = useState<number | null>(null);
   const pickRef = useRef<CandidatePick | null>(null);
@@ -94,33 +101,29 @@ export function ReconciliationInbox({
     pickRef.current = value;
     setPickState(value);
   };
-  const [modal, setModal] = useState<{
-    txn: Pick<
-      BankTransaction,
-      "id" | "amount_idr" | "description" | "txn_date"
-    >;
-    candidate: MatchCandidate;
-    // The mode at the moment the dialog opened: it cannot change under the dialog.
-    historical: boolean;
-  } | null>(null);
   // Historical mode: payments that arrived in the past are recorded without emails.
   const [historical, setHistorical] = useState(false);
-  const ignoreRef = useRef<{ txnId: number; reason: string } | null>(null);
-  const [ignoreForm, setIgnoreFormState] = useState<{
-    txnId: number;
-    reason: string;
-  } | null>(null);
-  const setIgnoreForm = (value: { txnId: number; reason: string } | null) => {
-    ignoreRef.current = value;
-    setIgnoreFormState(value);
-  };
+  const setAsideLabel = useSetAsideLabel();
+  // Bumped when a transfer moves to or from the agent's tab: its count and figures reload.
+  const [agentVersion, setAgentVersion] = useState(0);
+  const agent = useAgentChannel(setAsideLabel, agentVersion);
   const lock = useWriteLock();
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), 500);
+    return () => clearTimeout(timer);
+  }, [settling]);
   const [rowError, setRowError] = useState<{
     txnId: number;
     message: string;
   } | null>(null);
   const [version, setVersion] = useState(0);
   const loadReq = useRef(0);
+  // The list as last shown: a write that ends after a reload still finds the row that follows.
+  const rowsRef = useRef<ReconciliationInboxItem[]>([]);
+  // The state now on screen: a handler kept from an earlier one does nothing.
+  const openedKeyRef = useRef<string | null>(null);
   const candReq = useRef(0);
   const {
     data: done,
@@ -139,7 +142,7 @@ export function ReconciliationInbox({
     try {
       const rows = await accountingApi.getReconciliationInbox(
         INBOX_LIMIT,
-        month,
+        period,
       );
       if (loadReq.current !== token) return;
       setItems(rows);
@@ -150,81 +153,114 @@ export function ReconciliationInbox({
       error("Failed to load reconciliation inbox", "Please try again");
       logger.error("accounting inbox load failed", {}, err as Error);
     }
-  }, [error, month]);
+  }, [error, period]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const afterWrite = (txnId: number) => {
-    setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
-    if (ignoreRef.current?.txnId === txnId) setIgnoreForm(null);
-    setVersion((v) => v + 1);
+  // The ONE place a write path ends: the agent tab's single refresh signal is bumped here, so a
+  // path that calls this cannot leave the tab (figures, invoices, set-aside list) stale.
+  const refreshAfterWrite = () => {
+    setAgentVersion((v) => v + 1);
     void load();
     void companies.reload();
     onConfirmed();
   };
 
-  const runAction = (
-    txnId: number,
-    title: string,
-    run: () => Promise<unknown>,
-  ) =>
+  const afterWrite = (txnId: number) => {
+    setSettling(true);
+    setSelectedTxn(followingTransfer(rowsRef.current, txnId));
+    setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
+    setVersion((v) => v + 1);
+    refreshAfterWrite();
+  };
+
+  const undoToast = useUndoToast();
+  // A linked or ignored transfer put back to the inbox: the way back the toast offers.
+  const putBack = (txnId: number) =>
     lock.runWrite(async () => {
-      setRowError(null);
       try {
-        await run();
-        success(title);
-        afterWrite(txnId);
+        await accountingApi.reopenTransaction(txnId);
+        success("Transfer put back");
+        setVersion((v) => v + 1);
+        refreshAfterWrite();
       } catch (err) {
-        const detail =
-          (err instanceof Error && err.message) || "Please try again";
-        setRowError({ txnId, message: detail });
-        error("Action failed", detail);
+        error("Could not put it back", accountingMessage(err));
         logger.error(
-          `accounting ${title} failed txn=${txnId}`,
+          `accounting put back failed txn=${txnId}`,
           {},
           err as Error,
         );
       }
     });
 
-  const counts: Record<Situation, number> = {
-    confirm: 0,
-    link: 0,
-    choose: 0,
-    nomatch: 0,
+  const runAction = (
+    txnId: number,
+    title: string,
+    run: () => Promise<unknown>,
+    undoLabel: string,
+    // what the log names: never the agent's label, which the title can carry
+    logTag: string = title,
+  ) =>
+    lock.runWrite(async () => {
+      setRowError(null);
+      try {
+        await run();
+        undoToast(title, undoLabel, () => putBack(txnId));
+        afterWrite(txnId);
+      } catch (err) {
+        const detail = accountingMessage(err);
+        setRowError({ txnId, message: detail });
+        error("Action failed", detail);
+        logger.error(
+          `accounting ${logTag} failed txn=${txnId}`,
+          {},
+          err as Error,
+        );
+      }
+    });
+
+  const groups: Record<Situation, ReconciliationInboxItem[]> = {
+    confirm: [],
+    link: [],
+    choose: [],
+    nomatch: [],
   };
-  const scoped =
-    company === null
-      ? items
-      : items.filter((item) => item.company_key === company);
-  for (const item of scoped) {
-    counts[SITUATION_BY_LIGHT[normalizeLight(item.light)]] += 1;
+  for (const item of items) {
+    if (company === null || item.company_key === company)
+      groups[situationForLight(item.light)].push(item);
   }
+  const rows = SITUATIONS.flatMap((situation) => groups[situation]);
+  const readyCount = groups.confirm.length + groups.link.length;
+  const choiceCount = groups.choose.length + groups.nomatch.length;
 
-  let activeTab: ReconciliationTab | null = null;
+  let activeTab: ReconciliationTab | null = rows.length ? "todo" : null;
   if (selectedTab === "done" && !unavailable) activeTab = "done";
-  else if (selectedTab && selectedTab !== "done" && counts[selectedTab] > 0)
-    activeTab = selectedTab;
-  else
-    activeTab = SITUATIONS.find((situation) => counts[situation] > 0) ?? null;
+  else if (selectedTab === "agent" && setAsideLabel !== null)
+    activeTab = "agent";
 
-  const activeSituation = activeTab !== "done" ? activeTab : null;
-  const rows = activeSituation
-    ? scoped.filter(
-        (item) =>
-          SITUATION_BY_LIGHT[normalizeLight(item.light)] === activeSituation,
-      )
-    : [];
-  const opened = activeSituation
-    ? (rows.find((item) => item.txn_id === selectedTxn) ?? rows[0] ?? null)
-    : null;
+  const opened =
+    activeTab === "todo"
+      ? (rows.find((item) => item.txn_id === selectedTxn) ?? rows[0])
+      : null;
+  const activeSituation = opened ? situationForLight(opened.light) : null;
   const openedId = opened?.txn_id ?? null;
+  const openedKey = opened ? answerKey(opened) : null;
+  // A reload can change the open transfer's state under the panel. Until the candidates of the
+  // state now shown are read, the panel gets none, no pick, and no write goes out.
+  const fresh = openedKey !== null && candKey === openedKey;
+  const shownCandidates = fresh ? candidates : null;
+  const shownPick = fresh && pick?.txnId === openedId ? pick : null;
+  useLayoutEffect(() => {
+    rowsRef.current = rows;
+    openedKeyRef.current = openedKey;
+  });
 
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem) => {
       const token = ++candReq.current;
+      setCandKey(answerKey(item));
       setPick(null);
       setChooseAnotherTxn(null);
       setCandidates(null);
@@ -273,94 +309,78 @@ export function ReconciliationInbox({
     [error],
   );
 
+  // The candidates are read for one state of the open transfer, and again when it changes.
   useEffect(() => {
     if (opened) void loadCandidates(opened);
     else {
       candReq.current += 1;
+      setCandKey(null);
       setPick(null);
       setCandidates(null);
       setCandLoading(false);
       setCandFailed(false);
     }
-  }, [openedId, loadCandidates]);
+  }, [openedKey, loadCandidates]);
 
-  const openIgnore = (txnId: number) => {
+  const sendClassification = (
+    txnId: number,
+    text: string,
+    setAside: boolean,
+  ) => {
     if (!lock.isFree()) return;
-    if (ignoreRef.current?.txnId === txnId) return;
-    setRowError(null);
-    setIgnoreForm({ txnId, reason: "" });
-  };
-  const closeIgnore = (txnId: number) => {
-    if (!lock.isFree()) return;
-    if (ignoreRef.current?.txnId !== txnId) return;
-    setIgnoreForm(null);
-  };
-  const setIgnoreReason = (txnId: number, text: string) => {
-    const current = ignoreRef.current;
-    if (!current || current.txnId !== txnId) return;
-    setIgnoreForm({ ...current, reason: text });
-  };
-  const sendIgnore = (txnId: number) => {
-    const current = ignoreRef.current;
-    if (!current || current.txnId !== txnId) return;
-    const text = normalizeReason(current.reason);
-    const length = Array.from(text).length;
-    if (length < MIN_REASON || length > MAX_REASON) return;
-    void runAction(txnId, "Transfer ignored", () =>
-      accountingApi.ignoreTransaction({ bank_txn_id: txnId, reason: text }),
+    if (setAside) {
+      if (!setAsideLabel) return;
+      void runAction(
+        txnId,
+        `Set aside for ${setAsideLabel}`,
+        () => accountingApi.setAsideTransaction(txnId, text),
+        "Undo",
+        "set aside",
+      );
+      return;
+    }
+    void runAction(
+      txnId,
+      "Ignored",
+      () =>
+        accountingApi.ignoreTransaction({ bank_txn_id: txnId, reason: text }),
+      "Put back",
     );
   };
 
-  const confirm = () => {
-    const current = pickRef.current;
-    if (
-      !opened ||
-      !current ||
-      current.txnId !== opened.txn_id ||
-      current.group !== "open"
-    )
-      return;
-    const txn = {
-      id: opened.txn_id,
-      // What is left of the transfer: a partly applied one is confirmed on its remainder.
-      amount_idr: opened.amount_idr - (opened.applied_idr ?? 0),
-      description: opened.description,
-      txn_date: opened.txn_date,
-    };
-    if (lock.tryOpenDialog())
-      setModal({ txn, candidate: current.candidate, historical });
-  };
   const link = () => {
     const current = pickRef.current;
     if (
       !opened ||
+      !fresh ||
       !current ||
+      current !== pick ||
       current.txnId !== opened.txn_id ||
       current.group !== "recorded"
     )
       return;
-    void runAction(opened.txn_id, "Transfer linked", () =>
-      accountingApi.linkRecorded({
-        bank_txn_id: opened.txn_id,
-        practice_id: current.candidate.practice_id,
-        invoice_id: current.candidate.invoice_id,
-      }),
+    void runAction(
+      opened.txn_id,
+      "Linked",
+      () =>
+        accountingApi.linkRecorded({
+          bank_txn_id: opened.txn_id,
+          practice_id: current.candidate.practice_id,
+          invoice_id: current.candidate.invoice_id,
+        }),
+      "Reopen",
     );
   };
 
-  const reasonLength = Array.from(
-    normalizeReason(ignoreForm?.reason ?? ""),
-  ).length;
-  const reasonOk = reasonLength >= MIN_REASON && reasonLength <= MAX_REASON;
   const defaultPick =
-    opened && candidates
+    opened && shownCandidates
       ? normalizeLight(opened.light) === "green"
-        ? candidates.candidates.find(
+        ? shownCandidates.candidates.find(
             (candidate) =>
               candidate.invoice_id === opened.suggestion?.invoice_id,
           )
         : normalizeLight(opened.light) === "recorded"
-          ? candidates.recorded_candidates.find(
+          ? shownCandidates.recorded_candidates.find(
               (candidate) =>
                 candidate.invoice_id === opened.suggestion?.invoice_id,
             )
@@ -371,18 +391,17 @@ export function ReconciliationInbox({
     (activeSituation === "confirm" || activeSituation === "link") &&
     chooseAnotherTxn !== opened.txn_id &&
     defaultPick !== undefined &&
-    pick?.candidate.invoice_id === defaultPick.invoice_id &&
-    pick.txnId === opened.txn_id;
+    shownPick?.candidate.invoice_id === defaultPick.invoice_id;
   const nothing =
-    activeSituation === "nomatch" &&
-    candidates !== null &&
-    candidates.candidates.length === 0 &&
-    candidates.recorded_candidates.length === 0 &&
+    shownCandidates !== null &&
+    shownCandidates.candidates.length === 0 &&
+    shownCandidates.recorded_candidates.length === 0 &&
     (opened?.open_candidates ?? 0) <= 0 &&
     (opened?.recorded_candidates ?? 0) <= 0;
 
   let view: CentreView;
   if (activeTab === "done") view = "done";
+  else if (activeTab === "agent") view = "agent";
   else if (items.length === 0 && loadStatus === "loading") view = "loading";
   else if (items.length === 0 && loadStatus === "failed") view = "failed";
   else if (
@@ -391,7 +410,7 @@ export function ReconciliationInbox({
     bankDate.status === "empty"
   )
     view = "dayone";
-  else if (scoped.length === 0) view = "calm";
+  else if (rows.length === 0) view = "calm";
   else view = "work";
 
   const selectedCompany =
@@ -439,12 +458,9 @@ export function ReconciliationInbox({
       try {
         await accountingApi.undoConfirmation(txnId);
         success("Confirmation undone");
-        void load();
-        void companies.reload();
-        onConfirmed();
+        refreshAfterWrite();
       } catch (err) {
-        const detail =
-          (err instanceof Error && err.message) || "Please try again";
+        const detail = accountingMessage(err);
         setUndoError({ txnId, message: detail });
         error("Undo failed", detail);
         logger.error(`accounting undo failed txn=${txnId}`, {}, err as Error);
@@ -454,27 +470,39 @@ export function ReconciliationInbox({
   const linkedIgnored = (
     <LinkedIgnoredSection
       version={version}
+      setAsideLabel={setAsideLabel}
       locked={lock.locked}
       exclusive={lock.runWrite}
-      onReopened={() => {
-        void load();
-        void companies.reload();
-        onConfirmed();
-      }}
+      onReopened={refreshAfterWrite}
     />
   );
+  const agentView =
+    setAsideLabel !== null ? (
+      <AgentChannelView
+        label={setAsideLabel}
+        data={agent.data}
+        status={agent.status}
+        onRetry={() => void agent.retry()}
+        locked={lock.locked}
+        exclusive={lock.runWrite}
+        version={agentVersion}
+        onChanged={() => {
+          setVersion((v) => v + 1);
+          refreshAfterWrite();
+        }}
+      />
+    ) : null;
   const work =
     activeSituation && opened ? (
       <div
         data-testid="cc-work"
-        className="mt-5 grid h-[550px] grid-cols-[344px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6"
+        className="mt-5 grid grid-cols-1 gap-4 items-start md:grid-cols-[344px_minmax(0,1fr)] md:gap-6"
       >
         <TransferList
-          situation={activeSituation}
           rows={rows}
           openedId={opened.txn_id}
           onOpen={(txnId) => {
-            // A dialog or a pending write acts on the opened transfer: it stays opened.
+            // Keep the transfer being written open.
             if (txnId !== opened.txn_id && lock.isFree()) setSelectedTxn(txnId);
           }}
         />
@@ -482,29 +510,50 @@ export function ReconciliationInbox({
           situation={activeSituation}
           item={opened}
           rowsCount={rows.length}
-          candidates={candidates}
-          loading={candLoading}
-          failed={candFailed}
+          candidates={shownCandidates}
+          loading={candLoading || !fresh}
+          failed={fresh && candFailed}
           pair={pair}
           nothing={nothing}
-          pick={pick}
-          ignoreForm={ignoreForm}
-          reasonOk={reasonOk}
-          locked={lock.locked}
+          pick={shownPick}
+          company={companies.rows.find(
+            (row) => row.key === (opened.company_key ?? "other"),
+          )}
+          historical={historical}
+          setAsideLabel={setAsideLabel}
+          locked={lock.locked || settling}
+          isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
-          onRetry={() => void loadCandidates(opened)}
+          onRetry={() => {
+            if (openedKeyRef.current === openedKey) void loadCandidates(opened);
+          }}
           onChooseAnother={() => setChooseAnotherTxn(opened.txn_id)}
-          onPick={setPick}
-          onConfirm={confirm}
+          onPick={(next) => {
+            if (openedKeyRef.current === openedKey && lock.isFree()) {
+              setRowError(null);
+              setPick(next);
+            }
+          }}
+          onConfirmed={() => afterWrite(opened.txn_id)}
+          onUndo={() => undoConfirmation(opened.txn_id)}
+          exclusive={async (write) => {
+            if (
+              !fresh ||
+              pickRef.current !== pick ||
+              pick?.group !== "open" ||
+              pick.txnId !== opened.txn_id
+            )
+              return false;
+            return lock.runWrite(write);
+          }}
           onLink={link}
           onSkip={() => {
-            const index = rows.findIndex((row) => row.txn_id === opened.txn_id);
-            setSelectedTxn(rows[(index + 1) % rows.length].txn_id);
+            if (!lock.isFree()) return;
+            setSelectedTxn(followingTransfer(rows, opened.txn_id));
           }}
-          onIgnore={() => openIgnore(opened.txn_id)}
-          onIgnoreReason={(text) => setIgnoreReason(opened.txn_id, text)}
-          onSendIgnore={() => sendIgnore(opened.txn_id)}
-          onCancelIgnore={() => closeIgnore(opened.txn_id)}
+          onClassify={(reason, setAside) =>
+            sendClassification(opened.txn_id, reason, setAside)
+          }
         />
       </div>
     ) : null;
@@ -517,11 +566,14 @@ export function ReconciliationInbox({
         hideTrigger={view === "dayone"}
         locked={lock.locked}
         exclusive={lock.runWrite}
-        onImported={() => {
-          void load();
+        selectedCompany={selectedCompany}
+        onRecognised={(key) => {
+          if (key !== undefined && lock.isFree()) setCompany(key);
+        }}
+        onImported={(key) => {
+          if (key !== undefined) setCompany(key);
           void bankDate.reload();
-          void companies.reload();
-          onConfirmed();
+          refreshAfterWrite();
         }}
       />
       <CompanyStrip
@@ -532,16 +584,38 @@ export function ReconciliationInbox({
           if (lock.isFree()) setCompany(key);
         }}
       />
-      {view !== "dayone" && (
+      {(view !== "dayone" || setAsideLabel !== null) && (
         <ReconciliationTabs
           active={activeTab}
-          counts={counts}
+          count={rows.length}
           loaded={items.length > 0 || loadStatus === "ok"}
           done={done}
           doneUnavailable={unavailable}
-          onSelect={setSelectedTab}
+          agentLabel={setAsideLabel}
+          agentCount={
+            agent.data
+              ? agent.data.totals.set_aside_count + agent.data.invoices.length
+              : null
+          }
+          onSelect={(tab) => {
+            if (opened) setSelectedTxn(opened.txn_id);
+            setSelectedTab(tab);
+          }}
           onOpenMoneyOut={onOpenOutgoings}
         />
+      )}
+      {activeTab === "todo" && (
+        <p
+          data-testid="cc-todo-summary"
+          className="my-2 text-sm text-[var(--cc-tx-2)]"
+        >
+          {[
+            readyCount > 0 && `Ready to confirm ${readyCount}`,
+            choiceCount > 0 && `Needs your choice ${choiceCount}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
       )}
       {view !== "dayone" && (
         <label
@@ -556,7 +630,7 @@ export function ReconciliationInbox({
             onChange={(e) => setHistorical(e.target.checked)}
           />
           <span>
-            <span className="font-medium">Historical mode: no emails</span>
+            <span className="font-medium">{HISTORICAL_LABEL}</span>
             <span className="block text-xs text-[var(--cc-tx-2)]">
               For payments that arrived in the past. Confirming records them as
               usual and sends no email to the client or the team.
@@ -572,6 +646,7 @@ export function ReconciliationInbox({
         doneStatus={doneStatus}
         doneUnavailable={unavailable}
         linkedIgnored={linkedIgnored}
+        agent={agentView}
         onRetryInbox={() => void load()}
         onRetryDone={() => void retryDone()}
         onShowDone={() => setSelectedTab("done")}
@@ -583,22 +658,6 @@ export function ReconciliationInbox({
         }}
       />
       <ReconciliationMore onOpenCashout={onOpenCashout} />
-      {modal && (
-        <ConfirmModal
-          txn={modal.txn}
-          candidate={modal.candidate}
-          historical={modal.historical}
-          onClose={() => {
-            if (lock.tryCloseDialog()) setModal(null);
-          }}
-          exclusive={lock.runDialogWrite}
-          onConfirmed={() => {
-            lock.dialogDone();
-            setModal(null);
-            afterWrite(modal.txn.id);
-          }}
-        />
-      )}
     </div>
   );
 }

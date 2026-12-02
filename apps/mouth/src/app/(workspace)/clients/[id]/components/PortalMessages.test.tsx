@@ -482,3 +482,64 @@ describe("PortalMessages empty state helper text", () => {
     expect(helper.className).not.toContain("opacity-60");
   });
 });
+
+describe("PortalMessages absolute time", () => {
+  // 2026-08-14 13:00 WITA (UTC+8). The browser zone of the test runner is
+  // irrelevant: every time and day below is read in Asia/Makassar.
+  const NOW = new Date("2026-08-14T05:00:00Z");
+
+  const at = (id: number, created_at: string): PortalMessageThread => ({
+    ...makeMessage(id),
+    created_at,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.crm.getPortalMessages).mockReset();
+    vi.mocked(api.crm.markPortalMessageRead).mockResolvedValue(undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the WITA clock time, never a relative age", async () => {
+    respondWith([
+      at(1, "2026-08-13T02:00:00Z"), // yesterday 10:00 WITA
+      at(2, "2026-08-14T04:58:00Z"), // 2 min ago -> was "2m ago"
+      at(3, "2026-08-14T04:59:40Z"), // 20 s ago -> was "just now"
+    ]);
+
+    renderComponent();
+    await advance(100);
+
+    expect(renderedMessageCount()).toBe(3);
+    expect(screen.queryByText(/\bago\b|just now/i)).not.toBeInTheDocument();
+    expect(screen.getByText("10:00")).toBeInTheDocument();
+    expect(screen.getByText("12:58")).toBeInTheDocument();
+    expect(screen.getByText("12:59")).toBeInTheDocument();
+  });
+
+  it("separates days on the WITA calendar and names the zone", async () => {
+    respondWith([
+      at(1, "2026-08-10T03:00:00Z"), // Mon 10 Aug 11:00 WITA
+      at(2, "2026-08-13T02:00:00Z"), // yesterday
+      // 17:00Z on the 13th is already 01:00 on the 14th in Bali: today.
+      at(3, "2026-08-13T17:00:00Z"),
+      at(4, "2026-08-14T04:58:00Z"),
+    ]);
+
+    renderComponent();
+    await advance(100);
+
+    const separators = screen.getAllByTestId("portal-day-separator");
+    expect(separators.map((s) => s.textContent)).toEqual([
+      "Mon, Aug 10 · WITA",
+      "Yesterday · WITA",
+      "Today · WITA",
+    ]);
+    expect(screen.getByText("01:00")).toBeInTheDocument();
+  });
+});

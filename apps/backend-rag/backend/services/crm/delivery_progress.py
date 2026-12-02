@@ -75,11 +75,22 @@ async def documents_pending(conn: Any, practice_id: int) -> DeliveryProgress | N
         practice_id,
         p["code"],
     )
-    saved = {row["slot_key"]: row for row in rows}
+    saved: dict[str, dict] = {}
+    for row in rows:
+        # A multi-file slot has a row per file ("document_2#<document id>"). It is filled while one
+        # lives, and accessible when no live file of it is hidden from the client.
+        slot = saved.setdefault(
+            row["slot_key"].partition("#")[0],
+            {"waived": False, "live": False, "accessible": False, "hidden": False},
+        )
+        slot["waived"] |= row["waived"]
+        slot["live"] |= row["live"]
+        slot["accessible"] |= row["accessible"]
+        slot["hidden"] |= row["live"] and not row["accessible"]
     slots = [saved.get(key) for key in keys]
     open_slots = [row for row in slots if not (row and row["waived"])]
     return DeliveryProgress(
         pending=not keys or any(row is None or not (row["live"] or row["waived"]) for row in slots),
         accessible_any=any(row and row["accessible"] for row in slots),
-        accessible_all=all(row and row["accessible"] for row in open_slots),
+        accessible_all=all(row and row["accessible"] and not row["hidden"] for row in open_slots),
     )

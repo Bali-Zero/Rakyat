@@ -1,3 +1,4 @@
+import io
 import json
 import logging
 import stat
@@ -74,9 +75,31 @@ def wired(monkeypatch, tmp_path):
     # The real installer changes global logging handlers; restore them after each test.
     root = logging.getLogger()
     handlers, level = root.handlers[:], root.level
+    # A handler that another test file left on the root, bound to a stream that has since been
+    # closed, fails on its first record. Python's logging then prints its own error report on
+    # stderr, with the exception that was being handled. That report is not the CLI's output,
+    # so such a handler is off the root while a test of this file runs; the lines after the
+    # yield put it back.
+    root.handlers[:] = [handler for handler in handlers if not _on_a_closed_stream(handler)]
     yield pool
     root.handlers[:] = handlers
     root.setLevel(level)
+
+
+def _on_a_closed_stream(handler: logging.Handler) -> bool:
+    return bool(getattr(getattr(handler, "stream", None), "closed", False))
+
+
+@pytest.fixture
+def dead_root_handler():
+    """What another test file can leave behind: a root handler whose stream is closed."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    stream.close()
+    root = logging.getLogger()
+    root.addHandler(handler)
+    yield handler
+    root.removeHandler(handler)
 
 
 def test_default_output_dry_runs_and_apply(wired, tmp_path, capsys):
@@ -117,6 +140,23 @@ def test_cli_refusals_and_error(wired, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.asyncpg, "create_pool", fail)
     assert cli.main(["record", "--out", str(tmp_path / "other")]) == 3
     assert "secret filename" not in capsys.readouterr().err
+
+
+def test_a_dead_handler_left_on_the_root_does_not_speak_in_a_test_of_this_file(
+    dead_root_handler, wired, tmp_path, monkeypatch, capsys
+):
+    # dead_root_handler is requested before wired, so it is on the root when wired starts
+    assert dead_root_handler not in logging.getLogger().handlers
+
+    async def fail(**kwargs):
+        raise RuntimeError("secret filename")
+
+    monkeypatch.setattr(cli.asyncpg, "create_pool", fail)
+    assert cli.main(["record", "--out", str(tmp_path / "other")]) == 3
+    err = capsys.readouterr().err
+    assert "operation failed" in err
+    assert "Logging error" not in err
+    assert "secret filename" not in err
 
 
 def test_cli_suppresses_third_party_log(wired, tmp_path, monkeypatch, capsys):

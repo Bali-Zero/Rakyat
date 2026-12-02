@@ -54,6 +54,7 @@ from backend.phone_lock import lock_phone_cores, phone_core
 from backend.services.common.background import spawn
 from backend.services.crm import client_search
 from backend.services.crm.client_service import ClientService
+from backend.services.crm.company_duplicates import find_same_name, same_name_message
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender
 
@@ -301,6 +302,9 @@ class ClientCreate(BaseModel):
     # someone else). Set True to override for a legitimate shared-phone person
     # (51 live shared-phone groups exist — spouses / reused numbers).
     allow_duplicate_phone: bool = False
+    # company_name inserts a company. When one with the same name exists, create_client
+    # answers 409 first; set True when it really is a different legal entity.
+    allow_duplicate_company_name: bool = False
 
     @field_validator("status")
     @classmethod
@@ -639,6 +643,7 @@ async def create_client(
 
         # Phone dedup gate (not a DB column — strip before insert).
         allow_dup_phone = bool(client_data.pop("allow_duplicate_phone", False))
+        allow_dup_company = bool(client_data.pop("allow_duplicate_company_name", False))
 
         # Phone-keyed dedup: a team member adding a WhatsApp contact that another
         # owner already has (same number) used to spawn a silent duplicate
@@ -699,6 +704,22 @@ async def create_client(
                             "Company dedup: found existing company %s",
                             existing_company_id,
                         )
+
+            if not existing_company_id and not allow_dup_company:
+                # A warning, not a match: the name never decides which company is linked.
+                async with db_pool.acquire() as conn:
+                    same_name = await find_same_name(conn, client.company_name)
+                if same_name:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "possible_duplicate_company_name",
+                            "field": "company_name",
+                            "message": same_name_message(same_name)
+                            + " Create it only if it is a different company.",
+                            "existing_company_ids": same_name,
+                        },
+                    )
 
             if not existing_company_id:
                 company_data = {

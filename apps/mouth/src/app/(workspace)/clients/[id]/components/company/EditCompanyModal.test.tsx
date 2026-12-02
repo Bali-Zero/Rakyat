@@ -4,8 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { EditCompanyModal } from "./EditCompanyModal";
 
 // --- module mocks -----------------------------------------------------------
-const { updateCompany } = vi.hoisted(() => ({
+const { updateCompany, toastWarning } = vi.hoisted(() => ({
   updateCompany: vi.fn(),
+  toastWarning: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -15,7 +16,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: toastWarning },
 }));
 
 /** The `updates` object (2nd positional arg) sent to api.crm.updateCompany. */
@@ -60,6 +61,30 @@ describe("EditCompanyModal — dirty-fields payload", () => {
 
     await waitFor(() => expect(updateCompany).toHaveBeenCalled());
     expect(lastUpdatePayload()).toEqual({ city: "Ubud" });
+  });
+
+  it("shows the same-name warning of a rename that was saved", async () => {
+    updateCompany.mockResolvedValue({
+      id: 1,
+      company_name: "x",
+      message: "ok",
+      warnings: [{ code: "possible_duplicate_name", message: "Exists (#8)." }],
+    });
+    const onSave = vi.fn();
+    render(
+      <EditCompanyModal
+        companyId={1}
+        initialData={{ company_name: "PT Uji" }}
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+    await userEvent.type(screen.getByDisplayValue("PT Uji"), " Coba");
+    await clickSave();
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(toastWarning).toHaveBeenCalledWith("Company updated", {
+      description: "Exists (#8).",
+    });
   });
 
   it("closes without an API call when nothing changed", async () => {

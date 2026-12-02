@@ -148,11 +148,18 @@ function ChecklistContents({ practiceId, identity }: Props) {
                           ? "To confirm"
                           : "Missing"}
                   </p>
-                  {received && slot.file_name && (
-                    <p className="break-all text-[var(--bz-text-2)]">
-                      {slot.file_name}
-                    </p>
-                  )}
+                  {received &&
+                    (slot.documents ?? [slot]).map(
+                      (file) =>
+                        file.file_name && (
+                          <p
+                            key={file.document_id}
+                            className="break-all text-[var(--bz-text-2)]"
+                          >
+                            {file.file_name}
+                          </p>
+                        ),
+                    )}
                   {!received && !waived && slot.condition && (
                     <p className="text-[var(--bz-text-2)]">{slot.condition}</p>
                   )}

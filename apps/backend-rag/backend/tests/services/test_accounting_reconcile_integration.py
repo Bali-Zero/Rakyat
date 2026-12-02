@@ -43,6 +43,9 @@ MIGRATION_363 = (
     Path(__file__).resolve().parents[2]
     / "db" / "migrations_v2" / "363_bank_statement_import.sql"
 )
+MIGRATION_440 = (
+    Path(__file__).resolve().parents[2] / "db" / "migrations_v2" / "440_bank_txn_set_aside.sql"
+)
 MIGRATION_373 = (
     Path(__file__).resolve().parents[2]
     / "db" / "migrations_v2" / "373_reconciliation_log_before_state.sql"
@@ -158,6 +161,7 @@ async def _fresh_db() -> tuple[asyncpg.Connection, str, str]:
     await conn.execute(_forward_sql_of(MIGRATION_363))
     await conn.execute(_forward_sql_of(MIGRATION_373))
     await conn.execute(_forward_sql_of(MIGRATION_373.with_name("382_manual_cash_receipts.sql")))
+    await conn.execute(_forward_sql_of(MIGRATION_440))
     # 363 sets session timeouts for its own run; the tests here keep the defaults they had.
     await conn.execute("RESET lock_timeout; RESET statement_timeout")
     return conn, dbname, user

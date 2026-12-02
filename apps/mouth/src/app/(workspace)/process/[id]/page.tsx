@@ -59,6 +59,9 @@ import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
+import { PracticeGroupStrip } from "./PracticeGroupStrip";
+import { PracticeLeadsTo } from "./PracticeLeadsTo";
+import { PracticeSubjectLine } from "./PracticeSubjectLine";
 import { ProcessingLockNote } from "./ProcessingLockNote";
 import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
@@ -1007,6 +1010,9 @@ function StaffProcessDetail({
           formatLongSpan={formatLongSpan}
         />
         <PracticeStatusHistoryCard entries={practice.status_history} />
+        {caseId ? (
+          <PracticeLeadsTo practiceId={caseId} canEdit={canEdit} cockpit />
+        ) : null}
       </aside>
     </div>
   ) : null;
@@ -1361,6 +1367,22 @@ function StaffProcessDetail({
         );
       })()}
       </>}</>
+
+      {caseId ? (
+        <PracticeGroupStrip
+          practiceId={caseId}
+          canEdit={canEdit}
+          cockpit={cockpitShown}
+        />
+      ) : null}
+
+      {caseId ? (
+        <PracticeSubjectLine
+          practiceId={caseId}
+          canEdit={canEdit}
+          cockpit={cockpitShown}
+        />
+      ) : null}
 
       <ProcessingLockNote
         status={practice.status}
@@ -2213,6 +2235,15 @@ function StaffProcessDetail({
                 </div>
               </div>
             )}
+
+          {/* What this leads to: last, so the blocks above keep their place */}
+          {caseId ? (
+            <PracticeLeadsTo
+              practiceId={caseId}
+              canEdit={canEdit}
+              cockpit={false}
+            />
+          ) : null}
         </div>
       </div>
       </>}</>

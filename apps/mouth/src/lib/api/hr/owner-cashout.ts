@@ -5,6 +5,7 @@ import type {
   OwnerCashoutWeek,
   OwnerCashoutWeekDetail,
   OwnerCashoutSyncLog,
+  OwnerAgentMargin,
 } from "@/types/owner-cashout";
 
 const BASE = "/api/hr/owner/cashout";
@@ -21,8 +22,13 @@ export const getWeekDetail = (weekId: number) =>
 export const getVisaTypes = () =>
   api.get<{ top: OwnerCashoutVisaType[] }>(`${BASE}/visa-types`);
 
-export const triggerSync = () =>
-  api.post<{ status: string }>(`${BASE}/sync`);
+export const triggerSync = () => api.post<{ status: string }>(`${BASE}/sync`);
 
 export const getSyncStatus = () =>
   api.get<{ last_sync: OwnerCashoutSyncLog | null }>(`${BASE}/sync-status`);
+
+/** The margin on one agent's clients, week by week; the dates are YYYY-MM-DD. */
+export const getAgentMargin = (dateFrom: string, dateTo: string) =>
+  api.get<OwnerAgentMargin>(
+    `${BASE}/agent?date_from=${dateFrom}&date_to=${dateTo}`,
+  );

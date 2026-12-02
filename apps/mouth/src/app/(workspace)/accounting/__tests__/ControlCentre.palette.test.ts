@@ -15,6 +15,9 @@ const componentNames = [
   "ReconciliationTabs.tsx",
   "TransferList.tsx",
   "OpenedTransfer.tsx",
+  "PaymentReview.tsx",
+  "TransferClassification.tsx",
+  "plainTransferReason.ts",
   "ReconciliationViews.tsx",
   "CcAmount.tsx",
   "BankStatementUpload.tsx",
@@ -122,6 +125,12 @@ describe("control-centre palette boundary", () => {
   it("gives every non-button border inside Done today the hairline", () => {
     expect(palette).toMatch(
       /\.cc-done :is\(\.border, \.border-t\):not\(button\)\s*\{\s*border-color: var\(--cc-hair\);\s*\}/,
+    );
+  });
+
+  it("sticks the list of transfers below the workspace header from md up", () => {
+    expect(palette).toMatch(
+      /@media \(min-width: 48rem\) \{\s*\.cc-list \{\s*position: sticky;\s*top: calc\(var\(--bz-header-height, 48px\) \+ 1rem\);\s*max-height: calc\(100vh - var\(--bz-header-height, 48px\) - 2rem\);\s*\}\s*\}/,
     );
   });
 

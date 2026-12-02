@@ -1,7 +1,7 @@
 """Done today: the transfers the accountant handled in the current WITA day. Read-only.
 
 One SELECT over reconciliation_log. A transfer counts once, under its newest log row, and
-only while its current status is matched, manual or ignored, or unmatched with a standing
+only while its current status is matched, manual, ignored or set_aside, or unmatched with a standing
 confirmation (a partly applied transfer); a reopened transfer is back in the inbox, so it is not "done". The reason typed for an ignore is stored but never returned.
 """
 
@@ -13,8 +13,10 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from backend.services.accounting.companies import company_key_for_account, company_key_for_issuer
 from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
+from backend.services.invoicing.entities import ENTITIES
 
 BUSINESS_TZ = ZoneInfo("Asia/Makassar")
 
@@ -25,6 +27,7 @@ _ACTION_OF_STATUS = {
     "matched": "confirmed",
     "manual": "linked",
     "ignored": "ignored",
+    "set_aside": "set_aside",
     "unmatched": "confirmed",  # partly applied: the SQL admits an unmatched row only then
 }
 
@@ -34,9 +37,10 @@ _ACTION_OF_STATUS = {
 DONE_TODAY_SQL = f"""
 SELECT bt.id AS txn_id, bt.txn_date, bt.amount_idr, bt.description,
        bt.reconciled_status, l.confirmed_at,
-       i.invoice_number, c.full_name AS client_name
+       bs.account_number, i.id AS invoice_id, i.issuer_entity_key, i.invoice_number, c.full_name AS client_name
 FROM reconciliation_log l
 JOIN bank_transactions bt ON bt.id = l.bank_txn_id
+LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
 LEFT JOIN LATERAL (
     SELECT r.practice_id, r.invoice_ids FROM reconciliation_log r
     WHERE r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
@@ -47,7 +51,7 @@ LEFT JOIN practices p ON p.id = COALESCE(s.practice_id, bt.matched_practice_id)
 LEFT JOIN clients c ON c.id = p.client_id
 WHERE l.confirmed_at >= $1 AND l.confirmed_at < $2
   AND bt.direction = 'credit'{{period}}
-  AND (bt.reconciled_status IN ('matched', 'manual', 'ignored')
+  AND (bt.reconciled_status IN ('matched', 'manual', 'ignored', 'set_aside')
        OR (bt.reconciled_status = 'unmatched' AND s.practice_id IS NOT NULL))
   AND NOT EXISTS (
       SELECT 1 FROM reconciliation_log later
@@ -65,8 +69,18 @@ def window_bounds(now: datetime) -> tuple[datetime, datetime]:
 
 
 def _item(row: Any, action: str) -> dict[str, Any]:
-    handled = action != "ignored"
+    handled = action not in ("ignored", "set_aside")
+    other_company = None
+    if action == "confirmed" and row["invoice_id"] is not None:
+        receiver = company_key_for_account(row["account_number"])
+        issuer = company_key_for_issuer(row["issuer_entity_key"])
+        if receiver and issuer in ENTITIES and issuer != receiver:
+            other_company = {
+                "receiver": ENTITIES[receiver].company_name,
+                "issuer": ENTITIES[issuer].company_name,
+            }
     return {
+        "other_company": other_company,
         "txn_id": int(row["txn_id"]),
         "action": action,
         "done_at": row["confirmed_at"].astimezone(BUSINESS_TZ).isoformat(timespec="seconds"),
@@ -79,15 +93,16 @@ def _item(row: Any, action: str) -> dict[str, Any]:
 
 
 async def load_done_today(
-    conn: asyncpg.Connection, now: datetime, *, month: date | None = None
+    conn: asyncpg.Connection, now: datetime, *, month: date | None = None, since: date | None = None
 ) -> dict[str, Any]:
     start, end = window_bounds(now)
     params = [start, end]
-    period = month_condition("bt.txn_date", month, params)
+    period = month_condition("bt.txn_date", month, params, since)
     rows = await conn.fetch(DONE_TODAY_SQL.format(period=period), *params)
-    counts = {"confirmed": 0, "linked": 0, "ignored": 0}
+    counts = {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0}
     items = []
     for row in rows:
+        # the SQL admits only the statuses this map names, so the lookup cannot miss
         action = _ACTION_OF_STATUS[row["reconciled_status"]]
         counts[action] += 1
         if len(items) < CAP:

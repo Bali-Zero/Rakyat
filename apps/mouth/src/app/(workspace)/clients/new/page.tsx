@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
 import type { CreateClientParams } from "@/lib/api/crm/crm.types";
 import { logger } from "@/lib/logger";
 import { useToast } from "@/components/ui/toast";
@@ -97,6 +98,8 @@ export default function NewClientPage() {
   const [existingClient, setExistingClient] = useState<ExistingClient | null>(
     null,
   );
+  // The company name the same-name warning was shown for: sent again, it is confirmed.
+  const [warnedCompany, setWarnedCompany] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<
     "basic" | "personal" | "crm"
   >("basic");
@@ -186,6 +189,9 @@ export default function NewClientPage() {
         service_interest: result.data.service_interest?.length
           ? result.data.service_interest
           : undefined,
+        ...(warnedCompany !== null && warnedCompany === formData.company_name
+          ? { allow_duplicate_company_name: true }
+          : {}),
       };
       const newClient = await api.crm.createClient(cleanData, user.email);
 
@@ -221,6 +227,12 @@ export default function NewClientPage() {
 
       router.push(`/clients/${newClient.id}`);
     } catch (error) {
+      const nameWarning = duplicateCompanyNameWarning(error);
+      if (nameWarning) {
+        setWarnedCompany(formData.company_name ?? "");
+        setFieldErrors({ _form: nameWarning });
+        return;
+      }
       logger.error(
         "Failed to create client",
         { component: "NewClientPage", action: "createClient" },

@@ -28,6 +28,7 @@ ITEM_KEYS = {
     "description",
     "invoice_number",
     "client_name",
+    "other_company",
 }
 
 
@@ -51,6 +52,9 @@ def _row(txn_id: int = 1, status: str = "matched", **over):
         "confirmed_at": datetime(2026, 11, 18, 3, 15, 42, 654321, tzinfo=UTC),
         "invoice_number": "INV-000000-00001",
         "client_name": "PT CONTOH SATU",
+        "invoice_id": 11,
+        "issuer_entity_key": None,
+        "account_number": None,
     }
     row.update(over)
     return row
@@ -76,7 +80,7 @@ def test_b1_outsider_gets_403_and_no_statement_runs(mock_db_pool, outsider_user)
 def test_b1_only_the_bank_month_can_be_filtered() -> None:
     route = next(r for r in accounting_module.router.routes if r.path.endswith("/done-today"))
     assert route.methods == {"GET"}
-    assert [p.name for p in route.dependant.query_params] == ["month"]
+    assert [p.name for p in route.dependant.query_params] == ["month", "since"]
 
 
 @pytest.mark.parametrize(
@@ -125,11 +129,12 @@ def test_b2_shape_and_wita_done_at(mock_db_pool, admin_user) -> None:
     body = resp.json()
     assert set(body) == TOP_KEYS
     assert body["truncated"] is False
-    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 1, "total": 3}
+    assert body["counts"] == {"confirmed": 1, "linked": 1, "ignored": 1, "set_aside": 0, "total": 3}
     assert all(type(v) is int for v in body["counts"].values())
     assert [i["action"] for i in body["items"]] == ["confirmed", "linked", "ignored"]
     for item in body["items"]:
         assert set(item) == ITEM_KEYS
+        assert item["other_company"] is None
     first = body["items"][0]
     assert first["done_at"] == "2026-11-18T11:15:42+08:00"
     assert first["txn_date"] == "2026-11-17"
@@ -187,7 +192,7 @@ def test_b3_500_rows_are_not_truncated(mock_db_pool, admin_user) -> None:
 
 def test_empty_result_is_all_zeros(mock_db_pool, admin_user) -> None:
     body = _get(mock_db_pool, admin_user, [])[0].json()
-    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "total": 0}
+    assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0, "total": 0}
     assert body["items"] == []
     assert body["truncated"] is False
     assert body["day"] == "2026-11-18"
@@ -204,3 +209,39 @@ def test_b7_b9_module_has_no_write_word_and_no_log_call() -> None:
         r"\b(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE)\b", text, re.IGNORECASE
     )
     assert "logger" not in text and "logging" not in text
+
+
+def test_every_status_the_sql_admits_has_an_action() -> None:
+    import re
+
+    from backend.services.accounting import done_today_service as m
+
+    admitted = re.search(r"reconciled_status IN \(([^)]*)\)", m.DONE_TODAY_SQL).group(1)
+    for status in re.findall(r"'([a-z_]+)'", admitted):
+        assert status in m._ACTION_OF_STATUS
+
+
+def test_only_confirmed_transfers_with_a_different_invoice_issuer_are_marked(
+    mock_db_pool, admin_user
+):
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    issuer = ENTITIES[DEFAULT_ENTITY_KEY]
+    receiver = next(entity for key, entity in ENTITIES.items() if key != DEFAULT_ENTITY_KEY)
+    account = receiver.bank_account_number
+    rows = [
+        _row(1, account_number=account),
+        _row(2, "unmatched", account_number=account),
+        _row(3, account_number=account, issuer_entity_key=receiver.key),
+        _row(4, account_number=account, invoice_id=None),
+        _row(5, "manual", account_number=account),
+    ]
+    response, _ = _get(mock_db_pool, admin_user, rows)
+    mark = {"receiver": receiver.company_name, "issuer": issuer.company_name}
+    assert [item["other_company"] for item in response.json()["items"]] == [
+        mark,
+        mark,
+        None,
+        None,
+        None,
+    ]

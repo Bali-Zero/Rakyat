@@ -7,6 +7,7 @@ import { Money } from "@balizero/core";
 import { formatIDR } from "@balizero/core/utils";
 import * as hrApi from "@/lib/api/hr/hr";
 import { ApiError } from "@/lib/api/error-handler";
+import { editorialErrorMessage } from "@/lib/api/hr/editorial";
 import {
   bonusDayLabel,
   bonusMonthLabel,
@@ -68,6 +69,13 @@ export function BonusRuns({
     } catch (err) {
       if (err instanceof ApiError && err.code === "bonus_run_changed") {
         toast.error("The month changed: review it again");
+      } else if (
+        err instanceof ApiError &&
+        err.code === "bonus_run_editorial_pending"
+      ) {
+        toast.error(
+          `${editorialErrorMessage(err)} Decide them under Bonuses → Editorial Queue, then approve ${month} again.`,
+        );
       } else {
         toast.error(err instanceof Error ? err.message : "Failed to approve");
       }

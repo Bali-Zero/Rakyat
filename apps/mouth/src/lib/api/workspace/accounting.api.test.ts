@@ -86,3 +86,12 @@ describe.each([
     );
   });
 });
+
+it("searches by GET and preserves punctuation in the invoice query", async () => {
+  const page = { results: [], more: 0 };
+  mockApi.get.mockResolvedValueOnce(page);
+  expect(await accountingApi.searchInvoices(7, "Elm & Cloud")).toBe(page);
+  expect(mockApi.get).toHaveBeenCalledWith(
+    "/api/crm/accounting/invoice-search?txn_id=7&q=Elm+%26+Cloud",
+  );
+});
