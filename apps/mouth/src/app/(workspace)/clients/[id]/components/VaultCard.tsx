@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SERIF } from "@/components/workspace/r19/tokens";
@@ -26,11 +26,17 @@ export function VaultCard({
   clientName: string;
   clientEmail?: string | null;
 }) {
-  const openMessages = () => {
+  // "Open messages" used to scroll to the thread already beside it and stop
+  // there: the 300px preview, never more. It now opens the whole thread full
+  // width under the access panel, then brings it into view with the reply
+  // box focused. Pressing it again folds it back to the preview.
+  const [messagesOpen, setMessagesOpen] = useState(false);
+  useEffect(() => {
+    if (!messagesOpen) return;
     const thread = document.getElementById("portal-messages");
-    thread?.scrollIntoView({ block: "center", behavior: "smooth" });
+    thread?.scrollIntoView({ block: "start", behavior: "smooth" });
     thread?.querySelector("input")?.focus({ preventScroll: true });
-  };
+  }, [messagesOpen]);
 
   return (
     <section
@@ -74,7 +80,11 @@ export function VaultCard({
           one place.
         </p>
       </header>
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div
+        className={`mt-4 grid grid-cols-1 gap-4 ${
+          messagesOpen ? "" : "lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+        }`}
+      >
         <div className="flex flex-col gap-3 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-4 text-[var(--tx-pure)]">
           <PortalAccess
             embedded
@@ -87,14 +97,21 @@ export function VaultCard({
               variant="outline"
               size="sm"
               className="gap-1.5 border-[var(--line-control)] text-[var(--tx-pure)]"
-              onClick={openMessages}
+              aria-expanded={messagesOpen}
+              aria-controls="portal-messages"
+              onClick={() => setMessagesOpen((open) => !open)}
             >
               <MessageSquare className="h-4 w-4" aria-hidden="true" />
-              Open messages
+              {messagesOpen ? "Collapse messages" : "Open messages"}
             </Button>
           </div>
         </div>
-        <PortalMessages embedded clientId={clientId} clientName={clientName} />
+        <PortalMessages
+          embedded
+          expanded={messagesOpen}
+          clientId={clientId}
+          clientName={clientName}
+        />
       </div>
     </section>
   );

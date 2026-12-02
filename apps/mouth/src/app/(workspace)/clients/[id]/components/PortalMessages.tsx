@@ -22,11 +22,14 @@ export function PortalMessages({
   clientId,
   clientName,
   embedded = false,
+  expanded = false,
 }: {
   clientId: number;
   clientName: string;
   /** Inside the vault card: no panel chrome of its own. */
   embedded?: boolean;
+  /** The whole thread, not the 300px preview (vault card "Open messages"). */
+  expanded?: boolean;
 }) {
   const queryClient = useQueryClient();
   const threadRef = useRef<HTMLDivElement>(null);
@@ -177,7 +180,10 @@ export function PortalMessages({
       </div>
 
       {/* Messages */}
-      <div className="flex-1 max-h-[300px] overflow-y-auto px-4 py-3 space-y-3">
+      <div
+        data-testid="portal-thread"
+        className={`flex-1 ${expanded ? "max-h-[70vh]" : "max-h-[300px]"} overflow-y-auto px-4 py-3 space-y-3`}
+      >
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
             <div className="w-5 h-5 border-2 border-[var(--line-control)] border-t-transparent rounded-full animate-spin" />
