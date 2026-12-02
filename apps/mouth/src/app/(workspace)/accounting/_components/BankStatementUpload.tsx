@@ -190,8 +190,8 @@ export function BankStatementUpload({
 
       {!panel && !hideTrigger && (
         <p className="mt-2 text-xs text-[var(--bz-text-2)]">
-          Reads CIMB Niaga CSV, Bank Mandiri, BNI and Bank Permata PDF
-          statements (IDR).
+          Reads CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri,
+          BNI and Bank Permata PDF statements (IDR).
         </p>
       )}
 

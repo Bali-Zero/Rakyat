@@ -28,10 +28,14 @@ from decimal import Decimal
 import pdfplumber
 
 from backend.services.accounting.bank_parser import (
+    _MAX_STATEMENT_LINES,
     BankParseError,
     ParsedStatement,
     ParsedTxn,
+    _orient_oldest_first,
+    _parse_decimal,
     _total,
+    _trim,
     build_preview_report,
     parse_cimb_statement,
 )
@@ -1096,6 +1100,111 @@ def _bni_in_journal_column(cols: tuple[Word, Word, Word | None], w: Word) -> boo
     return desc_h is not None and desc_h.x0 - 40 <= w.x0 < desc_h.x1 + 1
 
 
+# ── Bank Mandiri CSV export ─────────────────────────────────────────────────
+
+_MANDIRI_CSV_HEADER = (
+    "AccountNo", "Ccy", "PostDate", "Remarks", "AdditionalDesc",
+    "Credit Amount", "Debit Amount", "Close Balance",
+)  # fmt: skip
+_MANDIRI_CSV_MONTHS = {
+    **{m: i for i, m in enumerate(
+        ("january", "february", "march", "april", "may", "june", "july", "august",
+         "september", "october", "november", "december"), 1)},
+    **{m: i for i, m in enumerate(
+        ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus",
+         "september", "oktober", "november", "desember"), 1)},
+}  # fmt: skip
+_MANDIRI_CSV_STAMP = re.compile(
+    r"([0-9]{1,2}) ([A-Za-z]+) ([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2})"
+)
+
+
+def is_mandiri_csv(text: str) -> bool:
+    """True when the first non-blank line of the text is the Bank Mandiri CSV header."""
+    for line in text.removeprefix("\ufeff").split("\n"):
+        if line.strip(" \t\r"):
+            return tuple(_trim(c) for c in line.rstrip("\r").split(";")) == _MANDIRI_CSV_HEADER
+    return False
+
+
+def _mandiri_csv_stamp(raw: str, line: int) -> datetime:
+    m = _MANDIRI_CSV_STAMP.fullmatch(_trim(raw))
+    month = _MANDIRI_CSV_MONTHS.get(m.group(2).lower()) if m else None
+    try:
+        if m is None or month is None:
+            raise ValueError
+        return datetime(
+            int(m.group(3)), month, int(m.group(1)), int(m.group(4)), int(m.group(5)), int(m.group(6))
+        )
+    except ValueError:
+        raise BankParseError(f"file line {line}: PostDate is not a timestamp") from None
+
+
+def _mandiri_csv_amount(raw: str, what: str, line: int, allow_minus: bool = False) -> Decimal:
+    try:
+        return _parse_decimal(raw, what, allow_minus=allow_minus)
+    except BankParseError as exc:
+        raise BankParseError(f"file line {line}: {exc}") from exc
+
+
+def parse_mandiri_csv(text: str) -> ParsedStatement:
+    """Bank Mandiri CSV export (';' separated, 8 fields, no quoting) -> ParsedStatement.
+
+    Each row is built by the same `_txn` and `_kind` as the Bank Mandiri PDF reader, so one
+    movement read from either file is the same stored row. Balances are not checked here (as in
+    the CIMB reader): the importer refuses a chain that does not add up.
+    """
+    text = text.removeprefix("\ufeff")
+    if text.count("\n") + 1 > _MAX_STATEMENT_LINES:
+        raise BankParseError("statement has too many lines")
+    lines = text.replace("\r\n", "\n").split("\n")
+    while lines and not lines[-1].strip(" \t"):
+        lines.pop()
+    accounts: set[str] = set()
+    txns: list[ParsedTxn] = []
+    first = next(i for i, ln in enumerate(lines) if ln.strip(" \t"))  # the header, by detection
+    for n, line in enumerate(lines[first + 1 :], start=first + 2):
+        if "\x00" in line or "\r" in line:
+            raise BankParseError(
+                f"file line {n}: unreadable as CSV (a field is too large or the text is malformed)"
+            )
+        cells = [_trim(c) for c in line.split(";")]
+        if len(cells) != len(_MANDIRI_CSV_HEADER):
+            raise BankParseError(f"file line {n}: row does not have exactly 8 fields")
+        row = dict(zip(_MANDIRI_CSV_HEADER, cells, strict=True))
+        accounts.add(row["AccountNo"])
+        if len(accounts) > 1:
+            raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
+        if row["Ccy"] != "IDR":
+            raise BankParseError(_NOT_IDR)
+        posted = _mandiri_csv_stamp(row["PostDate"], n)
+        credit = _mandiri_csv_amount(row["Credit Amount"], "Credit Amount", n)
+        debit = _mandiri_csv_amount(row["Debit Amount"], "Debit Amount", n)
+        balance = _mandiri_csv_amount(row["Close Balance"], "Close Balance", n, allow_minus=True)
+        if debit > 0 and credit > 0:
+            raise BankParseError(f"file line {n}: row has both a debit and a credit amount")
+        remark = " ".join(row["Remarks"].split())
+        extra = " ".join(row["AdditionalDesc"].split())
+        description = f"{remark} {extra}" if extra and extra != remark else remark
+        txn = _txn(posted, remark, debit, credit, balance, row)
+        txn.description = description  # the kind above came from the Remarks alone, as in the PDF
+        txns.append(txn)
+    if not txns:
+        raise BankParseError(_NO_ROWS)
+    txns, decided_by = _orient_oldest_first(txns)
+    account = txns[0].raw_row["AccountNo"]
+    return ParsedStatement(
+        account_number=account,
+        account_name="",
+        metadata={"Account No.": account, "Currency": "IDR"},
+        transactions=txns,
+        order_decided_by=decided_by,
+        bank_code="bank_mandiri",
+        source_format="csv",
+        kept_columns=_MANDIRI_CSV_HEADER,
+    )
+
+
 # ── the one entry point of the upload ───────────────────────────────────────
 
 _UNKNOWN = "file is not a bank statement this page reads (CIMB Niaga CSV, Bank Mandiri, BNI or Bank Permata PDF)"
@@ -1120,6 +1229,8 @@ def _parse(data: bytes) -> ParsedStatement:
         )  # one BOM is left in the text, the CIMB parser removes exactly one
     except UnicodeDecodeError:
         raise BankParseError("file is not valid UTF-8 text") from None
+    if is_mandiri_csv(text):
+        return parse_mandiri_csv(text)
     return parse_cimb_statement(text)
 
 

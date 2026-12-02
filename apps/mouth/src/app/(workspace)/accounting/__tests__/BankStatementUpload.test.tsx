@@ -61,7 +61,7 @@ describe("BankStatementUpload", () => {
     expect(input().getAttribute("accept")).toMatch(/\.pdf/);
     expect(
       screen.getByText(
-        /CIMB Niaga CSV, Bank Mandiri, BNI and Bank Permata PDF/,
+        /CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri, BNI and Bank Permata PDF statements \(IDR\)\./,
       ),
     ).toBeInTheDocument();
     const pdf = new File(["contoh"], "statement-0000000000.pdf", {
