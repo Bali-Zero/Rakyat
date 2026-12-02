@@ -114,6 +114,14 @@ function focusAfterBringBack(read: PracticeLeadsToRead, id: number): string {
   return drawn ? `later:${id}` : "title";
 }
 
+/**
+ * A button that is disabled: it cannot hold the focus for the person. Buttons only: the text
+ * area of the form is disabled only while a write is in flight, and the rule runs after it.
+ */
+function isDisabledControl(element: Element): boolean {
+  return element instanceof HTMLButtonElement && element.disabled;
+}
+
 interface WriteSpec {
   /** The control pressed: it gets the focus back after a refusal, if the focus is on nothing. */
   focus: string;
@@ -147,6 +155,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   const generation = useRef(0);
   const mounted = useRef(true);
   const controls = useRef(new Map<string, HTMLElement>());
+  const section = useRef<HTMLElement>(null);
   // The answer just pressed: it gets the focus back once the block is enabled again, if the
   // focus is on nothing.
   const refocus = useRef<string | null>(null);
@@ -187,12 +196,21 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
 
   useEffect(() => {
     if (busy || refocus.current === null) return;
-    // A control that is no longer drawn leaves the focus on nothing: the title takes it.
-    const element =
-      controls.current.get(refocus.current) ?? controls.current.get("title");
+    const wanted = controls.current.get(refocus.current);
     refocus.current = null;
     const active = document.activeElement;
-    if (!active || active === document.body) element?.focus();
+    // Lost: on nothing, or on a control of this block that is disabled (browsers differ on which).
+    const lost =
+      !active ||
+      active === document.body ||
+      (section.current?.contains(active) === true && isDisabledControl(active));
+    if (!lost) return;
+    const usable = wanted !== undefined && !isDisabledControl(wanted);
+    if (usable) wanted.focus();
+    // Whatever the reason the control cannot have it or did not take it (gone, disabled), the title does.
+    if (!usable || document.activeElement !== wanted) {
+      controls.current.get("title")?.focus();
+    }
   });
 
   if (read === null || read.links.length === 0) return null;
@@ -321,6 +339,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
 
   return (
     <section
+      ref={section}
       className={cockpit ? `${styles.block} ${styles.cockpit}` : styles.block}
       data-testid="practice-leads-to"
       aria-labelledby={titleId}

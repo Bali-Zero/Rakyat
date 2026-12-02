@@ -1434,6 +1434,31 @@ describe("what a write answers, and what refuses it", () => {
     );
   });
 
+  it("does not take the focus from a button outside the block that was disabled meanwhile", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    const outside = screen.getByRole("button", {
+      name: "Elsewhere",
+    }) as HTMLButtonElement;
+    outside.focus();
+    outside.disabled = true;
+    expect(document.activeElement).toBe(outside);
+    await act(async () =>
+      write.reject(refusal("practice_closed", "This practice is closed.")),
+    );
+    await settled();
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
   it("does not move the focus to the title when the person put it elsewhere meanwhile", async () => {
     const write = deferred<unknown>();
     apiMock.put.mockReturnValue(write.promise);
@@ -1485,6 +1510,70 @@ describe("what a write answers, and what refuses it", () => {
     await act(async () => write.reject(new Error("offline")));
     await settled();
     expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+  });
+
+  it("leaves the focus on the pressed control after a refusal when the focus stayed on it", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    const pressed = inRow("Zz first", "Later");
+    expect(document.activeElement).toBe(pressed);
+    await act(async () => write.reject(new Error("offline")));
+    await settled();
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+  });
+});
+
+describe("the focus after an answer", () => {
+  const CLOSED_READ = () => ({ ...SIMPLE, closed: true, can_act: false });
+  const answerThenRead = async (read: unknown, blur: boolean) => {
+    const put = deferred<unknown>();
+    const get = deferred<unknown>();
+    apiMock.put.mockReturnValue(put.promise);
+    await shown(SIMPLE);
+    apiMock.get.mockReturnValue(get.promise);
+    await userEvent.click(answerButton("Yes"));
+    const pressed = answerButton("Yes");
+    if (blur) {
+      blurAway();
+      expect(document.activeElement).toBe(document.body);
+    } else {
+      expect(document.activeElement).toBe(pressed);
+    }
+    await act(async () => put.resolve({}));
+    await act(async () => get.resolve(read));
+    await settled();
+    return pressed;
+  };
+
+  it("stays on the pressed answer when it is drawn and enabled and the focus was lost", async () => {
+    const pressed = await answerThenRead(SIMPLE, true);
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+  });
+
+  it("is left alone on the pressed answer when it is drawn and enabled and the focus stayed on it", async () => {
+    const pressed = await answerThenRead(SIMPLE, false);
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+  });
+
+  it("goes to the title when the read says closed and the focus was lost: the answer is drawn but disabled", async () => {
+    const pressed = await answerThenRead(CLOSED_READ(), true);
+    expect(pressed.disabled).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("goes to the title when the read says closed and the focus stayed on the answer, now disabled", async () => {
+    const pressed = await answerThenRead(CLOSED_READ(), false);
+    expect(pressed.disabled).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
   });
 });
 
