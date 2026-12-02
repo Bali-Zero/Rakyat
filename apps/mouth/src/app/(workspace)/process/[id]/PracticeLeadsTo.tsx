@@ -17,6 +17,9 @@
  * one, sets no state, starts no read and shows no toast. What is drawn (the read, the busy flag,
  * the spoken note) is stored with the url it belongs to and drawn only for the current url, so a
  * block whose practice changed draws nothing until the new practice's read answers.
+ *
+ * Answers and decisions are the same kind of write: `perform` is the one place that holds the
+ * guard, the busy flag, the counters and the generation check. A decision answers with the read.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -30,10 +33,21 @@ import {
   type LeadsToQuestion,
   type PracticeLeadsTo as PracticeLeadsToRead,
 } from "@/lib/types/practice-leads-to";
-import { isSetAside, PracticeLeadsToLinks } from "./PracticeLeadsToLinks";
+import {
+  isSetAside,
+  PracticeLeadsToLinks,
+  type LinkControls,
+  type SetAsideLink,
+} from "./PracticeLeadsToLinks";
 import styles from "./PracticeLeadsTo.module.css";
 
 const NOT_SAVED = "The answer was not saved. Try again.";
+const DECISION_NOT_SAVED = "The decision was not saved. Try again.";
+// A refusal after which what is drawn is no longer true: the block reads again.
+const STALE_CODES: readonly string[] = [
+  "practice_closed",
+  "link_not_available",
+];
 
 const HEADINGS: ReadonlyArray<[LeadsToFactOf, string]> = [
   ["company", "About this company"],
@@ -51,19 +65,30 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** What the person is told: the sentence of the API on a 409 or a 422 when it sent one, else the generic one. */
-function refusalOf(err: unknown): string {
-  if (!(err instanceof ApiError)) return NOT_SAVED;
-  if (err.status !== 409 && err.status !== 422) return NOT_SAVED;
+function detailOf(err: unknown): Record<string, unknown> | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status !== 409 && err.status !== 422) return null;
   const detail = (err.data as { detail?: unknown } | undefined)?.detail;
-  if (
-    isPlainObject(detail) &&
-    typeof detail.message === "string" &&
-    detail.message.trim() !== ""
-  ) {
-    return detail.message;
+  return isPlainObject(detail) ? detail : null;
+}
+
+/** What the person is told: the sentence of the API on a 409 or a 422 when it sent one, else the generic one. */
+function refusalOf(err: unknown, generic: string): string {
+  const detail = detailOf(err);
+  if (detail !== null && typeof detail.message === "string") {
+    if (detail.message.trim() !== "") return detail.message;
   }
-  return NOT_SAVED;
+  return generic;
+}
+
+function isStale(err: unknown): boolean {
+  const code = detailOf(err)?.code;
+  return (
+    err instanceof ApiError &&
+    err.status === 409 &&
+    typeof code === "string" &&
+    STALE_CODES.includes(code)
+  );
 }
 
 /** What a screen reader hears after an answer was saved and the map read again. */
@@ -75,6 +100,22 @@ function mapSummary(read: PracticeLeadsToRead): string {
   const aside = read.links.filter(isSetAside).length;
   const asideText = aside > 0 ? `, ${aside} set aside` : "";
   return `${shown("yes")} suggested, ${shown("unknown")} depending on an answer, ${notRelevant} not relevant${asideText}.`;
+}
+
+/**
+ * A button that is disabled: it cannot hold the focus for the person. Buttons only: the text
+ * area of the form is disabled only while a write is in flight, and the rule runs after it.
+ */
+function isDisabledControl(element: Element): boolean {
+  return element instanceof HTMLButtonElement && element.disabled;
+}
+
+interface WriteSpec {
+  /** The control pressed: it gets the focus back after a refusal, if the focus is on nothing. */
+  focus: string;
+  send: () => Promise<unknown>;
+  saved: (body: unknown) => Promise<void>;
+  refused: (err: unknown) => Promise<void> | void;
 }
 
 interface View {
@@ -101,7 +142,8 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   const writes = useRef(0);
   const generation = useRef(0);
   const mounted = useRef(true);
-  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const controls = useRef(new Map<string, HTMLElement>());
+  const section = useRef<HTMLElement>(null);
   // The answer just pressed: it gets the focus back once the block is enabled again, if the
   // focus is on nothing.
   const refocus = useRef<string | null>(null);
@@ -142,35 +184,43 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
 
   useEffect(() => {
     if (busy || refocus.current === null) return;
-    const element = buttons.current.get(refocus.current);
+    const wanted = controls.current.get(refocus.current);
     refocus.current = null;
     const active = document.activeElement;
-    if (!active || active === document.body) element?.focus();
+    // Lost: on nothing, or on a control of this block that is disabled (browsers differ on which).
+    const lost =
+      !active ||
+      active === document.body ||
+      (section.current?.contains(active) === true && isDisabledControl(active));
+    if (!lost) return;
+    const usable = wanted !== undefined && !isDisabledControl(wanted);
+    if (usable) wanted.focus();
+    // Whatever the reason the control cannot have it or did not take it (gone, disabled), the title does.
+    if (!usable || document.activeElement !== wanted) {
+      controls.current.get("title")?.focus();
+    }
   });
 
   if (read === null || read.links.length === 0) return null;
-  const { questions, links } = read;
+  const { questions, links, closed } = read;
+  const actions = read.can_act && !closed;
 
-  async function answer(question: LeadsToQuestion, value: string) {
-    if (!canEdit || busyRef.current) return;
-    if (question.source === "confirmed" && question.value === value) return;
+  async function perform(spec: WriteSpec) {
+    if (busyRef.current) return;
     const gen = generation.current;
     const id = ++writes.current;
     busyRef.current = true;
     setBusyState({ url, id });
-    refocus.current = `${question.key}\u0000${value}`;
+    refocus.current = spec.focus;
     // The write numbers the counter, so a read that started before it loses when it answers.
     newest.current += 1;
     try {
-      await api.put<unknown>(
-        `/api/crm/practices/${practiceId}/situation/${encodeURIComponent(question.key)}`,
-        { value },
-      );
+      const body = await spec.send();
       if (!mounted.current || gen !== generation.current) return;
-      await load(false);
+      await spec.saved(body);
     } catch (err) {
       if (!mounted.current || gen !== generation.current) return;
-      toast.error(refusalOf(err));
+      await spec.refused(err);
     } finally {
       // A write of another practice never releases the guard of the block's current practice.
       if (gen === generation.current) busyRef.current = false;
@@ -179,6 +229,92 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
       }
     }
   }
+
+  async function answer(question: LeadsToQuestion, value: string) {
+    if (!canEdit || closed) return;
+    if (question.source === "confirmed" && question.value === value) return;
+    await perform({
+      focus: `${question.key}\u0000${value}`,
+      send: () =>
+        api.put<unknown>(
+          `/api/crm/practices/${practiceId}/situation/${encodeURIComponent(question.key)}`,
+          { value },
+        ),
+      saved: () => load(false),
+      refused: (err) => {
+        toast.error(refusalOf(err, NOT_SAVED));
+      },
+    });
+  }
+
+  /** A decision answers with the read: it is drawn as it came; a body that does not parse is read again. */
+  async function decide(
+    request: () => Promise<unknown>,
+    focus: string,
+    words: (read: PracticeLeadsToRead) => { note: string; focus: string },
+  ) {
+    if (!actions) return;
+    await perform({
+      focus,
+      send: request,
+      saved: async (body) => {
+        const next = parsePracticeLeadsTo(body);
+        if (next === null) {
+          await load(false);
+          return;
+        }
+        const said = words(next);
+        refocus.current = said.focus;
+        setView({ url, read: next, note: said.note });
+      },
+      refused: async (err) => {
+        toast.error(refusalOf(err, DECISION_NOT_SAVED));
+        if (isStale(err)) await load(false);
+      },
+    });
+  }
+
+  const decisionUrl = (link: LeadsToLink) =>
+    `/api/crm/practices/${practiceId}/leads-to/${link.id}/decision`;
+
+  const onLater = (link: LeadsToLink) =>
+    decide(
+      () => api.put<unknown>(decisionUrl(link), { state: "later" }),
+      `later:${link.id}`,
+      () => ({
+        note: `${link.to.label} set aside for later.`,
+        focus: `back:${link.id}`,
+      }),
+    );
+
+  const onNotNeeded = (link: LeadsToLink, reason: string) =>
+    decide(
+      () =>
+        api.put<unknown>(decisionUrl(link), { state: "not_needed", reason }),
+      `save:${link.id}`,
+      () => ({
+        note: `${link.to.label} set aside as not needed.`,
+        focus: `back:${link.id}`,
+      }),
+    );
+
+  const onBringBack = (link: SetAsideLink) =>
+    decide(
+      () => api.delete<unknown>(decisionUrl(link)),
+      `back:${link.id}`,
+      () => ({
+        note: `${link.to.label} brought back.`,
+        focus: `later:${link.id}`,
+      }),
+    );
+
+  const registry: LinkControls = {
+    register: (id, element) => {
+      if (element) controls.current.set(id, element);
+      else controls.current.delete(id);
+    },
+    focusOn: (id) => controls.current.get(id)?.focus(),
+  };
 
   const suggested = links.filter(
     (link) => link.applies === "yes" && link.decision === null,
@@ -191,16 +327,27 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
 
   return (
     <section
+      ref={section}
       className={cockpit ? `${styles.block} ${styles.cockpit}` : styles.block}
       data-testid="practice-leads-to"
       aria-labelledby={titleId}
     >
-      <h3 id={titleId} className={styles.title}>
+      <h3
+        id={titleId}
+        ref={(element) => registry.register("title", element)}
+        tabIndex={-1}
+        className={styles.title}
+      >
         What this leads to
       </h3>
       <p className={styles.visuallyHidden} role="status">
         {note}
       </p>
+      {closed ? (
+        <p className={styles.quiet} data-testid="leads-to-closed">
+          This practice is closed: nothing here can be changed.
+        </p>
+      ) : null}
 
       {HEADINGS.map(([fact, heading]) => {
         const asked = questions.filter((q) => q.fact_of === fact);
@@ -230,16 +377,17 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
                       <button
                         key={option.value}
                         type="button"
-                        ref={(element) => {
-                          const id = `${question.key}\u0000${option.value}`;
-                          if (element) buttons.current.set(id, element);
-                          else buttons.current.delete(id);
-                        }}
+                        ref={(element) =>
+                          registry.register(
+                            `${question.key}\u0000${option.value}`,
+                            element,
+                          )
+                        }
                         className={styles.answer}
                         aria-pressed={
                           confirmed && question.value === option.value
                         }
-                        disabled={!canEdit || busy}
+                        disabled={!canEdit || closed || busy}
                         onClick={() => void answer(question, option.value)}
                       >
                         {confirmed && question.value === option.value ? (
@@ -268,6 +416,12 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
         waiting={waiting}
         setAside={setAside}
         questions={questions}
+        actions={actions}
+        busy={busy}
+        controls={registry}
+        onLater={(link) => void onLater(link)}
+        onNotNeeded={(link, reason) => void onNotNeeded(link, reason)}
+        onBringBack={(link) => void onBringBack(link)}
       />
 
       {notRelevant > 0 ? (
