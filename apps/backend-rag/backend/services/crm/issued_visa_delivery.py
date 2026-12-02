@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 import csv
 import hashlib
 import hmac
@@ -42,6 +43,8 @@ class Instruction(BaseModel):
     practice_id: int | None = Field(default=None, gt=0)
     passport_document_id: int | None = Field(default=None, gt=0)
     passport_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    prior_visa_file_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,160}$")
+    prior_visa_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     vision_fields: dict[str, str] | None = None
     action: Literal["archive_only", "repair", "deliver"]
     file_content: str = Field(min_length=4, max_length=MAX_BODY)
@@ -109,7 +112,7 @@ def issued_services():
 
 
 def compatible(code, visa_type):
-    title = issued_services().get(code, "").upper()
+    title = issued_services().get("visa_b1_voa" if code == "visa_voa" else code, "").upper()
     if not title:
         return False
     indexes = set(re.findall(r"\b[A-E]\d{1,2}[A-Z]?\b", title))
@@ -117,7 +120,7 @@ def compatible(code, visa_type):
         indexes.update([pref + left, pref + right])
     if code.startswith("kitas_dependent_") and code.endswith("_offshore"):
         indexes.update(["E31E", "E31B"])
-    return visa_type in indexes
+    return visa_type in indexes if indexes else None
 
 
 def norm_pp(value):
@@ -126,7 +129,7 @@ def norm_pp(value):
 
 def calendar(x):
     if isinstance(x, datetime):
-        return x.date()
+        return x.astimezone(final.WITA).date() if x.tzinfo else x.date()
     if isinstance(x, date):
         return x
     return None
@@ -134,10 +137,10 @@ def calendar(x):
 
 async def verified_subject(conn, req, g, drive):
     # Include exact passport candidates on other cards and beneficiaries; name alone is only a lead.
-    people = await conn.fetch("""SELECT c.id cid,NULL::integer fid,c.full_name name,c.passport_number passport,
+    people = await conn.fetch("""SELECT c.id cid,NULL::integer fid,c.full_name name,c.passport_number passport,c.passport_expiry,
             c.date_of_birth dob,c.birth_date dob2,c.passport_ocr_data->'raw_response'->>'passport_number' scan
             FROM clients c WHERE c.deleted_at IS NULL
-            UNION ALL SELECT f.client_id,f.id,f.full_name,f.passport_number,f.date_of_birth,NULL,NULL
+            UNION ALL SELECT f.client_id,f.id,f.full_name,f.passport_number,f.passport_expiry,f.date_of_birth,NULL,NULL
             FROM client_family_members f JOIN clients c ON c.id=f.client_id WHERE c.deleted_at IS NULL""")
     owner = (req.client_id, req.family_member_id)
     possible = set()
@@ -155,8 +158,46 @@ async def verified_subject(conn, req, g, drive):
         dates = {calendar(p["dob"]), calendar(p["dob2"])} - {None}
         if names and numbers == g["passport"] and dates == {born}:
             strong.add(subject)
+        if (
+            names
+            and numbers == g["passport"]
+            and not dates
+            and g.get("passport_expiry")
+            and str(p.get("passport_expiry") or "") == g["passport_expiry"]
+        ):
+            strong.add(subject)
     if target is None:
         raise Hold("subject_unavailable")
+    if (
+        owner not in strong
+        and req.prior_visa_file_id
+        and req.prior_visa_md5
+        and normalized(target["name"]) == g["name"]
+        and norm_pp(target["passport"]) == g["passport"]
+        and not target["dob"]
+        and not target["dob2"]
+    ):
+        meta = await drive.get_file_metadata(req.prior_visa_file_id, checksums=True)
+        if (
+            meta.get("trashed") is False
+            and meta.get("mimeType") == "application/pdf"
+            and meta.get("md5Checksum") == req.prior_visa_md5
+            and 0 < int(meta.get("size") or 0) <= final.MAX_BYTES
+            and any(
+                o.get("emailAddress", "").lower().endswith("@balizero.com")
+                for o in meta.get("owners", [])
+            )
+        ):
+            other = await asyncio.to_thread(
+                read_grant, await drive.download_file_content(req.prior_visa_file_id)
+            )
+            if (
+                all(other[k] == g[k] for k in ("passport", "name", "birth_date"))
+                and other["visa_number"] != g["visa_number"]
+                and other["reference"] != g["reference"]
+                and other["issue_date"] <= g["issue_date"]
+            ):
+                strong.add(owner)
     if owner not in strong and req.passport_document_id and req.passport_document_md5:
         row = await conn.fetchrow(
             """SELECT file_id,document_type FROM documents WHERE id=$1 AND client_id=$2
@@ -172,13 +213,30 @@ async def verified_subject(conn, req, g, drive):
                 r"(?i)(?:passport(?:[ _](?:bio_page|copy|baru|new|old|family))?|photo passport|family passport|old_passport)",
                 row["document_type"] or "",
             )
+            and (owner[1] is not None or "family" not in row["document_type"].lower())
             and row["file_id"]
         ):
             meta = await drive.get_file_metadata(row["file_id"], checksums=True)
             dates = {calendar(target["dob"]), calendar(target["dob2"])} - {None}
             if (
-                not meta.get("trashed")
+                meta.get("trashed") is False
                 and meta.get("md5Checksum") == req.passport_document_md5
+                and (
+                    normalized(target["name"]) == g["name"]
+                    or (
+                        dates == {born}
+                        and norm_pp(target["passport"]) == g["passport"]
+                        and len(
+                            [
+                                p
+                                for p in people
+                                if p["cid"] == owner[0] and norm_pp(p["passport"]) == g["passport"]
+                            ]
+                        )
+                        == 1
+                    )
+                )
+                and (not target["scan"] or norm_pp(target["scan"]) == g["passport"])
                 and (not dates or dates == {born})
                 and (not target["passport"] or norm_pp(target["passport"]) == g["passport"])
             ):
@@ -186,20 +244,9 @@ async def verified_subject(conn, req, g, drive):
                 strong.add(owner)
     if owner not in strong:
         # A reviewed registry relationship is usable only with independent passport-page birth evidence.
-        records = await conn.fetch(
-            """SELECT s.display_name, r.relation,
-               ARRAY(SELECT n.name FROM related_subject_names n WHERE n.subject_id=s.id) aliases
-               FROM related_subjects s JOIN related_subject_identifiers i ON i.subject_id=s.id
-               JOIN related_subject_birth_dates b ON b.subject_id=s.id
-               JOIN LATERAL (SELECT relation,decision FROM related_subject_link_reviews
-                   WHERE subject_id=s.id AND client_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) r ON true
-               WHERE s.kind='person' AND s.merged_into IS NULL AND i.id_type='passport'
-                   AND i.id_norm=$2 AND b.birth_date=$3 AND b.document_kind='passport_data_page'
-                   AND r.decision='confirmed'""",
-            req.client_id,
-            g["passport"],
-            born,
-        )
+        from backend.services.crm.related_birth_dates import confirmed_passport_relations
+
+        records = await confirmed_passport_relations(conn, req.client_id, g["passport"], born)
         target_dates = {calendar(target["dob"]), calendar(target["dob2"])} - {None}
         if (not target_dates or target_dates == {born}) and (
             not target["passport"] or norm_pp(target["passport"]) == g["passport"]
@@ -235,7 +282,7 @@ async def checked_case(conn, req, g, owner, possible, strong):
         p.metadata->>'application_reference_number',p.custom_fields->>'application_reference_number'],NULL) refs,
         EXISTS(SELECT 1 FROM visa_records v WHERE v.practice_id=p.id AND upper(trim(v.visa_number))=$2) visa_record
         FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
-        WHERE p.client_id=ANY($1::integer[]) ORDER BY p.id FOR UPDATE OF p""",
+        WHERE p.client_id=ANY($1::integer[]) ORDER BY p.id""",
         ids,
         g["visa_number"],
     )
@@ -243,8 +290,11 @@ async def checked_case(conn, req, g, owner, possible, strong):
     explicit = []
     window = []
     for p in cases:
-        if (p["client_id"], p["family_member_id"]) not in possible or not compatible(
-            p["code"], g["visa_type"]
+        allowed = compatible(p["code"], g["visa_type"])
+        if (
+            p["status"] == "cancelled"
+            or (p["client_id"], p["family_member_id"]) not in possible
+            or allowed is False
         ):
             continue
         refs = {normalized(s) for s in p["refs"] if s}
@@ -264,23 +314,41 @@ async def checked_case(conn, req, g, owner, possible, strong):
             and min(starts) <= issued
             and (
                 (p["status"] == "completed" and ends and issued <= min(ends))
-                or p["status"]
-                in ("inquiry", "sending_invoice", "on_process", "payment_pending", "in_progress")
+                or final.normalize_state(p["status"])
+                in ("inquiry", "waiting_documents", "sending_invoice", "on_process")
             )
         ):
             window.append(p)
     candidates = explicit or window
+    if (
+        not explicit
+        and len(strong) == 1
+        and owner[1] is not None
+        and all(p["client_id"] == owner[0] for p in window)
+    ):
+        family_cases = [p for p in window if p["family_member_id"] == owner[1]]
+        if family_cases:
+            candidates = family_cases
+    if await conn.fetchval(
+        """SELECT EXISTS (SELECT 1 FROM visa_records v JOIN practices p ON p.id=v.practice_id
+            WHERE upper(trim(v.visa_number))=$1 AND (p.client_id IS DISTINCT FROM $2 OR
+            p.family_member_id IS DISTINCT FROM $3::int))""",
+        g["visa_number"],
+        *owner,
+    ):
+        raise Hold("visa_record_on_other_subject")
     if req.practice_id is None:
         if len(strong) != 1 or req.action != "archive_only":
             raise Hold("practice_or_identity_ambiguous")
         return None
     if (
         len(candidates) != 1
+        or (not explicit and not compatible(candidates[0]["code"], g["visa_type"]))
         or candidates[0]["id"] != req.practice_id
         or (candidates[0]["client_id"], candidates[0]["family_member_id"]) != owner
     ):
         raise Hold("practice_destination_changed")
-    return dict(candidates[0])
+    return {**candidates[0], "status": final.normalize_state(candidates[0]["status"])}
 
 
 async def destination(conn, req, drive):
@@ -328,7 +396,7 @@ async def destination(conn, req, drive):
     return candidates[0]
 
 
-async def reserved_file(conn, key, visa_key, binding, req, folder, sha, drive, g):
+async def reserved_file(conn, key, visa_key, binding, req, folder, sha, fid):
     row = await conn.fetchrow(
         "SELECT * FROM issued_visa_receipts WHERE emission_key=$1 OR visa_key=$2 FOR UPDATE",
         key,
@@ -346,15 +414,8 @@ async def reserved_file(conn, key, visa_key, binding, req, folder, sha, drive, g
         if row["practice_id"] and row["practice_id"] != req.practice_id:
             raise Hold("existing_practice_conflict")
         return dict(row)
-    existing = await existing_drive_pdf(drive, folder, g, sha)
-    if existing:
-        fid = existing["id"]
-        sha = existing["sha256Checksum"]
-    else:
-        generated = await asyncio.to_thread(
-            drive.service.files().generateIds(count=1, space="drive").execute
-        )
-        fid = generated["ids"][0]
+    if not fid:
+        raise Hold("reservation_changed")
     return dict(
         await conn.fetchrow(
             """INSERT INTO issued_visa_receipts(emission_key,visa_key,holder_binding,
@@ -421,10 +482,7 @@ async def write_slot(conn, p, document_id, g, sha, actor):
     await final.check_fingerprint(conn, p, key, sha, record=True)
     wrote = await conn.fetchval(
         """INSERT INTO practice_delivery_slots(practice_id,service_code,slot_key,document_id,updated_by,issued_on)
-        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(practice_id,slot_key) DO UPDATE SET
-        document_id=excluded.document_id,updated_at=now(),updated_by=excluded.updated_by,issued_on=excluded.issued_on
-        WHERE practice_delivery_slots.document_id IS NULL AND practice_delivery_slots.waiver_reason IS NULL
-        AND practice_delivery_slots.service_code=excluded.service_code RETURNING document_id""",
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(practice_id,slot_key) DO NOTHING RETURNING document_id""",
         p["id"],
         p["code"],
         key,
@@ -450,16 +508,19 @@ async def write_slot(conn, p, document_id, g, sha, actor):
     return "completed"
 
 
-async def existing_slot(conn, p, g, sha, drive):
+async def slot_snapshot(conn, p):
     if not p:
         return None
-    slot = await conn.fetchrow(
+    return await conn.fetchrow(
         """SELECT s.document_id,s.waiver_reason,d.file_id,d.client_id,d.family_member_id,
         d.practice_id,d.deleted_at,d.is_archived,d.status FROM practice_delivery_slots s
         LEFT JOIN documents d ON d.id=s.document_id WHERE s.practice_id=$1 AND s.slot_key=$2""",
         p["id"],
         SLOT,
     )
+
+
+async def verified_slot(p, slot, g, sha, drive, folder):
     if not slot or (not slot["document_id"] and not slot["waiver_reason"]):
         return None
     if (
@@ -473,7 +534,11 @@ async def existing_slot(conn, p, g, sha, drive):
     ):
         raise Hold("occupied_final_slot")
     meta = await drive.get_file_metadata(slot["file_id"], checksums=True)
-    if meta.get("trashed") is not False or meta.get("mimeType") != "application/pdf":
+    if (
+        meta.get("trashed") is not False
+        or meta.get("mimeType") != "application/pdf"
+        or meta.get("parents") != [folder]
+    ):
         raise Hold("final_document_unreadable")
     if meta.get("sha256Checksum") != sha:
         if not 0 < int(meta.get("size") or 0) <= final.MAX_BYTES:
@@ -610,6 +675,26 @@ async def existing_outcome(conn, p, req, document_id, actor):
     return response("completed", "existing_proof_completed", document_id, p["id"])
 
 
+@asynccontextmanager
+async def issuance_lock(conn, visa_key):
+    name = "issued-evisa:" + visa_key
+    await conn.execute("SELECT pg_advisory_lock(hashtextextended($1,0))", name)
+    try:
+        yield
+    finally:
+        await conn.execute("SELECT pg_advisory_unlock(hashtextextended($1,0))", name)
+
+
+async def case_file_conflict(conn, practice, file_id):
+    return practice and await conn.fetchval(
+        """SELECT EXISTS(SELECT 1 FROM documents WHERE practice_id=$1
+        AND deleted_at IS NULL AND NOT coalesce(is_archived,false) AND status NOT IN ('deleted','rejected')
+        AND document_type='evisa' AND file_id IS DISTINCT FROM $2)""",
+        practice["id"],
+        file_id,
+    )
+
+
 async def reconcile(pool, req, data, g, actor):
     sha = digest(data)
     key = token(g, ("visa_number", "reference", "passport"))
@@ -617,63 +702,86 @@ async def reconcile(pool, req, data, g, actor):
     binding = token(g, ("name", "birth_date", "visa_type", "issue_date"))
     drive = ServiceAccountDriveService(validate_folders=False)
     async with pool.acquire() as conn:
-        # A committed reservation survives a request/Drive timeout. No upload happens before it.
-        async with conn.transaction(isolation="serializable"):
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "issued-evisa:" + visa_key
-            )
+        # Only concurrent requests for the same issuance wait. No practice is locked during Drive I/O.
+        async with issuance_lock(conn, visa_key):
             p = await resolve_live(conn, req, g, drive)
-            already = await existing_slot(conn, p, g, sha, drive)
-            if already:
-                return await existing_outcome(conn, p, req, already, actor)
             folder = await destination(conn, req, drive)
+            slot = await slot_snapshot(conn, p)
+            already = await verified_slot(p, slot, g, sha, drive, folder)
             if not req.apply:
                 return response(
-                    "preview", "verified_subject_and_destination", practice=req.practice_id
+                    "preview", "verified_subject_and_destination", already, req.practice_id
                 )
-            r = await reserved_file(conn, key, visa_key, binding, req, folder, sha, drive, g)
-        async with conn.transaction(isolation="serializable"):
-            r = dict(
-                await conn.fetchrow(
-                    "SELECT * FROM issued_visa_receipts WHERE emission_key=$1 FOR UPDATE", key
+            r = meta = None
+            if not already:
+                prior = await conn.fetchval(
+                    "SELECT file_id FROM issued_visa_receipts WHERE emission_key=$1 OR visa_key=$2",
+                    key,
+                    visa_key,
                 )
-            )
-            p = await resolve_live(conn, req, g, drive)
-            if await destination(conn, req, drive) != r["folder_id"]:
-                raise Hold("drive_destination_changed")
-            already = await existing_slot(conn, p, g, sha, drive)
-            if already:
-                return await existing_outcome(conn, p, req, already, actor)
-            # Reject a conflicting already-filed document even if the operator has not populated its slot.
-            if p and await conn.fetchval(
-                """SELECT EXISTS(SELECT 1 FROM documents WHERE practice_id=$1
-                AND deleted_at IS NULL AND NOT coalesce(is_archived,false) AND status NOT IN ('deleted','rejected')
-                AND document_type='evisa' AND file_id IS DISTINCT FROM $2)""",
-                p["id"],
-                r["file_id"],
-            ):
-                raise Hold("existing_case_visa_requires_verification")
-            meta = await store_original(drive, r, data)
-            did = await ensure_document(conn, r, meta, req, p, actor, g)
-            await conn.execute(
-                "UPDATE issued_visa_receipts SET document_id=$2,practice_id=coalesce(practice_id,$3) WHERE emission_key=$1",
-                key,
-                did,
-                req.practice_id,
-            )
-            outcome = "linked" if p else "archived"
-            if (req.action == "repair" and p and p["status"] == "completed") or (
-                req.action == "deliver"
-                and p
-                and p["status"] == "on_process"
-                and p["payment_status"] == "paid"
-            ):
-                outcome = await write_slot(conn, p, did, g, r["sha256"], actor)
-                if outcome == "completed":
+                file_id, stored_sha = prior, sha
+                if not file_id:
+                    existing = await existing_drive_pdf(drive, folder, g, sha)
+                    if existing:
+                        file_id, stored_sha = existing["id"], existing["sha256Checksum"]
+                    else:
+                        ids = await asyncio.to_thread(
+                            drive.service.files().generateIds(count=1, space="drive").execute
+                        )
+                        file_id = ids["ids"][0]
+                if await case_file_conflict(conn, p, file_id):
+                    raise Hold("existing_case_visa_requires_verification")
+                # This reservation commits before upload. A lost acknowledgement reuses the same ID.
+                async with conn.transaction():
+                    r = await reserved_file(
+                        conn, key, visa_key, binding, req, folder, stored_sha, file_id
+                    )
+                meta = await store_original(drive, r, data)
+            async with conn.transaction(isolation="serializable"):
+                # Recheck credentials on the original passport and physical folder before taking the case lock.
+                p = await resolve_live(conn, req, g, drive)
+                if await destination(conn, req, drive) != folder:
+                    raise Hold("drive_destination_changed")
+                if p:
+                    await conn.fetchval("SELECT id FROM practices WHERE id=$1 FOR UPDATE", p["id"])
+                if await slot_snapshot(conn, p) != slot:
+                    raise Hold("final_slot_changed")
+                if already:
+                    result = await existing_outcome(conn, p, req, already, actor)
+                else:
+                    if await case_file_conflict(conn, p, r["file_id"]):
+                        raise Hold("existing_case_visa_requires_verification")
+                    did = await ensure_document(conn, r, meta, req, p, actor, g)
                     await conn.execute(
-                        "UPDATE issued_visa_receipts SET silent_completion_at=now() WHERE emission_key=$1",
+                        "UPDATE issued_visa_receipts SET document_id=$2,practice_id=coalesce(practice_id,$3) WHERE emission_key=$1",
+                        key,
+                        did,
+                        req.practice_id,
+                    )
+                    outcome = "linked" if p else "archived"
+                    repair = False
+                    if p and req.action == "repair" and p["status"] == "completed":
+                        repair = final.slot_for(await final.state(conn, p), SLOT)["can_repair"]
+                    if p and (
+                        repair
+                        or (
+                            req.action == "deliver"
+                            and p["status"] == "on_process"
+                            and p["payment_status"] == "paid"
+                        )
+                    ):
+                        outcome = await write_slot(conn, p, did, g, r["sha256"], actor)
+                    reason = (
+                        "final_repair_unavailable"
+                        if req.action == "repair" and outcome == "linked"
+                        else "verified_drive_and_document"
+                    )
+                    result = response(outcome, reason, did, req.practice_id)
+                if result["outcome"] == "completed":
+                    await conn.execute(
+                        "UPDATE issued_visa_receipts SET silent_completion_at=coalesce(silent_completion_at,now()) WHERE emission_key=$1",
                         key,
                     )
     if p:
         await final.invalidate_delivery_cache(p)
-    return response(outcome, "verified_drive_and_document", did, req.practice_id)
+    return result

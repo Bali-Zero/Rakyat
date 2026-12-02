@@ -285,7 +285,7 @@ class ServiceAccountDriveService:
         """
         fields = "id, name, mimeType, parents, trashed, size, modifiedTime, webViewLink"
         if checksums:
-            fields += ", md5Checksum, sha256Checksum"
+            fields += ", md5Checksum, sha256Checksum, owners(emailAddress)"
         request = self.service.files().get(
             fileId=file_id,
             fields=fields,

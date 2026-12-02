@@ -208,3 +208,21 @@ async def record_birth_date(
         dry_run,
     )
     return result
+
+
+async def confirmed_passport_relations(conn, client_id, passport, birth_date):
+    """Verified registry relationships backed by a passport-page date."""
+    return await conn.fetch(
+        """SELECT s.display_name, r.relation,
+               ARRAY(SELECT n.name FROM related_subject_names n WHERE n.subject_id=s.id) aliases
+               FROM related_subjects s JOIN related_subject_identifiers i ON i.subject_id=s.id
+               JOIN related_subject_birth_dates b ON b.subject_id=s.id
+               JOIN LATERAL (SELECT relation,decision FROM related_subject_link_reviews
+                   WHERE subject_id=s.id AND client_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) r ON true
+               WHERE s.kind='person' AND s.merged_into IS NULL AND i.id_type='passport'
+                   AND i.id_norm=$2 AND b.birth_date=$3 AND b.document_kind='passport_data_page'
+                   AND r.decision='confirmed'""",
+        client_id,
+        passport,
+        birth_date,
+    )

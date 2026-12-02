@@ -198,3 +198,74 @@ def test_current_accounting_rule_is_unchanged():
         with pytest.raises(HTTPException):
             final.require_open(p)
     final.require_open({"status": "on_process", "payment_status": "paid"})
+
+
+@pytest.mark.asyncio
+async def test_family_ambiguity_verified_by_passport_expiry_or_older_grant(monkeypatch):
+    g = {
+        "name": "TEST HOLDER",
+        "passport": "TESTPASSPORT",
+        "birth_date": "1990-01-02",
+        "passport_expiry": "2034-04-12",
+        "visa_number": "CURRENT-TEST",
+        "reference": "TEST-CURRENT",
+        "issue_date": "2025-11-02",
+    }
+    row = {
+        "cid": 4,
+        "fid": 2,
+        "name": g["name"],
+        "passport": g["passport"],
+        "scan": None,
+        "dob": None,
+        "dob2": None,
+        "passport_expiry": date(2034, 4, 12),
+    }
+    c = AsyncMock()
+    c.fetch.return_value = [row]
+    req = svc.Instruction(
+        group_hash="a" * 64,
+        action="archive_only",
+        client_id=4,
+        family_member_id=2,
+        file_content="test",
+        apply=False,
+    )
+    drive = AsyncMock()
+    assert (await svc.verified_subject(c, req, g, drive))[2] == {(4, 2)}
+    c.fetch.return_value = [{**row, "passport_expiry": None}]
+    req = req.model_copy(
+        update={"prior_visa_file_id": "fixture-document", "prior_visa_md5": "a" * 32}
+    )
+    drive.get_file_metadata.return_value = {
+        "trashed": False,
+        "mimeType": "application/pdf",
+        "md5Checksum": "a" * 32,
+        "size": 4,
+        "owners": [{"emailAddress": "fixture@balizero.com"}],
+    }
+    drive.download_file_content.return_value = b"test"
+    monkeypatch.setattr(
+        svc,
+        "read_grant",
+        lambda _: {
+            **g,
+            "visa_number": "OLDER",
+            "reference": "OLDER-REF",
+            "issue_date": "2024-01-01",
+        },
+    )
+    assert (await svc.verified_subject(c, req, g, drive))[2] == {(4, 2)}
+    monkeypatch.setattr(svc, "read_grant", lambda _: g)
+    c.fetch.side_effect = [[{**row, "passport_expiry": None}], []]
+    with pytest.raises(svc.Hold):
+        await svc.verified_subject(c, req, g, drive)
+
+
+def test_private_route_only_skips_generic_auth_on_exact_post():
+    from backend.app.auth.public_endpoints import PUBLIC_ENDPOINTS
+
+    url = "/api/crm/internal/issued-evisas/reconcile"
+    (route,) = [x for x in PUBLIC_ENDPOINTS if x.prefix == url]
+    assert route.matches(url, "POST")
+    assert not route.matches(url, "GET") and not route.matches(url + "/other", "POST")

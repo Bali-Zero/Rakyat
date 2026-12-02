@@ -106,6 +106,14 @@ def parse_layout(text: str):
         passport = identifier(r"(?<!Expiry )Passport No\.")
         if not re.fullmatch(r"[A-Z0-9]{5,15}", passport):
             raise ValueError("invalid_passport")
+        expiry_rows = re.findall(
+            r"(?im)\bPassport Expiry Date[ \t]*:[ \t]*(\d{2}/\d{2}/\d{4})(?=\s|$)", page
+        )
+        expiry = {}
+        if len(expiry_rows) == 1:
+            expires = datetime.strptime(expiry_rows[0], "%d/%m/%Y").date()
+            if expires > issue:
+                expiry["passport_expiry"] = expires.isoformat()
         return {
             "name": holder,
             "passport": passport,
@@ -114,6 +122,7 @@ def parse_layout(text: str):
             "reference": identifier(r"Reference No\."),
             "visa_type": indexes[0],
             "issue_date": issue.isoformat(),
+            **expiry,
         }
     except (ValueError, StopIteration, IndexError) as exc:
         raise UnverifiedIssuedPDF("unverified_issued_pdf") from exc
@@ -139,7 +148,7 @@ def read_grant(data: bytes, vision_fields=None):
                 "visa_type",
                 "issue_date",
             }
-            if set(vision_fields) != keys or any(
+            if set(vision_fields) not in (keys, keys | {"passport_expiry"}) or any(
                 not v or normalized(v) != v for v in vision_fields.values()
             ):
                 raise UnverifiedIssuedPDF("invalid_raster_attestation")
@@ -152,12 +161,22 @@ def read_grant(data: bytes, vision_fields=None):
                     re.fullmatch(r"[A-Z0-9./-]{5,40}", vision_fields[k])
                     for k in ("visa_number", "reference")
                 )
+                or not all(
+                    re.fullmatch(r"\d{4}-\d{2}-\d{2}", vision_fields[k])
+                    for k in ("birth_date", "issue_date")
+                )
                 or not date.fromisoformat(vision_fields["birth_date"])
                 < date.fromisoformat(vision_fields["issue_date"])
                 <= business_today()
                 or len(vision_fields["name"]) > 200
             ):
                 raise UnverifiedIssuedPDF("invalid_raster_fields")
+            if "passport_expiry" in vision_fields and (
+                not re.fullmatch(r"\d{4}-\d{2}-\d{2}", vision_fields["passport_expiry"])
+                or date.fromisoformat(vision_fields["passport_expiry"])
+                <= date.fromisoformat(vision_fields["issue_date"])
+            ):
+                raise UnverifiedIssuedPDF("invalid_passport_expiry")
             return vision_fields
         grant = parse_layout(layout)
     except Exception:

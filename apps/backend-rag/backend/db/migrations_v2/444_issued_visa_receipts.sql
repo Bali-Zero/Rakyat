@@ -13,6 +13,11 @@ CREATE TABLE issued_visa_receipts (
     document_id integer REFERENCES documents(id),
     silent_completion_at timestamptz
 );
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='nuzantara_readonly') THEN
+        GRANT SELECT ON TABLE issued_visa_receipts TO nuzantara_readonly;
+    END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION notify_practice_change()
 RETURNS TRIGGER AS $$
@@ -53,6 +58,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- === ROLLBACK ===
+LOCK TABLE issued_visa_receipts IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM issued_visa_receipts) THEN
         RAISE EXCEPTION 'Preserve issued visa delivery receipts before rollback';
