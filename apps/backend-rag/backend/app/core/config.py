@@ -700,6 +700,8 @@ class Settings(BaseSettings):
     # (e.g. "(XYZ)") and the name to show. Plain config, not secrets; both unset = page off.
     owner_agent_cashout_marker: str | None = None  # Set via OWNER_AGENT_CASHOUT_MARKER env var
     owner_agent_label: str | None = None  # Set via OWNER_AGENT_LABEL env var
+    # The agent's team for the accounting "agent channel": comma or space separated emails.
+    owner_agent_team_emails: str | None = None  # Set via OWNER_AGENT_TEAM_EMAILS env var
     smtp_host: str | None = None  # Set via SMTP_HOST env var
     smtp_port: int = Field(default=587, description="SMTP port (default: 587)")
     smtp_user: str | None = None  # Set via SMTP_USER env var

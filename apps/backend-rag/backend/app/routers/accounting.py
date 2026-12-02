@@ -38,6 +38,10 @@ from backend.services.accounting import (
     cashout_service,
     reconcile_service,
 )
+from backend.services.accounting.agent_channel_service import (
+    load_agent_channel,
+    parse_team_emails,
+)
 from backend.services.accounting.bank_import_service import BankImportError
 from backend.services.accounting.bank_parser import BankParseError
 from backend.services.accounting.bank_pdf_readers import (
@@ -926,6 +930,29 @@ async def done_today(
     now = _wita_now()
     async with db_pool.acquire() as conn:
         return await load_done_today(conn, now, month=month)
+
+
+@router.get("/agent-channel")
+async def agent_channel(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+) -> dict[str, Any]:
+    """The sales agent's channel: clients, invoices and set-aside totals. Read-only."""
+    _require_accounting_access(current_user)
+    label = (settings.owner_agent_label or "").strip() or None
+    team = parse_team_emails(settings.owner_agent_team_emails)
+    if label is None or not team:
+        return {
+            "label": label,
+            "configured": False,
+            "clients_count": 0,
+            "invoices": [],
+            "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
+        }
+    async with db_pool.acquire() as conn:
+        body = await load_agent_channel(conn, team=team, month=month)
+    return {"label": label, "configured": True, **body}
 
 
 # JSON integers only (A8): a boolean, a string or a number with a fraction is a 422.
