@@ -4,6 +4,7 @@
  */
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -790,6 +791,13 @@ describe("the tick of a pressed answer", () => {
     expect(answerButton("Yes").querySelector("[aria-hidden]")).toBeNull();
   });
 
+  it("comes before the label: it is the first element child of the pressed button", async () => {
+    await shown(readOf([stored("no", "confirmed")], FIRST()));
+    const pressed = answerButton("No");
+    expect(pressed.firstElementChild?.textContent).toBe("✓");
+    expect(pressed.lastChild?.textContent).toBe("No");
+  });
+
   it("is drawn for the confirmed answer only, not for a suggested one", async () => {
     await shown(readOf([stored("yes", "proposed")], FIRST()));
     const group = screen.getByRole("group", { name: COMPANY_Q.question });
@@ -874,8 +882,10 @@ describe("what the earlier reviews found missing", () => {
   });
 });
 
-// ---- Decisions on a link, drawn (read only) --------------------------------------------------
+// ---- Decisions on a link: "Later", "Not needed", "Bring back" -------------------------------
 
+const decisionUrl = (id: number, practice = 10) =>
+  `/api/crm/practices/${practice}/leads-to/${id}/decision`;
 const decided = (
   state: string,
   reason: string | null = null,
@@ -886,16 +896,40 @@ const decided = (
   decided_by: "zz@example.test",
   decided_at: at,
 });
+const NOT_DECIDED = "The decision was not saved. Try again.";
 const acting = (
   questions: QuestionFixture[],
   links: object[],
   flags: { closed?: boolean; can_act?: boolean } = {},
 ) => ({ ...readOf(questions, links), closed: false, can_act: true, ...flags });
+const ROW_LINKS = () => [link(1, "Zz first"), link(2, "Zz second", WAITS)];
+const ACT = () => acting([COMPANY_Q], ROW_LINKS());
+const rowOf = (label: string) => screen.getByText(label).closest("li")!;
+const inRow = (label: string, name: string) =>
+  within(rowOf(label)).getByRole("button", { name }) as HTMLButtonElement;
+const firstLater = () =>
+  acting(
+    [COMPANY_Q],
+    [
+      link(1, "Zz first", { decision: decided("later") }),
+      ...ROW_LINKS().slice(1),
+    ],
+  );
+const refusal = (code: string, message: string) =>
+  new ApiError("Conflict", 409, { detail: { code, message } });
+const blurAway = () => {
+  const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  elsewhere.focus();
+  elsewhere.blur();
+};
+
 const asideOf = () => screen.getByTestId("leads-to-set-aside");
 const normalized = (html: string) =>
   html.replace(/(:r[0-9a-z]+:|_r_[0-9a-z]+_)/g, "_r_");
 const LATER = decided("later");
 const drawn = (...links: object[]) => shown(acting([], links));
+const drawnQuiet = (...links: object[]) =>
+  shown(acting([], links, { can_act: false }));
 
 describe("what was decided, drawn in Set aside", () => {
   it("draws a decided link whose applies is yes or unknown in Set aside only", async () => {
@@ -966,6 +1000,33 @@ describe("what was decided, drawn in Set aside", () => {
     expect(screen.queryByText(/Next month/)).toBeNull();
   });
 
+  it("names the group with a level 4 heading, Set aside", async () => {
+    await drawn(link(1, "Zz first", { decision: LATER }));
+    expect(
+      within(asideOf()).getByRole("heading", { level: 4, name: "Set aside" }),
+    ).toBeTruthy();
+  });
+
+  it("draws what was decided with the class of a reason, not of a small line", async () => {
+    await drawn(link(1, "Zz first", { decision: LATER }));
+    const line = within(asideOf()).getByText("Later");
+    expect(line.className).toContain(styles.reason);
+    expect(line.className).not.toContain(styles.small);
+  });
+
+  it("draws no who line when there is no name and the date cannot be read", async () => {
+    const decision = {
+      ...decided("later", null, "not a date"),
+      decided_by: "",
+    };
+    await drawnQuiet(link(1, "Zz first", { decision }));
+    const row = within(asideOf()).getByText("Zz first").closest("li")!;
+    expect(Array.from(row.children).map((c) => c.textContent)).toEqual([
+      "Zz first",
+      "Later",
+    ]);
+  });
+
   it("says who decided and when", async () => {
     await drawn(link(1, "Zz first", { decision: LATER }));
     expect(
@@ -981,8 +1042,8 @@ describe("what was decided, drawn in Set aside", () => {
     expect(screen.queryByText(/Invalid/)).toBeNull();
   });
 
-  it("draws a row of exactly the label, what was decided and who", async () => {
-    const full = link(1, "Zz first", {
+  const FULL = () =>
+    link(1, "Zz first", {
       decision: LATER,
       reason: "Zz own reason",
       earliest: "After the decree",
@@ -990,13 +1051,27 @@ describe("what was decided, drawn in Set aside", () => {
       one_per: "person",
       source: "official",
     });
-    await drawn(full);
+
+  it("draws a row of exactly the label, what was decided and who, when the person cannot act", async () => {
+    await drawnQuiet(FULL());
     const row = within(asideOf()).getByText("Zz first").closest("li")!;
     const lines = Array.from(row.children).map((c) => c.textContent);
     expect(lines).toEqual([
       "Zz first",
       "Later",
       "zz@example.test, December 2, 2026",
+    ]);
+  });
+
+  it("draws the same row with one more element, Bring back, when the person can act", async () => {
+    await drawn(FULL());
+    const row = within(asideOf()).getByText("Zz first").closest("li")!;
+    const lines = Array.from(row.children).map((c) => c.textContent);
+    expect(lines).toEqual([
+      "Zz first",
+      "Later",
+      "zz@example.test, December 2, 2026",
+      "Bring back",
     ]);
   });
 });
@@ -1011,7 +1086,7 @@ describe("a read without decisions", () => {
     expect(statusText()).toBe("");
   });
 
-  it("draws the same with closed, can_act and an empty decision as without them", async () => {
+  it("draws the same with closed, can_act and an empty decision as without them, once nobody may act", async () => {
     const links = [
       link(1, "Zz first"),
       link(2, "Zz second", WAITS),
@@ -1021,82 +1096,1123 @@ describe("a read without decisions", () => {
     const without = normalized(bare.container.innerHTML);
     cleanup();
     const none = links.map((l) => ({ ...l, decision: null }));
-    const flagged = await shown(acting([COMPANY_Q], none));
+    const flagged = await shown(acting([COMPANY_Q], none, { can_act: false }));
     expect(normalized(flagged.container.innerHTML)).toBe(without);
   });
 });
 
-describe("closed and can_act are not used", () => {
-  const links = () => [
-    link(1, "Zz first", { decision: LATER }),
-    link(2, "Zz second", WAITS),
-    link(3, "Zz hidden", NO),
-  ];
-  const read = (flags: Parameters<typeof acting>[2]) =>
-    acting([COMPANY_Q], links(), flags);
-
-  it("a read with closed: true draws what the same read draws without it", async () => {
-    const open = await shown(read({}));
-    const expected = normalized(open.container.innerHTML);
-    cleanup();
-    const closed = await shown(read({ closed: true }));
-    expect(normalized(closed.container.innerHTML)).toBe(expected);
-    expect(answerButton("Yes").disabled).toBe(false);
+describe("the decision actions are drawn only when they can be used", () => {
+  it("draws no action when can_act is false", async () => {
+    await shown(acting([COMPANY_Q], ROW_LINKS(), { can_act: false }));
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Not needed" })).toBeNull();
   });
 
-  it("a read with can_act: false draws what the same read draws without it", async () => {
-    const open = await shown(read({}));
-    const expected = normalized(open.container.innerHTML);
+  it("draws no action and disables the answers when the practice is closed", async () => {
+    await shown(acting([COMPANY_Q], ROW_LINKS(), { closed: true }));
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(answerButton("Yes").disabled).toBe(true);
+    expect(answerButton("No").disabled).toBe(true);
+    expect(screen.getByTestId("leads-to-closed").textContent).toBe(
+      "This practice is closed: nothing here can be changed.",
+    );
+    expect(screen.getByText("Zz first")).toBeTruthy();
+    await userEvent.click(answerButton("Yes"));
+    expect(apiMock.put).not.toHaveBeenCalled();
+  });
+
+  it("draws no closed line when the practice is open", async () => {
+    await shown(ACT());
+    expect(screen.queryByTestId("leads-to-closed")).toBeNull();
+    expect(inRow("Zz first", "Later")).toBeTruthy();
+    expect(inRow("Zz second", "Not needed")).toBeTruthy();
+  });
+
+  it("draws no Bring back without can_act or on a closed practice", async () => {
+    const links = [link(1, "Zz first", { decision: decided("later") })];
+    await shown(acting([], links, { can_act: false }));
+    expect(screen.getByText("Later")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bring back" })).toBeNull();
     cleanup();
-    const quiet = await shown(read({ can_act: false }));
-    expect(normalized(quiet.container.innerHTML)).toBe(expected);
+    await shown(acting([], links, { closed: true }));
+    expect(screen.getByTestId("leads-to-set-aside")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bring back" })).toBeNull();
+  });
+
+  it("draws no button but the answers, no Set aside, no closed line, no form, no row id and an empty status when there is no decision, can_act is false and the practice is open", async () => {
+    await shown(SIMPLE);
+    const view = screen.getByTestId("practice-leads-to");
+    const buttons = within(view).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "No"]);
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByText("Set aside")).toBeNull();
+    expect(screen.queryByTestId("leads-to-closed")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+    for (const label of ["Zz first", "Zz second"]) {
+      expect(screen.getByText(label).getAttribute("id")).toBeNull();
+    }
+    expect(view.querySelectorAll("li [id]")).toHaveLength(0);
+    expect(view.querySelectorAll("[aria-describedby]")).toHaveLength(0);
+    expect(statusText()).toBe("");
+    expect(screen.getByRole("heading", { name: TITLE }).tabIndex).toBe(-1);
   });
 });
 
-describe("no button but the answers", () => {
-  it("is drawn in the block, with and without decisions", async () => {
-    const needless = decided("not_needed", "x");
-    const aside = [
-      link(1, "Zz first", { decision: LATER }),
-      link(2, "Zz second", { ...WAITS, decision: needless }),
-      link(3, "Zz third"),
-    ];
-    for (const read of [SIMPLE, acting([COMPANY_Q], aside)]) {
-      await shown(read);
-      const view = screen.getByTestId("practice-leads-to");
-      const buttons = within(view).getAllByRole("button");
-      expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "No"]);
-      expect(screen.queryByRole("textbox")).toBeNull();
-      cleanup();
+describe("Later", () => {
+  it("sends the decision, moves the row to Set aside, says it and moves the focus", async () => {
+    apiMock.put.mockResolvedValue(firstLater());
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+    expect(apiMock.put).toHaveBeenCalledWith(decisionUrl(1), {
+      state: "later",
+    });
+    expect(getsOf()).toBe(1);
+    expect(screen.queryByTestId("leads-to-suggested")).toBeNull();
+    const aside = screen.getByTestId("leads-to-set-aside");
+    expect(within(aside).getByText("Set aside")).toBeTruthy();
+    expect(within(aside).getByText("Zz first")).toBeTruthy();
+    expect(within(aside).getByText("Later")).toBeTruthy();
+    expect(
+      within(aside).getByText("zz@example.test, December 2, 2026"),
+    ).toBeTruthy();
+    expect(statusText()).toBe("Zz first set aside for later.");
+    expect(document.activeElement).toBe(
+      within(aside).getByRole("button", { name: "Bring back" }),
+    );
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("draws Set aside after Depends on an answer and before the line of the not relevant", async () => {
+    await shown(
+      acting(
+        [],
+        [
+          link(1, "Zz first", { decision: decided("later") }),
+          link(2, "Zz second", WAITS),
+          link(3, "Zz hidden", NO),
+        ],
+      ),
+    );
+    const order = [
+      "leads-to-waiting",
+      "leads-to-set-aside",
+      "leads-to-not-relevant",
+    ].map((id) => screen.getByTestId(id));
+    for (let i = 0; i < order.length - 1; i += 1) {
+      const follows = order[i].compareDocumentPosition(order[i + 1]);
+      expect(follows & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
   });
+
+  it("draws a decided link whose applies is yes or unknown in Set aside only", async () => {
+    await shown(
+      acting(
+        [],
+        [
+          link(1, "Zz first", { decision: decided("later") }),
+          link(2, "Zz second", { ...WAITS, decision: decided("later") }),
+        ],
+      ),
+    );
+    expect(screen.queryByTestId("leads-to-suggested")).toBeNull();
+    expect(screen.queryByTestId("leads-to-waiting")).toBeNull();
+    const aside = screen.getByTestId("leads-to-set-aside");
+    expect(within(aside).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("keeps a decided link that does not apply in the count of the not relevant", async () => {
+    await shown(
+      acting(
+        [],
+        [
+          link(1, "Zz first"),
+          link(2, "Zz hidden", { ...NO, decision: decided("later") }),
+        ],
+      ),
+    );
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByText("Zz hidden")).toBeNull();
+    expect(screen.getByTestId("leads-to-not-relevant").textContent).toBe(
+      "1 not relevant with these answers",
+    );
+  });
+});
+
+describe("Not needed", () => {
+  const openForm = async (label = "Zz first") => {
+    await userEvent.click(inRow(label, "Not needed"));
+    return screen.getByLabelText(
+      "Why is it not needed?",
+    ) as HTMLTextAreaElement;
+  };
+
+  it("opens a form with the focus in the text area, Save disabled until there is text", async () => {
+    await shown(ACT());
+    const area = await openForm();
+    expect(document.activeElement).toBe(area);
+    expect(area.maxLength).toBe(500);
+    const save = within(rowOf("Zz first")).getByRole("button", {
+      name: "Save",
+    });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(area, "   ");
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(area, "x");
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("takes at most 500 characters", async () => {
+    await shown(ACT());
+    const area = await openForm();
+    await userEvent.type(area, "x".repeat(520));
+    expect(area.value).toHaveLength(500);
+  });
+
+  it("sends the trimmed reason, then shows the row with its reason, says it and moves the focus", async () => {
+    const after = acting(
+      [COMPANY_Q],
+      [
+        link(1, "Zz first", { decision: decided("not_needed", "Because.") }),
+        ...ROW_LINKS().slice(1),
+      ],
+    );
+    apiMock.put.mockResolvedValue(after);
+    await shown(ACT());
+    const area = await openForm();
+    await userEvent.type(area, "  Because.  ");
+    await userEvent.click(
+      within(rowOf("Zz first")).getByRole("button", { name: "Save" }),
+    );
+    expect(apiMock.put).toHaveBeenCalledWith(decisionUrl(1), {
+      state: "not_needed",
+      reason: "Because.",
+    });
+    expect(getsOf()).toBe(1);
+    const aside = screen.getByTestId("leads-to-set-aside");
+    expect(within(aside).getByText("Not needed: Because.")).toBeTruthy();
+    expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+    expect(statusText()).toBe("Zz first set aside as not needed.");
+    expect(document.activeElement).toBe(
+      within(aside).getByRole("button", { name: "Bring back" }),
+    );
+  });
+
+  it.each([
+    ["Escape in the text area", "escape"],
+    ["Cancel", "cancel"],
+  ])(
+    "%s closes the form, drops nothing else and gives the focus to Not needed",
+    async (_n, how) => {
+      await shown(ACT());
+      const area = await openForm();
+      await userEvent.type(area, "abc");
+      if (how === "escape") await userEvent.keyboard("{Escape}");
+      else
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+      expect(document.activeElement).toBe(inRow("Zz first", "Not needed"));
+      expect(apiMock.put).not.toHaveBeenCalled();
+      const again = await openForm();
+      expect(again.value).toBe("");
+    },
+  );
+
+  it("keeps one form at a time and drops the text of the one it closes", async () => {
+    await shown(ACT());
+    const first = await openForm("Zz first");
+    await userEvent.type(first, "abc");
+    await userEvent.click(inRow("Zz second", "Not needed"));
+    const areas = screen.getAllByLabelText("Why is it not needed?");
+    expect(areas).toHaveLength(1);
+    expect(
+      within(rowOf("Zz second")).getByLabelText("Why is it not needed?"),
+    ).toBe(areas[0]);
+    expect((areas[0] as HTMLTextAreaElement).value).toBe("");
+    await userEvent.click(inRow("Zz first", "Not needed"));
+    expect(
+      (screen.getByLabelText("Why is it not needed?") as HTMLTextAreaElement)
+        .value,
+    ).toBe("");
+  });
+
+  it("drops a form whose row leaves and comes back, text included", async () => {
+    apiMock.put.mockResolvedValue({});
+    await shown(ACT());
+    const area = await openForm();
+    await userEvent.type(area, "abc");
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], [link(1, "Zz first", NO), ...ROW_LINKS().slice(1)]),
+    );
+    await userEvent.click(answerButton("Yes"));
+    expect(screen.queryByText("Zz first")).toBeNull();
+    expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+    apiMock.get.mockResolvedValue(ACT());
+    await userEvent.click(answerButton("No"));
+    expect(screen.getByText("Zz first")).toBeTruthy();
+    expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+  });
+
+  it("keeps the form and its text after a refusal, and gives the focus back to Save", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    const area = await openForm();
+    await userEvent.type(area, "Because");
+    await userEvent.click(
+      within(rowOf("Zz first")).getByRole("button", { name: "Save" }),
+    );
+    expect(area.disabled).toBe(true);
+    blurAway();
+    await act(async () =>
+      write.reject(refusal("reason_required", "A reason is required.")),
+    );
+    await settled();
+    expect(toastMock.error).toHaveBeenCalledWith("A reason is required.");
+    expect(getsOf()).toBe(1);
+    const kept = screen.getByLabelText(
+      "Why is it not needed?",
+    ) as HTMLTextAreaElement;
+    expect(kept.value).toBe("Because");
+    expect(kept.disabled).toBe(false);
+    expect(document.activeElement).toBe(
+      within(rowOf("Zz first")).getByRole("button", { name: "Save" }),
+    );
+  });
+
+  it("keeps the form after a failure of Save", async () => {
+    apiMock.put.mockRejectedValue(new ApiError("Boom", 500, undefined));
+    await shown(ACT());
+    const area = await openForm();
+    await userEvent.type(area, "Because");
+    await userEvent.click(
+      within(rowOf("Zz first")).getByRole("button", { name: "Save" }),
+    );
+    expect(toastMock.error).toHaveBeenCalledWith(NOT_DECIDED);
+    expect(
+      (screen.getByLabelText("Why is it not needed?") as HTMLTextAreaElement)
+        .value,
+    ).toBe("Because");
+  });
+});
+
+describe("Bring back", () => {
+  it("sends the DELETE, draws the row in its group, says it and moves the focus to Later", async () => {
+    apiMock.delete.mockResolvedValue(ACT());
+    await shown(firstLater());
+    await userEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    expect(apiMock.delete).toHaveBeenCalledTimes(1);
+    expect(apiMock.delete).toHaveBeenCalledWith(decisionUrl(1));
+    expect(getsOf()).toBe(1);
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(
+      within(screen.getByTestId("leads-to-suggested")).getByText("Zz first"),
+    ).toBeTruthy();
+    expect(statusText()).toBe("Zz first brought back.");
+    expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+  });
+
+  it("moves the focus to the title when the link is not drawn again", async () => {
+    const hidden = acting(
+      [COMPANY_Q],
+      [link(1, "Zz first", NO), ...ROW_LINKS().slice(1)],
+    );
+    apiMock.delete.mockResolvedValue(hidden);
+    await shown(firstLater());
+    await userEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    expect(screen.queryByText("Zz first")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("moves the focus to the title when the read no longer allows the actions", async () => {
+    apiMock.delete.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { can_act: false }),
+    );
+    await shown(firstLater());
+    await userEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("gives the focus back to Bring back after a failure", async () => {
+    const write = deferred<unknown>();
+    apiMock.delete.mockReturnValue(write.promise);
+    await shown(firstLater());
+    await userEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    blurAway();
+    await act(async () => write.reject(new Error("offline")));
+    await settled();
+    expect(toastMock.error).toHaveBeenCalledWith(NOT_DECIDED);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Bring back" }),
+    );
+  });
+});
+
+describe("what a write answers, and what refuses it", () => {
+  it("reads again once when the body of a decision is not the read", async () => {
+    apiMock.put.mockResolvedValue({ nope: true });
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(firstLater());
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(getsOf()).toBe(2);
+    expect(screen.getByTestId("leads-to-set-aside")).toBeTruthy();
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is drawn when the body is wrong and the read again fails", async () => {
+    apiMock.put.mockResolvedValue({ nope: true });
+    await shown(ACT());
+    apiMock.get.mockRejectedValue(new Error("offline"));
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(getsOf()).toBe(2);
+    expect(screen.getByTestId("leads-to-suggested")).toBeTruthy();
+  });
+
+  it.each([
+    ["practice_closed", "This practice is closed."],
+    ["link_not_available", "This link is no longer offered."],
+  ])("a 409 %s shows its sentence and reads again", async (code, message) => {
+    apiMock.put.mockRejectedValue(refusal(code, message));
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(message);
+    expect(getsOf()).toBe(2);
+    expect(screen.getByTestId("leads-to-closed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it.each([
+    ["practice_closed", "This practice is closed."],
+    ["link_not_available", "This link is no longer offered."],
+  ])(
+    "a 409 %s whose read again still draws Later gives it the focus",
+    async (code, message) => {
+      const write = deferred<unknown>();
+      apiMock.put.mockReturnValue(write.promise);
+      await shown(ACT());
+      apiMock.get.mockResolvedValue(ACT());
+      await userEvent.click(inRow("Zz first", "Later"));
+      blurAway();
+      await act(async () => write.reject(refusal(code, message)));
+      await settled();
+      expect(getsOf()).toBe(2);
+      expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+    },
+  );
+
+  it("a 409 practice_closed after Later, read again as closed, gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () =>
+      write.reject(refusal("practice_closed", "This practice is closed.")),
+    );
+    await settled();
+    expect(screen.getByTestId("leads-to-closed")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("a 409 link_not_available after Save of Not needed, read again without the link, gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Not needed"));
+    await userEvent.type(
+      screen.getByLabelText("Why is it not needed?"),
+      "Because",
+    );
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], [link(2, "Zz second", WAITS)]),
+    );
+    await userEvent.click(
+      within(rowOf("Zz first")).getByRole("button", { name: "Save" }),
+    );
+    blurAway();
+    await act(async () =>
+      write.reject(
+        refusal("link_not_available", "This link is no longer offered."),
+      ),
+    );
+    await settled();
+    expect(screen.queryByText("Zz first")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("a decision whose body does not parse, read again as decided, shows the row in Set aside and gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(firstLater());
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () => write.resolve({ nope: true }));
+    await settled();
+    expect(
+      within(screen.getByTestId("leads-to-set-aside")).getByText("Zz first"),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("a saved Later whose answer says the link no longer applies draws the row nowhere and gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () =>
+      write.resolve(
+        acting(
+          [COMPANY_Q],
+          [
+            link(1, "Zz first", { ...NO, decision: decided("later") }),
+            ...ROW_LINKS().slice(1),
+          ],
+        ),
+      ),
+    );
+    await settled();
+    expect(screen.queryByText("Zz first")).toBeNull();
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bring back" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("an answer whose button is not drawn after the read again gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(readOf([], [link(1, "Zz first")]));
+    await userEvent.click(answerButton("Yes"));
+    blurAway();
+    await act(async () => write.resolve({}));
+    await settled();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("does not take the focus from a button outside the block that was disabled meanwhile", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    const outside = screen.getByRole("button", {
+      name: "Elsewhere",
+    }) as HTMLButtonElement;
+    outside.focus();
+    outside.disabled = true;
+    expect(document.activeElement).toBe(outside);
+    await act(async () =>
+      write.reject(refusal("practice_closed", "This practice is closed.")),
+    );
+    await settled();
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("does not move the focus to the title when the person put it elsewhere meanwhile", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    await act(async () =>
+      write.reject(refusal("practice_closed", "This practice is closed.")),
+    );
+    await settled();
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("a 409 reason_required shows its sentence and does not read again", async () => {
+    apiMock.put.mockRejectedValue(
+      refusal("reason_required", "A reason is required."),
+    );
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(toastMock.error).toHaveBeenCalledWith("A reason is required.");
+    expect(getsOf()).toBe(1);
+    expect(inRow("Zz first", "Later").disabled).toBe(false);
+  });
+
+  it.each([
+    ["a 500", new ApiError("Boom", 500, undefined)],
+    ["a 403 with a sentence", new ApiError("Forbidden", 403, FORBIDDEN)],
+    ["a network error", new Error("offline")],
+  ])("%s shows the generic sentence of a decision", async (_name, error) => {
+    apiMock.put.mockRejectedValue(error);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(NOT_DECIDED);
+    expect(getsOf()).toBe(1);
+  });
+
+  it("gives the focus back to Later after a refusal", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () => write.reject(new Error("offline")));
+    await settled();
+    expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+  });
+
+  it("leaves the focus on the pressed control after a refusal when the focus stayed on it", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    const pressed = inRow("Zz first", "Later");
+    expect(document.activeElement).toBe(pressed);
+    await act(async () => write.reject(new Error("offline")));
+    await settled();
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+  });
+});
+
+describe("the focus after an answer", () => {
+  const CLOSED_READ = () => ({ ...SIMPLE, closed: true, can_act: false });
+  const answerThenRead = async (read: unknown, blur: boolean) => {
+    const put = deferred<unknown>();
+    const get = deferred<unknown>();
+    apiMock.put.mockReturnValue(put.promise);
+    await shown(SIMPLE);
+    apiMock.get.mockReturnValue(get.promise);
+    await userEvent.click(answerButton("Yes"));
+    const pressed = answerButton("Yes");
+    if (blur) {
+      blurAway();
+      expect(document.activeElement).toBe(document.body);
+    } else {
+      expect(document.activeElement).toBe(pressed);
+    }
+    await act(async () => put.resolve({}));
+    await act(async () => get.resolve(read));
+    await settled();
+    return pressed;
+  };
+
+  it("stays on the pressed answer when it is drawn and enabled and the focus was lost", async () => {
+    const pressed = await answerThenRead(SIMPLE, true);
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+  });
+
+  it("is left alone on the pressed answer when it is drawn and enabled and the focus stayed on it", async () => {
+    const pressed = await answerThenRead(SIMPLE, false);
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+  });
+
+  it("goes to the title when the read says closed and the focus was lost: the answer is drawn but disabled", async () => {
+    const pressed = await answerThenRead(CLOSED_READ(), true);
+    expect(pressed.disabled).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("goes to the title when the read says closed and the focus stayed on the answer, now disabled", async () => {
+    const pressed = await answerThenRead(CLOSED_READ(), false);
+    expect(pressed.disabled).toBe(true);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+});
+
+describe("one write at a time, for answers and decisions together", () => {
+  it("a decision pressed while an answer is in flight sends nothing", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(answerButton("Yes"));
+    expect(inRow("Zz first", "Later").disabled).toBe(true);
+    expect(inRow("Zz second", "Not needed").disabled).toBe(true);
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+    await act(async () => write.resolve({}));
+    await settled();
+  });
+
+  it("an answer pressed while a decision is in flight sends nothing, the form is disabled too", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    const area = await (async () => {
+      await userEvent.click(inRow("Zz second", "Not needed"));
+      return screen.getByLabelText(
+        "Why is it not needed?",
+      ) as HTMLTextAreaElement;
+    })();
+    await userEvent.type(area, "x");
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(answerButton("Yes").disabled).toBe(true);
+    expect(area.disabled).toBe(true);
+    expect(
+      (
+        within(rowOf("Zz second")).getByRole("button", {
+          name: "Save",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await userEvent.click(answerButton("Yes"));
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+    await act(async () => write.resolve(firstLater()));
+    await settled();
+  });
+
+  it.each([
+    ["a decision then an answer", true],
+    ["an answer then a decision", false],
+  ])(
+    "two presses in the same tick, %s, send one request",
+    async (_n, decisionFirst) => {
+      const write = deferred<unknown>();
+      apiMock.put.mockReturnValue(write.promise);
+      await shown(ACT());
+      const later = inRow("Zz first", "Later");
+      const yes = answerButton("Yes");
+      await act(async () => {
+        if (decisionFirst) {
+          later.click();
+          yes.click();
+        } else {
+          yes.click();
+          later.click();
+        }
+      });
+      expect(apiMock.put).toHaveBeenCalledTimes(1);
+      await act(async () => write.resolve({}));
+      await settled();
+    },
+  );
+});
+
+describe("a practiceId that changes, or an unmount, with a decision write in flight", () => {
+  const READ_11 = acting([PERSON_Q], [link(5, "Zz eleven")]);
+
+  async function tenWithADecisionInFlightThenEleven() {
+    const write = deferred<unknown>();
+    apiMock.get.mockResolvedValueOnce(ACT());
+    apiMock.put.mockReturnValue(write.promise);
+    const view = render(<PracticeLeadsTo practiceId={10} canEdit cockpit />);
+    await screen.findByText("Zz first");
+    await userEvent.click(inRow("Zz first", "Later"));
+    apiMock.get.mockResolvedValueOnce(READ_11);
+    view.rerender(<PracticeLeadsTo practiceId={11} canEdit cockpit />);
+    await screen.findByText("Zz eleven");
+    return write;
+  }
+
+  it.each([
+    ["resolves", true],
+    ["is refused", false],
+  ])(
+    "a write that %s after the change draws, reads and says nothing",
+    async (_n, ok) => {
+      const write = await tenWithADecisionInFlightThenEleven();
+      expect(screen.queryByText("Zz first")).toBeNull();
+      await act(async () => {
+        if (ok) write.resolve(firstLater());
+        else write.reject(refusal("practice_closed", CLOSED));
+      });
+      await settled();
+      expect(screen.getByText("Zz eleven")).toBeTruthy();
+      expect(screen.queryByText("Zz first")).toBeNull();
+      expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+      expect(getUrls()).toEqual([URL, URL_11]);
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(statusText()).toBe("");
+      expect(inRow("Zz eleven", "Later").disabled).toBe(false);
+    },
+  );
+
+  it("the next press writes to the new practice", async () => {
+    await tenWithADecisionInFlightThenEleven();
+    apiMock.put.mockReset();
+    apiMock.put.mockResolvedValue(READ_11);
+    await userEvent.click(inRow("Zz eleven", "Later"));
+    expect(apiMock.put).toHaveBeenCalledWith(decisionUrl(5, 11), {
+      state: "later",
+    });
+  });
+
+  it.each([
+    ["resolves", true],
+    ["is refused", false],
+  ])(
+    "an unmount with the decision write in flight that %s: nothing",
+    async (_n, ok) => {
+      const write = deferred<unknown>();
+      apiMock.put.mockReturnValue(write.promise);
+      const view = await shown(ACT());
+      await userEvent.click(inRow("Zz first", "Later"));
+      view.unmount();
+      await act(async () => {
+        if (ok) write.resolve(firstLater());
+        else write.reject(refusal("practice_closed", CLOSED));
+      });
+      await settled();
+      expect(getsOf()).toBe(1);
+      expect(toastMock.error).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("the sentence after an answer, with links set aside", () => {
-  const answerThen = async (next: unknown) => {
+  it("counts what is drawn and names the links set aside", async () => {
     apiMock.put.mockResolvedValue({});
     await shown(SIMPLE);
-    apiMock.get.mockResolvedValue(next);
+    apiMock.get.mockResolvedValue(
+      acting(
+        [stored("yes", "confirmed")],
+        [
+          link(1, "Zz first", { decision: decided("later") }),
+          link(2, "Zz second", WAITS),
+          link(3, "Zz hidden", { ...NO, decision: decided("later") }),
+        ],
+      ),
+    );
     await userEvent.click(answerButton("Yes"));
-  };
-
-  it("counts what is drawn and names the links set aside", async () => {
-    const links = [
-      link(1, "Zz first", { decision: LATER }),
-      link(2, "Zz second", WAITS),
-      link(3, "Zz hidden", { ...NO, decision: LATER }),
-    ];
-    await answerThen(acting([stored("yes", "confirmed")], links));
     expect(statusText()).toBe(
       "0 suggested, 1 depending on an answer, 1 not relevant, 1 set aside.",
     );
   });
 
-  it("is the sentence of before when nothing is set aside", async () => {
-    const links = [link(1, "Zz first")];
-    await answerThen(acting([stored("yes", "confirmed")], links));
+  it("counts a link that depends on an answer and has no decision", async () => {
+    apiMock.put.mockResolvedValue({});
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(
+      acting(
+        [stored("yes", "confirmed")],
+        [link(1, "Zz first"), link(2, "Zz second", WAITS)],
+      ),
+    );
+    await userEvent.click(answerButton("Yes"));
+    expect(statusText()).toBe(
+      "1 suggested, 1 depending on an answer, 0 not relevant.",
+    );
+  });
+
+  it("keeps the first sentence when nothing is set aside", async () => {
+    apiMock.put.mockResolvedValue({});
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(
+      acting([stored("yes", "confirmed")], [link(1, "Zz first")]),
+    );
+    await userEvent.click(answerButton("Yes"));
     expect(statusText()).toBe(
       "1 suggested, 0 depending on an answer, 0 not relevant.",
+    );
+  });
+});
+
+describe("every control of the block is disabled while a write is in flight", () => {
+  const MIXED = () =>
+    acting(
+      [COMPANY_Q],
+      [
+        link(1, "Zz first", { decision: decided("later") }),
+        link(2, "Zz second", WAITS),
+      ],
+    );
+  const controlsOfBlock = () =>
+    within(screen.getByTestId("practice-leads-to")).getAllByRole("button");
+  const names = () => controlsOfBlock().map((b) => b.textContent);
+
+  async function withTheFormOpen() {
+    await shown(MIXED());
+    await userEvent.click(inRow("Zz second", "Not needed"));
+    const area = screen.getByLabelText(
+      "Why is it not needed?",
+    ) as HTMLTextAreaElement;
+    await userEvent.type(area, "Because");
+    return area;
+  }
+
+  function expectEverything(disabled: boolean, area: HTMLTextAreaElement) {
+    expect(names()).toEqual(
+      expect.arrayContaining([
+        "Yes",
+        "No",
+        "Bring back",
+        "Later",
+        "Not needed",
+        "Save",
+        "Cancel",
+      ]),
+    );
+    for (const control of controlsOfBlock()) {
+      if (disabled) expect(control).toBeDisabled();
+      else expect(control).toBeEnabled();
+    }
+    if (disabled) expect(area).toBeDisabled();
+    else expect(area).toBeEnabled();
+  }
+
+  it.each([
+    ["an answer", "answer"],
+    ["a decision", "decision"],
+  ])("with %s in flight, then enabled again when it ends", async (_n, kind) => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    apiMock.delete.mockReturnValue(write.promise);
+    const area = await withTheFormOpen();
+    expectEverything(false, area);
+    if (kind === "answer") await userEvent.click(answerButton("Yes"));
+    else
+      await userEvent.click(screen.getByRole("button", { name: "Bring back" }));
+    expectEverything(true, area);
+    apiMock.get.mockResolvedValue(MIXED());
+    await act(async () => write.resolve(MIXED()));
+    await settled();
+    expectEverything(false, area);
+  });
+});
+
+describe("what a screen reader is told about the actions", () => {
+  const TWO = () =>
+    acting(
+      [COMPANY_Q],
+      [
+        link(1, "Zz first", { decision: decided("later") }),
+        link(2, "Zz second"),
+        link(3, "Zz third", WAITS),
+      ],
+    );
+
+  it("each action is described by the label of its own row", async () => {
+    await shown(TWO());
+    expect(inRow("Zz first", "Bring back")).toHaveAccessibleDescription(
+      "Zz first",
+    );
+    for (const name of ["Later", "Not needed"]) {
+      expect(inRow("Zz second", name)).toHaveAccessibleDescription("Zz second");
+      expect(inRow("Zz third", name)).toHaveAccessibleDescription("Zz third");
+    }
+  });
+
+  it("Not needed says whether its form is open, for its own row only", async () => {
+    await shown(TWO());
+    const second = () => inRow("Zz second", "Not needed");
+    const third = () => inRow("Zz third", "Not needed");
+    expect(second()).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(second());
+    expect(second()).toHaveAttribute("aria-expanded", "true");
+    expect(third()).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(second()).toHaveAttribute("aria-expanded", "false");
+    expect(third()).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+// ---- The focus model: three triggers and nothing else (rows 16 to 25) -----------------------
+
+describe("who moves the focus: the form of Not needed", () => {
+  const DIR = "src/app/(workspace)/process/[id]/";
+  const BOTH_WAIT = () =>
+    acting(
+      [COMPANY_Q],
+      [link(1, "Zz first", WAITS), link(2, "Zz second", WAITS)],
+    );
+  const areaIn = (label: string) =>
+    within(rowOf(label)).getByLabelText(
+      "Why is it not needed?",
+    ) as HTMLTextAreaElement;
+
+  /** Opens the form on "Zz first", types, then watches the text area's focus from here on. */
+  const withFormOpen = async (
+    run: (spy: ReturnType<typeof vi.spyOn>) => Promise<void>,
+  ) => {
+    const spy = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
+    try {
+      await shown(ACT());
+      await userEvent.click(inRow("Zz first", "Not needed"));
+      await userEvent.type(areaIn("Zz first"), "abc");
+      spy.mockClear();
+      await run(spy);
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  /** An answer is pressed with the form open; the read moves the row to the other group. */
+  const answerMovingTheRow = async (
+    while_: () => void,
+    read: unknown = BOTH_WAIT(),
+  ) => {
+    const put = deferred<unknown>();
+    const get = deferred<unknown>();
+    apiMock.put.mockReturnValue(put.promise);
+    apiMock.get.mockReturnValue(get.promise);
+    await userEvent.click(answerButton("Yes"));
+    while_();
+    await act(async () => put.resolve({}));
+    await act(async () => get.resolve(read));
+    await settled();
+  };
+
+  it("row 16: Not needed on a closed form puts the focus in its text area, once", async () => {
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Not needed"));
+    expect(document.activeElement).toBe(areaIn("Zz first"));
+  });
+
+  it("row 19: a form drawn again in the other group keeps its text and does not take the focus", async () => {
+    await withFormOpen(async (spy) => {
+      await answerMovingTheRow(() => {});
+      const waiting = screen.getByTestId("leads-to-waiting");
+      expect(
+        within(waiting).getByLabelText("Why is it not needed?"),
+      ).toBeTruthy();
+      expect(areaIn("Zz first").value).toBe("abc");
+      expect(document.activeElement).toBe(answerButton("Yes"));
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("row 20: it does not take the focus from an enabled element outside the block", async () => {
+    await withFormOpen(async (spy) => {
+      const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+      await answerMovingTheRow(() => elsewhere.focus());
+      expect(areaIn("Zz first").value).toBe("abc");
+      expect(document.activeElement).toBe(elsewhere);
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("row 21: with the focus lost, the pressed answer takes it and not the text area", async () => {
+    await withFormOpen(async (spy) => {
+      await answerMovingTheRow(() => blurAway());
+      expect(areaIn("Zz first").value).toBe("abc");
+      expect(document.activeElement).toBe(answerButton("Yes"));
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("row 22: Later on another row leaves the open form with its text and its focus alone", async () => {
+    await withFormOpen(async (spy) => {
+      const put = deferred<unknown>();
+      apiMock.put.mockReturnValue(put.promise);
+      await userEvent.click(inRow("Zz second", "Later"));
+      await act(async () =>
+        put.resolve(
+          acting(
+            [COMPANY_Q],
+            [
+              link(1, "Zz first"),
+              link(2, "Zz second", {
+                ...WAITS,
+                decision: decided("later"),
+              }),
+            ],
+          ),
+        ),
+      );
+      await settled();
+      expect(areaIn("Zz first").value).toBe("abc");
+      expect(document.activeElement).toBe(
+        within(rowOf("Zz second")).getByRole("button", { name: "Bring back" }),
+      );
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("row 23: a read that says closed draws no form and gives the focus to the title", async () => {
+    await withFormOpen(async (spy) => {
+      await answerMovingTheRow(
+        () => {},
+        acting([COMPANY_Q], ROW_LINKS(), { closed: true, can_act: false }),
+      );
+      expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: TITLE }),
+      );
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("row 24: Not needed on another row moves the one form there and focuses its text area", async () => {
+    await withFormOpen(async () => {
+      await userEvent.click(inRow("Zz second", "Not needed"));
+      expect(screen.getAllByLabelText("Why is it not needed?")).toHaveLength(1);
+      expect(document.activeElement).toBe(areaIn("Zz second"));
+    });
+  });
+
+  it("row 25: Not needed on a row whose form is open moves nothing", async () => {
+    await withFormOpen(async (spy) => {
+      const button = inRow("Zz first", "Not needed");
+      await userEvent.click(button);
+      expect(document.activeElement).toBe(button);
+      expect(areaIn("Zz first").value).toBe("abc");
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("row 25, later: a press on an open form leaves no request behind for a form drawn again", async () => {
+    await withFormOpen(async (spy) => {
+      await userEvent.click(inRow("Zz first", "Not needed"));
+      await answerMovingTheRow(() => blurAway());
+      expect(areaIn("Zz first").value).toBe("abc");
+      expect(document.activeElement).toBe(answerButton("Yes"));
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  it("guard: exactly four places in the two sources call focus", () => {
+    const callsOf = (file: string) =>
+      readFileSync(`${DIR}${file}`, "utf8")
+        .split("\n")
+        .filter((line) => line.includes(".focus(")).length;
+    expect(callsOf("PracticeLeadsTo.tsx")).toBe(3);
+    expect(callsOf("PracticeLeadsToLinks.tsx")).toBe(1);
+    expect(readFileSync(`${DIR}PracticeLeadsToLinks.tsx`, "utf8")).toContain(
+      "if (asked.current()) area.current?.focus();",
     );
   });
 });
