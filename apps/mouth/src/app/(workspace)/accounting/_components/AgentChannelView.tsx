@@ -69,7 +69,9 @@ function InvoiceRow({ invoice }: { invoice: AgentChannelInvoice }) {
             {invoice.invoice_number}
           </span>
           <span className="block text-xs text-[var(--cc-tx-2)]">
-            {invoice.client_name} · {ccShort(invoice.issued_on)}
+            {[invoice.client_name, ccShort(invoice.issued_on)]
+              .filter((part) => part !== "")
+              .join(" · ")}
           </span>
         </span>
         <span className="flex items-center gap-3 text-sm tabular-nums">
@@ -167,9 +169,8 @@ export function AgentChannelView({
     onRetry();
   };
 
-  const failed =
-    (data === null && status === "failed") ||
-    (rows.length === 0 && rowsStatus === "failed");
+  // either load failing is shown, whatever data was kept from an earlier success
+  const failed = status === "failed" || rowsStatus === "failed";
   const loading =
     !failed &&
     ((data === null && status === "loading") ||
