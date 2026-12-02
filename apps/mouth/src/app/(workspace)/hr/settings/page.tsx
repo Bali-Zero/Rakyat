@@ -17,6 +17,7 @@ import type {
   PracticeGroupId,
 } from "@/types/hr";
 import { Money } from "@balizero/core";
+import { EditorialSettings } from "./_components/editorial-settings";
 
 /** Dashboard panel recipe — mirrors the day/dark-aware Kita surfaces. */
 const PANEL: React.CSSProperties = {
@@ -189,15 +190,17 @@ export default function HRSettingsPage() {
 
   return (
     <div className="space-y-6">
+      <EditorialSettings />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[var(--bz-text-1)]">
             Bonus Rate Configuration
           </h1>
           <p className="mt-1 text-sm text-[var(--bz-text-2)]">
-            New visas earn their bonus when staff upload the Electronic Visa. KITAS
-            renewals earn it when staff upload the renewed IMK. Other services
-            earn theirs at final delivery. Review missing rates on the Bonuses page.
+            New visas earn their bonus when staff upload the Electronic Visa.
+            KITAS renewals earn it when staff upload the renewed IMK. Other
+            services earn theirs at final delivery. Review missing rates on the
+            Bonuses page.
           </p>
         </div>
         <button
@@ -330,8 +333,8 @@ export default function HRSettingsPage() {
                     <p className="text-sm text-[var(--bz-text-1)]">
                       No tax rate yet.
                       <span className="block text-xs text-[var(--bz-text-2)]">
-                        Set a rate for future tax services. Review earned services
-                        awaiting a rate on the Bonuses page.
+                        Set a rate for future tax services. Review earned
+                        services awaiting a rate on the Bonuses page.
                       </span>
                     </p>
                   </div>
