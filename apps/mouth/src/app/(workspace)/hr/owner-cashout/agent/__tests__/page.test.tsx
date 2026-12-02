@@ -237,17 +237,33 @@ describe("the agent margin page", () => {
     ).toEqual([]);
   });
 
-  it("stacks on a phone: the row grid is two columns with labelled cells, no fixed width", async () => {
+  it("stacks while the page itself is narrow: the row grid is two columns with labelled cells, no fixed width", async () => {
     getAgentMargin.mockResolvedValue(data());
-    render(<AgentMarginPage />);
+    const { container } = render(<AgentMarginPage />);
     const r = (await screen.findAllByTestId("agent-row"))[0];
     const grid = r.firstElementChild as HTMLElement;
+    expect(container.firstElementChild).toHaveClass("@container");
     expect(grid).toHaveClass(
       "grid-cols-2",
-      "md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(0,1fr))]",
+      "@min-[46rem]:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(6.5rem,1fr))]",
     );
     expect(within(r).getAllByText("Paid").length).toBeGreaterThan(0);
     expect(r.outerHTML).not.toMatch(/min-w-\[\d+px\]|w-\[\d{3,}px\]/);
+  });
+
+  it("keeps the week's date on one line and fits the totals to the page width", async () => {
+    getAgentMargin.mockResolvedValue(data());
+    render(<AgentMarginPage />);
+    const header = (await screen.findAllByTestId("agent-week"))[0]
+      .firstElementChild as HTMLElement;
+    expect(header).toHaveClass("flex-wrap");
+    expect(header.firstElementChild).toHaveClass(
+      "shrink-0",
+      "whitespace-nowrap",
+    );
+    expect(screen.getByTestId("agent-totals")).toHaveClass(
+      "grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))]",
+    );
   });
 
   it("says when the agent is not set up, in plain words", async () => {

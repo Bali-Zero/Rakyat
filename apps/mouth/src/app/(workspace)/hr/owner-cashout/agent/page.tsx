@@ -23,7 +23,7 @@ const PANEL: React.CSSProperties = {
 
 const DEFAULT_WEEKS = 8;
 const GRID =
-  "grid grid-cols-2 gap-x-3 gap-y-1 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(0,1fr))] md:gap-y-0";
+  "grid grid-cols-2 gap-x-3 gap-y-1 @min-[46rem]:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(6.5rem,1fr))] @min-[46rem]:gap-y-0";
 
 const DAY_MS = 86_400_000;
 
@@ -54,7 +54,9 @@ function Total({
   return (
     <div className="border rounded-xl p-4" style={PANEL}>
       <div className="text-xs text-[var(--bz-text-2)] mb-1">{label}</div>
-      <div className="text-xl font-bold text-[var(--bz-text-1)]">{value}</div>
+      <div className="min-w-0 break-words text-xl font-bold text-[var(--bz-text-1)]">
+        {value}
+      </div>
       {sub && <div className="text-xs text-[var(--bz-text-3)] mt-1">{sub}</div>}
     </div>
   );
@@ -69,10 +71,12 @@ function Cell({
 }) {
   return (
     <div className="min-w-0">
-      <span className="block text-xs text-[var(--bz-text-3)] md:hidden">
+      <span className="block text-xs text-[var(--bz-text-3)] @min-[46rem]:hidden">
         {label}
       </span>
-      <span className="tabular-nums md:block md:text-right">{children}</span>
+      <span className="tabular-nums @min-[46rem]:block @min-[46rem]:text-right">
+        {children}
+      </span>
     </div>
   );
 }
@@ -92,10 +96,10 @@ function RowView({ row }: { row: OwnerAgentRow }) {
       }}
     >
       <div className={GRID}>
-        <div className="col-span-2 min-w-0 font-medium break-words md:col-span-1">
+        <div className="col-span-2 min-w-0 font-medium break-words @min-[46rem]:col-span-1">
           {row.client_name}
         </div>
-        <div className="col-span-2 min-w-0 text-[var(--bz-text-2)] break-words md:col-span-1">
+        <div className="col-span-2 min-w-0 text-[var(--bz-text-2)] break-words @min-[46rem]:col-span-1">
           {row.process}
         </div>
         <Cell label="Paid">
@@ -140,13 +144,13 @@ function WeekCard({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 p-4 text-left"
+        className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 p-4 text-left"
       >
-        <span className="flex items-center gap-2 font-semibold text-[var(--bz-text-1)]">
+        <span className="flex shrink-0 items-center gap-2 whitespace-nowrap font-semibold text-[var(--bz-text-1)]">
           {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           Week of {week.week_start}
         </span>
-        <span className="min-w-0 break-words text-right text-sm text-[var(--bz-text-2)]">
+        <span className="min-w-0 break-words text-sm text-[var(--bz-text-2)]">
           {week.totals.count} {week.totals.count === 1 ? "client" : "clients"} ·
           margin <Money value={week.totals.margin_idr} />
           {week.received_idr !== undefined && (
@@ -163,7 +167,7 @@ function WeekCard({
       {open && (
         <div>
           <div
-            className={`hidden md:grid px-4 pb-2 text-xs uppercase text-[var(--bz-text-2)] ${GRID}`}
+            className={`hidden @min-[46rem]:grid px-4 pb-2 text-xs uppercase text-[var(--bz-text-2)] ${GRID}`}
             aria-hidden="true"
           >
             <span>Client</span>
@@ -240,7 +244,7 @@ function AgentMarginInner() {
       : undefined;
 
   return (
-    <div className="space-y-6">
+    <div className="@container space-y-6">
       <div>
         <Link
           href="/hr/owner-cashout"
@@ -303,7 +307,7 @@ function AgentMarginInner() {
       {data && totals && (
         <>
           <div
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-3"
             data-testid="agent-totals"
           >
             <Total
