@@ -128,32 +128,34 @@ export function ReconciliationTabs({
       >
         Money out <CcGlyph name="arrow" className="h-3.5 w-3.5" />
       </button>
-      <span aria-hidden="true" className="flex-1" />
-      <div
-        data-testid="cc-tab-tail"
-        className="ml-auto flex min-w-0 max-w-full items-center gap-1.5"
-      >
-        {agentLabel !== null && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={active === "agent"}
-            data-testid="cc-tab-agent"
-            onClick={() => onSelect("agent")}
-            className={`${TAB_BASE} !h-auto !min-h-[42px] min-w-0 max-w-full py-1.5 text-left text-[var(--cc-tx-2)] [overflow-wrap:anywhere] ${active === "agent" ? DONE_ACTIVE : ""}`}
+      {agentLabel !== null && (
+        <>
+          <span aria-hidden="true" className="flex-1" />
+          <div
+            data-testid="cc-tab-tail"
+            className="ml-auto flex min-w-0 max-w-full items-center gap-1.5"
           >
-            {agentLabel}
-            {agentCount !== null && (
-              <span
-                data-testid="cc-count-agent"
-                className="shrink-0 whitespace-nowrap font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"
-              >
-                {agentCount}
-              </span>
-            )}
-          </button>
-        )}
-      </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={active === "agent"}
+              data-testid="cc-tab-agent"
+              onClick={() => onSelect("agent")}
+              className={`${TAB_BASE} !h-auto !min-h-[42px] min-w-0 max-w-full py-1.5 text-left text-[var(--cc-tx-2)] [overflow-wrap:anywhere] ${active === "agent" ? DONE_ACTIVE : ""}`}
+            >
+              {agentLabel}
+              {agentCount !== null && (
+                <span
+                  data-testid="cc-count-agent"
+                  className="shrink-0 whitespace-nowrap font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"
+                >
+                  {agentCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -40,6 +40,16 @@ import { useWriteLock } from "./useWriteLock";
 // The whole waiting list is loaded, not the newest page: counts per company must be complete.
 const INBOX_LIMIT = 1000;
 
+/** The transfer after this one in the list, the first after the last; none when it is alone or gone. */
+const followingTransfer = (
+  rows: ReconciliationInboxItem[],
+  txnId: number,
+): number | null => {
+  const index = rows.findIndex((row) => row.txn_id === txnId);
+  if (index === -1 || rows.length < 2) return null;
+  return rows[(index + 1) % rows.length].txn_id;
+};
+
 // Historical mode box: the warning edge says the mode is on; off, it sits on the hairline.
 const HISTORICAL_BOX =
   "flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm text-[var(--cc-tx)]";
@@ -98,6 +108,8 @@ export function ReconciliationInbox({
   } | null>(null);
   const [version, setVersion] = useState(0);
   const loadReq = useRef(0);
+  // The list as last shown: a write that ends after a reload still finds the row that follows.
+  const rowsRef = useRef<ReconciliationInboxItem[]>([]);
   const candReq = useRef(0);
   const {
     data: done,
@@ -144,7 +156,7 @@ export function ReconciliationInbox({
 
   const afterWrite = (txnId: number) => {
     setSettling(true);
-    setSelectedTxn(rows.length > 1 ? nextTransfer(txnId) : null);
+    setSelectedTxn(followingTransfer(rowsRef.current, txnId));
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
     setVersion((v) => v + 1);
     refreshAfterWrite();
@@ -220,11 +232,11 @@ export function ReconciliationInbox({
       : null;
   const activeSituation = opened ? situationForLight(opened.light) : null;
   const openedId = opened?.txn_id ?? null;
-
-  const nextTransfer = (txnId: number) => {
-    const index = rows.findIndex((row) => row.txn_id === txnId);
-    return rows[(index + 1) % rows.length].txn_id;
-  };
+  const openedLight = opened ? normalizeLight(opened.light) : null;
+  const openedSuggestion = opened?.suggestion?.invoice_id ?? null;
+  useEffect(() => {
+    rowsRef.current = rows;
+  });
 
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem) => {
@@ -277,6 +289,8 @@ export function ReconciliationInbox({
     [error],
   );
 
+  // A reload can change the open transfer's light or its suggestion: the candidates and the
+  // default pick are read again, so the panel never keeps the answer of an earlier state.
   useEffect(() => {
     if (opened) void loadCandidates(opened);
     else {
@@ -286,7 +300,7 @@ export function ReconciliationInbox({
       setCandLoading(false);
       setCandFailed(false);
     }
-  }, [openedId, loadCandidates]);
+  }, [openedId, openedLight, openedSuggestion, loadCandidates]);
 
   const sendClassification = (
     txnId: number,
@@ -512,7 +526,7 @@ export function ReconciliationInbox({
           onLink={link}
           onSkip={() => {
             if (!lock.isFree()) return;
-            setSelectedTxn(nextTransfer(opened.txn_id));
+            setSelectedTxn(followingTransfer(rows, opened.txn_id));
           }}
           onClassify={(reason, setAside) =>
             sendClassification(opened.txn_id, reason, setAside)

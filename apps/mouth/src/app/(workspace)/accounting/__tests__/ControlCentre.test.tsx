@@ -1032,6 +1032,9 @@ describe("Accounting control centre", () => {
     renderCentre();
     const dayone = await screen.findByTestId("cc-dayone");
     expect(dayone).toHaveTextContent("Upload this morning’s bank statement");
+    expect(dayone).toHaveTextContent("Once it is in, open To do to review your incoming transfers.");
+    expect(dayone).toHaveTextContent("You are done when your to-do list is empty.");
+    expect(dayone).not.toHaveTextContent(/\btabs?\b/i);
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Upload statement" }),

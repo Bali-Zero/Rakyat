@@ -11,7 +11,7 @@ import {
   OCTOBER_PERIOD,
   SINCE_NOVEMBER,
 } from "../_components/accountingPeriod";
-import { inboxItem } from "./fixtures";
+import { candidate, inboxItem } from "./fixtures";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -173,6 +173,154 @@ describe("the agent's tab on the accounting page", () => {
     fireEvent.click(screen.getByTestId("cc-tab-todo"));
     expect(screen.getByTestId("inbox-row-5")).toBeInTheDocument();
     expect(screen.getByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("keeps the transfer that opened by itself across the agent's tab when a reload brings an earlier row", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    const waiting = inboxItem({ txn_id: 7 });
+    const earlier = inboxItem({ txn_id: 5, light: "green" });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD ? [earlier, waiting] : [waiting],
+    );
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    expect(await screen.findByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true");
+    fireEvent.click(await screen.findByTestId("cc-tab-agent"));
+    expect(await screen.findByTestId("cc-agent")).toBeVisible();
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^2$/));
+    fireEvent.click(screen.getByTestId("cc-tab-todo"));
+    expect(screen.getByTestId("inbox-row-5")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("reads the candidates again when a reload changes the open transfer's light, and drops the earlier pick", async () => {
+    const suggested = candidate({
+      invoice_id: 11,
+      invoice_number: "INV-000000-00011",
+      invoice_amount_idr: 500000,
+    });
+    const green = inboxItem({ txn_id: 1, amount_idr: 500000, light: "green", open_candidates: 1, suggestion: suggested });
+    const yellow = inboxItem({ txn_id: 1, amount_idr: 500000, light: "yellow", open_candidates: 2 });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD ? [yellow] : [green],
+    );
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [suggested], recorded_candidates: [],
+    }));
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-confirm");
+    expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-choose"));
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const radios = screen.getAllByRole("radio");
+      for (const radio of radios) expect(radio).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
+    });
+  });
+
+  it("follows the suggestion when a reload gives the open transfer another one", async () => {
+    const before = candidate({ invoice_id: 11, invoice_number: "INV-000000-00011", invoice_amount_idr: 500000 });
+    const after = candidate({ invoice_id: 12, invoice_number: "INV-000000-00012", invoice_amount_idr: 500000 });
+    const row = (suggestion: typeof before) =>
+      inboxItem({ txn_id: 1, amount_idr: 500000, light: "green", open_candidates: 1, suggestion });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD ? [row(after)] : [row(before)],
+    );
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [before, after], recorded_candidates: [],
+    }));
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    const panel = await screen.findByTestId("cc-opened");
+    await waitFor(() => expect(panel).toHaveTextContent("INV-000000-00011"));
+    expect(panel).not.toHaveTextContent("INV-000000-00012");
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const fresh = screen.getByTestId("cc-opened");
+      expect(fresh).toHaveTextContent("INV-000000-00012");
+      expect(fresh).not.toHaveTextContent("INV-000000-00011");
+    });
+    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+  });
+
+  it("turns a suggested payment into a link when a reload finds its invoice already marked paid", async () => {
+    const invoice = candidate({ invoice_id: 11, invoice_number: "INV-000000-00011", invoice_amount_idr: 500000 });
+    const row = (light: "green" | "recorded") =>
+      inboxItem({
+        txn_id: 1,
+        amount_idr: 500000,
+        light,
+        open_candidates: light === "green" ? 1 : 0,
+        recorded_candidates: light === "recorded" ? 1 : 0,
+        suggestion: invoice,
+      });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD ? [row("recorded")] : [row("green")],
+    );
+    api.getMatchCandidates
+      .mockResolvedValueOnce({ txn_id: 1, transfer_amount_idr: 500000, candidates: [invoice], recorded_candidates: [] } as never)
+      .mockResolvedValue({ txn_id: 1, transfer_amount_idr: 500000, candidates: [], recorded_candidates: [invoice] } as never);
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Confirm payment" })).toBeNull();
+    expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-link");
+  });
+
+  it("opens the first row when the only transfer was answered and comes back behind another", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    const only = inboxItem({ txn_id: 7, light: "red" });
+    const first = inboxItem({ txn_id: 5, light: "red" });
+    api.getReconciliationInbox.mockResolvedValueOnce([only]).mockResolvedValue([first, only]);
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [], recorded_candidates: [],
+    }));
+    api.setAsideTransaction.mockResolvedValue({} as never);
+    renderInbox();
+    fireEvent.click(await screen.findByRole("radio", { name: "Money of AGENT's clients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(7, "Client of AGENT"));
+    expect(await screen.findByTestId("inbox-row-5")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("inbox-row-7")).not.toHaveAttribute("aria-current", "true");
+  });
+
+  it("opens the row that follows in the list as it stands when the write ends", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    const red = (txn_id: number) => inboxItem({ txn_id, light: "red" });
+    let landReload!: (rows: ReturnType<typeof inboxItem>[]) => void;
+    const heldReload = new Promise<ReturnType<typeof inboxItem>[]>((resolve) => {
+      landReload = resolve;
+    });
+    let endWrite!: () => void;
+    const heldWrite = new Promise<never>((resolve) => {
+      endWrite = () => resolve({} as never);
+    });
+    api.getReconciliationInbox
+      .mockResolvedValueOnce([red(6), red(7), red(8)])
+      .mockReturnValueOnce(heldReload)
+      .mockResolvedValue([red(9), red(8)]);
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [], recorded_candidates: [],
+    }));
+    api.setAsideTransaction.mockResolvedValueOnce({} as never).mockReturnValueOnce(heldWrite);
+    renderInbox();
+    fireEvent.click(await screen.findByRole("radio", { name: "Money of AGENT's clients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(screen.getByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true"));
+    fireEvent.click(await screen.findByRole("radio", { name: "Money of AGENT's clients" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Set aside for AGENT" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledTimes(2));
+    await act(async () => landReload([red(7), red(9), red(8)]));
+    expect(screen.getByTestId("inbox-row-9")).toBeInTheDocument();
+    await act(async () => endWrite());
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-7")).toBeNull());
+    expect(screen.getByTestId("inbox-row-9")).toHaveAttribute("aria-current", "true");
   });
 
   it("opens the following transfer after setting aside a middle row", async () => {
