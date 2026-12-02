@@ -36,14 +36,21 @@ const good = () => ({ questions: [question()], links: [link()] });
 type Mutable = Record<string, unknown>;
 
 describe("parsePracticeLeadsTo", () => {
-  it("accepts the good shape and returns it", () => {
-    expect(parsePracticeLeadsTo(good())).toEqual(good());
+  it("accepts the good shape and returns it, with the keys an older API does not send filled in", () => {
+    expect(parsePracticeLeadsTo(good())).toEqual({
+      questions: good().questions,
+      links: [{ ...link(), decision: null }],
+      closed: false,
+      can_act: false,
+    });
   });
 
   it("accepts two empty lists", () => {
     expect(parsePracticeLeadsTo({ questions: [], links: [] })).toEqual({
       questions: [],
       links: [],
+      closed: false,
+      can_act: false,
     });
   });
 
@@ -154,5 +161,80 @@ describe("parsePracticeLeadsTo", () => {
 
   it("refuses a link that is not an object", () => {
     expect(parsePracticeLeadsTo({ questions: [], links: [null] })).toBeNull();
+  });
+
+  describe("closed, can_act and decision", () => {
+    const decision = () => ({
+      state: "not_needed",
+      reason: "Zz reason",
+      decided_by: "zz@example.test",
+      decided_at: "2026-12-02T12:00:00+00:00",
+    });
+
+    it("accepts the three keys present and right", () => {
+      const body = { ...good(), closed: true, can_act: true } as Mutable;
+      (body.links as Mutable[])[0].decision = decision();
+      const read = parsePracticeLeadsTo(body);
+      expect(read?.closed).toBe(true);
+      expect(read?.can_act).toBe(true);
+      expect(read?.links[0].decision).toEqual(decision());
+    });
+
+    it("accepts a later with a reason or without one, and a null decision", () => {
+      for (const later of [
+        { ...decision(), state: "later", reason: null },
+        { ...decision(), state: "later" },
+      ]) {
+        const body = good() as Mutable;
+        (body.links as Mutable[])[0].decision = later;
+        expect(parsePracticeLeadsTo(body)).not.toBeNull();
+      }
+      const body = good() as Mutable;
+      (body.links as Mutable[])[0].decision = null;
+      expect(parsePracticeLeadsTo(body)?.links[0].decision).toBeNull();
+    });
+
+    it("takes closed and can_act as false when the keys are absent", () => {
+      const read = parsePracticeLeadsTo(good());
+      expect(read?.closed).toBe(false);
+      expect(read?.can_act).toBe(false);
+    });
+
+    it.each([
+      ["closed", "yes"],
+      ["closed", 1],
+      ["closed", null],
+      ["can_act", "yes"],
+      ["can_act", 0],
+      ["can_act", null],
+    ])("refuses a top-level %s of the wrong shape: %j", (field, value) => {
+      const body = good() as Mutable;
+      body[field] = value;
+      expect(parsePracticeLeadsTo(body)).toBeNull();
+    });
+
+    it.each([
+      ["a state outside the two", { state: "done" }],
+      ["a state that is not text", { state: 1 }],
+      ["a not_needed without a reason", { reason: null }],
+      ["a reason that is not text", { reason: 5 }],
+      ["a decided_by that is not text", { decided_by: 1 }],
+      ["a missing decided_by", { decided_by: undefined }],
+      ["a decided_at that is not text", { decided_at: 1 }],
+      ["a missing decided_at", { decided_at: undefined }],
+    ])("refuses a decision with %s", (_name, change) => {
+      const body = good() as Mutable;
+      (body.links as Mutable[])[0].decision = { ...decision(), ...change };
+      expect(parsePracticeLeadsTo(body)).toBeNull();
+    });
+
+    it.each([["x"], [5], [[]], [true]])(
+      "refuses a decision that is not an object or null: %j",
+      (value) => {
+        const body = good() as Mutable;
+        (body.links as Mutable[])[0].decision = value;
+        expect(parsePracticeLeadsTo(body)).toBeNull();
+      },
+    );
   });
 });
