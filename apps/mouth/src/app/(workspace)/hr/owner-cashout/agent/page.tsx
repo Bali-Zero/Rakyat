@@ -30,7 +30,9 @@ const DAY_MS = 86_400_000;
 /** Today in UTC and eight weeks before it: the endpoint's own default on the server's clock. */
 function defaultPeriod(): { from: string; to: string } {
   const to = new Date().toISOString().slice(0, 10);
-  const from = new Date(Date.parse(`${to}T00:00:00Z`) - DEFAULT_WEEKS * 7 * DAY_MS)
+  const from = new Date(
+    Date.parse(`${to}T00:00:00Z`) - DEFAULT_WEEKS * 7 * DAY_MS,
+  )
     .toISOString()
     .slice(0, 10);
   return { from, to };
@@ -47,7 +49,7 @@ function Total({
 }: {
   label: string;
   value: React.ReactNode;
-  sub?: string;
+  sub?: React.ReactNode;
 }) {
   return (
     <div className="border rounded-xl p-4" style={PANEL}>
@@ -144,9 +146,18 @@ function WeekCard({
           {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           Week of {week.week_start}
         </span>
-        <span className="text-sm text-[var(--bz-text-2)]">
+        <span className="min-w-0 break-words text-right text-sm text-[var(--bz-text-2)]">
           {week.totals.count} {week.totals.count === 1 ? "client" : "clients"} ·
           margin <Money value={week.totals.margin_idr} />
+          {week.received_idr !== undefined && (
+            <>
+              {" "}
+              ·{" "}
+              <span data-testid="agent-week-received">
+                Received <Money value={week.received_idr} />
+              </span>
+            </>
+          )}
         </span>
       </button>
       {open && (
@@ -178,8 +189,14 @@ function AgentMarginInner() {
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   // Each answer carries the period it was asked for, so nothing of another period is shown.
-  const [result, setResult] = useState<{ key: string; data: OwnerAgentMargin } | null>(null);
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [result, setResult] = useState<{
+    key: string;
+    data: OwnerAgentMargin;
+  } | null>(null);
+  const [failure, setFailure] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const valid = Boolean(from && to && from <= to);
   const key = `${from}|${to}`;
 
@@ -213,6 +230,10 @@ function AgentMarginInner() {
   const loading = valid && !data && !error;
 
   const totals = data?.totals;
+  const received = data?.received;
+  const difference =
+    totals && received ? totals.total_income_idr - received.total_idr : 0;
+  const gaps = data?.bank_gaps ?? [];
   const percent =
     totals && totals.total_income_idr > 0
       ? `${((totals.margin_idr / totals.total_income_idr) * 100).toFixed(1)}% of paid`
@@ -302,7 +323,51 @@ function AgentMarginInner() {
               value={<Money value={totals.margin_idr} />}
               sub={percent}
             />
+            {received && totals && (
+              <Total
+                label="Received on the bank"
+                value={<Money value={received.total_idr} />}
+                sub={
+                  <>
+                    Sheet says paid <Money value={totals.total_income_idr} /> ·
+                    difference {difference > 0 ? "+" : ""}
+                    <Money value={difference} />
+                  </>
+                }
+              />
+            )}
           </div>
+
+          {received && (
+            <p
+              data-testid="agent-bank-days"
+              className="min-w-0 break-words text-sm text-[var(--bz-text-2)]"
+            >
+              Bank days {received.days_from} – {received.days_to}:{" "}
+              {received.set_aside_count} transfers set aside,{" "}
+              {received.invoices_paid_count} invoice payments.
+              {data.channel_configured === false &&
+                " Invoices of the agent's clients are not counted: the team is not set."}
+            </p>
+          )}
+
+          {gaps.length > 0 && (
+            <div
+              data-testid="agent-bank-gaps"
+              className="min-w-0 break-words text-sm text-[var(--state-warning)]"
+            >
+              The bank side is incomplete:
+              <ul className="mt-1 space-y-0.5">
+                {gaps.map((gap) => (
+                  <li key={gap.company_name}>
+                    {gap.data_through
+                      ? `${gap.company_name}: bank data through ${gap.data_through}`
+                      : `${gap.company_name}: no statement`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {data.weeks.length === 0 ? (
             <p className="text-sm text-[var(--bz-text-2)]">

@@ -160,6 +160,7 @@ async def test_agent_margin_is_404_with_a_code_when_unconfigured():
     with patch("backend.app.routers.hr_owner_cashout.settings") as s:
         s.owner_agent_cashout_marker = None
         s.owner_agent_label = None
+        s.owner_agent_team_emails = None
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             r = await client.get(AGENT)
     assert r.status_code == 404
@@ -177,6 +178,7 @@ async def test_agent_margin_passes_the_settings_and_the_dates():
     ):
         s.owner_agent_cashout_marker = " (AGENT) "
         s.owner_agent_label = "Agent"
+        s.owner_agent_team_emails = None
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             r = await client.get(AGENT, params={"date_from": "2026-01-01", "date_to": "2026-02-01"})
     assert r.status_code == 200
@@ -197,6 +199,7 @@ async def test_agent_margin_defaults_to_the_last_eight_weeks():
     ):
         s.owner_agent_cashout_marker = "(AGENT)"
         s.owner_agent_label = None
+        s.owner_agent_team_emails = None
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             r = await client.get(AGENT)
     assert r.status_code == 200
@@ -223,6 +226,42 @@ async def test_agent_margin_refuses_bad_dates(params):
     with patch("backend.app.routers.hr_owner_cashout.settings") as s:
         s.owner_agent_cashout_marker = "(AGENT)"
         s.owner_agent_label = None
+        s.owner_agent_team_emails = None
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             r = await client.get(AGENT, params=params)
     assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_agent_margin_passes_the_team_from_settings():
+    app = make_app("zero@balizero.com")
+    repo = AsyncMock(return_value=AGENT_RESULT)
+    with (
+        patch("backend.app.routers.hr_owner_cashout.settings") as s,
+        patch("backend.services.hr.owner_cashout.repository.get_agent_margin", new=repo),
+    ):
+        s.owner_agent_cashout_marker = "(AGENT)"
+        s.owner_agent_label = None
+        s.owner_agent_team_emails = " Team-A@Example.Test, team-b@example.test "
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get(AGENT)
+    assert r.status_code == 200
+    assert repo.await_args.kwargs["team"] == frozenset(
+        {"team-a@example.test", "team-b@example.test"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_agent_margin_passes_an_empty_team_when_unset():
+    app = make_app("zero@balizero.com")
+    repo = AsyncMock(return_value=AGENT_RESULT)
+    with (
+        patch("backend.app.routers.hr_owner_cashout.settings") as s,
+        patch("backend.services.hr.owner_cashout.repository.get_agent_margin", new=repo),
+    ):
+        s.owner_agent_cashout_marker = "(AGENT)"
+        s.owner_agent_label = None
+        s.owner_agent_team_emails = None
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            await client.get(AGENT)
+    assert repo.await_args.kwargs["team"] == frozenset()
