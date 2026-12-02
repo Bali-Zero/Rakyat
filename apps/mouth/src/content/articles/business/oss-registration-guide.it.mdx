@@ -76,22 +76,30 @@ ogImage: "/static/insights/business/oss-registration-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "340641ed8b1933883d1d11d130635eba894958182a3b94096a5a6d36d529cc2f"
+source_sha256: "a97aff316a47b1af5483b8b1b56be702fde3b389e4f3d8cdce451d9c79396f42"
 ---
 
-# Sistema OSS: Iscrizione Online alle Attività Commerciali Semplificata 2026
+import {
+  JourneyMap,
+  InfoCard,
+  Checklist,
+  ComparisonTable,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-OSS (Online Single Submission) è la piattaforma online integrata dell'Indonesia per tutte le iscrizioni commerciali e i permessi. È il tuo punto di riferimento unico per NIB, licenze aziendali e permessi operativi.
+# Sistema OSS: Registrazione Aziendale Online Semplificata 2026
+
+OSS (Online Single Submission) è la piattaforma online integrata dell'Indonesia per tutte le registrazioni aziendali e le autorizzazioni. È il tuo punto unico per NIB, licenze aziendali e permessi operativi.
 
 <InfoCard variant="warning" title="Aggiornamento 2026 (Fonte: oss.go.id)">
 **PP 28/2025 - Nuove Regole di Licensing:**
 
 Il Regolamento Governativo 28/2025 è pienamente implementato nel sistema OSS-RBA dal 2025:
 
-1. **Risk-Based Approach potenziato** - Classificazione del rischio più granulare per i codici KBLI
+1. **Risk-Based Approach potenziato** - Classificazione del rischio più granulare per KBLI codes
 2. **Integrazione inter-ministeriale** - Connessione diretta con BKPM, Kemenkumham, DJP
 3. **Tempi ridotti** - Obiettivo di elaborazione più rapida per attività a basso rischio
-4. **LKPM digitale** - Reporting degli investimenti completamente online
+4. **LKPM digitale** - Reporting investimenti completamente online
 
 **Nota Importante**: PP 28/2025 aggiorna ma non sostituisce completamente le regole precedenti. Alcune procedure specifiche del settore possono ancora richiedere approvazioni separate.
 
@@ -99,55 +107,55 @@ Il Regolamento Governativo 28/2025 è pienamente implementato nel sistema OSS-RB
 
 ## Cos'è OSS?
 
-OSS ha sostituito il vecchio sistema di visita a più uffici governativi. Ora, virtualmente tutti i permessi commerciali transitano attraverso questa singola piattaforma su **oss.go.id**.
+OSS ha sostituito il vecchio sistema che richiedeva di recarsi presso più uffici governativi. Ora, praticamente tutte le autorizzazioni aziendali passano attraverso questa unica piattaforma su **oss.go.id**.
 
-### Evoluzione dell'OSS
+### Evoluzione di OSS
 
-| Versione     | Periodo       | Caratteristiche Principali                        |
-| ------------- | ------------ | -------------------------------------------------- |
-| OSS 1.0       | 2018-2020    | Lancio iniziale                                    |
-| OSS 1.1       | 2020-2021    | Miglioramenti                                      |
-| **OSS RBA**   | 2021-Presente | Risk-Based Approach, sistema attuale               |
+| Versione    | Periodo      | Caratteristiche principali            |
+| ----------- | ------------ | ------------------------------------- |
+| OSS 1.0     | 2018-2020    | Lancio iniziale                       |
+| OSS 1.1     | 2020-2021    | Miglioramenti                         |
+| **OSS RBA** | 2021-Presente | Risk-Based Approach, sistema attuale |
 
 ---
 
-## Cosa Puoi Fare in OSS
+## Cosa puoi fare con OSS
 
 <ComparisonTable
-  title="Servizi OSS"
-  description="Cosa gestisce la piattaforma OSS"
+  title="OSS Services"
+  description="What the OSS platform handles"
   items={[
     {
-      name: "Iscrizione NIB",
+      name: "NIB Registration",
       values: {
-        Servizio: "Ottieni il tuo ID Aziendale",
-        "Livello di Rischio": "Tutti",
-        Tempistica: "Immediato-24 ore",
+        Service: "Get your Business ID",
+        "Risk Level": "All",
+        Timeline: "Instant-24 hours",
       },
       highlight: true,
     },
     {
       name: "Sertifikat Standar",
       values: {
-        Servizio: "Certificati standard",
-        "Livello di Rischio": "Medio",
-        Tempistica: "1-7 giorni",
+        Service: "Standard certificates",
+        "Risk Level": "Medium",
+        Timeline: "1-7 days",
       },
     },
     {
-      name: "Izin (Licenza Completa)",
+      name: "Izin (Full License)",
       values: {
-        Servizio: "Permessi operativi completi",
-        "Livello di Rischio": "Alto",
-        Tempistica: "7-30 giorni",
+        Service: "Full operational permits",
+        "Risk Level": "High",
+        Timeline: "7-30 days",
       },
     },
     {
-      name: "Reporting LKPM",
+      name: "LKPM Reporting",
       values: {
-        Servizio: "Report sugli investimenti",
-        "Livello di Rischio": "Tutti i PMA",
-        Tempistica: "Trimestrale",
+        Service: "Investment reports",
+        "Risk Level": "All PMA",
+        Timeline: "Quarterly",
       },
     },
   ]}
@@ -155,92 +163,92 @@ OSS ha sostituito il vecchio sistema di visita a più uffici governativi. Ora, v
 
 ---
 
-## Come Iscriversi
+## Come registrarsi
 
 <JourneyMap
-  title="Processo di Iscrizione OSS"
-  description="Guida passo dopo passo per utilizzare l'OSS"
-  estimatedTotal="2-4 ore"
+  title="OSS Registration Process"
+  description="Step-by-step guide to using OSS"
+  estimatedTotal="2-4 hours"
   steps={[
     {
       id: "prereq",
-      title: "Requisiti Preliminari",
-      description: "Avere questi documenti pronti prima di iniziare",
-      duration: "Prima",
+      title: "Prerequisites",
+      description: "Have these ready before starting",
+      duration: "Before",
       status: "required",
       documents: [
         "SK Kemenkumham",
-        "Azienda NPWP",
-        "Direttore NIK/Passaporto",
-        "Codici KBLI pianificati",
+        "Company NPWP",
+        "Director NIK/Passport",
+        "KBLI codes planned",
       ],
     },
     {
       id: "access",
-      title: "Accedi al Portale OSS",
-      description: "Vai su oss.go.id",
+      title: "Access OSS Portal",
+      description: "Go to oss.go.id",
       duration: "5 min",
       status: "required",
       tips: [
-        "Utilizza il browser Chrome",
-        "Disabilita i blocchi popup",
-        "Assicurati di avere una connessione internet stabile",
+        "Use Chrome browser",
+        "Disable popup blockers",
+        "Have stable internet",
       ],
     },
     {
       id: "account",
-      title: "Crea Account",
-      description: "Registrati come utente",
+      title: "Create Account",
+      description: "Register user account",
       duration: "15 min",
       status: "required",
       tips: [
-        "Utilizza l'email del direttore",
-        "Verifica il numero di telefono",
-        "Imposta una password forte",
+        "Use director's email",
+        "Verify phone number",
+        "Set strong password",
       ],
     },
     {
       id: "company",
-      title: "Collega l'Azienda",
-      description: "Connettiti alla tua azienda registrata",
+      title: "Link Company",
+      description: "Connect to your registered company",
       duration: "15 min",
       status: "required",
       tips: [
-        "Inserisci il numero AHU proveniente da SK Kemenkumham",
-        "Il sistema recupera automaticamente i dati aziendali",
+        "Enter AHU number from SK Kemenkumham",
+        "System pulls company data automatically",
       ],
     },
     {
       id: "kbli",
-      title: "Seleziona Codici KBLI",
-      description: "Scegli le attività commerciali",
+      title: "Select KBLI Codes",
+      description: "Choose business activities",
       duration: "30-60 min",
       status: "required",
       tips: [
-        "Seleziona tutti i codici rilevanti",
-        "Verifica i limiti di proprietà straniera",
-        "Il codice principale influisce sul livello di rischio",
+        "Select all relevant codes",
+        "Check foreign ownership limits",
+        "Primary code affects risk level",
       ],
-      warnings: ["Scegli con cura - le modifiche richiedono emendamenti"],
+      warnings: ["Choose carefully - changes require amendments"],
     },
     {
       id: "data",
-      title: "Completa l'Inserimento Dati",
-      description: "Compila tutti i campi richiesti",
+      title: "Complete Data Entry",
+      description: "Fill in all required fields",
       duration: "30-60 min",
       status: "required",
-      documents: ["Piano di investimento", "Proiezioni sul personale", "Dettagli dell'indirizzo"],
+      documents: ["Investment plan", "Employee projections", "Address details"],
     },
     {
       id: "submit",
-      title: "Invia e Ottieni NIB",
-      description: "Invia la richiesta e ricevi il NIB",
-      duration: "Immediato-24 ore",
+      title: "Submit & Get NIB",
+      description: "Submit and receive NIB",
+      duration: "Instant-24 hours",
       status: "final",
       tips: [
-        "Il NIB viene generato immediatamente per le attività a basso rischio",
-        "Scarica il certificato PDF",
-        "Salvalo per i tuoi archivi",
+        "NIB generated immediately for low risk",
+        "Download PDF certificate",
+        "Save for your records",
       ],
     },
   ]}
@@ -250,127 +258,99 @@ OSS ha sostituito il vecchio sistema di visita a più uffici governativi. Ora, v
 
 ## Risk-Based Approach (RBA)
 
-OSS utilizza un sistema basato sul rischio per determinare quali permessi ti sono necessari:
+OSS utilizza un sistema basato sul rischio per determinare quali autorizzazioni sono necessarie:
 
-<InfoCard variant="note" title="Come Viene Determinato il Rischio">
-I tuoi **codici KBLI** determinano il livello di rischio:
+<InfoCard variant="note" title="How Risk is Determined">
+I tuoi **KBLI codes** determinano il livello di rischio:
 
-- **Basso Rischio**: Attività base (consulenza, servizi IT) - Solo NIB
-- **Medio-Basso**: Alcuni requisiti di conformità necessari - NIB + Sertifikat Standar
-- **Medio-Alto**: Richiesta verifica - NIB + Sertifikat Standar + Ispezione
-- **Alto Rischio**: Licensing completo - NIB + Izin + Audit regolari
+- **Rischio basso**: Attività di base (consulenza, servizi IT) - solo NIB
+- **Medio-basso**: È necessaria una certa conformità - NIB + Sertifikat Standar
+- **Medio-alto**: È richiesta una verifica - NIB + Sertifikat Standar + Ispezione
+- **Rischio alto**: Licenza completa - NIB + Izin + Audit periodici
 
-Il sistema classifica automaticamente quando selezioni i tuoi codici KBLI.
+Il sistema classifica automaticamente l'attività quando selezioni i tuoi KBLI codes.
 
 </InfoCard>
 
 ---
 
-## Consigli per il Successo
+## Consigli per riuscire
 
 <Checklist
-  title="Consigli per il Successo OSS"
-  description="Rendi l'iscrizione all'OSS fluida"
+  title="OSS Success Tips"
+  description="Make your OSS registration smooth"
   persistKey="oss-tips-checklist"
   items={[
     {
       id: "browser",
-      label: "Utilizza Google Chrome",
-      description: "Altri browser potrebbero presentare problemi",
+      label: "Use Google Chrome",
+      description: "Other browsers may have issues",
       required: true,
       category: "technical",
     },
     {
       id: "popup",
-      label: "Disabilita i blocchi popup",
-      description: "Il sistema utilizza i popup per alcune funzioni",
+      label: "Disable popup blockers",
+      description: "System uses popups for some functions",
       required: true,
       category: "technical",
     },
     {
       id: "docs",
-      label: "Avere tutti i documenti pronti",
-      description: "Prepara i documenti prima di iniziare",
+      label: "Have all docs ready",
+      description: "Prepare documents before starting",
       required: true,
       category: "preparation",
     },
     {
       id: "kbli",
-      label: "Ricerca i codici KBLI prima",
-      description: "Sapere esattamente quali codici ti servono",
+      label: "Research KBLI codes first",
+      description: "Know exactly which codes you need",
       required: true,
       category: "preparation",
     },
     {
       id: "patience",
-      label: "Sii paziente con il sistema",
-      description: "OSS può essere lento o presentare bug",
+      label: "Be patient with system",
+      description: "OSS can be slow or buggy",
       required: false,
       category: "practical",
     },
     {
       id: "save",
-      label: "Salva frequentemente i progressi",
-      description: "Il sistema potrebbe scadere il tempo",
+      label: "Save progress frequently",
+      description: "System may timeout",
       required: true,
       category: "practical",
     },
   ]}
   categories={[
-    { id: "technical", label: "Tecnico", color: "purple" },
-    { id: "preparation", label: "Preparazione", color: "blue" },
-    { id: "practical", label: "Pratico", color: "green" },
+    { id: "technical", label: "Technical", color: "purple" },
+    { id: "preparation", label: "Preparation", color: "blue" },
+    { id: "practical", label: "Practical", color: "green" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Domande Frequenti
+## Domande comuni
 
 <AskZantara
-  context="Sistema OSS, online single submission, iscrizione commerciale, NIB, permessi"
-  placeholder="Chiedi su OSS..."
+  context="OSS system, online single submission, business registration, NIB, permits"
+  placeholder="Ask about OSS..."
   suggestedQuestions={[
-    "Perché non riesco ad accedere a OSS?",
-    "Come aggiungo i codici KBLI in seguito?",
-    "Cosa fare se OSS mostra dati aziendali errati?",
-    "Quanto tempo richiede l'approvazione?",
+    "Why can't I login to OSS?",
+    "How do I add KBLI codes later?",
+    "What if OSS shows wrong company data?",
+    "How long does approval take?",
   ]}
 />
 
 ---
 
-## Opinioni e Discussioni in Corso
+## Articoli correlati
 
-<InfoCard
-  variant="note"
-  title="⚠️ Nota: Questa sezione contiene OPINIONI e discussioni non ancora confermate ufficialmente"
->
-
-Informazioni basate su discussioni pubbliche e analisi di esperti. **Non
-confermate dal governo**.
-
-</InfoCard>
-
-### Possibili sviluppi OSS (OPINIONE)
-
-1. **OSS 3.0** - Si discute di una possibile nuova versione del sistema OSS con interfaccia migliorata e tempi di elaborazione più rapidi. Alcuni esperti prevedono il lancio nel 2026-2027. _Nessun annuncio ufficiale._
-
-2. **Integrazione internazionale** - C'è discussione su una possibile integrazione con sistemi di verifica identità internazionali per semplificare la registrazione di aziende straniere. _Solo speculazione._
-
-3. **KBLI automatico** - Si discute di un sistema di raccomandazione automatica dei codici KBLI basato sulla descrizione dell'attività. _In fase di studio._
-
-4. **App mobile OSS** - Alcuni ritengono che verrà lanciata un'app mobile ufficiale per gestire permessi e reporting da smartphone. _Non confermato._
-
-5. **Blockchain per documenti** - C'è discussione sull'uso di blockchain per la verifica e l'autenticazione dei documenti aziendali nel sistema OSS. _Discussione accademica._
-
-**Ricorda**: Per informazioni ufficiali, consulta sempre oss.go.id.
-
----
-
-## Articoli Correlati
-
-- [NIB Spiegato](/insights/business/nib-explained)
-- [Iscrizione PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Codici KBLI Spiegati](/kbli)
+- [NIB spiegato](/insights/business/nib-explained)
+- [Registrazione di PT PMA](/insights/business/foreign-company-incorporation-steps)
+- [KBLI codes spiegati](/kbli)

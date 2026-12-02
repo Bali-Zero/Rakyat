@@ -76,78 +76,86 @@ ogImage: "/static/insights/business/oss-registration-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "340641ed8b1933883d1d11d130635eba894958182a3b94096a5a6d36d529cc2f"
+source_sha256: "a97aff316a47b1af5483b8b1b56be702fde3b389e4f3d8cdce451d9c79396f42"
 ---
 
-# Sistem OSS: Pendaftaran Bisnis Online yang Mudah 2026
+import {
+  JourneyMap,
+  InfoCard,
+  Checklist,
+  ComparisonTable,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-OSS (Online Single Submission) adalah platform online terintegrasi Indonesia untuk semua pendaftaran bisnis dan izin. Ini adalah satu-satunya tempat Anda untuk NIB, lisensi bisnis, dan izin operasional.
+# Sistem OSS: Pendaftaran Usaha Online yang Mudah 2026
+
+OSS (Online Single Submission) adalah platform online terintegrasi Indonesia untuk seluruh pendaftaran dan perizinan usaha. OSS merupakan layanan terpadu Anda untuk NIB, izin usaha, dan izin operasional.
 
 <InfoCard variant="warning" title="Aggiornamento 2026 (Fonte: oss.go.id)">
-**PP 28/2025 - Nuove Regole di Licensing:**
+**PP 28/2025 - Aturan Perizinan Baru:**
 
-Il Regolamento Governativo 28/2025 è pienamente implementato nel sistema OSS-RBA dal 2025:
+Peraturan Pemerintah 28/2025 telah sepenuhnya diimplementasikan dalam sistem OSS-RBA sejak 2025:
 
-1. **Risk-Based Approach potenziato** - Classificazione del rischio più granulare per KBLI codes
-2. **Integrazione inter-ministeriale** - Connessione diretta con BKPM, Kemenkumham, DJP
-3. **Tempi ridotti** - Obiettivo di elaborazione più rapida per attività a basso rischio
-4. **LKPM digitale** - Reporting investimenti completamente online
+1. **Pendekatan Berbasis Risiko yang ditingkatkan** - Klasifikasi risiko yang lebih terperinci untuk kode KBLI
+2. **Integrasi antarkementerian** - Koneksi langsung dengan BKPM, Kemenkumham, DJP
+3. **Waktu yang lebih singkat** - Target pemrosesan yang lebih cepat untuk kegiatan berisiko rendah
+4. **LKPM digital** - Pelaporan investasi sepenuhnya secara online
 
-**Nota Importante**: PP 28/2025 aggiorna ma non sostituisce completamente le regole precedenti. Alcune procedure specifiche del settore possono ancora richiedere approvazioni separate.
+**Catatan Penting**: PP 28/2025 memperbarui, tetapi tidak sepenuhnya menggantikan peraturan sebelumnya. Beberapa prosedur khusus sektor mungkin masih memerlukan persetujuan terpisah.
 
 </InfoCard>
 
 ## Apa Itu OSS?
 
-OSS menggantikan sistem lama mengunjungi berbagai kantor pemerintah. Sekarang, hampir semua izin bisnis mengalir melalui platform tunggal ini di **oss.go.id**.
+OSS menggantikan sistem lama yang mengharuskan Anda mengunjungi beberapa kantor pemerintah. Kini, hampir semua perizinan usaha diproses melalui satu platform ini di **oss.go.id**.
 
-### Evolusi OSS
+### Perkembangan OSS
 
-| Versi      | Periode       | Fitur Utama                        |
+| Versi       | Periode      | Fitur Utama                         |
 | ----------- | ------------ | ----------------------------------- |
 | OSS 1.0     | 2018-2020    | Peluncuran awal                     |
-| OSS 1.1     | 2020-2021    | Peningkatan                         |
+| OSS 1.1     | 2020-2021    | Penyempurnaan                       |
 | **OSS RBA** | 2021-Sekarang | Pendekatan Berbasis Risiko, sistem saat ini |
 
 ---
 
-## Apa yang Bisa Dilakukan di OSS
+## Yang Dapat Anda Lakukan di OSS
 
 <ComparisonTable
-  title="Layanan OSS"
-  description="Apa yang ditangani platform OSS"
+  title="OSS Services"
+  description="What the OSS platform handles"
   items={[
     {
-      name: "Pendaftaran NIB",
+      name: "NIB Registration",
       values: {
-        Layanan: "Dapatkan ID Bisnis Anda",
-        "Tingkat Risiko": "Semua",
-        Timeline: "Sesaat-24 jam",
+        Service: "Get your Business ID",
+        "Risk Level": "All",
+        Timeline: "Instant-24 hours",
       },
       highlight: true,
     },
     {
       name: "Sertifikat Standar",
       values: {
-        Layanan: "Sertifikat standar",
-        "Tingkat Risiko": "Sedang",
-        Timeline: "1-7 hari",
+        Service: "Standard certificates",
+        "Risk Level": "Medium",
+        Timeline: "1-7 days",
       },
     },
     {
-      name: "Izin (Lisensi Penuh)",
+      name: "Izin (Full License)",
       values: {
-        Layanan: "Izin operasional penuh",
-        "Tingkat Risiko": "Tinggi",
-        Timeline: "7-30 hari",
+        Service: "Full operational permits",
+        "Risk Level": "High",
+        Timeline: "7-30 days",
       },
     },
     {
-      name: "Pelaporan LKPM",
+      name: "LKPM Reporting",
       values: {
-        Layanan: "Laporan investasi",
-        "Tingkat Risiko": "Semua PMA",
-        Timeline: "Per kuartal",
+        Service: "Investment reports",
+        "Risk Level": "All PMA",
+        Timeline: "Quarterly",
       },
     },
   ]}
@@ -158,89 +166,89 @@ OSS menggantikan sistem lama mengunjungi berbagai kantor pemerintah. Sekarang, h
 ## Cara Mendaftar
 
 <JourneyMap
-  title="Proses Pendaftaran OSS"
-  description="Panduan langkah demi langkah menggunakan OSS"
-  estimatedTotal="2-4 jam"
+  title="OSS Registration Process"
+  description="Step-by-step guide to using OSS"
+  estimatedTotal="2-4 hours"
   steps={[
     {
       id: "prereq",
-      title: "Persyaratan Awal",
-      description: "Siapkan ini sebelum memulai",
-      duration: "Sebelumnya",
+      title: "Prerequisites",
+      description: "Have these ready before starting",
+      duration: "Before",
       status: "required",
       documents: [
         "SK Kemenkumham",
-        "NPWP Perusahaan",
-        "NIK/Paspor Direktur",
-        "Kode KBLI yang direncanakan",
+        "Company NPWP",
+        "Director NIK/Passport",
+        "KBLI codes planned",
       ],
     },
     {
       id: "access",
-      title: "Akses Portal OSS",
-      description: "Pergi ke oss.go.id",
-      duration: "5 menit",
+      title: "Access OSS Portal",
+      description: "Go to oss.go.id",
+      duration: "5 min",
       status: "required",
       tips: [
-        "Gunakan browser Chrome",
-        "Nonaktifkan pemblokir popup",
-        "Pastikan koneksi internet stabil",
+        "Use Chrome browser",
+        "Disable popup blockers",
+        "Have stable internet",
       ],
     },
     {
       id: "account",
-      title: "Buat Akun",
-      description: "Daftar akun pengguna",
-      duration: "15 menit",
+      title: "Create Account",
+      description: "Register user account",
+      duration: "15 min",
       status: "required",
       tips: [
-        "Gunakan email direktur",
-        "Verifikasi nomor telepon",
-        "Atas kata sandi yang kuat",
+        "Use director's email",
+        "Verify phone number",
+        "Set strong password",
       ],
     },
     {
       id: "company",
-      title: "Tautkan Perusahaan",
-      description: "Hubungkan dengan perusahaan terdaftar Anda",
-      duration: "15 menit",
+      title: "Link Company",
+      description: "Connect to your registered company",
+      duration: "15 min",
       status: "required",
       tips: [
-        "Masukkan nomor AHU dari SK Kemenkumham",
-        "Sistem menarik data perusahaan secara otomatis",
+        "Enter AHU number from SK Kemenkumham",
+        "System pulls company data automatically",
       ],
     },
     {
       id: "kbli",
-      title: "Pilih Kode KBLI",
-      description: "Pilih aktivitas bisnis",
-      duration: "30-60 menit",
+      title: "Select KBLI Codes",
+      description: "Choose business activities",
+      duration: "30-60 min",
       status: "required",
       tips: [
-        "Pilih semua kode yang relevan",
-        "Periksa batas kepemilikan asing",
-        "Kode utama mempengaruhi tingkat risiko",
+        "Select all relevant codes",
+        "Check foreign ownership limits",
+        "Primary code affects risk level",
       ],
-      warnings: ["Pilih dengan hati-hati - perubahan memerlukan amandemen"],
+      warnings: ["Choose carefully - changes require amendments"],
     },
     {
       id: "data",
-      title: "Lengkapi Pengisian Data",
-      description: "Isi semua bidang yang diperlukan",
-      duration: "30-60 menit",
+      title: "Complete Data Entry",
+      description: "Fill in all required fields",
+      duration: "30-60 min",
       status: "required",
-      documents: ["Rencana investasi", "Proyeksi karyawan", "Detail alamat"],
+      documents: ["Investment plan", "Employee projections", "Address details"],
     },
     {
       id: "submit",
-      title: "Kirim & Dapatkan NIB",
-      description: "Kirim dan terima NIB",
-      duration: "Sesaat-24 jam",
+      title: "Submit & Get NIB",
+      description: "Submit and receive NIB",
+      duration: "Instant-24 hours",
       status: "final",
       tips: [
-        "NIB dihasilkan segera untuk risiko rendah",
-        "Unduh sertifikat PDF",
-        "Simpan untuk arsip Anda",
+        "NIB generated immediately for low risk",
+        "Download PDF certificate",
+        "Save for your records",
       ],
     },
   ]}
@@ -250,76 +258,76 @@ OSS menggantikan sistem lama mengunjungi berbagai kantor pemerintah. Sekarang, h
 
 ## Pendekatan Berbasis Risiko (RBA)
 
-OSS menggunakan sistem berbasis risiko untuk menentukan izin apa yang Anda butuhkan:
+OSS menggunakan sistem berbasis risiko untuk menentukan izin yang Anda perlukan:
 
-<InfoCard variant="note" title="Cara Penentuan Risiko">
-Kode **KBLI** Anda menentukan tingkat risiko:
+<InfoCard variant="note" title="How Risk is Determined">
+**Kode KBLI** Anda menentukan tingkat risiko:
 
-- **Risiko Rendah**: Aktivitas dasar (konsultasi, layanan IT) - Hanya NIB
-- **Sedang-Rendah**: Mematuhi beberapa kepatuhan - NIB + Sertifikat Standar
-- **Sedang-Tinggi**: Verifikasi diperlukan - NIB + Sertifikat Standar + Inspeksi
-- **Risiko Tinggi**: Lisensi penuh - NIB + Izin + Audit berkala
+- **Risiko Rendah**: Kegiatan dasar (konsultasi, layanan TI) - hanya NIB
+- **Menengah-Rendah**: Memerlukan beberapa kepatuhan - NIB + Sertifikat Standar
+- **Menengah-Tinggi**: Memerlukan verifikasi - NIB + Sertifikat Standar + Inspeksi
+- **Risiko Tinggi**: Perizinan penuh - NIB + Izin + audit rutin
 
-Sistem secara otomatis mengklasifikasikan saat Anda memilih kode KBLI Anda.
+Sistem akan secara otomatis melakukan klasifikasi ketika Anda memilih kode KBLI.
 
 </InfoCard>
 
 ---
 
-## Tips untuk Kesuksesan
+## Kiat untuk Berhasil
 
 <Checklist
-  title="Tips Kesuksesan OSS"
-  description="Buat pendaftaran OSS Anda lancar"
+  title="OSS Success Tips"
+  description="Make your OSS registration smooth"
   persistKey="oss-tips-checklist"
   items={[
     {
       id: "browser",
-      label: "Gunakan Google Chrome",
-      description: "Browser lain mungkin mengalami masalah",
+      label: "Use Google Chrome",
+      description: "Other browsers may have issues",
       required: true,
       category: "technical",
     },
     {
       id: "popup",
-      label: "Nonaktifkan pemblokir popup",
-      description: "Sistem menggunakan popup untuk beberapa fungsi",
+      label: "Disable popup blockers",
+      description: "System uses popups for some functions",
       required: true,
       category: "technical",
     },
     {
       id: "docs",
-      label: "Siapkan semua dokumen",
-      description: "Persiapkan dokumen sebelum memulai",
+      label: "Have all docs ready",
+      description: "Prepare documents before starting",
       required: true,
       category: "preparation",
     },
     {
       id: "kbli",
-      label: "Riset kode KBLI terlebih dahulu",
-      description: "Tahu persis kode apa yang Anda butuhkan",
+      label: "Research KBLI codes first",
+      description: "Know exactly which codes you need",
       required: true,
       category: "preparation",
     },
     {
       id: "patience",
-      label: "Bersabar dengan sistem",
-      description: "OSS bisa lambat atau buggy",
+      label: "Be patient with system",
+      description: "OSS can be slow or buggy",
       required: false,
       category: "practical",
     },
     {
       id: "save",
-      label: "Simpan progres secara berkala",
-      description: "Sistem mungkin timeout",
+      label: "Save progress frequently",
+      description: "System may timeout",
       required: true,
       category: "practical",
     },
   ]}
   categories={[
-    { id: "technical", label: "Teknis", color: "purple" },
-    { id: "preparation", label: "Persiapan", color: "blue" },
-    { id: "practical", label: "Praktis", color: "green" },
+    { id: "technical", label: "Technical", color: "purple" },
+    { id: "preparation", label: "Preparation", color: "blue" },
+    { id: "practical", label: "Practical", color: "green" },
   ]}
   showProgress={true}
 />
@@ -329,47 +337,20 @@ Sistem secara otomatis mengklasifikasikan saat Anda memilih kode KBLI Anda.
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Sistem OSS, online single submission, pendaftaran bisnis, NIB, izin"
-  placeholder="Tanya tentang OSS..."
+  context="OSS system, online single submission, business registration, NIB, permits"
+  placeholder="Ask about OSS..."
   suggestedQuestions={[
-    "Mengapa saya tidak bisa login ke OSS?",
-    "Bagaimana cara menambahkan kode KBLI nanti?",
-    "Bagaimana jika OSS menampilkan data perusahaan yang salah?",
-    "Berapa lama proses persetujuan?",
+    "Why can't I login to OSS?",
+    "How do I add KBLI codes later?",
+    "What if OSS shows wrong company data?",
+    "How long does approval take?",
   ]}
 />
 
 ---
 
-## Opini dan Diskusi Berlangsung
-
-<InfoCard
-  variant="note"
-  title="⚠️ Catatan: Bagian ini berisi OPINI dan diskusi yang belum dikonfirmasi secara resmi"
->
-
-Informasi berdasarkan diskusi publik dan analisis ahli. **Tidak dikonfirmasi oleh pemerintah**.
-
-</InfoCard>
-
-### Kemungkinan Pengembangan OSS (OPINI)
-
-1. **OSS 3.0** - Didiskusikan kemungkinan versi baru sistem OSS dengan antarmuka yang lebih baik dan waktu pemrosesan yang lebih cepat. Beberapa ahli memperkirakan peluncuran pada 2026-2027. _Tidak ada pengumuman resmi._
-
-2. **Integrasi internasional** - Ada diskusi tentang kemungkinan integrasi dengan sistem verifikasi identitas internasional untuk menyederhanakan pendaftaran perusahaan asing. _Hanya spekulasi._
-
-3. **KBLI otomatis** - Didiskusikan sistem rekomendasi otomatis kode KBLI berdasarkan deskripsi aktivitas. _Dalam tahap studi._
-
-4. **Aplikasi mobile OSS** - Beberapa berpendapat bahwa aplikasi mobile resmi akan diluncurkan untuk mengelola izin dan pelaporan dari smartphone. _Belum dikonfirmasi._
-
-5. **Blockchain untuk dokumen** - Ada diskusi tentang penggunaan blockchain untuk verifikasi dan autentikasi dokumen perusahaan dalam sistem OSS. _Diskusi akademis._
-
-**Ingat**: Untuk informasi resmi, selalu konsultasikan oss.go.id.
-
----
-
 ## Artikel Terkait
 
-- [NIB Dijelaskan](/insights/business/nib-explained)
+- [Penjelasan NIB](/insights/business/nib-explained)
 - [Pendaftaran PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Kode KBLI Dijelaskan](/kbli)
+- [Penjelasan Kode KBLI](/kbli)
