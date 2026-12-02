@@ -12,6 +12,15 @@ export type LeadsToOnePer = "case" | "person" | "period";
 export type LeadsToPeriod = "month" | "quarter" | "year";
 export type LeadsToSource = "official" | "house";
 export type LeadsToApplies = "yes" | "no" | "unknown";
+export type LeadsToDecisionState = "later" | "not_needed";
+
+/** What a person decided about a link of this practice: a note for people, it changes nothing else. */
+export interface LeadsToDecision {
+  state: LeadsToDecisionState;
+  reason: string | null;
+  decided_by: string;
+  decided_at: string;
+}
 
 export interface LeadsToAnswer {
   value: string;
@@ -44,11 +53,16 @@ export interface LeadsToLink {
   source: LeadsToSource;
   applies: LeadsToApplies;
   waits_for: string[];
+  decision: LeadsToDecision | null;
 }
 
 export interface PracticeLeadsTo {
   questions: LeadsToQuestion[];
   links: LeadsToLink[];
+  /** The practice is completed or cancelled. */
+  closed: boolean;
+  /** The caller may write a decision on a link. */
+  can_act: boolean;
 }
 
 const FACTS: readonly string[] = ["company", "person", "practice"];
@@ -56,6 +70,7 @@ const ONE_PER: readonly string[] = ["case", "person", "period"];
 const PERIODS: readonly string[] = ["month", "quarter", "year"];
 const SOURCES: readonly string[] = ["official", "house"];
 const APPLIES: readonly string[] = ["yes", "no", "unknown"];
+const DECISION_STATES: readonly string[] = ["later", "not_needed"];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -113,8 +128,20 @@ function isTarget(entry: unknown): entry is LeadsToLink["to"] {
   );
 }
 
-function isLink(entry: unknown): entry is LeadsToLink {
+function isDecision(entry: unknown): entry is LeadsToDecision {
   if (!isPlainObject(entry)) return false;
+  if (!isOneOf(entry.state, DECISION_STATES)) return false;
+  if (!isTextOrNull(entry.reason)) return false;
+  if (entry.state === "not_needed" && entry.reason === null) return false;
+  return isText(entry.decided_by) && isText(entry.decided_at);
+}
+
+/** The key may be absent (an older API): the link then has no decision. Present, it must be right. */
+function isDecisionOrAbsent(value: unknown): boolean {
+  return value === undefined || value === null || isDecision(value);
+}
+
+function isLinkBase(entry: Record<string, unknown>): boolean {
   return (
     isId(entry.id) &&
     isTarget(entry.to) &&
@@ -126,8 +153,19 @@ function isLink(entry: unknown): entry is LeadsToLink {
     isOneOf(entry.source, SOURCES) &&
     isOneOf(entry.applies, APPLIES) &&
     Array.isArray(entry.waits_for) &&
-    entry.waits_for.every(isText)
+    entry.waits_for.every(isText) &&
+    isDecisionOrAbsent(entry.decision)
   );
+}
+
+function isLink(entry: unknown): entry is LeadsToLink {
+  return isPlainObject(entry) && isLinkBase(entry);
+}
+
+/** A flag the API may not send yet: absent is false, present must be a boolean. */
+function flagOf(value: unknown): boolean | null {
+  if (value === undefined) return false;
+  return typeof value === "boolean" ? value : null;
 }
 
 /** The read, or null when the body is not the shape above. Unknown extra keys are ignored. */
@@ -136,5 +174,13 @@ export function parsePracticeLeadsTo(raw: unknown): PracticeLeadsTo | null {
   const { questions, links } = raw;
   if (!Array.isArray(questions) || !questions.every(isQuestion)) return null;
   if (!Array.isArray(links) || !links.every(isLink)) return null;
-  return { questions, links };
+  const closed = flagOf(raw.closed);
+  const canAct = flagOf(raw.can_act);
+  if (closed === null || canAct === null) return null;
+  return {
+    questions,
+    links: links.map((link) => ({ ...link, decision: link.decision ?? null })),
+    closed,
+    can_act: canAct,
+  };
 }

@@ -873,3 +873,230 @@ describe("what the earlier reviews found missing", () => {
     ]);
   });
 });
+
+// ---- Decisions on a link, drawn (read only) --------------------------------------------------
+
+const decided = (
+  state: string,
+  reason: string | null = null,
+  at = "2026-12-02T12:00:00+00:00",
+) => ({
+  state,
+  reason,
+  decided_by: "zz@example.test",
+  decided_at: at,
+});
+const acting = (
+  questions: QuestionFixture[],
+  links: object[],
+  flags: { closed?: boolean; can_act?: boolean } = {},
+) => ({ ...readOf(questions, links), closed: false, can_act: true, ...flags });
+const asideOf = () => screen.getByTestId("leads-to-set-aside");
+const normalized = (html: string) =>
+  html.replace(/(:r[0-9a-z]+:|_r_[0-9a-z]+_)/g, "_r_");
+const LATER = decided("later");
+const drawn = (...links: object[]) => shown(acting([], links));
+
+describe("what was decided, drawn in Set aside", () => {
+  it("draws a decided link whose applies is yes or unknown in Set aside only", async () => {
+    await drawn(
+      link(1, "Zz first", { decision: LATER }),
+      link(2, "Zz second", { ...WAITS, decision: LATER }),
+    );
+    expect(screen.queryByTestId("leads-to-suggested")).toBeNull();
+    expect(screen.queryByTestId("leads-to-waiting")).toBeNull();
+    expect(within(asideOf()).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(asideOf()).getByText("Zz first")).toBeTruthy();
+    expect(within(asideOf()).getByText("Zz second")).toBeTruthy();
+    expect(screen.getAllByText("Zz first")).toHaveLength(1);
+  });
+
+  it("draws a decided link that does not apply in no group and counts it as not relevant", async () => {
+    await drawn(
+      link(1, "Zz first"),
+      link(2, "Zz hidden", { ...NO, decision: LATER }),
+    );
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByText("Zz hidden")).toBeNull();
+    expect(screen.getByTestId("leads-to-not-relevant").textContent).toBe(
+      "1 not relevant with these answers",
+    );
+  });
+
+  it("draws Suggested, Depends on an answer, Set aside, then the line of the not relevant", async () => {
+    await drawn(
+      link(1, "Zz first"),
+      link(2, "Zz second", WAITS),
+      link(3, "Zz third", { decision: LATER }),
+      link(4, "Zz hidden", NO),
+    );
+    const order = [
+      "leads-to-suggested",
+      "leads-to-waiting",
+      "leads-to-set-aside",
+      "leads-to-not-relevant",
+    ].map((id) => screen.getByTestId(id));
+    for (let i = 0; i < order.length - 1; i += 1) {
+      const follows = order[i].compareDocumentPosition(order[i + 1]);
+      expect(follows & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("says Later", async () => {
+    await drawn(link(1, "Zz first", { decision: LATER }));
+    expect(within(asideOf()).getByText("Later")).toBeTruthy();
+  });
+
+  it("says Not needed with its reason", async () => {
+    const decision = decided("not_needed", "Has one");
+    await drawn(link(1, "Zz first", { decision }));
+    expect(within(asideOf()).getByText("Not needed: Has one")).toBeTruthy();
+  });
+
+  it("says Not needed alone when the reason is empty (the contract refuses a null one)", async () => {
+    const decision = decided("not_needed", "");
+    await drawn(link(1, "Zz first", { decision }));
+    expect(within(asideOf()).getByText("Not needed")).toBeTruthy();
+  });
+
+  it("says Later for a later that carries a reason, without the reason", async () => {
+    const decision = decided("later", "Next month");
+    await drawn(link(1, "Zz first", { decision }));
+    expect(within(asideOf()).getByText("Later")).toBeTruthy();
+    expect(screen.queryByText(/Next month/)).toBeNull();
+  });
+
+  it("says who decided and when", async () => {
+    await drawn(link(1, "Zz first", { decision: LATER }));
+    expect(
+      within(asideOf()).getByText("zz@example.test, December 2, 2026"),
+    ).toBeTruthy();
+  });
+
+  it("says the name alone when the date cannot be read", async () => {
+    const decision = decided("later", null, "not a date");
+    await drawn(link(1, "Zz first", { decision }));
+    expect(within(asideOf()).getByText("zz@example.test")).toBeTruthy();
+    expect(screen.queryByText(/not a date/)).toBeNull();
+    expect(screen.queryByText(/Invalid/)).toBeNull();
+  });
+
+  it("draws a row of exactly the label, what was decided and who", async () => {
+    const full = link(1, "Zz first", {
+      decision: LATER,
+      reason: "Zz own reason",
+      earliest: "After the decree",
+      period: "year",
+      one_per: "person",
+      source: "official",
+    });
+    await drawn(full);
+    const row = within(asideOf()).getByText("Zz first").closest("li")!;
+    const lines = Array.from(row.children).map((c) => c.textContent);
+    expect(lines).toEqual([
+      "Zz first",
+      "Later",
+      "zz@example.test, December 2, 2026",
+    ]);
+  });
+});
+
+describe("a read without decisions", () => {
+  it("draws no Set aside and no change, as an older backend sends it", async () => {
+    await shown(SIMPLE);
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByText("Set aside")).toBeNull();
+    expect(screen.getByTestId("leads-to-suggested")).toBeTruthy();
+    expect(screen.getByTestId("leads-to-waiting")).toBeTruthy();
+    expect(statusText()).toBe("");
+  });
+
+  it("draws the same with closed, can_act and an empty decision as without them", async () => {
+    const links = [
+      link(1, "Zz first"),
+      link(2, "Zz second", WAITS),
+      link(3, "Zz hidden", NO),
+    ];
+    const bare = await shown(readOf([COMPANY_Q], links));
+    const without = normalized(bare.container.innerHTML);
+    cleanup();
+    const none = links.map((l) => ({ ...l, decision: null }));
+    const flagged = await shown(acting([COMPANY_Q], none));
+    expect(normalized(flagged.container.innerHTML)).toBe(without);
+  });
+});
+
+describe("closed and can_act are not used", () => {
+  const links = () => [
+    link(1, "Zz first", { decision: LATER }),
+    link(2, "Zz second", WAITS),
+    link(3, "Zz hidden", NO),
+  ];
+  const read = (flags: Parameters<typeof acting>[2]) =>
+    acting([COMPANY_Q], links(), flags);
+
+  it("a read with closed: true draws what the same read draws without it", async () => {
+    const open = await shown(read({}));
+    const expected = normalized(open.container.innerHTML);
+    cleanup();
+    const closed = await shown(read({ closed: true }));
+    expect(normalized(closed.container.innerHTML)).toBe(expected);
+    expect(answerButton("Yes").disabled).toBe(false);
+  });
+
+  it("a read with can_act: false draws what the same read draws without it", async () => {
+    const open = await shown(read({}));
+    const expected = normalized(open.container.innerHTML);
+    cleanup();
+    const quiet = await shown(read({ can_act: false }));
+    expect(normalized(quiet.container.innerHTML)).toBe(expected);
+  });
+});
+
+describe("no button but the answers", () => {
+  it("is drawn in the block, with and without decisions", async () => {
+    const needless = decided("not_needed", "x");
+    const aside = [
+      link(1, "Zz first", { decision: LATER }),
+      link(2, "Zz second", { ...WAITS, decision: needless }),
+      link(3, "Zz third"),
+    ];
+    for (const read of [SIMPLE, acting([COMPANY_Q], aside)]) {
+      await shown(read);
+      const view = screen.getByTestId("practice-leads-to");
+      const buttons = within(view).getAllByRole("button");
+      expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "No"]);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe("the sentence after an answer, with links set aside", () => {
+  const answerThen = async (next: unknown) => {
+    apiMock.put.mockResolvedValue({});
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(next);
+    await userEvent.click(answerButton("Yes"));
+  };
+
+  it("counts what is drawn and names the links set aside", async () => {
+    const links = [
+      link(1, "Zz first", { decision: LATER }),
+      link(2, "Zz second", WAITS),
+      link(3, "Zz hidden", { ...NO, decision: LATER }),
+    ];
+    await answerThen(acting([stored("yes", "confirmed")], links));
+    expect(statusText()).toBe(
+      "0 suggested, 1 depending on an answer, 1 not relevant, 1 set aside.",
+    );
+  });
+
+  it("is the sentence of before when nothing is set aside", async () => {
+    const links = [link(1, "Zz first")];
+    await answerThen(acting([stored("yes", "confirmed")], links));
+    expect(statusText()).toBe(
+      "1 suggested, 0 depending on an answer, 0 not relevant.",
+    );
+  });
+});

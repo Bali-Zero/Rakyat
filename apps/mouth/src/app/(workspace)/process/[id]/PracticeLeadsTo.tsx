@@ -30,6 +30,7 @@ import {
   type LeadsToQuestion,
   type PracticeLeadsTo as PracticeLeadsToRead,
 } from "@/lib/types/practice-leads-to";
+import { isSetAside, PracticeLeadsToLinks } from "./PracticeLeadsToLinks";
 import styles from "./PracticeLeadsTo.module.css";
 
 const NOT_SAVED = "The answer was not saved. Try again.";
@@ -39,12 +40,6 @@ const HEADINGS: ReadonlyArray<[LeadsToFactOf, string]> = [
   ["person", "About the permit holder"],
   ["practice", "For this practice only"],
 ];
-
-const EVERY = {
-  year: "Every year",
-  quarter: "Every quarter",
-  month: "Every month",
-};
 
 interface Props {
   practiceId: number;
@@ -73,40 +68,19 @@ function refusalOf(err: unknown): string {
 
 /** What a screen reader hears after an answer was saved and the map read again. */
 function mapSummary(read: PracticeLeadsToRead): string {
-  const count = (applies: LeadsToLink["applies"]) =>
-    read.links.filter((link) => link.applies === applies).length;
-  return `${count("yes")} suggested, ${count("unknown")} depending on an answer, ${count("no")} not relevant.`;
+  const shown = (applies: LeadsToLink["applies"]) =>
+    read.links.filter((l) => l.applies === applies && l.decision === null)
+      .length;
+  const notRelevant = read.links.filter((l) => l.applies === "no").length;
+  const aside = read.links.filter(isSetAside).length;
+  const asideText = aside > 0 ? `, ${aside} set aside` : "";
+  return `${shown("yes")} suggested, ${shown("unknown")} depending on an answer, ${notRelevant} not relevant${asideText}.`;
 }
 
 interface View {
   url: string;
   read: PracticeLeadsToRead | null;
   note: string;
-}
-
-function waitedFor(link: LeadsToLink, questions: LeadsToQuestion[]): string {
-  const key = link.waits_for[0];
-  if (key === undefined) return "";
-  return questions.find((q) => q.key === key)?.question ?? key;
-}
-
-function LinkTags({ link }: { link: LeadsToLink }) {
-  return (
-    <>
-      {link.earliest ? (
-        <p className={styles.small}>{`Earliest: ${link.earliest}`}</p>
-      ) : null}
-      {link.period ? (
-        <p className={styles.small}>{EVERY[link.period]}</p>
-      ) : null}
-      {link.one_per === "person" ? (
-        <p className={styles.small}>One for each person</p>
-      ) : null}
-      <span className={styles.tag}>
-        {link.source === "official" ? "Regulation" : "Our practice"}
-      </span>
-    </>
-  );
 }
 
 export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
@@ -206,8 +180,13 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
     }
   }
 
-  const suggested = links.filter((link) => link.applies === "yes");
-  const waiting = links.filter((link) => link.applies === "unknown");
+  const suggested = links.filter(
+    (link) => link.applies === "yes" && link.decision === null,
+  );
+  const waiting = links.filter(
+    (link) => link.applies === "unknown" && link.decision === null,
+  );
+  const setAside = links.filter(isSetAside);
   const notRelevant = links.filter((link) => link.applies === "no").length;
 
   return (
@@ -284,36 +263,12 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
         );
       })}
 
-      {suggested.length > 0 ? (
-        <div className={styles.group} data-testid="leads-to-suggested">
-          <h4 className={styles.heading}>Suggested</h4>
-          <ul className={styles.list}>
-            {suggested.map((link) => (
-              <li key={link.id} className={styles.item}>
-                <span className={styles.label}>{link.to.label}</span>
-                <p className={styles.reason}>{link.reason}</p>
-                <LinkTags link={link} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {waiting.length > 0 ? (
-        <div className={styles.group} data-testid="leads-to-waiting">
-          <h4 className={styles.heading}>Depends on an answer</h4>
-          <ul className={styles.list}>
-            {waiting.map((link) => (
-              <li key={link.id} className={styles.item}>
-                <span className={styles.label}>{link.to.label}</span>
-                <p className={styles.small}>
-                  {`Answer: ${waitedFor(link, questions)}`}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <PracticeLeadsToLinks
+        suggested={suggested}
+        waiting={waiting}
+        setAside={setAside}
+        questions={questions}
+      />
 
       {notRelevant > 0 ? (
         <p className={styles.quiet} data-testid="leads-to-not-relevant">
