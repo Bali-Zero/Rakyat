@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { isImmigrationDocType } from "./immigration-doc-type";
+import {
+  isImmigrationDocType,
+  isImmigrationDocument,
+} from "./immigration-doc-type";
 
 describe("isImmigrationDocType", () => {
   it.each([
@@ -47,3 +50,23 @@ describe("isImmigrationDocType", () => {
     expect(isImmigrationDocType(null)).toBe(false);
   });
 });
+
+it.each(["merp", "itk"])(
+  "routes a generic document with permit family %s into Immigration",
+  (family) => {
+    expect(
+      isImmigrationDocument({
+        document_type: "other",
+        document_category: "general",
+        permit_family: family,
+      }),
+    ).toBe(true);
+    expect(
+      isImmigrationDocument({
+        document_type: "passport",
+        document_category: "identity",
+        permit_family: family,
+      }),
+    ).toBe(false);
+  },
+);
