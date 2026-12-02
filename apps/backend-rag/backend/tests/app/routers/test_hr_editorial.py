@@ -883,6 +883,35 @@ def _cell(path: str, method: str) -> str:
     return "405" if _taken(path) else "404"
 
 
+#: A HAND-WRITTEN oracle, deliberately not computed from the routes, `_taken` or `_concrete`:
+#: the dispatch cells of the matrix, the class counts and the probes no template matches.
+EXPECTED_DISPATCH = {
+    (f"{BASE}/access", "GET"),
+    (f"{BASE}/entries", "GET"),
+    (f"{BASE}/entries", "POST"),
+    (f"{BASE}/entries/bulk", "POST"),
+    (f"{BASE}/entries/bulk", "PUT"),  # dispatch_422: bulk is also a value of {entry_id}
+    (f"{BASE}/entries/bulk", "DELETE"),  # dispatch_422
+    (f"{BASE}/entries/{ENTRY_ID}", "PUT"),
+    (f"{BASE}/entries/{ENTRY_ID}", "DELETE"),
+    (f"{BASE}/candidates", "GET"),
+    (f"{BASE}/queue", "GET"),
+    (f"{BASE}/entries/{ENTRY_ID}/review", "POST"),
+    (f"{BASE}/historical", "GET"),
+    (f"{BASE}/config", "GET"),
+    (f"{BASE}/config/contributors/{ME}", "PUT"),
+    (f"{BASE}/config/rates", "PUT"),
+}
+EXPECTED_CLASSES = {"dispatch": 13, "dispatch_422": 2, "405": 128, "404": 65}
+EXPECTED_NO_MATCH = [
+    BASE,
+    f"{BASE}/",
+    f"{BASE}/access/",
+    f"{BASE}/entries/{ENTRY_ID}/",
+    f"{BASE}/no-such-endpoint",
+]
+
+
 def test_the_matrix_is_the_full_product_and_each_cell_has_exactly_one_class():
     assert len(PROBES) == len(set(PROBES)) == 16
     assert len(ALL_METHODS) == len(set(ALL_METHODS)) == 13
@@ -894,6 +923,10 @@ def test_the_matrix_is_the_full_product_and_each_cell_has_exactly_one_class():
     for cell in MATRIX:
         classes[_cell(*cell)] += 1
     assert sum(classes.values()) == len(MATRIX) and classes["dispatch_422"] == 2
+    # the hand-written oracle: it does not share `_taken` with the code under test
+    assert dispatch == EXPECTED_DISPATCH
+    assert classes == EXPECTED_CLASSES
+    assert [p for p in PROBES if _taken(p) == []] == EXPECTED_NO_MATCH
     # every registered (template, method) has a declared valid call, and nothing else does
     assert set(VALID_CALLS) == {(r.path, m) for r in API_ROUTES for m in r.methods}
     # each dispatch cell resolves to a route that has one (the declared exception aside)
