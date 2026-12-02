@@ -56,10 +56,11 @@ export function newOpenForm(): OpenFormState {
   };
 }
 
-/** The type that would be opened: the only one of the link, else the one chosen. */
+/** The type that would be opened: the only one of the link, else the one chosen while the link still has it. */
 function typeOf(link: LeadsToLink, state: OpenFormState): number | null {
   const { types } = link.to;
-  return types.length === 1 ? types[0].id : state.typeId;
+  if (types.length === 1) return types[0].id;
+  return types.some((type) => type.id === state.typeId) ? state.typeId : null;
 }
 
 /** The request the form would send, or null while a choice or a tick is missing. */
@@ -110,6 +111,7 @@ export function OpenForm({
     }
   }, []);
   const { types } = link.to;
+  const chosen = typeOf(link, state);
   return (
     <div
       ref={root}
@@ -133,7 +135,7 @@ export function OpenForm({
           <select
             id={selectId}
             className={styles.select}
-            value={state.typeId === null ? "" : String(state.typeId)}
+            value={chosen === null ? "" : String(chosen)}
             disabled={busy}
             onChange={(event) =>
               onChange({

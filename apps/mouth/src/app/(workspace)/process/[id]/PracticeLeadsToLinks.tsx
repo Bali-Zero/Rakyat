@@ -191,10 +191,13 @@ export function PracticeLeadsToLinks({
   const opening = useRef<number | null>(null);
   const openingOpen = useRef<number | null>(null);
   const rowIds = actions ? [...suggested, ...waiting].map((l) => l.id) : [];
-  const suggestedIds = actions ? suggested.map((l) => l.id) : [];
+  const suggestedIds = actions
+    ? suggested.filter((l) => l.to.types.length > 0).map((l) => l.id)
+    : [];
   // A form whose row is no longer drawn with its actions, or that was opened before the last
   // opening was saved, is gone, its state included. The "Open" form lives on a row of
-  // "Suggested" only; the "Not needed" form follows its row to "Depends on an answer".
+  // "Suggested" that draws "Open"; a link whose group has no type draws none. The
+  // "Not needed" form follows its row to "Depends on an answer".
   const open =
     form !== null &&
     form.epoch === epoch &&

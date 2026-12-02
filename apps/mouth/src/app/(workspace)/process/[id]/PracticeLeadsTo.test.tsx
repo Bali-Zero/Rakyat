@@ -2646,6 +2646,18 @@ describe("opening a link", () => {
       expect(toastMock.error).not.toHaveBeenCalled();
     });
 
+    it("a Not needed form opened after a saved opening keeps its text while the person types", async () => {
+      apiMock.post.mockResolvedValue(CREATED);
+      await shown(OPEN_READ());
+      apiMock.get.mockResolvedValue(OPEN_READ());
+      await openForm();
+      await userEvent.click(openIt());
+      await userEvent.click(inRow("Zz first", "Not needed"));
+      const text = screen.getByLabelText("Why is it not needed?");
+      await userEvent.type(text, "abc");
+      expect(screen.getByLabelText("Why is it not needed?")).toHaveValue("abc");
+    });
+
     it("200 already: says it was already opened", async () => {
       apiMock.post.mockResolvedValue(ALREADY);
       await shown(OPEN_READ());
@@ -2816,18 +2828,26 @@ describe("opening a link", () => {
       ).toBeNull();
     });
 
-    it("keeps a link that is one per person with an entry in Suggested with its three actions", async () => {
-      await shown(MIXED());
-      const suggested = within(screen.getByTestId("leads-to-suggested"));
-      const row = suggested.getByText("Zz person").closest("li")!;
-      expect(
-        within(row)
-          .getAllByRole("button")
-          .map((b) => b.textContent),
-      ).toEqual(["Open", "Later", "Not needed"]);
-      const group = within(screen.getByTestId("leads-to-opened"));
-      expect(group.getByText("Zz person")).toBeTruthy();
-    });
+    it.each(["person", "period"])(
+      "keeps a link that is one per %s with an entry in Suggested with its three actions",
+      async (onePer) => {
+        await shown(
+          acting(
+            [COMPANY_Q],
+            [link(2, "Zz person", { one_per: onePer, opened: [entry(33)] })],
+          ),
+        );
+        const suggested = within(screen.getByTestId("leads-to-suggested"));
+        const row = suggested.getByText("Zz person").closest("li")!;
+        expect(
+          within(row)
+            .getAllByRole("button")
+            .map((b) => b.textContent),
+        ).toEqual(["Open", "Later", "Not needed"]);
+        const group = within(screen.getByTestId("leads-to-opened"));
+        expect(group.getByText("Zz person")).toBeTruthy();
+      },
+    );
 
     it("leaves out a date that does not parse", async () => {
       await shown(OPENED_READ(77, { opened_at: "not a date" }));
@@ -2876,6 +2896,14 @@ describe("opening a link", () => {
       expect(toastMock.error).toHaveBeenCalledWith(`Zz says ${code}.`);
       expect(getsOf()).toBe(2);
       formKept();
+    });
+
+    it("a 404 on an opening shows the sentence of a failure, does not read again and keeps the form", async () => {
+      await refuse(new ApiError("Not found", 404, { detail: "Not Found" }));
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      expect(toastMock.error).toHaveBeenCalledWith(OPEN_FAILED);
+      expect(getsOf()).toBe(1);
+      expect(screen.getByTestId("leads-to-open-form")).toBeTruthy();
     });
 
     it("drops the form when the read again no longer draws its row with the actions", async () => {
@@ -3224,7 +3252,7 @@ describe("opening a link", () => {
     });
   });
 
-  describe("the focus of Open (rows 26 to 42)", () => {
+  describe("the focus of Open (rows 26 to 42, 46 and 47)", () => {
     const TWO_SUGGESTED = () =>
       acting([COMPANY_Q], [link(1, "Zz first"), link(2, "Zz second")]);
     const kickoffOf = (label: string) =>
@@ -3270,19 +3298,28 @@ describe("opening a link", () => {
     });
 
     it.each([
-      ["the select", "combobox"],
-      ["the kickoff checkbox", "checkbox"],
-      ["Open it", "button"],
-    ])("row 27: Escape on %s gives the focus to Open", async (_n, role) => {
-      await shown(acting([COMPANY_Q], [manyTypes(1, "Zz first")]));
-      const form = await openForm();
-      form
-        .getByRole(role, role === "button" ? { name: "Open it" } : {})
-        .focus();
-      await userEvent.keyboard("{Escape}");
-      expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
-      expect(inRow("Zz first", "Open")).toHaveFocus();
-    });
+      ["the select", "combobox", "Which service?"],
+      ["the kickoff checkbox", "checkbox", KICKOFF],
+      ["the timing checkbox", "checkbox", /timing/],
+      ["Open it", "button", "Open it"],
+      ["Cancel", "button", "Cancel"],
+    ])(
+      "row 27: Escape on %s gives the focus to Open",
+      async (_n, role, name) => {
+        await shown(
+          acting([COMPANY_Q], [manyTypes(1, "Zz first", { earliest: DECREE })]),
+        );
+        const form = await openForm();
+        await userEvent.selectOptions(form.getByRole("combobox"), "201");
+        await userEvent.click(form.getByRole("checkbox", { name: /timing/ }));
+        const control = form.getByRole(role, { name });
+        control.focus();
+        expect(control).toHaveFocus();
+        await userEvent.keyboard("{Escape}");
+        expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
+        expect(inRow("Zz first", "Open")).toHaveFocus();
+      },
+    );
 
     it("row 28: Cancel gives the focus to Open", async () => {
       await shown(OPEN_READ());
@@ -3412,6 +3449,18 @@ describe("opening a link", () => {
           ),
       ],
       ["the link is now drawn in Opened only", () => OPENED_READ()],
+      [
+        "the link's group has no type any more",
+        () =>
+          acting(
+            [COMPANY_Q],
+            [
+              link(1, "Zz first", {
+                to: { key: "zz_group_1", label: "Zz first", types: [] },
+              }),
+            ],
+          ),
+      ],
     ])(
       "row 36: a stale refusal, then %s: no form, the title takes the focus",
       async (_n, again) => {
@@ -3422,9 +3471,85 @@ describe("opening a link", () => {
         );
         await settled();
         expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
+        if (_n === "the link's group has no type any more")
+          expect(
+            within(rowOf("Zz first")).queryByRole("button", { name: "Open" }),
+          ).toBeNull();
         expect(screen.getByRole("heading", { name: TITLE })).toHaveFocus();
       },
     );
+
+    it("row 47: type_not_in_group, the chosen service is gone from a link that still has several: the title, the form kept, nothing chosen", async () => {
+      const write = deferred<unknown>();
+      apiMock.post.mockReturnValueOnce(write.promise);
+      apiMock.post.mockResolvedValue(CREATED);
+      await shown(acting([COMPANY_Q], [manyTypes(1, "Zz first")]));
+      const form = await openForm();
+      await userEvent.selectOptions(form.getByRole("combobox"), "201");
+      await userEvent.click(openIt());
+      blurAway();
+      apiMock.get.mockResolvedValue(
+        acting(
+          [COMPANY_Q],
+          [
+            manyTypes(1, "Zz first", {
+              to: {
+                key: "zz_group_1",
+                label: "Zz first",
+                types: [
+                  TYPES_AB[1],
+                  { id: 203, code: "zz_c", name: "Zz service C" },
+                ],
+              },
+            }),
+          ],
+        ),
+      );
+      await act(async () =>
+        write.reject(refusal("type_not_in_group", "Zz says so.")),
+      );
+      await settled();
+      const select = formOf("Zz first").getByRole("combobox");
+      expect(select).toHaveValue("");
+      expect(openIt()).toBeDisabled();
+      expect(screen.getByRole("heading", { name: TITLE })).toHaveFocus();
+      await userEvent.selectOptions(select, "203");
+      await userEvent.click(openIt());
+      const requests = apiMock.post.mock.calls.map(
+        (call) => call[1] as { request_id: string; practice_type_id: number },
+      );
+      expect(requests).toHaveLength(2);
+      expect(requests[1].request_id).toBe(requests[0].request_id);
+      expect(requests[1].practice_type_id).toBe(203);
+    });
+
+    it("row 46: an answer whose read again leaves the row in Suggested without a type: no form, no Open, the focus stays on the answer", async () => {
+      const put = deferred<unknown>();
+      apiMock.put.mockReturnValue(put.promise);
+      await shown(OPEN_READ());
+      await openForm();
+      await userEvent.click(answerButton("Yes"));
+      apiMock.get.mockResolvedValue(
+        acting(
+          [stored("yes", "confirmed")],
+          [
+            link(1, "Zz first", {
+              to: { key: "zz_group_1", label: "Zz first", types: [] },
+            }),
+          ],
+        ),
+      );
+      await act(async () => put.resolve({}));
+      await settled();
+      expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
+      expect(
+        within(rowOf("Zz first")).getByRole("button", { name: "Later" }),
+      ).toBeTruthy();
+      expect(
+        within(rowOf("Zz first")).queryByRole("button", { name: "Open" }),
+      ).toBeNull();
+      expect(answerButton("Yes")).toHaveFocus();
+    });
 
     it("row 37: a form on a row that moves to Depends on an answer is gone, and does not come back", async () => {
       const spy = vi.spyOn(HTMLElement.prototype, "focus");
@@ -3557,6 +3682,9 @@ describe("opening a link", () => {
       apiMock.post.mockResolvedValue(CREATED);
       await shown(OPEN_READ());
       await openForm();
+      await userEvent.click(
+        formOf("Zz first").getByRole("checkbox", { name: KICKOFF }),
+      );
       await userEvent.click(openIt());
       blurAway();
       return write;
@@ -3578,6 +3706,8 @@ describe("opening a link", () => {
       expect(getsOf()).toBe(2);
       expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
       expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Not needed" })).toBeNull();
       expect(screen.getByRole("heading", { name: TITLE })).toHaveFocus();
     });
 
@@ -3589,8 +3719,14 @@ describe("opening a link", () => {
       expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
       expect(getsOf()).toBe(2);
       expect(openIt()).toHaveFocus();
+      expect(
+        formOf("Zz first").getByRole("checkbox", { name: KICKOFF }),
+      ).toBeChecked();
       await userEvent.click(openIt());
       expect(ids()).toEqual([uuidOf(1), uuidOf(1)]);
+      expect(apiMock.post.mock.calls[1][1]).toMatchObject({
+        notify_client: true,
+      });
     });
 
     it("row 45: the read again fails: what is drawn is kept, the form and its request_id, Open it takes the lost focus", async () => {
@@ -3601,9 +3737,15 @@ describe("opening a link", () => {
       expect(getsOf()).toBe(2);
       expect(screen.getByTestId("leads-to-suggested")).toBeTruthy();
       expect(openIt()).toHaveFocus();
+      expect(
+        formOf("Zz first").getByRole("checkbox", { name: KICKOFF }),
+      ).toBeChecked();
       apiMock.get.mockResolvedValue(OPENED_READ());
       await userEvent.click(openIt());
       expect(ids()).toEqual([uuidOf(1), uuidOf(1)]);
+      expect(apiMock.post.mock.calls[1][1]).toMatchObject({
+        notify_client: true,
+      });
     });
   });
 });
