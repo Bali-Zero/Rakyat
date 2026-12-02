@@ -241,7 +241,7 @@ class _MandiriRow:
     credit: Decimal
     balance: Decimal
     reference: str
-    remark: str
+    remark: list[str]  # its lines as printed, joined by _mandiri_remark once the row is whole
 
 
 def _value_line(lines: list[list[Word]], first: str, second: str | None = None) -> list[Word]:
@@ -334,6 +334,30 @@ def _mandiri_blocks(body: list[Word]) -> list[list[Word]]:
     return blocks
 
 
+# Kopra wraps the remark inside a narrow column, and the page keeps no trace of where a space
+# stood. Two line ends carry none. A run of characters too long for one line is cut where the
+# line ends, so its first part stands alone on a full line: 20 characters or more on real
+# statements, where a line holding one run and ending at a space was never longer than 19. And a
+# run may be cut after its hyphen. Every other line end was a space. Measured against the bank's
+# own CSV of the same statement, which prints each remark on one line.
+_MANDIRI_FULL_RUN = 20
+
+
+def _mandiri_remark_lines(words: list[Word]) -> list[str]:
+    return [" ".join(w.text for w in line) for line in _lines(words, tol=2.0)]
+
+
+def _mandiri_remark(lines: list[str]) -> str:
+    out = ""
+    for text in lines:
+        last = text.rsplit(" ", 1)[-1]
+        cut = (" " not in text and len(text) >= _MANDIRI_FULL_RUN) or (
+            len(last) > 1 and last.endswith("-")
+        )
+        out += text if cut else text + " "
+    return out.strip()
+
+
 def _mandiri_rows(body: list[Word]) -> list[_MandiriRow]:
     rows: list[_MandiriRow] = []
     for block in _mandiri_blocks(body):
@@ -373,7 +397,15 @@ def _mandiri_rows(body: list[Word]) -> list[_MandiriRow]:
         remark = [w for w in block if _REMARK_X <= w.x0 < _REF_X]
         ref = [w for w in block if _REF_X <= w.x0 < _AMOUNT_X]
         rows.append(
-            _MandiriRow(line[0].top, posted, debit, credit, balance, _text(ref), _text(remark))
+            _MandiriRow(
+                line[0].top,
+                posted,
+                debit,
+                credit,
+                balance,
+                _text(ref),
+                _mandiri_remark_lines(remark),
+            )
         )
     return rows
 
@@ -393,6 +425,27 @@ def _orient(rows: list, opening: Decimal, closing: Decimal) -> list:
     return rows if breaks(rows) <= breaks(rows[::-1]) else rows[::-1]
 
 
+def _mandiri_carried(above: list[Word]) -> list[Word] | None:
+    """What a later page prints above its table when it has no summary block of its own.
+
+    Kopra prints the summary on the first page only. A later page starts with the page title and
+    the 'Created' line; when the page break cut a row, the rest of that row's remark and
+    reference follows, in their own columns, before the table. Those words are returned. None
+    when anything else stands there: it is read as a summary block and must be a whole one."""
+    carried: list[Word] = []
+    for line in _lines(above):
+        head = line[0]
+        if head.x0 < _REMARK_X:
+            title = [w.text for w in line] == ["Account", "Statement"]
+            if not (title or head.text == "Created"):
+                return None
+        elif all(w.x0 < _AMOUNT_X for w in line):
+            carried += line
+        else:
+            return None
+    return carried
+
+
 def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
     """Bank Mandiri Kopra 'Account Statement' pages -> ParsedStatement (oldest row first)."""
     header: _MandiriHeader | None = None
@@ -401,11 +454,22 @@ def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
         table = next((w.top for w in words if w.text == "Posting" and w.x0 < 60), None)
         if table is None:
             raise BankParseError("statement page has no transaction table")
-        page_header = _mandiri_header([w for w in words if w.top < table - 1])
-        if header is None:
-            header = page_header
-        elif page_header != header:
-            raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
+        above = [w for w in words if w.top < table - 1]
+        carried = None if header is None else _mandiri_carried(above)
+        if carried is None:
+            page_header = _mandiri_header(above)
+            if header is None:
+                header = page_header
+            elif page_header != header:
+                raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
+        elif carried:
+            if not rows:
+                raise BankParseError("statement page starts with text that belongs to no row")
+            cut = rows[-1]
+            cut.remark += _mandiri_remark_lines([w for w in carried if w.x0 < _REF_X])
+            cut.reference = " ".join(
+                [cut.reference, _text([w for w in carried if w.x0 >= _REF_X])]
+            ).strip()
         foot = min((w.top for w in words if "questions" in w.text), default=float("inf"))
         rows += _mandiri_rows([w for w in words if table + 6 < w.top < foot - 3])
     if header is None:
@@ -426,7 +490,14 @@ def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
     ):
         raise BankParseError("statement rows do not add up to the totals printed in its header")
     txns = [
-        _txn(r.posted_at, r.remark, r.debit, r.credit, r.balance, {"Reference No.": r.reference})
+        _txn(
+            r.posted_at,
+            _mandiri_remark(r.remark),
+            r.debit,
+            r.credit,
+            r.balance,
+            {"Reference No.": r.reference},
+        )
         for r in rows
     ]
     return ParsedStatement(
