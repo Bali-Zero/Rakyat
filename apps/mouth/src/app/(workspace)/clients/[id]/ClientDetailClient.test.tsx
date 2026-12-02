@@ -14,6 +14,8 @@ const {
   mockSetClientCache,
   mockInvalidateClient,
   mockUseClientDetail,
+  mockUseClientLeadsTo,
+  mockUseBusinessStory,
   stableTimeline,
   stableSearchParams,
   mockUseSearchParams,
@@ -30,6 +32,8 @@ const {
     mockSetClientCache: vi.fn(),
     mockInvalidateClient: vi.fn(),
     mockUseClientDetail: vi.fn(),
+    mockUseClientLeadsTo: vi.fn(),
+    mockUseBusinessStory: vi.fn(),
     stableTimeline: [],
     stableSearchParams,
     // Indirection so ONE test (R8 gate C3) can simulate an in-place URL
@@ -98,11 +102,8 @@ vi.mock("@/hooks/useClientDetail", () => ({
   useClientDetail: mockUseClientDetail,
   useClientTimeline: () => ({ data: stableTimeline }),
   useDocumentCategories: () => ({ data: [] }),
-  useClientBusinessStory: () => ({
-    data: [],
-    error: null,
-    isLoading: false,
-  }),
+  useClientLeadsTo: mockUseClientLeadsTo,
+  useClientBusinessStory: mockUseBusinessStory,
   useInvalidateClient: () => mockInvalidateClient,
   useInvalidateClientProfile: () => vi.fn(),
   useSetClientCache: () => mockSetClientCache,
@@ -158,7 +159,9 @@ vi.mock("./components/PortalMessages", () => ({
   PortalMessages: () => <div data-testid="PortalMessages" />,
 }));
 vi.mock("./components/BusinessStoryPanel", () => ({
-  BusinessStoryPanel: () => <div data-testid="BusinessStoryPanel" />,
+  BusinessStoryPanel: ({ n }: { n: number }) => (
+    <div data-testid="BusinessStoryPanel">{n}</div>
+  ),
 }));
 vi.mock("./components/modals/EditClientModal", () => ({
   EditClientModal: () => null,
@@ -266,6 +269,16 @@ const CONSULTANTS = [
 describe("ClientDetailClient", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUseClientLeadsTo.mockReturnValue({
+      data: undefined,
+      error: null,
+      isLoading: false,
+    });
+    mockUseBusinessStory.mockReturnValue({
+      data: [],
+      error: null,
+      isLoading: false,
+    });
     // clearAllMocks keeps implementations: without this a deep-link test would
     // leak its ?tab= into every test that runs after it.
     stableSearchParams.get.mockImplementation(() => null);
@@ -282,6 +295,75 @@ describe("ClientDetailClient", () => {
       status: "inactive",
     });
   });
+
+  it.each(["missing", "empty", "failed", "loading"])(
+    "places service and following ordinals for a %s read",
+    async (kind) => {
+      mockUseClientDetail.mockReturnValue({
+        data: companyLessProfile(),
+        isLoading: false,
+        error: null,
+      });
+      mockUseBusinessStory.mockReturnValue({
+        data: [{}],
+        error: null,
+        isLoading: false,
+      });
+      const row = {
+        company: null,
+        to: { key: "zz", label: "Zz service" },
+        reason: null,
+        earliest: null,
+        one_per: "case",
+        period: null,
+        state: "missing",
+        from: [],
+        has: [],
+      };
+      mockUseClientLeadsTo.mockReturnValue({
+        data:
+          kind === "missing"
+            ? { practices: [], rows: [row] }
+            : kind === "empty"
+              ? { practices: [], rows: [] }
+              : undefined,
+        error: kind === "failed" ? new Error("Zz failure") : null,
+        isLoading: kind === "loading",
+      });
+      const { ClientDetailClient } = await import("./ClientDetailClient");
+      render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+      const companySection = screen
+        .getByRole("heading", { name: "Company & tax" })
+        .closest("section");
+      const storyOrdinal = Number(
+        screen.getByTestId("BusinessStoryPanel").textContent,
+      );
+      expect(companySection?.querySelector("span")?.textContent).toBe(
+        String(storyOrdinal + 1).padStart(2, "0"),
+      );
+      const services = screen.queryByRole("heading", {
+        name: "Services this client may still need",
+      });
+      if (kind === "missing") {
+        expect(services).toBeInTheDocument();
+        expect(
+          services?.closest("section")?.querySelector("span")?.textContent,
+        ).toBe(String(storyOrdinal - 1).padStart(2, "0"));
+      } else {
+        expect(services).not.toBeInTheDocument();
+      }
+      const { overviewLedgerCount } = await import("./components/OverviewTab");
+      const profile = companyLessProfile();
+      const count = overviewLedgerCount(
+        profile.documents,
+        profile.attention,
+        [],
+        profile.attention_error,
+        "2026-12-03",
+      );
+      expect(storyOrdinal).toBe(count + 1 + (kind === "missing" ? 1 : 0));
+    },
+  );
 
   it("selects a status with the mouse and patches the authoritative client", async () => {
     const user = userEvent.setup();

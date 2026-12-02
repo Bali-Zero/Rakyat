@@ -34,6 +34,7 @@ import { getCountryFlag } from "@/lib/utils/nationality-flags";
 import {
   useClientDetail,
   useClientBusinessStory,
+  useClientLeadsTo,
   useClientTimeline,
   useDocumentCategories,
   useInvalidateClient,
@@ -81,6 +82,10 @@ import {
   roleLine,
 } from "./components/header-facts";
 import { clearCompanyDetailCache } from "./components/company/companyDetailCache";
+import {
+  ServicesStillNeeded,
+  servicesStillNeededShown,
+} from "./components/ServicesStillNeeded";
 import { BusinessStoryPanel } from "./components/BusinessStoryPanel";
 import { viewerCanChangeDocumentVisibility } from "./components/modals/document-visibility";
 import { viewerCanCreateCompany } from "./components/modals/company-create";
@@ -267,6 +272,14 @@ export function ClientDetailClient({
     profile?.client.full_name ?? "",
     profile?.company_links,
   );
+
+  const servicesQuery = useClientLeadsTo(clientId);
+  useEffect(() => {
+    if (servicesQuery.error)
+      logger.error("Failed to load client services", {}, servicesQuery.error);
+    else if (servicesQuery.data === null)
+      logger.error("Failed to parse client services");
+  }, [servicesQuery.error, servicesQuery.data]);
 
   // The newest logged contact feeds the Client info card. The Activity tab is
   // gone, so nothing on this page writes interactions any more: it is a plain
@@ -708,7 +721,12 @@ export function ClientDetailClient({
     profile.attention_error,
     profileDay!,
   );
+  const servicesShown = servicesStillNeededShown(servicesQuery.data);
+  const servicesOrdinal = overviewLedgerN + 1;
+  const businessStoryOrdinal = servicesOrdinal + (servicesShown ? 1 : 0);
   const businessStoryShown = (businessStoryQuery.data?.length ?? 0) > 0;
+
+  const companyTaxOrdinal = businessStoryOrdinal + (businessStoryShown ? 1 : 0);
 
   return (
     <div className="space-y-6">
@@ -1115,9 +1133,15 @@ export function ClientDetailClient({
                 onOpenRemoved={openRemovedDocuments}
                 day={profileDay!}
               />
+              {servicesShown && servicesQuery.data && (
+                <ServicesStillNeeded
+                  n={servicesOrdinal}
+                  read={servicesQuery.data}
+                />
+              )}
               {businessStoryShown && (
                 <BusinessStoryPanel
-                  n={overviewLedgerN + 1}
+                  n={businessStoryOrdinal}
                   clientName={client.full_name}
                   companyNames={businessStoryCompanyNames}
                   maps={businessStoryQuery.data ?? []}
@@ -1136,7 +1160,7 @@ export function ClientDetailClient({
                   never in a hover-only row action. */}
               {!showCompanyTab && (
                 <LedgerSection
-                  n={overviewLedgerN + (businessStoryShown ? 2 : 1)}
+                  n={companyTaxOrdinal}
                   tone="wait"
                   title="Company & tax"
                   actions={

@@ -1,19 +1,87 @@
 import type { ReactNode } from "react";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
 import {
   buildBusinessStorySearchTerms,
   clientDetailQueryKey,
   useInvalidateClient,
   useSetClientCache,
   clientTimelineQueryKey,
+  useClientLeadsTo,
 } from "./useClientDetail";
 import type {
   Client,
   ClientCompanyLink,
   ClientProfile,
 } from "@/lib/api/crm/crm.types";
+
+vi.mock("@/lib/api", () => ({ api: { get: vi.fn() } }));
+
+const leadsToAnswer = () => ({
+  practices: [
+    {
+      id: 1,
+      type: { code: null, name: "Zz type" },
+      completed: false,
+      company: null,
+      unanswered: 1,
+      suggested: 1,
+    },
+  ],
+  rows: [
+    {
+      company: { id: 2, name: "Zz company" },
+      to: { key: "zz", label: "Zz service" },
+      reason: null,
+      earliest: null,
+      one_per: "case",
+      period: null,
+      state: "missing",
+      from: [{ practice_id: 1, type_name: "Zz type", link_id: 2 }],
+      has: [],
+    },
+  ],
+});
+
+describe("useClientLeadsTo", () => {
+  beforeEach(() => vi.mocked(api.get).mockReset());
+
+  it("fetches and parses the documented answer for client 7", async () => {
+    const answer = leadsToAnswer();
+    vi.mocked(api.get).mockResolvedValue(answer);
+    const { result } = renderHook(() => useClientLeadsTo(7), {
+      wrapper: wrapperFor(new QueryClient()),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledWith(
+      "/api/crm/practices/leads-to/by-client/7",
+    );
+    expect(result.current.data).toEqual(answer);
+  });
+
+  it("returns null for an invalid answer", async () => {
+    const answer = leadsToAnswer();
+    answer.rows[0].state = "done";
+    vi.mocked(api.get).mockResolvedValue(answer);
+    const { result } = renderHook(() => useClientLeadsTo(7), {
+      wrapper: wrapperFor(new QueryClient()),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toBeNull();
+  });
+
+  it.each([0, "0"])("does not request client id %s", async (id) => {
+    const { result } = renderHook(() => useClientLeadsTo(id), {
+      wrapper: wrapperFor(new QueryClient()),
+    });
+    await act(async () => {});
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(api.get).not.toHaveBeenCalled();
+  });
+});
 
 const makeClient = (status: Client["status"]): Client => ({
   id: 7,

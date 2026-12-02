@@ -66,6 +66,7 @@ vi.mock("@/hooks/useClientDetail", () => ({
   useClientDetail: mockUseClientDetail,
   useClientTimeline: () => ({ data: stableTimeline }),
   useDocumentCategories: () => ({ data: [] }),
+  useClientLeadsTo: () => ({ data: undefined, error: null, isLoading: false }),
   useClientBusinessStory: () => ({ data: [], error: null, isLoading: false }),
   useInvalidateClient: () => vi.fn().mockResolvedValue(undefined),
   useInvalidateClientProfile: () => mockInvalidateProfile,
