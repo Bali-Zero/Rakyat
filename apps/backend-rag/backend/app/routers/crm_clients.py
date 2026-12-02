@@ -710,7 +710,6 @@ async def create_client(
                 async with db_pool.acquire() as conn:
                     same_name = await find_same_name(conn, client.company_name)
                 if same_name:
-                    logger.info("create_client: same name as company ids=%s", same_name[:5])
                     raise HTTPException(
                         status_code=409,
                         detail={
