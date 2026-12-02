@@ -616,6 +616,8 @@ def test_the_real_pool_dependency_failure_keeps_the_envelope(client):
         (404, "not_found"),
         (409, "conflict"),
         (422, "validation_error"),
+        (413, "payload_too_large"),
+        (415, "unsupported_media_type"),
         (429, "rate_limited"),
         (503, "service_unavailable"),
         (418, "http_error"),
@@ -935,3 +937,87 @@ def test_the_boundary_merges_an_exceptions_own_vary_with_the_routers(client, exc
     r = _call(client, "GET", "/access")
     assert r.headers["vary"] == "Accept-Language, cookie, Authorization"
     assert r.headers["cache-control"] == "private, no-store"
+
+
+# ─── EXEMPTIONS, asserted as-is (§10.1, §10.6(c)) ────────────────
+# What is NOT the router's to envelope: answered before the router sees the request (CORS, rate
+# limit), an unhandled exception, non-HTTP scopes. Each is pinned so a review checks a list.
+
+
+def _is_real(client) -> bool:
+    return any(m.cls.__name__ == "CORSMiddleware" for m in client.app.user_middleware)
+
+
+def _preflight(client, origin: str):
+    return client.options(
+        BASE + "/access",
+        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+    )
+
+
+def test_a_cors_preflight_is_answered_by_the_middleware_where_there_is_one(any_client, service):
+    """Real app: CORS answers (200, no envelope, Vary: Origin). The router-only app has no CORS
+    middleware, so the same request is the router's enveloped 405 with `Allow: GET`."""
+    from backend.app.setup.cors_config import get_allowed_origins
+
+    r = _preflight(any_client, get_allowed_origins()[0])
+    if _is_real(any_client):
+        assert r.status_code == 200
+        assert "code" not in r.text
+        assert "origin" in r.headers["vary"].lower()
+    else:
+        assert (r.status_code, r.json()["code"], r.headers["allow"]) == (
+            405,
+            "method_not_allowed",
+            "GET",
+        )
+    assert not service.method_calls
+
+
+def test_a_preflight_from_a_disallowed_origin_is_the_middlewares_400(real_client, service):
+    r = _preflight(real_client, "https://not-allowed.example.invalid")
+    assert r.status_code == 400
+    assert "code" not in r.text
+    assert not service.method_calls
+
+
+def test_a_rate_limit_refusal_is_the_middlewares_429_not_the_envelope(
+    real_client, service, monkeypatch
+):
+    """The decision point is `rate_limiter.is_allowed`: refuse this one request, nothing else."""
+    from backend.middleware import rate_limiter as limiter
+
+    info = {"limit": 1, "remaining": 0, "reset": 0}
+    monkeypatch.setattr(limiter.rate_limiter, "is_allowed", lambda *_a, **_k: (False, info))
+    r = _call(real_client, "GET", "/access", WRITER)
+    assert r.status_code == 429
+    assert "code" not in r.json() and r.json()["error"] == "Rate limit exceeded"
+    assert "retry-after" in r.headers
+    assert not service.method_calls
+
+
+def test_an_unhandled_exception_is_the_generic_500_not_the_envelope(any_client, service):
+    service.is_enabled_contributor.side_effect = RuntimeError("boom")
+    quiet = TestClient(any_client.app, raise_server_exceptions=False)
+    r = _call(quiet, "GET", "/access", CONTRIBUTOR)
+    assert r.status_code == 500
+    assert "code" not in r.text
+
+
+def test_a_response_that_breaks_its_model_is_the_generic_500_not_the_envelope(any_client, service):
+    service.is_enabled_contributor.return_value = {"not": "a bool"}
+    quiet = TestClient(any_client.app, raise_server_exceptions=False)
+    r = _call(quiet, "GET", "/access", CONTRIBUTOR)
+    assert r.status_code == 500
+    assert "code" not in r.text
+
+
+@pytest.mark.parametrize("path", ["/access", "/nope"])
+def test_a_websocket_is_refused_and_never_reaches_the_service(any_client, service, path):
+    from starlette.websockets import WebSocketDisconnect
+
+    headers = {"Authorization": f"Bearer {_token(WRITER)}"}
+    with pytest.raises(WebSocketDisconnect):
+        with any_client.websocket_connect(BASE + path, headers=headers):
+            pass
+    assert not service.method_calls
