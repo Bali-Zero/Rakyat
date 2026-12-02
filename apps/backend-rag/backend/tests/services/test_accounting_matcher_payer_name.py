@@ -117,7 +117,8 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
             "20261130NISPIDJA010O0100000002 NISPIDJA/EXAMPLE PADEL CENTER PT 130000000099102",
             "EXAMPLE PADEL CENTER PT",
         ),
-        (MANDIRI_INHOUSE, "EXAMPLE BASE GROUP"),
+        # a same-bank transfer names its payer inside the sender's free note: not read
+        (MANDIRI_INHOUSE, ""),
         ("ATMB trf Credt OM000001 /0020000000/ATB-0000000000028 16000000000099105", ""),
         ("PRMA CR Transf 1230004567890 6010000000000001 S1ACIR0000/000001 /PRM-IR-BCA99105", ""),
         ("Bunga 17506", ""),
@@ -130,10 +131,11 @@ def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> Non
 def test_a_bank_code_inside_a_note_or_another_shape_is_not_a_bank_mandiri_payer() -> None:
     # The sender's note of a same-bank transfer can itself look like the interbank shape.
     noted = "CENAIDJA/AL LI 123456 MCM InhouseTrf DARI EXAMPLE BASE GROUP Transfer Fee CENAIDJA/AL LI 123456"
-    assert extract_payer_name(noted) == "EXAMPLE BASE GROUP"
-    assert _name_score(noted, "Al Li") < NAME_HINT_FLOOR
-    # A note that quotes the same-bank wording does not open the payer slot without the marker.
-    assert extract_payer_name("InhouseTrf DARI SOMEONE ELSE Transfer Fee refund") == ""
+    assert extract_payer_name(noted) == ""
+    # ... or repeat the bank's own same-bank wording: no payer is read from a free note.
+    quoting = "MCM InhouseTrf DARI AL LI Transfer Fee " + MANDIRI_INHOUSE
+    assert extract_payer_name(quoting) == ""
+    assert extract_payer_name(MANDIRI + " MCM InhouseTrf DARI AL LI Transfer Fee") == "MARIO ROSSINELLI"
     # Another bank's line that carries "<bank code>/" keeps giving no name.
     assert extract_payer_name("INCOMING SKN NISPIDJA/AP. 123456/INV-202611-01382 K036404079240 x") == ""
 
@@ -143,19 +145,16 @@ def test_a_long_run_of_spaces_costs_the_bank_mandiri_patterns_nothing() -> None:
 
     lines = [
         "20261118CENAIDJA010O0200000001 CENAIDJA/A" + " " * 60_000 + "X",
-        "MCM InhouseTrf DARI A" + " " * 60_000 + "X",
+        "20261118CENAIDJA010O0200000001 CENAIDJA/A " * 4_000 + "X",
+        "MCM InhouseTrf DARI A " * 4_000 + "X",
     ]
     started = time.process_time()
-    assert [extract_payer_name(line) for line in lines] == ["", ""]
+    assert [extract_payer_name(line) for line in lines] == ["", "", ""]
     # Processor time, not wall time: linear work takes milliseconds, quadratic work half a minute.
     assert time.process_time() - started < 5.0
 
 
-def test_a_bank_mandiri_line_is_judged_by_its_payer_not_by_the_note_around_it() -> None:
-    # GUILT: on the whole line the sender's own note ("Working Permit") reads as a name.
-    assert fuzz.token_set_ratio(MANDIRI_INHOUSE.lower(), "permit working") >= NAME_HINT_FLOOR
-    assert _name_score(MANDIRI_INHOUSE, "Permit Working") < NAME_HINT_FLOOR
-    assert _name_score(MANDIRI_INHOUSE, "PT Example Base Group") >= NAME_HINT_FLOOR
+def test_a_bank_mandiri_interbank_line_is_judged_by_its_payer() -> None:
     # The bank glues its code to the first name ("CENAIDJA/MARIO"): the payer alone reads whole.
     whole_line = fuzz.token_set_ratio(MANDIRI.lower(), "mario rossinelli")
     assert _name_score(MANDIRI, "Mario Rossinelli") > whole_line
