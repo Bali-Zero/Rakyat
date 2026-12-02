@@ -464,7 +464,8 @@ def parse_mandiri_pages(pages: list[list[Word]]) -> ParsedStatement:
                 raise BankParseError(_MORE_THAN_ONE_ACCOUNT)
         elif carried:
             if not rows:
-                raise BankParseError("statement page starts with text that belongs to no row")
+                # the end of a remark with no row before it: a block of text and no amounts
+                raise BankParseError("a statement row block does not have exactly one amount line")
             cut = rows[-1]
             cut.remark += _mandiri_remark_lines([w for w in carried if w.x0 < _REF_X])
             cut.reference = " ".join(

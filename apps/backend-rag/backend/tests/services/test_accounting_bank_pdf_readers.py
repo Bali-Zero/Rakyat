@@ -184,8 +184,33 @@ def test_mandiri_a_remark_cut_by_the_page_end_continues_above_the_next_table() -
             "Biaya Adm 17506",
         ]
     # text above the table of a page that follows no row belongs to nothing: refused
-    with pytest.raises(BankParseError, match="belongs to no row"):
+    with pytest.raises(BankParseError, match="exactly one amount line"):
         parse_mandiri_pages([_mandiri([]), _later_page(_mandiri(), carried=rest)])
+
+
+def test_mandiri_the_carried_text_goes_to_the_last_row_read_before_the_page_break() -> None:
+    cut = (*M_ROWS[1][:2], ["ATMB trf Credt 000001"], *M_ROWS[1][3:])
+    rest = ("/0000000001/ATB-", "0000000000001")
+    expected = [
+        "Transfer keluar ref satu",
+        "ATMB trf Credt 000001 /0000000001/ATB-0000000000001",
+        "Biaya Adm 17506",
+    ]
+    oldest_first = [
+        _mandiri([M_ROWS[0], cut]),
+        _later_page(_mandiri(M_ROWS[2:]), carried=rest),
+    ]
+    newest_first = [
+        _mandiri([M_ROWS[2], cut]),
+        _later_page(_mandiri(M_ROWS[:1]), carried=rest),
+    ]
+    for pages in (oldest_first, newest_first):
+        assert [t.description for t in parse_mandiri_pages(pages).transactions] == expected
+    # a word in the reference column above the table ends the cut row's reference, not its remark
+    with_reference = [oldest_first[0], [*oldest_first[1], Word("REF2", 239, 259, 102)]]
+    stmt = parse_mandiri_pages(with_reference)
+    assert [t.description for t in stmt.transactions] == expected
+    assert [t.raw_row["Reference No."] for t in stmt.transactions] == ["-", "- REF2", "-"]
 
 
 def test_mandiri_the_first_page_must_carry_the_summary() -> None:
