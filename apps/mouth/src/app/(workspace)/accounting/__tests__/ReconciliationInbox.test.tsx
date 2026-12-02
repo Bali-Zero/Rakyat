@@ -1200,14 +1200,10 @@ describe("ported reconciliation contract", () => {
     await screen.findByText(/transactions added to/);
     await waitFor(() => expect(reopen).toBeEnabled());
     fireEvent.click(tab("link"));
-    expect(
-      await screen.findByRole("button", { name: "Link payment" }),
-    ).toBeEnabled();
+    await linkButton();
     fireEvent.click(tab("confirm"));
-    expect(
-      await screen.findByRole("button", { name: "Confirm payment" }),
-    ).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Not a client payment" })).toBeEnabled();
+    await confirmButton();
+    await classifyButton();
   });
 
   it("39: a pending link disables statement Import", async () => {
@@ -2688,9 +2684,7 @@ describe("plain words before and after every action", () => {
     expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass(
       "overflow-y-auto",
       "max-md:max-h-72",
-      "md:sticky",
-      "md:top-4",
-      "md:max-h-[calc(100vh-2rem)]",
+      "cc-list",
     );
     expect(screen.getByRole("button",{name:"Not sure, skip"}).parentElement).toHaveClass("flex-col","md:flex-row");
   });

@@ -128,6 +128,12 @@ describe("control-centre palette boundary", () => {
     );
   });
 
+  it("sticks the list of transfers below the workspace header from md up", () => {
+    expect(palette).toMatch(
+      /@media \(min-width: 48rem\) \{\s*\.cc-list \{\s*position: sticky;\s*top: calc\(var\(--bz-header-height, 48px\) \+ 1rem\);\s*max-height: calc\(100vh - var\(--bz-header-height, 48px\) - 2rem\);\s*\}\s*\}/,
+    );
+  });
+
   it("declares every control-centre custom property used by components", () => {
     const declared = declaredProperties(lightPalette);
     const used = new Set(
