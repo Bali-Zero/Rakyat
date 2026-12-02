@@ -362,7 +362,11 @@ async def import_bank_statement(
 
 
 # An invoice is OPEN while its practice's payment status is not `paid`, RECORDED once it is.
-_OPEN_POOL_SQL = "COALESCE(p.payment_status, 'unpaid') <> 'paid'"
+# A cancelled case is not open: its invoice is never proposed for a new payment (a NULL case
+# status is not "cancelled"). Cash receipts refuse a cancelled case the same way (_COLLECTIBLE).
+_OPEN_POOL_SQL = (
+    "COALESCE(p.payment_status, 'unpaid') <> 'paid' AND p.status IS DISTINCT FROM 'cancelled'"
+)
 _RECORDED_POOL_SQL = """COALESCE(p.payment_status, 'unpaid') = 'paid'
     AND NOT EXISTS (
         SELECT 1 FROM weekly_cashout wc

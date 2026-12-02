@@ -1218,6 +1218,30 @@ async def test_a_non_finite_invoice_amount_becomes_zero_in_the_pool(db) -> None:
     assert got == {ids[0]: 0, ids[1]: 1234}
 
 
+async def test_a_cancelled_case_is_not_proposed_for_a_new_payment(db) -> None:
+    """An invoice of a cancelled case is not an open invoice. In production on 2026-12-02, 120 of
+    the 220 unpaid invoices belonged to cancelled cases and were offered as candidates. A
+    cancelled case that was paid stays in the recorded pool: its payment can still be linked."""
+    from backend.app.routers.accounting import _fetch_invoice_pool
+
+    conn, _ = db
+    _pl, i_live = await _practice(conn, "unpaid")
+    p_gone, i_gone = await _practice(conn, "unpaid")
+    p_none, i_none = await _practice(conn, "partial")
+    p_paid, i_paid = await _practice(conn, "paid")
+    await conn.execute(
+        "UPDATE practices SET status = 'cancelled' WHERE id = ANY($1)", [p_gone, p_paid]
+    )
+    await conn.execute("UPDATE practices SET status = NULL WHERE id = $1", p_none)
+
+    open_ids = {i.invoice_id for i in await _fetch_invoice_pool(conn, recorded=False)}
+    recorded_ids = {i.invoice_id for i in await _fetch_invoice_pool(conn, recorded=True)}
+
+    assert open_ids == {i_live, i_none}
+    assert i_gone not in open_ids | recorded_ids
+    assert recorded_ids == {i_paid}
+
+
 # ── A1 ATTACHED: a payment confirmed without naming its invoice counts too ────────────────
 
 
