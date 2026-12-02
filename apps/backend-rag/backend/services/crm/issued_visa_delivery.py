@@ -168,7 +168,7 @@ def sql_normalized(column: str, *, remove_spaces: bool = False) -> str:
     )
 
 
-def drive_rate_limited(exc):
+def drive_rate_limited(exc: HttpError) -> bool:
     try:
         reasons = json.loads(exc.content).get("error", {}).get("errors", [])
     except (TypeError, ValueError, AttributeError):
