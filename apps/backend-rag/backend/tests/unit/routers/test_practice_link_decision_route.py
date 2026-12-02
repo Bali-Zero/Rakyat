@@ -323,3 +323,17 @@ def test_the_read_route_passes_that_rule_to_the_service(world: World) -> None:
     can_act = world.read.await_args.kwargs["can_act"]
     assert can_act(None, ASSIGNEE) is True
     assert can_act(CREATOR, None) is False
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_link_id_larger_than_a_bigint_is_422_and_nothing_runs(world: World, method) -> None:
+    assert world.call(method, link_id=2**63).status_code == 422
+    assert not world.services_called
+    assert world.call(method, link_id=2**63 - 1).status_code == 200
+
+
+@pytest.mark.parametrize("reason", ["\x00", "text\x00more"])
+def test_a_reason_with_a_nul_character_is_422_and_nothing_runs(world: World, reason: str) -> None:
+    response = world.call("put", {"state": "later", "reason": reason})
+    assert response.status_code == 422
+    assert not world.services_called

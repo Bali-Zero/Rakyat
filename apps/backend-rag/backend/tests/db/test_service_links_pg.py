@@ -34,6 +34,7 @@ EARLIER = (
 )
 M441 = "441_service_links.sql"
 M442 = "442_practice_link_decisions.sql"
+M443 = "443_practice_link_openings.sql"
 DDL = (
     f"""
 CREATE TABLE {SCHEMA}.practice_types (
@@ -100,9 +101,11 @@ async def build(
     extra_codes: tuple[str, ...] = (),
     only_codes: tuple[str, ...] | None = None,
     decisions: bool = True,
+    openings: bool = False,
 ) -> None:
     """The scratch schema with the cards, the situation and the links (the seed is in it) and,
-    unless ``decisions`` is False, the decisions on links of 442."""
+    unless ``decisions`` is False, the decisions on links of 442 and, when ``openings`` is True, the
+    openings of 443."""
     await conn.execute(f"CREATE SCHEMA {SCHEMA}")
     await conn.execute(f"SET LOCAL search_path TO {SCHEMA}, public")
     for ddl in DDL:
@@ -121,6 +124,8 @@ async def build(
     await conn.execute(_half(M441))
     if decisions:
         await conn.execute(_half(M442))
+    if openings:
+        await conn.execute(_half(M443))
 
 
 async def arm(conn: asyncpg.Connection, monkeypatch, *, extra_codes: tuple[str, ...] = ()) -> None:

@@ -192,4 +192,5 @@ def test_the_route_is_a_staff_route_only() -> None:
         ("GET", base),
         ("PUT", base + "/{link_id}/decision"),
         ("DELETE", base + "/{link_id}/decision"),
+        ("POST", base + "/{link_id}/open"),
     }
