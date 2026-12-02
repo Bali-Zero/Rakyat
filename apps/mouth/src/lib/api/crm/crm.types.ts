@@ -707,6 +707,8 @@ export interface CreateClientParams {
     "website" | "whatsapp" | "referral" | "social_media" | "walk_in" | "other";
   service_interest?: string[]; // e.g., ['kitas', 'pt_pma', 'tax']
   avatar_url?: string;
+  /** The same-name warning was shown and it is a different company. */
+  allow_duplicate_company_name?: boolean;
 }
 
 /** Result from passport OCR preview endpoint */

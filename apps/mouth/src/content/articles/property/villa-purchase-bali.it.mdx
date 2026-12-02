@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/villa-purchase-bali"
 ogImage: "/static/insights/property/villa-bali.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "34d41c9f8f54a78026f5b72c1503350a27aa7b7e824a975a37d727ae20bbeffb"
+source_sha256: "a6d02cb0417f6d327512f807e4d210e8fcfa4c727724f3f025bb14a2dc9775a0"
 ---
 
 import {
@@ -87,80 +87,80 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Comprare una Villa a Bali 2026: Guida per Stranieri
+# Acquistare una villa a Bali nel 2026: guida per stranieri
 
-Possedere una villa a Bali è un sogno per molti. Ecco tutto quello che devi sapere per renderlo realtà.
+Possedere una villa a Bali è un sogno per molti. Ecco tutto ciò che devi sapere per trasformarlo in realtà.
 
-## Gli Stranieri Possono Comprare?
+## Gli stranieri possono acquistare?
 
-<InfoCard variant="warning" title="La risposta in breve">
-**Gli stranieri non possono possedere terreni in proprietà esclusiva (freehold) in Indonesia.**
+<InfoCard variant="warning" title="The Short Answer">
+**Gli stranieri non possono possedere terreni in piena proprietà in Indonesia.**
 
-Ma esistono modi legali per assicurarsi una proprietà:
+Ma esistono modalità legali per tutelare una proprietà:
 
 - **Leasehold** (locazione a lungo termine)
-- **Hak Pakai** (diritto d'uso - per residenza personale)
-- **PT PMA** (proprietà aziendale)
+- **Hak Pakai** (diritto d’uso - per residenza personale)
+- **PT PMA** (proprietà tramite società)
 
-Ognuno ha pro e contro: scegli in base alla tua situazione.
+Ogni opzione presenta vantaggi e svantaggi: scegli in base alla tua situazione.
 
 </InfoCard>
 
 ---
 
-## Opzioni di Proprietà
+## Opzioni di proprietà
 
 <DecisionTree
-  title="Quale Struttura?"
-  description="Trova la tua opzione migliore"
+  title="Which Structure?"
+  description="Find your best option"
   nodes={[
     {
       id: "start",
-      question: "Qual è il tuo scopo principale?",
+      question: "What's your main purpose?",
       options: [
-        { label: "Residenza personale", next: "personal" },
-        { label: "Investimento/affitto", next: "investment" },
-        { label: "Uso part-time", next: "parttime" },
+        { label: "Personal residence", next: "personal" },
+        { label: "Investment/rental", next: "investment" },
+        { label: "Part-time use", next: "parttime" },
       ],
     },
     {
       id: "personal",
-      question: "Hai un KITAS/KITAP?",
+      question: "Do you have KITAS/KITAP?",
       options: [
-        { label: "Sì, visto a lungo termine", next: "hakpakai" },
-        { label: "No, visto turistico", next: "leasehold-personal" },
+        { label: "Yes, long-term visa", next: "hakpakai" },
+        { label: "No, tourist visa", next: "leasehold-personal" },
       ],
     },
     {
       id: "investment",
       result: {
-        title: "Struttura PT PMA",
+        title: "PT PMA Structure",
         description:
-          "Costituisci una società di investimento straniero per detenere il titolo HGB. Puoi affittare commercialmente. È la struttura più sicura per le proprietà da investimento.",
+          "Set up a foreign investment company to hold HGB title. Can rent out commercially. Most secure structure for investment properties.",
       },
     },
     {
       id: "parttime",
       result: {
-        title: "Leasehold (Leasing)",
+        title: "Leasehold",
         description:
-          "Il leasing a lungo termine (25-30 anni) è il più semplice per l'uso part-time. Non è richiesto il KITAS. Può includere opzioni di rinnovo.",
+          "Long-term lease (25-30 years) is simplest for part-time use. No KITAS required. Can include renewal options.",
       },
     },
     {
       id: "hakpakai",
       result: {
-        title: "Hak Pakai (Diritto d'Uso)",
+        title: "Hak Pakai (Right to Use)",
         description:
-          "Puoi detenere l'Hak Pakai direttamente con un KITAS/KITAP valido. Deve essere per residenza personale. Si applicano valori minimi (5 miliardi di IDR a Bali).",
+          "You can hold Hak Pakai directly with valid KITAS/KITAP. Must be for personal residence. Minimum value applies (IDR 5B in Bali).",
       },
     },
     {
       id: "leasehold-personal",
       result: {
-        title: "Leasehold (Leasing)",
+        title: "Leasehold",
         description:
-          "Leasing a lungo termine di terreno + villa. Struttura più semplice, nessun KITAS necessario. Termini tipici 25-30 anni con estensioni.",
+          "Long-term lease of land + villa. Simpler structure, no KITAS needed. Typical terms 25-30 years with extensions.",
       },
     },
   ]}
@@ -168,43 +168,43 @@ Ognuno ha pro e contro: scegli in base alla tua situazione.
 
 ---
 
-## Confronto delle Strutture
+## Confronto tra strutture
 
 <ComparisonTable
-  title="Strutture di Proprietà"
-  description="Confronta le tue opzioni"
+  title="Ownership Structures"
+  description="Compare your options"
   items={[
     {
       name: "Leasehold",
-      subtitle: "Leasing a lungo termine",
+      subtitle: "Long-term lease",
       values: {
-        Sicurezza: "Buona (con un contratto corretto)",
-        Durata: "25-30 anni + estensioni",
-        "Affitto permesso": "Dipende dall'accordo",
-        "Costo di avvio": "Più basso",
-        "Ideale per": "Part-time, flessibilità",
+        Security: "Good (with proper contract)",
+        Duration: "25-30 years + extensions",
+        "Rental allowed": "Depends on agreement",
+        "Setup cost": "Lower",
+        "Best for": "Part-time, flexibility",
       },
     },
     {
       name: "Hak Pakai",
-      subtitle: "Diritto d'uso",
+      subtitle: "Right to use",
       values: {
-        Sicurezza: "Ottima (titolo di proprietà)",
-        Durata: "30+20+20 anni",
-        "Affitto permesso": "Solo uso personale",
-        "Costo di avvio": "Medio",
-        "Ideale per": "Residenza personale",
+        Security: "Very good (title)",
+        Duration: "30+20+20 years",
+        "Rental allowed": "Personal use only",
+        "Setup cost": "Medium",
+        "Best for": "Personal residence",
       },
     },
     {
       name: "PT PMA + HGB",
-      subtitle: "Proprietà aziendale",
+      subtitle: "Company ownership",
       values: {
-        Sicurezza: "Eccellente (titolo di proprietà)",
-        Durata: "30+20+20 anni",
-        "Affitto permesso": "Sì (commerciale)",
-        "Costo di avvio": "Più alto",
-        "Ideale per": "Investimento, affitto",
+        Security: "Excellent (title)",
+        Duration: "30+20+20 years",
+        "Rental allowed": "Yes (commercial)",
+        "Setup cost": "Higher",
+        "Best for": "Investment, rental",
       },
       highlight: true,
     },
@@ -213,53 +213,53 @@ Ognuno ha pro e contro: scegli in base alla tua situazione.
 
 ---
 
-## Aree Popolari
+## Zone popolari
 
-### Migliori Posizioni per le Ville
+### Migliori località per ville
 
-| Area     | Atmosfera              | Range di Prezzo |
-| -------- | ---------------------- | --------------- |
-| Canggu   | Alla moda, surf, nomad | 3-20 Mld IDR    |
-| Seminyak | Esclusiva, beach club  | 5-30 Mld IDR    |
-| Ubud     | Culturale, risaie      | 2-15 Mld IDR    |
-| Uluwatu  | Scogliere, surf, lusso | 5-30 Mld IDR    |
-| Sanur    | Rilassata, famiglie    | 2-10 Mld IDR    |
-| Nusa Dua | Resort, golf           | 5-25 Mld IDR    |
+| Zona     | Atmosfera                | Fascia di prezzo |
+| -------- | ------------------------ | ---------------- |
+| Canggu   | Di tendenza, surf, nomadi | IDR 3-20B        |
+| Seminyak | Esclusiva, beach club    | IDR 5-30B        |
+| Ubud     | Culturale, risaie        | IDR 2-15B        |
+| Uluwatu  | Scogliere, surf, lusso   | IDR 5-30B        |
+| Sanur    | Rilassata, per famiglie  | IDR 2-10B        |
+| Nusa Dua | Resort, golf             | IDR 5-25B        |
 
-<InfoCard variant="tip" title="La posizione è fondamentale">
+<InfoCard variant="tip" title="Location Matters">
 **Considera:**
 - Domanda di affitto (per investimento)
 - Accesso ai servizi
 - Zonizzazione (residenziale/turistica)
-- Rischio alluvioni
+- Rischio di alluvioni
 - Piani di sviluppo
-- Traffico (Canggu/Seminyak può essere critico)
+- Traffico (Canggu/Seminyak possono avere traffico intenso)
 
-Visita Bali in bassa stagione per vedere le condizioni reali.
+Visita durante la bassa stagione per valutare le condizioni realistiche.
 
 </InfoCard>
 
 ---
 
-## Calcolatore dei Costi
+## Calcolatore dei costi
 
 <Calculator
-  title="Budget per l'Acquisto della Villa"
-  description="Stima i costi totali"
+  title="Villa Purchase Budget"
+  description="Estimate total costs"
   fields={[
     {
       id: "price",
-      label: "Prezzo della Villa (IDR)",
+      label: "Villa Price (IDR)",
       type: "number",
       defaultValue: 5000000000,
       min: 0
     },
     {
       id: "structure",
-      label: "Struttura di Proprietà",
+      label: "Ownership Structure",
       type: "select",
       options: [
-        { value: "leasehold", label: "Leasehold (Leasing)" },
+        { value: "leasehold", label: "Leasehold" },
         { value: "hakpakai", label: "Hak Pakai" },
         { value: "ptpma", label: "PT PMA + HGB" }
       ],
@@ -275,18 +275,18 @@ Visita Bali in bassa stagione per vedere le condizioni reali.
 
     if (values.structure === "leasehold") {
       structureCost = 0;
-      transferTax = 0; // Nessun BPHTB sul leasing
+      transferTax = 0; // No BPHTB on lease
       legal = 30000000;
     } else if (values.structure === "hakpakai") {
       transferTax = price * 0.05; // BPHTB
       legal = 50000000;
     } else {
-      structureCost = 150000000; // Costo avvio PT PMA
+      structureCost = 150000000; // PT PMA setup
       transferTax = price * 0.05; // BPHTB
       legal = 75000000;
     }
 
-    const agent = price * 0.05; // Se si usa un agente
+    const agent = price * 0.05; // If using agent
     const misc = 20000000;
 
     const total = price + structureCost + transferTax + notary + legal + agent + misc;
@@ -294,16 +294,16 @@ Visita Bali in bassa stagione per vedere le condizioni reali.
     return {
       total: total,
       breakdown: [
-        { label: "Prezzo villa", amount: price },
-        { label: "Avvio struttura (se PT PMA)", amount: structureCost },
-        { label: "Tassa trasferimento (BPHTB)", amount: transferTax },
-        { label: "Spese notarili", amount: Math.round(notary) },
-        { label: "Spese legali", amount: legal },
-        { label: "Commissione agente (5%)", amount: Math.round(agent) },
-        { label: "Varie", amount: misc }
+        { label: "Villa price", amount: price },
+        { label: "Structure setup (if PT PMA)", amount: structureCost },
+        { label: "Transfer tax (BPHTB)", amount: transferTax },
+        { label: "Notary fees", amount: Math.round(notary) },
+        { label: "Legal fees", amount: legal },
+        { label: "Agent commission (5%)", amount: Math.round(agent) },
+        { label: "Miscellaneous", amount: misc }
       ],
       currency: "IDR",
-      note: `Totale circa ~${Math.round(total / 16000).toLocaleString()} USD`
+      note: `~USD ${Math.round(total / 16000).toLocaleString()} total`
     };
 
 }}
@@ -311,168 +311,174 @@ Visita Bali in bassa stagione per vedere le condizioni reali.
 
 ---
 
-## Due Diligence
+## Due diligence
 
 <Checklist
-  title="Due Diligence della Villa"
-  description="Controlli essenziali prima dell'acquisto"
+  title="Villa Due Diligence"
+  description="Essential checks before buying"
   persistKey="villa-dd-checklist"
   items={[
     {
       id: "certificate",
-      label: "Verifica certificato fondiario",
-      description: "Controllo presso il BPN (ufficio del territorio)",
+      label: "Land certificate verification",
+      description: "Check at BPN (land office)",
       required: true,
       category: "title",
     },
     {
       id: "owner",
-      label: "Verifica che il venditore sia il proprietario",
-      description: "Confronta il certificato con il venditore",
+      label: "Verify seller is owner",
+      description: "Match certificate to seller",
       required: true,
       category: "title",
     },
     {
       id: "encumbrance",
-      label: "Controlla ipoteche/gravami",
-      description: "È richiesto un titolo pulito",
+      label: "Check for mortgages/liens",
+      description: "Clean title required",
       required: true,
       category: "title",
     },
     {
       id: "zoning",
-      label: "Verifica zonizzazione",
-      description: "Uso consentito",
+      label: "Verify zoning",
+      description: "Permitted use",
       required: true,
       category: "permits",
     },
     {
       id: "imb",
-      label: "Permesso di costruire (IMB/PBG)",
-      description: "Edificio costruito legalmente",
+      label: "Building permit (IMB/PBG)",
+      description: "Building legally constructed",
       required: true,
       category: "permits",
     },
     {
       id: "pbb",
-      label: "Tasse pagate (PBB)",
-      description: "Nessun arretrato",
+      label: "Tax paid (PBB)",
+      description: "No arrears",
       required: true,
       category: "tax",
     },
     {
       id: "survey",
-      label: "Rilievo fisico",
-      description: "I confini corrispondono al certificato",
+      label: "Physical survey",
+      description: "Boundaries match certificate",
       required: true,
       category: "physical",
     },
     {
       id: "access",
-      label: "Accesso legale",
-      description: "Diritti di accesso stradale",
+      label: "Legal access",
+      description: "Road access rights",
       required: true,
       category: "physical",
     },
     {
       id: "condition",
-      label: "Ispezione dell'edificio",
-      description: "Condizioni strutturali",
+      label: "Building inspection",
+      description: "Structural condition",
       required: true,
       category: "physical",
     },
   ]}
   categories={[
-    { id: "title", label: "Titolo", color: "blue" },
-    { id: "permits", label: "Permessi", color: "green" },
-    { id: "tax", label: "Tasse", color: "amber" },
-    { id: "physical", label: "Fisico", color: "purple" },
+    { id: "title", label: "Title", color: "blue" },
+    { id: "permits", label: "Permits", color: "green" },
+    { id: "tax", label: "Tax", color: "amber" },
+    { id: "physical", label: "Physical", color: "purple" },
   ]}
   showProgress={true}
 />
 
----
+<InfoCard variant="tip" title="Want the land checked before you sign?">
 
-## Processo di Acquisto
+Le verifiche del certificato fondiario, le strutture di proprietà per stranieri e la consulenza sugli investimenti rientrano nei nostri servizi immobiliari. [Scopri il nostro servizio immobiliare](/services/property).
 
-### Passo dopo Passo
-
-| Passo | Azione                      | Durata         |
-| ----- | --------------------------- | -------------- |
-| 1     | Trova la proprietà          | Settimane-mesi |
-| 2     | Negozia prezzo/termini      | 1-2 settimane  |
-| 3     | Due diligence               | 2-4 settimane  |
-| 4     | Avvio struttura (se PT PMA) | 4-8 settimane  |
-| 5     | Bozza dei contratti         | 1-2 settimane  |
-| 6     | Firma e pagamento deposito  | 1 giorno       |
-| 7     | Completamento trasferimento | 2-4 settimane  |
-| 8     | Consegna                    | 1 giorno       |
-
----
-
-## Errori Comuni
-
-<InfoCard variant="warning" title="Evita questi errori">
-**Errori comuni degli acquirenti:**
-
-1. **Non fare la due diligence** - I problemi di titolo sono comuni
-2. **Usare un prestanome** - Rischioso, non raccomandato
-3. **Saltare la revisione legale** - Usa sempre un avvocato
-4. **Pagare troppo velocemente** - Trattieni il saldo fino alla chiarezza
-5. **Struttura sbagliata** - Adattala alle tue esigenze
-6. **Ignorare la zonizzazione** - Potresti non essere in grado di affittare
-7. **Accordi verbali** - Metti tutto per iscritto
-8. **Non prevedere extra a budget** - Calcola un 10-15% in più sul prezzo
 </InfoCard>
 
 ---
 
-## Costi Correnti
+## Processo di acquisto
 
-### Dopo l'Acquisto
+### Passo dopo passo
 
-| Costo                         | Importo Annuo     |
-| ----------------------------- | ----------------- |
-| PBB (tassa sulla proprietà)   | 0,1-0,3% del NJOP |
-| Manutenzione                  | 1-3% del valore   |
-| Personale (giardiniere, ecc.) | 30-60M IDR        |
-| Utenze                        | 3-10M IDR al mese |
-| Assicurazione                 | 5-15M IDR         |
-| Costi PT PMA (se applicabile) | 20-50M IDR        |
-
----
-
-## Vendere in Seguito
-
-### Considerazioni per l'Uscita
-
-| Fattore            | Nota                        |
-| ------------------ | --------------------------- |
-| Condizioni mercato | Il mercato di Bali fluttua  |
-| Struttura          | PT PMA - puoi vendere quote |
-| Tasse              | 2,5% tassa del venditore    |
-| Trovare acquirenti | Spesso stranieri            |
-| Valuta             | Fluttuazione dell'IDR       |
+| Fase | Azione                      | Durata        |
+| ---- | --------------------------- | ------------- |
+| 1    | Trovare la proprietà        | Settimane-mesi |
+| 2    | Negoziare prezzo/condizioni | 1-2 settimane |
+| 3    | Due diligence               | 2-4 settimane |
+| 4    | Costituzione della struttura (se PT PMA) | 4-8 settimane |
+| 5    | Redigere i contratti        | 1-2 settimane |
+| 6    | Firmare e versare la caparra | 1 giorno     |
+| 7    | Completare il trasferimento | 2-4 settimane |
+| 8    | Consegna                    | 1 giorno      |
 
 ---
 
-## Domande Comuni
+## Errori comuni
+
+<InfoCard variant="warning" title="Avoid These">
+**Errori comuni degli acquirenti:**
+
+1. **Non effettuare la due diligence** - I problemi relativi al titolo sono comuni
+2. **Usare un prestanome** - Rischioso, non consigliato
+3. **Saltare la revisione legale** - Rivolgiti sempre a un avvocato
+4. **Pagare troppo rapidamente** - Trattieni il pagamento finché non è tutto chiaro
+5. **Scegliere la struttura sbagliata** - Adattala alle tue esigenze
+6. **Ignorare la zonizzazione** - Potresti non poter affittare
+7. **Accordi verbali** - Metti tutto per iscritto
+8. **Non prevedere costi aggiuntivi** - 10-15% oltre al prezzo
+</InfoCard>
+
+---
+
+## Costi ricorrenti
+
+### Dopo l’acquisto
+
+| Costo                        | Importo annuale   |
+| ---------------------------- | ----------------- |
+| PBB (imposta sulla proprietà) | 0,1-0,3% del NJOP |
+| Manutenzione                 | 1-3% del valore   |
+| Personale (giardiniere, ecc.) | IDR 30-60M       |
+| Utenze                       | IDR 3-10M/mese    |
+| Assicurazione                | IDR 5-15M         |
+| Costi PT PMA (se applicabili) | IDR 20-50M       |
+
+---
+
+## Vendere in seguito
+
+### Considerazioni sull’uscita
+
+| Fattore             | Nota                         |
+| ------------------- | ---------------------------- |
+| Condizioni di mercato | Il mercato di Bali fluttua |
+| Struttura           | PT PMA - è possibile vendere le quote |
+| Imposte             | Imposta del venditore del 2,5% |
+| Trovare acquirenti  | Spesso stranieri             |
+| Valuta              | Fluttuazione dell’IDR        |
+
+---
+
+## Domande frequenti
 
 <AskZantara
-  context="Comprare villa Bali, proprietà straniera, immobiliare Bali, investimento villa"
-  placeholder="Chiedi informazioni sull'acquisto di una villa a Bali..."
+  context="Buy villa Bali, foreigner property, Bali real estate, villa investment"
+  placeholder="Ask about buying a Bali villa..."
   suggestedQuestions={[
-    "Il leasehold è sicuro per gli stranieri?",
-    "Posso affittare la mia villa?",
-    "Qual è il prezzo minimo a Canggu?",
-    "Ho bisogno di un avvocato?",
+    "Is leasehold safe for foreigners?",
+    "Can I rent out my villa?",
+    "What's the minimum price in Canggu?",
+    "Do I need a lawyer?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida all'investimento immobiliare](/insights/property/property-investment-guide)
+- [Guida agli investimenti immobiliari](/insights/property/property-investment-guide)
 - [Regole sulla proprietà fondiaria](/insights/property/land-ownership-rules)
-- [Investimento in proprietà da affitto](/insights/property/rental-property-investment)
+- [Investimento in immobili da locazione](/insights/property/rental-property-investment)

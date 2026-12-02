@@ -1,6 +1,7 @@
-"""Justify a bank debit, and take the justification back the same day.
+"""Justify a bank debit, and take the justification back on any day.
 
-Append-only: a justification is undone, never edited or deleted, and a later one justifies the
+Owner decision 2026-12-01: an undo has no day limit (it has no side effect to protect: a
+justification writes nothing else). Append-only: a justification is undone, never edited or deleted, and a later one justifies the
 debit again. Nothing here writes to `weekly_cashout` or any cash-out table (owner 2026-11-22).
 """
 
@@ -14,7 +15,6 @@ from typing import Any
 import asyncpg
 
 from backend.services.accounting.companies import OTHER_KEY, company_key_for_account
-from backend.services.accounting.reconcile_service import _UNDO_TZ
 
 CATEGORIES = (
     "pnbp_case",
@@ -70,12 +70,14 @@ BATCH_LIMIT = 500
 
 
 class OutgoingError(Exception):
-    """A refusal with its HTTP status (404, 409 or 422) and a fixed, value-free text."""
+    """A refusal with its HTTP status (404, 409 or 422), a fixed, value-free text and, when a
+    screen can branch on it, a stable snake_case code."""
 
-    def __init__(self, status: int, detail: str) -> None:
+    def __init__(self, status: int, detail: str, code: str | None = None) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
+        self.code = code
 
 
 def _clean(value: str | None) -> str | None:
@@ -189,7 +191,7 @@ async def justify_outgoing(
 async def undo_justification(
     conn: asyncpg.Connection, *, txn_id: int, undone_by: str
 ) -> dict[str, Any]:
-    """Take back the active justification, only on the day (WITA) it was made."""
+    """Take back the active justification, on any day (owner decision 2026-12-01)."""
     if conn.is_in_transaction():
         raise OutgoingError(500, "undo runs in a transaction of its own")
     async with conn.transaction():
@@ -199,15 +201,11 @@ async def undo_justification(
         ):
             raise OutgoingError(404, "no such debit")
         row = await conn.fetchrow(
-            "SELECT id, (justified_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date"
-            " AS today FROM outgoing_justifications WHERE txn_id = $1 AND undone_at IS NULL",
+            "SELECT id FROM outgoing_justifications WHERE txn_id = $1 AND undone_at IS NULL",
             txn_id,
-            _UNDO_TZ,
         )
         if row is None:
-            raise OutgoingError(409, "this debit has no justification to undo")
-        if not row["today"]:
-            raise OutgoingError(409, "justified before today: it cannot be undone")
+            raise OutgoingError(409, "this debit has no justification to undo", "nothing_to_undo")
         await conn.execute(
             "UPDATE outgoing_justifications SET undone_by = $2, undone_at = now() WHERE id = $1",
             row["id"],
@@ -292,7 +290,7 @@ async def justify_pnbp_batch(
 async def undo_batch(
     conn: asyncpg.Connection, *, batch_id: uuid.UUID, undone_by: str
 ) -> dict[str, Any]:
-    """Take back what is still active of a batch, only on the day (WITA) it was made."""
+    """Take back what is still active of a batch, on any day (owner decision 2026-12-01)."""
     if conn.is_in_transaction():
         raise OutgoingError(500, "undo runs in a transaction of its own")
     async with conn.transaction():
@@ -305,17 +303,13 @@ async def undo_batch(
             batch_id,
         )
         rows = await conn.fetch(
-            "SELECT id, (justified_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date"
-            " AS today FROM outgoing_justifications"
-            " WHERE batch_id = $1 AND undone_at IS NULL AND txn_id = ANY($3::bigint[])",
+            "SELECT id FROM outgoing_justifications"
+            " WHERE batch_id = $1 AND undone_at IS NULL AND txn_id = ANY($2::bigint[])",
             batch_id,
-            _UNDO_TZ,
             [r["id"] for r in txn_ids],
         )
         if not rows:
-            raise OutgoingError(409, "this batch has nothing to undo")
-        if not all(r["today"] for r in rows):
-            raise OutgoingError(409, "justified before today: it cannot be undone")
+            raise OutgoingError(409, "this batch has nothing to undo", "nothing_to_undo")
         await conn.execute(
             "UPDATE outgoing_justifications SET undone_by = $2, undone_at = now()"
             " WHERE id = ANY($1::bigint[])",

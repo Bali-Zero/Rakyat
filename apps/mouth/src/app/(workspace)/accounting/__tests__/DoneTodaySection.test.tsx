@@ -21,7 +21,7 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { logger } from "@/lib/logger";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -117,6 +117,25 @@ beforeEach(() => {
 });
 
 describe("DoneTodaySection", () => {
+  it("identifies the receiving company on the marked confirmation only", () => {
+    const data = body([
+      item({
+        other_company: {
+          receiver: "Example Receiver",
+          issuer: "Example Issuer",
+        },
+      }),
+      item({ txn_id: 2, other_company: null }),
+    ]);
+    render(<DoneTodayList data={data} status="ok" onRetry={vi.fn()} />);
+    expect(screen.getByTestId("done-today-item-1")).toHaveTextContent(
+      "Paid on Example Receiver's account",
+    );
+    expect(screen.getByTestId("done-today-item-2")).not.toHaveTextContent(
+      "Paid on",
+    );
+  });
+
   it("F1: mount sends exactly one load and no other request", async () => {
     const { container } = render(<DoneTodaySection version={0} />);
     await loaded(1);
@@ -653,4 +672,22 @@ describe("DoneTodayList undo (owner rule b)", () => {
     expect(screen.getByTestId("done-today-item-4")).toContainElement(alerts[0]);
     expect(alerts[0]).toHaveTextContent("confirmed before today");
   });
+
+  it("a set-aside entry is labelled Set aside in a neutral tone and gets no Undo", () => {
+    const undo: DoneTodayUndo = { onUndo: vi.fn(), locked: false, error: null };
+    render(
+      <DoneTodayList
+        data={body([item({ txn_id: 8, action: "set_aside", invoice_number: null, client_name: null })])}
+        status="ok"
+        onRetry={vi.fn()}
+        undo={undo}
+      />,
+    );
+    const entry = screen.getByTestId("done-today-item-8");
+    const label = within(entry).getByText("Set aside");
+    expect(label.className).toContain("--bz-text-2");
+    expect(within(entry).queryByText("Done")).toBeNull();
+    expect(screen.queryByTestId("done-today-undo-8")).toBeNull();
+  });
+
 });

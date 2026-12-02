@@ -80,7 +80,7 @@ export interface BonusRatePayload {
 // ─── Bonuses ──────────────────────────────────────────────────────────
 
 /** practice = created by completing a practice; manual = entered by an HR admin. */
-export type BonusSource = "practice" | "manual";
+export type BonusSource = "practice" | "manual" | "editorial";
 
 export interface Bonus {
   id: number;

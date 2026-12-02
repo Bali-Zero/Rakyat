@@ -180,7 +180,8 @@ class TestConfirm:
             )
         assert resp.status_code == 422
 
-    def test_confirm_success_path(self, mock_db_pool, asya_user) -> None:
+    @pytest.mark.parametrize("override", [{}, {"other_company": True}])
+    def test_confirm_success_path(self, mock_db_pool, asya_user, override) -> None:
         """D3: a valid confirm returns 200, derives confirmed_by from the JWT
         (lowercased email — never client-supplied), echoes the audit ids, and
         invalidates the same CRM cache keys the PATCH path uses (superscar #9)."""
@@ -209,6 +210,7 @@ class TestConfirm:
                     "invoice_id": 5,
                     "amount_applied_idr": 4_000_000,
                     "new_status": "paid",
+                    **override,
                     "payment_reference": "CIMB-REF-1",
                     "margin_idr": 4_000_000,
                 },
@@ -226,6 +228,7 @@ class TestConfirm:
         assert confirm_mock.await_count == 1
         kwargs = confirm_mock.await_args.kwargs
         assert kwargs["confirmed_by"] == "admin@example.test"
+        assert kwargs["other_company"] == override.get("other_company", False)
         assert kwargs["practice_id"] == 10
         assert kwargs["amount_applied_idr"] == 4_000_000
 
@@ -508,8 +511,9 @@ class TestBankStatementPreview:
         assert body["closing_balance"] == "9217400.00"
         assert body["balance_check"] == {"ok": True, "mismatch_positions": []}
         assert body["kinds"]["transfer_out"] == {"count": 1, "total": "2000000.00"}
-        # preview only: the database is never touched
-        assert not pool.acquire.called
+        assert body["company"] is None and body["gaps"] == []
+        assert body["stored"] == {"rows": 0, "uploaded_at": None, "uploaded_by": None}
+        pool.acquire.assert_called_once()
         assert not conn.execute.called
 
     def test_tampered_row_reported(self, mock_db_pool, asya_user) -> None:

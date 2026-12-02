@@ -36,6 +36,11 @@ import { DeliveryReviews } from "./_components/delivery-reviews";
 import { AddBonusDialog } from "./_components/add-bonus-dialog";
 import { BonusRow } from "./_components/bonus-row";
 import { MemberTable } from "./_components/member-table";
+import {
+  EditorialTabs,
+  EditorialTabPanel,
+  useEditorialTabs,
+} from "./_components/editorial-tabs";
 
 /** Dashboard panel recipe — mirrors the day/dark-aware Kita surfaces. */
 const PANEL: React.CSSProperties = {
@@ -104,6 +109,7 @@ export default function BonusesPage() {
   const isAdmin = capabilities.hr_edit;
   const [openMonths, setOpenMonths] = useState<Record<string, boolean>>({});
   const [openMembers, setOpenMembers] = useState<Record<string, boolean>>({});
+  const editorial = useEditorialTabs();
 
   // The ledger itself did not load. Nothing on the page may then be read as "this
   // month is not in the ledger": an empty ledger and a failed load look the same.
@@ -415,6 +421,24 @@ export default function BonusesPage() {
     { label: "Bonuses", value: filtered.length },
   ];
 
+  if (editorial.tab !== "all") {
+    return (
+      <div className="sentry-block space-y-5" data-sentry-block="">
+        <h1
+          className="text-2xl font-bold"
+          style={{ color: "var(--bz-text-1)" }}
+        >
+          Bonuses
+        </h1>
+        <EditorialTabs state={editorial} />
+        <EditorialTabPanel
+          state={editorial}
+          onBooked={() => void loadBonuses()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="sentry-block space-y-5" data-sentry-block="">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -494,6 +518,8 @@ export default function BonusesPage() {
           </button>
         </div>
       </div>
+
+      <EditorialTabs state={editorial} />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {kpis.map((kpi) => (

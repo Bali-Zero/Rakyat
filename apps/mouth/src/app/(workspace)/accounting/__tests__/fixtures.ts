@@ -1,3 +1,5 @@
+import { screen, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
 import type {
   BankStatementImportResponse,
   MatchCandidate,
@@ -12,6 +14,10 @@ export const previewFixture = (
   account: { number: "0000000000", name: "CONTOH PT" },
   period: { first: "2026-01-02", last: "2026-01-30" },
   row_count: 3,
+  company: null,
+  history_segments: 1,
+  stored: { rows: 0, uploaded_at: null, uploaded_by: null },
+  gaps: [],
   opening_balance: "1000000.00",
   closing_balance: "1500000.00",
   total_debit: "200000.00",
@@ -30,6 +36,8 @@ export const importFixture = (
 ): BankStatementImportResponse => ({
   ...previewFixture(),
   import: {
+    company: null,
+    gaps: [],
     statement_id: 1,
     rows_inserted: 3,
     rows_duplicate: 0,
@@ -69,3 +77,14 @@ export const candidate = (
   likely_withheld: false,
   ...over,
 });
+
+async function enabledFootButton(name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled(), { timeout: 3000 });
+  return button;
+}
+
+export const classifyButton = () => enabledFootButton("Not a client payment");
+export const confirmButton = () => enabledFootButton("Confirm payment");
+export const linkButton = () => enabledFootButton("Link payment");
+export const skipButton = () => enabledFootButton("Not sure, skip");

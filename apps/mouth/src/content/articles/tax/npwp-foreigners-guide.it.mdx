@@ -73,7 +73,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/npwp-foreigners-guide"
 ogImage: "/static/insights/tax/npwp-card.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "67226398a37212ea17d35e2cb7632f53703b89f8e71825275b1561cb9b33a209"
+source_sha256: "e508f12b07a38cab4cb320567fc9e12de4ee163990a94663dd03595a192ea151"
 ---
 
 import {
@@ -81,90 +81,107 @@ import {
   Checklist,
   InfoCard,
   AskZantara,
+  KeyTakeaway,
 } from "@/components/insights/interactive";
+import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
+import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
-# NPWP: Il Codice Fiscale Indonesiano per Stranieri 2026
+# NPWP per stranieri in Indonesia: come registrarsi (2026)
 
-L'NPWP (Nomor Pokok Wajib Pajak) è il tuo numero di identificazione fiscale indonesiano. È essenziale per la conformità fiscale e per molte questioni pratiche in Indonesia.
+NPWP — _Nomor Pokok Wajib Pajak_ — è il numero di identificazione fiscale di Indonesia
+e, come straniero con un KITAS attivo, ne avrai quasi certamente bisogno.
+Senza NPWP, ogni pagamento di reddito che ricevi è soggetto a una maggiorazione del 20%
+sulla ritenuta fiscale, la maggior parte delle banche non aprirà conti oltre le soglie
+di base e le transazioni immobiliari sono di fatto bloccate. La registrazione richiede
+1-3 giorni lavorativi e non costa nulla. L’unica domanda è se farla ora
+o dopo la prima sanzione evitabile.
 
-## Perché hai bisogno dell'NPWP
+<KeyTakeaway>
+  **TL;DR:** NPWP è l’identificativo fiscale di Indonesia per gli stranieri. È richiesto per operazioni bancarie,
+  immobili e dichiarazioni fiscali. Registrati presso il tuo KPP Pratama locale o tramite Coretax
+  online. Ti servono passaporto + KITAS + lettera di domicilio. Elaborazione: 1-3 giorni.
+  Senza: ritenuta aggiuntiva del 20% su tutti i redditi.
+</KeyTakeaway>
+
+<HeaderWhatsAppCTA />
+
+## Perché ti serve NPWP
 
 ### Richiesto per:
 
-- **Dichiarazione dei redditi** - Non si può presentare l'SPT senza
+- **Dichiarazione fiscale** - Non puoi presentare SPT senza
 - **Aliquote fiscali più basse** - Penalità del 20% senza NPWP
-- **Conti bancari** - La maggior parte delle banche lo richiede per conti che superano determinate soglie
-- **Transazioni immobiliari** - Richiesto per l'acquisto di proprietà
-- **Certi processi per il visto** - Alcuni visti lo richiedono
+- **Conti bancari** - La maggior parte delle banche lo richiede per conti oltre determinate soglie
+- **Transazioni immobiliari** - Richiesto per acquistare immobili
+- **Alcune procedure per visti** - Alcuni visti lo richiedono
 
-<InfoCard variant="warning" title="Penalità Fiscale del 20%">
+<InfoCard variant="warning" title="20% Tax Penalty">
 
-  Senza NPWP, la ritenuta d'acconto sull'imposta sul reddito è **superiore del
-  20%**. Su una tassa annuale di 50 milioni di IDR, si tratta di 10 milioni di
-  IDR extra. Ottieni l'NPWP per evitare questo esborso.
+  Senza NPWP, la ritenuta sulla tua imposta sul reddito è **del 20% più alta**. Su IDR 50M di imposta
+  annuale, sono IDR 10M in più. Ottieni NPWP per evitarlo.
 </InfoCard>
 
 ---
 
-## Come ottenere l'NPWP
+## Come ottenere NPWP
 
 <JourneyMap
-  title="Processo di Registrazione NPWP"
-  description="Guida passo dopo passo per stranieri"
-  estimatedTotal="1-7 giorni"
+  title="NPWP Registration Process"
+  description="Step-by-step guide for foreigners"
+  estimatedTotal="1-7 days"
   steps={[
     {
       id: "documents",
-      title: "Prepara i Documenti",
-      description: "Raccogli i documenti richiesti",
-      duration: "1 giorno",
+      title: "Prepare Documents",
+      description: "Gather required documents",
+      duration: "1 day",
       status: "required",
       documents: [
-        "Passaporto (originale + copia)",
-        "KITAS/KITAP (originale + copia)",
-        "Lettera di domicilio (dal datore di lavoro o dalla residenza)",
-        "Contratto di lavoro (se impiegato)",
+        "Passport (original + copy)",
+        "KITAS/KITAP (original + copy)",
+        "Domicile letter (from employer or residence)",
+        "Work contract (if employed)",
       ],
       tips: [
-        "Preferibili copie a colori",
-        "La lettera del datore di lavoro aiuta",
-        "L'indirizzo sul KITAS determina l'ufficio KPP di competenza",
+        "Color copies preferred",
+        "Employer letter helps",
+        "KITAS address used for KPP location",
       ],
     },
     {
       id: "form",
-      title: "Compila il Modulo di Richiesta",
-      description: "Compila il modulo di registrazione",
+      title: "Complete Application Form",
+      description: "Fill out registration form",
       duration: "30 min",
       status: "required",
       tips: [
-        "Modulo disponibile presso il KPP o online",
-        "Compilare in indonesiano (aiuto disponibile)",
-        "Usa l'indirizzo presente sul KITAS",
+        "Form available at KPP or online",
+        "Fill in Indonesian (help available)",
+        "Use KITAS address",
       ],
     },
     {
       id: "submit",
-      title: "Consegna al KPP",
-      description: "Visita l'ufficio delle tasse locale",
-      duration: "1-3 ore",
+      title: "Submit to KPP",
+      description: "Visit local tax office",
+      duration: "1-3 hours",
       status: "required",
       tips: [
-        "Recati al KPP in base all'indirizzo del KITAS",
-        "Prendi il numero per la coda presto",
-        "Porta tutti gli originali per la verifica",
+        "Go to KPP based on KITAS address",
+        "Take queue number early",
+        "Bring all originals for verification",
       ],
     },
     {
       id: "receive",
-      title: "Ricevi l'NPWP",
-      description: "Ottieni la tua tessera NPWP e l'SKT",
-      duration: "Stesso giorno - 7 giorni",
+      title: "Receive NPWP",
+      description: "Get your NPWP card and SKT",
+      duration: "Same day - 7 days",
       status: "final",
       tips: [
-        "Alcuni uffici la rilasciano lo stesso giorno",
-        "Altri la inviano per posta",
-        "Salva immediatamente il numero",
+        "Some offices issue same day",
+        "Others send by post",
+        "Save the number immediately",
       ],
     },
   ]}
@@ -172,54 +189,54 @@ L'NPWP (Nomor Pokok Wajib Pajak) è il tuo numero di identificazione fiscale ind
 
 ---
 
-## Checklist Documenti
+## Elenco dei documenti
 
 <Checklist
-  title="Documenti per la Richiesta NPWP"
-  description="Cosa ti serve per la registrazione"
+  title="NPWP Application Documents"
+  description="What you need for registration"
   persistKey="npwp-checklist"
   items={[
     {
       id: "passport",
-      label: "Passaporto (originale + copia)",
-      description: "Passaporto in corso di validità con pagina della foto",
+      label: "Passport (original + copy)",
+      description: "Valid passport with photo page",
       required: true,
       category: "identity",
     },
     {
       id: "kitas",
-      label: "KITAS/KITAP (originale + copia)",
-      description: "Permesso di soggiorno attuale e valido",
+      label: "KITAS/KITAP (original + copy)",
+      description: "Current valid stay permit",
       required: true,
       category: "identity",
     },
     {
       id: "domicile",
-      label: "Lettera di domicilio",
-      description: "Dal datore di lavoro, dal locatore o dall'RT/RW",
+      label: "Domicile letter",
+      description: "From employer, landlord, or RT/RW",
       required: true,
       category: "address",
     },
     {
       id: "contract",
-      label: "Contratto di lavoro",
-      description: "Se impiegato in Indonesia",
+      label: "Work contract",
+      description: "If employed in Indonesia",
       required: false,
       category: "employment",
     },
     {
       id: "form",
-      label: "Modulo di richiesta compilato",
-      description: "Modulo di registrazione NPWP",
+      label: "Completed application form",
+      description: "NPWP registration form",
       required: true,
       category: "forms",
     },
   ]}
   categories={[
-    { id: "identity", label: "Identità", color: "blue" },
-    { id: "address", label: "Indirizzo", color: "green" },
-    { id: "employment", label: "Lavoro", color: "amber" },
-    { id: "forms", label: "Moduli", color: "purple" },
+    { id: "identity", label: "Identity", color: "blue" },
+    { id: "address", label: "Address", color: "green" },
+    { id: "employment", label: "Employment", color: "amber" },
+    { id: "forms", label: "Forms", color: "purple" },
   ]}
   showProgress={true}
 />
@@ -236,62 +253,71 @@ XX.XXX.XXX.X-XXX.XXX
 
 Esempio: `01.234.567.8-901.000`
 
-| Sezione       | Significato                     |
-| ------------- | ------------------------------- |
-| Prime 9 cifre | ID contribuente univoco         |
-| Cifra 10      | Cifra di controllo              |
-| Cifre 11-13   | Codice KPP (ufficio tasse)      |
-| Cifre 14-15   | Codice filiale (000 principale) |
+| Sezione        | Significato                    |
+| -------------- | ------------------------------ |
+| Prime 9 cifre  | ID univoco del contribuente    |
+| Cifra 10       | Cifra di controllo              |
+| Cifre 11-13    | Codice KPP (ufficio fiscale)   |
+| Cifre 14-15    | Codice filiale (000 per sede principale) |
 
 ---
 
-## Registrazione Online (E-Registration)
+## Registrazione online (E-Registration)
 
-Puoi registrarti anche online su **ereg.pajak.go.id**:
+Puoi anche registrarti online su **ereg.pajak.go.id**:
 
 1. Crea un account
 2. Compila il modulo online
 3. Carica i documenti
 4. Invia la richiesta
-5. Visita il KPP per la verifica (potrebbe essere richiesto)
+5. Visita KPP per la verifica (potrebbe essere richiesto)
 
-<InfoCard variant="tip" title="Online vs Di persona">
+<InfoCard variant="tip" title="Online vs In-Person">
 
-  La registrazione online è comoda, ma gli stranieri spesso devono comunque
-  recarsi al KPP per la verifica. Andare direttamente al KPP può essere più
-  veloce per gli stranieri.
+  La registrazione online è comoda, ma gli stranieri devono spesso comunque visitare KPP
+  per la verifica. Andare direttamente a KPP può essere più rapido per gli stranieri.
 </InfoCard>
 
 ---
 
-## Dopo aver ottenuto l'NPWP
+## Dopo aver ottenuto NPWP
 
-### Prossimi passi:
+### Passaggi successivi:
 
-1. **Registrati su DJP Online** - Per la presentazione telematica
-2. **Ottieni l'EFIN** - ID per la dichiarazione elettronica
-3. **Aggiorna il datore di lavoro** - Consegna l'NPWP alle Risorse Umane
+1. **Registrati a DJP Online** - Per l’invio telematico
+2. **Ottieni EFIN** - ID per la dichiarazione telematica
+3. **Aggiorna il datore di lavoro** - Fornisci NPWP alle risorse umane
 4. **Aggiorna la banca** - Aggiungilo ai tuoi conti
+
+<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+
+La registrazione NPWP, le comunicazioni mensili e SPT annuale fanno parte dei nostri servizi fiscali. [Scopri il nostro servizio fiscale e BPJS](/services/tax).
+
+</InfoCard>
 
 ---
 
-## Domande Comuni
+<ArticleClusterCTA slug="npwp-foreigners-guide" />
+
+## Domande comuni
 
 <AskZantara
-  context="Registrazione NPWP, codice fiscale indonesiano, registrazione fiscale stranieri"
-  placeholder="Chiedi sull'NPWP..."
+  context="NPWP registration, Indonesian tax number, foreigner tax registration"
+  placeholder="Ask about NPWP..."
   suggestedQuestions={[
-    "Posso ottenere l'NPWP con un visto turistico?",
-    "Cosa succede se smarrisco la tessera NPWP?",
-    "Come faccio a disattivare l'NPWP quando lascio il paese?",
-    "L'NPWP è a vita o ha una scadenza?",
+    "Can I get NPWP on tourist visa?",
+    "What if I lose my NPWP card?",
+    "How do I deactivate NPWP when leaving?",
+    "Is NPWP lifetime or does it expire?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida Fiscale Indonesia per Stranieri](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
-- [Residenza Fiscale in Indonesia](/insights/tax-legal/tax-residency-indonesia)
-- [Guida alla Dichiarazione dei Redditi Annuale (SPT)](/insights/tax-legal/annual-tax-return-guide)
+- [Guida fiscale di Indonesia per stranieri](/tax/indonesia-tax-guide-for-foreigners)
+- [Residenza fiscale in Indonesia](/tax/tax-residency-indonesia)
+- [Guida alla dichiarazione fiscale annuale (SPT)](/tax/annual-tax-return-guide)
+- [CoreTax NPWP16 vs NPWP15 per stranieri](/tax/coretax-npwp16-vs-npwp15-foreigners)
+- [Guida all’e-Filing SPT di CoreTax](/tax/coretax-efiling-spt-guide)

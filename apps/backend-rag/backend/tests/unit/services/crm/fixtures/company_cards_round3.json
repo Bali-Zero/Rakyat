@@ -1,0 +1,904 @@
+{
+ "generated_on": "2026-12-02",
+ "rows": [
+  {
+   "code": "company_pt_pma",
+   "document_type": "director_passport",
+   "kind": "add",
+   "sort_order": 2,
+   "new": {
+    "label": "Passport or ID card of each director without shares",
+    "client_text": "Only if your company has, or will have, at least one director who holds no shares: the passport photo page of each such director or, for an Indonesian director, the Indonesian identity card (KTP). A director who is also a shareholder is covered by the shareholders' passports above.",
+    "provider": "client",
+    "condition_text": "only when the company has at least one director who holds no shares",
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice."
+  },
+  {
+   "code": "company_pt_pma",
+   "document_type": "commissioner_passport",
+   "kind": "add",
+   "sort_order": 3,
+   "new": {
+    "label": "Passport or ID card of each commissioner without shares",
+    "client_text": "Only if your company has, or will have, at least one commissioner who holds no shares: the passport photo page of each such commissioner or, for an Indonesian commissioner, the Indonesian identity card (KTP). A commissioner who is also a shareholder is covered by the shareholders' passports above.",
+    "provider": "client",
+    "condition_text": "only when the company has at least one commissioner who holds no shares",
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice."
+  },
+  {
+   "code": "company_revision",
+   "document_type": "director_passport",
+   "kind": "add",
+   "sort_order": 5,
+   "new": {
+    "label": "Passport or ID card of each director without shares",
+    "client_text": "Only if your company has at least one director who holds no shares: the passport photo page of each such director or, for an Indonesian director, the Indonesian identity card (KTP).",
+    "provider": "client",
+    "condition_text": "only when the company has at least one director who holds no shares",
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice."
+  },
+  {
+   "code": "company_revision",
+   "document_type": "commissioner_passport",
+   "kind": "add",
+   "sort_order": 6,
+   "new": {
+    "label": "Passport or ID card of each commissioner without shares",
+    "client_text": "Only if your company has at least one commissioner who holds no shares: the passport photo page of each such commissioner or, for an Indonesian commissioner, the Indonesian identity card (KTP).",
+    "provider": "client",
+    "condition_text": "only when the company has at least one commissioner who holds no shares",
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice."
+  },
+  {
+   "code": "company_dissolving",
+   "document_type": "notarial_power_of_attorney",
+   "kind": "add",
+   "sort_order": 2,
+   "new": {
+    "label": "Notarial power of attorney of an absent director",
+    "client_text": "Only if a director of the company is absent and cannot sign in person (for example, because the director is abroad): a power of attorney made before a notary, signed by that director, naming the person who acts in the director's place for the dissolution.",
+    "provider": "client",
+    "condition_text": "only when a director of the company is absent and cannot sign in person (for example, abroad)",
+    "reuse": "fresh",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice (a notarial power of attorney only when the director is absent). Not the live key power_of_attorney: that key is an assignment letter between company staff, or a sponsor's letter, on the immigration and employment cards (the bridging-visa card asks the recipient's identity paper; the work-permit cancellation and notification cards ask copies of both IDs); this paper is a notarised instrument signed by a director for one act, the dissolution. A separate key keeps the two papers from being matched as one."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "nppbkc_location_inspection_request",
+   "kind": "reword",
+   "old": {
+    "label": "Request for the customs inspection of the location",
+    "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: we prepare the request asking the customs office to inspect your premises' location, which gives the inspection report the NPPBKC application needs.",
+    "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+    "provider": "us",
+    "active": true
+   },
+   "new": {
+    "label": "Request for the customs inspection of the location",
+    "client_text": "Only if you are applying for a new NPPBKC (the customs excise business registration number) for these premises and no location-inspection report issued within the preceding 3 months is available: we prepare the request to the customs office (Bea Cukai) for the location-inspection report that the NPPBKC application needs.",
+    "condition_text": "only when applying for a new NPPBKC for these premises and no location-inspection report issued within the preceding 3 months is available",
+    "provider": "us",
+    "active": true
+   },
+   "source_note": "Customs service standard KEP-233/BC/2024, product 012, 'Permohonan Pemeriksaan Lokasi dalam rangka Permohonan NPPBKC' (sources/beacukai-lokasi.raw.2026-12-01.txt lines 1-3): the request is filed to obtain the location-inspection report; product 013 (sources/beacukai-nppbkc-baru.raw.2026-12-01.txt line 25) attaches to the NPPBKC application a report issued at most 3 months before it; product 012 line 91 gives the same 3 months from the report to the application. 'We prepare' and provider 'us' are the live wording of the row."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "premises_site_plan",
+   "kind": "reword",
+   "old": {
+    "label": "Plan of the area around the premises (for NPPBKC)",
+    "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: a plan of the area around your premises, which the customs office checks against your building permit (PBG or IMB).",
+    "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Plan of the area around the premises (for NPPBKC)",
+    "client_text": "Only if you are applying for a new NPPBKC (the customs excise business registration number) for these premises and no location-inspection report issued within the preceding 3 months is available: a plan of the area around your premises, to go with the request for the inspection report; the customs office checks it against your building permit (PBG, or the older IMB).",
+    "condition_text": "only when applying for a new NPPBKC for these premises and no location-inspection report issued within the preceding 3 months is available",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Customs service standard KEP-233/BC/2024, product 012 (sources/beacukai-lokasi.raw.2026-12-01.txt): the request is attached with 'gambar denah situasi sekitar lokasi' (lines 21-24, item a); the officer checks it against the PBG/IMB document (line 108). The 3 months: product 013 (sources/beacukai-nppbkc-baru.raw.2026-12-01.txt line 25)."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "premises_floor_plan",
+   "kind": "reword",
+   "old": {
+    "label": "Internal floor plan of the premises (for NPPBKC)",
+    "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: the internal floor plan of your premises showing its designated use.",
+    "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Internal floor plan of the premises (for NPPBKC)",
+    "client_text": "Only if you are applying for a new NPPBKC (the customs excise business registration number) for these premises and no location-inspection report issued within the preceding 3 months is available: the internal floor plan of your premises showing its designated use, to go with the request for the inspection report.",
+    "condition_text": "only when applying for a new NPPBKC for these premises and no location-inspection report issued within the preceding 3 months is available",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Customs service standard KEP-233/BC/2024, product 012 (sources/beacukai-lokasi.raw.2026-12-01.txt): the request is attached with 'gambar denah dalam lokasi' (lines 21-24, item b); checked 'sesuai peruntukannya', according to its designated use (line 109). The 3 months: product 013 (sources/beacukai-nppbkc-baru.raw.2026-12-01.txt line 25)."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "building_permit",
+   "kind": "reword",
+   "old": {
+    "label": "Building permit of the premises (PBG or IMB)",
+    "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: the building permit of your premises (PBG, or the older IMB), which the customs office checks your plan against.",
+    "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Building permit of the premises (PBG or IMB)",
+    "client_text": "Only if you are applying for a new NPPBKC (the customs excise business registration number) for these premises and no location-inspection report issued within the preceding 3 months is available: the building permit of your premises (PBG, or the older IMB), against which the customs office checks your area plan.",
+    "condition_text": "only when applying for a new NPPBKC for these premises and no location-inspection report issued within the preceding 3 months is available",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Customs service standard KEP-233/BC/2024, product 012 (sources/beacukai-lokasi.raw.2026-12-01.txt line 108): the officer checks the area plan against 'Dokumen Perizinan Pendirian Bangunan sesuai dengan dokumen PBG/IMB'. The permit is checked by the officer; the standard does not list it among the attachments of the request (lines 21-24). Kept as a row because the check needs it in hand. The 3 months: product 013 (sources/beacukai-nppbkc-baru.raw.2026-12-01.txt line 25)."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "tourism_business_licence",
+   "kind": "deactivate",
+   "old": {
+    "label": "Business licence in the tourism sector",
+    "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Business licence in the tourism sector",
+    "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector.",
+    "condition_text": null,
+    "provider": "client",
+    "active": false
+   },
+   "source_note": "Replaced by company_nib and sertifikat_standar: the business licence is two papers."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "company_nib",
+   "kind": "add",
+   "sort_order": 15,
+   "new": {
+    "label": "Company NIB",
+    "client_text": "The business identification number certificate (NIB) of your company, issued through the government's online licensing system (OSS).",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice: the NIB and the Standard Certificate are both asked. The regulation prints that the business licence document 'may be the NIB, the Standard Certificate and/or a licence' (Permenkes 11/2025, health annex, saved text lines 29014-29016, printed p. 526); the pair is the owner's instruction, not the regulation's wording. The city list asks 'Memiliki Perizinan Berusaha di sektor pariwisata'."
+  },
+  {
+   "code": "company_alcohol_bc",
+   "document_type": "sertifikat_standar",
+   "kind": "add",
+   "sort_order": 16,
+   "new": {
+    "label": "Standard Certificate (Sertifikat Standar)",
+    "client_text": "Your company's Standard Certificate (Sertifikat Standar) for the business activity covered by this application.",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice: the NIB and the Standard Certificate are both asked. The regulation prints that the business licence document 'may be the NIB, the Standard Certificate and/or a licence' (Permenkes 11/2025, health annex, saved text lines 29014-29016, printed p. 526); the pair is the owner's instruction, not the regulation's wording."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "tourism_business_licence",
+   "kind": "deactivate",
+   "old": {
+    "label": "Business licence in the tourism sector",
+    "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector, issued by the Ministry of Tourism and Creative Economy.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Business licence in the tourism sector",
+    "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector, issued by the Ministry of Tourism and Creative Economy.",
+    "condition_text": null,
+    "provider": "client",
+    "active": false
+   },
+   "source_note": "Replaced by company_nib and sertifikat_standar; the ministry is no longer named."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "company_nib",
+   "kind": "add",
+   "sort_order": 11,
+   "new": {
+    "label": "Company NIB",
+    "client_text": "The business identification number certificate (NIB) of your company, issued through the government's online licensing system (OSS).",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice: the NIB and the Standard Certificate are both asked. The regulation prints that the business licence document 'may be the NIB, the Standard Certificate and/or a licence' (Permenkes 11/2025, health annex, SLS part b.1, saved text lines 29008-29016, printed p. 526); the pair is the owner's instruction, not the regulation's wording."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "sertifikat_standar",
+   "kind": "add",
+   "sort_order": 12,
+   "new": {
+    "label": "Standard Certificate (Sertifikat Standar)",
+    "client_text": "Your company's Standard Certificate (Sertifikat Standar) for the business activity covered by this application.",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice: the NIB and the Standard Certificate are both asked. The regulation prints that the business licence document 'may be the NIB, the Standard Certificate and/or a licence' (Permenkes 11/2025, health annex, SLS part b.1, saved text lines 29008-29016, printed p. 526); the pair is the owner's instruction, not the regulation's wording."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "sls_application_form",
+   "kind": "reword",
+   "old": {
+    "label": "Application form, Sertifikat Laik Sehat",
+    "client_text": "We prepare the application form for the Sertifikat Laik Sehat (the health certificate for accommodation) for your property.",
+    "condition_text": null,
+    "provider": "us",
+    "active": true
+   },
+   "new": {
+    "label": "Application form, Sertifikat Laik Sehat",
+    "client_text": "Only if the health office handling your file asks for its own application form: we prepare the application form for the Sertifikat Laik Sehat (the health certificate for accommodation) for your property.",
+    "condition_text": "only when the health office handling the file asks for its own application form",
+    "provider": "us",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: an application form in the Permenkes 14/2021 format (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2850-2853, page 64). The Permenkes 11/2025 SLS part b lists no application form. 'We prepare' and provider 'us' are the live wording of the row; this revision only adds the condition."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "premises_site_plan",
+   "kind": "reword",
+   "old": {
+    "label": "Site plan of the location of the accommodation",
+    "client_text": "A site plan showing the location of your accommodation.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Site plan of the location of the accommodation",
+    "client_text": "Only if the health office handling your file asks for it: a site plan showing the location of your accommodation.",
+    "condition_text": "only when the health office handling the file asks for it",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: 'Denah Lokasi dan Bangunan tempat Usaha' (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt line 2854, page 64). Not asked by the Permenkes 11/2025 SLS part b."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "premises_floor_plan",
+   "kind": "reword",
+   "old": {
+    "label": "Layout of the building",
+    "client_text": "A layout (floor plan) of the building your accommodation occupies.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Layout of the building",
+    "client_text": "Only if the health office handling your file asks for it: a layout (floor plan) of the building your accommodation occupies.",
+    "condition_text": "only when the health office handling the file asks for it",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: 'Denah Lokasi dan Bangunan tempat Usaha' (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt line 2854, page 64). Not asked by the Permenkes 11/2025 SLS part b."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "environmental_lab_test_results",
+   "kind": "reword",
+   "old": {
+    "label": "Lab results: water, food, air and food-handler swabs",
+    "client_text": "Laboratory results showing your property meets the environmental health quality standard, for water, food, air, and rectal swabs of your food handlers, and swab tests of equipment.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Lab results: drinking water, indoor air and food",
+    "client_text": "Laboratory results on your property's drinking water, indoor air and/or ready-to-serve food, issued by an accredited laboratory or a laboratory appointed by local government, confirming compliance with the applicable environmental-health quality standards, no more than 6 months old.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.6 (saved text lines 29175-29198, printed p. 529): tests of drinking water, indoor air and/or ready-to-serve food by an accredited or a locally appointed laboratory; results valid at most 6 months from issue. The swab tests move to food_handler_swab_results (Denpasar list only)."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "food_safety_training_certificate_handlers",
+   "kind": "reword",
+   "old": {
+    "label": "Food-safety training certificates, at least 50% of food handlers",
+    "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: food-safety training certificates for at least 50% of your food handlers.",
+    "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Food-safety course certificates of the outlet's manager and handlers",
+    "client_text": "Only if your property runs its own food outlet subject to food-safety training at the level of the food-hygiene certificate (SLHS): the food-safety course certificate of the outlet's manager or person in charge, and of at least 50% of its food handlers. A work-competency certificate from a licensed certification body, or another certificate from a course covering ready-to-serve food safety under the Ministry of Health curriculum, is accepted instead.",
+    "condition_text": "only when the property runs its own food outlet subject to food-safety training at the level of the food-hygiene certificate (SLHS)",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.2 (saved text lines 29017-29058, printed pp. 526-527) and its technical requirement 2)c-d (lines 28977-28996): the course certificate of the manager or person in charge and/or the food handlers, for an outlet that must hold the food-hygiene certificate; the 50% of handlers and the accepted alternatives follow the food-hygiene annex (lines 28398-28403, printed p. 515; lines 28445-28462, printed p. 516). An outlet of another management that holds its own food-hygiene certificate is exempt (SLS part b.4.b, lines 29104-29120, printed p. 528)."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "accommodation_cleaning_staff_training_certificate",
+   "kind": "reword",
+   "old": {
+    "label": "Training certificate of your cleaning staff",
+    "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: a training certificate for your cleaning (housekeeping) staff.",
+    "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Course certificate of your cleaning staff",
+    "client_text": "The course certificates of your cleaning (housekeeping) staff: at least 50% of your cleaning staff must hold one. The course is given by an accredited training institute, through the Ministry of Health's online learning platform or in local-government training; a competency-test certificate from a licensed certification body is accepted instead.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.3 (saved text lines 29059-29100, printed pp. 527-528) and technical requirement 2)a-b (lines 28970-28979, printed pp. 525-526): a cleaning-staff course certificate (Sertifikat kursus Petugas Kebersihan) for at least 50% of the cleaning staff, for every accommodation; an accredited institute, the Ministry's learning platform (LMS) or local-government learning; a competency-test certificate is the alternative (b.3.f)."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "food_handler_health_briefing_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Attendance letter, food-handler capacity session",
+    "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your food handlers attended a food-handling capacity-building session.",
+    "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Food-safety briefing certificates of the outlet's manager and handlers",
+    "client_text": "Only if your property runs its own food outlet subject to the food hygiene and sanitation label (Label HSP): the food-safety briefing certificate of the outlet's manager or person in charge and of its food handlers.",
+    "condition_text": "only when the property's own food outlet is subject to the food hygiene and sanitation label (Label HSP)",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.2.c (saved text lines 29041-29050, printed p. 527) and technical requirement 2)c-d (lines 28977-28996): for an outlet subject to the food hygiene and sanitation label, a food-safety briefing certificate (sertifikat penyuluhan) replaces the course certificate; the label is defined at lines 29482-29487 (printed p. 535)."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "accommodation_cleanliness_briefing_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Attendance letter, accommodation-cleanliness session",
+    "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your staff attended an accommodation-cleanliness briefing session.",
+    "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Attendance letter, accommodation-cleanliness session",
+    "client_text": "Only if the health office handling your file asks for it and your business classification (KBLI) code is 55201, 55202, 55300, 55209, 55400, 55901, 55909 or 87303: a letter showing your staff attended an accommodation-cleanliness briefing session.",
+    "condition_text": "only when the health office handling the file asks for it and the KBLI is 55201, 55202, 55300, 55209, 55400, 55901, 55909 or 87303",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2871-2876, page 64): asked of KBLI 2020 codes 55130, 55192, 55900, 55199 and 55191. The 2025 codes are their equivalents in the BPS conversion table (sources/bps-tabel-konversi-kbli-2020-2025.raw.2026-12-01.txt lines 11651-11673, printed pp. 196-197): 55130 to 55201, 55191 to 55202, 55192 to 55300, 55199 to 55209, 55900 to 55400, 55901, 55909 and 87303. Permenkes 11/2025 does not ask this letter."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "pool_water_lab_results",
+   "kind": "add",
+   "sort_order": 13,
+   "new": {
+    "label": "Lab results: pool, spa or public bathing facility water",
+    "client_text": "Only if your property has a swimming pool, a spa or a public bathing facility: laboratory results of its water, issued by an accredited laboratory or a laboratory appointed by local government, confirming compliance with the applicable environmental-health quality standards, no more than 6 months old.",
+    "provider": "client",
+    "condition_text": "only when the property has a swimming pool, a spa or a public bathing facility",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.7 (saved text lines 29199-29222, printed pp. 529-530): water-quality tests of swimming pools, spas and public bathing places ('tempat pemandian umum') by an accredited or locally appointed laboratory; valid at most 6 months from issue."
+  },
+  {
+   "code": "company_sls_hotel",
+   "document_type": "food_handler_swab_results",
+   "kind": "add",
+   "sort_order": 14,
+   "new": {
+    "label": "Swab tests: food handlers and equipment",
+    "client_text": "Only if the health office handling your file asks for them: laboratory results of the rectal swabs of your food handlers and of swab tests of your kitchen equipment.",
+    "provider": "client",
+    "condition_text": "only when the health office handling the file asks for them",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: laboratory evidence including 'rectal swab penjamah pangan, alat' (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2857-2863, page 64). Not in Permenkes 11/2025 SLS part b."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "tourism_business_licence",
+   "kind": "deactivate",
+   "old": {
+    "label": "Business licence in the tourism sector",
+    "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector, issued by the Ministry of Tourism and Creative Economy.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Business licence in the tourism sector",
+    "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector, issued by the Ministry of Tourism and Creative Economy.",
+    "condition_text": null,
+    "provider": "client",
+    "active": false
+   },
+   "source_note": "Replaced by company_nib and sertifikat_standar; the ministry is no longer named."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "company_nib",
+   "kind": "add",
+   "sort_order": 11,
+   "new": {
+    "label": "Company NIB",
+    "client_text": "The business identification number certificate (NIB) of your company, issued through the government's online licensing system (OSS).",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice: the NIB and the Standard Certificate are both asked. The regulation prints that the business licence document 'may be the NIB, the Standard Certificate and/or a licence' (Permenkes 11/2025, health annex, SLS part b.1, saved text lines 29008-29016, printed p. 526); the pair is the owner's instruction, not the regulation's wording."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "sertifikat_standar",
+   "kind": "add",
+   "sort_order": 12,
+   "new": {
+    "label": "Standard Certificate (Sertifikat Standar)",
+    "client_text": "Your company's Standard Certificate (Sertifikat Standar) for the business activity covered by this application.",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "house",
+    "active": true
+   },
+   "source_note": "House practice: the NIB and the Standard Certificate are both asked. The regulation prints that the business licence document 'may be the NIB, the Standard Certificate and/or a licence' (Permenkes 11/2025, health annex, SLS part b.1, saved text lines 29008-29016, printed p. 526); the pair is the owner's instruction, not the regulation's wording."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "sls_application_form",
+   "kind": "reword",
+   "old": {
+    "label": "Application form, Sertifikat Laik Sehat",
+    "client_text": "We prepare the application form for the Sertifikat Laik Sehat (the health certificate for accommodation) for your property.",
+    "condition_text": null,
+    "provider": "us",
+    "active": true
+   },
+   "new": {
+    "label": "Application form, Sertifikat Laik Sehat",
+    "client_text": "Only if the health office handling your file asks for its own application form: we prepare the application form for the Sertifikat Laik Sehat (the health certificate for accommodation) for your property.",
+    "condition_text": "only when the health office handling the file asks for its own application form",
+    "provider": "us",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: an application form in the Permenkes 14/2021 format (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2850-2853, page 64). The Permenkes 11/2025 SLS part b lists no application form. 'We prepare' and provider 'us' are the live wording of the row; this revision only adds the condition."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "premises_site_plan",
+   "kind": "reword",
+   "old": {
+    "label": "Site plan of the location of the accommodation",
+    "client_text": "A site plan showing the location of your accommodation.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Site plan of the location of the accommodation",
+    "client_text": "Only if the health office handling your file asks for it: a site plan showing the location of your accommodation.",
+    "condition_text": "only when the health office handling the file asks for it",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: 'Denah Lokasi dan Bangunan tempat Usaha' (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt line 2854, page 64). Not asked by the Permenkes 11/2025 SLS part b."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "premises_floor_plan",
+   "kind": "reword",
+   "old": {
+    "label": "Layout of the building",
+    "client_text": "A layout (floor plan) of the building your accommodation occupies.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Layout of the building",
+    "client_text": "Only if the health office handling your file asks for it: a layout (floor plan) of the building your accommodation occupies.",
+    "condition_text": "only when the health office handling the file asks for it",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: 'Denah Lokasi dan Bangunan tempat Usaha' (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt line 2854, page 64). Not asked by the Permenkes 11/2025 SLS part b."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "environmental_lab_test_results",
+   "kind": "reword",
+   "old": {
+    "label": "Lab results: water, food, air and food-handler swabs",
+    "client_text": "Laboratory results showing your property meets the environmental health quality standard, for water, food, air, and rectal swabs of your food handlers, and swab tests of equipment.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Lab results: drinking water, indoor air and food",
+    "client_text": "Laboratory results on your property's drinking water, indoor air and/or ready-to-serve food, issued by an accredited laboratory or a laboratory appointed by local government, confirming compliance with the applicable environmental-health quality standards, no more than 6 months old.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.6 (saved text lines 29175-29198, printed p. 529): tests of drinking water, indoor air and/or ready-to-serve food by an accredited or a locally appointed laboratory; results valid at most 6 months from issue. The swab tests move to food_handler_swab_results (Denpasar list only)."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "food_safety_training_certificate_handlers",
+   "kind": "reword",
+   "old": {
+    "label": "Food-safety training certificates, at least 50% of food handlers",
+    "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: food-safety training certificates for at least 50% of your food handlers.",
+    "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Food-safety course certificates of the outlet's manager and handlers",
+    "client_text": "Only if your property runs its own food outlet subject to food-safety training at the level of the food-hygiene certificate (SLHS): the food-safety course certificate of the outlet's manager or person in charge, and of at least 50% of its food handlers. A work-competency certificate from a licensed certification body, or another certificate from a course covering ready-to-serve food safety under the Ministry of Health curriculum, is accepted instead.",
+    "condition_text": "only when the property runs its own food outlet subject to food-safety training at the level of the food-hygiene certificate (SLHS)",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.2 (saved text lines 29017-29058, printed pp. 526-527) and its technical requirement 2)c-d (lines 28977-28996): the course certificate of the manager or person in charge and/or the food handlers, for an outlet that must hold the food-hygiene certificate; the 50% of handlers and the accepted alternatives follow the food-hygiene annex (lines 28398-28403, printed p. 515; lines 28445-28462, printed p. 516). An outlet of another management that holds its own food-hygiene certificate is exempt (SLS part b.4.b, lines 29104-29120, printed p. 528)."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "accommodation_cleaning_staff_training_certificate",
+   "kind": "reword",
+   "old": {
+    "label": "Training certificate of your cleaning staff",
+    "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: a training certificate for your cleaning (housekeeping) staff.",
+    "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Course certificate of your cleaning staff",
+    "client_text": "The course certificates of your cleaning (housekeeping) staff: at least 50% of your cleaning staff must hold one. The course is given by an accredited training institute, through the Ministry of Health's online learning platform or in local-government training; a competency-test certificate from a licensed certification body is accepted instead.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.3 (saved text lines 29059-29100, printed pp. 527-528) and technical requirement 2)a-b (lines 28970-28979, printed pp. 525-526): a cleaning-staff course certificate (Sertifikat kursus Petugas Kebersihan) for at least 50% of the cleaning staff, for every accommodation; an accredited institute, the Ministry's learning platform (LMS) or local-government learning; a competency-test certificate is the alternative (b.3.f)."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "food_handler_health_briefing_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Attendance letter, food-handler capacity session",
+    "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your food handlers attended a food-handling capacity-building session.",
+    "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Food-safety briefing certificates of the outlet's manager and handlers",
+    "client_text": "Only if your property runs its own food outlet subject to the food hygiene and sanitation label (Label HSP): the food-safety briefing certificate of the outlet's manager or person in charge and of its food handlers.",
+    "condition_text": "only when the property's own food outlet is subject to the food hygiene and sanitation label (Label HSP)",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.2.c (saved text lines 29041-29050, printed p. 527) and technical requirement 2)c-d (lines 28977-28996): for an outlet subject to the food hygiene and sanitation label, a food-safety briefing certificate (sertifikat penyuluhan) replaces the course certificate; the label is defined at lines 29482-29487 (printed p. 535)."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "accommodation_cleanliness_briefing_letter",
+   "kind": "reword",
+   "old": {
+    "label": "Attendance letter, accommodation-cleanliness session",
+    "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your staff attended an accommodation-cleanliness briefing session.",
+    "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Attendance letter, accommodation-cleanliness session",
+    "client_text": "Only if the health office handling your file asks for it and your business classification (KBLI) code is 55201, 55202, 55300, 55209, 55400, 55901, 55909 or 87303: a letter showing your staff attended an accommodation-cleanliness briefing session.",
+    "condition_text": "only when the health office handling the file asks for it and the KBLI is 55201, 55202, 55300, 55209, 55400, 55901, 55909 or 87303",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2871-2876, page 64): asked of KBLI 2020 codes 55130, 55192, 55900, 55199 and 55191. The 2025 codes are their equivalents in the BPS conversion table (sources/bps-tabel-konversi-kbli-2020-2025.raw.2026-12-01.txt lines 11651-11673, printed pp. 196-197): 55130 to 55201, 55191 to 55202, 55192 to 55300, 55199 to 55209, 55900 to 55400, 55901, 55909 and 87303. Permenkes 11/2025 does not ask this letter."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "pool_water_lab_results",
+   "kind": "add",
+   "sort_order": 13,
+   "new": {
+    "label": "Lab results: pool, spa or public bathing facility water",
+    "client_text": "Only if your property has a swimming pool, a spa or a public bathing facility: laboratory results of its water, issued by an accredited laboratory or a laboratory appointed by local government, confirming compliance with the applicable environmental-health quality standards, no more than 6 months old.",
+    "provider": "client",
+    "condition_text": "only when the property has a swimming pool, a spa or a public bathing facility",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLS part b.7 (saved text lines 29199-29222, printed pp. 529-530): water-quality tests of swimming pools, spas and public bathing places ('tempat pemandian umum') by an accredited or locally appointed laboratory; valid at most 6 months from issue."
+  },
+  {
+   "code": "company_sls_villa",
+   "document_type": "food_handler_swab_results",
+   "kind": "add",
+   "sort_order": 14,
+   "new": {
+    "label": "Swab tests: food handlers and equipment",
+    "client_text": "Only if the health office handling your file asks for them: laboratory results of the rectal swabs of your food handlers and of swab tests of your kitchen equipment.",
+    "provider": "client",
+    "condition_text": "only when the health office handling the file asks for them",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Denpasar health office list, SLS section: laboratory evidence including 'rectal swab penjamah pangan, alat' (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2857-2863, page 64). Not in Permenkes 11/2025 SLS part b."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "food_safety_training_certificate_responsible",
+   "kind": "reword",
+   "old": {
+    "label": "Food-safety training certificate of the person in charge",
+    "client_text": "The food-safety training certificate of the owner or person in charge of the premises.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Food-safety course certificate of the person in charge",
+    "client_text": "The food-safety course certificate of the manager or person in charge of the premises (for a drinking-water depot, the depot hygiene-sanitation course certificate). A work-competency certificate from a licensed certification body, or another certificate from a course covering ready-to-serve food safety under the Ministry of Health curriculum, is accepted instead. If the person in charge is also your only food handler or depot operator, this one certificate is enough.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.3 (saved text lines 28431-28435, printed p. 515) and its sub-items c-d (lines 28445-28462, printed p. 516): food-safety course certificate, depot hygiene-sanitation course certificate, work-competency certificate from a licensed certifying body, or another certificate whose course covers ready-to-serve food safety to the Ministry curriculum; same person as handler or operator: one certificate is enough (lines 28486-28491, printed p. 516). The Denpasar list asks the same (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2723-2725, page 61)."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "food_safety_training_certificate_handlers",
+   "kind": "reword",
+   "old": {
+    "label": "Food-safety training certificates of your food handlers",
+    "client_text": "Only if your premises is not a drinking-water depot: the food-safety training certificates of your food handlers.",
+    "condition_text": "only when the premises is not a drinking-water depot (a depot shows its own hygiene-sanitation training certificate instead)",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Food-safety training certificates of your food handlers",
+    "client_text": "Only if your premises is not a drinking-water depot: the food-safety course certificates of your food handlers; at least 50% of them must hold one. A work-competency certificate from a licensed certification body, or another certificate from a course covering ready-to-serve food safety under the Ministry of Health curriculum, is accepted instead.",
+    "condition_text": "only when the premises is not a drinking-water depot (a depot shows its own hygiene-sanitation training certificate instead)",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS: at least 50% of food handlers or depot operators hold the course certificate (saved text lines 28398-28403, printed p. 515); alternatives at lines 28445-28462 (printed p. 516); the certificates of the handlers are part b.4 (lines 28492-28499, printed pp. 516-517). The Denpasar list asks the same (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2726-2733, pages 61-62)."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "dam_hygiene_training_certificate",
+   "kind": "reword",
+   "old": {
+    "label": "Hygiene-sanitation training certificates of your depot operators",
+    "client_text": "Only if your premises is a drinking-water depot: the hygiene-sanitation training certificates of your depot operators.",
+    "condition_text": "only when the premises is a drinking-water depot",
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Hygiene-sanitation training certificates of your depot operators",
+    "client_text": "Only if your premises is a drinking-water depot: the depot hygiene-sanitation course certificates of your depot operators; at least 50% of your depot operators must hold one. A work-competency certificate from a licensed certification body, or another certificate from a course covering ready-to-serve food safety under the Ministry of Health curriculum, is accepted instead.",
+    "condition_text": "only when the premises is a drinking-water depot",
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS: at least 50% of depot operators hold the depot hygiene-sanitation course certificate (saved text lines 28398-28403, printed p. 515); alternatives at lines 28445-28462 (printed p. 516). The Denpasar list asks the depot hygiene-sanitation training (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2726-2733, pages 61-62)."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "environmental_lab_test_results",
+   "kind": "reword",
+   "old": {
+    "label": "Laboratory proof of the quality standard",
+    "client_text": "Laboratory proof that your premises meets the quality standard, issued by a KAN-accredited laboratory (accredited by Indonesia's national accreditation committee) or one appointed by the local government, no more than 1 month before you apply.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "new": {
+    "label": "Laboratory proof of the quality standard",
+    "client_text": "Laboratory results on samples of your ready-to-serve food, testing E. coli and, according to the food's risks, formalin, borax, rhodamine B and/or metanil yellow, together with tests of the water used to prepare it. Use an accredited laboratory or one appointed by local government; results must be no more than 2 months old, or 1 month when filing in Denpasar.",
+    "condition_text": null,
+    "provider": "client",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.7 (saved text lines 28512-28572, printed pp. 517-518): tests by an accredited laboratory or one appointed by the local government; samples of ready-to-serve food and the water used to prepare it; biological parameter E. coli; chemical parameters formalin, borax, rhodamine B and/or metanil yellow according to the food's risk; results valid at most 2 months from the date of the result. The Denpasar list asks a laboratory accredited by KAN or appointed by the local government, at most 1 month before filing (sources/dinkes-denpasar-standar-pelayanan-2026.raw.2026-12-01.txt lines 2734-2738, page 62)."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "company_nib",
+   "kind": "add",
+   "sort_order": 6,
+   "new": {
+    "label": "Company NIB",
+    "client_text": "The business identification number certificate (NIB) of your company, issued through the government's online licensing system (OSS).",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "client_file",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.1 (saved text lines 28414-28423, printed p. 515): the licensing document for a food-service business may be the NIB, the Standard Certificate and/or a licence."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "sertifikat_standar",
+   "kind": "add",
+   "sort_order": 7,
+   "new": {
+    "label": "Standard Certificate or licence of the food activity",
+    "client_text": "Only if your business holds a Standard Certificate or a licence for its food activity: your company's Standard Certificate (Sertifikat Standar) or licence for the food business activity covered by this application.",
+    "provider": "client",
+    "condition_text": "only when the business holds a Standard Certificate or a licence for its food activity",
+    "reuse": "client_file",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.1 (saved text lines 28414-28423, printed p. 515): the licensing document may be the NIB, the Standard Certificate and/or a licence, as the regulations in force provide."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "food_handler_health_certificate",
+   "kind": "add",
+   "sort_order": 8,
+   "new": {
+    "label": "Health evidence of each food handler or depot operator",
+    "client_text": "Health evidence from a healthcare facility for each food handler or drinking-water-depot operator, showing their annual health examination.",
+    "provider": "client",
+    "condition_text": null,
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.5 (saved text lines 28503-28506, printed p. 517): a health statement from a healthcare facility for the food handlers or depot operators; the handlers and operators are examined at least once a year (lines 28404-28406, printed p. 515)."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "depot_water_lab_results",
+   "kind": "add",
+   "sort_order": 9,
+   "new": {
+    "label": "Lab results: depot drinking water and raw-water supplier",
+    "client_text": "Only if your premises is a drinking-water depot: laboratory results (E. coli) of the drinking water you produce, and the laboratory results of the business that supplies your raw water, issued no more than 2 months before you apply.",
+    "provider": "client",
+    "condition_text": "only when the premises is a drinking-water depot",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.7(b) (saved text lines 28540-28550, printed p. 517): the drinking water produced by the depot is tested for E. coli and the depot must attach the laboratory results of the raw-water supplier; results valid at most 2 months (b.7.e, lines 28569-28573, printed p. 518)."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "further_hazard_test_results",
+   "kind": "add",
+   "sort_order": 10,
+   "new": {
+    "label": "Further test results, when the health office asks",
+    "client_text": "Only if the health office asks for further tests: results of laboratory tests of specific further parameters of your ready-to-serve food, and/or health examinations of your food handlers or depot operators, where contamination by other hazards is suspected or in special conditions (for example a mining area, an industrial zone, a hajj embarkation point or a food-poisoning outbreak).",
+    "provider": "client",
+    "condition_text": "only when the health office asks for further tests",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.7(c) (saved text lines 28551-28564, printed pp. 517-518): where ready-to-serve food is suspected of other contamination hazards or in special conditions such as mining areas, industrial zones, hajj embarkation points and food-poisoning outbreaks, specific parameters of the food and/or the examination of the handlers or depot operators are tested."
+  },
+  {
+   "code": "company_slhs",
+   "document_type": "sugar_salt_fat_lab_results",
+   "kind": "add",
+   "sort_order": 11,
+   "new": {
+    "label": "Lab results: sugar, salt and total fat",
+    "client_text": "Only if the health office asks for it: laboratory results of the sugar, salt and total-fat content of your ready-to-serve food, from a government laboratory or another accredited laboratory.",
+    "provider": "client",
+    "condition_text": "only when the health office asks for it",
+    "reuse": "fresh",
+    "source": "official",
+    "active": true
+   },
+   "source_note": "Permenkes 11/2025, health annex, SLHS part b.8 (saved text lines 28574-28586, printed p. 518): laboratory results of the sugar, salt and total-fat content of ready-to-serve food from a government laboratory or another accredited laboratory; the requirement applies once maximum limits are set under the regulations in force."
+  }
+ ],
+ "catalogue": [
+  {
+   "code": "company_revision_akta",
+   "is_active": false,
+   "replaced_by": "company_revision"
+  },
+  {
+   "code": "company_alcohol_abc",
+   "is_active": false,
+   "replaced_by": "company_alcohol_bc"
+  }
+ ],
+ "vocabulary_added": {
+  "commissioner_passport": "Passport bio page or Indonesian identity card (KTP) of a commissioner who holds no shares (one key per subject: the director's is director_passport)",
+  "notarial_power_of_attorney": "Power of attorney made before a notary and signed by a director who cannot be present, naming who acts in the director's place (not power_of_attorney, which is an assignment letter between company staff or a sponsor's letter)",
+  "sertifikat_standar": "The company's Standard Certificate issued through OSS (the name the firm's own company-file typing already uses)",
+  "pool_water_lab_results": "Laboratory results of the water of a swimming pool, spa or public bathing facility, for the accommodation health certificate",
+  "food_handler_swab_results": "Laboratory results of the swabs of food handlers and of kitchen equipment, asked by some health offices for the accommodation health certificate",
+  "food_handler_health_certificate": "Health evidence from a healthcare facility for a food handler or drinking-water-depot operator, showing the annual health examination",
+  "depot_water_lab_results": "Laboratory results of a drinking-water depot's produced water and of its raw-water supplier, for the food-hygiene certificate",
+  "further_hazard_test_results": "Results of further laboratory tests or health examinations asked by a health office when contamination by other hazards is suspected, for the food-hygiene certificate",
+  "sugar_salt_fat_lab_results": "Laboratory results of the sugar, salt and total-fat content of ready-to-serve food, for the food-hygiene certificate"
+ }
+}

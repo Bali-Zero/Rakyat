@@ -486,4 +486,39 @@ describe("PortalHomePage", () => {
       expect(mockPush).toHaveBeenCalledWith("/portal/matters/142");
     });
   });
+
+  it("an empty status card says what will show up and offers one next step", async () => {
+    mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+    mockGetTimeline.mockResolvedValue({ entries: [] });
+
+    renderWithQueryClient(<PortalHomePage />);
+
+    const cards = await Promise.all(
+      ["Immigration status", "Company status", "Tax status"].map((name) =>
+        screen.findByLabelText(name),
+      ),
+    );
+    for (const card of cards) {
+      expect(within(card).getByText("Nothing tracked")).toBeInTheDocument();
+      expect(within(card).getByText(/^When .+ here\.$/)).toBeInTheDocument();
+      const action = within(card).getByRole("link", { name: "Ask the team" });
+      expect(action).toHaveAttribute("href", "/portal/messages");
+      // a link inside a <button> is invalid and unreachable by keyboard
+      expect(action.closest("button")).toBeNull();
+    }
+  });
+
+  it("a tracked status card keeps its click-through and adds no empty-state action", async () => {
+    mockGetDashboard.mockResolvedValue(createMockDashboard());
+    mockGetTimeline.mockResolvedValue({ entries: [] });
+
+    renderWithQueryClient(<PortalHomePage />);
+
+    const visaCard = await screen.findByLabelText("Immigration status");
+    expect(visaCard.tagName).toBe("BUTTON");
+    expect(
+      within(visaCard).queryByRole("link", { name: "Ask the team" }),
+    ).toBeNull();
+    expect(screen.queryAllByRole("link", { name: "Ask the team" })).toEqual([]);
+  });
 });

@@ -70,7 +70,7 @@ tags:
   - tarif pajak progresif
   - pemotongan pemberi kerja
   - pajak kerja ekspatriat
-source_sha256: "1d3961184ede2c7de5009a250cd3920aa9ece5f6ffea2b455b6f1cca8ab4c9cd"
+source_sha256: "32ac68b9441ebb6242b8f2cee3a42632310813654459b138c0f082d52be23856"
 ---
 
 import {
@@ -78,58 +78,71 @@ import {
   ComparisonTable,
   InfoCard,
   AskZantara,
+  KeyTakeaway,
 } from "@/components/insights/interactive";
+import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
+import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
-# Pajak Penghasilan (PPh 21) untuk Ekspatriat di Indonesia 2026
+# PPh 21 untuk Ekspatriat di Indonesia 2026: Tarif Pajak Penghasilan, Perhitungan & Slip Gaji
 
 PPh 21 adalah pajak penghasilan yang dipotong dari gaji Anda oleh pemberi kerja. Jika Anda bekerja di Indonesia, ini adalah kewajiban pajak utama Anda.
+
+<KeyTakeaway>
+  **Ringkasnya:** PPh 21 adalah pajak penghasilan yang dipotong oleh pemberi kerja Anda di Indonesia.
+  Tarif progresif: 5% (hingga IDR 60M), 15% (60-250M), 25% (250-500M), 30%
+  (500M-5B), 35% (di atas 5B). Penghasilan Tidak Kena Pajak (PTKP): IDR 54M/tahun (lajang).
+  Sejak 2024, pemberi kerja dapat menggunakan metode TER yang disederhanakan. Pemotongan bulanan
+  dilaporkan oleh pemberi kerja — Anda melakukan rekonsiliasi dalam SPT tahunan.
+</KeyTakeaway>
+
+<HeaderWhatsAppCTA />
 
 ## Tarif Pajak 2026
 
 Indonesia menggunakan **tarif pajak progresif**:
 
 <ComparisonTable
-  title="Braket Pajak PPh 21"
-  description="Tarif progresif untuk penghasilan kena pajak tahunan"
+  title="PPh 21 Tax Brackets"
+  description="Progressive rates for annual taxable income"
   items={[
     {
-      name: "Braket 1",
+      name: "Bracket 1",
       values: {
-        "Rentang Penghasilan": "Rp 0 - 60 Juta",
-        "Tarif Pajak": "5%",
-        "Pajak Maksimal": "Rp 3 Juta",
+        "Income Range": "IDR 0 - 60M",
+        "Tax Rate": "5%",
+        "Max Tax": "IDR 3M",
       },
     },
     {
-      name: "Braket 2",
+      name: "Bracket 2",
       values: {
-        "Rentang Penghasilan": "Rp 60 Juta - 250 Juta",
-        "Tarif Pajak": "15%",
-        "Pajak Maksimal": "Rp 28,5 Juta",
+        "Income Range": "IDR 60M - 250M",
+        "Tax Rate": "15%",
+        "Max Tax": "IDR 28.5M",
       },
     },
     {
-      name: "Braket 3",
+      name: "Bracket 3",
       values: {
-        "Rentang Penghasilan": "Rp 250 Juta - 500 Juta",
-        "Tarif Pajak": "25%",
-        "Pajak Maksimal": "Rp 62,5 Juta",
+        "Income Range": "IDR 250M - 500M",
+        "Tax Rate": "25%",
+        "Max Tax": "IDR 62.5M",
       },
     },
     {
-      name: "Braket 4",
+      name: "Bracket 4",
       values: {
-        "Rentang Penghasilan": "Rp 500 Juta - 5 Miliar",
-        "Tarif Pajak": "30%",
-        "Pajak Maksimal": "Rp 1,35 Miliar",
+        "Income Range": "IDR 500M - 5B",
+        "Tax Rate": "30%",
+        "Max Tax": "IDR 1.35B",
       },
     },
     {
-      name: "Braket 5",
+      name: "Bracket 5",
       values: {
-        "Rentang Penghasilan": "Di atas Rp 5 Miliar",
-        "Tarif Pajak": "35%",
-        "Pajak Maksimal": "Tak Terbatas",
+        "Income Range": "Over IDR 5B",
+        "Tax Rate": "35%",
+        "Max Tax": "Unlimited",
       },
       highlight: true,
     },
@@ -141,12 +154,12 @@ Indonesia menggunakan **tarif pajak progresif**:
 ## Kalkulator Pajak
 
 <Calculator
-  title="Kalkulator PPh 21"
-  description="Estimasi pajak penghasilan tahunan Anda"
+  title="PPh 21 Calculator"
+  description="Estimate your annual income tax"
   fields={[
     {
       id: "monthly",
-      label: "Gaji Bruto Bulanan",
+      label: "Monthly Gross Salary",
       type: "number",
       defaultValue: 50000000,
       min: 0,
@@ -155,7 +168,7 @@ Indonesia menggunakan **tarif pajak progresif**:
     },
     {
       id: "allowances",
-      label: "Tunjangan Bulanan",
+      label: "Monthly Allowances",
       type: "number",
       defaultValue: 10000000,
       min: 0,
@@ -164,32 +177,32 @@ Indonesia menggunakan **tarif pajak progresif**:
     },
     {
       id: "bonus",
-      label: "Bonus Tahunan (bulan gaji)",
+      label: "Annual Bonus (months)",
       type: "select",
       options: [
-        { value: "0", label: "Tanpa bonus" },
-        { value: "1", label: "1 bulan" },
-        { value: "2", label: "2 bulan" },
-        { value: "3", label: "3 bulan" }
+        { value: "0", label: "No bonus" },
+        { value: "1", label: "1 month" },
+        { value: "2", label: "2 months" },
+        { value: "3", label: "3 months" }
       ],
       defaultValue: "1"
     },
     {
       id: "status",
-      label: "Status Pernikahan (PTKP)",
+      label: "Marital Status (PTKP)",
       type: "select",
       options: [
-        { value: "TK0", label: "Lajang (TK/0)" },
-        { value: "K0", label: "Menikah, tanpa anak (K/0)" },
-        { value: "K1", label: "Menikah, 1 anak (K/1)" },
-        { value: "K2", label: "Menikah, 2 anak (K/2)" },
-        { value: "K3", label: "Menikah, 3 anak (K/3)" }
+        { value: "TK0", label: "Single (TK/0)" },
+        { value: "K0", label: "Married, no kids (K/0)" },
+        { value: "K1", label: "Married, 1 child (K/1)" },
+        { value: "K2", label: "Married, 2 children (K/2)" },
+        { value: "K3", label: "Married, 3 children (K/3)" }
       ],
       defaultValue: "TK0"
     },
     {
       id: "npwp",
-      label: "Punya NPWP?",
+      label: "Have NPWP?",
       type: "checkbox",
       defaultValue: true
     }
@@ -238,14 +251,14 @@ Indonesia menggunakan **tarif pajak progresif**:
     return {
       total: tax,
       breakdown: [
-        { label: "Penghasilan Bruto Tahunan", amount: annual },
+        { label: "Annual Gross Income", amount: annual },
         { label: `PTKP (${values.status})`, amount: -ptkp },
-        { label: "Penghasilan Kena Pajak", amount: taxable },
-        { label: "Pajak Tahunan", amount: tax },
-        { label: "Pemotongan Bulanan", amount: monthlyTax }
+        { label: "Taxable Income", amount: taxable },
+        { label: "Annual Tax", amount: tax },
+        { label: "Monthly Withholding", amount: monthlyTax }
       ],
       currency: "IDR",
-      note: `Tarif efektif: ${effectiveRate}%${!values.npwp ? ' (termasuk penalti 20% tanpa NPWP)' : ''}`
+      note: `Effective rate: ${effectiveRate}%${!values.npwp ? ' (includes 20% non-NPWP penalty)' : ''}`
     };
 
 }}
@@ -253,54 +266,59 @@ Indonesia menggunakan **tarif pajak progresif**:
 
 ---
 
-## PTKP (Penghasilan Tidak Kena Pajak)
+## PTKP (Tunjangan Bebas Pajak)
 
-PTKP adalah jumlah penghasilan yang dibebaskan dari pajak:
+PTKP adalah jumlah penghasilan yang dikecualikan dari pajak:
 
-| Status              | Kode | PTKP Tahunan  |
-| ------------------- | ---- | ------------- |
-| Lajang              | TK/0 | Rp 54.000.000 |
-| Menikah, tanpa anak | K/0  | Rp 58.500.000 |
-| Menikah + 1 anak    | K/1  | Rp 63.000.000 |
-| Menikah + 2 anak    | K/2  | Rp 67.500.000 |
-| Menikah + 3 anak    | K/3  | Rp 72.000.000 |
+| Status               | Kode | PTKP Tahunan   |
+| -------------------- | ---- | -------------- |
+| Lajang               | TK/0 | IDR 54,000,000 |
+| Menikah, tanpa anak  | K/0  | IDR 58,500,000 |
+| Menikah + 1 anak     | K/1  | IDR 63,000,000 |
+| Menikah + 2 anak     | K/2  | IDR 67,500,000 |
+| Menikah + 3 anak     | K/3  | IDR 72,000,000 |
 
-<InfoCard variant="tip" title="Maksimalkan PTKP Anda">
+<InfoCard variant="tip" title="Maximize Your PTKP">
 
-  - Daftarkan tanggungan dengan benar ke HR - Maksimal 3 tanggungan (anak) -
-  Tanggungan harus tinggal bersama Anda - Pasangan hanya dihitung jika tidak
-  bekerja
+  - Daftarkan tanggungan dengan benar melalui HR - Maksimum 3 tanggungan (anak) -
+  Tanggungan harus tinggal bersama Anda - Pasangan hanya dihitung jika tidak bekerja
 </InfoCard>
 
 ---
 
-## Apa Saja yang Kena Pajak?
+## Apa yang Dikenakan Pajak?
 
 ### Termasuk dalam PPh 21:
 
 - Gaji pokok
-- Tunjangan (perumahan, transport, makan)
+- Tunjangan (perumahan, transportasi, makan)
 - Bonus dan THR
-- Imbalan dalam bentuk natura (beberapa jenis)
+- Natura (sebagian)
 - Opsi saham (saat dieksekusi)
 
 ### Dikecualikan:
 
-- Iuran BPJS yang dibayar pemberi kerja
+- Kontribusi BPJS dari pemberi kerja
 - Peralatan kerja tertentu
-- Reimbursement perjalanan bisnis tertentu
+- Sebagian penggantian biaya perjalanan bisnis
 
 ---
 
-## Tidak Ada NPWP = Pajak Lebih Tinggi
+## Tanpa NPWP = Pajak Lebih Tinggi
 
-<InfoCard variant="warning" title="Penalti 20% Tanpa NPWP">
-Jika Anda tidak memiliki NPWP, pemberi kerja akan memotong pajak **20% lebih banyak**. Ini bisa berjumlah besar dengan cepat:
+<InfoCard variant="warning" title="20% Penalty Without NPWP">
+Jika Anda tidak memiliki NPWP, pemberi kerja Anda akan memotong pajak **20% lebih besar**. Jumlahnya dapat cepat bertambah:
 
-- Dengan NPWP: Pajak Rp 50 Juta
-- Tanpa NPWP: Pajak Rp 60 Juta
+- Dengan NPWP: pajak IDR 50M
+- Tanpa NPWP: pajak IDR 60M
 
 Dapatkan NPWP Anda untuk menghindari penalti ini.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+
+Pendaftaran NPWP, pelaporan bulanan, dan SPT tahunan adalah bagian dari layanan pajak kami. [Lihat layanan pajak dan BPJS kami](/services/tax).
 
 </InfoCard>
 
@@ -308,14 +326,16 @@ Dapatkan NPWP Anda untuk menghindari penalti ini.
 
 ## Pertanyaan Umum
 
+<ArticleClusterCTA slug="pph-21-expat-guide" />
+
 <AskZantara
-  context="PPh 21, pajak penghasilan, pajak gaji, pajak ekspatriat Indonesia"
-  placeholder="Tanyakan tentang PPh 21..."
+  context="PPh 21, income tax, salary tax, expat tax Indonesia"
+  placeholder="Ask about PPh 21..."
   suggestedQuestions={[
-    "Apakah PPh 21 bersifat final atau saya bisa dapat pengembalian?",
-    "Bagaimana jika pemberi kerja tidak memotong dengan benar?",
-    "Bagaimana cara mengecek apakah pajak saya sudah benar?",
-    "Apakah tunjangan selalu kena pajak?",
+    "Is PPh 21 final or can I get refund?",
+    "What if employer doesn't withhold correctly?",
+    "How do I check my tax is correct?",
+    "Are allowances always taxable?",
   ]}
 />
 
@@ -323,6 +343,8 @@ Dapatkan NPWP Anda untuk menghindari penalti ini.
 
 ## Artikel Terkait
 
-- [Panduan Pajak Indonesia untuk Orang Asing](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
-- [NPWP untuk Orang Asing](/insights/tax-legal/npwp-foreigners-guide)
-- [Panduan SPT Tahunan](/insights/tax-legal/annual-tax-return-guide)
+- [Domisili Pajak Indonesia: Aturan 183 Hari](/tax/tax-residency-indonesia)
+- [NPWP untuk Warga Negara Asing di Indonesia](/tax/npwp-foreigners-guide)
+- [Panduan SPT Tahunan](/tax/annual-tax-return-guide)
+- [Pengurangan Pajak untuk Ekspatriat](/tax/tax-deductions-expats-indonesia)
+- [Panduan e-Filing SPT CoreTax](/tax/coretax-efiling-spt-guide)

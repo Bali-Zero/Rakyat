@@ -1,0 +1,59 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Ahrefs gap (2 Dec 2026): no English article under
+ * articles/business_regulations/ linked to a service page. Five company,
+ * NIB/OSS and KBLI guides there now carry one InfoCard that links to
+ * /services/company, with no price and no figure in the card. Same pattern as
+ * articles-services-company-cta, kept in its own file so that guard stays
+ * untouched.
+ *
+ * Declared limits: reads the MDX as text, English files only. Translations
+ * follow through the automatic translation flow. No twin of these five is
+ * pinned by source_sha256.
+ */
+const ARTICLES: [file: string, topic: string][] = [
+  [
+    "business_regulations/2026-guide-to-company-registration-in-indonesia-for-foreign.mdx",
+    "OSS",
+  ],
+  [
+    "business_regulations/how-to-set-up-a-company-in-indonesia-2026-complete-guide.mdx",
+    "foreign",
+  ],
+  [
+    "business_regulations/indonesias-nib-the-one-business-id-every-investor-must-have.mdx",
+    "NIB",
+  ],
+  ["business_regulations/how-to-read-a-kbli-like-a-pro.mdx", "uraian"],
+  [
+    "business_regulations/indonesias-2026-oss-portal-makes-nib-registration-fully-digital.mdx",
+    "OSS",
+  ],
+];
+const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
+const LINK = "](/services/company)";
+
+const cardsWithLink = (src: string) =>
+  [...src.matchAll(CARD)].map((m) => m[0]).filter((c) => c.includes(LINK));
+
+describe.each(ARTICLES)("%s links to /services/company", (file, topic) => {
+  const src = readFileSync(join(__dirname, "articles", file), "utf8");
+
+  it(`positive control: the article is read and talks about ${topic}`, () => {
+    expect(src).toContain(topic);
+  });
+
+  it("has exactly one link, inside one InfoCard", () => {
+    expect(src.split(LINK).length - 1).toBe(1);
+    expect(cardsWithLink(src)).toHaveLength(1);
+  });
+
+  it("the card carries no price or figure", () => {
+    const [card] = cardsWithLink(src);
+    expect(card).toBeDefined();
+    expect(card).not.toMatch(/\d|IDR|USD|Rp/);
+  });
+});

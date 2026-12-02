@@ -14,8 +14,10 @@
  *      paid in full, it starts a case waiting for payment (owner rule a).
  *   3. Outgoings — every bank debit, to justify or justified (justify, undo the same day).
  *
- * The default period is November 2026 by bank or cash movement date. All dates
- * reopens the full history. The shared Sheets export always covers all dates.
+ * The default period is everything since 1 November 2026 by bank or cash movement
+ * date, so each new month shows without touching the select. October 2026 shows
+ * that one month; All dates reopens the full history. The shared Sheets export
+ * always covers all dates.
  *
  * RBAC is enforced server-side (403 → error boundary). Money is IDR.
  */
@@ -34,16 +36,18 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import {
-  AccountingMonth,
+  AccountingPeriodContext,
   OCTOBER,
-  NOVEMBER,
-  useAccountingMonth,
+  OCTOBER_PERIOD,
+  SINCE_NOVEMBER,
+  useAccountingPeriod,
 } from "./_components/accountingPeriod";
 import { ReconciliationInbox } from "./_components/ReconciliationInbox";
 import "./control-centre.css";
 import { formatIDR } from "@balizero/core/utils";
 import { Money } from "@balizero/core";
 import { OutgoingsView } from "./_components/OutgoingsView";
+import { accountingMessage } from "./_components/accountingMessages";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
   accountingApi,
@@ -51,6 +55,7 @@ import {
   type CashbookSummary,
 } from "@/lib/api/workspace/accounting.api";
 
+type PeriodChoice = "since-november" | "october" | "archive";
 type View = "centre" | "cashout" | "outgoings" | "cash-receipt";
 
 function BackToCentre({ onClick }: { onClick: () => void }) {
@@ -209,34 +214,35 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function AccountingPage() {
-  const [period, setPeriod] = useState<"november" | "october" | "archive">("november");
+  const [choice, setChoice] = useState<PeriodChoice>("since-november");
   const [view, setView] = useState<View>("centre");
-  const month = period === "october" ? OCTOBER.start : period === "november" ? NOVEMBER.start : undefined;
+  const period =
+    choice === "october" ? OCTOBER_PERIOD : choice === "since-november" ? SINCE_NOVEMBER : undefined;
   return (
-    <AccountingMonth.Provider value={month}>
+    <AccountingPeriodContext.Provider value={period}>
       <AccountingWorkspace
-        key={period}
+        key={choice}
         view={view}
         setView={setView}
-        period={period}
-        onPeriod={setPeriod}
+        choice={choice}
+        onChoice={setChoice}
       />
-    </AccountingMonth.Provider>
+    </AccountingPeriodContext.Provider>
   );
 }
 
 function AccountingWorkspace({
   view,
   setView,
-  period,
-  onPeriod,
+  choice,
+  onChoice,
 }: {
   view: View;
   setView: (view: View) => void;
-  period: "november" | "october" | "archive";
-  onPeriod: (period: "november" | "october" | "archive") => void;
+  choice: PeriodChoice;
+  onChoice: (choice: PeriodChoice) => void;
 }) {
-  const month = useAccountingMonth();
+  const period = useAccountingPeriod();
   const { success, error } = useToast();
   const [summary, setSummary] = useState<CashbookSummary | null>(null);
   const [cashout, setCashout] = useState<CashoutRow[]>([]);
@@ -252,9 +258,13 @@ function AccountingWorkspace({
       setLoading(true);
       const [s, rows] = await Promise.all([
         accountingApi.getSummary(
-          month ? { periodStart: month, periodEnd: NOVEMBER.end } : undefined,
+          period?.since
+            ? { periodStart: period.since }
+            : period?.month
+              ? { periodStart: OCTOBER.start, periodEnd: OCTOBER.end }
+              : undefined,
         ),
-        accountingApi.getCashout({ limit: 200, month }),
+        accountingApi.getCashout({ limit: 200, period }),
       ]);
       setSummary(s);
       setCashout(rows);
@@ -264,7 +274,7 @@ function AccountingWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [error, month]);
+  }, [error, period]);
 
   useEffect(() => {
     loadCashout();
@@ -287,9 +297,10 @@ function AccountingWorkspace({
       // 503 = sheet not configured yet (Zero must create + share it). The api
       // client throws the backend `detail` as the Error's `.message` (see
       // lib/api/client.ts), so read .message — not .detail (always undefined).
-      const detail =
-        (err instanceof Error && err.message) ||
-        "Export failed — the sheet may not be configured yet.";
+      const detail = accountingMessage(
+        err,
+        "Export failed. The Google Sheet may not be ready yet; ask Zero.",
+      );
       error("Export failed", detail);
       logger.error("accounting export-sheet failed", {}, err as Error);
     } finally {
@@ -309,9 +320,10 @@ function AccountingWorkspace({
     } catch (err) {
       // 422 = undated / non-cashout PDF; importCashout surfaces the backend
       // `detail` as the Error's `.message`.
-      const detail =
-        (err instanceof Error && err.message) ||
-        "Import failed — is this a GABUNGAN cashout PDF?";
+      const detail = accountingMessage(
+        err,
+        "Import failed. Is this a GABUNGAN cashout PDF? Check the file and try again.",
+      );
       error("Import failed", detail);
       logger.error("accounting import-cashout failed", {}, err as Error);
     } finally {
@@ -325,10 +337,10 @@ function AccountingWorkspace({
         Period
         <select
           className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1"
-          value={period}
-          onChange={(event) => onPeriod(event.target.value as "november" | "october" | "archive")}
+          value={choice}
+          onChange={(event) => onChoice(event.target.value as PeriodChoice)}
         >
-          <option value="november">November 2026</option>
+          <option value="since-november">From November 2026</option>
           <option value="october">October 2026</option>
           <option value="archive">All dates (history)</option>
         </select>

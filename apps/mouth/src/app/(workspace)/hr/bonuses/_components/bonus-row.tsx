@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { CheckCircle, Trash2, XCircle } from "lucide-react";
 import { Money } from "@balizero/core";
 import { formatBonusDate } from "@/lib/hr/bonus-aggregation";
+import { editorialCodeLabel } from "@/lib/hr/editorial-format";
 import type { Bonus } from "@/types/hr";
 
 const tint = (tone: string, pct: number) =>
@@ -32,13 +33,18 @@ export function StatusPill({ status }: { status: string }) {
 
 export function SourceBadge({ source }: { source: Bonus["source"] }) {
   const manual = source === "manual";
+  const label = manual
+    ? "Manual"
+    : source === "editorial"
+      ? "Editorial"
+      : "Practice";
   const tone = manual ? "var(--bz-accent)" : "var(--bz-text-2)";
   return (
     <span
       className="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
       style={{ background: tint(tone, manual ? 14 : 10), color: tone }}
     >
-      {manual ? "Manual" : "Practice"}
+      {label}
     </span>
   );
 }
@@ -66,7 +72,8 @@ export function BonusRow({
   const pending = bonus.status === "pending";
   const service =
     bonus.practice_type_code && bonus.practice_type_code !== "manual"
-      ? bonus.practice_type_code.replace(/_/g, " ")
+      ? (editorialCodeLabel(bonus.practice_type_code) ??
+        bonus.practice_type_code.replace(/_/g, " "))
       : null;
   const title = manual ? (service ?? "Manual bonus") : service;
 
@@ -136,7 +143,9 @@ export function BonusRow({
         >
           {formatBonusDate(bonus.awarded_at)}
           {bonus.client_name && ` — ${bonus.client_name}`}
-          {manual && bonus.reason && ` — ${bonus.reason}`}
+          {(manual || bonus.source === "editorial") &&
+            bonus.reason &&
+            ` — ${bonus.reason}`}
           {manual &&
             isAdmin &&
             bonus.created_by &&

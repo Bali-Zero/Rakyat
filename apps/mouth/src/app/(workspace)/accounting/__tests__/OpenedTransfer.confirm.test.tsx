@@ -1,0 +1,480 @@
+/**
+ * The payment review must paint an opaque panel with colours this app's theme
+ * defines. All names and amounts are invented.
+ */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { vi, describe, it, expect, beforeEach } from "vitest";
+import { PaymentPanelFixture } from "./PaymentPanelFixture";
+import { candidate } from "./fixtures";
+import { accountingApi } from "@/lib/api/workspace/accounting.api";
+import {
+  CONFIRM_EMAIL_NOTE,
+  PART_PAYMENT_EMAIL_NOTE,
+  NO_EMAIL_NOTE,
+} from "../_components/accountingMessages";
+
+vi.mock("@/components/ui/toast", () => ({
+  useToast: () => ({ error: vi.fn(), success: vi.fn() }),
+}));
+vi.mock("@/lib/logger");
+vi.mock("@/lib/api/workspace/accounting.api", () => ({
+  accountingApi: { confirm: vi.fn() },
+}));
+
+const css = readFileSync(
+  join(process.cwd(), "src/app/(workspace)/accounting/control-centre.css"),
+  "utf8",
+);
+
+function renderPanel() {
+  return render(
+    <PaymentPanelFixture
+      txn={{
+        id: 1,
+        amount_idr: 500000,
+        description: "TRF CONTOH",
+        txn_date: "2026-01-15",
+      }}
+      candidate={candidate()}
+    />,
+  );
+}
+
+describe("Opened transfer theme", () => {
+  it("paints the panel with a background variable the theme defines", () => {
+    renderPanel();
+    const panel = screen.getByRole("region", { name: "Opened transfer" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(panel).not.toBeNull();
+    const bg = Array.from(panel.classList).find((c) =>
+      /^bg-\[var\(--[\w-]+\)\]$/.test(c),
+    );
+    expect(bg).toBeDefined();
+    const name = /var\((--[\w-]+)\)/.exec(bg as string)![1];
+    expect(css).toMatch(new RegExp(`^\\s*${name}\\s*:`, "m"));
+  });
+});
+// ── The accountant decides what a difference past the tolerance means ───────
+
+describe("Inline difference choice", () => {
+  const INVOICE = 1_470_000;
+  const lastConfirm = () => vi.mocked(accountingApi.confirm).mock.calls[0][0];
+  const render2 = (
+    amount: number,
+    over: Parameters<typeof candidate>[0] = {},
+    historical = false,
+  ) =>
+    render(
+      <PaymentPanelFixture
+        txn={{
+          id: 7,
+          amount_idr: amount,
+          description: "TRF",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate({
+          invoice_amount_idr: INVOICE,
+          balance_idr: INVOICE,
+          ...over,
+        })}
+        historical={historical}
+      />,
+    );
+  const pick = (name: RegExp) =>
+    fireEvent.click(screen.getByRole("radio", { name }));
+  const button = () =>
+    screen.getByRole("button", {
+      name: /^(Confirm payment|Choose one above)$/,
+    });
+  const send = async () => {
+    fireEvent.click(button());
+    await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(1));
+    return lastConfirm();
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("short: two options, none selected, confirm disabled and says so", () => {
+    render2(1_400_000);
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a070.000 less than the invoice.",
+    );
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    radios.forEach((r) => expect(r).not.toBeChecked());
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveTextContent("Choose one above");
+    // Nobody is promised an email before the accountant has chosen.
+    expect(screen.queryByTestId("confirm-email-note")).toBeNull();
+  });
+
+  it("short: part payment sends the transfer as partial", async () => {
+    render2(1_400_000);
+    pick(/Part payment: .*70\.000.* is still owed/);
+    expect(button()).toHaveTextContent("Confirm payment");
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      PART_PAYMENT_EMAIL_NOTE,
+    );
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_400_000,
+      new_status: "partial",
+      pph_withheld_idr: 0,
+    });
+  });
+
+  it("short: paid in full sends the transfer as paid", async () => {
+    render2(1_400_000);
+    pick(/Paid in full: accept .*70\.000.* less/);
+    expect(button()).toHaveTextContent("Confirm payment");
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_400_000,
+      new_status: "paid",
+      pph_withheld_idr: 0,
+    });
+  });
+
+  it("over: two options, none selected, confirm disabled", () => {
+    render2(1_600_000);
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a0130.000 more than the invoice.",
+    );
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    radios.forEach((r) => expect(r).not.toBeChecked());
+    expect(button()).toBeDisabled();
+    expect(screen.queryByTestId("inbox-excess")).toBeNull();
+  });
+
+  it("over: the extra is for another invoice, it stays in the inbox", async () => {
+    render2(1_600_000);
+    pick(/another invoice: .*130\.000.* stays in the inbox/);
+    expect(screen.getByTestId("inbox-excess")).toHaveTextContent("Rp 130.000");
+    expect(await send()).toMatchObject({
+      amount_applied_idr: INVOICE,
+      new_status: "paid",
+    });
+  });
+
+  it("over: keeping the extra applies the whole transfer, nothing stays", async () => {
+    render2(1_600_000);
+    pick(/Keep the extra with this payment/);
+    expect(screen.queryByTestId("inbox-excess")).toBeNull();
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_600_000,
+      new_status: "paid",
+      pph_withheld_idr: 0,
+    });
+  });
+
+  it("an answer does not carry over to another transfer or another kind of difference", () => {
+    const again = (id: number, amount: number, invoice = 11) => (
+      <PaymentPanelFixture
+        txn={{
+          id,
+          amount_idr: amount,
+          description: "TRF",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate({
+          invoice_id: invoice,
+          invoice_amount_idr: INVOICE,
+          balance_idr: INVOICE,
+        })}
+      />
+    );
+    const unanswered = () => {
+      screen.getAllByRole("radio").forEach((r) => expect(r).not.toBeChecked());
+      expect(button()).toBeDisabled();
+      expect(button()).toHaveTextContent("Choose one above");
+    };
+    const view = render(again(7, 1_400_000));
+    pick(/paid in full/i);
+    expect(button()).toBeEnabled();
+    // the same shortfall on another transfer
+    view.rerender(again(8, 1_400_000));
+    unanswered();
+    pick(/paid in full/i);
+    view.rerender(again(8, 1_400_000, 21));
+    unanswered();
+    pick(/paid in full/i);
+    view.rerender(again(8, 1_400_001, 21));
+    unanswered();
+    pick(/paid in full/i);
+    // the difference turns from short to over
+    view.rerender(again(8, 1_600_000));
+    unanswered();
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
+  });
+
+  it("on an invoice already paid in part the difference is against what is left", () => {
+    render2(9_000_000, {
+      invoice_amount_idr: 10_000_000,
+      paid_idr: 6_000_000,
+      balance_idr: 4_000_000,
+    });
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleName(
+      "This transfer is Rp\u00a05.000.000 more than what is left on the invoice.",
+    );
+  });
+
+  it("inside the tolerance there is no question and the request is today's", async () => {
+    render2(INVOICE + 500);
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(button()).toBeEnabled();
+    expect(await send()).toMatchObject({
+      amount_applied_idr: INVOICE + 500,
+      new_status: "paid",
+    });
+  });
+
+  it("net of withholding there is no question and the request is today's", async () => {
+    render2(1_400_000, { likely_withheld: true });
+    expect(screen.getByTestId("cc-opened")).toHaveTextContent(
+      "Withheld tax: Rp 70.000",
+    );
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(button()).toBeEnabled();
+    expect(await send()).toMatchObject({
+      amount_applied_idr: 1_400_000,
+      new_status: "paid",
+      pph_withheld_idr: 70_000,
+    });
+  });
+
+  it("a historical payment in full omits the case transition", () => {
+    render2(INVOICE, {}, true);
+    const note = screen.getByTestId("cc-note");
+    expect(note).toHaveTextContent("Marks the invoice paid.");
+    expect(note).toHaveTextContent(NO_EMAIL_NOTE);
+    expect(note).not.toHaveTextContent("moves to On Process");
+  });
+
+  it("historical mode keeps the no-email note whatever is chosen", () => {
+    render2(1_400_000, {}, true);
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+    pick(/Part payment/);
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+    pick(/Paid in full/);
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+  });
+});
+
+describe("the request for the reviewed invoice", () => {
+  it.each([
+    ["exact", 500000, {}, null, 500000, "paid", 0, false],
+    ["part payment", 490000, {}, /Part payment/, 490000, "partial", 0, false],
+    [
+      "accepted shortfall",
+      490000,
+      {},
+      /Paid in full/,
+      490000,
+      "paid",
+      0,
+      false,
+    ],
+    ["excess retained", 510000, {}, /Keep the extra/, 510000, "paid", 0, false],
+    ["excess split", 510000, {}, /another invoice/, 500000, "paid", 0, false],
+    [
+      "withheld",
+      490000,
+      { likely_withheld: true },
+      null,
+      490000,
+      "paid",
+      10000,
+      false,
+    ],
+    ["FX", 502000, { fx_tolerance_idr: 3000 }, null, 502000, "paid", 0, false],
+    ["historical", 500000, {}, null, 500000, "paid", 0, true],
+  ] as const)(
+    "%s sends exactly the former dialog payload once on a double click",
+    async (
+      _case,
+      amount,
+      over,
+      choice,
+      applied,
+      status,
+      withheld,
+      historical,
+    ) => {
+      vi.clearAllMocks();
+      let finish!: () => void;
+      vi.mocked(accountingApi.confirm).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({} as never);
+          }),
+      );
+      render(
+        <PaymentPanelFixture
+          txn={{
+            id: 71,
+            amount_idr: amount,
+            description: "TRF CONTOH",
+            txn_date: "2026-01-15",
+          }}
+          candidate={candidate(over)}
+          historical={historical}
+        />,
+      );
+      if (choice) fireEvent.click(screen.getByRole("radio", { name: choice }));
+      expect(accountingApi.confirm).not.toHaveBeenCalled();
+      const button = screen.getByRole("button", { name: "Confirm payment" });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(vi.mocked(accountingApi.confirm).mock.calls).toEqual([
+        [
+          {
+            bank_txn_id: 71,
+            practice_id: 21,
+            invoice_id: 11,
+            amount_applied_idr: applied,
+            new_status: status,
+            payment_method: "bank_transfer",
+            payment_reference: "TRF CONTOH",
+            movement_date: "2026-01-15",
+            pph_withheld_idr: withheld,
+            ...(historical ? { historical: true } : {}),
+          },
+        ],
+      ]);
+      await act(async () => finish());
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+});
+
+describe("Payment into another company's account", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const panel = (
+    txn = 7,
+    invoice = 11,
+    amount = 500000,
+    exclusive?: (write: () => Promise<unknown>) => Promise<unknown>,
+  ) => (
+    <PaymentPanelFixture
+      txn={{
+        id: txn,
+        amount_idr: amount,
+        description: "TRF Example",
+        txn_date: "2026-01-15",
+      }}
+      candidate={candidate({
+        invoice_id: invoice,
+        other_company: true,
+        issuer_company_name: "PT Example Issuer",
+      })}
+      exclusive={exclusive}
+    />
+  );
+  const box = () =>
+    screen.getByRole("checkbox", {
+      name: "Record the payment anyway. The money stays on PT Example Receiver's account.",
+    });
+  const choose = () => screen.getByRole("button", { name: "Choose one above" });
+  const confirm = () => screen.getByRole("button", { name: "Confirm payment" });
+
+  it("requires an explicit word, and sends it once for the named invoice", async () => {
+    render(panel());
+    expect(
+      screen.getByRole("group", {
+        name: "This invoice is PT Example Issuer's. The money arrived on PT Example Receiver's account.",
+      }),
+    ).toContainElement(box());
+    expect(box()).not.toBeChecked();
+    expect(choose()).toBeDisabled();
+    fireEvent.click(choose());
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
+    fireEvent.click(box());
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(
+      /It is marked as paid on another company's account\.$/,
+    );
+    fireEvent.click(confirm(), { detail: 1 });
+    fireEvent.click(confirm(), { detail: 2 });
+    await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(accountingApi.confirm).mock.calls[0][0]).toStrictEqual({
+      bank_txn_id: 7,
+      practice_id: 21,
+      invoice_id: 11,
+      amount_applied_idr: 500000,
+      new_status: "paid",
+      payment_method: "bank_transfer",
+      payment_reference: "TRF Example",
+      movement_date: "2026-01-15",
+      pph_withheld_idr: 0,
+      other_company: true,
+    });
+  });
+
+  it("forgets approval on a different invoice or transfer, including a return to the first", () => {
+    const view = render(panel());
+    for (const next of [
+      panel(7, 12),
+      panel(7, 11),
+      panel(8, 11),
+      panel(7, 11),
+    ]) {
+      fireEvent.click(box());
+      expect(confirm()).toBeEnabled();
+      view.rerender(next);
+      expect(box()).not.toBeChecked();
+      expect(choose()).toBeDisabled();
+    }
+  });
+
+  it("does not bring the tick back when the first invoice is picked again", () => {
+    const view = render(panel());
+    fireEvent.click(box());
+    expect(confirm()).toBeEnabled();
+    view.rerender(panel(7, 12));
+    expect(box()).not.toBeChecked();
+    view.rerender(panel());
+    expect(box()).not.toBeChecked();
+    expect(choose()).toBeDisabled();
+  });
+
+  it("requires both the amount decision and the account decision", () => {
+    render(panel(7, 11, 400000));
+    fireEvent.click(box());
+    expect(choose()).toBeDisabled();
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
+    expect(choose()).toBeDisabled();
+    fireEvent.click(box());
+    expect(confirm()).toBeEnabled();
+  });
+
+  it("discards a delayed submit after the pick changes", async () => {
+    let pending!: () => Promise<unknown>;
+    const view = render(
+      panel(7, 11, 500000, async (write) => {
+        pending = write;
+      }),
+    );
+    fireEvent.click(box());
+    fireEvent.click(confirm());
+    view.rerender(panel(7, 12));
+    await act(async () => {
+      await pending();
+    });
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
+  });
+});

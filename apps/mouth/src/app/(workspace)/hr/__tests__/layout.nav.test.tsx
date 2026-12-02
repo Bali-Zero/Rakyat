@@ -115,4 +115,23 @@ describe("HR layout navigation", () => {
     render(<HRLayout>x</HRLayout>);
     await waitFor(() => expect(hrefs()).toContain("/accounting"));
   });
+
+  it("shows Agent margin to the owner only", async () => {
+    getCapabilitiesMock.mockResolvedValue({
+      hr_admin: true,
+      accounting_admin: false,
+      has_employee_record: true,
+      people_scope: "all",
+      hr_edit: true,
+    });
+    getProfileMock.mockResolvedValue({ email: "zero@balizero.com" });
+    const { unmount } = render(<HRLayout>x</HRLayout>);
+    await waitFor(() => expect(hrefs()).toContain("/hr/owner-cashout/agent"));
+    unmount();
+    getProfileMock.mockResolvedValue({ email: "member@balizero.com" });
+    render(<HRLayout>x</HRLayout>);
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(hrefs()).toContain("/hr"));
+    expect(hrefs()).not.toContain("/hr/owner-cashout/agent");
+  });
 });

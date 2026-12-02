@@ -116,7 +116,7 @@ def _passes_tax_create(call: ast.Call) -> bool:
 
 
 def test_create_practice_opts_into_tax_create() -> None:
-    calls = _resolve_calls_in("create_practice")
+    calls = _resolve_calls_in("create_practice_on")
     assert len(calls) == 1
     assert _passes_tax_create(calls[0])
 

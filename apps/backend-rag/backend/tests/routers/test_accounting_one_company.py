@@ -5,11 +5,13 @@ owns the account it reached (owner rule d). Fake connection; every value invente
 from __future__ import annotations
 
 from datetime import date, datetime
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.routers import accounting as accounting_module
 from backend.services.accounting.companies import company_key_for_issuer
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.routers.test_accounting import _build_app
@@ -52,6 +54,7 @@ def _txn(account: str | None) -> dict:
         "txn_date": date(2026, 6, 25),
         "amount_idr": 4_000_000,
         "direction": "credit",
+        "reconciled_status": "unmatched",
         "account_number": account,
         "description": "TRF Contoh Klien",
     }
@@ -102,7 +105,11 @@ def test_the_inbox_classifies_each_transfer_against_its_own_companys_invoices(mo
     ]
     _pool, conn = mock_db_pool
     conn.fetch = AsyncMock(side_effect=[rows, only_other, recorded])
-    resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    # The recorded suggestion is kept only when the link would be accepted (asked of the service).
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=True)
+    ):
+        resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
     assert resp.status_code == 200
     by_id = {i["txn_id"]: i for i in resp.json()}
     # Another company's transfer meets that company's open invoice: one strong candidate, green.

@@ -45,7 +45,12 @@ export interface CashoutRow {
   service_name?: string | null;
 }
 
-export type ReconciledStatus = "unmatched" | "matched" | "manual" | "ignored";
+export type ReconciledStatus =
+  | "unmatched"
+  | "matched"
+  | "manual"
+  | "ignored"
+  | "set_aside";
 
 export interface BankTransaction {
   id: number;
@@ -60,6 +65,8 @@ export interface BankTransaction {
   matched_practice_id: number | null;
   matched_invoice_id: number | null;
   created_at: string | null;
+  /** Ignored and set-aside transfers: the reason typed at Ignore or Set aside; absent from an older backend. */
+  ignore_note?: string | null;
 }
 
 export interface CashbookSummary {
@@ -78,6 +85,9 @@ export interface CashbookSummary {
 }
 
 export interface MatchCandidate {
+  issuer_company_name?: string;
+  other_company?: boolean;
+  bill_to_company?: string | null;
   invoice_id: number;
   practice_id: number;
   client_name: string;
@@ -95,6 +105,21 @@ export interface MatchCandidate {
   paid_idr?: number;
   /** What is still owed (invoice amount - paid_idr); absent from an older backend. */
   balance_idr?: number;
+  /** The exchange-rate / bank-charge band of this invoice, in IDR; absent from an older backend. */
+  fx_tolerance_idr?: number;
+  /** Recorded candidates only: whether the backend would accept this link (cash branch included). */
+  link_allowed?: boolean;
+  /** Recorded candidates only: received - invoice after this link, when it is an FX difference. */
+  link_fx_idr?: number | null;
+  /** Recorded candidates only: by how much a refused link exceeds its ceiling. */
+  link_excess_idr?: number | null;
+  /** Recorded candidates only: money already recorded on the invoice (bank links and cash); absent from an older backend. */
+  link_attached_idr?: number | null;
+}
+
+export interface InvoiceSearchResponse {
+  results: MatchCandidate[];
+  more: number;
 }
 
 export interface MatchCandidatesResponse {
@@ -108,10 +133,15 @@ export interface MatchCandidatesResponse {
 /** Advice only: the screen never acts on a light by itself. */
 export type InboxLight = "green" | "recorded" | "yellow" | "red";
 
-export type DoneTodayAction = "confirmed" | "linked" | "ignored";
+export type DoneTodayAction =
+  | "confirmed"
+  | "linked"
+  | "ignored"
+  | "set_aside";
 
 /** One transfer handled today (GET /done-today). */
 export interface DoneTodayItem {
+  other_company?: { receiver: string; issuer: string } | null;
   txn_id: number;
   action: DoneTodayAction;
   /** WITA local time, ISO with a +08:00 offset. */
@@ -123,6 +153,35 @@ export interface DoneTodayItem {
   client_name: string | null;
 }
 
+export type AgentInvoiceStatus = "paid" | "partial" | "unpaid";
+
+export interface AgentChannelInvoice {
+  invoice_id: number;
+  invoice_number: string;
+  practice_id: number;
+  client_id: number;
+  client_name: string;
+  /** Null for a draft invoice that has no generation date yet. */
+  issued_on: string | null;
+  amount_idr: number;
+  paid_amount_idr: number;
+  paid_date: string | null;
+  status: AgentInvoiceStatus;
+}
+
+export interface AgentChannelResponse {
+  label: string | null;
+  configured: boolean;
+  clients_count: number;
+  invoices: AgentChannelInvoice[];
+  totals: {
+    invoiced_idr: number;
+    paid_idr: number;
+    set_aside_count: number;
+    set_aside_idr: number;
+  };
+}
+
 export interface DoneTodayResponse {
   /** The WITA day, YYYY-MM-DD. */
   day: string;
@@ -131,6 +190,8 @@ export interface DoneTodayResponse {
     confirmed: number;
     linked: number;
     ignored: number;
+    /** Absent from an older backend. */
+    set_aside?: number;
     total: number;
   };
   items: DoneTodayItem[];
@@ -206,6 +267,7 @@ export interface ReconciliationActionResponse {
 }
 
 export interface ConfirmRequest {
+  other_company?: boolean;
   bank_txn_id?: number | null;
   practice_id: number;
   invoice_id?: number | null;
@@ -376,7 +438,7 @@ export interface BankStatementKindSum {
 }
 
 /** Report of a parsed statement (bank_parser.build_preview_report). */
-export interface BankStatementPreview {
+interface StatementReport {
   account: { number: string; name: string };
   period: { first: string; last: string };
   row_count: number;
@@ -389,7 +451,23 @@ export interface BankStatementPreview {
   kinds: Record<string, BankStatementKindSum>;
 }
 
+type StatementCompany = { key: string; name: string } | null;
+type StatementGap = { after: string; before: string };
+
+export interface BankStatementPreview extends StatementReport {
+  company?: StatementCompany;
+  history_segments?: number;
+  stored: {
+    rows: number;
+    uploaded_at: string | null;
+    uploaded_by: string | null;
+  };
+  gaps: StatementGap[];
+}
+
 export interface BankStatementImportOutcome {
+  company?: StatementCompany;
+  gaps: StatementGap[];
   statement_id: number | null;
   rows_inserted: number;
   rows_duplicate: number;
@@ -397,7 +475,7 @@ export interface BankStatementImportOutcome {
   nothing_new: boolean;
 }
 
-export interface BankStatementImportResponse extends BankStatementPreview {
+export interface BankStatementImportResponse extends StatementReport {
   import: BankStatementImportOutcome;
 }
 
@@ -443,17 +521,25 @@ const qs = (params: Record<string, string | number | undefined>): string => {
   return parts.length ? `?${parts.join("&")}` : "";
 };
 
+/** The period the workspace is read over: one calendar month, or every date from `since`. */
+export type AccountingPeriod = { month?: string; since?: string };
+
+const periodQs = (period?: AccountingPeriod) => ({
+  month: period?.month,
+  since: period?.since,
+});
+
 export const accountingApi = {
   /** Weekly cashout rows (Asya's sheet), newest first. */
   async getCashout(opts?: {
-    month?: string;
+    period?: AccountingPeriod;
     weekLabel?: string;
     type?: string;
     limit?: number;
   }): Promise<CashoutRow[]> {
     return api.get<CashoutRow[]>(
       `/api/crm/accounting/cashout${qs({
-        month: opts?.month,
+        ...periodQs(opts?.period),
         week_label: opts?.weekLabel,
         type: opts?.type,
         limit: opts?.limit,
@@ -463,13 +549,13 @@ export const accountingApi = {
 
   /** Parsed bank-statement transactions, newest first; the reconciliation inbox. */
   async getBankTransactions(opts?: {
-    month?: string;
+    period?: AccountingPeriod;
     reconciledStatus?: ReconciledStatus;
     limit?: number;
   }): Promise<BankTransaction[]> {
     return api.get<BankTransaction[]>(
       `/api/crm/accounting/bank-transactions${qs({
-        month: opts?.month,
+        ...periodQs(opts?.period),
         reconciled_status: opts?.reconciledStatus,
         limit: opts?.limit,
       })}`,
@@ -477,16 +563,25 @@ export const accountingApi = {
   },
 
   /** What was confirmed, linked or ignored today (WITA); read-only. */
-  async getDoneToday(month?: string): Promise<DoneTodayResponse> {
+  async getDoneToday(period?: AccountingPeriod): Promise<DoneTodayResponse> {
     return api.get<DoneTodayResponse>(
-      `/api/crm/accounting/done-today${qs({ month })}`,
+      `/api/crm/accounting/done-today${qs(periodQs(period))}`,
+    );
+  },
+
+  /** What the agent's channel invoiced and was paid, and what was set aside for the agent; throws on failure. */
+  async getAgentChannel(
+    period?: AccountingPeriod,
+  ): Promise<AgentChannelResponse> {
+    return api.get<AgentChannelResponse>(
+      `/api/crm/accounting/agent-channel${qs(periodQs(period))}`,
     );
   },
 
   /** The issuing companies, each with its bank account and how far its statements reach. */
-  async getCompanies(month?: string): Promise<AccountingCompany[]> {
+  async getCompanies(period?: AccountingPeriod): Promise<AccountingCompany[]> {
     return api.get<AccountingCompany[]>(
-      `/api/crm/accounting/companies${qs({ month })}`,
+      `/api/crm/accounting/companies${qs(periodQs(period))}`,
     );
   },
 
@@ -504,12 +599,12 @@ export const accountingApi = {
   /** Debits newest first with their reading and state; `state` lists one side only. */
   async getOutgoings(opts?: {
     companyKey?: string;
-    month?: string;
+    period?: AccountingPeriod;
     limit?: number;
     state?: OutgoingState;
   }): Promise<OutgoingsResponse> {
     return api.get<OutgoingsResponse>(
-      `/api/crm/accounting/outgoings${qs({ company_key: opts?.companyKey, limit: opts?.limit, state: opts?.state, month: opts?.month })}`,
+      `/api/crm/accounting/outgoings${qs({ company_key: opts?.companyKey, limit: opts?.limit, state: opts?.state, ...periodQs(opts?.period) })}`,
     );
   },
 
@@ -554,10 +649,10 @@ export const accountingApi = {
   /** Unmatched incoming transfers with their light, newest first. */
   async getReconciliationInbox(
     limit?: number,
-    month?: string,
+    period?: AccountingPeriod,
   ): Promise<ReconciliationInboxItem[]> {
     return api.get<ReconciliationInboxItem[]>(
-      `/api/crm/accounting/reconciliation-inbox${qs({ limit, month })}`,
+      `/api/crm/accounting/reconciliation-inbox${qs({ limit, ...periodQs(period) })}`,
     );
   },
 
@@ -581,7 +676,31 @@ export const accountingApi = {
     );
   },
 
-  /** Put a linked or ignored transfer back to unmatched. */
+  /** Put an incoming transfer in the set-aside place (the agent's clients). Moves no money. */
+  async setAsideTransaction(
+    bankTxnId: number,
+    reason: string,
+  ): Promise<ReconciliationActionResponse> {
+    return api.post<ReconciliationActionResponse>(
+      "/api/crm/accounting/set-aside-transaction",
+      { bank_txn_id: bankTxnId, reason },
+    );
+  },
+
+  /** The display label of the set-aside place; null when none is set or the call fails (no button then). */
+  async getSetAsideLabel(): Promise<string | null> {
+    try {
+      const res = await api.get<{ label?: string | null }>(
+        "/api/crm/accounting/set-aside-label",
+      );
+      const label = typeof res?.label === "string" ? res.label.trim() : "";
+      return label === "" ? null : label;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Put a linked, ignored or set-aside transfer back to unmatched. */
   async reopenTransaction(
     bankTxnId: number,
   ): Promise<ReconciliationActionResponse> {
@@ -619,6 +738,11 @@ export const accountingApi = {
     return api.get<MatchCandidatesResponse>(
       `/api/crm/accounting/match-candidates/${txnId}`,
     );
+  },
+
+  async searchInvoices(txnId: number, q: string): Promise<InvoiceSearchResponse> {
+    const params = new URLSearchParams({ txn_id: String(txnId), q });
+    return api.get<InvoiceSearchResponse>(`/api/crm/accounting/invoice-search?${params}`);
   },
 
   /** Confirm a payment match. Single writer of payment_status (superscar #9). */

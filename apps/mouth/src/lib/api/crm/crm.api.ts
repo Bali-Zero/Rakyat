@@ -1138,6 +1138,8 @@ export class CrmApi {
     province?: string;
     company_email?: string;
     company_phone?: string;
+    /** The same-name warning was shown and it is a different company. */
+    confirm_duplicate_name?: boolean;
   }): Promise<{
     id: number;
     uuid: string;
@@ -1262,11 +1264,17 @@ export class CrmApi {
       company_email: string;
       status: string;
     }>,
-  ): Promise<{ id: number; company_name: string; message: string }> {
+  ): Promise<{
+    id: number;
+    company_name: string;
+    message: string;
+    warnings?: { code: string; message: string }[];
+  }> {
     return this.client.request<{
       id: number;
       company_name: string;
       message: string;
+      warnings?: { code: string; message: string }[];
     }>(`/api/crm/companies/${companyId}`, {
       method: "PATCH",
       body: JSON.stringify(data),

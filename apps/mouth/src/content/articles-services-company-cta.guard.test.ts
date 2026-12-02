@@ -8,16 +8,38 @@ import { describe, expect, it } from "vitest";
  * /services/company, with no price and no figure in the card.
  *
  * Declared limits: reads the MDX as text, English files only. Translations
- * follow through the automatic translation flow.
+ * follow through the automatic translation flow. Exception:
+ * business/capital-requirements-guide has twins pinned to the English body by
+ * source_sha256 (tax-accounting-prices.truth.test.ts), so its card was added
+ * to the twins in the same change and their hashes were updated.
  */
-const ARTICLES = [
-  "immigration/e25b-director-kitas-guide.mdx",
-  "property/property-via-pt-pma-indonesia.mdx",
-  "business/company-domicile-guide.mdx",
-  "business/foreign-company-incorporation-steps.mdx",
-  "business/indonesia-tightens-pma-rules-what-foreign-investors-must-know.mdx",
-  "business/bali-property-foreigners-lease-hak-pakai-pt-pma.mdx",
-  "business/indonesia-virtual-office-rule-plans-bali-pt-pma-checks.mdx",
+const ARTICLES: [file: string, topic: string][] = [
+  ["immigration/e25b-director-kitas-guide.mdx", "PT PMA"],
+  ["property/property-via-pt-pma-indonesia.mdx", "PT PMA"],
+  ["business/company-domicile-guide.mdx", "PT PMA"],
+  ["business/foreign-company-incorporation-steps.mdx", "PT PMA"],
+  [
+    "business/indonesia-tightens-pma-rules-what-foreign-investors-must-know.mdx",
+    "PT PMA",
+  ],
+  ["business/bali-property-foreigners-lease-hak-pakai-pt-pma.mdx", "PT PMA"],
+  [
+    "business/indonesia-virtual-office-rule-plans-bali-pt-pma-checks.mdx",
+    "PT PMA",
+  ],
+  // Five evergreen business setup and KBLI guides (Ahrefs gap, 2 Dec 2026).
+  // Their topic word is one the card itself does not contain.
+  [
+    "business/bali-business-setup-in-2026-what-every-foreign-entrepreneur-must-know.mdx",
+    "investment",
+  ],
+  ["business/capital-requirements-guide.mdx", "Modal Disetor"],
+  ["business/beginners-guide-kbli-2025.mdx", "ISIC"],
+  ["business/bali-oss-restrictions-pma-kbli-before-lease.mdx", "lease"],
+  [
+    "business/indonesias-kbli-2026-what-foreign-investors-must-know-now.mdx",
+    "DPI",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
@@ -25,11 +47,11 @@ const LINK = "](/services/company)";
 const cardsWithLink = (src: string) =>
   [...src.matchAll(CARD)].map((m) => m[0]).filter((c) => c.includes(LINK));
 
-describe.each(ARTICLES)("%s links to /services/company", (file) => {
+describe.each(ARTICLES)("%s links to /services/company", (file, topic) => {
   const src = readFileSync(join(__dirname, "articles", file), "utf8");
 
-  it("positive control: the article is read and talks about PT PMA", () => {
-    expect(src).toContain("PT PMA");
+  it(`positive control: the article is read and talks about ${topic}`, () => {
+    expect(src).toContain(topic);
   });
 
   it("has exactly one link, inside one InfoCard", () => {

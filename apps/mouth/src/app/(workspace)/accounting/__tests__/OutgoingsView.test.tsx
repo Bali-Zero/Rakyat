@@ -20,7 +20,7 @@ import {
   type OutgoingsResponse,
 } from "@/lib/api/workspace/accounting.api";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 // 2 instead of the server's 500, so one test can show the batch keeps the newest only.
@@ -283,7 +283,7 @@ describe("OutgoingsView", () => {
       "e-billing 820261120000001",
     ]);
     expect(cells(2)[4]).toMatch(/12\.000\.000/);
-    expect(api.getOutgoings).toHaveBeenCalledWith({ companyKey: "test", month: undefined, state: "to_justify" });
+    expect(api.getOutgoings).toHaveBeenCalledWith({ companyKey: "test", period: undefined, state: "to_justify" });
     expect(screen.queryByText(/Showing the newest/)).toBeNull();
   });
 
@@ -355,7 +355,7 @@ describe("OutgoingsView", () => {
     ).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(group).getByRole("button", { name: /^Justified/ }));
     await screen.findByTestId("outgoing-6");
-    expect(api.getOutgoings).toHaveBeenLastCalledWith({ companyKey: "test", month: undefined, state: "justified" });
+    expect(api.getOutgoings).toHaveBeenLastCalledWith({ companyKey: "test", period: undefined, state: "justified" });
     expect(screen.queryByTestId("outgoing-1")).toBeNull();
     expect(
       within(group).getByRole("button", { name: "Justified (3)" }),
@@ -415,8 +415,30 @@ describe("OutgoingsView", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(toast.success).toHaveBeenCalled();
+    expect(toast.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Justified",
+        variant: "slip",
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    );
     await waitFor(() => expect(api.getOutgoings).toHaveBeenCalledTimes(2));
+    // the toast's button calls the existing undo endpoint for that debit
+    let finish!: (v: unknown) => void;
+    api.undoOutgoingJustification.mockImplementation(
+      () => new Promise((r) => (finish = r)) as never,
+    );
+    const slip = toast.toast.mock.calls[0][0];
+    // two presses with the request still pending: exactly one request
+    await act(async () => slip.action.onClick());
+    await act(async () => slip.action.onClick());
+    expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
+    expect(api.undoOutgoingJustification).toHaveBeenCalledWith(1);
+    await act(async () =>
+      finish({ txn_id: 1, justification_id: 1, state: "to_justify" }),
+    );
+    expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
   });
 
   it("needs a note for Other before Save is enabled", async () => {
@@ -565,7 +587,7 @@ describe("OutgoingsView", () => {
     );
   });
 
-  it("shows the server's message as is when justify fails, and keeps the dialog", async () => {
+  it("shows a plain sentence when justify is refused, and keeps the dialog", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     api.justifyOutgoing.mockRejectedValue(
       new Error("this debit is already justified: undo it first"),
@@ -575,7 +597,7 @@ describe("OutgoingsView", () => {
     fireEvent.click(screen.getByTestId("justify-1"));
     fireEvent.click(save());
     expect(await within(dialog()).findByRole("alert")).toHaveTextContent(
-      "this debit is already justified: undo it first",
+      "This debit is already justified. Reload the page; to change it, undo it first.",
     );
     expect(save()).toBeEnabled();
     expect(api.getOutgoings).toHaveBeenCalledTimes(1);
@@ -601,7 +623,7 @@ describe("OutgoingsView", () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
-  it("shows the server's message when undo is refused", async () => {
+  it("shows a plain sentence when undo is refused", async () => {
     api.getOutgoings.mockResolvedValue(JUSTIFIED);
     api.undoOutgoingJustification.mockRejectedValue(
       new Error("justified before today: it cannot be undone"),
@@ -611,7 +633,7 @@ describe("OutgoingsView", () => {
     await screen.findByTestId("undo-6");
     fireEvent.click(screen.getByTestId("undo-6"));
     expect(await within(row(6)).findByRole("alert")).toHaveTextContent(
-      "justified before today: it cannot be undone",
+      "This was done on an earlier day, so it can't be undone here. Ask Zero.",
     );
     expect(toast.error).toHaveBeenCalled();
   });
@@ -908,7 +930,7 @@ describe("OutgoingsView", () => {
       expect(api.justifyPnbpBatch).not.toHaveBeenCalled();
     });
 
-    it("shows the server's refusal as is and keeps the question open", async () => {
+    it("shows a plain sentence for the refusal and keeps the question open", async () => {
       api.getOutgoings.mockResolvedValue(LIST);
       api.justifyPnbpBatch.mockRejectedValue(
         new Error("a debit is already justified: reload the list"),
@@ -922,7 +944,7 @@ describe("OutgoingsView", () => {
         within(bar()).getByRole("button", { name: "Yes, justify all" }),
       );
       expect((await within(bar()).findByRole("alert")).textContent).toBe(
-        "a debit is already justified: reload the list",
+        "This debit is already justified. Reload the page; to change it, undo it first.",
       );
       expect(
         within(bar()).getByRole("button", { name: "Yes, justify all" }),

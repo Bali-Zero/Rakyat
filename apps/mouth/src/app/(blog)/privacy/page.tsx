@@ -41,7 +41,7 @@ export default function PrivacyPolicyPage() {
           Privacy Policy
         </h1>
         <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>
-          Last updated: September 2026 · Effective: October 17, 2024
+          Last updated: December 2026 · Effective: October 17, 2024
         </p>
       </header>
 
@@ -57,7 +57,8 @@ export default function PrivacyPolicyPage() {
           <p>
             Under the Indonesian Personal Data Protection Law (UU PDP No.
             27/2022), we act as the <strong>Personal Data Controller</strong>{" "}
-            for the data we collect and process.
+            for the data we collect and process. The Personal Data Controller is
+            PT Bayu Bali Nol, trading as Bali Zero, Bali, Indonesia.
           </p>
         </Section>
 
@@ -97,6 +98,19 @@ export default function PrivacyPolicyPage() {
               applications)
             </li>
           </ul>
+
+          <h3
+            className="font-medium mt-4"
+            style={{ color: "var(--text-primary)" }}
+          >
+            Children
+          </h3>
+          <p className="text-sm">
+            Our services are intended for adults. Where we process personal data
+            of a child (under 18) — for example for a dependent or family visa —
+            we do so only with the consent of the child&apos;s parent or legal
+            guardian.
+          </p>
         </Section>
 
         <Section title="3. Legal Basis for Processing">
