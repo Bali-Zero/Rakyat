@@ -360,3 +360,121 @@ describe("the request for the reviewed invoice", () => {
     },
   );
 });
+
+describe("Payment into another company's account", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const panel = (
+    txn = 7,
+    invoice = 11,
+    amount = 500000,
+    exclusive?: (write: () => Promise<unknown>) => Promise<unknown>,
+  ) => (
+    <PaymentPanelFixture
+      txn={{
+        id: txn,
+        amount_idr: amount,
+        description: "TRF Example",
+        txn_date: "2026-01-15",
+      }}
+      candidate={candidate({
+        invoice_id: invoice,
+        other_company: true,
+        issuer_company_name: "PT Example Issuer",
+      })}
+      exclusive={exclusive}
+    />
+  );
+  const box = () =>
+    screen.getByRole("checkbox", {
+      name: "Record the payment anyway. The money stays on PT Example Receiver's account.",
+    });
+  const choose = () => screen.getByRole("button", { name: "Choose one above" });
+  const confirm = () => screen.getByRole("button", { name: "Confirm payment" });
+
+  it("requires an explicit word, and sends it once for the named invoice", async () => {
+    render(panel());
+    expect(
+      screen.getByRole("group", {
+        name: "This invoice is PT Example Issuer's. The money arrived on PT Example Receiver's account.",
+      }),
+    ).toContainElement(box());
+    expect(box()).not.toBeChecked();
+    expect(choose()).toBeDisabled();
+    fireEvent.click(choose());
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
+    fireEvent.click(box());
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(
+      /It is marked as paid on another company's account\.$/,
+    );
+    fireEvent.click(confirm(), { detail: 1 });
+    fireEvent.click(confirm(), { detail: 2 });
+    await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(accountingApi.confirm).mock.calls[0][0]).toStrictEqual({
+      bank_txn_id: 7,
+      practice_id: 21,
+      invoice_id: 11,
+      amount_applied_idr: 500000,
+      new_status: "paid",
+      payment_method: "bank_transfer",
+      payment_reference: "TRF Example",
+      movement_date: "2026-01-15",
+      pph_withheld_idr: 0,
+      other_company: true,
+    });
+  });
+
+  it("forgets approval on a different invoice or transfer, including a return to the first", () => {
+    const view = render(panel());
+    for (const next of [
+      panel(7, 12),
+      panel(7, 11),
+      panel(8, 11),
+      panel(7, 11),
+    ]) {
+      fireEvent.click(box());
+      expect(confirm()).toBeEnabled();
+      view.rerender(next);
+      expect(box()).not.toBeChecked();
+      expect(choose()).toBeDisabled();
+    }
+  });
+
+  it("does not bring the tick back when the first invoice is picked again", () => {
+    const view = render(panel());
+    fireEvent.click(box());
+    expect(confirm()).toBeEnabled();
+    view.rerender(panel(7, 12));
+    expect(box()).not.toBeChecked();
+    view.rerender(panel());
+    expect(box()).not.toBeChecked();
+    expect(choose()).toBeDisabled();
+  });
+
+  it("requires both the amount decision and the account decision", () => {
+    render(panel(7, 11, 400000));
+    fireEvent.click(box());
+    expect(choose()).toBeDisabled();
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
+    expect(choose()).toBeDisabled();
+    fireEvent.click(box());
+    expect(confirm()).toBeEnabled();
+  });
+
+  it("discards a delayed submit after the pick changes", async () => {
+    let pending!: () => Promise<unknown>;
+    const view = render(
+      panel(7, 11, 500000, async (write) => {
+        pending = write;
+      }),
+    );
+    fireEvent.click(box());
+    fireEvent.click(confirm());
+    view.rerender(panel(7, 12));
+    await act(async () => {
+      await pending();
+    });
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
+  });
+});

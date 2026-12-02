@@ -1707,7 +1707,7 @@ async def test_recorded_payment_uses_only_the_company_selected_for_that_case(db)
     assert (invoice.invoice_id, invoice.bill_to_company) == (iid, "PT Example Workshop")
 
 
-async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db):
+async def test_invoice_search_reads_open_invoices_across_companies_with_receiver_first(db):
     from unittest.mock import MagicMock
 
     from fastapi import HTTPException
@@ -1729,11 +1729,15 @@ async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db)
     await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
     await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
     await _practice(conn, "paid")
+    foreign_key = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
     _, foreign = await _practice(conn, "unpaid")
+    _, paid = await _practice(conn, "paid")
+    cancelled_pid, cancelled = await _practice(conn, "unpaid")
+    await conn.execute("UPDATE practices SET status='cancelled' WHERE id=$1", cancelled_pid)
     await conn.execute(
-        "UPDATE invoices SET issuer_entity_key=$1 WHERE id=$2",
-        next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY),
-        foreign,
+        "UPDATE invoices SET issuer_entity_key=$1, invoice_number='INV-EXAMPLE' WHERE id=ANY($2::int[])",
+        foreign_key,
+        [foreign, paid, cancelled],
     )
     _, settled = await _practice(conn, "partial")
     await conn.execute("UPDATE invoices SET paid_amount_idr=amount_idr WHERE id=$1", settled)
@@ -1754,7 +1758,12 @@ async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db)
             assert [row["invoice_id"] for row in result["results"]] == [wanted]
         result = await invoice_search(txn, " klien ", pool, admin)
         assert [row["invoice_id"] for row in result["results"]] == [wanted, *others[::-1][:19]]
-        assert result["more"] == 3
+        assert result["more"] == 4
+        result = await invoice_search(txn, "INV-EXAMPLE", pool, admin)
+        assert [
+            (r["invoice_id"], r["issuer_company_name"], r["other_company"])
+            for r in result["results"]
+        ] == [(foreign, ENTITIES[foreign_key].company_name, True)]
         for tx, q, status in [
             (txn, " a ", 422),
             (debit, "ab", 422),

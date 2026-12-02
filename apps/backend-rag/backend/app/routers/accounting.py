@@ -76,6 +76,7 @@ from backend.services.accounting.reconcile_service import (
     ReconcileError,
     link_outcome,
 )
+from backend.services.invoicing.entities import ENTITIES
 
 # 8 MB is generous for a digital cashout worksheet PDF (Asya's are < 1 MB).
 _MAX_CASHOUT_PDF_BYTES = 8 * 1024 * 1024
@@ -453,8 +454,9 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
 def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[OpenInvoice]:
     """The invoices issued by the company that owns the receiving account (owner rule d).
 
-    A transfer into one company's account never settles another company's invoice, and a
-    transfer into an account no company owns settles none.
+    A transfer into one company's account never settles another company's invoice by proposal,
+    and a transfer into an account no company owns settles none. The search shows the other
+    companies' invoices too: the accountant may confirm one on her explicit word.
     """
     if company_key is None:
         return []
@@ -574,22 +576,26 @@ async def invoice_search(
         remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
         if remaining <= 0:
             return {"results": [], "more": 0}
-        invoices = _own_company(
-            await _fetch_invoice_pool(conn, recorded=False),
-            company_key_for_account(tx["account_number"]),
-        )
+        receiver = company_key_for_account(tx["account_number"])
+        if receiver is None:
+            return {"results": [], "more": 0}
+        invoices = await _fetch_invoice_pool(conn, recorded=False)
 
-    matches: list[tuple[bool, OpenInvoice]] = []
+    matches: list[tuple[bool, bool, OpenInvoice]] = []
     for inv in invoices:
-        if inv.amount_idr <= inv.paid_idr:
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        if issuer not in ENTITIES or inv.amount_idr <= inv.paid_idr:
             continue
         names = (inv.client_name.casefold(), (inv.bill_to_company or "").casefold())
         number = (inv.invoice_number or "").casefold()
         number_match = term in number or (term.isdigit() and term in number.replace("-", ""))
         if number_match or any(term in name for name in names):
-            matches.append((any(name.startswith(term) for name in names), inv))
-    matches.sort(key=lambda m: (m[0], m[1].invoice_issued_at or "", m[1].invoice_id), reverse=True)
-    page = [inv for _, inv in matches[:CANDIDATE_LIMIT]]
+            matches.append((issuer == receiver, any(name.startswith(term) for name in names), inv))
+    matches.sort(
+        key=lambda m: (m[0], m[1], m[2].invoice_issued_at or "", m[2].invoice_id),
+        reverse=True,
+    )
+    page = [inv for _, _, inv in matches[:CANDIDATE_LIMIT]]
     ranked = rank_candidates(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
@@ -599,12 +605,18 @@ async def invoice_search(
         manual_search=True,
     )
     by_id = {c.invoice_id: _candidate_json(c) for c in ranked}
-    return {
-        "results": [
-            {**by_id[inv.invoice_id], "bill_to_company": inv.bill_to_company} for inv in page
-        ],
-        "more": len(matches) - len(page),
-    }
+    results = []
+    for inv in page:
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        results.append(
+            {
+                **by_id[inv.invoice_id],
+                "bill_to_company": inv.bill_to_company,
+                "issuer_company_name": ENTITIES[issuer].company_name,
+                "other_company": issuer != receiver,
+            }
+        )
+    return {"results": results, "more": len(matches) - len(page)}
 
 
 class CashReceiptRequest(BaseModel):
@@ -667,6 +679,7 @@ class ConfirmRequest(BaseModel):
     # Historical mode: a payment that arrived in the past, reconciled now. The same rows are
     # written; the practice listener sends no email to the client or the team for it.
     historical: bool = False
+    other_company: bool = False
 
 
 @router.post("/confirm")
@@ -703,6 +716,7 @@ async def confirm_reconciliation(
                 margin_idr=payload.margin_idr,
                 movement_date=payload.movement_date,
                 historical=payload.historical,
+                other_company=payload.other_company,
             )
         except ReconcileError as exc:
             raise _refusal(422, exc) from exc

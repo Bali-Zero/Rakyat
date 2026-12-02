@@ -28,6 +28,7 @@ ITEM_KEYS = {
     "description",
     "invoice_number",
     "client_name",
+    "other_company",
 }
 
 
@@ -51,6 +52,9 @@ def _row(txn_id: int = 1, status: str = "matched", **over):
         "confirmed_at": datetime(2026, 11, 18, 3, 15, 42, 654321, tzinfo=UTC),
         "invoice_number": "INV-000000-00001",
         "client_name": "PT CONTOH SATU",
+        "invoice_id": 11,
+        "issuer_entity_key": None,
+        "account_number": None,
     }
     row.update(over)
     return row
@@ -130,6 +134,7 @@ def test_b2_shape_and_wita_done_at(mock_db_pool, admin_user) -> None:
     assert [i["action"] for i in body["items"]] == ["confirmed", "linked", "ignored"]
     for item in body["items"]:
         assert set(item) == ITEM_KEYS
+        assert item["other_company"] is None
     first = body["items"][0]
     assert first["done_at"] == "2026-11-18T11:15:42+08:00"
     assert first["txn_date"] == "2026-11-17"
@@ -214,3 +219,29 @@ def test_every_status_the_sql_admits_has_an_action() -> None:
     admitted = re.search(r"reconciled_status IN \(([^)]*)\)", m.DONE_TODAY_SQL).group(1)
     for status in re.findall(r"'([a-z_]+)'", admitted):
         assert status in m._ACTION_OF_STATUS
+
+
+def test_only_confirmed_transfers_with_a_different_invoice_issuer_are_marked(
+    mock_db_pool, admin_user
+):
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    issuer = ENTITIES[DEFAULT_ENTITY_KEY]
+    receiver = next(entity for key, entity in ENTITIES.items() if key != DEFAULT_ENTITY_KEY)
+    account = receiver.bank_account_number
+    rows = [
+        _row(1, account_number=account),
+        _row(2, "unmatched", account_number=account),
+        _row(3, account_number=account, issuer_entity_key=receiver.key),
+        _row(4, account_number=account, invoice_id=None),
+        _row(5, "manual", account_number=account),
+    ]
+    response, _ = _get(mock_db_pool, admin_user, rows)
+    mark = {"receiver": receiver.company_name, "issuer": issuer.company_name}
+    assert [item["other_company"] for item in response.json()["items"]] == [
+        mark,
+        mark,
+        None,
+        None,
+        None,
+    ]

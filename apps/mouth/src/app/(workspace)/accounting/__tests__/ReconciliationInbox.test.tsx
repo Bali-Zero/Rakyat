@@ -2928,6 +2928,36 @@ describe("manual invoice search", () => {
     expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
   });
 
+  it("keeps each company's search group in its own scroll box and names the other issuer", async () => {
+    const other = candidate({
+      invoice_id: 93,
+      issuer_company_name: "PT Example Issuer",
+      other_company: true,
+    });
+    api.searchInvoices.mockResolvedValue({ results: [found, other], more: 0 });
+    renderInbox();
+    await ready();
+    await chooseTable();
+    type("exam");
+    const ownRow = await screen.findByTestId("cc-cand-91");
+    const heading = screen.getByRole("heading", {
+      name: "Invoices of another company",
+    });
+    const otherRow = screen.getByTestId("cc-cand-93");
+    expect(
+      ownRow.compareDocumentPosition(heading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      heading.compareDocumentPosition(otherRow) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(otherRow).toHaveTextContent("Invoice of PT Example Issuer");
+    expect(ownRow.parentElement).not.toBe(otherRow.parentElement);
+    for (const row of [ownRow, otherRow])
+      expect(row.parentElement).toHaveClass("overflow-y-auto", "max-h-[13rem]");
+  });
+
   it("confirms an invoice found from an empty no-match panel", async () => {
     api.searchInvoices.mockResolvedValue({ results: [found], more: 0 });
     renderInbox();
@@ -2972,7 +3002,7 @@ describe("manual invoice search", () => {
     type(" e ");
     expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();
     type(" el ");
-    await screen.findByText("No open invoice of this company matches. Check the spelling, or the invoice may already be paid.");
+    await screen.findByText("No open invoice matches. Check the spelling, or the invoice may already be paid.");
     expect(api.searchInvoices).toHaveBeenCalledWith(3, "el");
     type("elm");
     await screen.findByText(GENERIC_ERROR);
