@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import ROUND_FLOOR, Decimal
 
 from rapidfuzz import fuzz
 
@@ -25,6 +26,11 @@ from rapidfuzz import fuzz
 PPH23_RATE = 0.02
 # Amount tolerance for "exact" match (rounding / sub-rupiah noise), in IDR.
 EXACT_TOLERANCE_IDR = 1_000
+# A transfer that differs from its invoice by the exchange rate or bank charges is accepted
+# (more or less) within 2% of the invoice amount, never below EXACT_TOLERANCE_IDR, never above
+# FX_TOLERANCE_CAP_IDR. The one source of the formula: the UI reads it from every candidate.
+FX_TOLERANCE_RATE = Decimal("0.02")
+FX_TOLERANCE_CAP_IDR = 100_000
 # How many days around the transfer date an invoice is still a plausible match.
 DATE_WINDOW_DAYS = 60
 # rapidfuzz name score (0-100) below which we don't even surface a name hint.
@@ -33,6 +39,43 @@ NAME_HINT_FLOOR = 60.0
 # plausible installment — don't surface it (avoids spamming the review screen
 # with a tiny transfer "matching" every large open invoice).
 MIN_PARTIAL_FRACTION = 0.10
+CANDIDATE_LIMIT = 20
+
+
+def fx_tolerance_idr(invoice_amount_idr: int | Decimal | None) -> int:
+    """max(EXACT_TOLERANCE_IDR, min(floor(2% of the invoice), FX_TOLERANCE_CAP_IDR)); integer IDR."""
+    try:
+        amount = Decimal(str(invoice_amount_idr))
+    except (ArithmeticError, ValueError):
+        return EXACT_TOLERANCE_IDR
+    if not amount.is_finite() or amount <= 0:
+        return EXACT_TOLERANCE_IDR
+    share = int((amount * FX_TOLERANCE_RATE).to_integral_value(rounding=ROUND_FLOOR))
+    return max(EXACT_TOLERANCE_IDR, min(share, FX_TOLERANCE_CAP_IDR))
+
+
+def withheld_net_amount(invoice_amount_idr: int, pph_expected_idr: int = 0) -> int:
+    """What a client transfers net of PPh23: the invoice less the recorded withholding, or 2%."""
+    expected_wh = pph_expected_idr or round(invoice_amount_idr * PPH23_RATE)
+    return invoice_amount_idr - expected_wh
+
+
+def matches_net_of_withholding(
+    transfer_idr: int, invoice_amount_idr: int, pph_expected_idr: int = 0
+) -> bool:
+    """The matcher's "net" rule, one definition: within the rounding zone of the net amount."""
+    net_expected = withheld_net_amount(invoice_amount_idr, pph_expected_idr)
+    return abs(transfer_idr - net_expected) <= EXACT_TOLERANCE_IDR
+
+
+def _fx_reason(delta: int) -> str:
+    """"FX difference +1.459" / "FX difference −12.000": Indonesian thousand dots, sign shown."""
+    sign = "+" if delta >= 0 else "\u2212"
+    return f"FX difference {sign}{abs(delta):,}".replace(",", ".")
+
+
+def _within_fx_band(delta: int, invoice_amount_idr: int) -> bool:
+    return EXACT_TOLERANCE_IDR < abs(delta) <= fx_tolerance_idr(invoice_amount_idr)
 
 
 @dataclass(frozen=True)
@@ -79,6 +122,10 @@ class MatchCandidate:
     paid_idr: int = 0
     balance_idr: int = 0  # what is still owed: invoice amount - paid_idr
 
+    @property
+    def fx_tolerance_idr(self) -> int:
+        return fx_tolerance_idr(self.invoice_amount_idr)
+
 
 def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[str], int, bool, str]:
     """Score the amount relationship. Returns (score, reasons, delta, withheld, relation)."""
@@ -104,20 +151,25 @@ def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[st
     # explicitly-recorded pph_expected). transfer ~= amount - withholding.
     # Only on an unpaid invoice: the withholding is reckoned on the whole invoice.
     if inv.paid_idr == 0:
-        expected_wh = inv.pph_expected_idr or round(inv.amount_idr * PPH23_RATE)
-        net_expected = inv.amount_idr - expected_wh
-        if abs(transfer_idr - net_expected) <= EXACT_TOLERANCE_IDR:
+        if matches_net_of_withholding(transfer_idr, inv.amount_idr, inv.pph_expected_idr):
+            expected_wh = inv.amount_idr - withheld_net_amount(inv.amount_idr, inv.pph_expected_idr)
             reasons.append(f"matches amount net of PPh23 (withheld ~{expected_wh:,} IDR)")
             return 0.6, reasons, delta, True, "net"
 
     # Partial payment: transfer is a meaningful fraction less than what is owed.
     # Below MIN_PARTIAL_FRACTION it's noise, not a plausible installment.
     if due * MIN_PARTIAL_FRACTION <= transfer_idr < due:
+        if _within_fx_band(delta, inv.amount_idr):
+            reasons.append(_fx_reason(delta))
+            return 0.2, reasons, delta, False, "partial"
         reasons.append("possible partial payment (transfer < invoice)")
         return 0.2, reasons, delta, False, "partial"
 
     # Overpayment / lump sum that exceeds this single invoice.
     if transfer_idr > due + EXACT_TOLERANCE_IDR:
+        if _within_fx_band(delta, inv.amount_idr):
+            reasons.append(_fx_reason(delta))
+            return 0.15, reasons, delta, False, "over"
         reasons.append("transfer exceeds this invoice (overpayment or covers several)")
         return 0.15, reasons, delta, False, "over"
 
@@ -132,6 +184,9 @@ def _date_in_window(transfer_date: date, inv: OpenInvoice) -> bool:
 
 _NAME = r"([A-Za-z][A-Za-z .'-]*?)"
 _PERMATA_NAME = r"([A-Za-z0-9][A-Za-z0-9 .&'/-]*?)"
+# A Bank Mandiri name ends on a non-space character, so the spaces after it are consumed by one
+# quantifier only (a name that could end in spaces made long runs of spaces quadratic).
+_MANDIRI_PERSON = r"([A-Za-z](?:[A-Za-z .'-]*[A-Za-z.'-])?)"
 _PERMATA_PATTERNS = (
     re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I),
     re.compile(r"^TRF INCOMING BIFAST DARI\s+" + _PERMATA_NAME + r"\s+\d{6,}\s+BANK\b", re.I),
@@ -145,6 +200,15 @@ _PAYER_PATTERNS = (
     re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b"),
     re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
     re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
+    # Bank Mandiri, from another bank: "<date><bank code>010O<ref> <bank code>/<NAME> <digits>".
+    # The dated envelope is required: a bank code followed by "/" also occurs inside other lines.
+    # A same-bank transfer ("... InhouseTrf DARI <NAME> Transfer Fee ...") is not read here: its
+    # payer sits inside the sender's free note, which can itself repeat that wording.
+    re.compile(
+        r"\b\d{8}[A-Z]{4}ID[A-Z0-9]{2}010O\d+\s+[A-Z]{4}ID[A-Z0-9]{2}/"
+        + _MANDIRI_PERSON
+        + r"\s+\d{6,}\b"
+    ),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Score of a payer whose every word matches a client word, with at least two matched.
@@ -213,7 +277,8 @@ def rank_candidates(
     transfer_date: date,
     payer_memo: str,
     open_invoices: list[OpenInvoice],
-    limit: int = 5,
+    limit: int = CANDIDATE_LIMIT,
+    manual_search: bool = False,
 ) -> list[MatchCandidate]:
     """Rank open invoices as candidate matches for one incoming transfer.
 
@@ -228,8 +293,9 @@ def rank_candidates(
 
     for inv in open_invoices:
         amount_score, reasons, delta, withheld, relation = _amount_signals(transfer_amount_idr, inv)
-        if amount_score <= 0.0:
-            continue  # no amount relationship at all -> not a candidate
+        manual = manual_search and transfer_amount_idr > 0 and inv.amount_idr > inv.paid_idr
+        if amount_score <= 0.0 and not manual:
+            continue  # Only a manual search can pick a balance without an amount signal.
 
         name = _name_score(payer_memo, inv.client_name)
         bill_prefix, bill_words = _company_name_tokens(inv.bill_to_company or "")

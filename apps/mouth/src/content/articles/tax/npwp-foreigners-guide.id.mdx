@@ -73,7 +73,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/npwp-foreigners-guide"
 ogImage: "/static/insights/tax/npwp-card.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "67226398a37212ea17d35e2cb7632f53703b89f8e71825275b1561cb9b33a209"
+source_sha256: "e508f12b07a38cab4cb320567fc9e12de4ee163990a94663dd03595a192ea151"
 ---
 
 import {
@@ -81,27 +81,45 @@ import {
   Checklist,
   InfoCard,
   AskZantara,
+  KeyTakeaway,
 } from "@/components/insights/interactive";
+import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
+import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
-# NPWP: Nomor Pajak Indonesia untuk Orang Asing 2026
+# NPWP untuk Warga Negara Asing di Indonesia: Cara Mendaftar (2026)
 
-NPWP (Nomor Pokok Wajib Pajak) adalah nomor identitas pajak Indonesia Anda. NPWP sangat penting untuk kepatuhan pajak dan banyak urusan praktis lainnya di Indonesia.
+NPWP — _Nomor Pokok Wajib Pajak_ — adalah nomor identifikasi pajak Indonesia,
+dan sebagai warga negara asing dengan KITAS aktif, Anda hampir pasti
+membutuhkannya. Tanpa NPWP, setiap pembayaran penghasilan yang Anda terima
+dikenakan tambahan 20% atas pajak pemotongan, sebagian besar bank tidak akan
+membuka rekening di atas batas dasar, dan transaksi properti secara efektif
+terblokir. Pendaftaran membutuhkan 1-3 hari kerja dan tidak dipungut biaya.
+Satu-satunya pertanyaan adalah apakah Anda melakukannya sekarang atau setelah
+sanksi pertama yang sebenarnya bisa dihindari diterapkan.
+
+<KeyTakeaway>
+  **Ringkasnya:** NPWP adalah nomor identitas pajak Indonesia untuk warga negara asing. Diperlukan untuk perbankan,
+  properti, dan pelaporan. Daftar di KPP Pratama setempat atau melalui Coretax
+  online. Anda memerlukan paspor + KITAS + surat domisili. Proses: 1-3 hari.
+  Tanpanya: tambahan 20% pajak pemotongan atas seluruh penghasilan.
+</KeyTakeaway>
+
+<HeaderWhatsAppCTA />
 
 ## Mengapa Anda Membutuhkan NPWP
 
 ### Diperlukan Untuk:
 
-- **Pelaporan pajak** - Tidak bisa lapor SPT tanpanya
-- **Tarif pajak lebih rendah** - Penalti 20% tanpa NPWP
-- **Rekening bank** - Sebagian besar bank mewajibkan untuk rekening di atas ambang batas tertentu
+- **Pelaporan pajak** - Tidak dapat melaporkan SPT tanpa NPWP
+- **Tarif pajak lebih rendah** - Sanksi 20% tanpa NPWP
+- **Rekening bank** - Sebagian besar bank mewajibkannya untuk rekening di atas batas tertentu
 - **Transaksi properti** - Diperlukan untuk membeli properti
 - **Proses visa tertentu** - Beberapa visa memintanya
 
-<InfoCard variant="warning" title="Penalti Pajak 20%">
+<InfoCard variant="warning" title="20% Tax Penalty">
 
-  Tanpa NPWP, pemotongan pajak penghasilan Anda **20% lebih tinggi**. Jika pajak
-  tahunan Anda Rp 50 juta, itu berarti tambahan Rp 10 juta. Dapatkan NPWP untuk
-  menghindari hal ini.
+  Tanpa NPWP, pemotongan pajak penghasilan Anda menjadi **20% lebih tinggi**. Untuk
+  pajak tahunan IDR 50M, itu berarti tambahan IDR 10M. Dapatkan NPWP untuk menghindari ini.
 </InfoCard>
 
 ---
@@ -109,62 +127,62 @@ NPWP (Nomor Pokok Wajib Pajak) adalah nomor identitas pajak Indonesia Anda. NPWP
 ## Cara Mendapatkan NPWP
 
 <JourneyMap
-  title="Proses Pendaftaran NPWP"
-  description="Panduan langkah demi langkah untuk orang asing"
-  estimatedTotal="1-7 hari"
+  title="NPWP Registration Process"
+  description="Step-by-step guide for foreigners"
+  estimatedTotal="1-7 days"
   steps={[
     {
       id: "documents",
-      title: "Siapkan Dokumen",
-      description: "Kumpulkan dokumen yang diperlukan",
-      duration: "1 hari",
+      title: "Prepare Documents",
+      description: "Gather required documents",
+      duration: "1 day",
       status: "required",
       documents: [
-        "Paspor (asli + fotokopi)",
-        "KITAS/KITAP (asli + fotokopi)",
-        "Surat domisili (dari pemberi kerja atau tempat tinggal)",
-        "Kontrak kerja (jika bekerja)",
+        "Passport (original + copy)",
+        "KITAS/KITAP (original + copy)",
+        "Domicile letter (from employer or residence)",
+        "Work contract (if employed)",
       ],
       tips: [
-        "Fotokopi berwarna lebih disukai",
-        "Surat dari pemberi kerja sangat membantu",
-        "Alamat KITAS digunakan untuk menentukan lokasi KPP",
+        "Color copies preferred",
+        "Employer letter helps",
+        "KITAS address used for KPP location",
       ],
     },
     {
       id: "form",
-      title: "Isi Formulir Aplikasi",
-      description: "Isi formulir pendaftaran",
-      duration: "30 menit",
+      title: "Complete Application Form",
+      description: "Fill out registration form",
+      duration: "30 min",
       status: "required",
       tips: [
-        "Formulir tersedia di KPP atau online",
-        "Isi dalam Bahasa Indonesia (tersedia bantuan)",
-        "Gunakan alamat sesuai KITAS",
+        "Form available at KPP or online",
+        "Fill in Indonesian (help available)",
+        "Use KITAS address",
       ],
     },
     {
       id: "submit",
-      title: "Kirim ke KPP",
-      description: "Kunjungi kantor pajak setempat",
-      duration: "1-3 jam",
+      title: "Submit to KPP",
+      description: "Visit local tax office",
+      duration: "1-3 hours",
       status: "required",
       tips: [
-        "Datang ke KPP berdasarkan alamat KITAS",
-        "Ambil nomor antrean lebih awal",
-        "Bawa semua dokumen asli untuk verifikasi",
+        "Go to KPP based on KITAS address",
+        "Take queue number early",
+        "Bring all originals for verification",
       ],
     },
     {
       id: "receive",
-      title: "Terima NPWP",
-      description: "Dapatkan kartu NPWP dan SKT Anda",
-      duration: "Hari yang sama - 7 hari",
+      title: "Receive NPWP",
+      description: "Get your NPWP card and SKT",
+      duration: "Same day - 7 days",
       status: "final",
       tips: [
-        "Beberapa kantor menerbitkan di hari yang sama",
-        "Lainnya mengirimkan melalui pos",
-        "Simpan nomornya segera",
+        "Some offices issue same day",
+        "Others send by post",
+        "Save the number immediately",
       ],
     },
   ]}
@@ -172,54 +190,54 @@ NPWP (Nomor Pokok Wajib Pajak) adalah nomor identitas pajak Indonesia Anda. NPWP
 
 ---
 
-## Checklist Dokumen
+## Daftar Dokumen
 
 <Checklist
-  title="Dokumen Aplikasi NPWP"
-  description="Apa yang Anda butuhkan untuk pendaftaran"
+  title="NPWP Application Documents"
+  description="What you need for registration"
   persistKey="npwp-checklist"
   items={[
     {
       id: "passport",
-      label: "Paspor (asli + fotokopi)",
-      description: "Paspor yang berlaku dengan halaman foto",
+      label: "Passport (original + copy)",
+      description: "Valid passport with photo page",
       required: true,
       category: "identity",
     },
     {
       id: "kitas",
-      label: "KITAS/KITAP (asli + fotokopi)",
-      description: "Izin tinggal yang masih berlaku",
+      label: "KITAS/KITAP (original + copy)",
+      description: "Current valid stay permit",
       required: true,
       category: "identity",
     },
     {
       id: "domicile",
-      label: "Surat keterangan domisili",
-      description: "Dari pemberi kerja, pemilik rumah, atau RT/RW",
+      label: "Domicile letter",
+      description: "From employer, landlord, or RT/RW",
       required: true,
       category: "address",
     },
     {
       id: "contract",
-      label: "Kontrak kerja",
-      description: "Jika bekerja di Indonesia",
+      label: "Work contract",
+      description: "If employed in Indonesia",
       required: false,
       category: "employment",
     },
     {
       id: "form",
-      label: "Formulir aplikasi yang telah diisi",
-      description: "Formulir pendaftaran NPWP",
+      label: "Completed application form",
+      description: "NPWP registration form",
       required: true,
       category: "forms",
     },
   ]}
   categories={[
-    { id: "identity", label: "Identitas", color: "blue" },
-    { id: "address", label: "Alamat", color: "green" },
-    { id: "employment", label: "Pekerjaan", color: "amber" },
-    { id: "forms", label: "Formulir", color: "purple" },
+    { id: "identity", label: "Identity", color: "blue" },
+    { id: "address", label: "Address", color: "green" },
+    { id: "employment", label: "Employment", color: "amber" },
+    { id: "forms", label: "Forms", color: "purple" },
   ]}
   showProgress={true}
 />
@@ -236,12 +254,12 @@ XX.XXX.XXX.X-XXX.XXX
 
 Contoh: `01.234.567.8-901.000`
 
-| Bagian          | Arti                          |
-| --------------- | ----------------------------- |
-| 9 digit pertama | ID wajib pajak unik           |
-| Digit 10        | Digit verifikasi              |
-| Digit 11-13     | Kode KPP (kantor pajak)       |
-| Digit 14-15     | Kode cabang (000 untuk pusat) |
+| Bagian        | Arti                          |
+| ------------- | ----------------------------- |
+| 9 digit pertama | ID wajib pajak unik          |
+| Digit ke-10   | Digit pemeriksaan              |
+| Digit 11-13   | Kode KPP (kantor pajak)        |
+| Digit 14-15   | Kode cabang (000 untuk utama)  |
 
 ---
 
@@ -255,11 +273,10 @@ Anda juga dapat mendaftar secara online di **ereg.pajak.go.id**:
 4. Kirim
 5. Kunjungi KPP untuk verifikasi (mungkin diperlukan)
 
-<InfoCard variant="tip" title="Online vs Datang Langsung">
+<InfoCard variant="tip" title="Online vs In-Person">
 
-  Pendaftaran online memang nyaman, namun orang asing sering kali masih perlu
-  mengunjungi KPP untuk verifikasi. Datang langsung ke KPP bisa lebih cepat bagi
-  orang asing.
+  Pendaftaran online praktis, tetapi warga negara asing sering kali tetap perlu mengunjungi KPP
+  untuk verifikasi. Datang langsung ke KPP dapat lebih cepat bagi warga negara asing.
 </InfoCard>
 
 ---
@@ -270,21 +287,29 @@ Anda juga dapat mendaftar secara online di **ereg.pajak.go.id**:
 
 1. **Daftar DJP Online** - Untuk e-filing
 2. **Dapatkan EFIN** - ID pelaporan elektronik
-3. **Update pemberi kerja** - Berikan NPWP ke bagian HR
-4. **Update bank** - Tambahkan ke rekening Anda
+3. **Perbarui data pemberi kerja** - Berikan NPWP kepada HR
+4. **Perbarui data bank** - Tambahkan ke rekening Anda
+
+<InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
+
+Pendaftaran NPWP, pelaporan bulanan, dan SPT tahunan merupakan bagian dari layanan pajak kami. [Lihat layanan pajak dan BPJS kami](/services/tax).
+
+</InfoCard>
 
 ---
+
+<ArticleClusterCTA slug="npwp-foreigners-guide" />
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Pendaftaran NPWP, nomor pajak Indonesia, pendaftaran pajak orang asing"
-  placeholder="Tanyakan tentang NPWP..."
+  context="NPWP registration, Indonesian tax number, foreigner tax registration"
+  placeholder="Ask about NPWP..."
   suggestedQuestions={[
-    "Bisakah saya mendapatkan NPWP dengan visa turis?",
-    "Bagaimana jika kartu NPWP saya hilang?",
-    "Bagaimana cara menonaktifkan NPWP saat meninggalkan Indonesia?",
-    "Apakah NPWP berlaku seumur hidup atau ada masa berlakunya?",
+    "Can I get NPWP on tourist visa?",
+    "What if I lose my NPWP card?",
+    "How do I deactivate NPWP when leaving?",
+    "Is NPWP lifetime or does it expire?",
   ]}
 />
 
@@ -292,6 +317,8 @@ Anda juga dapat mendaftar secara online di **ereg.pajak.go.id**:
 
 ## Artikel Terkait
 
-- [Panduan Pajak Indonesia untuk Orang Asing](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
-- [Residensi Pajak di Indonesia](/insights/tax-legal/tax-residency-indonesia)
-- [Panduan SPT Tahunan](/insights/tax-legal/annual-tax-return-guide)
+- [Panduan Pajak Indonesia untuk Warga Negara Asing](/tax/indonesia-tax-guide-for-foreigners)
+- [Domisili Pajak di Indonesia](/tax/tax-residency-indonesia)
+- [Panduan SPT Tahunan](/tax/annual-tax-return-guide)
+- [CoreTax NPWP16 vs NPWP15 untuk Warga Negara Asing](/tax/coretax-npwp16-vs-npwp15-foreigners)
+- [Panduan e-Filing SPT CoreTax](/tax/coretax-efiling-spt-guide)

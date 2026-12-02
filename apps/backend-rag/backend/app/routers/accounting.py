@@ -16,15 +16,19 @@ import os
 import re
 import tempfile
 import uuid
+from collections.abc import Callable, Coroutine
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, Field, model_validator
 
+from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.accounting import (
@@ -34,12 +38,13 @@ from backend.services.accounting import (
     cashout_service,
     reconcile_service,
 )
+from backend.services.accounting.agent_channel_service import (
+    load_agent_channel,
+    parse_team_emails,
+)
 from backend.services.accounting.bank_import_service import BankImportError
 from backend.services.accounting.bank_parser import BankParseError
-from backend.services.accounting.bank_pdf_readers import (
-    parse_and_preview_statement,
-    preview_statement,
-)
+from backend.services.accounting.bank_pdf_readers import parse_and_preview_statement
 from backend.services.accounting.companies import (
     OTHER_KEY,
     account_key_for_account,
@@ -48,8 +53,9 @@ from backend.services.accounting.companies import (
     load_companies,
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
-from backend.services.accounting.lights import classify_transfer
+from backend.services.accounting.lights import YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
+    CANDIDATE_LIMIT,
     MatchCandidate,
     OpenInvoice,
     extract_payer_name,
@@ -65,7 +71,12 @@ from backend.services.accounting.outgoing_justify import (
 )
 from backend.services.accounting.outgoings import load_outgoings
 from backend.services.accounting.period import month_condition
-from backend.services.accounting.reconcile_service import TRANSFER_APPLIED_SQL, ReconcileError
+from backend.services.accounting.reconcile_service import (
+    TRANSFER_APPLIED_SQL,
+    ReconcileError,
+    link_outcome,
+)
+from backend.services.invoicing.entities import ENTITIES
 
 # 8 MB is generous for a digital cashout worksheet PDF (Asya's are < 1 MB).
 _MAX_CASHOUT_PDF_BYTES = 8 * 1024 * 1024
@@ -75,7 +86,45 @@ _MAX_BANK_STATEMENT_BYTES = 2 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/crm/accounting", tags=["crm-accounting"])
+
+
+class _CodedHTTPException(HTTPException):
+    """A refusal that carries a stable code beside its text."""
+
+    def __init__(self, status_code: int, detail: str, code: str) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+class _CodedRefusalRoute(APIRoute):
+    """Answers a coded refusal as {"detail": <text>, "code": <code>}; an uncoded one is unchanged."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                return await original(request)
+            except _CodedHTTPException as exc:
+                return JSONResponse(
+                    status_code=exc.status_code, content={"detail": exc.detail, "code": exc.code}
+                )
+
+        return handler
+
+
+def _refusal(status: int, exc: Exception) -> HTTPException:
+    """The HTTP refusal of a ReconcileError or OutgoingError: its text, plus its code when it has one."""
+    detail = exc.detail if isinstance(exc, OutgoingError) else str(exc)
+    code = getattr(exc, "code", None)
+    if code:
+        return _CodedHTTPException(status, detail, code)
+    return HTTPException(status_code=status, detail=detail)
+
+
+router = APIRouter(
+    prefix="/api/crm/accounting", tags=["crm-accounting"], route_class=_CodedRefusalRoute
+)
 
 
 def _parse_cashout_pdf_bytes_sync(pdf_bytes: bytes) -> list[Any]:
@@ -97,6 +146,11 @@ def _require_accounting_access(current_user: dict[str, Any]) -> None:
         raise HTTPException(status_code=403, detail="Accounting access denied")
 
 
+def _one_period(month: date | None, since: date | None) -> None:
+    if month is not None and since is not None:
+        raise HTTPException(status_code=422, detail="send month or since, not both")
+
+
 @router.get("/cashout")
 async def get_cashout(
     week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
@@ -105,37 +159,42 @@ async def get_cashout(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Weekly cashout rows (mirrors Asya's sheet), newest first."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
         return await cashout_service.list_cashout(
-            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month
+            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month, since=since
         )
 
 
 @router.get("/bank-transactions")
 async def get_bank_transactions(
     reconciled_status: str | None = Query(
-        None, description="unmatched | matched | manual | ignored"
+        None, description="unmatched | matched | manual | ignored | set_aside"
     ),
     limit: int = Query(200, ge=1, le=1000),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Parsed bank statement transactions, newest first."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     if reconciled_status is not None and reconciled_status not in (
         "unmatched",
         "matched",
         "manual",
         "ignored",
+        "set_aside",
     ):
         raise HTTPException(status_code=422, detail="invalid reconciled_status")
     async with db_pool.acquire() as conn:
         return await cashout_service.list_bank_transactions(
-            conn, reconciled_status=reconciled_status, limit=limit, month=month
+            conn, reconciled_status=reconciled_status, limit=limit, month=month, since=since
         )
 
 
@@ -249,6 +308,7 @@ async def _read_statement_upload(file: UploadFile) -> bytes:
 @router.post("/bank-statement/preview")
 async def preview_bank_statement(
     file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Parse a bank statement and return a summary report. Writes nothing."""
@@ -256,10 +316,17 @@ async def preview_bank_statement(
     data = await _read_statement_upload(file)
 
     try:
-        # off the event loop: parse + report in one total call
-        return await asyncio.to_thread(preview_statement, data)
+        statement, report = await asyncio.to_thread(parse_and_preview_statement, data)
     except BankParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        async with db_pool.acquire() as conn:
+            history = await bank_import_service.preview_history(conn, statement)
+    except Exception as exc:  # driver errors may include values from the file
+        logger.error("accounting bank preview: history lookup failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="bank statement history could not be checked") from None
+    return {**report, **history}
 
 
 @router.post("/bank-statement/import")
@@ -303,6 +370,8 @@ async def import_bank_statement(
             "rows_duplicate": result.rows_duplicate,
             "history_segments": result.history_segments,
             "nothing_new": result.nothing_new,
+            "company": result.company,
+            "gaps": result.gaps,
         },
     }
 
@@ -311,7 +380,11 @@ async def import_bank_statement(
 
 
 # An invoice is OPEN while its practice's payment status is not `paid`, RECORDED once it is.
-_OPEN_POOL_SQL = "COALESCE(p.payment_status, 'unpaid') <> 'paid'"
+# A cancelled case is not open: its invoice is never proposed for a new payment (a NULL case
+# status is not "cancelled"). Cash receipts refuse a cancelled case the same way (_COLLECTIBLE).
+_OPEN_POOL_SQL = (
+    "COALESCE(p.payment_status, 'unpaid') <> 'paid' AND p.status IS DISTINCT FROM 'cancelled'"
+)
 _RECORDED_POOL_SQL = """COALESCE(p.payment_status, 'unpaid') = 'paid'
     AND NOT EXISTS (
         SELECT 1 FROM weekly_cashout wc
@@ -381,8 +454,9 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
 def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[OpenInvoice]:
     """The invoices issued by the company that owns the receiving account (owner rule d).
 
-    A transfer into one company's account never settles another company's invoice, and a
-    transfer into an account no company owns settles none.
+    A transfer into one company's account never settles another company's invoice by proposal,
+    and a transfer into an account no company owns settles none. The search shows the other
+    companies' invoices too: the accountant may confirm one on her explicit word.
     """
     if company_key is None:
         return []
@@ -404,7 +478,28 @@ def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
         "service_name": c.service_name,
         "paid_idr": c.paid_idr,
         "balance_idr": c.balance_idr,
+        "fx_tolerance_idr": c.fx_tolerance_idr,
     }
+
+
+async def _matching_transfer(conn: asyncpg.Connection, txn_id: int) -> asyncpg.Record:
+    tx = await conn.fetchrow(
+        f"""
+        SELECT bt.id, bt.txn_date, bt.amount_idr, bt.direction, bt.reconciled_status, bt.description,
+               bs.account_number, {TRANSFER_APPLIED_SQL} AS applied_idr
+        FROM bank_transactions bt
+        LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
+        WHERE bt.id = $1
+        """,
+        txn_id,
+    )
+    if tx is None:
+        raise HTTPException(status_code=404, detail="bank transaction not found")
+    if tx["direction"] != "credit":
+        raise HTTPException(status_code=422, detail="only incoming (credit) transactions are matched")
+    if tx["reconciled_status"] != "unmatched":
+        raise HTTPException(status_code=422, detail=f"bank transaction {txn_id} is not unmatched")
+    return tx
 
 
 @router.get("/match-candidates/{txn_id}")
@@ -419,21 +514,7 @@ async def match_candidates(
     """
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
-        tx = await conn.fetchrow(
-            f"""
-            SELECT bt.id, bt.txn_date, bt.amount_idr, bt.direction, bt.description,
-                   bs.account_number, {TRANSFER_APPLIED_SQL} AS applied_idr
-            FROM bank_transactions bt
-            LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
-            WHERE bt.id = $1
-            """,
-            txn_id,
-        )
-        if tx is None:
-            raise HTTPException(status_code=404, detail="bank transaction not found")
-        if tx["direction"] != "credit":
-            raise HTTPException(status_code=422, detail="only incoming (credit) transactions are matched")
-
+        tx = await _matching_transfer(conn, txn_id)
         company_key = company_key_for_account(tx["account_number"])
         open_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=False), company_key)
         recorded_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=True), company_key)
@@ -451,12 +532,91 @@ async def match_candidates(
             payer_memo=tx["description"] or "",
             open_invoices=recorded_invoices,
         )
+        # A recorded candidate is the whole invoice, whatever is already attached to it: the
+        # outcome of linking this transfer comes from the calculation link_recorded runs.
+        recorded_json = []
+        for c in recorded_candidates:
+            item = _candidate_json(c)
+            outcome = await link_outcome(
+                conn, invoice_id=c.invoice_id, practice_id=c.practice_id, transfer_idr=remaining
+            )
+            if outcome is not None:
+                item["link_allowed"] = outcome.allowed
+                item["link_fx_idr"] = outcome.fx_idr
+                item["link_excess_idr"] = outcome.excess_idr
+                # Money already recorded on the invoice (bank links and cash), read-only: the
+                # screen words a refusal with it.
+                item["link_attached_idr"] = int(outcome.attached_idr + outcome.cash_idr)
+            recorded_json.append(item)
         return {
             "txn_id": txn_id,
             "transfer_amount_idr": remaining,
             "candidates": [_candidate_json(c) for c in candidates],
-            "recorded_candidates": [_candidate_json(c) for c in recorded_candidates],
+            "recorded_candidates": recorded_json,
         }
+
+
+@router.get("/invoice-search")
+async def invoice_search(
+    txn_id: int,
+    q: str,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    _require_accounting_access(current_user)
+    q = q.strip()
+    if len(q) < 2:
+        raise HTTPException(status_code=422, detail="type at least 2 characters")
+    if len(q) > 80:
+        raise HTTPException(status_code=422, detail="type at most 80 characters")
+    term = q.casefold()
+    async with db_pool.acquire() as conn:
+        tx = await _matching_transfer(conn, txn_id)
+        # Nothing left of the transfer: there is nothing an invoice could receive from it.
+        remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
+        if remaining <= 0:
+            return {"results": [], "more": 0}
+        receiver = company_key_for_account(tx["account_number"])
+        if receiver is None:
+            return {"results": [], "more": 0}
+        invoices = await _fetch_invoice_pool(conn, recorded=False)
+
+    matches: list[tuple[bool, bool, OpenInvoice]] = []
+    for inv in invoices:
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        if issuer not in ENTITIES or inv.amount_idr <= inv.paid_idr:
+            continue
+        names = (inv.client_name.casefold(), (inv.bill_to_company or "").casefold())
+        number = (inv.invoice_number or "").casefold()
+        number_match = term in number or (term.isdigit() and term in number.replace("-", ""))
+        if number_match or any(term in name for name in names):
+            matches.append((issuer == receiver, any(name.startswith(term) for name in names), inv))
+    matches.sort(
+        key=lambda m: (m[0], m[1], m[2].invoice_issued_at or "", m[2].invoice_id),
+        reverse=True,
+    )
+    page = [inv for _, _, inv in matches[:CANDIDATE_LIMIT]]
+    ranked = rank_candidates(
+        transfer_amount_idr=remaining,
+        transfer_date=tx["txn_date"],
+        payer_memo=tx["description"] or "",
+        open_invoices=page,
+        limit=len(page),
+        manual_search=True,
+    )
+    by_id = {c.invoice_id: _candidate_json(c) for c in ranked}
+    results = []
+    for inv in page:
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        results.append(
+            {
+                **by_id[inv.invoice_id],
+                "bill_to_company": inv.bill_to_company,
+                "issuer_company_name": ENTITIES[issuer].company_name,
+                "other_company": issuer != receiver,
+            }
+        )
+    return {"results": results, "more": len(matches) - len(page)}
 
 
 class CashReceiptRequest(BaseModel):
@@ -480,7 +640,7 @@ async def list_cash_invoices(
         try:
             return {"items": await cash_receipts.cash_invoices(conn, company_key, q)}
         except ReconcileError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _refusal(422, exc) from exc
 
 
 @router.post("/cash-receipts")
@@ -496,7 +656,7 @@ async def record_cash_receipt(
                 conn, **payload.model_dump(), confirmed_by=current_user["email"].lower(),
             )
         except ReconcileError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _refusal(422, exc) from exc
     await _invalidate_payment_caches()
     return result
 
@@ -519,6 +679,7 @@ class ConfirmRequest(BaseModel):
     # Historical mode: a payment that arrived in the past, reconciled now. The same rows are
     # written; the practice listener sends no email to the client or the team for it.
     historical: bool = False
+    other_company: bool = False
 
 
 @router.post("/confirm")
@@ -555,9 +716,10 @@ async def confirm_reconciliation(
                 margin_idr=payload.margin_idr,
                 movement_date=payload.movement_date,
                 historical=payload.historical,
+                other_company=payload.other_company,
             )
         except ReconcileError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise _refusal(422, exc) from exc
 
     await _invalidate_payment_caches()
     return {
@@ -603,17 +765,21 @@ def _display_payer(name: str) -> str:
     return "" if _PAYMENT_CODE_TOKEN.search(name) else name
 
 
+_RecordedCheck = tuple[dict[str, Any], tuple[MatchCandidate, ...]]
+
+
 def _classify_inbox(
     txns: list[dict[str, Any]],
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[_RecordedCheck]]:
     """Pure CPU work over in-memory rows; run off the event loop.
 
     Each transfer is classified against the invoices of the company that owns its account only.
     """
     pools: dict[str, tuple[list[OpenInvoice], list[OpenInvoice]]] = {}
     items: list[dict[str, Any]] = []
+    checks: list[_RecordedCheck] = []
     for tx in txns:
         key = tx["company_key"]
         if key not in pools:
@@ -653,7 +819,37 @@ def _classify_inbox(
                 "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
             }
         )
-    return items
+        if res.recorded_ranked:
+            checks.append((items[-1], res.recorded_ranked))
+    return items, checks
+
+
+async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_RecordedCheck]) -> None:
+    """Suggest the first recorded invoice that can accept the transfer; none: "To choose".
+
+    A transfer with a standing confirmation is never linked (the link refuses it until its
+    confirmations are undone), so it is not asked about at all.
+    """
+    asked: dict[tuple[int, int, int], bool] = {}
+    for item, ranked in checks:
+        amount = item["amount_idr"]
+        # Only the invoices the candidates read can list are walked, so a suggestion is one of them.
+        for candidate in () if item["applied_idr"] > 0 else ranked[:CANDIDATE_LIMIT]:
+            key = (candidate.invoice_id, candidate.practice_id, amount)
+            if key not in asked:
+                outcome = await link_outcome(
+                    conn,
+                    invoice_id=candidate.invoice_id,
+                    practice_id=candidate.practice_id,
+                    transfer_idr=amount,
+                )
+                asked[key] = outcome is not None and outcome.allowed
+            if asked[key]:
+                item["suggestion"] = _candidate_json(candidate)
+                break
+        else:
+            item["light"] = YELLOW
+            item["suggestion"] = None
 
 
 @router.get("/reconciliation-inbox")
@@ -662,12 +858,14 @@ async def reconciliation_inbox(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Unmatched incoming transfers, newest first, each with its light and company. Advice only."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
         params = [limit]
-        period = month_condition("bt.txn_date", month, params)
+        period = month_condition("bt.txn_date", month, params, since)
         rows = await conn.fetch(
             f"""
             SELECT bt.id, bt.txn_date, bt.amount_idr, bt.description, bs.account_number,
@@ -695,7 +893,11 @@ async def reconciliation_inbox(
         }
         for r in rows
     ]
-    return await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+    items, checks = await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+    if checks:
+        async with db_pool.acquire() as conn:
+            await _check_recorded_links(conn, checks)
+    return items
 
 
 @router.get("/outgoings")
@@ -706,12 +908,14 @@ async def outgoings(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> dict[str, Any]:
     """Debits newest first, each with its state and justification, bank text read apart."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
         try:
-            kwargs: dict[str, Any] = {"limit": limit, "state": state, "month": month}
+            kwargs: dict[str, Any] = {"limit": limit, "state": state, "month": month, "since": since}
             if company_key is not None:
                 kwargs["company_key"] = company_key
             return await load_outgoings(conn, **kwargs)
@@ -756,7 +960,7 @@ async def justify_outgoing_route(
                 justified_by=(current_user.get("email") or "unknown").lower(),
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except asyncpg.UniqueViolationError as exc:  # a parallel justify won the race
         raise HTTPException(
             status_code=409, detail="this debit is already justified: undo it first"
@@ -771,7 +975,7 @@ async def undo_outgoing_justification(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Take back a justification made today (WITA), as undo-confirmation does. Deletes nothing."""
+    """Take back a justification, on any day. Deletes nothing."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -779,7 +983,7 @@ async def undo_outgoing_justification(
                 conn, txn_id=txn_id, undone_by=(current_user.get("email") or "unknown").lower()
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
 
@@ -805,7 +1009,7 @@ async def justify_pnbp_batch_route(
                 justified_by=(current_user.get("email") or "unknown").lower(),
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except asyncpg.UniqueViolationError as exc:  # a parallel justify won the race
         raise HTTPException(
             status_code=409, detail="a debit is already justified: reload the list"
@@ -820,7 +1024,7 @@ async def undo_outgoing_batch(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Take back what is still active of a batch made today (WITA). Deletes nothing."""
+    """Take back what is still active of a batch, on any day. Deletes nothing."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -830,7 +1034,7 @@ async def undo_outgoing_batch(
                 undone_by=(current_user.get("email") or "unknown").lower(),
             )
     except OutgoingError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _refusal(exc.status, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
 
@@ -840,11 +1044,13 @@ async def companies(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """The issuing companies with bank, account and how far their imported statements reach."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     async with db_pool.acquire() as conn:
-        return await load_companies(conn, month=month)
+        return await load_companies(conn, month=month, since=since)
 
 
 def _wita_now() -> dt.datetime:
@@ -856,12 +1062,39 @@ async def done_today(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
+    since: date | None = None,
 ) -> dict[str, Any]:
     """Transfers handled today (WITA): counts by action and the latest items. Read-only."""
     _require_accounting_access(current_user)
+    _one_period(month, since)
     now = _wita_now()
     async with db_pool.acquire() as conn:
-        return await load_done_today(conn, now, month=month)
+        return await load_done_today(conn, now, month=month, since=since)
+
+
+@router.get("/agent-channel")
+async def agent_channel(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+    since: date | None = None,
+) -> dict[str, Any]:
+    """The sales agent's channel: clients, invoices and set-aside totals. Read-only."""
+    _require_accounting_access(current_user)
+    _one_period(month, since)
+    label = (settings.owner_agent_label or "").strip() or None
+    team = parse_team_emails(settings.owner_agent_team_emails)
+    if label is None or not team:
+        return {
+            "label": label,
+            "configured": False,
+            "clients_count": 0,
+            "invoices": [],
+            "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
+        }
+    async with db_pool.acquire() as conn:
+        body = await load_agent_channel(conn, team=team, month=month, since=since)
+    return {"label": label, "configured": True, **body}
 
 
 # JSON integers only (A8): a boolean, a string or a number with a fraction is a 422.
@@ -879,6 +1112,12 @@ class IgnoreTransactionRequest(BaseModel):
     bank_txn_id: _StrictBigId
     # No length or pattern here on purpose: the framework echoes a constrained value that
     # fails, and the service refuses an unfit reason with fixed text instead.
+    reason: str
+
+
+class SetAsideTransactionRequest(BaseModel):
+    bank_txn_id: _StrictBigId
+    # Unconstrained here for the same reason as the ignore reason: the service refuses.
     reason: str
 
 
@@ -908,7 +1147,9 @@ async def link_recorded(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Link an unmatched credit to a payment its practice already records; it enters the cash-out."""
+    """Link an unmatched credit to a payment its practice already records; it enters the cash-out.
+
+    A case still in sending_invoice starts when the link proves its invoice paid in full."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -920,9 +1161,10 @@ async def link_recorded(
                 linked_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
+    await _invalidate_payment_caches()  # the link can start the case
     return _action_json(result)
 
 
@@ -943,10 +1185,42 @@ async def ignore_transaction(
                 ignored_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
     return _action_json(result)
+
+
+@router.post("/set-aside-transaction")
+async def set_aside_transaction(
+    payload: SetAsideTransactionRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Put an unmatched or ignored credit in the set-aside place. Moves no money."""
+    _require_accounting_access(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            result = await reconcile_service.set_aside_transaction(
+                conn,
+                bank_txn_id=payload.bank_txn_id,
+                reason=payload.reason,
+                set_by=(current_user.get("email") or "unknown").lower(),
+            )
+    except ReconcileError as exc:
+        raise _refusal(422, exc) from exc
+    except Exception as exc:  # total: a driver's own text can quote row values
+        _fail_action(exc)
+    return _action_json(result)
+
+
+@router.get("/set-aside-label")
+async def get_set_aside_label(
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str | None]:
+    """The display label of the set-aside place (the agent), or null when none is configured."""
+    _require_accounting_access(current_user)
+    return {"label": (settings.owner_agent_label or "").strip() or None}
 
 
 @router.post("/reopen-transaction")
@@ -955,7 +1229,7 @@ async def reopen_transaction(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Put a linked or ignored transfer back to unmatched. Never reopens a confirmed one."""
+    """Put a linked, ignored or set-aside transfer back to unmatched. Never reopens a confirmed one."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -965,31 +1239,50 @@ async def reopen_transaction(
                 reopened_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
     return _action_json(result)
 
 
+class UndoConfirmationRequest(BaseModel):
+    """The transfer to undo (its newest confirmation) or the confirmation itself (a cash receipt
+    has no transfer): exactly one of the two."""
+
+    bank_txn_id: _StrictBigId | None = None
+    log_id: _StrictBigId | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> UndoConfirmationRequest:
+        if (self.bank_txn_id is None) == (self.log_id is None):
+            raise ValueError("send bank_txn_id or log_id, not both")
+        return self
+
+
 @router.post("/undo-confirmation")
 async def undo_confirmation(
-    payload: ReopenTransactionRequest,
+    payload: UndoConfirmationRequest,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Owner rule (b): take back a payment confirmed today (WITA). Sends no email."""
+    """Take back a confirmation (a transfer's or a cash receipt's) while nothing changed after it. Sends no email."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
             result = await reconcile_service.undo_confirmation(
                 conn,
-                bank_txn_id=payload.bank_txn_id,
+                **(
+                    {"log_id": payload.log_id}
+                    if payload.bank_txn_id is None
+                    else {"bank_txn_id": payload.bank_txn_id}
+                ),
                 undone_by=(current_user.get("email") or "unknown").lower(),
             )
     except ReconcileError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _refusal(422, exc) from exc
     except Exception as exc:  # total: a driver's own text can quote row values
         _fail_action(exc)
+    await _invalidate_payment_caches()  # the payment status and the case's progress moved back
     return _action_json(result)
 
 

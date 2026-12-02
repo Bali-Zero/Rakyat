@@ -10,6 +10,7 @@ import type {
   OutgoingItem,
 } from "@/lib/api/workspace/accounting.api";
 import { CasePicker, type PickedCase } from "./CasePicker";
+import { accountingMessage } from "./accountingMessages";
 
 export const CATEGORY_LABELS: Record<OutgoingCategory, string> = {
   pnbp_case: "PNBP for a case",
@@ -127,7 +128,7 @@ export function JustifyDialog({
     try {
       await onSave(body);
     } catch (err) {
-      setFailure((err instanceof Error && err.message) || "Please try again");
+      setFailure(accountingMessage(err));
     } finally {
       inFlight.current = false;
       setBusy(false);

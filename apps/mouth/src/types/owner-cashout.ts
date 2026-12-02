@@ -79,3 +79,63 @@ export interface OwnerCashoutSyncLog {
   error: string | null;
   triggered_by: string;
 }
+
+export interface OwnerAgentRow {
+  client_name: string;
+  process: string;
+  total_income_idr: number;
+  pnbp_idr: number;
+  urgent_idr: number;
+  rptka_imta_idr: number;
+  margin_bs_idr: number;
+  margin_idr: number;
+  sheet_margin_idr: number;
+  negative_margin: boolean;
+  sheet_differs: boolean;
+  pnbp_unusual: boolean;
+  usual_pnbp_idr: number | null;
+}
+
+export interface OwnerAgentTotals {
+  count: number;
+  total_income_idr: number;
+  pnbp_idr: number;
+  urgent_idr: number;
+  rptka_imta_idr: number;
+  margin_bs_idr: number;
+  margin_idr: number;
+}
+
+export interface OwnerAgentWeek {
+  week_start: string;
+  rows: OwnerAgentRow[];
+  totals: OwnerAgentTotals;
+  /** Optional: Vercel can serve this page before Fly serves the backend that sends it. */
+  received_idr?: number;
+}
+
+export interface OwnerAgentReceived {
+  set_aside_count: number;
+  set_aside_idr: number;
+  invoices_paid_count: number;
+  invoices_paid_idr: number;
+  total_idr: number;
+  days_from: string;
+  days_to: string;
+}
+
+export interface OwnerAgentBankGap {
+  company_name: string;
+  data_through: string | null;
+}
+
+export interface OwnerAgentMargin {
+  label: string | null;
+  date_from: string;
+  date_to: string;
+  weeks: OwnerAgentWeek[];
+  totals: OwnerAgentTotals;
+  received?: OwnerAgentReceived;
+  channel_configured?: boolean;
+  bank_gaps?: OwnerAgentBankGap[];
+}

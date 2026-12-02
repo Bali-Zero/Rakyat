@@ -359,6 +359,7 @@ export default function PortalHomePage() {
           label={defaultDashboard.visa.type || "No Visa"}
           expiry={defaultDashboard.visa.expiryDate}
           daysRemaining={defaultDashboard.visa.daysRemaining}
+          emptyHint="When your team files a visa or KITAS for you, its status and expiry show here."
           onClick={() => router.push("/portal/visa")}
         />
         <StatusCard
@@ -367,6 +368,7 @@ export default function PortalHomePage() {
           status={defaultDashboard.company.status}
           label={defaultDashboard.company.primaryCompanyName || "No Company"}
           subLabel={`${defaultDashboard.company.totalCompanies} compan${defaultDashboard.company.totalCompanies !== 1 ? "ies" : "y"}`}
+          emptyHint="When a company is set up or linked for you, it shows here."
           onClick={() => router.push("/portal/companies")}
         />
         <StatusCard
@@ -386,6 +388,7 @@ export default function PortalHomePage() {
               ? `${defaultDashboard.taxes.daysToDeadline} days`
               : "None tracked"
           }
+          emptyHint="When your team tracks a tax deadline for you, the next one shows here."
           onClick={() => router.push("/portal/taxes")}
         />
       </section>
@@ -540,6 +543,7 @@ function StatusCard({
   subLabel,
   expiry,
   daysRemaining,
+  emptyHint,
   onClick,
   "aria-label": ariaLabel,
 }: {
@@ -557,6 +561,8 @@ function StatusCard({
   subLabel?: string;
   expiry?: string | null;
   daysRemaining?: number | null;
+  /** What fills this card, said while nothing is tracked yet. */
+  emptyHint?: string;
   onClick?: () => void;
   // Callers already passed aria-label but it was silently dropped (WS3 a11y
   // fix): forward it to the button so the card has an accessible name.
@@ -584,6 +590,7 @@ function StatusCard({
     }
   };
   const state = getState(status);
+  const isEmpty = state.label === "Nothing tracked";
 
   // Expiry tiers consolidated 4→3 for AA on the day theme (WS3); the copper
   // step carries every "needs you" case — no red on this surface.
@@ -614,6 +621,41 @@ function StatusCard({
     return { text: `Expires ${formatted}`, color: "" };
   };
   const expiryInfo = getExpiryInfo();
+
+  // An empty card was a dead end: a "Nothing tracked" pill and a click into a
+  // page that is empty too. It now says what will show up here and offers one
+  // next step — a question to the team in Messages. Not a <button> then: a
+  // link may not sit inside one.
+  if (isEmpty && emptyHint) {
+    return (
+      <div
+        role="group"
+        aria-label={ariaLabel}
+        className="flex min-h-[150px] flex-col items-start gap-1.5 px-5 py-5 text-left md:px-6"
+      >
+        <span className={EYEBROW}>{title}</span>
+        <span
+          className="mt-1 max-w-full truncate text-[24px] leading-[1.14] tracking-[-0.02em] text-[var(--tx-pure)]"
+          style={SERIF}
+        >
+          {label}
+        </span>
+        <p className="text-[13px] text-[var(--tx-secondary)]">{emptyHint}</p>
+        <span className="mt-auto flex flex-wrap items-center gap-3 pt-3">
+          <StatePill tone={state.tone} label={state.label} />
+          <a
+            href="/portal/messages"
+            className={cn(
+              "rounded-sm text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
+              FOCUS,
+            )}
+          >
+            Ask the team
+          </a>
+        </span>
+      </div>
+    );
+  }
 
   return (
     <button

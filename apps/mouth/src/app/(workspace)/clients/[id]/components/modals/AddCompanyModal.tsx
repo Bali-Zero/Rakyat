@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
+import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
 import { logger } from "@/lib/logger";
 import { fileToBase64 } from "@/lib/utils";
 import {
@@ -98,6 +99,9 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     message: string;
     correlationId?: string;
   } | null>(null);
+
+  // The name the same-name warning was shown for: sent again, it is confirmed.
+  const [warnedName, setWarnedName] = useState<string | null>(null);
 
   const updateField = useCallback(
     <K extends keyof CompanyFormData>(field: K, value: CompanyFormData[K]) => {
@@ -281,6 +285,9 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
         province: formData.province || undefined,
         company_email: formData.company_email || undefined,
         company_phone: formData.company_phone || undefined,
+        ...(warnedName === formData.company_name
+          ? { confirm_duplicate_name: true }
+          : {}),
       });
 
       await api.crm.linkClientToCompany(clientId, company.id, {
@@ -334,6 +341,13 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
       onSuccess();
       return true;
     } catch (err) {
+      const nameWarning = duplicateCompanyNameWarning(err);
+      if (nameWarning) {
+        setWarnedName(formData.company_name);
+        setSaveError({ message: nameWarning });
+        toast.warning("Possible duplicate", { description: nameWarning });
+        return false;
+      }
       logger.error("Failed to create company:", {}, err as Error);
       const apiErr = err instanceof ApiError ? err : null;
       setSaveError({
@@ -347,7 +361,7 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     } finally {
       setIsSubmitting(false);
     }
-  }, [formData, documents, clientId, onSuccess, validateForm]);
+  }, [formData, documents, clientId, onSuccess, validateForm, warnedName]);
 
   const reset = useCallback(() => {
     setFormData(INITIAL_FORM_DATA);
@@ -355,6 +369,7 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     setErrors({});
     setUploadErrors({});
     setSaveError(null);
+    setWarnedName(null);
   }, []);
 
   return {

@@ -23,7 +23,7 @@ FOUNDER_ROLES = ("Founder", "admin")
 SERVE_TIMEOUT_SECONDS = 6.0
 # The `share` rule receives the whole reranked pool, so it must equal `lex_served.RERANK_POOL`
 # (lex_served is imported lazily here, so it is not imported at module level to compare).
-SHARE_LIMIT = 50
+SHARE_LIMIT = 100
 
 _allowed: ContextVar[bool] = ContextVar("legal_lex_v1_allowed", default=False)
 _bad_mode_logged = False

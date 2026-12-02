@@ -3,9 +3,9 @@ import Link from "next/link";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
 export const metadata: Metadata = {
-  title: "Property Services in Bali — Leasehold, HGB Structuring & Investment",
+  title: "Property Services in Bali — Leasehold & HGB",
   description:
-    "Expert property services in Bali. Leasehold advisory, PT PMA HGB & Hak Pakai structuring, investment analysis. Powered by AI zoning intelligence. Trusted by 5000+ clients.",
+    "Expert property services in Bali. Leasehold advisory, PT PMA HGB & Hak Pakai structuring, investment analysis. Trusted by 5000+ clients.",
   alternates: {
     canonical: "https://balizero.com/property",
   },

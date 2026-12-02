@@ -168,6 +168,62 @@ async def test_k_a_proof_grace_receipt_counts_in_novembers_run_and_is_reserved_b
 
 
 @pytest.mark.asyncio
+async def test_desk_follows_service_ledger_approval_without_requiring_a_delivery_event(
+    env, monkeypatch
+):
+    await _desk_schema(env)
+    await _pay_nov_salary(env)
+    _freeze(monkeypatch, "2026-11-25T04:00:00+00:00")
+    await env.pool.execute(
+        "INSERT INTO hr_bonus_rates(practice_type_code, amount_idr, effective_from)"
+        " VALUES ('visa_demo',125000,'2020-01-01')"
+    )
+    async with env.pool.acquire() as conn, conn.transaction():
+        linked, legacy = await conn.fetch(
+            "INSERT INTO practices(status) VALUES ('completed'),('completed') RETURNING id"
+        )
+        await bonus.record_delivery_bonus(
+            conn, linked["id"], "visa_demo", "fake.a@example.com", "service_delivered"
+        )
+        unlinked_id = await conn.fetchval(
+            "INSERT INTO hr_bonus_ledger(practice_id,employee_id,practice_type_code,amount_idr,status,awarded_at)"
+            " VALUES ($1,$2,'visa_demo',75000,'pending','2026-10-31 16:00Z') RETURNING id",
+            legacy["id"],
+            env.emp_id,
+        )
+        await conn.executemany(
+            "INSERT INTO hr_bonus_ledger(employee_id,practice_type_code,amount_idr,status,awarded_at,source,reason)"
+            " VALUES ($1,$2,$3,'pending',$4,'manual','synthetic adjustment')",
+            [
+                (env.emp_id, "tax_demo", 45000, NOV),
+                (env.emp_id, "manual", 1000000, NOV),
+                (await _emp_b(env), "tax_demo", 500000, NOV),
+                (env.emp_id, "tax_demo", 600000, datetime(2026, 11, 30, 16, tzinfo=timezone.utc)),
+            ],
+        )
+        await conn.execute(
+            "INSERT INTO hr_bonus_ledger(employee_id,practice_type_code,amount_idr,status,awarded_at,"
+            "source,reason,payroll_period_id) SELECT $1,'tax_demo',80000,'paid',$2,'manual',"
+            "'legacy service payout',id FROM hr_payroll_periods WHERE payroll_year=2026 AND payroll_month=11",
+            env.emp_id,
+            NOV,
+        )
+    before = await bonus.delivery_desk(env.pool, "tm-a")
+    assert before["totals"] == {
+        "pending": 245_000,
+        "approved": 0,
+        "paid": 80_000,
+        "awaiting_rate": 0,
+        "payroll_locked": 0,
+    }
+    await env.svc.approve_bonus(unlinked_id, env.admin)
+    after = await bonus.delivery_desk(env.pool, "tm-a")
+    assert after["totals"] == {**before["totals"], "pending": 170000, "approved": 75000}
+    assert before["milestones"] == after["milestones"] == 1
+    assert [row["practice_id"] for row in after["recent"]] == [linked["id"]]
+
+
+@pytest.mark.asyncio
 async def test_3_the_desk_lists_an_ended_unpaid_month_and_its_run_bound_hold(
     env,
     monkeypatch,  # noqa: F811

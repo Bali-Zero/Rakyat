@@ -89,7 +89,7 @@ import { earlyKey, takeEarly } from "./components/early-fetch";
 import { startClientDetailEarly } from "./prefetch";
 import { TabSkeleton } from "./components/TabSkeleton";
 import { ClientDetailSkeleton } from "./components/ClientDetailSkeleton";
-import { isImmigrationDocType } from "./components/immigration-doc-type";
+import { isImmigrationDocument } from "./components/immigration-doc-type";
 
 /*
  * Only Overview is in this chunk. Every other tab and every modal is its own
@@ -543,15 +543,12 @@ export function ClientDetailClient({
   // General docs only — excludes passports (Overview), immigration (Immigration tab), company docs (Company tab)
   const isPassportDoc = (d: ClientDocument) =>
     d.document_type?.toLowerCase().includes("passport");
-  const isImmigrationDoc = (d: ClientDocument) =>
-    d.document_category === "immigration" ||
-    isImmigrationDocType(d.document_type);
   const isCompanyDoc = (d: ClientDocument) => d.document_category === "pma";
   // The row-23 guard: only LIVE general documents are grouped by category.
   const generalDocuments = documents.filter(
     (d) =>
       !isPassportDoc(d) &&
-      !isImmigrationDoc(d) &&
+      !isImmigrationDocument(d) &&
       !isCompanyDoc(d) &&
       isLive(d),
   );

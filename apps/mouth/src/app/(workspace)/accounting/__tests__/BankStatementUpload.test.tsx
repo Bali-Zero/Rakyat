@@ -12,10 +12,14 @@ import {
 } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { BankStatementUpload } from "../_components/BankStatementUpload";
+import {
+  GENERIC_ERROR,
+  PLAIN_STATEMENT,
+} from "../_components/accountingMessages";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { importFixture, previewFixture } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 const toastError = toast.error;
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
@@ -50,6 +54,11 @@ beforeEach(() => {
 });
 
 describe("BankStatementUpload", () => {
+  const company = { key: "sample", name: "Sample Company" };
+  const gap = { after: "2026-11-25T16:05:00", before: "2026-11-26T11:58:00" };
+  const missing = "Missing from this account's history: nothing between Wed 25 Nov 16:05 and Thu 26 Nov 11:58. Download that period from the bank and upload it.";
+  const undated = "Part of this account's history is missing. Download the full period from the bank and upload it.";
+
   it("U0: the input takes a PDF as well as a CSV, a PDF is previewed like a CSV, and the page names the formats", async () => {
     preview.mockResolvedValue(previewFixture());
     render(<BankStatementUpload onImported={vi.fn()} />);
@@ -57,7 +66,7 @@ describe("BankStatementUpload", () => {
     expect(input().getAttribute("accept")).toMatch(/\.pdf/);
     expect(
       screen.getByText(
-        /CIMB Niaga CSV, Bank Mandiri, BNI and Bank Permata PDF/,
+        /CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri, BNI and Bank Permata PDF statements \(IDR\)\./,
       ),
     ).toBeInTheDocument();
     const pdf = new File(["contoh"], "statement-0000000000.pdf", {
@@ -86,6 +95,17 @@ describe("BankStatementUpload", () => {
     expect(screen.getByText("OK")).toBeInTheDocument();
     expect(screen.getByText("transfer in")).toBeInTheDocument();
     expect(doImport).not.toHaveBeenCalled();
+  });
+
+  it("an account the bank gives by number only shows the number alone", async () => {
+    preview.mockResolvedValue(
+      previewFixture({ account: { number: "0000000000", name: "" } }),
+    );
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    await screen.findByRole("button", { name: /import 3 transactions/i });
+    expect(screen.getByText("0000000000")).toBeInTheDocument();
+    expect(screen.queryByText(/0000000000 ·/)).toBeNull();
   });
 
   it("shows amounts with cents, the period without T, and kinds with spaces", async () => {
@@ -130,7 +150,12 @@ describe("BankStatementUpload", () => {
   it("U3: import receives the very File object that was previewed, then refreshes", async () => {
     preview.mockResolvedValue(previewFixture());
     doImport.mockResolvedValue(
-      importFixture({ rows_inserted: 2, rows_duplicate: 1 }),
+      importFixture({
+        company,
+        gaps: [gap],
+        rows_inserted: 2,
+        rows_duplicate: 1,
+      }),
     );
     const onImported = vi.fn();
     render(<BankStatementUpload onImported={onImported} />);
@@ -140,49 +165,236 @@ describe("BankStatementUpload", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
-    await screen.findByText("2 new transactions stored, 1 already stored.");
+    await screen.findByText(
+      "2 transactions added to Sample Company. 1 were already in Kita.",
+    );
 
     expect(doImport).toHaveBeenCalledTimes(1);
     expect(doImport.mock.calls[0][0]).toBe(f);
     expect(preview.mock.calls[0][0]).toBe(f);
-    expect(onImported).toHaveBeenCalledTimes(1);
+    expect(onImported).toHaveBeenCalledExactlyOnceWith("sample");
+    expect(screen.getByText(missing)).toBeVisible();
   });
 
-  it("shows the nothing-new line and the segments note", async () => {
-    preview.mockResolvedValue(previewFixture());
+  it("explains an already stored file, the original card selection and the first three gaps", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T16:05:00Z")); // already Dec 3 in Bali
+    try {
+      preview.mockResolvedValue(
+        previewFixture({
+          company,
+          stored: {
+            rows: 3,
+            uploaded_at: "2026-12-02T07:41:00Z",
+            uploaded_by: "example@example.test",
+          },
+          gaps: [
+            gap,
+            ...[27, 28, 29, 30].map((n) => ({
+              after: gap.before,
+              before: `2026-11-${n}T12:00:00`,
+            })),
+          ],
+        }),
+      );
+      const onImported = vi.fn();
+      const onRecognised = vi.fn();
+      render(
+        <BankStatementUpload
+          onImported={onImported}
+          onRecognised={onRecognised}
+          selectedCompany={{ key: "second", company_name: "Second Company" }}
+        />,
+      );
+      choose(csv());
+      const line = await screen.findByText(
+        "Already in Kita. All 3 transactions of this file were stored on Wed 2 Dec at 15:41 by Example. Nothing to do.",
+      );
+      expect(line.closest('[role="status"]')).toHaveClass(
+        "text-[var(--cc-confirm-ink)]",
+      );
+      expect(screen.queryByRole("button", { name: /import/i })).toBeNull();
+      expect(
+        screen.getByText(
+          "Statement of Sample Company. You had Second Company selected: this file belongs to Sample Company.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByText(missing).closest('[role="status"]')).toHaveClass(
+        "text-[var(--state-warning)]",
+      );
+      expect(screen.getAllByText(/^Missing from this account/)).toHaveLength(3);
+      expect(screen.getByText("and 2 more")).toBeVisible();
+      expect(onRecognised).toHaveBeenCalledExactlyOnceWith("sample");
+      expect(onImported).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(screen.queryByText(/Already in Kita/)).toBeNull();
+      expect(doImport).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses today across UTC midnight and omits an unknown uploader", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T00:05:00Z"));
+    try {
+      preview.mockResolvedValue(
+        previewFixture({
+          stored: {
+            rows: 3,
+            uploaded_at: "2026-12-02T23:41:00Z",
+            uploaded_by: null,
+          },
+        }),
+      );
+      const onRecognised = vi.fn();
+      render(<BankStatementUpload onImported={vi.fn()} onRecognised={onRecognised} />);
+      choose(csv());
+      expect(
+        await screen.findByText(
+          "Already in Kita. All 3 transactions of this file were stored today at 07:41. Nothing to do.",
+        ),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          "This account is not one of the four company accounts: it is kept under Other.",
+        ),
+      ).toBeVisible();
+      expect(onRecognised).toHaveBeenCalledExactlyOnceWith(null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers only the new rows and handles a concurrent import without claiming an uploader", async () => {
+    preview.mockResolvedValue(
+      previewFixture({
+        company,
+        stored: {
+          rows: 1,
+          uploaded_at: "2026-12-02T07:41:00Z",
+          uploaded_by: "first@example.test",
+        },
+      }),
+    );
     doImport.mockResolvedValue(
       importFixture({
+        company,
         nothing_new: true,
         rows_inserted: 0,
-        history_segments: 2,
+        rows_duplicate: 3,
+        gaps: [gap],
       }),
     );
     render(<BankStatementUpload onImported={vi.fn()} />);
     choose(csv());
+    const btn = await screen.findByRole("button", {
+      name: "Import 2 new transactions",
+    });
+    expect(
+      screen.getByText("2 new transactions, 1 already in Kita."),
+    ).toHaveClass("text-sm");
+    expect(screen.getByText("Statement of Sample Company.")).toBeVisible();
+    fireEvent.click(btn);
+    expect(
+      await screen.findByText(
+        "Already in Kita. All 3 transactions of this file were stored. Nothing to do.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
+    expect(screen.getByText(missing)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a backend one release behind (no company, stored or gaps) still previews and imports", async () => {
+    const old: Partial<ReturnType<typeof previewFixture>> = previewFixture();
+    delete old.company;
+    delete old.stored;
+    delete old.gaps;
+    delete old.history_segments;
+    preview.mockResolvedValue(old as ReturnType<typeof previewFixture>);
+    const done = importFixture();
+    const outcome: Partial<(typeof done)["import"]> = done.import;
+    delete outcome.company;
+    delete outcome.gaps;
+    doImport.mockResolvedValue(done);
+    const onImported = vi.fn();
+    render(<BankStatementUpload onImported={onImported} />);
+    choose(csv());
+
     fireEvent.click(
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
-    await screen.findByText(
-      "Nothing new: every transaction of this statement was already stored.",
-    );
-    expect(
-      screen.getByText(
-        /The stored history of this account has 2 separate segments: a statement for a period in between has not been uploaded yet\./,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/statement of|kept under other/i)).toBeNull();
+    await screen.findByText("3 transactions added.");
+    expect(screen.queryByText(/missing from this account/i)).toBeNull();
+    expect(onImported).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
-  it("U4: a preview error shows the server text, toasts, and re-enables the input", async () => {
-    preview.mockRejectedValue(new Error("not a bank statement"));
+  it("recognises a stored preview with no company field and explains an undated gap", async () => {
+    const report = previewFixture({
+      stored: { rows: 3, uploaded_at: null, uploaded_by: null },
+      history_segments: 2,
+    });
+    delete report.company;
+    preview.mockResolvedValue(report);
+    const onRecognised = vi.fn();
+    render(<BankStatementUpload onImported={vi.fn()} onRecognised={onRecognised} />);
+    choose(csv());
+    expect(await screen.findByText(undated)).toBeVisible();
+    expect(onRecognised).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it("uses the import's history count for an undated gap", async () => {
+    preview.mockResolvedValue(previewFixture());
+    doImport.mockResolvedValue(importFixture({ history_segments: 2 }));
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    fireEvent.click(await screen.findByRole("button", { name: "Import 3 transactions" }));
+    expect(await screen.findByText(undated)).toBeVisible();
+  });
+
+  it("says nothing about missing history before the import that may complete it, and names an undated hole beside a dated one", async () => {
+    preview.mockResolvedValue(previewFixture({ history_segments: 2 }));
+    doImport.mockResolvedValue(
+      importFixture({ history_segments: 3, gaps: [gap] }),
+    );
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    const start = await screen.findByRole("button", {
+      name: "Import 3 transactions",
+    });
+    expect(screen.queryByText(undated)).toBeNull();
+    fireEvent.click(start);
+    expect(await screen.findByText(undated)).toBeVisible();
+    expect(screen.getByText(missing)).toBeVisible();
+  });
+
+  it("rejects a fully stored file with a broken balance", async () => {
+    preview.mockResolvedValue(previewFixture({
+      balance_check: { ok: false, mismatch_positions: [2] },
+      stored: { rows: 3, uploaded_at: null, uploaded_by: null },
+    }));
+    const onRecognised = vi.fn();
+    render(<BankStatementUpload onImported={vi.fn()} onRecognised={onRecognised} />);
+    choose(csv());
+    expect(await screen.findByRole("alert")).toHaveTextContent(/running balance does not add up/i);
+    expect(screen.queryByText(/already in Kita/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /import/i })).toBeDisabled();
+    expect(onRecognised).not.toHaveBeenCalled();
+  });
+
+  it("U4: a preview error shows a plain sentence, toasts, and re-enables the input", async () => {
+    preview.mockRejectedValue(new Error("statement has no transactions"));
     render(<BankStatementUpload onImported={vi.fn()} />);
     choose(csv());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "not a bank statement",
+      PLAIN_STATEMENT,
     );
     expect(toastError).toHaveBeenCalledWith(
       "Statement preview failed",
-      "not a bank statement",
+      PLAIN_STATEMENT,
     );
     expect(input()).toBeEnabled();
     expect(
@@ -190,7 +402,7 @@ describe("BankStatementUpload", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("U4: an import error shows the server text and allows choosing a file again", async () => {
+  it("U4: an import error shows a plain sentence and allows choosing a file again", async () => {
     preview.mockResolvedValue(previewFixture());
     doImport.mockRejectedValue(new Error("bank statement could not be stored"));
     render(<BankStatementUpload onImported={vi.fn()} />);
@@ -201,7 +413,7 @@ describe("BankStatementUpload", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "bank statement could not be stored",
+        "The statement could not be saved. Try again; if it happens again, tell Zero.",
       ),
     );
     expect(input()).toBeEnabled();
@@ -229,7 +441,7 @@ describe("BankStatementUpload", () => {
     expect(input()).toBeDisabled();
 
     d.resolve(importFixture());
-    await screen.findByText("3 new transactions stored, 0 already stored.");
+    await screen.findByText("3 transactions added to Other.");
     expect(doImport).toHaveBeenCalledTimes(1);
     expect(input()).toBeEnabled();
   });
@@ -242,13 +454,13 @@ describe("BankStatementUpload", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
-    await screen.findByText(/new transactions stored/);
+    await screen.findByText(/transactions added to/);
 
     const d = deferred<ReturnType<typeof previewFixture>>();
     preview.mockReturnValue(d.promise);
     choose(csv());
     await waitFor(() =>
-      expect(screen.queryByText(/new transactions stored/)).toBeNull(),
+      expect(screen.queryByText(/transactions added to/)).toBeNull(),
     );
     d.resolve(previewFixture({ row_count: 4 }));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -273,7 +485,7 @@ describe("BankStatementUpload", () => {
     expect(input()).toBeDisabled();
     expect(screen.getByText(/0000000000 · CONTOH PT/)).toBeInTheDocument();
     d.resolve(importFixture());
-    await screen.findByText(/new transactions stored/);
+    await screen.findByText(/transactions added to/);
   });
 
   it("N3a: Cancel then Import in one tick imports nothing", async () => {
@@ -304,8 +516,8 @@ describe("BankStatementUpload", () => {
     });
     expect(previewPanel).toHaveTextContent("Reading statement…");
 
-    await act(async () => heldPreview.reject(new Error("preview message")));
-    expect(screen.getByRole("alert")).toHaveTextContent("preview message");
+    await act(async () => heldPreview.reject(new Error("preview_message")));
+    expect(screen.getByRole("alert")).toHaveTextContent(GENERIC_ERROR);
     expect(
       screen.getByRole("region", { name: "Bank statement" }),
     ).toBeInTheDocument();
@@ -321,7 +533,7 @@ describe("BankStatementUpload", () => {
 
     doImport.mockResolvedValueOnce(importFixture());
     fireEvent.click(importButton);
-    await screen.findByText("3 new transactions stored, 0 already stored.");
+    await screen.findByText("3 transactions added to Other.");
     expect(
       screen.getByRole("region", { name: "Bank statement" }),
     ).toBeInTheDocument();

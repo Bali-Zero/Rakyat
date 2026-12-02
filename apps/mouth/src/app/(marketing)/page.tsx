@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     absolute: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
   },
   description:
-    "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA company setup, tax compliance. 24/7 AI assistant. Trusted by 5000+ clients since 2020.",
+    "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA setup, tax compliance. 24/7 AI assistant. Trusted by 5000+ clients since 2020.",
   alternates: {
     canonical: "https://balizero.com",
   },

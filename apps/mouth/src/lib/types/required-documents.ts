@@ -68,6 +68,43 @@ export interface CardDocumentsResult {
   documents: CardDocumentOffer[];
 }
 
+/** One answer a closed question of the case accepts. */
+export interface SituationAnswerOption {
+  value: string;
+  label: string;
+}
+
+/** A card row an answer concerns; `also_needs` lists the other questions it waits for. */
+export interface SituationAddRow {
+  document_type: string;
+  label: string;
+  also_needs: string[];
+}
+
+/** A closed question about the case, with what each answer would add to the practice. */
+export interface SituationQuestion {
+  key: string;
+  question: string;
+  fact_of: string;
+  answers: SituationAnswerOption[];
+  value: string | null;
+  source: "proposed" | "confirmed" | null;
+  adds: Record<string, SituationAddRow[]>;
+}
+
+export interface SituationResult {
+  available: boolean;
+  questions: SituationQuestion[];
+}
+
+/** What confirming one answer did: the slots it added and the slots it no longer calls for. */
+export interface SituationAnswerResult {
+  key: string;
+  value: string;
+  added: RequiredDocument[];
+  no_longer_applies: { document_type: string; label: string }[];
+}
+
 /** The new text the client reads for a slot a request created. */
 export interface DocumentRequestTextCorrection {
   client_text: string;

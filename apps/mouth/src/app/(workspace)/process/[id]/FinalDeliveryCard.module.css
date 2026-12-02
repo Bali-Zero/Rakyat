@@ -80,6 +80,26 @@
   gap: 0.5rem;
   padding: 0.8rem 1rem;
 }
+.files {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+}
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+.files li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.confirm {
+  display: inline-flex;
+  gap: 0.75rem;
+}
 .hint {
   color: var(--bz-text-2);
   font-size: 0.75rem;

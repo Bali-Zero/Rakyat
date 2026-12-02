@@ -9,7 +9,7 @@ import AccountingPage from "../page";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { importFixture, inboxItem, previewFixture } from "./fixtures";
 
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
@@ -68,7 +68,7 @@ beforeEach(() => {
 describe("AccountingPage Done today", () => {
   it("the cashout view has no Done tab and opening it sends no new done load", async () => {
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByText("No cashout rows yet.")).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("AccountingPage Done today", () => {
     expect(
       await screen.findByRole("tab", { name: /^done today/i }),
     ).toHaveTextContent("0");
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
   });
 
@@ -89,7 +89,7 @@ describe("AccountingPage Done today", () => {
     api.previewBankStatement.mockResolvedValue(previewFixture());
     api.importBankStatement.mockResolvedValue(importFixture());
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     await screen.findByRole("tab", { name: /^done today/i });
     const doneCalls = api.getDoneToday.mock.calls.length;
     const summaryCalls = api.getSummary.mock.calls.length;
@@ -100,7 +100,7 @@ describe("AccountingPage Done today", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
-    await screen.findByText(/new transactions stored/);
+    await screen.findByText(/transactions added to/);
     await vi.waitFor(() => {
       expect(api.getDoneToday.mock.calls.length).toBe(doneCalls + 1);
       expect(api.getSummary.mock.calls.length).toBe(summaryCalls + 1);
@@ -128,7 +128,7 @@ describe("AccountingPage Done today", () => {
   const toUndo = async () => {
     api.getDoneToday.mockResolvedValue(confirmedToday);
     render(<AccountingPage />);
-    await screen.findByText("CONTOH TRANSFER");
+    await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByTestId("cc-tab-done"));
     fireEvent.click(await screen.findByTestId("done-today-undo-5"));
     fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
@@ -165,11 +165,11 @@ describe("AccountingPage Done today", () => {
     );
     await toUndo();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "confirmed before today",
+      "This was done on an earlier day, so it can't be undone here. Ask Zero.",
     );
     expect(toast.error).toHaveBeenCalledWith(
       "Undo failed",
-      "bank transaction 5 was confirmed before today: it cannot be undone",
+      "This was done on an earlier day, so it can't be undone here. Ask Zero.",
     );
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(1);

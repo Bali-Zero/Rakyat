@@ -270,12 +270,19 @@ async def test_a1_a_practice_that_exists_no_more_is_refused_by_name(db) -> None:
     await _expect_refusal(conn, _link(conn, txid, pid, iid), f"practice {pid} not found")
 
 
-# the ceiling: this transfer plus what is attached may exceed the invoice by at most 1,000
+# the ceiling: this transfer plus what is attached may exceed the invoice by at most the FX band
+# (2% of the invoice, 80,000 on a 4,000,000 invoice)
 
 
 @pytest.mark.parametrize(
     ("amount", "ok"),
-    [(4_001_000, True), (4_001_001, False), (4_000_000, True), (1, True)],
+    [
+        (4_080_000, True),
+        (4_080_001, False),
+        (4_001_000, True),
+        (4_000_000, True),
+        (1, True),
+    ],
 )
 async def test_a1_the_ceiling_at_its_boundary(db, amount, ok) -> None:
     conn, _ = db
@@ -291,14 +298,14 @@ async def test_a1_the_ceiling_at_its_boundary(db, amount, ok) -> None:
         )
 
 
-async def test_a1_the_ceiling_counts_what_is_attached_sum_exactly_plus_1000_or_plus_1001(
+async def test_a1_the_ceiling_counts_what_is_attached_sum_exactly_plus_the_band_or_plus_one(
     db,
 ) -> None:
     conn, _ = db
     pid, iid = await _practice(conn, "paid")
     await _bank(conn, status="manual", practice=pid, invoice=iid, amount=1_500_000)
-    exact = await _bank(conn, amount=2_501_000)  # 1,500,000 + 2,501,000 = 4,001,000: at the limit
-    over = await _bank(conn, amount=2_501_001)
+    exact = await _bank(conn, amount=2_580_000)  # 1,500,000 + 2,580,000 = 4,080,000: at the limit
+    over = await _bank(conn, amount=2_580_001)
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -317,6 +324,77 @@ async def test_a1_a_second_transfer_for_a_fully_attached_invoice_is_refused(db) 
         _link(conn, second, pid, iid),
         f"bank transaction {second} would exceed the amount of invoice {iid}",
     )
+
+
+@pytest.mark.parametrize(
+    ("first_full", "fallback", "applied"),
+    [(True, False, False), (False, False, False), (True, True, False), (False, False, True)],
+    ids=["already-linked", "unattached", "next-free-invoice", "partly-applied"],
+)
+async def test_inbox_suggests_only_a_linkable_recorded_invoice(
+    db, monkeypatch, first_full, fallback, applied
+):
+    from dataclasses import replace
+    from unittest.mock import MagicMock
+
+    from backend.app.routers.accounting import companies, reconciliation_inbox
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    conn, _ = db
+    account = "000000000000001"
+    entity = replace(ENTITIES[DEFAULT_ENTITY_KEY], bank_account_number=account)
+    monkeypatch.setitem(ENTITIES, DEFAULT_ENTITY_KEY, entity)
+    await conn.execute(
+        "INSERT INTO bank_statements (source_format, account_number) VALUES ('csv', $1)", account
+    )
+    issued = datetime(2026, 6, 24, tzinfo=timezone.utc)
+    pid, first = await _typed_practice(conn, "paid", type_name=None, number="INV-A", issued=issued)
+    if first_full:
+        await _link(conn, await _bank(conn), pid, first)
+    expected = None if first_full or applied else first
+    if fallback:
+        _, expected = await _typed_practice(
+            conn, "paid", type_name=None, number="INV-B", issued=issued
+        )
+    transfer = await _bank(conn, amount=5_000_000 if applied else 4_000_000)
+    if applied:
+        # 1,000,000 of the transfer is confirmed on another case: what is left fits the paid
+        # invoice exactly, yet the link refuses a transfer with a standing confirmation.
+        other, bill = await _practice(conn, "unpaid", 1_000_000)
+        await confirm_payment(
+            conn,
+            bank_txn_id=transfer,
+            practice_id=other,
+            invoice_id=bill,
+            amount_applied_idr=1_000_000,
+            new_status="paid",
+            confirmed_by=WHO,
+            margin_idr=1_000_000,
+            movement_date=date(2026, 6, 25),
+        )
+        await _expect_refusal(
+            conn,
+            _link(conn, transfer, pid, first),
+            f"bank transaction {transfer} has confirmations: undo its confirmations first",
+        )
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    admin = {"role": "admin", "email": WHO}
+
+    async with conn.transaction(readonly=True):
+        rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
+        counters = await companies(db_pool=pool, current_user=admin)
+
+    (row,) = rows
+    assert (row["txn_id"], row["company_key"]) == (transfer, DEFAULT_ENTITY_KEY)
+    assert row["open_candidates"] == row["open_strong"] == 0
+    assert row["recorded_candidates"] == row["recorded_strong"] == (2 if fallback else 1)
+    if expected is None:
+        assert (row["light"], row["suggestion"]) == ("yellow", None)
+    else:
+        assert row["light"] == "recorded" and row["suggestion"]["invoice_id"] == expected
+    company = next(c for c in counters if c["key"] == DEFAULT_ENTITY_KEY)
+    assert company["to_reconcile"] == len(rows) == 1
 
 
 async def test_a1_two_part_transfers_are_accepted(db) -> None:
@@ -402,8 +480,8 @@ async def test_a1_the_invoice_amount_is_compared_exactly_in_numeric_cents(db) ->
     await conn.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15,2)")
     pid, iid = await _practice(conn, "paid", amount=3_999_999)
     await conn.execute("UPDATE invoices SET amount_idr = 3000000.50 WHERE id = $1", iid)
-    ok = await _bank(conn, amount=3_001_000)  # 3,000,000.50 + 1,000 = 3,001,000.50 >= 3,001,000
-    over = await _bank(conn, amount=3_001_001)  # above by 0.50
+    ok = await _bank(conn, amount=3_060_000)  # 3,000,000.50 + 60,000 = 3,060,000.50 >= 3,060,000
+    over = await _bank(conn, amount=3_060_001)  # above by 0.50
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -1099,6 +1177,88 @@ async def test_a2_a_successful_ignore_never_logs_the_reason(db, caplog) -> None:
     assert await conn.fetchval("SELECT note FROM reconciliation_log") == SENTINEL
 
 
+async def test_link_outcome_reports_the_excess_over_the_allowed_ceiling_and_the_money_attached(
+    db,
+) -> None:
+    """Invoice 1,000,000 with 500,000 attached: the ceiling is 1,020,000 (2% band), so a transfer
+    of 1,000,000 passes it by 480,000 (not by 500,000, which is the excess over the invoice); the
+    edges of the band are exact."""
+    from backend.services.accounting.reconcile_service import link_outcome
+
+    conn, _ = db
+    pid, iid = await _practice(conn, "paid", amount=1_000_000)
+    await _link(conn, await _bank(conn, amount=500_000), pid, iid)
+
+    over = await link_outcome(conn, invoice_id=iid, practice_id=pid, transfer_idr=1_000_000)
+    assert (over.allowed, over.excess_idr) == (False, 480_000)
+    assert (over.attached_idr, over.cash_idr) == (500_000, 0)
+
+    edge = await link_outcome(conn, invoice_id=iid, practice_id=pid, transfer_idr=520_000)
+    assert edge.allowed and edge.excess_idr is None
+    past = await link_outcome(conn, invoice_id=iid, practice_id=pid, transfer_idr=520_001)
+    assert (past.allowed, past.excess_idr) == (False, 1)
+
+
+async def test_the_list_is_one_statement_and_a_newest_row_that_is_not_an_ignore_gives_no_note(
+    db,
+) -> None:
+    from backend.services.accounting.cashout_service import list_bank_transactions
+    from backend.services.accounting.reconcile_service import REOPEN_NOTE
+
+    conn, _ = db
+    txid = await _bank(conn)
+    await ignore_transaction(conn, bank_txn_id=txid, reason="bunga bank", ignored_by=WHO)
+
+    calls: list[str] = []
+
+    class Spy:
+        async def fetch(self, sql, *args):
+            calls.append(sql)
+            return await conn.fetch(sql, *args)
+
+    rows = await list_bank_transactions(Spy(), reconciled_status="ignored")
+    assert len(calls) == 1  # rows and notes share one statement, so one snapshot
+    assert [r["ignore_note"] for r in rows] == ["bunga bank"]
+
+    # a status that still reads ignored while the newest log row is another action's: no note
+    await conn.execute(
+        "INSERT INTO reconciliation_log (bank_txn_id, confirmed_by, confirmed_at, amount_applied_idr, note)"
+        " VALUES ($1, $2, now(), 0, $3)",
+        txid,
+        WHO,
+        REOPEN_NOTE,
+    )
+    rows = await list_bank_transactions(Spy(), reconciled_status="ignored")
+    assert [r["ignore_note"] for r in rows] == [None]
+
+
+async def test_the_linked_and_ignored_list_carries_the_latest_ignore_reason_only_for_ignored(
+    db,
+) -> None:
+    from backend.services.accounting.cashout_service import list_bank_transactions
+
+    conn, _ = db
+    ignored = await _bank(conn)
+    other = await _bank(conn)
+    await ignore_transaction(
+        conn, bank_txn_id=ignored, reason="bunga bank, bukan klien", ignored_by=WHO
+    )
+    await ignore_transaction(
+        conn, bank_txn_id=other, reason="pindah antar rekening", ignored_by=WHO
+    )
+    await reopen_transaction(conn, bank_txn_id=other, reopened_by=WHO)
+    await ignore_transaction(conn, bank_txn_id=other, reason="refund pelanggan", ignored_by=WHO)
+    by_id = {r["id"]: r for r in await list_bank_transactions(conn, reconciled_status="ignored")}
+    assert by_id[ignored]["ignore_note"] == "bunga bank, bukan klien"
+    assert by_id[other]["ignore_note"] == "refund pelanggan"
+    await reopen_transaction(conn, bank_txn_id=ignored, reopened_by=WHO)
+    unmatched = {
+        r["id"]: r
+        for r in await list_bank_transactions(conn, reconciled_status="unmatched")
+    }
+    assert unmatched[ignored]["ignore_note"] is None
+
+
 async def test_the_open_pool_includes_a_practice_with_a_null_payment_status(db) -> None:
     """The real SQL of the two pools: NULL status is open, `paid` is recorded, nothing is in both."""
     from backend.app.routers.accounting import _fetch_invoice_pool
@@ -1129,6 +1289,30 @@ async def test_a_non_finite_invoice_amount_becomes_zero_in_the_pool(db) -> None:
     assert got == {ids[0]: 0, ids[1]: 1234}
 
 
+async def test_a_cancelled_case_is_not_proposed_for_a_new_payment(db) -> None:
+    """An invoice of a cancelled case is not an open invoice. In production on 2026-12-02, 120 of
+    the 220 unpaid invoices belonged to cancelled cases and were offered as candidates. A
+    cancelled case that was paid stays in the recorded pool: its payment can still be linked."""
+    from backend.app.routers.accounting import _fetch_invoice_pool
+
+    conn, _ = db
+    _pl, i_live = await _practice(conn, "unpaid")
+    p_gone, i_gone = await _practice(conn, "unpaid")
+    p_none, i_none = await _practice(conn, "partial")
+    p_paid, i_paid = await _practice(conn, "paid")
+    await conn.execute(
+        "UPDATE practices SET status = 'cancelled' WHERE id = ANY($1)", [p_gone, p_paid]
+    )
+    await conn.execute("UPDATE practices SET status = NULL WHERE id = $1", p_none)
+
+    open_ids = {i.invoice_id for i in await _fetch_invoice_pool(conn, recorded=False)}
+    recorded_ids = {i.invoice_id for i in await _fetch_invoice_pool(conn, recorded=True)}
+
+    assert open_ids == {i_live, i_none}
+    assert i_gone not in open_ids | recorded_ids
+    assert recorded_ids == {i_paid}
+
+
 # ── A1 ATTACHED: a payment confirmed without naming its invoice counts too ────────────────
 
 
@@ -1137,8 +1321,8 @@ async def test_a1_attached_by_practice_when_the_matched_invoice_is_null(db, stat
     conn, _ = db
     pid, iid = await _practice(conn, "paid")
     await _bank(conn, status=status, practice=pid, invoice=None, amount=1_500_000)
-    exact = await _bank(conn, amount=2_501_000)  # 1,500,000 + 2,501,000 = 4,001,000
-    over = await _bank(conn, amount=2_501_001)
+    exact = await _bank(conn, amount=2_580_000)  # 1,500,000 + 2,580,000 = 4,080,000
+    over = await _bank(conn, amount=2_580_001)
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -1188,8 +1372,8 @@ async def test_a1_the_ceiling_compares_with_the_exact_amount_cents_included(db) 
     await conn.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15,2)")
     pid, iid = await _practice(conn, "paid")
     await conn.execute("UPDATE invoices SET amount_idr = 4000000.99 WHERE id = $1", iid)
-    ok = await _bank(conn, amount=4_001_000)
-    over = await _bank(conn, amount=4_001_001)
+    ok = await _bank(conn, amount=4_080_000)
+    over = await _bank(conn, amount=4_080_001)
     await _expect_refusal(
         conn,
         _link(conn, over, pid, iid),
@@ -1521,3 +1705,71 @@ async def test_recorded_payment_uses_only_the_company_selected_for_that_case(db)
     await conn.execute("UPDATE practices SET invoice_company_id=$2 WHERE id=$1", pid, company)
     (invoice,) = await _fetch_invoice_pool(conn, recorded=True)
     assert (invoice.invoice_id, invoice.bill_to_company) == (iid, "PT Example Workshop")
+
+
+async def test_invoice_search_reads_open_invoices_across_companies_with_receiver_first(db):
+    from unittest.mock import MagicMock
+
+    from fastapi import HTTPException
+
+    from backend.app.routers.accounting import invoice_search
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    conn, _ = db
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    admin = {"role": "admin", "email": "admin@example.test"}
+    txn = await _bank(conn)
+    debit = await _bank(conn, direction="debit")
+    closed = await _bank(conn, status="ignored")
+    company = await conn.fetchval(
+        "INSERT INTO companies (company_name) VALUES ('Klien Example Orchard') RETURNING id"
+    )
+    pid, wanted = await _practice(conn, "unpaid")
+    await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
+    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
+    await _practice(conn, "paid")
+    foreign_key = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
+    _, foreign = await _practice(conn, "unpaid")
+    _, paid = await _practice(conn, "paid")
+    cancelled_pid, cancelled = await _practice(conn, "unpaid")
+    await conn.execute("UPDATE practices SET status='cancelled' WHERE id=$1", cancelled_pid)
+    await conn.execute(
+        "UPDATE invoices SET issuer_entity_key=$1, invoice_number='INV-EXAMPLE' WHERE id=ANY($2::int[])",
+        foreign_key,
+        [foreign, paid, cancelled],
+    )
+    _, settled = await _practice(conn, "partial")
+    await conn.execute("UPDATE invoices SET paid_amount_idr=amount_idr WHERE id=$1", settled)
+    others = []
+    for day in range(1, 23):
+        _, iid = await _practice(conn, "unpaid")
+        await conn.execute(
+            "UPDATE invoices SET generated_at=$1 WHERE id=$2",
+            datetime(2026, 1, day, tzinfo=timezone.utc),
+            iid,
+        )
+        others.append(iid)
+    await conn.execute("UPDATE invoices SET generated_at='2025-01-01' WHERE id=$1", wanted)
+
+    async with conn.transaction(readonly=True):
+        for q in ["oRCharD", "inv-202611", "01545", "20261101545"]:
+            result = await invoice_search(txn, q, pool, admin)
+            assert [row["invoice_id"] for row in result["results"]] == [wanted]
+        result = await invoice_search(txn, " klien ", pool, admin)
+        assert [row["invoice_id"] for row in result["results"]] == [wanted, *others[::-1][:19]]
+        assert result["more"] == 4
+        result = await invoice_search(txn, "INV-EXAMPLE", pool, admin)
+        assert [
+            (r["invoice_id"], r["issuer_company_name"], r["other_company"])
+            for r in result["results"]
+        ] == [(foreign, ENTITIES[foreign_key].company_name, True)]
+        for tx, q, status in [
+            (txn, " a ", 422),
+            (debit, "ab", 422),
+            (closed, "ab", 422),
+            (-1, "ab", 404),
+        ]:
+            with pytest.raises(HTTPException) as exc:
+                await invoice_search(tx, q, pool, admin)
+            assert exc.value.status_code == status

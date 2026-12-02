@@ -55,7 +55,7 @@ class BankTransaction(SQLModel, table=True):
     direction: str  # credit (in) | debit (out)
     running_balance_idr: int | None = Field(default=None, sa_column=Column("running_balance_idr", BigInteger))
     bank_account_id: str | None = Field(default=None)
-    reconciled_status: str = Field(default="unmatched")  # unmatched | matched | manual | ignored
+    reconciled_status: str = Field(default="unmatched")  # unmatched | matched | manual | ignored | set_aside
     matched_practice_id: int | None = Field(default=None, foreign_key="practices.id")
     matched_invoice_id: int | None = Field(default=None, sa_column=Column("matched_invoice_id", BigInteger))
     raw_row: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))

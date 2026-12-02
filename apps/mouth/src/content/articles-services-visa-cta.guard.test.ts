@@ -21,6 +21,12 @@ const ARTICLES = [
   "immigration/director-vs-employee-kitas.mdx",
   "immigration/e31b-spouse-dependent-kitas-guide.mdx",
   "immigration/golden-visa-indonesia-complete-guide.mdx",
+  // Five spouse, child, family and investor KITAS guides (Ahrefs gap, 2 Dec 2026).
+  "immigration/e31a-spouse-visa-married-expats-can-work-in-indonesia-without-a-sponsor.mdx",
+  "immigration/e31e-child-dependent-kitas-guide.mdx",
+  "immigration/family-reunification-indonesia.mdx",
+  "immigration/indonesia-family-kitas-2026-what-spouses-and-dependents-must-know.mdx",
+  "immigration/from-c12-to-e28a-indonesias-investor-kitas-pathway-for-pt-pma-shareholders.mdx",
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/visa)";

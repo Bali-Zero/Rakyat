@@ -85,42 +85,55 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/it/property/buying-property-bali-foreigners-guide"
 ogImage: "/static/insights/property/bali-property-guide.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "da302c8177c70506ea208b5cc76cd05116eb217003a40e5a20b9ae026716e27b"
+source_sha256: "f3cf138bfc10e3c02213c7481969e57261d1d8b258f76bef770c0eb023b4f40f"
 ---
 
-# Acquistare Immobili a Bali: Cosa gli Esteri Possono (e Non Possono) Fare
+import {
+  DecisionTree,
+  Calculator,
+  ComparisonTable,
+  JourneyMap,
+  Checklist,
+  InfoCard,
+  GlossaryTerm,
+  ConfidenceMeter,
+  AskZantara,
+  LegalDecoder,
+} from "@/components/insights/interactive";
 
-Iniziamo con la dura verità: **gli stranieri non possono possedere il suolo libero (freehold land) in Indonesia**. Questo vale anche per Bali. Nessuna eccezione, nessun aggiramento legale e privo di rischi.
+# Acquistare Proprietà a Bali: Cosa Possono (e Non Possono) Fare gli Stranieri
 
-Ma questo non significa che gli stranieri non possano investire nell'immobiliare indonesiano. Esistono percorsi legittimi—ognuno con i suoi compromessi. Questa guida spiega le tue opzioni in modo onesto, coprendo i rischi che la maggior parte degli agenti non ti dirà.
+Partiamo dalla dura verità: **gli stranieri non possono possedere terreni in piena proprietà in Indonesia**. Questo vale anche per Bali. Nessuna eccezione, nessuna scorciatoia che sia pienamente legale e priva di rischi.
+
+Ma questo non significa che gli stranieri non possano investire nel settore immobiliare indonesiano. Esistono percorsi legittimi, ciascuno con i propri compromessi. Questa guida illustra le opzioni con onestà, trattando i rischi di cui la maggior parte degli agenti non vi parlerà.
 
 <ConfidenceMeter
   title="Information Confidence"
   items={[
     {
-      label: "Tipi di Diritti sul Suolo",
+      label: "Land Rights Types",
       confidence: 98,
-      source: "Legge Agraria (UUPA) & PP 18/2021",
+      source: "Agrarian Law (UUPA) & PP 18/2021",
     },
     {
-      label: "Regole sulla Proprietà Estera",
+      label: "Foreign Ownership Rules",
       confidence: 97,
-      source: "Regolamenti Governativi 2024",
+      source: "Government Regulations 2024",
     },
     {
-      label: "Regoli PT PMA sugli Immobili",
+      label: "PT PMA Property Rules",
       confidence: 93,
-      source: "BKPM & Regolamenti sugli Investimenti",
+      source: "BKPM & Investment Regulations",
     },
     {
-      label: "Pratiche di Locazione",
+      label: "Leasehold Practices",
       confidence: 88,
-      source: "Pratiche di mercato + input del notaio",
+      source: "Market practices + notary input",
     },
     {
-      label: "Prezzi Attuali di Mercato",
+      label: "Current Market Prices",
       confidence: 75,
-      source: "Dati di mercato, variano per area",
+      source: "Market data, varies by area",
     },
   ]}
 />
@@ -129,40 +142,40 @@ Ma questo non significa che gli stranieri non possano investire nell'immobiliare
 
 ## La Verità Fondamentale
 
-<InfoCard variant="error" title="Fatto Legale Critico">
-Secondo la Legge Agraria Indonesiana (UUPA 1960), solo i cittadini indonesiani possono detenere **Hak Milik** (proprietà freehold) del suolo.
+<InfoCard variant="error" title="Critical Legal Fact">
+Ai sensi della Legge Agraria indonesiana (UUPA 1960), solo i cittadini indonesiani possono detenere il **Hak Milik** (proprietà fondiaria piena) di un terreno.
 
-Questo non è una regola che può essere aggirata con strutture legali astute. Qualsiasi accordo che affermi di dare a uno straniero un "freehold effettivo" opera in una zona grigia legale con rischi significativi.
+Non si tratta di una regola aggirabile mediante strutture legali ingegnose. Qualsiasi accordo che affermi di conferire a uno straniero una “piena proprietà effettiva” opera in una zona grigia legale con rischi significativi.
 
 </InfoCard>
 
-Comprendere questa base è essenziale prima di esplorare le tue opzioni.
+Comprendere questo principio è essenziale prima di esaminare le vostre opzioni.
 
 ---
 
-## Comprendere i Diritti sul Suolo Indonesiano
+## Comprendere i Diritti Fondiari Indonesiani
 
 <LegalDecoder
-  title="Tipi di Titoli Immobiliari Indonesiani"
+  title="Indonesian Land Title Types"
   documentRef="UU 5/1960 (UUPA) & PP 18/2021"
   documentType="UU"
   status="active"
-  summary="L'Indonesia ha diversi tipi di diritti sul suolo con regole di proprietà, durate e trasferibilità diverse."
+  summary="Indonesia has multiple land right types with different ownership rules, durations, and transferability."
   sections={[
     {
       id: "hak-milik",
       original:
         "Hak milik adalah hak turun-temurun, terkuat dan terpenuh yang dapat dipunyai orang atas tanah.",
       explanation:
-        "Hak Milik è la piena proprietà freehold—the diritto sul suolo più forte in Indonesia. È ereditario, perpetuo e dà il controllo completo del suolo. Solo i cittadini indonesiani possono detenere Hak Milik.",
+        "Hak Milik is full freehold ownership—the strongest land right in Indonesia. It's hereditary, perpetual, and gives complete control over the land. Only Indonesian citizens can hold Hak Milik.",
       keyPoints: [
-        "Diritto sul suolo più forte e completo",
-        "Perpetuo (nessuna scadenza)",
-        "Ereditario (passa agli eredi)",
-        "Solo per cittadini indonesiani",
+        "Strongest and most complete land right",
+        "Perpetual (no expiration)",
+        "Hereditary (passes to heirs)",
+        "Indonesian citizens ONLY",
       ],
       impact:
-        "Come straniero, non puoi possedere direttamente Hak Milik. Qualsiasi struttura che afferma di darti Hak Milik è problematica dal punto di vista legale.",
+        "As a foreigner, you cannot own Hak Milik directly. Any structure claiming to give you Hak Milik is legally problematic.",
       severity: "high",
       reference: "UUPA Pasal 20-27",
     },
@@ -171,15 +184,15 @@ Comprendere questa base è essenziale prima di esplorare le tue opzioni.
       original:
         "Hak pakai adalah hak untuk menggunakan dan/atau memungut hasil dari tanah yang dikuasai langsung oleh Negara atau tanah milik orang lain.",
       explanation:
-        "Hak Pakai (Diritto di Uso) è il modo legale primario per gli stranieri di detenere diritti sulla proprietà in Indonesia. Concede il diritto di utilizzare e godere dei benefici del suolo per un periodo specificato.",
+        "Hak Pakai (Right to Use) is the primary legal way for foreigners to hold property rights in Indonesia. It grants the right to use and enjoy benefits from land for a specified period.",
       keyPoints: [
-        "Disponibile per stranieri con visto valido",
-        "Termino iniziale: 30 anni",
-        "Estendibile: +20 anni, poi +30 anni (totale 80 anni)",
-        "Può essere ipotecato e trasferito",
+        "Available to foreigners with valid visa",
+        "Initial term: 30 years",
+        "Extendable: +20 years, then +30 years (80 years total)",
+        "Can be mortgaged and transferred",
       ],
       impact:
-        "Questo è il tuo principale percorso legale. Hak Pakai dà veri diritti sulla proprietà, anche se non freehold.",
+        "This is your main legal pathway. Hak Pakai gives real property rights, though not freehold.",
       severity: "medium",
       reference: "PP 18/2021",
     },
@@ -188,15 +201,15 @@ Comprendere questa base è essenziale prima di esplorare le tue opzioni.
       original:
         "Hak sewa adalah hak mempergunakan tanah milik orang lain dengan membayar uang sewa.",
       explanation:
-        "Hak Sewa (Locazione) è un diritto contrattuale di utilizzare il suolo di qualcun altro per un periodo specificato. Il proprietario del suolo mantiene Hak Milik; tu hai solo un contratto di affitto.",
+        "Hak Sewa (Leasehold) is a contractual right to use someone else's land for a specified period. The landowner retains Hak Milik; you only have a rental agreement.",
       keyPoints: [
-        "Solo accordo contrattuale",
-        "Il proprietario del suolo mantiene Hak Milik",
-        "Termini tipici: 25-30 anni",
-        "Può essere esteso per accordo",
+        "Contractual arrangement only",
+        "Landowner keeps Hak Milik",
+        "Typical terms: 25-30 years",
+        "Can be extended by agreement",
       ],
       impact:
-        "La locazione è comune per le ville ma dà diritti più deboli rispetto a Hak Pakai. I tuoi diritti dipendono interamente dal contratto.",
+        "Leasehold is common for villas but gives weaker rights than Hak Pakai. Your rights depend entirely on the contract.",
       severity: "medium",
       reference: "UUPA Pasal 44-45",
     },
@@ -205,15 +218,15 @@ Comprendere questa base è essenziale prima di esplorare le tue opzioni.
       original:
         "Hak guna bangunan adalah hak untuk mendirikan dan mempunyai bangunan-bangunan atas tanah yang bukan miliknya sendiri.",
       explanation:
-        "HGB (Diritto di Costruzione) ti permette di costruire e possedere edifici su suolo che non possiedi interamente. È comunemente detenuto da società (incluso PT PMA) per progetti di sviluppo.",
+        "HGB (Building Rights) allows you to construct and own buildings on land you don't own outright. It's commonly held by companies (including PT PMA) for development projects.",
       keyPoints: [
-        "Diritto di costruire e possedere strutture",
-        "Termino iniziale: 30 anni",
-        "Estendibile: +20 anni, poi +30 anni",
-        "Disponibile a società PT PMA",
+        "Right to build and own structures",
+        "Initial term: 30 years",
+        "Extendable: +20 years, then +30 years",
+        "Available to PT PMA companies",
       ],
       impact:
-        "PT PMA tipicamente detiene HGB per investimenti immobiliari. L'edificio è tuo; il suolo ha solo diritti di utilizzo.",
+        "PT PMA typically holds HGB for property investments. The building is yours; the land has usage rights only.",
       severity: "medium",
       reference: "UUPA Pasal 35-40",
     },
@@ -222,310 +235,310 @@ Comprendere questa base è essenziale prima di esplorare le tue opzioni.
 
 ---
 
-## Le Tue Opzioni Legali
+## Le Vostre Opzioni Legali
 
 <DecisionTree
-  title="Trova il Tuo Percorso Immobiliare"
-  description="Scopri la migliore struttura legale per il tuo investimento immobiliare a Bali"
+  title="Find Your Property Pathway"
+  description="Discover the best legal structure for your Bali property investment"
   nodes={[
     {
       id: "start",
-      question: "Qual è il tuo obiettivo primario?",
+      question: "What is your primary goal?",
       options: [
         {
-          label: "Residenza personale (vivere a Bali)",
+          label: "Personal residence (live in Bali)",
           nextNodeId: "residence-visa",
         },
-        { label: "Investimento (reddito da affitto)", nextNodeId: "investment-type" },
+        { label: "Investment (rental income)", nextNodeId: "investment-type" },
         {
-          label: "Sede aziendale (ufficio/negozio)",
+          label: "Business premises (office/shop)",
           nextNodeId: "business-property",
         },
-        { label: "Progetto di sviluppo", nextNodeId: "development" },
+        { label: "Development project", nextNodeId: "development" },
       ],
     },
     {
       id: "residence-visa",
-      question: "Qual è lo status del visto che hai o pianifichi di ottenere?",
+      question: "What visa status do you have or plan to get?",
       options: [
         {
-          label: "KITAS/KITAP (lavoro, investitore, coniuge)",
+          label: "KITAS/KITAP (work, investor, spouse)",
           nextNodeId: "budget-residence",
         },
         { label: "Second Home Visa", nextNodeId: "budget-residence" },
-        { label: "Visto per Pensionati (55+)", nextNodeId: "budget-residence" },
-        { label: "Solo visto turistico", nextNodeId: "result-lease-tourist" },
+        { label: "Retirement Visa (55+)", nextNodeId: "budget-residence" },
+        { label: "Tourist visa only", nextNodeId: "result-lease-tourist" },
       ],
     },
     {
       id: "budget-residence",
-      question: "Qual è il tuo budget?",
+      question: "What's your budget?",
       options: [
         {
-          label: "Sotto IDR 5 miliardi (~$300k)",
+          label: "Under IDR 5 billion (~$300k)",
           nextNodeId: "result-hp-apartment",
         },
         {
-          label: "IDR 5-15 miliardi ($300k-$1M)",
+          label: "IDR 5-15 billion ($300k-$1M)",
           nextNodeId: "result-hp-house",
         },
-        { label: "Sopra IDR 15 miliardi ($1M+)", nextNodeId: "result-hp-luxury" },
+        { label: "Over IDR 15 billion ($1M+)", nextNodeId: "result-hp-luxury" },
       ],
     },
     {
       id: "investment-type",
-      question: "Che tipo di proprietà immobiliare?",
+      question: "What type of investment property?",
       options: [
-        { label: "Villa singola per affitto", nextNodeId: "investment-scale" },
+        { label: "Single villa for rental", nextNodeId: "investment-scale" },
         {
-          label: "Unità appartamento/condominio",
+          label: "Apartment/condo unit",
           nextNodeId: "result-strata-investment",
         },
         {
-          label: "Molte unità/piccolo sviluppo",
+          label: "Multiple units/small development",
           nextNodeId: "development",
         },
         {
-          label: "Land banking (tenere per rivalutazione)",
+          label: "Land banking (hold for appreciation)",
           nextNodeId: "result-land-warning",
         },
       ],
     },
     {
       id: "investment-scale",
-      question: "Qual è la scala del tuo investimento?",
+      question: "What's your investment scale?",
       options: [
         {
-          label: "Proprietà singola, gestione passiva",
+          label: "Single property, hands-off",
           nextNodeId: "result-lease-villa",
         },
         {
-          label: "Investimento serio, vuoi controllo",
+          label: "Serious investment, want control",
           nextNodeId: "result-pma-villa",
         },
       ],
     },
     {
       id: "business-property",
-      question: "Hai una società PT PMA?",
+      question: "Do you have a PT PMA company?",
       options: [
-        { label: "Sì, ho PT PMA", nextNodeId: "result-pma-commercial" },
+        { label: "Yes, I have PT PMA", nextNodeId: "result-pma-commercial" },
         {
-          label: "No, ma disposto a stabilirne una",
+          label: "No, but willing to establish one",
           nextNodeId: "result-pma-setup",
         },
         {
-          label: "No, preferisco struttura più semplice",
+          label: "No, prefer simpler structure",
           nextNodeId: "result-lease-commercial",
         },
       ],
     },
     {
       id: "development",
-      question: "Che scala di sviluppo?",
+      question: "What scale of development?",
       options: [
-        { label: "Piccolo (2-5 unità)", nextNodeId: "result-pma-small-dev" },
-        { label: "Medio (5-20 unità)", nextNodeId: "result-pma-medium-dev" },
-        { label: "Grande (20+ unità)", nextNodeId: "result-pma-large-dev" },
+        { label: "Small (2-5 units)", nextNodeId: "result-pma-small-dev" },
+        { label: "Medium (5-20 units)", nextNodeId: "result-pma-medium-dev" },
+        { label: "Large (20+ units)", nextNodeId: "result-pma-large-dev" },
       ],
     },
     {
       id: "result-hp-apartment",
       isResult: true,
-      title: "Appartamento Hak Pakai",
-      description: "Acquista un appartamento con titolo stratale Hak Pakai",
+      title: "Hak Pakai Apartment",
+      description: "Purchase an apartment with Hak Pakai strata title",
       recommendation:
-        "Per budget sotto IDR 5B, considera appartamenti in edifici a titolo stratale dove gli stranieri possono detenere Hak Pakai. Si applicano regolamenti sul valore minimo. Questa è la struttura legale più semplice per gli stranieri.",
+        "For budgets under IDR 5B, consider apartments in strata-title buildings where foreigners can hold Hak Pakai. Minimum value regulations apply. This is the simplest legal structure for foreigners.",
       nextSteps: [
-        "Controlla i requisiti di valore minimo per la tua area",
-        "Trova proprietà a titolo stratale",
-        "Verifica la reputazione dello sviluppatore",
-        "Usa un notaio affidabile (PPAT)",
+        "Check minimum value requirements for your area",
+        "Find strata-title properties",
+        "Verify developer reputation",
+        "Use reputable notary (PPAT)",
       ],
     },
     {
       id: "result-hp-house",
       isResult: true,
-      title: "Casa/Villa Hak Pakai",
-      description: "Acquista una casa o villa con titolo Hak Pakai",
+      title: "Hak Pakai House/Villa",
+      description: "Purchase a house or villa with Hak Pakai title",
       recommendation:
-        "Con un KITAS/KITAP valido, Second Home Visa o visto per pensionati, puoi acquistare proprietà su suolo (casa con terreno) su Hak Pakai. Iniziali 30 anni, estendibili a 80 anni totali.",
+        "With a valid KITAS/KITAP, Second Home Visa, or retirement visa, you can purchase landed property (house with land) on Hak Pakai. Initial 30 years, extendable to 80 years total.",
       nextSteps: [
-        "Verifica che la proprietà abbia certificato Hak Milik pulito",
-        "Converti in Hak Pakai al tuo nome",
-        "Diligenza dovuta sullo status del suolo",
-        "Budget per costi di conversione",
+        "Verify property has clean Hak Milik certificate",
+        "Convert to Hak Pakai in your name",
+        "Due diligence on land status",
+        "Budget for conversion costs",
       ],
     },
     {
       id: "result-hp-luxury",
       isResult: true,
-      title: "Proprietà Lusso Hak Pakai",
-      description: "Proprietà high-end con struttura Hak Pakai",
+      title: "Hak Pakai Luxury Property",
+      description: "High-end property with Hak Pakai structure",
       recommendation:
-        "Le proprietà di lusso possono essere detenute su Hak Pakai. Per proprietà sopra IDR 15B, considera se la struttura PT PMA offre ulteriori benefici per la pianificazione patrimoniale o le operazioni di affitto.",
+        "Luxury properties can be held on Hak Pakai. For properties over IDR 15B, consider whether PT PMA structure offers additional benefits for estate planning or rental operations.",
       nextSteps: [
-        "Considera compromessi Hak Pakai vs PT PMA",
-        "Implicazioni per la pianificazione patrimoniale",
-        "Strategia di proprietà multipla",
-        "Strutturazione legale professionale",
+        "Consider Hak Pakai vs PT PMA trade-offs",
+        "Estate planning implications",
+        "Multiple property strategy",
+        "Professional legal structuring",
       ],
     },
     {
       id: "result-lease-tourist",
       isResult: true,
-      title: "Solo Locazione",
-      description: "Senza visto a lungo termine, la locazione è l'unica opzione",
+      title: "Leasehold Only",
+      description: "Without long-term visa, leasehold is your only option",
       recommendation:
-        "Con visto turistico, non puoi detenere Hak Pakai per proprietà residenziale. La locazione (Hak Sewa) è la tua opzione—essenzialmente stai affittando a lungo termine. Questo dà diritti più deboli rispetto alla proprietà.",
+        "On tourist visa, you cannot hold Hak Pakai for residential property. Leasehold (Hak Sewa) is your option—you're essentially renting long-term. This gives weaker rights than ownership.",
       nextSteps: [
-        "Considera di ottenere prima un visto idoneo",
-        "Negozia contratto di affitto forte",
-        "Includi opzioni di rinnovo",
-        "Registra affitto presso ufficio terreni",
+        "Consider getting eligible visa first",
+        "Negotiate strong lease contract",
+        "Include renewal options",
+        "Register lease at land office",
       ],
     },
     {
       id: "result-lease-villa",
       isResult: true,
-      title: "Investimento Villa in Locazione",
-      description: "Locazione a lungo termine su villa per business di affitto",
+      title: "Leasehold Villa Investment",
+      description: "Long-term lease on villa for rental business",
       recommendation:
-        "Per investimento passivo su villa singola, la locazione può funzionare. Affitti il suolo a lungo termine (25-30 anni) e compri/costruisci la villa. Più semplice di PT PMA ma con meno controllo e opzioni di uscita più deboli.",
+        "For hands-off single villa investment, leasehold can work. You lease the land long-term (25-30 years) and either buy/build the villa. Simpler than PT PMA but with less control and weaker exit options.",
       nextSteps: [
-        "Trova suolo Hak Milik con proprietario disponibile",
-        "Negozia affitto iniziale 25-30 anni",
-        "Costruisci su misura o compra esistente",
-        "Contratto forte con diritti di rinnovo",
+        "Find Hak Milik land with willing owner",
+        "Negotiate 25-30 year initial lease",
+        "Build-to-suit or buy existing",
+        "Strong contract with renewal rights",
       ],
     },
     {
       id: "result-pma-villa",
       isResult: true,
-      title: "Investimento Villa PT PMA",
-      description: "Struttura societaria per investimento serio su villa",
+      title: "PT PMA Villa Investment",
+      description: "Corporate structure for serious villa investment",
       recommendation:
-        "PT PMA che detiene HGB è la struttura più robusta per business di investimento su villa. Richiede investimento IDR 10B+ ma dà pieno controllo societario, capacità di operare business di affitto legalmente e percorso di uscita più chiaro.",
+        "PT PMA holding HGB is the most robust structure for villa investment businesses. Requires IDR 10B+ investment but gives full corporate control, ability to operate rental business legally, and clearer exit path.",
       nextSteps: [
-        "Stabilisci PT PMA con KBLI turistico",
-        "Acquista HGB o converti da Hak Milik",
-        "Licenze operative (OSS)",
-        "Setup gestione proprietà",
+        "Establish PT PMA with tourism KBLI",
+        "Acquire HGB or convert from Hak Milik",
+        "Operational licenses (OSS)",
+        "Property management setup",
       ],
     },
     {
       id: "result-strata-investment",
       isResult: true,
-      title: "Investimento a Titolo Stratale",
-      description: "Unità appartamento/condominio per investimento",
+      title: "Strata Title Investment",
+      description: "Apartment/condo unit for investment",
       recommendation:
-        "Gli stranieri possono possedere appartamenti a titolo stratale su Hak Pakai. Buono per investimento passivo con gestione edificio che si occupa di affitti. Si applicano requisiti di valore minimo.",
+        "Foreigners can own strata-title apartments on Hak Pakai. Good for hands-off investment with building management handling rentals. Minimum value requirements apply.",
       nextSteps: [
-        "Ricerca sviluppi a titolo stratale",
-        "Controlla quota proprietà estera",
-        "Revisiona gestione edificio",
-        "Comprendi regolamenti sugli affitti",
+        "Research strata developments",
+        "Check foreign ownership quota",
+        "Review building management",
+        "Understand rental regulations",
       ],
     },
     {
       id: "result-land-warning",
       isResult: true,
-      title: "Land Banking - Alto Rischio",
-      description: "Tenere suolo grezzo per rivalutazione",
+      title: "Land Banking - High Risk",
+      description: "Holding raw land for appreciation",
       recommendation:
-        "Land banking come straniero è estremamente rischioso. Non puoi detenere Hak Milik. Accordi con nomina sono illegali. PT PMA può detenere HGB ma deve mostrare scopo commerciale. Considera questo percorso solo con consulenza legale esperta.",
+        "Land banking as a foreigner is extremely risky. You cannot hold Hak Milik. Nominee arrangements are illegal. PT PMA can hold HGB but must show business purpose. Consider this path only with expert legal guidance.",
       nextSteps: [
-        "Comprendi limitazioni legali",
-        "PT PMA con KBLI sviluppo",
-        "Deve avere piano business genuino",
-        "Strategia ad alto rischio",
+        "Understand legal limitations",
+        "PT PMA with development KBLI",
+        "Must have genuine business plan",
+        "High-risk strategy",
       ],
     },
     {
       id: "result-pma-commercial",
       isResult: true,
-      title: "Proprietà Commerciale PT PMA",
-      description: "Usa PT PMA esistente per sede aziendale",
+      title: "PT PMA Commercial Property",
+      description: "Use existing PT PMA for business premises",
       recommendation:
-        "La tua PT PMA può detenere HGB per proprietà commerciale. Assicurati che i tuoi codici KBLI permettano la proprietà immobiliare. La proprietà dovrebbe essere correlata al tuo scopo aziendale.",
+        "Your PT PMA can hold HGB for commercial property. Ensure your KBLI codes allow property ownership. Property should relate to your business purpose.",
       nextSteps: [
-        "Verifica compatibilità KBLI",
-        "Acquista proprietà HGB",
-        "Registra con OSS",
-        "Considera analisi affitto vs acquisto",
+        "Verify KBLI compatibility",
+        "Acquire HGB property",
+        "Register with OSS",
+        "Consider lease vs buy analysis",
       ],
     },
     {
       id: "result-pma-setup",
       isResult: true,
-      title: "Nuova PT PMA per Immobili",
-      description: "Stabilisci PT PMA per detenere proprietà commerciale",
+      title: "New PT PMA for Property",
+      description: "Establish PT PMA to hold commercial property",
       recommendation:
-        "Se hai bisogno di sede aziendale e non hai PT PMA, stabilirne una ti dà la capacità di detenere HGB. Richiesto investimento minimo IDR 10B.",
+        "If you need business premises and don't have PT PMA, establishing one gives you the ability to hold HGB. Minimum IDR 10B investment required.",
       nextSteps: [
-        "Stabilisci prima PT PMA",
-        "Includi codici KBLI rilevanti",
-        "Poi acquista proprietà su HGB",
-        "Considera conformità continua",
+        "Establish PT PMA first",
+        "Include relevant KBLI codes",
+        "Then acquire property on HGB",
+        "Consider ongoing compliance",
       ],
     },
     {
       id: "result-lease-commercial",
       isResult: true,
-      title: "Locazione Commerciale",
-      description: "Affitta sede aziendale senza PT PMA",
+      title: "Commercial Lease",
+      description: "Lease business premises without PT PMA",
       recommendation:
-        "Se non vuoi complessità PT PMA, affittare spazio commerciale è semplice. Molti stranieri operano così, specialmente per piccole imprese.",
+        "If you don't want PT PMA complexity, leasing commercial space is straightforward. Many foreigners operate this way, especially for smaller businesses.",
       nextSteps: [
-        "Trova spazio commerciale adatto",
-        "Negozia termini affitto",
-        "Considera costi di allestimento",
-        "Controlla zonizzazione/permessi",
+        "Find suitable commercial space",
+        "Negotiate lease terms",
+        "Consider fit-out costs",
+        "Check zoning/permits",
       ],
     },
     {
       id: "result-pma-small-dev",
       isResult: true,
-      title: "Piccolo Sviluppo PT PMA",
-      description: "Progetto sviluppo 2-5 unità",
+      title: "PT PMA Small Development",
+      description: "2-5 unit development project",
       recommendation:
-        "Piccoli sviluppi possono funzionare tramite PT PMA con codici KBLI sviluppo immobiliare. Investimento minimo IDR 10B. Considera JV con proprietario del suolo locale.",
+        "Small developments can work through PT PMA with property development KBLI codes. IDR 10B minimum investment. Consider JV with local landowner.",
       nextSteps: [
-        "Stabilisci PT PMA",
-        "Codici KBLI sviluppo",
-        "Acquista HGB o struttura JV",
-        "Permessi edilizi (PBG)",
-        "Strategia pre-vendite",
+        "Establish PT PMA",
+        "Development KBLI codes",
+        "Acquire HGB or JV structure",
+        "Building permits (PBG)",
+        "Pre-sales strategy",
       ],
     },
     {
       id: "result-pma-medium-dev",
       isResult: true,
-      title: "Sviluppo Medio PT PMA",
-      description: "Progetto sviluppo 5-20 unità",
+      title: "PT PMA Medium Development",
+      description: "5-20 unit development project",
       recommendation:
-        "Sviluppo su scala media richiede solida struttura PT PMA, adeguata capitalizzazione e gestione professionale del progetto. Possono essere richiesti permessi ambientali.",
+        "Medium-scale development requires solid PT PMA structure, adequate capitalization, and professional project management. Environmental permits may be required.",
       nextSteps: [
-        "PT PMA ben capitalizzato",
-        "Consulenti professionali",
-        "Valutazione ambientale",
-        "Pre-vendite e finanziamento",
-        "Gestione costruzione",
+        "Well-capitalized PT PMA",
+        "Professional advisors",
+        "Environmental assessment",
+        "Pre-sales and financing",
+        "Construction management",
       ],
     },
     {
       id: "result-pma-large-dev",
       isResult: true,
-      title: "Grande Sviluppo PT PMA",
-      description: "Progetto sviluppo 20+ unità",
+      title: "PT PMA Large Development",
+      description: "20+ unit development project",
       recommendation:
-        "Grandi sviluppi richiedono capitale significativo, strutture istituzionali e spesso partnership locali. Studi ambientali AMDAL richiesti. Considera JV con sviluppatore consolidato.",
+        "Large developments need significant capital, institutional-grade structures, and often local partnerships. AMDAL environmental studies required. Consider JV with established developer.",
       nextSteps: [
-        "Capitalizzazione PT PMA importante",
-        "JV con sviluppatore locale",
-        "Studi ambientali completi",
-        "Finanziamento progetto",
-        "Strutturazione legale e fiscale",
+        "Major PT PMA capitalization",
+        "JV with local developer",
+        "Full environmental studies",
+        "Project financing",
+        "Legal and tax structuring",
       ],
     },
   ]}
@@ -533,282 +546,282 @@ Comprendere questa base è essenziale prima di esplorare le tue opzioni.
 
 ---
 
-## Opzione 1: Hak Pakai (Diritto di Uso)
+## Opzione 1: Hak Pakai (Diritto d'Uso)
 
 <GlossaryTerm
   term="Hak Pakai"
-  definition="Diritto di Uso - Un diritto sul suolo che permette agli stranieri di utilizzare e godere del suolo per scopi residenziali fino a 80 anni."
+  definition="Right to Use - A land right that allows foreigners to use and enjoy land for residential purposes for up to 80 years."
   indonesian="Hak Pakai"
   relatedTerms={["Hak Milik", "HGB", "PPAT"]}
 >
   Hak Pakai
 </GlossaryTerm>
-è il **modo più legittimo** per gli stranieri di detenere diritti sulla proprietà in
+è il modo **più legittimo** per gli stranieri di detenere diritti immobiliari in
 Indonesia.
 
-### Chi può ottenere Hak Pakai?
+### Chi Può Ottenere il Hak Pakai?
 
 Stranieri con:
 
-- KITAS (lavoro, investitore, coniuge, pensionato)
+- KITAS (lavoro, investitore, coniuge, pensionamento)
 - KITAP (residente permanente)
-- Second Home Visa (primo rilascio 5 anni, rinnovabile fino a 10 anni cumulativi)
+- Second Home Visa (primo rilascio di 5 anni, rinnovabile fino a 10 anni complessivi)
 - Status diplomatico/consolare
 
 ### Come Funziona
 
-1. **Trova proprietà** con certificato Hak Milik pulito
-2. **Negozia acquisto** con proprietario
-3. **Converti** da Hak Milik a Hak Pakai (proprietario rilascia Hak Milik; tu ricevi Hak Pakai)
-4. **Registra** presso Ufficio Terreni locale (BPN)
+1. **Trovare una proprietà** con certificato Hak Milik privo di problemi
+2. **Negoziare l'acquisto** con il proprietario
+3. **Convertire** da Hak Milik a Hak Pakai (il proprietario del terreno rinuncia al Hak Milik; voi ricevete il Hak Pakai)
+4. **Registrare** presso l'Ufficio Fondiario locale (BPN)
 
 <ComparisonTable
-  title="Termini Hak Pakai"
-  description="Durata e regole di estensione per Hak Pakai"
+  title="Hak Pakai Terms"
+  description="Duration and extension rules for Hak Pakai"
   items={[
     {
-      name: "Termino Iniziale",
+      name: "Initial Term",
       values: {
-        Durata: "30 anni",
-        Requisiti: "Visto valido, valori min. proprietà",
-        Processo: "Registrazione presso BPN",
+        Duration: "30 years",
+        Requirements: "Valid visa, property min. values",
+        Process: "Registration at BPN",
       },
     },
     {
-      name: "Prima Estensione",
+      name: "First Extension",
       values: {
-        Durata: "+20 anni",
-        Requisiti: "Visto valido, suolo ancora in uso",
-        Processo: "Richiedi prima scadenza",
+        Duration: "+20 years",
+        Requirements: "Valid visa, land still in use",
+        Process: "Apply before expiry",
       },
     },
     {
-      name: "Seconda Estensione",
+      name: "Second Extension",
       values: {
-        Durata: "+30 anni",
-        Requisiti: "Visto valido, suolo ancora in uso",
-        Processo: "Richiedi prima scadenza",
+        Duration: "+30 years",
+        Requirements: "Valid visa, land still in use",
+        Process: "Apply before expiry",
       },
     },
     {
-      name: "Totale Massimo",
+      name: "Total Maximum",
       values: {
-        Durata: "80 anni",
-        Requisiti: "Devi mantenere status visto valido",
-        Processo: "Molte estensioni",
+        Duration: "80 years",
+        Requirements: "Must maintain valid visa status",
+        Process: "Multiple extensions",
       },
       highlight: true,
     },
   ]}
 />
 
-<InfoCard variant="warning" title="Valori Minimi Hak Pakai">
-I regolamenti governativi stabiliscono **valori minimi di proprietà** per Hak Pakai straniero:
+<InfoCard variant="warning" title="Hak Pakai Minimum Values">
+Le normative governative stabiliscono **valori immobiliari minimi** per il Hak Pakai detenuto da stranieri:
 
-| Posizione           | Casa/Villa   | Appartamento       |
+| Località           | Casa/Villa    | Appartamento    |
 | ------------------ | ------------- | --------------- |
-| Bali               | IDR 5 miliardi | IDR 2 miliardi   |
-| Jakarta            | IDR 5 miliardi | IDR 3 miliardi   |
-| Altre città principali | IDR 3 miliardi | IDR 1 miliardo   |
-| Altre aree         | IDR 2 miliardi | IDR 750 milioni  |
+| Bali               | IDR 5 miliardi | IDR 2 miliardi  |
+| Jakarta            | IDR 5 miliardi | IDR 3 miliardi  |
+| Altre grandi città | IDR 3 miliardi | IDR 1 miliardo  |
+| Altre aree         | IDR 2 miliardi | IDR 750 milioni |
 
-_Valori al PP 18/2021 - verifica requisiti attuali_
+_Valori ai sensi del PP 18/2021: verificate i requisiti attuali_
 
 </InfoCard>
 
-### Pro e Contro
+### Vantaggi e Svantaggi
 
 **Vantaggi:**
 
-- Legittimo, riconosciuto legalmente
-- Si può ipotecare proprietà
-- Si può vendere o trasferire
-- Lungo termine (fino a 80 anni)
-- Registrato presso Ufficio Terreni
+- Legittimo e legalmente riconosciuto
+- Possibilità di ipotecare la proprietà
+- Possibilità di vendere o trasferire
+- Lunga durata (fino a 80 anni)
+- Registrato presso l'Ufficio Fondiario
 
 **Svantaggi:**
 
-- Richiede visto a lungo termine valido
+- Richiede un visto valido di lungo periodo
 - Requisiti di valore minimo
 - Costi di conversione
-- Non è vero freehold
-- Deve essere esteso periodicamente
+- Non è vera piena proprietà
+- Deve essere rinnovato periodicamente
 
 ---
 
-## Opzione 2: Locazione (Hak Sewa)
+## Opzione 2: Leasehold (Hak Sewa)
 
-La locazione è un **accordo contrattuale** dove affitti il suolo da un proprietario indonesiano per un periodo prolungato.
+Il leasehold è un **accordo contrattuale** in cui prendete in locazione un terreno da un proprietario indonesiano per un periodo esteso.
 
-### Come Funziona la Locazione
+### Come Funziona il Leasehold
 
-1. **Trova proprietario del suolo** con Hak Milik disposto a locare a lungo termine
-2. **Negozia affitto** (tipicamente 25-30 anni)
-3. **Paga affitto in anticipo** (pratica comune)
-4. **Costruisci o compri** l'edificio sul suolo
-5. **Notarizza contratto** e opzionalmente registri
+1. **Trovare un proprietario terriero** con Hak Milik disposto a concedere una locazione di lungo periodo
+2. **Negoziare la locazione** (in genere 25-30 anni)
+3. **Pagare anticipatamente il canone di locazione** (pratica comune)
+4. **Costruire o acquistare** l'edificio sul terreno
+5. **Autenticare il contratto** e registrarlo facoltativamente
 
 <JourneyMap
-  title="Processo Proprietà in Locazione"
-  description="Passi per acquisire villa in locazione a Bali"
-  estimatedTotal="2-4 mesi"
+  title="Leasehold Property Process"
+  description="Steps to acquire a leasehold villa in Bali"
+  estimatedTotal="2-4 months"
   steps={[
     {
       id: "search",
-      title: "Ricerca Proprietà",
-      description: "Trova suolo adatto con proprietario disponibile",
-      duration: "2-8 settimane",
+      title: "Property Search",
+      description: "Find suitable land with willing owner",
+      duration: "2-8 weeks",
       status: "required",
       tips: [
-        "Lavora con agenti affidabili",
-        "Verifica certificato suolo (Hak Milik)",
-        "Controlla zonizzazione (residenziale/commerciale)",
-        "Valuta accesso e servizi",
+        "Work with reputable agents",
+        "Verify land certificate (Hak Milik)",
+        "Check zoning (residential/commercial)",
+        "Assess access and utilities",
       ],
       warnings: [
-        "Evita offerte 'nomina'",
-        "Controlla per dispute o gravami",
+        "Avoid 'nominee' offers",
+        "Check for disputes or encumbrances",
       ],
     },
     {
       id: "due-diligence",
-      title: "Diligenza Dovuta",
-      description: "Verifica status e proprietà del suolo",
-      duration: "1-2 settimane",
+      title: "Due Diligence",
+      description: "Verify land status and ownership",
+      duration: "1-2 weeks",
       status: "required",
       documents: [
-        "Certificato originale suolo (SHM)",
-        "Identità proprietario",
-        "Storia pagamenti tasse (PBB)",
-        "Permessi di posizione",
+        "Original land certificate (SHM)",
+        "Identity of owner",
+        "Tax payment history (PBB)",
+        "Location permits",
       ],
       tips: [
-        "Associa avvocato indipendente",
-        "Controlla presso BPN (Ufficio Terreni)",
-        "Verifica nessun ipotechi o pretese",
-        "Conferma confini fisici",
+        "Hire independent lawyer",
+        "Check at BPN (Land Office)",
+        "Verify no mortgages or claims",
+        "Confirm physical boundaries",
       ],
-      warnings: ["Non saltare mai diligenza dovuta", "Sii cauto con affari 'urgenti'"],
+      warnings: ["Never skip due diligence", "Be wary of 'urgent' deals"],
     },
     {
       id: "negotiation",
-      title: "Negoziazione",
-      description: "Accorda termini con proprietario del suolo",
-      duration: "1-2 settimane",
+      title: "Negotiation",
+      description: "Agree on terms with landowner",
+      duration: "1-2 weeks",
       status: "required",
       tips: [
-        "Termine tipico: 25-30 anni iniziale",
-        "Includi opzioni di estensione",
-        "Negozia termini proprietà edificio",
-        "Chiarisci compensazione alla scadenza",
+        "Typical term: 25-30 years initial",
+        "Include extension options",
+        "Negotiate building ownership terms",
+        "Clarify compensation on expiry",
       ],
     },
     {
       id: "contract",
-      title: "Stesura Contratto",
-      description: "Documentazione legale dell'affitto",
-      duration: "1-2 settimane",
+      title: "Contract Drafting",
+      description: "Legal documentation of the lease",
+      duration: "1-2 weeks",
       status: "required",
       documents: [
-        "Accordo affitto (notarizzato)",
-        "Accordo proprietà edificio",
-        "Procura (se applicabile)",
+        "Lease agreement (notarized)",
+        "Building ownership agreement",
+        "Power of attorney (if applicable)",
       ],
       tips: [
-        "Usa notaio affidabile",
-        "Fai revisionare da avvocato",
-        "Includi termini specifici per rinnovi",
-        "Definisci compensazione alla fine del termine",
+        "Use reputable notary",
+        "Have lawyer review",
+        "Include specific terms for renewals",
+        "Define compensation at end of term",
       ],
-      warnings: ["Contratti generici sono rischiosi", "Evita accordi verbali"],
+      warnings: ["Generic contracts are risky", "Avoid verbal agreements"],
     },
     {
       id: "payment",
-      title: "Pagamento",
-      description: "Paga importo affitto",
-      duration: "1 giorno",
+      title: "Payment",
+      description: "Pay the lease amount",
+      duration: "1 day",
       status: "required",
       tips: [
-        "Paga tramite notaio se possibile",
-        "Ottieni ricevute ufficiali",
-        "Mantieni tutti record pagamenti",
-        "Considera piano pagamento per importi grandi",
+        "Pay through notary if possible",
+        "Get official receipts",
+        "Keep all payment records",
+        "Consider payment schedule for large amounts",
       ],
     },
     {
       id: "registration",
-      title: "Registrazione",
-      description: "Registrazione opzionale ma consigliata",
-      duration: "2-4 settimane",
+      title: "Registration",
+      description: "Optional but recommended registration",
+      duration: "2-4 weeks",
       status: "optional",
       documents: [
-        "Accordo affitto notarizzato",
-        "Copia certificato suolo",
-        "Prova pagamento",
+        "Notarized lease agreement",
+        "Land certificate copy",
+        "Payment proof",
       ],
       tips: [
-        "Registra presso BPN per protezione aggiuntiva",
-        "Crea registro pubblico dei tuoi diritti",
+        "Register at BPN for additional protection",
+        "Creates public record of your rights",
       ],
     },
   ]}
 />
 
-<InfoCard variant="tip" title="Consigli Locazione">
+<InfoCard variant="tip" title="Leasehold Tips">
 
-  **Buoni contratti di locazione includono:** - Termine chiaro e opzioni di estensione
-  (es. 25+25+25 anni) - Clausola proprietà edificio (tu possiedi strutture) -
-  Formula compensazione se non rinnovato - Divieto proprietario vendere durante
-  affitto - Diritto sub-affitto (per business di affitto) - Chiare clausole uscita/compensazione
+  **I buoni contratti di leasehold includono:** - Durata chiara e opzioni di rinnovo
+  (ad esempio, 25+25+25 anni) - Clausola sulla proprietà dell'edificio (voi possedete le strutture) -
+  Formula di compensazione in caso di mancato rinnovo - Divieto per il proprietario di vendere durante
+  la locazione - Diritto di sublocazione (per attività di affitto) - Chiare disposizioni di uscita/riscatto
 </InfoCard>
 
-### Pro e Contro
+### Vantaggi e Svantaggi
 
 **Vantaggi:**
 
 - Nessun investimento minimo
-- Nessun requisito visto
-- Più semplice di Hak Pakai
-- Puoi costruire la tua villa
-- Costo di ingresso più basso
+- Nessun requisito di visto
+- Più semplice del Hak Pakai
+- Possibilità di costruire la propria villa
+- Costo d'ingresso inferiore
 
 **Svantaggi:**
 
 - Protezione legale più debole
-- Diritti dipendenti da contratto
-- Proprietario del suolo mantiene Hak Milik
+- Diritti dipendenti dal contratto
+- Il proprietario terriero mantiene il Hak Milik
 - Rinnovo non garantito
 - Più difficile vendere/trasferire
 
 ---
 
-## Opzione 3: Proprietà PT PMA
+## Opzione 3: Proprietà tramite PT PMA
 
-Una <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Modal Asing - Società a responsabilità limitata con investimento estero in Indonesia." indonesian="Perseroan Terbatas Penanaman Modal Asing" relatedTerms={["HGB", "KBLI", "OSS"]}>PT PMA</GlossaryTerm> (società investimento estero) può detenere diritti sulla proprietà tramite HGB (Diritto di Costruzione).
+Una <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Modal Asing - A foreign-invested limited liability company in Indonesia." indonesian="Perseroan Terbatas Penanaman Modal Asing" relatedTerms={["HGB", "KBLI", "OSS"]}>PT PMA</GlossaryTerm> (società di investimento estero) può detenere diritti immobiliari tramite HGB (diritti di costruzione).
 
-### Quando PT PMA ha Senso
+### Quando una PT PMA Ha Senso
 
-- Business affitto villa
+- Attività di affitto di ville
 - Sviluppo immobiliare
-- Necessità proprietà commerciale
-- Investimento proprietà multipla
-- Pianificazione patrimoniale (quote società più facili da trasferire)
+- Esigenze di immobili commerciali
+- Investimento in più proprietà
+- Pianificazione successoria (le quote societarie sono più semplici da trasferire)
 
 ### Come Funziona
 
-1. **Stabilisci PT PMA** con codici KBLI appropriati
-2. **Società acquista HGB** su suolo
-3. **Costruisci o compri** proprietà tramite società
-4. **Società opera** business affitto o sviluppo
-5. **Tu controlli** tramite quote
+1. **Costituire una PT PMA** con codici KBLI appropriati
+2. **La società acquisisce HGB** sul terreno
+3. **Costruire o acquistare** la proprietà tramite la società
+4. **La società gestisce** l'attività di affitto o sviluppo
+5. **Mantenete il controllo** tramite la partecipazione azionaria
 
 <Calculator
-  title="Calcolatore Investimento Proprietà PT PMA"
-  description="Stima costi totali per struttura proprietà PT PMA"
+  title="PT PMA Property Investment Calculator"
+  description="Estimate total costs for PT PMA property structure"
   fields={[
     {
       id: "property-value",
-      label: "Valore Proprietà",
+      label: "Property Value",
       type: "number",
       defaultValue: 8000000000,
       min: 3000000000,
@@ -817,29 +830,29 @@ Una <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Modal A
     },
     {
       id: "structure",
-      label: "Tipo Proprietà",
+      label: "Property Type",
       type: "select",
       options: [
-        { value: "existing", label: "Villa/edificio esistente" },
-        { value: "land-build", label: "Suolo + costruisci" }
+        { value: "existing", label: "Existing villa/building" },
+        { value: "land-build", label: "Land + build" }
       ],
       defaultValue: "existing"
     },
     {
       id: "have-pma",
-      label: "Hai già PT PMA?",
+      label: "Already have PT PMA?",
       type: "checkbox",
       defaultValue: false
     },
     {
       id: "location",
-      label: "Posizione",
+      label: "Location",
       type: "select",
       options: [
         { value: "seminyak", label: "Seminyak/Canggu (premium)" },
         { value: "ubud", label: "Ubud" },
         { value: "sanur", label: "Sanur" },
-        { value: "other", label: "Altre aree" }
+        { value: "other", label: "Other areas" }
       ],
       defaultValue: "seminyak"
     }
@@ -851,248 +864,254 @@ Una <GlossaryTerm term="PT PMA" definition="Perseroan Terbatas Penanaman Modal A
 
     // Property cost
     total += propertyValue;
-    breakdown.push({ label: "Acquisto Proprietà", amount: propertyValue });
+    breakdown.push({ label: "Property Acquisition", amount: propertyValue });
 
     // PT PMA setup if needed
     if (!values['have-pma']) {
       const pmaSetup = 65000000;
       total += pmaSetup;
-      breakdown.push({ label: "Stabilizzazione PT PMA", amount: pmaSetup });
+      breakdown.push({ label: "PT PMA Establishment", amount: pmaSetup });
     }
 
     // Legal & notary
     const legalFees = propertyValue * 0.025;
     total += legalFees;
-    breakdown.push({ label: "Legale e Notaio (2.5%)", amount: legalFees });
+    breakdown.push({ label: "Legal & Notary (2.5%)", amount: legalFees });
 
     // BPHTB (transfer tax)
     const bphtb = (propertyValue - 80000000) * 0.05;
     total += bphtb;
-    breakdown.push({ label: "Tassa Trasferimento BPHTB (5%)", amount: bphtb });
+    breakdown.push({ label: "BPHTB Transfer Tax (5%)", amount: bphtb });
 
     // HGB conversion/registration
     const hgbCost = 15000000;
     total += hgbCost;
-    breakdown.push({ label: "Registrazione HGB", amount: hgbCost });
+    breakdown.push({ label: "HGB Registration", amount: hgbCost });
 
     // Due diligence
     const ddCost = 10000000;
     total += ddCost;
-    breakdown.push({ label: "Diligenza Dovuta", amount: ddCost });
+    breakdown.push({ label: "Due Diligence", amount: ddCost });
 
     return {
       total,
       breakdown,
       currency: "IDR",
-      note: "Esclude ristrutturazione, mobili e costi operativi continui"
+      note: "Excludes renovation, furniture, and ongoing operational costs"
     };
 
 }}
-ctaText="Ottieni Consulenza Professionale"
+ctaText="Get Professional Advice"
 ctaAction={() => window.open('/contact?service=property', '\_blank')}
 />
 
-### Pro e Contro
+### Vantaggi e Svantaggi
 
 **Vantaggi:**
 
-- Struttura estera più forte per business
+- La struttura estera più solida per un'attività
 - Proprietà legale chiara tramite società
-- Puoi operare business di affitto legalmente
-- Quote trasferibili (strategia uscita)
-- Possibilità proprietà multiple
+- Possibilità di gestire legalmente un'attività di affitto
+- Quote trasferibili (strategia di uscita)
+- Possibilità di più proprietà
 
 **Svantaggi:**
 
-- Alto costo setup (investimento IDR 10B+)
-- Requisiti conformità continui
-- Tassa societaria su reddito da affitto
-- Obblighi report annuali
+- Elevato costo di costituzione (investimento di IDR 10B+)
+- Requisiti di conformità continuativi
+- Imposta societaria sui redditi da locazione
+- Obblighi di rendicontazione annuale
 - Struttura più complessa
 
 ---
 
-## Cosa Evitare: La Trappola della Nomina
+## Cosa Evitare: La Trappola del Prestanome
 
-<InfoCard variant="error" title="ILLEGALE: Accordi con Nomina">
-Una struttura "nomina" è dove un indonesiano detiene Hak Milik al suo nome, ma tu sei il "vero" proprietario tramite accordi laterali.
+<InfoCard variant="error" title="ILLEGAL: Nominee Arrangements">
+Una struttura con “prestanome” è quella in cui un indonesiano detiene il Hak Milik a proprio nome, ma voi siete il proprietario “reale” tramite accordi collaterali.
 
-**Questo è ILLEGALE** secondo legge indonesiana. Articolo 26(2) della Legge Agraria invalida qualsiasi accordo progettato per eludere restrizioni sulla proprietà estera.
+**Questo è ILLEGALE** ai sensi della legge indonesiana. L'Articolo 26(2) della Legge Agraria annulla qualsiasi accordo concepito per aggirare le restrizioni alla proprietà straniera.
 
 **Rischi:**
 
-- La nomina legalmente possiede tutto
-- Accordi laterali non sono esigibili
-- Nomina può vendere senza il tuo consenso
-- Nessun ricorso legale per te
-- Penalità penali possibili per entrambe le parti
+- Il prestanome possiede legalmente tutto
+- Gli accordi collaterali non sono opponibili
+- Il prestanome può vendere senza il vostro consenso
+- Non avete alcun rimedio legale
+- Possibili sanzioni penali per entrambe le parti
 
-**Non importa quanto ti fidi di qualcuno—non farlo.**
+**Non importa quanto vi fidiate di qualcuno: non fatelo.**
 
 </InfoCard>
 
-Ogni anno, stranieri perdono proprietà perché:
+Ogni anno, gli stranieri perdono proprietà perché:
 
-- La "fidata" nomina muore e famiglia rivendica proprietà
-- La nomina divorzia e coniuge rivendica proprietà
-- La nomina ha debiti e proprietà è sequestrata
-- La nomina semplicemente decide di tenerla
+- Il prestanome “fidato” muore e la famiglia rivendica la proprietà
+- Il prestanome divorzia e il coniuge rivendica la proprietà
+- Il prestanome ha debiti e la proprietà viene pignorata
+- Il prestanome decide semplicemente di tenerla
 
-Non esiste **nessuna struttura di nomina sicura**. Chiunque ti dica il contrario è o poco informato o disonesto.
+Non esiste **alcuna struttura sicura con prestanome**. Chiunque vi dica il contrario è disinformato o disonesto.
 
 ---
 
-## Checklist Diligenza Dovuta
+## Checklist di Due Diligence
 
 <Checklist
-  title="Diligenza Dovuta Proprietà"
-  description="Controlli essenziali prima di acquistare proprietà a Bali"
+  title="Property Due Diligence"
+  description="Essential checks before buying property in Bali"
   persistKey="property-dd-checklist"
   items={[
     {
       id: "certificate",
-      label: "Verifica certificato originale suolo (SHM/HGB)",
-      description: "Vedi l'originale, non una copia. Controlla presso BPN se necessario.",
+      label: "Verify original land certificate (SHM/HGB)",
+      description: "See the original, not a copy. Check at BPN if needed.",
       required: true,
       category: "legal",
     },
     {
       id: "owner-id",
-      label: "Verifica identità proprietario",
-      description: "Nome su certificato deve corrispondere esattamente all'ID del venditore",
+      label: "Verify owner identity",
+      description: "Name on certificate must match seller's ID exactly",
       required: true,
       category: "legal",
     },
     {
       id: "bpn-check",
-      label: "Controlla status suolo presso BPN",
-      description: "Conferma nessuna dispute, ipotechi o gravami",
+      label: "Check land status at BPN",
+      description: "Confirm no disputes, mortgages, or encumbrances",
       required: true,
       category: "legal",
     },
     {
       id: "boundaries",
-      label: "Verifica confini fisici",
-      description: "Confronta mappa certificato con suolo effettivo",
+      label: "Verify physical boundaries",
+      description: "Compare certificate map with actual land",
       required: true,
       category: "physical",
     },
     {
       id: "zoning",
-      label: "Controlla zonizzazione/uso suolo",
-      description: "Conferma uso consentito (residenziale, commerciale, ecc.)",
+      label: "Check zoning/land use",
+      description: "Confirm permitted use (residential, commercial, etc.)",
       required: true,
       category: "legal",
     },
     {
       id: "pbb",
-      label: "Verifica pagamenti tasse PBB",
-      description: "Richiedi prova pagamenti tasse proprietà",
+      label: "Verify PBB tax payments",
+      description: "Request proof of property tax payments",
       required: true,
       category: "financial",
     },
     {
       id: "imb-pbg",
-      label: "Controlla permessi edilizi (IMB/PBG)",
-      description: "Per edifici esistenti, verifica permessi in regola",
+      label: "Check building permits (IMB/PBG)",
+      description: "For existing buildings, verify permits are in order",
       required: false,
       category: "legal",
     },
     {
       id: "access",
-      label: "Verifica accesso strada",
-      description: "Assicura accesso legale a strada pubblica",
+      label: "Verify road access",
+      description: "Ensure legal access to public road",
       required: true,
       category: "physical",
     },
     {
       id: "utilities",
-      label: "Controlla disponibilità servizi",
-      description: "Elettricità PLN, acqua PDAM, internet",
+      label: "Check utility availability",
+      description: "PLN electricity, PDAM water, internet",
       required: true,
       category: "physical",
     },
     {
       id: "neighbors",
-      label: "Parla con vicini",
-      description: "Chiedi su area, dispute, piani sviluppo",
+      label: "Talk to neighbors",
+      description: "Ask about area, disputes, development plans",
       required: false,
       category: "physical",
     },
     {
       id: "environmental",
-      label: "Valutazione ambientale",
-      description: "Controlla rischio alluvione, drenaggio, stabilità suolo",
+      label: "Environmental assessment",
+      description: "Check flood risk, drainage, soil stability",
       required: false,
       category: "physical",
     },
     {
       id: "pricing",
-      label: "Confronta prezzi di mercato",
-      description: "Ricerca vendite comparabili nell'area",
+      label: "Compare market prices",
+      description: "Research comparable sales in the area",
       required: true,
       category: "financial",
     },
     {
       id: "independent-lawyer",
-      label: "Coinvolgi avvocato indipendente",
-      description: "Non la raccomandazione del venditore o agente",
+      label: "Engage independent lawyer",
+      description: "Not the seller's or agent's recommendation",
       required: true,
       category: "professional",
     },
     {
       id: "notary",
-      label: "Scegli PPAT affidabile",
-      description: "Ufficiale atto terreni per transazione",
+      label: "Choose reputable PPAT",
+      description: "Land deed official for the transaction",
       required: true,
       category: "professional",
     },
   ]}
   categories={[
-    { id: "legal", label: "Verifica Legale", color: "blue" },
-    { id: "physical", label: "Ispezione Fisica", color: "green" },
-    { id: "financial", label: "Finanziario", color: "amber" },
-    { id: "professional", label: "Aiuto Professionale", color: "purple" },
+    { id: "legal", label: "Legal Verification", color: "blue" },
+    { id: "physical", label: "Physical Inspection", color: "green" },
+    { id: "financial", label: "Financial", color: "amber" },
+    { id: "professional", label: "Professional Help", color: "purple" },
   ]}
   showProgress={true}
   allowExport={true}
 />
 
----
+<InfoCard variant="tip" title="Want the land checked before you sign?">
 
-## Costi e Tasse
+Le verifiche del certificato fondiario, le strutture di proprietà straniera e la consulenza sugli investimenti fanno parte del nostro lavoro immobiliare. [Scoprite il nostro servizio immobiliare](/services/property).
 
-| Voce Costo                     | Tasso                         | Note                 |
-| ----------------------------- | ---------------------------- | --------------------- |
-| **BPHTB** (Tassa Trasferimento)      | 5% di (prezzo vendita - IDR 80M) | Pagata da acquirente         |
-| **PPh** (Tassa Reddito)          | 2.5% di prezzo vendita           | Pagata da venditore        |
-| **Onorari Notaio/PPAT**          | 0.5-1%                       | Negoziabile            |
-| **Costi Legali**                | 1-2.5%                       | Dipende complessità |
-| **PBB** (Tassa Proprietà Annuale) | 0.1-0.3% di NJOP             | Pagata annualmente           |
-| **Conversione HGB/HP**         | IDR 10-20M                   | Presso Ufficio Terreni        |
-
-<InfoCard variant="tip" title="Negozia Costi">
-
-  Nella pratica, chi paga cosa è negoziabile: - BPHTB è tecnicamente responsabilità acquirente
-  - PPh è responsabilità venditore - Notaio/legale può essere diviso -
-  Chiarisci sempre in anticipo
 </InfoCard>
 
 ---
 
-## Hai Domande?
+## Costi e Imposte
 
-L'investimento immobiliare a Bali è complesso. Se hai domande specifiche sulla tua situazione:
+| Voce di costo                 | Aliquota                      | Note                  |
+| ----------------------------- | ----------------------------- | --------------------- |
+| **BPHTB** (Imposta di trasferimento) | 5% di (prezzo di vendita - IDR 80M) | Pagata dall'acquirente |
+| **PPh** (Imposta sul reddito) | 2,5% del prezzo di vendita    | Pagata dal venditore  |
+| **Spese notarili/PPAT**       | 0,5-1%                        | Negoziabili           |
+| **Spese legali**              | 1-2,5%                        | Dipende dalla complessità |
+| **PBB** (Imposta annuale sulla proprietà) | 0,1-0,3% del NJOP | Pagata annualmente |
+| **Conversione HGB/HP**        | IDR 10-20M                    | Presso l'Ufficio Fondiario |
+
+<InfoCard variant="tip" title="Negotiate Costs">
+
+  Nella pratica, chi paga cosa è negoziabile: - il BPHTB è tecnicamente a carico dell'acquirente
+  - il PPh è a carico del venditore - le spese notarili/legali possono essere ripartite -
+  chiarite sempre tutto in anticipo
+</InfoCard>
+
+---
+
+## Avete Domande?
+
+Investire in immobili a Bali è complesso. Se avete domande specifiche sulla vostra situazione:
 
 <AskZantara
-  context="Proprietà Bali, proprietà estera, Hak Pakai, locazione, proprietà PT PMA, legge immobiliare indonesiana"
-  placeholder="Chiedi sulla tua specifica situazione immobiliare..."
+  context="Bali property, foreign ownership, Hak Pakai, leasehold, PT PMA property, Indonesian real estate law"
+  placeholder="Ask about your specific property situation..."
   suggestedQuestions={[
-    "Posso comprare una villa a Bali con visto turistico?",
-    "Cosa è più sicuro: Hak Pakai o locazione?",
-    "Come verifico che un certificato suolo sia autentico?",
-    "Può PT PMA comprare proprietà residenziale?",
-    "Cosa succede quando Hak Pakai scade?",
+    "Can I buy a villa in Bali with a tourist visa?",
+    "What's safer: Hak Pakai or leasehold?",
+    "How do I verify a land certificate is genuine?",
+    "Can PT PMA buy residential property?",
+    "What happens when Hak Pakai expires?",
   ]}
 />
 
@@ -1100,18 +1119,18 @@ L'investimento immobiliare a Bali è complesso. Se hai domande specifiche sulla 
 
 ## Articoli Correlati
 
-- [Hak Pakai vs Hak Milik: Comprendere Diritti sul Suolo](/property/leasehold-vs-freehold)
-- [Proprietà in Locazione a Bali: Cosa Sapere](/property/leasehold-vs-freehold)
-- [PT PMA per Investimento Immobiliare](/property/rental-property-investment)
-- [Checklist Diligenza Dovuta Proprietà](/property/property-due-diligence-bali)
-- [Permessi Edilizi: Cambiamenti IMB a PBG](/insights/property/imb-pbg-building-permit)
+- [Hak Pakai vs Hak Milik: comprendere i diritti fondiari](/property/leasehold-vs-freehold)
+- [Proprietà in leasehold a Bali: cosa sapere](/property/leasehold-vs-freehold)
+- [PT PMA per investimenti immobiliari](/property/rental-property-investment)
+- [Checklist di due diligence immobiliare](/property/property-due-diligence-bali)
+- [Permessi di costruzione: modifiche da IMB a PBG](/insights/property/imb-pbg-building-permit)
 
 ---
 
 <InfoCard variant="note" title="Disclaimer">
 
-  Questa guida è solo a scopo informativo e non costituisce consulenza legale.
-  La legge immobiliare è complessa e circostanze individuali variano. Sempre
-  coinvolgi professionisti legali qualificati prima di fare investimenti immobiliari. Ultimo
-  aggiornamento: Gennaio 2026.
+  Questa guida è fornita esclusivamente a scopo informativo e non costituisce consulenza legale.
+  Il diritto immobiliare è complesso e le circostanze individuali variano. Rivolgetevi sempre a
+  professionisti legali qualificati prima di effettuare investimenti immobiliari. Ultimo
+  aggiornamento: gennaio 2026.
 </InfoCard>

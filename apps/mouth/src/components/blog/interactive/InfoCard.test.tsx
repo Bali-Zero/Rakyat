@@ -131,4 +131,36 @@ describe("InfoCard", () => {
       renderToString(<InfoCard title="T" items={notArray} />),
     ).not.toContain("<ul");
   });
+
+  // COM-129: purple belongs to the Zantara widget alone.
+  it("paints the tip card without the Zantara purple", () => {
+    const classesOf = (variant: "tip" | "info" | "warning") =>
+      [
+        ...renderToString(
+          <InfoCard
+            variant={variant}
+            title="T"
+            items={composerItems}
+            link={{ label: "More", url: "/x" }}
+          />,
+        ).matchAll(/class="([^"]+)"/g),
+      ]
+        .map((match) => match[1])
+        .join(" ");
+
+    const tip = classesOf("tip");
+    expect(tip).not.toMatch(/\b(purple|violet|fuchsia)\b/);
+    expect(tip).toContain("text-[var(--r19-slate)]");
+    expect(tip).not.toBe(classesOf("info"));
+    expect(tip).not.toBe(classesOf("warning"));
+  });
+
+  it("no card variant uses the Zantara purple", () => {
+    const source = fs.readFileSync(
+      path.join(process.cwd(), "src/components/blog/interactive/InfoCard.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("bg-amber-500/5");
+    expect(source).not.toMatch(/-(purple|violet|fuchsia)-\d/);
+  });
 });

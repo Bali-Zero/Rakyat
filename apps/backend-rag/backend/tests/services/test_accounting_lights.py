@@ -133,6 +133,8 @@ def test_every_pair_of_pools_up_to_two_invoices_each_gets_the_oracles_light_and_
             light, counts = _oracle(open_specs, rec_specs)
             got = _classify(open_specs, rec_specs)
             assert got.light == light, (open_specs, rec_specs)
+            if light != RECORDED:
+                assert got.recorded_ranked == ()
             assert (
                 got.open_candidates,
                 got.open_strong,
@@ -226,10 +228,21 @@ def test_green_ignores_extra_nameless_candidates_in_the_open_pool() -> None:
 
 
 def test_recorded_suggestion_is_the_highest_confidence_then_the_lowest_invoice_id() -> None:
-    net, exact_a, exact_b = ("net", True, "in"), ("exact", True, "in"), ("exact", True, "in")
-    got = _classify([], [net, exact_a, exact_b])
+    got = classify_transfer(
+        transfer_amount_idr=_AMOUNT,
+        transfer_date=_DAY,
+        payer_memo=_MEMO,
+        open_invoices=[],
+        recorded_invoices=[
+            _build(("net", True, "in"), 101),
+            _build(_STRONG, 103),
+            _build(_NAMELESS, 100),
+            _build(_STRONG, 102),
+        ],
+    )
     assert got.light == RECORDED
-    assert got.suggestion.invoice_id == 102  # exact beats net; of the two exact ones the lower id
+    assert tuple(c.invoice_id for c in got.recorded_ranked) == (102, 103, 101)
+    assert got.suggestion == got.recorded_ranked[0]
 
 
 def test_a_nameless_open_candidate_does_not_stop_a_strong_recorded_one() -> None:
@@ -297,15 +310,17 @@ def _reference_classify(
     os_ = [c for c in oc if c.name_score >= 60.0 and c.in_window]
     rs = [c for c in rc if c.name_score >= 60.0 and c.in_window]
     suggestion = None
+    ranked = ()
     if not oc and not rc:
         light = RED
     elif len(os_) == 1 and not rs:
         light, suggestion = GREEN, os_[0]
     elif rs and not os_:
-        light, suggestion = RECORDED, sorted(rs, key=lambda c: (-c.confidence, c.invoice_id))[0]
+        ranked = tuple(sorted(rs, key=lambda c: (-c.confidence, c.invoice_id)))
+        light, suggestion = RECORDED, ranked[0]
     else:
         light = YELLOW
-    return LightResult(light, len(oc), len(os_), len(rc), len(rs), suggestion)
+    return LightResult(light, len(oc), len(os_), len(rc), len(rs), suggestion, ranked)
 
 
 _GEN_NAMES = [

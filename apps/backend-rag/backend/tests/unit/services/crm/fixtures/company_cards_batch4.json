@@ -1,0 +1,513 @@
+{
+ "generated_on": "2026-12-01",
+ "vocabulary_added": {
+  "accommodation_cleaning_staff_training_certificate": "Training certificate of an accommodation's cleaning staff",
+  "accommodation_cleanliness_briefing_letter": "Attendance letter for an accommodation-cleanliness briefing session",
+  "alcohol_distributor_appointment_letter": "Appointment letter from an alcohol Distributor or Sub-Distributor naming the applicant as direct seller",
+  "building_permit": "Building permit of the premises (PBG, or the older IMB), for the customs location inspection",
+  "building_permit_or_slf": "Building permit (PBG or IMB) or certificate of proper function (SLF) of a premises, whichever the client holds",
+  "dam_hygiene_training_certificate": "Hygiene-sanitation training certificate of the operators of a drinking-water depot",
+  "environmental_lab_test_results": "Accredited-lab proof that the premises meets the environmental health quality standard",
+  "food_handler_health_briefing_letter": "Attendance letter for a food-handler capacity-building session",
+  "food_safety_training_certificate_handlers": "Food-safety training certificates of food handlers",
+  "food_safety_training_certificate_responsible": "Food-safety training certificate of the owner or person in charge of the premises",
+  "ikl_inspection_form": "Environmental health inspection form (IKL) of the SLHS list, prepared by us",
+  "ikl_self_assessment_form": "Environmental health self-assessment form (IKL) of the SLS list, prepared by us",
+  "nitku_registration_proof": "NITKU number and registered address of the business location",
+  "nppbkc_application_letter": "Application letter to the customs office for the NPPBKC excise registration, prepared by us",
+  "nppbkc_certificate": "The company's existing NPPBKC certificate",
+  "nppbkc_location_inspection_request": "Request to the customs office to inspect the location of the premises, prepared by us",
+  "nppbkc_presentation_readiness_letter": "Letter stating the date the company is ready to present its business process to customs, prepared by us",
+  "nppbkc_sworn_statement": "Stamped statement for the NPPBKC application, prepared by us",
+  "premises_floor_plan": "Layout or internal floor plan of the building",
+  "premises_land_certificate": "Land certificate of a company's business premises",
+  "premises_lease_agreement": "Lease agreement of a company's business premises",
+  "premises_location_map": "Google Maps location of the premises tied to a business classification",
+  "premises_site_plan": "Site plan: the area around or the location of the premises",
+  "shareholder_passport": "Passport bio page of a shareholder of the company (one key per subject: the director's is director_passport)",
+  "shareholders_resolution": "Shareholders' resolution (RUPS) recording a change or a dissolution decision, drafted by us and signed by the shareholders",
+  "skpl_technical_data_form": "Government technical-data form for the SKPL alcohol direct-seller certificate, prepared by us",
+  "slhs_certificate": "Food-hygiene certificate (SLHS) of a premises, held by the client",
+  "sls_application_form": "Application form for the Sertifikat Laik Sehat (accommodation health certificate), prepared by us",
+  "tourism_business_licence": "The company's business licence in the tourism sector (Perizinan Berusaha), as the SLS and alcohol lists name it"
+ },
+ "cards": [
+  {
+   "code": "company_pt_pma",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "shareholder_passport",
+     "label": "Passport of each shareholder",
+     "client_text": "Your passport photo page, and the same for each other shareholder (a company has 2 or more). Please also tell us each shareholder's percentage of shares, email address, phone number and address in Bali.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "company_revision",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "shareholders_resolution",
+     "label": "Shareholders' resolution approving the change",
+     "client_text": "Only if your revision amends the articles of association, or records the annual general meeting of shareholders (RUPST): we prepare the shareholders' resolution for the required signatures.",
+     "provider": "us",
+     "condition_text": "only when the revision amends the articles of association or records the annual general meeting of shareholders (RUPST)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_location_map",
+     "label": "Google Maps location of the premises",
+     "client_text": "Only if your revision concerns a villa premises of your company: the Google Maps location of that villa.",
+     "provider": "client",
+     "condition_text": "only when the revision concerns a villa premises of the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "premises_lease_agreement",
+     "label": "Lease agreement of the premises",
+     "client_text": "Only if your revision concerns a villa premises of your company: the lease agreement of that villa.",
+     "provider": "client",
+     "condition_text": "only when the revision concerns a villa premises of the company",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "premises_land_certificate",
+     "label": "Land certificate of the premises",
+     "client_text": "Only if your revision concerns a villa premises of your company: the land certificate of that villa.",
+     "provider": "client",
+     "condition_text": "only when the revision concerns a villa premises of the company",
+     "reuse": "client_file",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "company_revision_akta",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "shareholders_resolution",
+     "label": "Shareholders' resolution approving the change",
+     "client_text": "Only if your revision amends the articles of association, or records the annual general meeting of shareholders (RUPST): we prepare the shareholders' resolution for the required signatures.",
+     "provider": "us",
+     "condition_text": "only when the revision amends the articles of association or records the annual general meeting of shareholders (RUPST)",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_location_map",
+     "label": "Google Maps location of the premises",
+     "client_text": "Only if your revision concerns a villa premises of your company: the Google Maps location of that villa.",
+     "provider": "client",
+     "condition_text": "only when the revision concerns a villa premises of the company",
+     "reuse": "fresh",
+     "source": "house"
+    },
+    {
+     "document_type": "premises_lease_agreement",
+     "label": "Lease agreement of the premises",
+     "client_text": "Only if your revision concerns a villa premises of your company: the lease agreement of that villa.",
+     "provider": "client",
+     "condition_text": "only when the revision concerns a villa premises of the company",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "premises_land_certificate",
+     "label": "Land certificate of the premises",
+     "client_text": "Only if your revision concerns a villa premises of your company: the land certificate of that villa.",
+     "provider": "client",
+     "condition_text": "only when the revision concerns a villa premises of the company",
+     "reuse": "client_file",
+     "source": "house"
+    }
+   ]
+  },
+  {
+   "code": "company_dissolving",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "shareholders_resolution",
+     "label": "Shareholders' resolution deciding dissolution",
+     "client_text": "We prepare the shareholders' resolution (RUPS, the general meeting of shareholders) deciding to dissolve the company, for the required signatures.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "company_slhs",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "food_safety_training_certificate_responsible",
+     "label": "Food-safety training certificate of the person in charge",
+     "client_text": "The food-safety training certificate of the owner or person in charge of the premises.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "food_safety_training_certificate_handlers",
+     "label": "Food-safety training certificates of your food handlers",
+     "client_text": "Only if your premises is not a drinking-water depot: the food-safety training certificates of your food handlers.",
+     "provider": "client",
+     "condition_text": "only when the premises is not a drinking-water depot (a depot shows its own hygiene-sanitation training certificate instead)",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "dam_hygiene_training_certificate",
+     "label": "Hygiene-sanitation training certificates of your depot operators",
+     "client_text": "Only if your premises is a drinking-water depot: the hygiene-sanitation training certificates of your depot operators.",
+     "provider": "client",
+     "condition_text": "only when the premises is a drinking-water depot",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "environmental_lab_test_results",
+     "label": "Laboratory proof of the quality standard",
+     "client_text": "Laboratory proof that your premises meets the quality standard, issued by a KAN-accredited laboratory (accredited by Indonesia's national accreditation committee) or one appointed by the local government, no more than 1 month before you apply.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "ikl_inspection_form",
+     "label": "Environmental health inspection form (IKL)",
+     "client_text": "We prepare the environmental health inspection form (IKL) with you before the health office's on-site inspection.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "company_sls_hotel",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "sls_application_form",
+     "label": "Application form, Sertifikat Laik Sehat",
+     "client_text": "We prepare the application form for the Sertifikat Laik Sehat (the health certificate for accommodation) for your property.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_site_plan",
+     "label": "Site plan of the location of the accommodation",
+     "client_text": "A site plan showing the location of your accommodation.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_floor_plan",
+     "label": "Layout of the building",
+     "client_text": "A layout (floor plan) of the building your accommodation occupies.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "tourism_business_licence",
+     "label": "Business licence in the tourism sector",
+     "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector, issued by the Ministry of Tourism and Creative Economy.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "environmental_lab_test_results",
+     "label": "Lab results: water, food, air and food-handler swabs",
+     "client_text": "Laboratory results showing your property meets the environmental health quality standard, for water, food, air, and rectal swabs of your food handlers, and swab tests of equipment.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "food_safety_training_certificate_handlers",
+     "label": "Food-safety training certificates, at least 50% of food handlers",
+     "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: food-safety training certificates for at least 50% of your food handlers.",
+     "provider": "client",
+     "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "accommodation_cleaning_staff_training_certificate",
+     "label": "Training certificate of your cleaning staff",
+     "client_text": "Only if your business classification (KBLI) code is 55110, 55194, 55120 or 55193: a training certificate for your cleaning (housekeeping) staff.",
+     "provider": "client",
+     "condition_text": "only when the KBLI is 55110, 55194, 55120 or 55193",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "ikl_self_assessment_form",
+     "label": "Environmental health self-assessment form (IKL)",
+     "client_text": "We prepare the environmental health inspection (IKL) self-assessment form with you before the health office's on-site inspection.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "company_sls_villa",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "sls_application_form",
+     "label": "Application form, Sertifikat Laik Sehat",
+     "client_text": "We prepare the application form for the Sertifikat Laik Sehat (the health certificate for accommodation) for your property.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_site_plan",
+     "label": "Site plan of the location of the accommodation",
+     "client_text": "A site plan showing the location of your accommodation.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_floor_plan",
+     "label": "Layout of the building",
+     "client_text": "A layout (floor plan) of the building your accommodation occupies.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "tourism_business_licence",
+     "label": "Business licence in the tourism sector",
+     "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector, issued by the Ministry of Tourism and Creative Economy.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "environmental_lab_test_results",
+     "label": "Lab results: water, food, air and food-handler swabs",
+     "client_text": "Laboratory results showing your property meets the environmental health quality standard, for water, food, air, and rectal swabs of your food handlers, and swab tests of equipment.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "food_handler_health_briefing_letter",
+     "label": "Attendance letter, food-handler capacity session",
+     "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your food handlers attended a food-handling capacity-building session.",
+     "provider": "client",
+     "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "accommodation_cleanliness_briefing_letter",
+     "label": "Attendance letter, accommodation-cleanliness session",
+     "client_text": "Only if your business classification (KBLI) code is 55130, 55192, 55900, 55199 or 55191: a letter showing your staff attended an accommodation-cleanliness briefing session.",
+     "provider": "client",
+     "condition_text": "only when the KBLI is 55130, 55192, 55900, 55199 or 55191",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "ikl_self_assessment_form",
+     "label": "Environmental health self-assessment form (IKL)",
+     "client_text": "We prepare the environmental health inspection (IKL) self-assessment form with you before the health office's on-site inspection.",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  },
+  {
+   "code": "company_alcohol_bc",
+   "block": "company",
+   "visa_type_code": null,
+   "stage": "new",
+   "active": true,
+   "documents": [
+    {
+     "document_type": "tourism_business_licence",
+     "label": "Business licence in the tourism sector",
+     "client_text": "Your company's business licence (Perizinan Berusaha) in the tourism sector.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "alcohol_distributor_appointment_letter",
+     "label": "Appointment letter from a Distributor or Sub-Distributor",
+     "client_text": "A letter from a registered alcohol Distributor or Sub-Distributor, naming your company as its direct seller.",
+     "provider": "client",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "skpl_technical_data_form",
+     "label": "SKPL-B/C technical data form",
+     "client_text": "We prepare the government's technical-data form for your class (Golongan) B and C direct-seller certificate (SKPL, Surat Keterangan Penjual Langsung).",
+     "provider": "us",
+     "condition_text": null,
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "nppbkc_certificate",
+     "label": "Current NPPBKC certificate",
+     "client_text": "Only if you are renewing an existing alcohol permit: a copy of your company's current NPPBKC (the customs excise business registration number) certificate.",
+     "provider": "client",
+     "condition_text": "only when renewing an existing alcohol permit",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "slhs_certificate",
+     "label": "Food-hygiene certificate (SLHS) of the premises",
+     "client_text": "Only if you are renewing an existing alcohol permit: the food-hygiene certificate (SLHS, Sertifikat Laik Higiene Sanitasi) of your premises.",
+     "provider": "client",
+     "condition_text": "only when renewing an existing alcohol permit",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "building_permit_or_slf",
+     "label": "Building permit (PBG or IMB) or proper-function certificate (SLF)",
+     "client_text": "Only if you are renewing an existing alcohol permit: the building permit of your premises (PBG, or the older IMB) or its certificate of proper function (SLF, Sertifikat Laik Fungsi), whichever you hold.",
+     "provider": "client",
+     "condition_text": "only when renewing an existing alcohol permit",
+     "reuse": "client_file",
+     "source": "house"
+    },
+    {
+     "document_type": "nppbkc_application_letter",
+     "label": "NPPBKC application letter",
+     "client_text": "Only if your company does not already hold a valid NPPBKC for this premises (the customs excise business registration number): we prepare and file this application letter with the customs office (Bea Cukai) on your behalf.",
+     "provider": "us",
+     "condition_text": "only when the company does not already hold a valid NPPBKC for this premises",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "nppbkc_presentation_readiness_letter",
+     "label": "Letter of readiness to present the business process",
+     "client_text": "Only if your company does not already hold a valid NPPBKC for this premises: we prepare the letter confirming the date your company is ready to present its business process to customs.",
+     "provider": "us",
+     "condition_text": "only when the company does not already hold a valid NPPBKC for this premises",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "nppbkc_location_inspection_request",
+     "label": "Request for the customs inspection of the location",
+     "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: we prepare the request asking the customs office to inspect your premises' location, which gives the inspection report the NPPBKC application needs.",
+     "provider": "us",
+     "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_site_plan",
+     "label": "Plan of the area around the premises (for NPPBKC)",
+     "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: a plan of the area around your premises, which the customs office checks against your building permit (PBG or IMB).",
+     "provider": "client",
+     "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "premises_floor_plan",
+     "label": "Internal floor plan of the premises (for NPPBKC)",
+     "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: the internal floor plan of your premises showing its designated use.",
+     "provider": "client",
+     "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+     "reuse": "fresh",
+     "source": "official"
+    },
+    {
+     "document_type": "building_permit",
+     "label": "Building permit of the premises (PBG or IMB)",
+     "client_text": "Only if your company has no customs location inspection report for this premises issued within the 3 months before the application: the building permit of your premises (PBG, or the older IMB), which the customs office checks your plan against.",
+     "provider": "client",
+     "condition_text": "only when the company has no customs location inspection report for this premises issued within the 3 months before the application",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "nitku_registration_proof",
+     "label": "NITKU number and address",
+     "client_text": "Only if your company does not already hold a valid NPPBKC for this premises: your company's NITKU (the tax identity number of a business location) and its registered address.",
+     "provider": "client",
+     "condition_text": "only when the company does not already hold a valid NPPBKC for this premises",
+     "reuse": "client_file",
+     "source": "official"
+    },
+    {
+     "document_type": "nppbkc_sworn_statement",
+     "label": "Stamped statement for the NPPBKC application",
+     "client_text": "Only if your company does not already hold a valid NPPBKC for this premises: we prepare a stamped statement for you to sign confirming you do not object to revocation if the premises name duplicates an existing holder's and that you take full responsibility for all activities at the location.",
+     "provider": "us",
+     "condition_text": "only when the company does not already hold a valid NPPBKC for this premises",
+     "reuse": "fresh",
+     "source": "official"
+    }
+   ]
+  }
+ ]
+}

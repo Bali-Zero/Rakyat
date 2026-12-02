@@ -40,7 +40,7 @@ export default function TermsOfServicePage() {
           Terms of Service
         </h1>
         <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>
-          Last updated: April 2026
+          Last updated: December 2026
         </p>
       </header>
 
@@ -144,7 +144,7 @@ export default function TermsOfServicePage() {
             </a>
           </p>
           <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>
-            Bali Zero · Bali, Indonesia
+            PT Bayu Bali Nol, trading as Bali Zero, Bali, Indonesia
           </p>
         </Section>
       </div>

@@ -459,12 +459,13 @@ async def test_on_serves_the_pool_hits_rerank_3_ranks_highest_in_its_order(
     )
     with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
         hits = await search()
-    assert query_limits(wired) == (50, [150, 150])
+    assert query_limits(wired) == (100, [300, 300])
     pool = pool_points(wired)
     assert len(pool) == 8
+    assert wired.posted == [[QUESTION]]
     (body,) = wired.reranked
     assert body == {
-        "query": QUESTION,
+        "query": lex_served.RERANK_INSTRUCTION + QUESTION,
         "documents": [p.payload["text"] for p in pool],
         "model": "rerank-3",
         "top_k": 8,
@@ -484,6 +485,8 @@ async def test_on_serves_the_pool_hits_rerank_3_ranks_highest_in_its_order(
 
 async def test_a_limit_above_the_pool_size_takes_a_pool_of_limit(db, wired, monkeypatch):
     monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    # The served pool is the largest limit allowed, so a smaller pool shows the rule.
+    monkeypatch.setattr(lex_served, "RERANK_POOL", 50)
     world(db)
     wired.rerank = lambda body: rows_response(
         [{"index": i, "relevance_score": SCORES[i]} for i in LISTED]
@@ -683,18 +686,18 @@ async def test_the_key_goes_only_into_the_header_never_into_a_log(
     )
 
 
-async def test_a_pool_of_fifty_is_sent_whole_and_served_in_rerank_order(db, wired, monkeypatch):
+async def test_a_pool_of_a_hundred_is_sent_whole_and_served_in_rerank_order(db, wired, monkeypatch):
     monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
-    assert lex_served.RERANK_POOL == 50
-    world(db, n=50)
-    wanted = list(reversed(range(50)))
+    assert lex_served.RERANK_POOL == 100
+    world(db, n=100)
+    wanted = list(reversed(range(100)))
     wired.rerank = lambda body: rows_response(
         [{"index": i, "relevance_score": 1.0 + n} for n, i in enumerate(wanted[::-1])][::-1]
     )
-    hits = await search(limit=50)
-    assert query_limits(wired) == (50, [150, 150])
+    hits = await search(limit=100)
+    assert query_limits(wired) == (100, [300, 300])
     pool = pool_points(wired)
-    assert len(pool) == 50
+    assert len(pool) == 100
     (body,) = wired.reranked
-    assert len(body["documents"]) == 50 and body["top_k"] == 50
+    assert len(body["documents"]) == 100 and body["top_k"] == 100
     assert [h["id"] for h in hits] == [str(pool[i].id) for i in wanted]

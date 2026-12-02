@@ -108,7 +108,12 @@ def _client(user: dict, *, company, owners, update_row=None):
         return update_row
 
     conn.fetchrow = AsyncMock(side_effect=fetchrow)
-    conn.fetch = AsyncMock(return_value=owners)
+
+    async def fetch(sql, *args):
+        # The ownership lookup; the duplicate lookups find no company like this one.
+        return owners if "client_company_links" in sql else []
+
+    conn.fetch = AsyncMock(side_effect=fetch)
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_database_pool] = lambda: pool
@@ -160,7 +165,7 @@ def test_router_admin_skips_the_ownership_lookup():
     with tc:
         resp = _patch(tc)
     assert resp.status_code == 200
-    conn.fetch.assert_not_awaited()
+    assert not [c for c in conn.fetch.await_args_list if "client_company_links" in c.args[0]]
     assert len(_updates(conn)) == 1
 
 

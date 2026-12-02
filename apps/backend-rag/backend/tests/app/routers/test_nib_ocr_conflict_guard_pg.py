@@ -1,0 +1,165 @@
+"""NIB OCR never replaces the NIB a company already has.
+
+`_auto_ocr_nib` runs its real statements on real tables (synthetic rows); the OCR call is faked. An
+empty NIB is filled; a different one is kept, the company is left as it was and a conflict is logged
+without either number.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from collections.abc import AsyncGenerator
+from typing import Any
+from unittest.mock import AsyncMock, patch
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from backend.app.routers.crm_enhanced import _auto_ocr_nib
+
+ROUTER = "backend.app.routers.crm_enhanced"
+_DB_URL = os.environ.get("TEST_DATABASE_URL")
+
+
+def _is_safe_test_database(url: str | None) -> bool:
+    if not url:
+        return False
+    parsed = urlparse(url)
+    name = re.sub(r"_gw\d+$", "", parsed.path.lstrip("/"))
+    return parsed.hostname in {"localhost", "127.0.0.1"} and (
+        name == "test" or name.endswith("_test")
+    )
+
+
+pytestmark = pytest.mark.skipif(
+    not _is_safe_test_database(_DB_URL), reason="needs a local test database"
+)
+
+OCR_NIB = "9120000000011"
+OTHER_NIB = "9120000000099"
+CLIENT, COMPANY, DOC = 900301, 1, 11
+
+_TABLES = f"""
+CREATE TABLE companies (
+    id integer PRIMARY KEY, company_name text, nib varchar(50) UNIQUE,
+    updated_at timestamptz DEFAULT '2020-01-01'
+);
+CREATE TABLE client_company_links (client_id integer, company_id integer);
+CREATE TABLE documents (
+    id integer PRIMARY KEY, client_id integer, ocr_status text, ocr_completed_at timestamptz,
+    ocr_extracted_data jsonb, updated_at timestamptz DEFAULT now()
+);
+INSERT INTO companies (id, company_name) VALUES ({COMPANY}, 'PT Synthetic Before');
+INSERT INTO client_company_links VALUES ({CLIENT}, {COMPANY});
+INSERT INTO documents (id, client_id) VALUES ({DOC}, {CLIENT});
+"""
+
+
+@pytest_asyncio.fixture
+async def pool() -> AsyncGenerator[asyncpg.Pool, None]:
+    admin = await asyncpg.connect(_DB_URL)
+    schema = "nib_ocr_guard_" + uuid4().hex
+    await admin.execute(f'CREATE SCHEMA "{schema}"')
+    created = await asyncpg.create_pool(
+        _DB_URL, min_size=1, max_size=2, server_settings={"search_path": schema}
+    )
+    try:
+        async with created.acquire() as c:
+            await c.execute(_TABLES)
+        yield created
+    finally:
+        await created.close()
+        await admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+        await admin.close()
+
+
+async def _run(pool: asyncpg.Pool, stored: str | None, extracted: dict[str, Any]) -> dict[str, Any]:
+    await pool.execute("UPDATE companies SET nib = $1 WHERE id = $2", stored, COMPANY)
+    with (
+        patch(f"{ROUTER}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/jpeg"))),
+        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value="{}")),
+        patch(f"{ROUTER}.extract_json_from_llm_response", return_value=extracted),
+    ):
+        return await _auto_ocr_nib(pool, CLIENT, "synthetic-file", DOC)
+
+
+async def _company(pool: asyncpg.Pool) -> tuple[str | None, str | None]:
+    row = await pool.fetchrow("SELECT nib, company_name FROM companies WHERE id = $1", COMPANY)
+    return row["nib"], row["company_name"]
+
+
+OCR = {"nib_number": OCR_NIB, "company_name": "PT Synthetic After"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [None, "", "   "])
+async def test_an_empty_nib_is_filled(pool: asyncpg.Pool, stored: str | None) -> None:
+    assert (await _run(pool, stored, dict(OCR)))["success"] is True
+    assert await _company(pool) == (OCR_NIB, "PT Synthetic After")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [OTHER_NIB, "pending"])
+async def test_a_different_nib_is_kept_and_the_conflict_is_logged_without_the_numbers(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture, stored: str
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        assert (await _run(pool, stored, dict(OCR)))["success"] is True
+    # Neither the NIB nor the name of what may be another company's document is written.
+    assert await _company(pool) == (stored, "PT Synthetic Before")
+    assert await pool.fetchval("SELECT updated_at::date::text FROM companies") == "2020-01-01"
+    conflicts = [r for r in caplog.records if "NIB OCR conflict" in r.getMessage()]
+    assert len(conflicts) == 1
+    assert conflicts[0].levelno == logging.WARNING
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert OCR_NIB not in logged
+    assert stored not in logged
+
+
+@pytest.mark.asyncio
+async def test_the_document_keeps_its_ocr_when_the_company_is_not_written(
+    pool: asyncpg.Pool,
+) -> None:
+    await _run(pool, OTHER_NIB, dict(OCR))
+    row = await pool.fetchrow(
+        "SELECT ocr_status, ocr_extracted_data::text AS ocr FROM documents WHERE id = $1", DOC
+    )
+    assert row["ocr_status"] == "completed"
+    assert json.loads(row["ocr"])["raw_response"]["nib_number"] == OCR_NIB
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [OCR_NIB, "9120 0000 00011"])
+async def test_the_same_nib_is_no_conflict_and_keeps_its_stored_text(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture, stored: str
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        await _run(pool, stored, dict(OCR))
+    assert await _company(pool) == (stored, "PT Synthetic After")
+    assert not [r for r in caplog.records if "NIB OCR conflict" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_a_nib_without_digits_never_equals_a_stored_text_without_digits(
+    pool: asyncpg.Pool,
+) -> None:
+    await _run(pool, "pending", {"nib_number": "unreadable", "company_name": "PT Other"})
+    assert await _company(pool) == ("pending", "PT Synthetic Before")
+
+
+@pytest.mark.asyncio
+async def test_a_name_without_a_nib_still_updates_the_name_only(pool: asyncpg.Pool) -> None:
+    await _run(pool, OTHER_NIB, {"company_name": "PT Synthetic After"})
+    assert await _company(pool) == (OTHER_NIB, "PT Synthetic After")
+
+
+@pytest.mark.asyncio
+async def test_a_numeric_nib_from_the_ocr_is_stored_as_text(pool: asyncpg.Pool) -> None:
+    assert (await _run(pool, None, {"nib_number": int(OCR_NIB)}))["success"] is True
+    assert await _company(pool) == (OCR_NIB, "PT Synthetic Before")

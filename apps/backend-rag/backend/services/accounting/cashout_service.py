@@ -25,6 +25,7 @@ async def list_cashout(
     type_filter: str | None = None,
     limit: int = 200,
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Return weekly_cashout rows, newest first, optionally filtered.
 
@@ -59,7 +60,7 @@ async def list_cashout(
         query_parts.append(f" AND wc.type = ${idx}")
         params.append(type_filter)
         idx += 1
-    query_parts.append(month_condition("wc.movement_date", month, params))
+    query_parts.append(month_condition("wc.movement_date", month, params, since))
     query_parts.append(f" ORDER BY wc.movement_date DESC, wc.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
 
@@ -72,16 +73,33 @@ async def list_cashout(
     return result
 
 
+def _not_an_ignore_note() -> tuple[str, ...]:
+    from backend.services.accounting import reconcile_service as rs
+
+    return (
+        rs.LINK_NOTE,
+        rs.REOPEN_NOTE,
+        rs.REOPEN_REVERSED_NOTE,
+        rs.UNDO_NOTE,
+        rs.HISTORICAL_NOTE,
+    )
+
+
+_NOT_AN_IGNORE_NOTE = _not_an_ignore_note()
+
+
 async def list_bank_transactions(
     conn: asyncpg.Connection,
     *,
     reconciled_status: str | None = None,
     limit: int = 200,
     month: date | None = None,
+    since: date | None = None,
 ) -> list[dict[str, Any]]:
     """Return bank_transactions, newest first, optionally filtered by status."""
     query_parts = [
         """
+        WITH page AS (
         SELECT bt.id, bt.statement_id, bt.txn_date, bt.description, bt.amount_idr,
                bt.direction, bt.running_balance_idr, bt.bank_account_id,
                bt.reconciled_status, bt.matched_practice_id, bt.matched_invoice_id,
@@ -96,10 +114,31 @@ async def list_bank_transactions(
         query_parts.append(f" AND bt.reconciled_status = ${idx}")
         params.append(reconciled_status)
         idx += 1
-    query_parts.append(month_condition("bt.txn_date", month, params))
+    query_parts.append(month_condition("bt.txn_date", month, params, since))
     query_parts.append(f" ORDER BY bt.txn_date DESC, bt.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
+    params.append(list(_NOT_AN_IGNORE_NOTE))
+    query_parts.append(
+        f"""
+        ), newest AS (
+            SELECT DISTINCT ON (l.bank_txn_id) l.bank_txn_id, l.note
+            FROM reconciliation_log l
+            WHERE l.bank_txn_id IN (
+                SELECT id FROM page WHERE reconciled_status IN ('ignored', 'set_aside'))
+            ORDER BY l.bank_txn_id, l.id DESC
+        )
+        SELECT page.*,
+               CASE WHEN page.reconciled_status IN ('ignored', 'set_aside')
+                         AND newest.note IS NOT NULL
+                         AND NOT (newest.note = ANY(${len(params)}::text[]))
+                    THEN newest.note END AS ignore_note
+        FROM page LEFT JOIN newest ON newest.bank_txn_id = page.id
+        ORDER BY page.txn_date DESC, page.id DESC
+        """
+    )
 
+    # One statement: the rows and the reason written at Ignore share one snapshot. The reason is
+    # the NEWEST log row of an ignored transfer, and only while that row is not another action's.
     rows = await conn.fetch("".join(query_parts), *params)
     return [dict(r) for r in rows]
 

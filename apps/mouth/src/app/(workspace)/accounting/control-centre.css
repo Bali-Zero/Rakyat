@@ -90,3 +90,13 @@
 .cc-done :is(.border, .border-t):not(button) {
   border-color: var(--cc-hair);
 }
+
+/* The workspace header sticks to the top of the page, so the list of transfers sticks below it
+   and scrolls inside itself: the opened transfer stays beside the row that was clicked. */
+@media (min-width: 48rem) {
+  .cc-list {
+    position: sticky;
+    top: calc(var(--bz-header-height, 48px) + 1rem);
+    max-height: calc(100vh - var(--bz-header-height, 48px) - 2rem);
+  }
+}

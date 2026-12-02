@@ -8,22 +8,45 @@ Refactored: Migrated to asyncpg with connection pooling (2025-12-07)
 import hashlib
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_practices_user_filter
 from backend.app.deps.process_access import (
+    MAX_PRACTICE_ID,
     assignment_clause,
     process_assignees,
     process_session,
+    process_view_grant,
     require_visible_process,
     visible_process_target,
 )
@@ -65,6 +88,17 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.practice_cases import (
+    CaseRefused,
+    Viewer,
+    case_of_practice,
+    create_case,
+    decline_case,
+    join_case,
+    leave_case,
+    lock_practices,
+)
+from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 from backend.services.crm.practice_state_machine import (
     OPEN_INQUIRY_TYPE_CODE,
     STATES_WITHOUT_SERVICE,
@@ -78,7 +112,28 @@ from backend.services.crm.practice_state_machine import (
     validate_service_selected,
     validate_transition,
 )
+from backend.services.crm.practice_subject_company import (
+    SubjectRefused,
+    clear_subject,
+    set_subject,
+    subject_of_practice,
+)
 from backend.services.crm.service_cards import seed_required_documents_from_card
+from backend.services.crm.service_link_openings import (
+    counting_openings,
+    placement_of,
+    record_opening,
+    replay_of,
+    scope_of,
+    sees_both,
+)
+from backend.services.crm.service_links import (
+    LinkRefused,
+    clear_decision,
+    decide_link,
+    leads_to_for_client,
+    leads_to_for_practice,
+)
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
 from backend.services.invoicing.client_email_outcome import (
@@ -271,6 +326,38 @@ def _deny_practice_mutation(practice_id: int, current_user: dict[str, Any], deta
         },
     )
     raise HTTPException(status_code=403, detail=detail)
+
+
+@asynccontextmanager
+async def _practice_locked_for_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    denial_message: str,
+) -> AsyncIterator[asyncpg.Record]:
+    """One transaction in which the practice is locked BEFORE access is decided.
+
+    Visibility and ownership are read on the locked row, so a reassignment committed while the
+    request waited for the lock is seen. Yields the locked row; leaving the block commits, an
+    exception inside rolls back. Anything that is not a database write belongs after the block.
+    """
+    async with conn.transaction():
+        practice = await conn.fetchrow(
+            "SELECT id, created_by, assigned_to FROM practices WHERE id = $1 FOR UPDATE",
+            practice_id,
+        )
+        if not practice:
+            raise HTTPException(status_code=404, detail="Practice not found")
+
+        await require_visible_process(conn, practice_id, session_user)
+
+        user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+            current_user, practice.get("created_by"), practice.get("assigned_to")
+        )
+        if not user_is_admin and not (created_by_match or assigned_to_match):
+            _deny_practice_mutation(practice_id, current_user, denial_message)
+        yield practice
 
 
 async def _create_hr_bonus_on_completed(
@@ -895,25 +982,12 @@ async def create_historical_tax_completion(
             return _historical_tax_result(row, completion)
 
 
-@router.post("/", response_model=PracticeResponse)
-async def create_practice(
-    request: Request,
-    practice: PracticeCreate,
-    background_tasks: BackgroundTasks,
-    db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
-) -> PracticeResponse:
-    """
-    Create a new practice for a client
-
-    - **client_id**: ID of the client
-    - **practice_type_code**: Practice type code (retrieved from database)
-    - **status**: Initial status (default: 'inquiry')
-    - **quoted_price**: Price quoted to client
-    - **assigned_to**: Team member email to handle this
-    """
-    # Extract created_by from current user
-    created_by = current_user.get("email", "").lower()
+def _prepare_practice_create(practice: PracticeCreate, current_user: dict) -> None:
+    """The refusals of a creation that need no connection. Pure and idempotent: the route runs it
+    before it acquires a connection and `create_practice_on` runs it again, so that any other
+    caller gets the same refusals."""
+    # An identity without an email fails on this line, as it always did in the route.
+    current_user.get("email", "").lower()
     if "pph" in practice.model_fields_set:
         _require_pph_role(current_user)
 
@@ -934,274 +1008,309 @@ async def create_practice(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     practice.practice_type_code = practice_type_code
 
+
+async def create_practice_on(
+    conn: asyncpg.Connection, practice: PracticeCreate, current_user: dict
+) -> dict:
+    """Create a practice on a connection the caller owns and return the new row as a dict.
+
+    The insert and its siblings run in `conn.transaction()`: a savepoint when the caller is already
+    in a transaction, so the caller decides when it commits. Cache invalidation and the kickoff stay
+    with the caller (the route), after the commit."""
+    _prepare_practice_create(practice, current_user)
+    # Extract created_by from current user
+    created_by = current_user.get("email", "").lower()
+    practice_type_code = practice.practice_type_code
+
+    # Get practice_type_id from code
+    practice_type_row = await conn.fetchrow(
+        "SELECT id, base_price, category, name, required_documents FROM practice_types"
+        " WHERE code = $1 AND is_active = true",
+        practice_type_code,
+    )
+
+    if not practice_type_row:
+        if practice_type_code == OPEN_INQUIRY_TYPE_CODE:
+            # The placeholder is seeded by migration 311; its absence is a
+            # deployment gap, not a caller error — say so instead of 404.
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Practice type '{OPEN_INQUIRY_TYPE_CODE}' is not seeded "
+                    "(migration 311 not applied) — cannot open an inquiry without a service"
+                ),
+            )
+        # A retired row (is_active = false, e.g. migration 327) is not
+        # found either: the catalogue route hides it, so must creation.
+        raise HTTPException(
+            status_code=404,
+            detail=f"Practice type '{practice_type_code}' not found or retired",
+        )
+
+    # If family_member_id is set, verify it belongs to the same client.
+    # Rejecting mismatches here avoids confusing UX where a practice
+    # silently lands on the wrong client's family tree.
+    if practice.family_member_id is not None:
+        fm_client_id = await conn.fetchval(
+            "SELECT client_id FROM client_family_members WHERE id = $1",
+            practice.family_member_id,
+        )
+        if fm_client_id is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Family member {practice.family_member_id} not found",
+            )
+        if fm_client_id != practice.client_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Family member does not belong to this client",
+            )
+
+    # Use base_price if no quoted price provided
+    quoted_price = practice.quoted_price or practice_type_row["base_price"]
+
+    # A practice cannot be CREATED straight into Sending Invoice without a price either.
+    try:
+        validate_quoted_price_for_invoice(practice.status, quoted_price, practice.discount_amount)
+    except QuotedPriceRequiredError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    # Auto-assign: if not explicitly set, inherit from client or use creator
+    assigned_to = practice.assigned_to
+    if not assigned_to:
+        client_row = await conn.fetchrow(
+            "SELECT assigned_to FROM clients WHERE id = $1",
+            practice.client_id,
+        )
+        assigned_to = (client_row["assigned_to"] if client_row else None) or created_by
+
+    # Insert practice — conditionally include start_date
+    insert_columns = [
+        "client_id",
+        "practice_type_id",
+        "status",
+        "priority",
+        "quoted_price",
+        "assigned_to",
+        "notes",
+        "internal_notes",
+        "inquiry_date",
+        "created_by",
+    ]
+    insert_values: list[Any] = [
+        practice.client_id,
+        practice_type_row["id"],
+        practice.status,
+        practice.priority,
+        quoted_price,
+        assigned_to,
+        practice.notes,
+        practice.internal_notes,
+        datetime.now(tz=timezone.utc),
+        created_by,
+    ]
+    if practice.start_date is not None:
+        insert_columns.append("start_date")
+        insert_values.append(practice.start_date)
+    if practice.family_member_id is not None:
+        insert_columns.append("family_member_id")
+        insert_values.append(practice.family_member_id)
+
+    # Discount (owner decision Q4=a, 2026-05-06): two dedicated columns
+    # plus an audit entry in metadata.discount_log so we can trace who
+    # applied which discount when, even if discount_amount is later
+    # changed via PATCH.
+    if practice.discount_amount is not None:
+        if practice.discount_amount > 0 and quoted_price is None:
+            raise HTTPException(status_code=400, detail=DISCOUNT_NEEDS_PRICE_DETAIL)
+        if discount_covers_price(practice.discount_amount, quoted_price):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"discount_amount ({practice.discount_amount}) must be lower than "
+                    f"quoted_price ({quoted_price})"
+                ),
+            )
+        insert_columns.append("discount_amount")
+        insert_values.append(practice.discount_amount)
+    if practice.discount_reason is not None and practice.discount_reason.strip():
+        insert_columns.append("discount_reason")
+        insert_values.append(practice.discount_reason.strip())
+    create_metadata: dict[str, Any] = {}
+    if practice.discount_amount is not None and practice.discount_amount > 0:
+        create_metadata["discount_log"] = [
+            {
+                "amount": str(practice.discount_amount),
+                "reason": (practice.discount_reason or "").strip() or None,
+                "applied_by": created_by,
+                "applied_at": datetime.now(tz=timezone.utc).isoformat(),
+                "event": "create",
+            }
+        ]
+    if practice.pph is not None:
+        # K127: same jsonb, same audit idea as discount_log.
+        pph_meta = practice.pph.to_withholding().as_metadata()
+        create_metadata["pph"] = pph_meta
+        create_metadata["pph_log"] = [_pph_log_entry(None, pph_meta, created_by, "create")]
+    if create_metadata:
+        insert_columns.append("metadata")
+        # Pass the dict directly — the api pool registers a jsonb
+        # codec (service_initializer._light_init_connection) so
+        # asyncpg serialises with json.dumps() exactly once.
+        # Calling json.dumps() at this layer would double-encode and
+        # land the value as a JSONB string scalar (the bug shipped
+        # in PR #485 / #492 — observed 2026-05-06 on practice_id=390
+        # where metadata::text was '"{\"discount_log\": ...}"').
+        insert_values.append(create_metadata)
+
+    # Cast jsonb columns explicitly. asyncpg does not register a
+    # JSON codec for `jsonb` by default, so a `json.dumps()` value
+    # passed to a `jsonb` column lands as a JSON-encoded STRING
+    # scalar (i.e. the whole thing is wrapped in another pair of
+    # quotes), not as a parsed object — which silently breaks
+    # `metadata ? 'discount_log'` and any downstream jsonb_path_*
+    # query. Discovered live 2026-05-06 on practice_id=390 where
+    # metadata::text was '"{\"discount_log\": ...}"' instead of
+    # '{"discount_log": ...}'. The matching UPDATE block at
+    # line ~1268 already does `metadata = $1::jsonb`; the INSERT
+    # path now mirrors that.
+    JSONB_COLUMNS = {"metadata", "documents", "missing_documents", "custom_fields"}
+    placeholders = ", ".join(
+        f"${i}::jsonb" if insert_columns[i - 1] in JSONB_COLUMNS else f"${i}"
+        for i in range(1, len(insert_values) + 1)
+    )
+    columns_str = ", ".join(insert_columns)
+
+    async with conn.transaction():
+        practice_row = await conn.fetchrow(
+            f"""
+            INSERT INTO practices ({columns_str})
+            VALUES ({placeholders})
+            RETURNING *
+            """,
+            *insert_values,
+        )
+
+        if not practice_row:
+            raise HTTPException(status_code=500, detail="Failed to create practice")
+
+        new_practice = dict(practice_row)
+        if (
+            await seed_required_documents_from_card(
+                conn,
+                new_practice["id"],
+                dict(practice_type_row).get("id"),
+                created_by,
+            )
+            is None
+        ):
+            await _seed_practice_required_documents(
+                conn,
+                new_practice["id"],
+                dict(practice_type_row).get("required_documents"),
+                created_by,
+            )
+        if practice.invoice_company_id is not None or practice.invoice_company_name:
+            new_practice["invoice_company_id"] = await _resolve_invoice_company_http(
+                conn,
+                practice.client_id,
+                company_id=practice.invoice_company_id,
+                name=practice.invoice_company_name,
+                npwp=practice.invoice_company_npwp,
+                current_user=current_user,
+                allow_tax_create=True,
+            )
+            await conn.execute(
+                "UPDATE practices SET invoice_company_id = $1 WHERE id = $2",
+                new_practice["invoice_company_id"],
+                new_practice["id"],
+            )
+        # Convert UUID to string for Pydantic validation
+        if new_practice.get("uuid"):
+            new_practice["uuid"] = str(new_practice["uuid"])
+
+        # Create a client-visible timeline event (optional; requires timeline_events table)
+        try:
+            practice_type_name = practice_type_row["name"] or practice.practice_type_code
+            practice_category = practice_type_row["category"] or "practice"
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO timeline_events (
+                        client_id, practice_id, event_type, title, description,
+                        event_date, client_visible, color, created_by
+                    )
+                    VALUES ($1, $2, 'milestone', $3, $4, NOW(), true, 'info', $5)
+                    """,
+                    practice.client_id,
+                    new_practice["id"],
+                    f"New {practice_category} case started",
+                    f"{practice_type_name} started",
+                    created_by,
+                )
+        except Exception as e:
+            # Undefined table (timeline_events missing) is safe to ignore during rollout.
+            if getattr(e, "sqlstate", None) != "42P01":
+                logger.warning(
+                    "Could not create timeline event for practice create: %s",
+                    type(e).__name__,
+                )
+
+        # Update client's last_interaction_date
+        await conn.execute(
+            """
+            UPDATE clients
+            SET last_interaction_date = NOW()
+            WHERE id = $1
+            """,
+            practice.client_id,
+        )
+
+        # Log activity
+        await conn.execute(
+            """
+            INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+            VALUES ($1, $2, $3, $4, $5)
+            """,
+            "practice",
+            new_practice["id"],
+            "created",
+            created_by,
+            f"New {practice.practice_type_code} practice created",
+        )
+
+    log_success(
+        logger,
+        "Created practice",
+        practice_id=new_practice["id"],
+        client_id=practice.client_id,
+    )
+    log_database_operation(logger, "CREATE", "practices", record_id=new_practice["id"])
+    return new_practice
+
+
+@router.post("/", response_model=PracticeResponse)
+async def create_practice(
+    request: Request,
+    practice: PracticeCreate,
+    background_tasks: BackgroundTasks,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(get_current_user),
+) -> PracticeResponse:
+    """
+    Create a new practice for a client
+
+    - **client_id**: ID of the client
+    - **practice_type_code**: Practice type code (retrieved from database)
+    - **status**: Initial status (default: 'inquiry')
+    - **quoted_price**: Price quoted to client
+    - **assigned_to**: Team member email to handle this
+    """
+    _prepare_practice_create(practice, current_user)
+
     try:
         async with db_pool.acquire() as conn:
-            # Get practice_type_id from code
-            practice_type_row = await conn.fetchrow(
-                "SELECT id, base_price, category, name, required_documents FROM practice_types"
-                " WHERE code = $1 AND is_active = true",
-                practice_type_code,
-            )
-
-            if not practice_type_row:
-                if practice_type_code == OPEN_INQUIRY_TYPE_CODE:
-                    # The placeholder is seeded by migration 311; its absence is a
-                    # deployment gap, not a caller error — say so instead of 404.
-                    raise HTTPException(
-                        status_code=503,
-                        detail=(
-                            f"Practice type '{OPEN_INQUIRY_TYPE_CODE}' is not seeded "
-                            "(migration 311 not applied) — cannot open an inquiry without a service"
-                        ),
-                    )
-                # A retired row (is_active = false, e.g. migration 327) is not
-                # found either: the catalogue route hides it, so must creation.
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Practice type '{practice_type_code}' not found or retired",
-                )
-
-            # If family_member_id is set, verify it belongs to the same client.
-            # Rejecting mismatches here avoids confusing UX where a practice
-            # silently lands on the wrong client's family tree.
-            if practice.family_member_id is not None:
-                fm_client_id = await conn.fetchval(
-                    "SELECT client_id FROM client_family_members WHERE id = $1",
-                    practice.family_member_id,
-                )
-                if fm_client_id is None:
-                    raise HTTPException(
-                        status_code=404,
-                        detail=f"Family member {practice.family_member_id} not found",
-                    )
-                if fm_client_id != practice.client_id:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Family member does not belong to this client",
-                    )
-
-            # Use base_price if no quoted price provided
-            quoted_price = practice.quoted_price or practice_type_row["base_price"]
-
-            # A practice cannot be CREATED straight into Sending Invoice without a price either.
-            try:
-                validate_quoted_price_for_invoice(
-                    practice.status, quoted_price, practice.discount_amount
-                )
-            except QuotedPriceRequiredError as e:
-                raise HTTPException(status_code=422, detail=str(e)) from e
-
-            # Auto-assign: if not explicitly set, inherit from client or use creator
-            assigned_to = practice.assigned_to
-            if not assigned_to:
-                client_row = await conn.fetchrow(
-                    "SELECT assigned_to FROM clients WHERE id = $1",
-                    practice.client_id,
-                )
-                assigned_to = (client_row["assigned_to"] if client_row else None) or created_by
-
-            # Insert practice — conditionally include start_date
-            insert_columns = [
-                "client_id",
-                "practice_type_id",
-                "status",
-                "priority",
-                "quoted_price",
-                "assigned_to",
-                "notes",
-                "internal_notes",
-                "inquiry_date",
-                "created_by",
-            ]
-            insert_values: list[Any] = [
-                practice.client_id,
-                practice_type_row["id"],
-                practice.status,
-                practice.priority,
-                quoted_price,
-                assigned_to,
-                practice.notes,
-                practice.internal_notes,
-                datetime.now(tz=timezone.utc),
-                created_by,
-            ]
-            if practice.start_date is not None:
-                insert_columns.append("start_date")
-                insert_values.append(practice.start_date)
-            if practice.family_member_id is not None:
-                insert_columns.append("family_member_id")
-                insert_values.append(practice.family_member_id)
-
-            # Discount (owner decision Q4=a, 2026-05-06): two dedicated columns
-            # plus an audit entry in metadata.discount_log so we can trace who
-            # applied which discount when, even if discount_amount is later
-            # changed via PATCH.
-            if practice.discount_amount is not None:
-                if practice.discount_amount > 0 and quoted_price is None:
-                    raise HTTPException(status_code=400, detail=DISCOUNT_NEEDS_PRICE_DETAIL)
-                if discount_covers_price(practice.discount_amount, quoted_price):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            f"discount_amount ({practice.discount_amount}) must be lower than "
-                            f"quoted_price ({quoted_price})"
-                        ),
-                    )
-                insert_columns.append("discount_amount")
-                insert_values.append(practice.discount_amount)
-            if practice.discount_reason is not None and practice.discount_reason.strip():
-                insert_columns.append("discount_reason")
-                insert_values.append(practice.discount_reason.strip())
-            create_metadata: dict[str, Any] = {}
-            if practice.discount_amount is not None and practice.discount_amount > 0:
-                create_metadata["discount_log"] = [
-                    {
-                        "amount": str(practice.discount_amount),
-                        "reason": (practice.discount_reason or "").strip() or None,
-                        "applied_by": created_by,
-                        "applied_at": datetime.now(tz=timezone.utc).isoformat(),
-                        "event": "create",
-                    }
-                ]
-            if practice.pph is not None:
-                # K127: same jsonb, same audit idea as discount_log.
-                pph_meta = practice.pph.to_withholding().as_metadata()
-                create_metadata["pph"] = pph_meta
-                create_metadata["pph_log"] = [_pph_log_entry(None, pph_meta, created_by, "create")]
-            if create_metadata:
-                insert_columns.append("metadata")
-                # Pass the dict directly — the api pool registers a jsonb
-                # codec (service_initializer._light_init_connection) so
-                # asyncpg serialises with json.dumps() exactly once.
-                # Calling json.dumps() at this layer would double-encode and
-                # land the value as a JSONB string scalar (the bug shipped
-                # in PR #485 / #492 — observed 2026-05-06 on practice_id=390
-                # where metadata::text was '"{\"discount_log\": ...}"').
-                insert_values.append(create_metadata)
-
-            # Cast jsonb columns explicitly. asyncpg does not register a
-            # JSON codec for `jsonb` by default, so a `json.dumps()` value
-            # passed to a `jsonb` column lands as a JSON-encoded STRING
-            # scalar (i.e. the whole thing is wrapped in another pair of
-            # quotes), not as a parsed object — which silently breaks
-            # `metadata ? 'discount_log'` and any downstream jsonb_path_*
-            # query. Discovered live 2026-05-06 on practice_id=390 where
-            # metadata::text was '"{\"discount_log\": ...}"' instead of
-            # '{"discount_log": ...}'. The matching UPDATE block at
-            # line ~1268 already does `metadata = $1::jsonb`; the INSERT
-            # path now mirrors that.
-            JSONB_COLUMNS = {"metadata", "documents", "missing_documents", "custom_fields"}
-            placeholders = ", ".join(
-                f"${i}::jsonb" if insert_columns[i - 1] in JSONB_COLUMNS else f"${i}"
-                for i in range(1, len(insert_values) + 1)
-            )
-            columns_str = ", ".join(insert_columns)
-
-            async with conn.transaction():
-                practice_row = await conn.fetchrow(
-                    f"""
-                    INSERT INTO practices ({columns_str})
-                    VALUES ({placeholders})
-                    RETURNING *
-                    """,
-                    *insert_values,
-                )
-
-                if not practice_row:
-                    raise HTTPException(status_code=500, detail="Failed to create practice")
-
-                new_practice = dict(practice_row)
-                if (
-                    await seed_required_documents_from_card(
-                        conn,
-                        new_practice["id"],
-                        dict(practice_type_row).get("id"),
-                        created_by,
-                    )
-                    is None
-                ):
-                    await _seed_practice_required_documents(
-                        conn,
-                        new_practice["id"],
-                        dict(practice_type_row).get("required_documents"),
-                        created_by,
-                    )
-                if practice.invoice_company_id is not None or practice.invoice_company_name:
-                    new_practice["invoice_company_id"] = await _resolve_invoice_company_http(
-                        conn,
-                        practice.client_id,
-                        company_id=practice.invoice_company_id,
-                        name=practice.invoice_company_name,
-                        npwp=practice.invoice_company_npwp,
-                        current_user=current_user,
-                        allow_tax_create=True,
-                    )
-                    await conn.execute(
-                        "UPDATE practices SET invoice_company_id = $1 WHERE id = $2",
-                        new_practice["invoice_company_id"],
-                        new_practice["id"],
-                    )
-                # Convert UUID to string for Pydantic validation
-                if new_practice.get("uuid"):
-                    new_practice["uuid"] = str(new_practice["uuid"])
-
-                # Create a client-visible timeline event (optional; requires timeline_events table)
-                try:
-                    practice_type_name = practice_type_row["name"] or practice.practice_type_code
-                    practice_category = practice_type_row["category"] or "practice"
-                    async with conn.transaction():
-                        await conn.execute(
-                            """
-                            INSERT INTO timeline_events (
-                                client_id, practice_id, event_type, title, description,
-                                event_date, client_visible, color, created_by
-                            )
-                            VALUES ($1, $2, 'milestone', $3, $4, NOW(), true, 'info', $5)
-                            """,
-                            practice.client_id,
-                            new_practice["id"],
-                            f"New {practice_category} case started",
-                            f"{practice_type_name} started",
-                            created_by,
-                        )
-                except Exception as e:
-                    # Undefined table (timeline_events missing) is safe to ignore during rollout.
-                    if getattr(e, "sqlstate", None) != "42P01":
-                        logger.warning(
-                            "Could not create timeline event for practice create: %s",
-                            type(e).__name__,
-                        )
-
-                # Update client's last_interaction_date
-                await conn.execute(
-                    """
-                    UPDATE clients
-                    SET last_interaction_date = NOW()
-                    WHERE id = $1
-                    """,
-                    practice.client_id,
-                )
-
-                # Log activity
-                await conn.execute(
-                    """
-                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
-                    VALUES ($1, $2, $3, $4, $5)
-                    """,
-                    "practice",
-                    new_practice["id"],
-                    "created",
-                    created_by,
-                    f"New {practice.practice_type_code} practice created",
-                )
-
-            log_success(
-                logger,
-                "Created practice",
-                practice_id=new_practice["id"],
-                client_id=practice.client_id,
-            )
-            log_database_operation(logger, "CREATE", "practices", record_id=new_practice["id"])
+            new_practice = await create_practice_on(conn, practice, current_user)
 
             await invalidate_cache("zantara:crm_practices_stats:*")
             await invalidate_cache("zantara:crm_clients_stats:*")
@@ -3141,6 +3250,7 @@ async def add_required_document(
     practice_id: int = Path(..., gt=0),
     doc: RequiredDocumentCreate = Body(...),
     current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """Add a required document to a practice (team member only).
@@ -3149,84 +3259,80 @@ async def add_required_document(
     - Admin users: can add required documents to any practice
     - Team members: can only add required documents to practices they
       created or are assigned to (mirrors update_practice; crm-mutation-scope)
+
+    The practice is locked before access is decided, as for the one-click add and the situation
+    answer: every writer of a slot takes the practice first. A document that is already on the
+    practice is never rewritten: the answer is 409 ``already_on_practice``.
     """
     try:
         async with db_pool.acquire() as conn:
-            # Check if practice exists + fetch ownership fields for the RBAC gate below
-            practice = await conn.fetchrow(
-                "SELECT id, client_id, created_by, assigned_to FROM practices WHERE id = $1",
+            async with _practice_locked_for_write(
+                conn,
                 practice_id,
-            )
-            if not practice:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, practice.get("created_by"), practice.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
+                current_user,
+                session_user,
+                "You don't have permission to add required documents to this practice",
+            ):
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO practice_required_documents
+                    (practice_id, document_type, document_label, description, is_required,
+                     created_by)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    ON CONFLICT (practice_id, document_type) DO NOTHING
+                    RETURNING *
+                    """,
                     practice_id,
-                    current_user,
-                    "You don't have permission to add required documents to this practice",
+                    doc.document_type,
+                    doc.document_label,
+                    doc.description,
+                    doc.is_required,
+                    current_user.get("email", "system"),
+                )
+                if row is None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "already_on_practice",
+                            "message": "This document is already on this practice.",
+                        },
+                    )
+
+                # Mark practice as needing client notification
+                await conn.execute(
+                    """
+                    UPDATE practices
+                    SET client_notification_sent = FALSE,
+                        updated_at = NOW()
+                    WHERE id = $1
+                    """,
+                    practice_id,
                 )
 
-            # Insert required document
-            row = await conn.fetchrow(
-                """
-                INSERT INTO practice_required_documents
-                (practice_id, document_type, document_label, description, is_required, created_by)
-                VALUES ($1, $2, $3, $4, $5, $6)
-                ON CONFLICT (practice_id, document_type) DO UPDATE SET
-                    document_label = EXCLUDED.document_label,
-                    description = EXCLUDED.description,
-                    is_required = EXCLUDED.is_required,
-                    updated_at = NOW()
-                RETURNING *
-                """,
-                practice_id,
-                doc.document_type,
-                doc.document_label,
-                doc.description,
-                doc.is_required,
-                current_user.get("email", "system"),
-            )
-
-            # Mark practice as needing client notification
-            await conn.execute(
-                """
-                UPDATE practices
-                SET client_notification_sent = FALSE,
-                    updated_at = NOW()
-                WHERE id = $1
-                """,
-                practice_id,
-            )
-
-            logger.info(
-                f"Added required document to practice {practice_id}",
-                extra={
-                    "practice_id": practice_id,
-                    "doc_id": row["id"],
-                },
-            )
-
-            await invalidate_cache("zantara:crm_practices_stats:*")
-            return {
-                "id": row["id"],
-                "practice_id": row["practice_id"],
-                "document_type": row["document_type"],
-                "document_label": row["document_label"],
-                "description": row["description"],
-                "is_required": row["is_required"],
-                "uploaded_by_client": row["uploaded_by_client"],
-                "uploaded_file_id": row["uploaded_file_id"],
-                "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
-                "client_notes": row["client_notes"],
-                "team_member_notes": row["team_member_notes"],
-                "status": row["status"],
-                "created_at": row["created_at"].isoformat(),
-                "updated_at": row["updated_at"].isoformat(),
-            }
+        logger.info(
+            f"Added required document to practice {practice_id}",
+            extra={
+                "practice_id": practice_id,
+                "doc_id": row["id"],
+            },
+        )
+        await invalidate_cache("zantara:crm_practices_stats:*")
+        return {
+            "id": row["id"],
+            "practice_id": row["practice_id"],
+            "document_type": row["document_type"],
+            "document_label": row["document_label"],
+            "description": row["description"],
+            "is_required": row["is_required"],
+            "uploaded_by_client": row["uploaded_by_client"],
+            "uploaded_file_id": row["uploaded_file_id"],
+            "uploaded_at": row["uploaded_at"].isoformat() if row["uploaded_at"] else None,
+            "client_notes": row["client_notes"],
+            "team_member_notes": row["team_member_notes"],
+            "status": row["status"],
+            "created_at": row["created_at"].isoformat(),
+            "updated_at": row["updated_at"].isoformat(),
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -3400,6 +3506,814 @@ async def get_card_documents(
         raise handle_database_error(e)
 
 
+@router.get("/{practice_id}/situation")
+async def get_practice_situation(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The closed questions of the practice's service card and what each answer adds (staff)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, current_user)
+            situation = await situation_for_practice(conn, practice_id)
+            if situation is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return situation
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice situation: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class SituationAnswer(BaseModel):
+    value: str = Field(min_length=1, max_length=100)
+
+
+@router.put("/{practice_id}/situation/{key}", dependencies=[Depends(visible_process_target)])
+async def put_practice_situation(
+    practice_id: int = Path(..., gt=0),
+    key: str = Path(..., pattern=r"^[a-z][a-z0-9_]{1,39}$"),
+    payload: SituationAnswer = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Confirm one answer about the case; the card rows it turns on become slots (admin, creator
+    or assignee). An answer adds, it never removes: slots that no longer apply are reported.
+
+    The practice is locked before access is decided: visibility and ownership are read on the
+    locked row, so a reassignment committed while the request waited is seen.
+
+    A request that is not well-formed (a key that is not a lowercase identifier, a body without a
+    string ``value`` of 1 to 100 characters) gets the framework's own 422; the codes of the
+    service are for well-formed requests."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn,
+                practice_id,
+                current_user,
+                session_user,
+                "You don't have permission to answer for this practice",
+            ):
+                try:
+                    result = await answer_situation(
+                        conn, practice_id, key, payload.value, current_user.get("email", "system")
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=422 if refused.code == "invalid_answer" else 409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
+
+        added = result["added"]
+        logger.info("Situation answered on practice %s: %s slots added", practice_id, len(added))
+        if added:
+            try:
+                await invalidate_cache("zantara:crm_practices_stats:*")
+            except Exception as cache_error:
+                logger.warning(
+                    "Situation answer on practice %s: stats cache not invalidated (%s)",
+                    practice_id,
+                    type(cache_error).__name__,
+                )
+        return {**result, "added": [_slot_response(slot) for slot in added]}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to answer the situation: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class PracticeCaseWrite(BaseModel):
+    """Exactly one of two forms: ``title`` with ``practice_ids`` makes a case, ``case_id`` joins one."""
+
+    model_config = {"extra": "forbid"}
+
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+    practice_ids: (
+        Annotated[
+            list[Annotated[int, Field(gt=0, le=MAX_PRACTICE_ID)]],
+            Field(min_length=1, max_length=20),
+        ]
+        | None
+    ) = None
+    case_id: Annotated[int, Field(gt=0, le=9_223_372_036_854_775_807)] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_form(self) -> "PracticeCaseWrite":
+        creating = self.title is not None or self.practice_ids is not None
+        if creating == (self.case_id is not None):
+            raise ValueError("send either title with practice_ids, or case_id")
+        if creating and (self.title is None or self.practice_ids is None):
+            raise ValueError("a new case needs both title and practice_ids")
+        return self
+
+
+def _case_viewer(owners: list[str] | None, current_user: dict[str, Any]) -> Viewer:
+    def can_change(created_by: str | None, assigned_to: str | None) -> bool:
+        user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+            current_user, created_by, assigned_to
+        )
+        return user_is_admin or created_by_match or assigned_to_match
+
+    return Viewer(owners=owners, can_change=can_change)
+
+
+def _case_http_error(refused: CaseRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    return HTTPException(status_code=409, detail={"code": refused.code, "message": refused.message})
+
+
+async def _lock_for_case_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    touched: list[int],
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> Viewer:
+    """Lock every practice the write touches (ascending id), then decide on the locked rows:
+    visibility asked again, then admin, creator or assignee of the practice in the path."""
+    locked = await lock_practices(conn, touched)
+    practice = locked.get(practice_id)
+    if not practice:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
+    await require_visible_process(conn, practice_id, session_user)
+
+    user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+        current_user, practice.get("created_by"), practice.get("assigned_to")
+    )
+    if not user_is_admin and not (created_by_match or assigned_to_match):
+        _deny_practice_mutation(
+            practice_id,
+            current_user,
+            "You don't have permission to change the case of this practice",
+        )
+    return _case_viewer(await process_assignees(conn, session_user), current_user)
+
+
+@router.get("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def get_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The case the practice is in, or what staff could propose for it (staff). Practices the
+    caller may not see are neither listed nor counted."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+            result = await case_of_practice(conn, practice_id, viewer)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def post_practice_case(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticeCaseWrite = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Make a case of this practice and others of the same client, or join one (admin, creator or
+    assignee of this practice). A person proposes and confirms: nothing groups practices alone.
+
+    The practices are locked in ascending id order before access is decided. A practice among the
+    others that the caller may not see or change is ``not_available``, never a 403."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                creating = payload.case_id is None
+                touched = [practice_id, *(payload.practice_ids or [])]
+                viewer = await _lock_for_case_write(
+                    conn, practice_id, touched, current_user, session_user
+                )
+                try:
+                    if creating:
+                        result = await create_case(
+                            conn,
+                            practice_id,
+                            payload.title or "",
+                            payload.practice_ids or [],
+                            actor,
+                            viewer,
+                        )
+                    else:
+                        result = await join_case(conn, practice_id, payload.case_id, actor, viewer)
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        case = result["case"] or {}
+        logger.info(
+            "Practice %s %s case %s: %s members",
+            practice_id,
+            "made" if creating else "joined",
+            case.get("id"),
+            len(case.get("members", [])),
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to write the practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
+async def delete_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take this practice out of its case (admin, creator or assignee); the case goes with its
+    last member. A closed practice may leave."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_case_write(
+                    conn, practice_id, [practice_id], current_user, session_user
+                )
+                try:
+                    result = await leave_case(conn, practice_id)
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        logger.info(
+            "Practice %s left its case: case deleted %s", practice_id, result["case_deleted"]
+        )
+        return {"left": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to take the practice out of its case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post("/{practice_id}/case/decline", dependencies=[Depends(visible_process_target)])
+async def decline_practice_case(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Leave this practice on its own: its proposal goes quiet (admin, creator or assignee)."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_case_write(
+                    conn, practice_id, [practice_id], current_user, session_user
+                )
+                try:
+                    result = await decline_case(
+                        conn, practice_id, current_user.get("email", "system")
+                    )
+                except CaseRefused as refused:
+                    raise _case_http_error(refused) from refused
+        logger.info("Practice %s declined a case proposal", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decline the practice case: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class PracticeSubjectWrite(BaseModel):
+    """The company a practice is about: an integer id, nothing else."""
+
+    model_config = {"extra": "forbid"}
+
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+
+
+def _subject_http_error(refused: SubjectRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    return HTTPException(status_code=409, detail={"code": refused.code, "message": refused.message})
+
+
+async def _lock_for_subject_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> None:
+    """Lock the practice, then decide on the locked row: visibility asked again, then admin,
+    creator or assignee of the practice in the path."""
+    practice = (await lock_practices(conn, [practice_id])).get(practice_id)
+    if not practice:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
+    await require_visible_process(conn, practice_id, session_user)
+
+    user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+        current_user, practice.get("created_by"), practice.get("assigned_to")
+    )
+    if not user_is_admin and not (created_by_match or assigned_to_match):
+        _deny_practice_mutation(
+            practice_id,
+            current_user,
+            "You don't have permission to change the subject company of this practice",
+        )
+
+
+@router.get("/{practice_id}/subject-company", dependencies=[Depends(visible_process_target)])
+async def get_practice_subject_company(
+    practice_id: int = Path(..., gt=0),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The company the practice is about, and the companies it could be (those actively linked to
+    the client of the practice)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            result = await subject_of_practice(conn, practice_id)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.put("/{practice_id}/subject-company", dependencies=[Depends(visible_process_target)])
+async def put_practice_subject_company(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticeSubjectWrite = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Say which company the practice is about (admin, creator or assignee of the practice). It is
+    not the company the invoice is addressed to."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(conn, practice_id, current_user, session_user)
+                try:
+                    result = await set_subject(conn, practice_id, payload.company_id, actor)
+                except SubjectRefused as refused:
+                    raise _subject_http_error(refused) from refused
+        logger.info("Practice %s subject company set", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to set the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/subject-company", dependencies=[Depends(visible_process_target)])
+async def delete_practice_subject_company(
+    practice_id: int = Path(..., gt=0),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take the subject company off the practice (admin, creator or assignee)."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(conn, practice_id, current_user, session_user)
+                try:
+                    result = await clear_subject(conn, practice_id)
+                except SubjectRefused as refused:
+                    raise _subject_http_error(refused) from refused
+        logger.info("Practice %s subject company cleared", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to clear the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/leads-to/by-client/{client_id}")
+async def get_client_leads_to(
+    client_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Read services suggested by the client's practices, their state (missing, unclear,
+    periodic, or covered), and practices the client already has for each service. Practices
+    the caller cannot see contribute nothing; a client with no visible practices has two
+    empty lists.
+    """
+    if process_view_grant(session_user) == "none":
+        raise HTTPException(status_code=404, detail="Practice not found")
+    try:
+        async with db_pool.acquire() as conn:
+            return await leads_to_for_client(
+                conn,
+                client_id,
+                can_act=_may_decide_on(current_user),
+                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get client leads-to: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/{practice_id}/leads-to")
+async def get_practice_leads_to(
+    practice_id: int = Path(..., gt=0),
+    session_user: dict = Depends(process_session),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The services this practice may lead to, what is still unknown about each and the decision
+    taken on it (staff). ``can_act`` says whether the caller passes the access check of the
+    decision writes below; ``closed`` whether the practice is cancelled (a completed practice
+    still leads)."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            leads_to = await leads_to_for_practice(
+                conn,
+                practice_id,
+                can_act=_may_decide_on(current_user),
+                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+            )
+            if leads_to is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return leads_to
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get practice leads-to: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+def _may_decide_on(current_user: dict[str, Any]):
+    """The access check of the decision writes (admin, creator or assignee), as a function of the
+    creator and the assignee of a practice: the same derivation `_practice_locked_for_write` uses."""
+
+    def may(created_by: str | None, assigned_to: str | None) -> bool:
+        is_admin, created, assigned = _practice_ownership_flags(
+            current_user, created_by, assigned_to
+        )
+        return is_admin or created or assigned
+
+    return may
+
+
+MAX_LINK_ID = 9_223_372_036_854_775_807  # service_links.id is a bigint
+
+
+class LinkDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["later", "not_needed"]
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _no_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("the reason cannot contain a NUL character")
+        return value
+
+
+DECISION_DENIAL = "You don't have permission to decide for this practice"
+
+
+@router.put(
+    "/{practice_id}/leads-to/{link_id}/decision", dependencies=[Depends(visible_process_target)]
+)
+async def put_practice_link_decision(
+    practice_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0, le=MAX_LINK_ID),
+    payload: LinkDecision = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Say "later" or "not needed" about a service this practice may lead to (admin, creator or
+    assignee). The practice is locked before access is decided, as for an answer. Answers with the
+    read, computed in the same transaction."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn, practice_id, current_user, session_user, DECISION_DENIAL
+            ):
+                try:
+                    await decide_link(
+                        conn,
+                        practice_id,
+                        link_id,
+                        payload.state,
+                        payload.reason,
+                        current_user.get("email", "system"),
+                    )
+                except LinkRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
+                return await leads_to_for_practice(
+                    conn,
+                    practice_id,
+                    can_act=_may_decide_on(current_user),
+                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decide on a practice link: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete(
+    "/{practice_id}/leads-to/{link_id}/decision", dependencies=[Depends(visible_process_target)]
+)
+async def delete_practice_link_decision(
+    practice_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0, le=MAX_LINK_ID),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Take a decision back (admin, creator or assignee). Always fine, even on a closed practice
+    or for a link that is no longer listed. Answers with the read."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_for_write(
+                conn, practice_id, current_user, session_user, DECISION_DENIAL
+            ):
+                await clear_decision(conn, practice_id, link_id)
+                return await leads_to_for_practice(
+                    conn,
+                    practice_id,
+                    can_act=_may_decide_on(current_user),
+                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to take back a practice link decision: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class LinkOpening(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    practice_type_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+    request_id: UUID
+    acknowledged: StrictBool = False
+    notify_client: StrictBool = False
+
+
+OPENING_ATTEMPTS = 3
+
+
+class _CaseMoved(Exception):
+    """The case of the source changed between the first read and the locks: start again."""
+
+
+def _opening_refused(code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": code, "message": message})
+
+
+async def _opening_already(
+    conn: asyncpg.Connection, opened_id: int, case_id: int | None
+) -> tuple[dict[str, Any], None]:
+    in_case, has_subject = await placement_of(conn, opened_id, case_id)
+    answer = {
+        "practice_id": opened_id,
+        "already": True,
+        "case": "joined" if in_case else "none",
+        "subject": "carried" if has_subject else "none",
+    }
+    return answer, None
+
+
+async def _open_once(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    link_id: int,
+    payload: LinkOpening,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> tuple[dict[str, Any], tuple[int, str] | None]:
+    """One attempt of the opening, inside the caller's transaction (steps 1 to 10 of D5b-B). Returns
+    the answer and, when a practice was created, its client id and type code; raises and leaves
+    nothing written otherwise."""
+    actor = current_user.get("email", "system")
+    _, case_id, members = await scope_of(conn, practice_id)
+    touched = sorted({practice_id, *members})
+    viewer = await _lock_for_case_write(conn, practice_id, touched, current_user, session_user)
+    if case_id is not None:
+        await conn.fetchval("SELECT id FROM practice_cases WHERE id = $1 FOR UPDATE", case_id)
+
+    replay = await replay_of(conn, payload.request_id)
+    if replay is not None:
+        if (replay["practice_id"], replay["link_id"]) != (practice_id, link_id):
+            raise _opening_refused("request_id_reused", "This request id opened another service.")
+        if not await sees_both(conn, viewer, replay["opened_practice_id"], practice_id):
+            raise _opening_refused("link_already_opened", "This service is already opened.")
+        return await _opening_already(conn, replay["opened_practice_id"], case_id)
+
+    client_id, case_now, members_now = await scope_of(conn, practice_id)
+    if case_now != case_id or not members_now <= set(touched):
+        raise _CaseMoved
+    if client_id is None:
+        raise _opening_refused(
+            "practice_without_client", "This practice has no client: nothing can be opened."
+        )
+
+    try:
+        await conn.fetchval(
+            "SELECT 1 FROM clients WHERE id = $1 FOR NO KEY UPDATE NOWAIT", client_id
+        )
+    except asyncpg.exceptions.LockNotAvailableError as busy:
+        raise _opening_refused(
+            "client_busy", "The client is being changed by someone else: try again."
+        ) from busy
+
+    read = await leads_to_for_practice(conn, practice_id)
+    if read is None:
+        raise HTTPException(status_code=404, detail="Practice not found")
+    if read["closed"]:
+        raise _opening_refused("practice_closed", "This practice is closed: nothing can be opened.")
+    link = next((item for item in read["links"] if item["id"] == link_id), None)
+    if link is None:
+        raise _opening_refused(
+            "link_not_available", "This service is not offered for this practice."
+        )
+    if link["applies"] == "no":
+        raise _opening_refused(
+            "link_does_not_apply", "This service does not apply to this practice."
+        )
+    chosen = next((t for t in link["to"]["types"] if t["id"] == payload.practice_type_id), None)
+    if chosen is None:
+        raise _opening_refused(
+            "type_not_in_group", "This service is not one of those offered here."
+        )
+    if link["earliest"] and not payload.acknowledged:
+        raise _opening_refused("acknowledgement_required", "Confirm the timing before opening it.")
+
+    if link["one_per"] == "case":
+        oldest, may_see = await counting_openings(conn, link_id, practice_id, touched, viewer)
+        if oldest is not None:
+            if not may_see:
+                raise _opening_refused("link_already_opened", "This service is already opened.")
+            return await _opening_already(conn, oldest["opened_practice_id"], case_id)
+
+    assigned_to = await conn.fetchval(
+        "SELECT assigned_to FROM practices WHERE id = $1", practice_id
+    )
+    new_practice = await create_practice_on(
+        conn,
+        PracticeCreate(
+            client_id=client_id, practice_type_code=chosen["code"], assigned_to=assigned_to
+        ),
+        current_user,
+    )
+    new_id = new_practice["id"]
+    try:
+        await record_opening(
+            conn,
+            practice_id,
+            link_id,
+            payload.request_id,
+            new_id,
+            bool(link["earliest"]),
+            payload.notify_client,
+            actor,
+        )
+    except asyncpg.exceptions.UniqueViolationError as reused:
+        raise _opening_refused(
+            "request_id_reused", "This request id opened another service."
+        ) from reused
+
+    joined = False
+    if case_id is not None:
+        try:
+            await join_case(conn, new_id, case_id, actor, viewer)
+        except CaseRefused as refused:
+            # A case with no open member the caller can see is finished.
+            # Open the service outside that case and leave the case as it is.
+            if refused.code != "case_not_available":
+                raise _opening_refused(refused.code, refused.message) from refused
+        else:
+            joined = True
+    carried = False
+    subject = ((await subject_of_practice(conn, practice_id)) or {}).get("subject")
+    if subject is not None and subject["linked"]:
+        try:
+            await set_subject(conn, new_id, subject["company_id"], actor)
+        except SubjectRefused as refused:
+            raise _opening_refused(refused.code, refused.message) from refused
+        carried = True
+    answer = {
+        "practice_id": new_id,
+        "already": False,
+        "case": "joined" if joined else "none",
+        "subject": "carried" if carried else "none",
+    }
+    return answer, (client_id, chosen["code"])
+
+
+@router.post(
+    "/{practice_id}/leads-to/{link_id}/open", dependencies=[Depends(visible_process_target)]
+)
+async def open_linked_service(
+    response: Response,
+    background_tasks: BackgroundTasks,
+    practice_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0, le=MAX_LINK_ID),
+    payload: LinkOpening = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Open a linked service from this practice with one click (admin, creator or assignee): a new
+    practice of a type of the link's to-group, for the same client and assignee, in the source's case
+    and about its subject company when it has them. A case with no open member is not joined.
+    Two clicks yield one practice.
+
+    Nothing is pushed to the client unless ``notify_client`` is true and this request created the
+    practice; the new practice is visible in the client's portal at once, as for every practice.
+    The whole opening is one transaction (at most three attempts, when the source's case changes
+    under it); 201 when a practice was created, 200 when the answer is an existing one."""
+    try:
+        async with db_pool.acquire() as conn:
+            for _attempt in range(OPENING_ATTEMPTS):
+                try:
+                    async with conn.transaction():
+                        answer, created = await _open_once(
+                            conn, practice_id, link_id, payload, current_user, session_user
+                        )
+                    break
+                except _CaseMoved:
+                    continue
+            else:
+                raise _opening_refused("case_changed", "The case changed meanwhile: try again.")
+
+        if created is None:
+            response.status_code = 200
+            return answer
+        response.status_code = 201
+        client_id, code = created
+        new_id = answer["practice_id"]
+        for pattern in ("zantara:crm_practices_stats:*", "zantara:crm_clients_stats:*"):
+            try:
+                await invalidate_cache(pattern)
+            except Exception as cache_error:
+                logger.warning(
+                    "Opened practice %s: stats cache not invalidated (%s)",
+                    new_id,
+                    type(cache_error).__name__,
+                )
+        if payload.notify_client:
+            try:
+                from backend.services.crm.welcome.welcome_practice_service import (
+                    send_practice_kickoff,
+                )
+
+                background_tasks.add_task(send_practice_kickoff, new_id, client_id, code, db_pool)
+            except Exception as e:
+                logger.error("Practice kickoff communication setup failed: %s", type(e).__name__)
+        logger.info("Practice %s opened from practice %s, link %s", new_id, practice_id, link_id)
+        return answer
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to open a linked service: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
 @router.post(
     "/{practice_id}/card-documents",
     response_model=RequiredDocumentResponse,
@@ -3410,45 +4324,39 @@ async def add_document_from_card(
     practice_id: int = Path(..., gt=0),
     payload: CardDocumentAdd = Body(...),
     current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """Put one document of the service card on an open practice (admin, creator or assignee).
 
-    The label and the client text are the card's; the caller sends the key only.
+    The label and the client text are the card's; the caller sends the key only. The practice is
+    locked before access is decided: visibility and ownership are read on the locked row.
     """
     try:
         async with db_pool.acquire() as conn:
-            practice = await conn.fetchrow(
-                "SELECT id, created_by, assigned_to FROM practices WHERE id = $1",
+            async with _practice_locked_for_write(
+                conn,
                 practice_id,
-            )
-            if not practice:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, practice.get("created_by"), practice.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
-                    practice_id,
-                    current_user,
-                    "You don't have permission to add documents to this practice",
-                )
-
-            try:
-                slot = await add_card_document(
-                    conn,
-                    practice_id,
-                    payload.document_type,
-                    current_user.get("email", "system"),
-                )
-            except CardDocumentRefused as refused:
-                if refused.code == "practice_not_found":
-                    raise HTTPException(status_code=404, detail="Practice not found") from refused
-                raise HTTPException(
-                    status_code=409,
-                    detail={"code": refused.code, "message": refused.message},
-                ) from refused
+                current_user,
+                session_user,
+                "You don't have permission to add documents to this practice",
+            ):
+                try:
+                    slot = await add_card_document(
+                        conn,
+                        practice_id,
+                        payload.document_type,
+                        current_user.get("email", "system"),
+                    )
+                except CardDocumentRefused as refused:
+                    if refused.code == "practice_not_found":
+                        raise HTTPException(
+                            status_code=404, detail="Practice not found"
+                        ) from refused
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": refused.code, "message": refused.message},
+                    ) from refused
 
         logger.info("Card document %s added on practice %s", slot["id"], practice_id)
         try:
