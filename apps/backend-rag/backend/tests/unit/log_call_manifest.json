@@ -623,6 +623,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_practice_leads_to",
+   "target": "logger.error",
+   "message": "'Failed to get practice leads-to: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "get_practice_situation",
    "target": "logger.error",
    "message": "'Failed to get practice situation: %s'",

@@ -51,6 +51,7 @@ MIGRATION_FILES = (
     "409_service_cards_wording.sql",
     "411_service_cards_batch_3.sql",
     "413_situation.sql",
+    "441_service_links.sql",  # the write now asks the links (D5a): their tables must exist
 )
 CARD_FIXTURES = (
     "visa_cards_seed.json",
