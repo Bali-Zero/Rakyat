@@ -35,6 +35,7 @@ from backend.services.accounting.matcher import (
     fx_tolerance_idr,
     matches_net_of_withholding,
 )
+from backend.services.invoicing.entities import ENTITIES
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,11 @@ async def _transfer_company(conn: asyncpg.Connection, bank_txn_id: int) -> str:
 
 
 def _require_issuer(company: str, issuer_entity_key: str | None, bank_txn_id: int, invoice_id: int) -> None:
-    """Owner rule d: a transfer into one company's account never settles another company's invoice."""
+    """Owner rule d: a transfer into one company's account never settles another company's invoice.
+
+    confirm_payment lifts it for a named invoice on the accountant's explicit word (other_company);
+    a link never does.
+    """
     if company_key_for_issuer(issuer_entity_key) != company:
         raise ReconcileError(
             f"invoice {invoice_id} was issued by another company than the owner of the account"
@@ -205,6 +210,7 @@ async def confirm_payment(
     margin_idr: int = 0,
     movement_date: date | None = None,
     historical: bool = False,
+    other_company: bool = False,
     prior_recorded_idr: int | None = None,
 ) -> ConfirmResult:
     """Confirm a payment match in one transaction. Returns the audit ids.
@@ -325,10 +331,15 @@ async def confirm_payment(
 
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.
+        #     The accountant's explicit word (other_company) admits a NAMED invoice of another of
+        #     our registered companies, and nothing else: the money stays on the receiving account
+        #     and Done today derives the mark from the rows. Nothing extra is written for it.
         if bank_txn_id is not None:
             company = await _transfer_company(conn, bank_txn_id)
             if invoice_id is not None:
-                _require_issuer(company, invoice_issuer, bank_txn_id, invoice_id)
+                admitted = other_company and company_key_for_issuer(invoice_issuer) in ENTITIES
+                if not admitted:
+                    _require_issuer(company, invoice_issuer, bank_txn_id, invoice_id)
             else:
                 issued = await conn.fetch(
                     "SELECT id, issuer_entity_key FROM invoices WHERE practice_id = $1 ORDER BY id FOR SHARE",

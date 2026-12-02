@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Money } from "@balizero/core";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
@@ -104,7 +104,14 @@ export function paymentReview(
 }
 
 type Review = ReturnType<typeof paymentReview>;
-export function useConfirmPayment() {
+export function useConfirmPayment(approvedQuestion: string | null) {
+  const approval = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    approval.current = approvedQuestion;
+    return () => {
+      approval.current = null;
+    };
+  }, [approvedQuestion]);
   const { success, error } = useToast();
   const undoToast = useUndoToast();
   const inFlight = useRef(false);
@@ -126,6 +133,7 @@ export function useConfirmPayment() {
     inFlight.current = true;
     try {
       await exclusive(async () => {
+        if (candidate.other_company && approval.current !== question) return;
         setFailure(null);
         const identity = candidateIdentityParts(candidate);
         try {
@@ -140,6 +148,7 @@ export function useConfirmPayment() {
             movement_date: txn.txn_date,
             pph_withheld_idr:
               candidate.likely_withheld && kind !== "over" ? -delta : 0,
+            ...(candidate.other_company ? { other_company: true } : {}),
             ...(historical ? { historical: true } : {}),
           });
           const what = `${identity.number ? `${identity.number} · ` : ""}${candidate.client_name} marked ${newStatus ?? "paid"}`;
@@ -197,6 +206,53 @@ export function PaymentNote({
       )}
       {!undecided && " You can undo it today from Done today."}
     </>
+  );
+}
+
+export function OtherCompanyQuestion({
+  issuer,
+  receiver,
+  approved,
+  locked,
+  onChange,
+}: {
+  issuer?: string;
+  receiver?: string;
+  approved: boolean;
+  locked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  if (!issuer || !receiver) {
+    return (
+      <p role="status">
+        Company names are unavailable. Reload to review this payment.
+      </p>
+    );
+  }
+  return (
+    <div
+      role="group"
+      aria-labelledby="cc-other-company"
+      className="min-w-0 space-y-2 rounded-xl bg-[var(--cc-wash)] p-4 text-sm"
+    >
+      <p id="cc-other-company" className="font-medium">
+        This invoice is {issuer}&apos;s. The money arrived on {receiver}&apos;s
+        account.
+      </p>
+      <label className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          className="mt-1"
+          disabled={locked}
+          checked={approved}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span>
+          Record the payment anyway. The money stays on {receiver}&apos;s
+          account.
+        </span>
+      </label>
+    </div>
   );
 }
 

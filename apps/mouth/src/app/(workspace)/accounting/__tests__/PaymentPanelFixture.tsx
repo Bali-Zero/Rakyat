@@ -8,6 +8,7 @@ export function PaymentPanelFixture({
   txn,
   candidate,
   historical = false,
+  exclusive = (write) => write(),
 }: {
   txn: {
     id: number;
@@ -17,11 +18,26 @@ export function PaymentPanelFixture({
   };
   candidate: MatchCandidate;
   historical?: boolean;
+  exclusive?: (write: () => Promise<unknown>) => Promise<unknown>;
 }) {
   const noop = vi.fn();
   return (
     <OpenedTransfer
-      item={inboxItem({ ...txn, txn_id: txn.id, suggestion: candidate })}
+      item={inboxItem({
+        ...txn,
+        txn_id: txn.id,
+        company_key: "example",
+        suggestion: candidate,
+      })}
+      company={{
+        key: "example",
+        company_name: "PT Example Receiver",
+        bank_name: null,
+        account_number: null,
+        data_through: null,
+        statements: 1,
+        to_reconcile: 1,
+      }}
       situation="confirm"
       rowsCount={1}
       candidates={{
@@ -44,7 +60,7 @@ export function PaymentPanelFixture({
       onLink={noop}
       onClassify={noop}
       onConfirmed={noop}
-      exclusive={(write) => write()}
+      exclusive={exclusive}
       historical={historical}
     />
   );

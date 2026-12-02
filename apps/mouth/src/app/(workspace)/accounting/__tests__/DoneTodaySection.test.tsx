@@ -117,6 +117,25 @@ beforeEach(() => {
 });
 
 describe("DoneTodaySection", () => {
+  it("identifies the receiving company on the marked confirmation only", () => {
+    const data = body([
+      item({
+        other_company: {
+          receiver: "Example Receiver",
+          issuer: "Example Issuer",
+        },
+      }),
+      item({ txn_id: 2, other_company: null }),
+    ]);
+    render(<DoneTodayList data={data} status="ok" onRetry={vi.fn()} />);
+    expect(screen.getByTestId("done-today-item-1")).toHaveTextContent(
+      "Paid on Example Receiver's account",
+    );
+    expect(screen.getByTestId("done-today-item-2")).not.toHaveTextContent(
+      "Paid on",
+    );
+  });
+
   it("F1: mount sends exactly one load and no other request", async () => {
     const { container } = render(<DoneTodaySection version={0} />);
     await loaded(1);

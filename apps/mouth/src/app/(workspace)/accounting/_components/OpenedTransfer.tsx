@@ -23,6 +23,7 @@ import {
 import { plainTransferReason } from "./plainTransferReason";
 import {
   type DifferenceAnswer,
+  OtherCompanyQuestion,
   PaymentDifference,
   PaymentNote,
   paymentReview,
@@ -173,6 +174,11 @@ function CandidateGroup({
                     </span>
                   )}
                 </span>
+                {candidate.other_company && (
+                  <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
+                    Invoice of {candidate.issuer_company_name}
+                  </span>
+                )}
                 {candidate.reasons.length > 0 && (
                   <span
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
@@ -328,7 +334,7 @@ export function OpenedTransfer({
   }
   const [difference, setDifference] = useState<DifferenceAnswer | null>(null);
   const [searchedTxn, setSearchedTxn] = useState(item.txn_id);
-  const payment = useConfirmPayment();
+  const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
   const activeTxn = useRef(item.txn_id);
   if (searchedTxn !== item.txn_id) {
     activeTxn.current = item.txn_id;
@@ -367,6 +373,20 @@ export function OpenedTransfer({
     ready && activePick?.group === "open"
       ? paymentReview(item, activePick.candidate, difference)
       : null;
+  const companyQuestion = review?.candidate.other_company
+    ? review.question
+    : null;
+  if (approvedQuestion !== null && approvedQuestion !== companyQuestion)
+    setApprovedQuestion(null);
+  const approved =
+    companyQuestion !== null &&
+    !!company?.company_name &&
+    !!review?.candidate.issuer_company_name &&
+    approvedQuestion === companyQuestion;
+  const companyPending = companyQuestion !== null && !approved;
+  const payment = useConfirmPayment(
+    approved && !formOpen ? companyQuestion : null,
+  );
   const verdict =
     activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
   const fx = review
@@ -393,7 +413,7 @@ export function OpenedTransfer({
       : "Save"
     : activePick?.group === "recorded"
       ? "Link payment"
-      : review?.pending
+      : review?.pending || companyPending
         ? "Choose one above"
         : "Confirm payment";
   const disabled =
@@ -401,7 +421,17 @@ export function OpenedTransfer({
     !ready ||
     (formOpen
       ? !reason || Array.from(reason).length > 200
-      : !activePick || review?.pending || verdict?.kind === "refused");
+      : !activePick ||
+        review?.pending ||
+        companyPending ||
+        verdict?.kind === "refused");
+  const results = typeof answer === "object" ? answer?.results : undefined;
+  const ownInvoices =
+    results?.filter((invoice) => !invoice.other_company) ?? [];
+  const otherInvoices =
+    results?.filter((invoice) => invoice.other_company) ?? [];
+  const searchBox =
+    ownInvoices.length && otherInvoices.length ? PICK_BOX_PAIR : PICK_BOX;
   const groupProps = { item, situation, pick: activePick, onPick, locked };
 
   function submit() {
@@ -526,15 +556,24 @@ export function OpenedTransfer({
                 </p>
               ) : !answer.results.length ? (
                 <p className="text-sm">
-                  No open invoice of this company matches. Check the spelling,
-                  or the invoice may already be paid.
+                  No open invoice matches. Check the spelling, or the invoice
+                  may already be paid.
                 </p>
               ) : (
                 <>
                   <div role="radiogroup" aria-labelledby="cc-pays-for">
                     <CandidateGroup
-                      rows={answer.results}
-                      count={answer.results.length}
+                      rows={ownInvoices}
+                      count={ownInvoices.length}
+                      box={searchBox}
+                      group="open"
+                      {...groupProps}
+                    />
+                    <CandidateGroup
+                      title="Invoices of another company"
+                      rows={otherInvoices}
+                      count={otherInvoices.length}
+                      box={searchBox}
                       group="open"
                       {...groupProps}
                     />
@@ -588,6 +627,17 @@ export function OpenedTransfer({
               review={review}
               locked={locked}
               onAnswer={setDifference}
+            />
+          )}
+          {companyQuestion && review && (
+            <OtherCompanyQuestion
+              issuer={review.candidate.issuer_company_name}
+              receiver={company?.company_name}
+              approved={approved}
+              locked={locked}
+              onChange={(checked) =>
+                setApprovedQuestion(checked ? companyQuestion : null)
+              }
             />
           )}
           {verdict?.kind === "refused" && (
@@ -665,7 +715,11 @@ export function OpenedTransfer({
           ) : activePick?.group === "recorded" ? (
             LINK_NOTE
           ) : (
-            <PaymentNote review={review} historical={historical} />
+            <>
+              <PaymentNote review={review} historical={historical} />
+              {approved &&
+                " It is marked as paid on another company's account."}
+            </>
           )}
         </p>
       </footer>
