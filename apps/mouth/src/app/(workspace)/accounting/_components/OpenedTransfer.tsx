@@ -37,8 +37,10 @@ import {
 import { dismissUndoToasts } from "./useUndoToast";
 
 const SELECTED = "bg-[var(--cc-sel)]";
-/** A long list of invoices scrolls inside itself, so the answer below it stays in reach. */
-const PICK_LIST = "max-h-[22rem] overflow-y-auto";
+/** A long list of invoices scrolls inside its own box, so the answer below it stays in reach. */
+const PICK_BOX = "max-h-[22rem] overflow-y-auto";
+/** Two lists share the panel: each box is shorter, so both stay in view with their headings. */
+const PICK_BOX_PAIR = "max-h-[13rem] overflow-y-auto";
 
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
@@ -109,6 +111,7 @@ function CandidateGroup({
   pick,
   onPick,
   locked,
+  box = PICK_BOX,
 }: {
   title?: string;
   rows: MatchCandidate[];
@@ -119,6 +122,7 @@ function CandidateGroup({
   pick: CandidatePick | null;
   onPick: (pick: CandidatePick) => void;
   locked: boolean;
+  box?: string;
 }) {
   const truncated = count > rows.length && rows.length > 0;
   if (rows.length === 0 && count === 0) return null;
@@ -130,7 +134,9 @@ function CandidateGroup({
         </h3>
       )}
       {rows.length > 0 && (
-        <div className="mt-3 rounded-[12px] border border-[var(--cc-edge)]">
+        <div
+          className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box}`}
+        >
           {rows.map((candidate) => {
             const identity = candidateIdentityParts(candidate);
             const picked =
@@ -218,6 +224,11 @@ function TableGroups({
   onPick: (pick: CandidatePick) => void;
   locked: boolean;
 }) {
+  const box =
+    candidates.candidates.length > 0 &&
+    candidates.recorded_candidates.length > 0
+      ? PICK_BOX_PAIR
+      : PICK_BOX;
   return (
     <>
       <CandidateGroup
@@ -230,6 +241,7 @@ function TableGroups({
         pick={pick}
         locked={locked}
         onPick={onPick}
+        box={box}
       />
       <CandidateGroup
         title="Already marked paid"
@@ -241,6 +253,7 @@ function TableGroups({
         pick={pick}
         locked={locked}
         onPick={onPick}
+        box={box}
       />
     </>
   );
@@ -518,11 +531,7 @@ export function OpenedTransfer({
                 </p>
               ) : (
                 <>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="cc-pays-for"
-                    className={PICK_LIST}
-                  >
+                  <div role="radiogroup" aria-labelledby="cc-pays-for">
                     <CandidateGroup
                       rows={answer.results}
                       count={answer.results.length}
@@ -543,11 +552,7 @@ export function OpenedTransfer({
               Type one more letter to search.
             </p>
           ) : (
-            <div
-              role="radiogroup"
-              aria-labelledby="cc-pays-for"
-              className={PICK_LIST}
-            >
+            <div role="radiogroup" aria-labelledby="cc-pays-for">
               <TableGroups candidates={candidates} {...groupProps} />
             </div>
           )}

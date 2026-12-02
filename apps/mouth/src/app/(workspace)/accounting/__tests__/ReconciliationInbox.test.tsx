@@ -2914,7 +2914,9 @@ describe("manual invoice search", () => {
     type("elm");
     await screen.findByRole("heading", { name: "Search results" });
     await screen.findByText("Example Orchard");
-    expect(screen.getByTestId("cc-cand-91").closest("[role='radiogroup']")).toHaveClass("max-h-[22rem]", "overflow-y-auto");
+    const results = screen.getByTestId("cc-cand-91").parentElement as HTMLElement;
+    expect(results).toHaveClass("max-h-[22rem]", "overflow-y-auto");
+    expect(results).not.toContainElement(screen.getByText("3 more match. Type more letters."));
     expect(opened()).toHaveTextContent("3 more match. Type more letters.");
     await act(async () => slow.resolve({ results: [recorded], more: 0 }));
     expect(screen.queryByTestId("cc-cand-12")).toBeNull();
