@@ -135,7 +135,7 @@ async def test_not_needed_needs_a_reason(db_tx) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["completed", "cancelled", "canceled", " Completed "])
+@pytest.mark.parametrize("status", ["cancelled", "canceled", " Cancelled"])
 async def test_a_closed_practice_refuses_every_spelling(db_tx, status) -> None:
     w = await _world(db_tx)
     pid = await _practice(db_tx, w["source"], status=status)
@@ -192,7 +192,7 @@ async def test_a_link_the_read_does_not_list_is_refused_for_each_reason(db_tx) -
 @pytest.mark.asyncio
 async def test_the_order_of_the_refusals(db_tx) -> None:
     w = await _world(db_tx)
-    closed = await _practice(db_tx, w["source"], status="completed")
+    closed = await _practice(db_tx, w["source"], status="cancelled")
     # closed before not available, and before reason_required
     assert await _refusal(db_tx, closed, 2_000_000_000, "not_needed", None) == "practice_closed"
     open_ = await _practice(db_tx, w["source"])
@@ -235,7 +235,7 @@ async def test_a_decision_is_taken_back_on_a_closed_practice_and_on_a_link_no_lo
     w = await _world(db_tx)
     pid = await _practice(db_tx, w["source"])
     await decide_link(db_tx, pid, w["link"], "later", None, USER)
-    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", pid)
+    await db_tx.execute("UPDATE practices SET status = 'cancelled' WHERE id = $1", pid)
     await clear_decision(db_tx, pid, w["link"])
     assert await _decision(db_tx, pid, w["link"]) is None
     other = await _practice(db_tx, w["source"])
@@ -426,3 +426,40 @@ async def test_decided_at_is_the_iso_format_of_the_stored_time(db_tx) -> None:
     row = await db_tx.fetchrow("SELECT decided_at FROM practice_link_decisions")
     shown = (await leads_to_for_practice(db_tx, pid))["links"][0]["decision"]
     assert shown["decided_at"] == row["decided_at"].isoformat()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,closed",
+    [
+        ("completed", False),
+        ("Completed ", False),
+        ("in_progress", False),
+        (None, False),
+        ("cancelled", True),
+        ("canceled", True),
+        (" Cancelled", True),
+    ],
+)
+async def test_closed_in_the_read_is_true_only_for_a_cancelled_practice(
+    db_tx, status, closed
+) -> None:
+    w = await _world(db_tx)
+    if status is None:
+        await db_tx.execute("ALTER TABLE practices ALTER COLUMN status DROP NOT NULL")
+    pid = await _practice(db_tx, w["source"], status=status)
+    assert (await leads_to_for_practice(db_tx, pid))["closed"] is closed
+
+
+@pytest.mark.asyncio
+async def test_a_completed_practice_takes_decisions_and_gives_them_back(db_tx) -> None:
+    w = await _world(db_tx)
+    pid = await _practice(db_tx, w["source"], status="completed")
+    for state, reason in (("later", None), ("not_needed", "Not required")):
+        await decide_link(db_tx, pid, w["link"], state, reason, USER)
+        assert await _decision(db_tx, pid, w["link"]) == (state, reason, USER)
+        shown = (await leads_to_for_practice(db_tx, pid))["links"][0]["decision"]
+        assert (shown["state"], shown["reason"]) == (state, reason)
+    await clear_decision(db_tx, pid, w["link"])
+    assert await _decision(db_tx, pid, w["link"]) is None
+    assert (await leads_to_for_practice(db_tx, pid))["links"][0]["decision"] is None

@@ -113,7 +113,7 @@ async def test_the_flag_of_the_read_and_the_writes_agree_for_each_kind_of_caller
             stored = await setup.fetchval("SELECT count(*) FROM practice_link_decisions")
             assert stored == 0
         # the flag says nothing about closed: a closed practice still says can_act
-        await setup.execute(f"UPDATE {ROUTE_SCHEMA}.practices SET status = 'completed'")
+        await setup.execute(f"UPDATE {ROUTE_SCHEMA}.practices SET status = 'cancelled'")
         read = await _call(pool, ADMIN, practice, link_id, "get")
         assert read["closed"] is True and read["can_act"] is True
         with pytest.raises(HTTPException) as caught:

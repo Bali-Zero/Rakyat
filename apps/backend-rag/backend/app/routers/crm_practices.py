@@ -3919,7 +3919,8 @@ async def get_practice_leads_to(
 ) -> dict[str, Any]:
     """The services this practice may lead to, what is still unknown about each and the decision
     taken on it (staff). ``can_act`` says whether the caller passes the access check of the
-    decision writes below; ``closed`` whether the practice is completed or cancelled."""
+    decision writes below; ``closed`` whether the practice is cancelled (a completed practice
+    still leads)."""
     try:
         async with db_pool.acquire() as conn:
             await require_visible_process(conn, practice_id, session_user)
