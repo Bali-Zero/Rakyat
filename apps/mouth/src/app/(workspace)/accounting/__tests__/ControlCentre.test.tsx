@@ -212,42 +212,34 @@ const renderCentre = (
 };
 const ready = async () => screen.findByText("CONTOH TRANSFER ONE");
 const tab = (key: string) => screen.getByTestId(`cc-tab-${key}`);
+const transferRow = (id: number) => screen.getByTestId(`inbox-row-${id}`);
 const opened = () => screen.getByTestId("cc-opened");
 
 describe("Accounting control centre", () => {
-  it("shows counts for four lights and maps an unknown light to To choose", async () => {
+  it("counts the four lights in To do and treats an unknown light as needing a choice", async () => {
     renderCentre();
     await ready();
-    expect(screen.getByTestId("cc-count-confirm")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-link")).toHaveTextContent("1");
-    expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("2");
-    expect(screen.getByTestId("cc-count-nomatch")).toHaveTextContent("1");
-    for (const [key, text] of [
-      ["confirm", "CONTOH TRANSFER ONE"],
-      ["link", "CONTOH TRANSFER TWO"],
-      ["choose", "CONTOH TRANSFER THREE"],
-      ["nomatch", "CONTOH TRANSFER FOUR"],
-    ] as const) {
-      fireEvent.click(tab(key));
-      expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^5$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(
+      /^Ready to confirm 2 · Needs your choice 3$/,
+    );
+    for (const [id, situation] of ["confirm", "link", "choose", "nomatch", "choose"].entries()) {
+      expect(transferRow(id + 1)).toHaveClass(`cc-s-${situation}`);
     }
-    fireEvent.click(tab("choose"));
-    expect(await screen.findByText("(no memo)")).toBeInTheDocument();
+    for (const [index, item] of rows().entries()) {
+      expect(transferRow(index + 1)).toHaveTextContent(item.description || "(no memo)");
+    }
   });
 
-  it("selects the first non-empty tab and applies its situation classes", async () => {
+  it("selects To do and styles its active and inactive states", async () => {
     renderCentre();
     await ready();
-    const active = tab("confirm");
-    const inactive = tab("link");
-    const activeBadge = screen.getByTestId("cc-count-confirm");
-    const inactiveBadge = screen.getByTestId("cc-count-link");
-
+    const active = tab("todo");
+    const activeBadge = screen.getByTestId("cc-count-todo");
     expect(active).toHaveAttribute("aria-selected", "true");
-    for (const key of ["link", "choose", "nomatch", "done"])
-      expect(tab(key)).toHaveAttribute("aria-selected", "false");
+    expect(tab("done")).toHaveAttribute("aria-selected", "false");
+    expect(opened()).toHaveClass("cc-s-confirm");
     expect(active).toHaveClass(
-      "cc-s-confirm",
       "inline-flex",
       "h-[42px]",
       "items-center",
@@ -256,21 +248,8 @@ describe("Accounting control centre", () => {
       "px-4",
       "text-base",
       "font-semibold",
-      "bg-[var(--cc-solid)]",
-      "text-[var(--cc-on)]",
-    );
-    expect(inactive).toHaveClass(
-      "cc-s-link",
-      "inline-flex",
-      "h-[42px]",
-      "items-center",
-      "gap-2.5",
-      "rounded-[12px]",
-      "px-4",
-      "text-base",
-      "font-semibold",
-      "text-[var(--cc-tx)]",
-      "hover:bg-[var(--cc-sel)]",
+      "bg-[var(--cc-act)]",
+      "text-[var(--cc-act-on)]",
     );
     expect(activeBadge).toHaveClass(
       "inline-flex",
@@ -284,8 +263,23 @@ describe("Accounting control centre", () => {
       "text-sm",
       "font-semibold",
       "tabular-nums",
-      "bg-[var(--cc-on)]",
-      "text-[var(--cc-solid)]",
+      "bg-[var(--cc-act-on)]",
+      "text-[var(--cc-act)]",
+    );
+    fireEvent.click(tab("done"));
+    const inactive = tab("todo");
+    const inactiveBadge = screen.getByTestId("cc-count-todo");
+    expect(inactive).toHaveClass(
+      "inline-flex",
+      "h-[42px]",
+      "items-center",
+      "gap-2.5",
+      "rounded-[12px]",
+      "px-4",
+      "text-base",
+      "font-semibold",
+      "text-[var(--cc-tx)]",
+      "hover:bg-[var(--cc-sel)]",
     );
     expect(inactiveBadge).toHaveClass(
       "inline-flex",
@@ -302,28 +296,43 @@ describe("Accounting control centre", () => {
       "bg-[var(--cc-pill)]",
       "text-[var(--cc-tx)]",
     );
-    expect(opened()).toHaveClass("cc-s-confirm");
   });
 
   it("disables a zero tab with a tick and no badge", async () => {
-    api.getReconciliationInbox.mockResolvedValue([rows()[0]]);
+    api.getReconciliationInbox.mockResolvedValue([]);
     renderCentre();
-    await ready();
-    expect(tab("link")).toBeDisabled();
-    expect(tab("link").querySelector('[data-glyph="tick"]')).not.toBeNull();
-    expect(screen.queryByTestId("cc-count-link")).toBeNull();
+    await screen.findByTestId("cc-calm");
+    expect(screen.queryByTestId("cc-todo-summary")).toBeNull();
+    expect(tab("todo")).toBeDisabled();
+    expect(tab("todo").querySelector('[data-glyph="tick"]')).not.toBeNull();
+    expect(screen.queryByTestId("cc-count-todo")).toBeNull();
   });
 
-  it("switches tabs, lists only their rows and opens the first row", async () => {
+  it("lists every situation in priority order and preserves server order within each", async () => {
+    const [green, link, yellow, red, other] = rows();
+    api.getReconciliationInbox.mockResolvedValue([red, other, link, yellow, green]);
     renderCentre();
     await ready();
-    fireEvent.click(tab("link"));
-    expect(await screen.findByTestId("inbox-row-2")).toBeInTheDocument();
-    expect(screen.queryByText("CONTOH TRANSFER ONE")).toBeNull();
-    expect(screen.getByTestId("inbox-row-2")).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
+    const list = within(screen.getByRole("list", { name: "Transfers" }));
+    expect(list.getAllByRole("button")).toEqual([transferRow(1), transferRow(2), transferRow(5), transferRow(3), transferRow(4)]);
+    expect(transferRow(1)).toHaveAttribute("aria-current", "true");
+    fireEvent.click(transferRow(2));
+    expect(transferRow(2)).toHaveAttribute("aria-current", "true");
+    expect(transferRow(1)).toBeInTheDocument();
+  });
+
+  it("shows only the ready count for a list of suggested payments", async () => {
+    api.getReconciliationInbox.mockResolvedValue(rows().slice(0, 2));
+    renderCentre();
+    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2$/);
+  });
+
+  it("switches from the suggested invoice to the no-match panel in the same list", async () => {
+    renderCentre();
+    await ready();
+    expect(await within(opened()).findByText("INV-000000-00001", { exact: false })).toBeVisible();
+    fireEvent.click(transferRow(4));
+    expect(await within(opened()).findByText("No open invoice fits this amount.")).toBeVisible();
   });
 
   it("Money out opens the outgoings view and changes nothing here", async () => {
@@ -350,7 +359,7 @@ describe("Accounting control centre", () => {
 
     expect(onOpenOutgoings).toHaveBeenCalledTimes(1);
     expect(onOpenCashout).not.toHaveBeenCalled();
-    expect(tab("confirm")).toHaveAttribute("aria-selected", "true");
+    expect(tab("todo")).toHaveAttribute("aria-selected", "true");
     expect(tab("done")).toHaveAttribute("aria-selected", "false");
     expect(screen.queryByTestId("cc-done")).toBeNull();
     expect(
@@ -384,7 +393,7 @@ describe("Accounting control centre", () => {
     expect(
       within(doneView).getByText("Linked and ignored"),
     ).toBeInTheDocument();
-    fireEvent.click(tab("confirm"));
+    fireEvent.click(tab("todo"));
     expect(screen.queryByTestId("cc-done")).toBeNull();
     for (const item of done.items)
       expect(screen.queryByTestId(`done-today-item-${item.txn_id}`)).toBeNull();
@@ -421,7 +430,7 @@ describe("Accounting control centre", () => {
     await waitFor(() => {
       expect(screen.queryByRole("tab", { name: /done today/i })).toBeNull();
       expect(screen.queryByTestId("cc-done")).toBeNull();
-      expect(screen.getByRole("tab", { name: /to confirm/i })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: /to do/i })).toHaveAttribute(
         "aria-selected",
         "true",
       );
@@ -439,7 +448,7 @@ describe("Accounting control centre", () => {
     expect(validRow).toHaveTextContent("16Nov");
     expect(within(validRow).getByText("16")).toBeInTheDocument();
     expect(within(validRow).getByText("Nov")).toBeInTheDocument();
-    fireEvent.click(tab("choose"));
+    fireEvent.click(transferRow(3));
     const rawRow = screen.getByTestId("inbox-row-5");
     expect(rawRow).toHaveTextContent("raw date");
     expect(rawRow).toHaveTextContent("(no memo)");
@@ -472,7 +481,7 @@ describe("Accounting control centre", () => {
       "truncate",
       "text-xs",
     );
-    fireEvent.click(tab("nomatch"));
+    fireEvent.click(transferRow(4));
     const unnamed = screen.getByTestId("inbox-row-4");
     expect(within(unnamed).getByText("CONTOH TRANSFER FOUR")).toHaveClass(
       "line-clamp-2",
@@ -483,11 +492,11 @@ describe("Accounting control centre", () => {
   it("marks only the opened row", async () => {
     renderCentre();
     await ready();
-    const row = screen.getByTestId("inbox-row-1");
-    expect(row).toHaveAttribute("aria-current", "true");
-    expect(row).toHaveClass("bg-[var(--cc-sel)]");
-    expect(within(row).getByTestId("cc-marker")).toBeInTheDocument();
-    fireEvent.click(tab("choose"));
+    const first = transferRow(1);
+    expect(first).toHaveAttribute("aria-current", "true");
+    expect(first).toHaveClass("bg-[var(--cc-sel)]");
+    expect(within(first).getByTestId("cc-marker")).toBeInTheDocument();
+    fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
     const newlyOpened = screen.getByTestId("inbox-row-3");
     expect(newlyOpened).toHaveAttribute("aria-current", "true");
@@ -547,19 +556,21 @@ describe("Accounting control centre", () => {
     );
     expect(pair.querySelector('[data-glyph="tick"]')).not.toBeNull();
 
-    fireEvent.click(tab("link"));
+    fireEvent.click(transferRow(2));
     const alreadyPaidPair = opened();
     await within(alreadyPaidPair).findByRole("button", {name:"Choose a different invoice"});
     expect(alreadyPaidPair).toHaveTextContent("Already marked paid");
     expect(alreadyPaidPair.querySelector('[data-glyph="tick"]')).not.toBeNull();
   });
 
-  it.each(["confirm","link","choose","nomatch"])("keeps the %s situation palette on the transfer list and panel", async key => {
-      renderCentre(); await ready(); fireEvent.click(tab(key));
+  it.each(["confirm","link","choose","nomatch"])("keeps the %s situation palette on the transfer row and panel", async (key) => {
+      renderCentre(); await ready();
+      const selected = transferRow(["confirm", "link", "choose", "nomatch"].indexOf(key) + 1);
+      fireEvent.click(selected);
       const situationClass = "cc-s-" + key;
       expect(screen.queryByTestId("cc-band")).toBeNull();
       expect(opened()).toHaveClass(situationClass);
-      expect(screen.getByRole("list", { name: "Transfers" })).toHaveClass(
+      expect(selected).toHaveClass(
         situationClass,
       );
     },
@@ -593,7 +604,7 @@ describe("Accounting control centre", () => {
     expect(row).toHaveTextContent("same amount · number in memo · same client");
     const otherYearRow = screen.getByTestId("cc-cand-13");
     expect(within(otherYearRow).getByText("6 Nov 2025")).toBeInTheDocument();
-    fireEvent.click(tab("link"));
+    fireEvent.click(transferRow(2));
     await screen.findByRole("button",{name:"Link payment"});
     fireEvent.click(
       await screen.findByRole("button", { name: "Choose a different invoice" }),
@@ -606,7 +617,7 @@ describe("Accounting control centre", () => {
   it("preselects nothing on To choose until a radio is chosen", async () => {
     renderCentre();
     await ready();
-    fireEvent.click(tab("choose"));
+    fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
     const primary = await screen.findByRole("button", {
       name: "Confirm payment",
@@ -633,7 +644,7 @@ describe("Accounting control centre", () => {
     );
     renderCentre();
     await ready();
-    fireEvent.click(tab("choose"));
+    fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
     fireEvent.click(
       within(screen.getByTestId("cc-cand-12")).getByRole("radio"),
@@ -663,7 +674,7 @@ describe("Accounting control centre", () => {
   it("renders the nothing view for a No match transfer", async () => {
     renderCentre();
     await ready();
-    fireEvent.click(tab("nomatch"));
+    fireEvent.click(transferRow(4));
     expect(await screen.findByText("No open invoice fits this amount.")).toBeInTheDocument();
     expect(screen.getByRole("radiogroup",{name:"What is this money?"})).toBeInTheDocument();
     expect(
@@ -694,30 +705,23 @@ describe("Accounting control centre", () => {
     expect(screen.getByTestId("cc-ignore-form")).toBeInTheDocument();
   });
 
-  it("wraps Not sure, skip and disables it for a single row", async () => {
+  it("skips across situations and wraps from the last transfer to the first", async () => {
     renderCentre();
     await ready();
-    fireEvent.click(tab("choose"));
-    await screen.findByTestId("cc-cand-11");
-    expect(screen.getByRole("button", { name: "Not sure, skip" })).toBeEnabled();
-    fireEvent.click(await skipButton());
-    await waitFor(() =>
-      expect(screen.getByTestId("inbox-row-5")).toHaveAttribute(
-        "aria-current",
-        "true",
-      ),
-    );
-    fireEvent.click(await skipButton());
-    await waitFor(() =>
-      expect(screen.getByTestId("inbox-row-3")).toHaveAttribute(
-        "aria-current",
-        "true",
-      ),
-    );
-    fireEvent.click(tab("nomatch"));
-    expect(
-      await screen.findByRole("button", { name: "Not sure, skip" }),
-    ).toBeDisabled();
+    fireEvent.click(transferRow(3));
+    for (const id of [5, 4, 1]) {
+      const skip = await skipButton();
+      expect(skip).toBeEnabled();
+      fireEvent.click(skip);
+      await waitFor(() => expect(transferRow(id)).toHaveAttribute("aria-current", "true"));
+    }
+  });
+
+  it("disables Not sure, skip when the only transfer has no match", async () => {
+    api.getReconciliationInbox.mockResolvedValue([rows()[3]]);
+    renderCentre();
+    await screen.findByText("No open invoice fits this amount.");
+    expect(screen.getByRole("button", { name: "Not sure, skip" })).toBeDisabled();
   });
 
   it("disables TABLE VIEW Not sure, skip with one row", async () => {
@@ -974,7 +978,7 @@ describe("Accounting control centre", () => {
     expect(await screen.findByTestId("cc-done")).toBeInTheDocument();
   });
 
-  it("advances when a tab empties and shows calm when all tabs empty", async () => {
+  it("advances across situations and shows calm when To do empties", async () => {
     const initial = [rows()[0], rows()[1]];
     api.getReconciliationInbox
       .mockResolvedValueOnce(initial)
@@ -983,8 +987,8 @@ describe("Accounting control centre", () => {
     api.ignoreTransaction.mockResolvedValue({} as never);
     renderCentre();
     await ready();
-    fireEvent.click(tab("confirm"));
-    expect(tab("confirm")).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(tab("todo"));
+    expect(tab("todo")).toHaveAttribute("aria-selected", "true");
 
     fireEvent.click(await classifyButton());
     fireEvent.click(screen.getByRole("radio",{name:"Bank interest or other"}));
@@ -994,7 +998,7 @@ describe("Accounting control centre", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.ignoreTransaction).toHaveBeenCalledTimes(1));
     await waitFor(() => {
-      expect(tab("link")).toHaveAttribute("aria-selected", "true");
+      expect(tab("todo")).toHaveAttribute("aria-selected", "true");
       expect(screen.getByTestId("inbox-row-2")).toHaveAttribute(
         "aria-current",
         "true",
@@ -1079,14 +1083,12 @@ describe("Accounting control centre", () => {
     expect(api.confirm).not.toHaveBeenCalled();
   });
 
-  it("disables every situation tab without badge or glyph before the first answer", () => {
+  it("disables To do without badge or glyph before the first answer", () => {
     api.getReconciliationInbox.mockReturnValue(new Promise(() => {}));
     renderCentre();
-    for (const key of ["confirm", "link", "choose", "nomatch"]) {
-      expect(tab(key)).toBeDisabled();
-      expect(tab(key).querySelector("[data-glyph]")).toBeNull();
-      expect(screen.queryByTestId(`cc-count-${key}`)).toBeNull();
-    }
+    expect(tab("todo")).toBeDisabled();
+    expect(tab("todo").querySelector("[data-glyph]")).toBeNull();
+    expect(screen.queryByTestId("cc-count-todo")).toBeNull();
   });
 
   it("lets the page scroll and stacks footer controls until desktop", async () => {

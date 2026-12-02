@@ -22,6 +22,8 @@ import { OpenedTransfer, type CandidatePick } from "./OpenedTransfer";
 import {
   ReconciliationTabs,
   SITUATIONS,
+  normalizeLight,
+  situationForLight,
   type ReconciliationTab,
   type Situation,
 } from "./ReconciliationTabs";
@@ -34,20 +36,6 @@ import { TransferList } from "./TransferList";
 import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
 import { useWriteLock } from "./useWriteLock";
-
-type Light = "green" | "recorded" | "yellow" | "red";
-
-const SITUATION_BY_LIGHT: Record<Light, Situation> = {
-  green: "confirm",
-  recorded: "link",
-  yellow: "choose",
-  red: "nomatch",
-};
-
-const normalizeLight = (light: string): Light =>
-  light === "green" || light === "recorded" || light === "red"
-    ? light
-    : "yellow";
 
 // The whole waiting list is loaded, not the newest page: counts per company must be complete.
 const INBOX_LIMIT = 1000;
@@ -156,6 +144,7 @@ export function ReconciliationInbox({
 
   const afterWrite = (txnId: number) => {
     setSettling(true);
+    setSelectedTxn(rows.length > 1 ? nextTransfer(txnId) : null);
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
     setVersion((v) => v + 1);
     refreshAfterWrite();
@@ -206,46 +195,36 @@ export function ReconciliationInbox({
       }
     });
 
-  const counts: Record<Situation, number> = {
-    confirm: 0,
-    link: 0,
-    choose: 0,
-    nomatch: 0,
+  const groups: Record<Situation, ReconciliationInboxItem[]> = {
+    confirm: [],
+    link: [],
+    choose: [],
+    nomatch: [],
   };
-  const scoped =
-    company === null
-      ? items
-      : items.filter((item) => item.company_key === company);
-  for (const item of scoped) {
-    counts[SITUATION_BY_LIGHT[normalizeLight(item.light)]] += 1;
+  for (const item of items) {
+    if (company === null || item.company_key === company)
+      groups[situationForLight(item.light)].push(item);
   }
+  const rows = SITUATIONS.flatMap((situation) => groups[situation]);
+  const readyCount = groups.confirm.length + groups.link.length;
+  const choiceCount = groups.choose.length + groups.nomatch.length;
 
-  let activeTab: ReconciliationTab | null = null;
+  let activeTab: ReconciliationTab | null = rows.length ? "todo" : null;
   if (selectedTab === "done" && !unavailable) activeTab = "done";
   else if (selectedTab === "agent" && setAsideLabel !== null)
     activeTab = "agent";
-  else if (
-    selectedTab &&
-    selectedTab !== "done" &&
-    selectedTab !== "agent" &&
-    counts[selectedTab] > 0
-  )
-    activeTab = selectedTab;
-  else
-    activeTab = SITUATIONS.find((situation) => counts[situation] > 0) ?? null;
 
-  const activeSituation =
-    activeTab !== "done" && activeTab !== "agent" ? activeTab : null;
-  const rows = activeSituation
-    ? scoped.filter(
-        (item) =>
-          SITUATION_BY_LIGHT[normalizeLight(item.light)] === activeSituation,
-      )
-    : [];
-  const opened = activeSituation
-    ? (rows.find((item) => item.txn_id === selectedTxn) ?? rows[0] ?? null)
-    : null;
+  const opened =
+    activeTab === "todo"
+      ? (rows.find((item) => item.txn_id === selectedTxn) ?? rows[0])
+      : null;
+  const activeSituation = opened ? situationForLight(opened.light) : null;
   const openedId = opened?.txn_id ?? null;
+
+  const nextTransfer = (txnId: number) => {
+    const index = rows.findIndex((row) => row.txn_id === txnId);
+    return rows[(index + 1) % rows.length].txn_id;
+  };
 
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem) => {
@@ -397,7 +376,7 @@ export function ReconciliationInbox({
     bankDate.status === "empty"
   )
     view = "dayone";
-  else if (scoped.length === 0) view = "calm";
+  else if (rows.length === 0) view = "calm";
   else view = "work";
 
   const selectedCompany =
@@ -486,7 +465,6 @@ export function ReconciliationInbox({
         className="mt-5 grid grid-cols-1 gap-4 items-start md:grid-cols-[344px_minmax(0,1fr)] md:gap-6"
       >
         <TransferList
-          situation={activeSituation}
           rows={rows}
           openedId={opened.txn_id}
           onOpen={(txnId) => {
@@ -534,8 +512,7 @@ export function ReconciliationInbox({
           onLink={link}
           onSkip={() => {
             if (!lock.isFree()) return;
-            const index = rows.findIndex((row) => row.txn_id === opened.txn_id);
-            setSelectedTxn(rows[(index + 1) % rows.length].txn_id);
+            setSelectedTxn(nextTransfer(opened.txn_id));
           }}
           onClassify={(reason, setAside) =>
             sendClassification(opened.txn_id, reason, setAside)
@@ -573,7 +550,7 @@ export function ReconciliationInbox({
       {(view !== "dayone" || setAsideLabel !== null) && (
         <ReconciliationTabs
           active={activeTab}
-          counts={counts}
+          count={rows.length}
           loaded={items.length > 0 || loadStatus === "ok"}
           done={done}
           doneUnavailable={unavailable}
@@ -583,9 +560,25 @@ export function ReconciliationInbox({
               ? agent.data.totals.set_aside_count + agent.data.invoices.length
               : null
           }
-          onSelect={setSelectedTab}
+          onSelect={(tab) => {
+            if (opened) setSelectedTxn(opened.txn_id);
+            setSelectedTab(tab);
+          }}
           onOpenMoneyOut={onOpenOutgoings}
         />
+      )}
+      {activeTab === "todo" && (
+        <p
+          data-testid="cc-todo-summary"
+          className="my-2 text-sm text-[var(--cc-tx-2)]"
+        >
+          {[
+            readyCount > 0 && `Ready to confirm ${readyCount}`,
+            choiceCount > 0 && `Needs your choice ${choiceCount}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
       )}
       {view !== "dayone" && (
         <label

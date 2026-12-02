@@ -200,21 +200,28 @@ describe("the companies strip", () => {
   });
 
   it("shows only the chosen company's transfers, and all again on a second click", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      { ...ITEMS[0], light: "green" },
+      ITEMS[1], ITEMS[2],
+    ]);
     renderInbox();
     await screen.findAllByText("SATU A");
-    expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("2");
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^3$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 2$/);
     fireEvent.click(card("co_dua"));
     expect(card("co_dua")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("1");
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^1$/);
     expect(screen.getAllByText("DUA A").length).toBeGreaterThan(0);
     expect(screen.queryAllByText("SATU A")).toHaveLength(0);
-    expect(screen.getByTestId("cc-tab-nomatch")).toBeDisabled();
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 1$/);
+    expect(screen.queryByTestId("inbox-row-2")).toBeNull();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
       "PT CONTOH DUA: bank data through",
     );
     fireEvent.click(card("co_dua"));
     expect(card("all")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("cc-count-choose")).toHaveTextContent("2");
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^3$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 2$/);
   });
 
   it("a company with no statement shows nothing to work on and says so", async () => {

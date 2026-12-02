@@ -2,12 +2,12 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ReconciliationTabs } from "../_components/ReconciliationTabs";
 
-describe("ReconciliationTabs: the agent tab next to Done today", () => {
-  it("keeps a very long label and Done today in one container, Done today not shrinking", () => {
+describe("ReconciliationTabs: the agent tab at the end of the bar", () => {
+  it("keeps Done today beside To do and a very long agent label in the tail", () => {
     render(
       <ReconciliationTabs
         active={null}
-        counts={{ confirm: 1, link: 0, choose: 0, nomatch: 0 }}
+        count={1}
         loaded
         done={null}
         doneUnavailable={false}
@@ -19,7 +19,9 @@ describe("ReconciliationTabs: the agent tab next to Done today", () => {
     );
     const agent = screen.getByTestId("cc-tab-agent");
     const done = screen.getByTestId("cc-tab-done");
-    expect(agent.parentElement).toBe(done.parentElement);
+    const todo = screen.getByRole("tab", { name: /^To do/ });
+    expect(screen.getAllByRole("tab")).toEqual([todo, done, agent]);
+    expect(todo.nextElementSibling).toBe(done);
     expect(agent.parentElement).toBe(screen.getByTestId("cc-tab-tail"));
     expect(agent.parentElement?.className).toContain("min-w-0");
     expect(agent.parentElement?.className).not.toContain("flex-wrap");
@@ -32,7 +34,7 @@ describe("ReconciliationTabs: the agent tab next to Done today", () => {
     render(
       <ReconciliationTabs
         active={null}
-        counts={{ confirm: 1, link: 0, choose: 0, nomatch: 0 }}
+        count={1}
         loaded
         done={null}
         doneUnavailable={false}

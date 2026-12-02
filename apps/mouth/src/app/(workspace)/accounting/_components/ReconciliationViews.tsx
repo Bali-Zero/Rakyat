@@ -82,8 +82,7 @@ export function ReconciliationBody({
             Upload this morning’s bank statement
           </h2>
           <p className="mt-2 max-w-[560px] text-base text-[var(--cc-tx-2)]">
-            Once it is in, every incoming transfer waits in one of four tabs,
-            with a proposal ready to check.
+            Once it is in, open To do to review your incoming transfers.
           </p>
           <ol className="mt-[26px] flex flex-col gap-4">
             {[
@@ -93,8 +92,8 @@ export function ReconciliationBody({
               ],
               ["Upload the file here", "Uploading pays nothing."],
               [
-                "Work one tab at a time",
-                "You are done when every tab is empty.",
+                "Review each transfer",
+                "You are done when your to-do list is empty.",
               ],
             ].map(([title, copy], index) => (
               <li

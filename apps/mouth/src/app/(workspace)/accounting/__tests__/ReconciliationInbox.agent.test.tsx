@@ -127,6 +127,85 @@ describe("the agent's tab on the accounting page", () => {
     expect(await screen.findByTestId("agent-invoice-1")).toBeInTheDocument();
   });
 
+  it.each(["done", "agent"])("returns from %s to the same open transfer", async (tab) => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({ txn_id: 7 }), inboxItem({ txn_id: 8 }),
+    ]);
+    renderInbox();
+    fireEvent.click(await screen.findByTestId("inbox-row-8"));
+    fireEvent.click(await screen.findByTestId(`cc-tab-${tab}`));
+    expect(await screen.findByTestId(`cc-${tab}`)).toBeVisible();
+    expect(screen.queryByTestId("cc-todo-summary")).toBeNull();
+    fireEvent.click(screen.getByTestId("cc-tab-todo"));
+    expect(screen.getByTestId("inbox-row-8")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 2$/);
+  });
+
+  it("keeps the transfer that opened by itself when an undo in Done today brings back an earlier row", async () => {
+    const waiting = inboxItem({ txn_id: 7 });
+    const back = inboxItem({ txn_id: 5, light: "green" });
+    api.getReconciliationInbox.mockResolvedValueOnce([waiting]).mockResolvedValue([back, waiting]);
+    api.getDoneToday.mockResolvedValue({
+      ...done,
+      counts: { confirmed: 1, linked: 0, ignored: 0, total: 1 },
+      items: [
+        {
+          txn_id: 5,
+          action: "confirmed",
+          done_at: "2026-12-02T10:00:00+08:00",
+          txn_date: "2026-12-02",
+          amount_idr: 1000,
+          description: "TRF CONTOH",
+          invoice_number: "INV-000000-00001",
+          client_name: "CLIENT A",
+        },
+      ],
+    } as never);
+    api.undoConfirmation.mockResolvedValue({} as never);
+    renderInbox();
+    expect(await screen.findByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByTestId("cc-tab-done"));
+    fireEvent.click(await screen.findByTestId("done-today-undo-5"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
+    await waitFor(() => expect(api.undoConfirmation).toHaveBeenCalledWith(5));
+    await waitFor(() => expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^2$/));
+    fireEvent.click(screen.getByTestId("cc-tab-todo"));
+    expect(screen.getByTestId("inbox-row-5")).toBeInTheDocument();
+    expect(screen.getByTestId("inbox-row-7")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("opens the following transfer after setting aside a middle row", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    const rows = [6, 7, 8].map((txn_id) => inboxItem({ txn_id, light: "red" }));
+    api.getReconciliationInbox.mockResolvedValueOnce(rows).mockResolvedValue([rows[0], rows[2]]);
+    api.getMatchCandidates.mockImplementation(async (txn_id) => ({
+      txn_id, transfer_amount_idr: 500000, candidates: [], recorded_candidates: [],
+    }));
+    api.setAsideTransaction.mockResolvedValue({} as never);
+    renderInbox();
+    fireEvent.click(await screen.findByTestId("inbox-row-7"));
+    fireEvent.click(await screen.findByRole("radio", { name: "Money of AGENT's clients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-7")).toBeNull());
+    expect(api.setAsideTransaction).toHaveBeenCalledWith(7, "Client of AGENT");
+    expect(screen.getByTestId("inbox-row-8")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("counts only the open transfers returned for the selected period", async () => {
+    const green = inboxItem({ txn_id: 1, light: "green" });
+    const red = inboxItem({ txn_id: 2, light: "red" });
+    api.getReconciliationInbox.mockImplementation(async (_, period) =>
+      period === OCTOBER_PERIOD ? [red] : [green, red],
+    );
+    const { again } = renderInbox(SINCE_NOVEMBER);
+    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 1$/);
+    again(OCTOBER_PERIOD);
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-1")).toBeNull());
+    expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^1$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 1$/);
+  });
+
   it("a period change refetches the channel and the list with the period", async () => {
     api.getSetAsideLabel.mockResolvedValue("AGENT");
     const { again } = renderInbox(SINCE_NOVEMBER);
