@@ -187,7 +187,9 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
 
   useEffect(() => {
     if (busy || refocus.current === null) return;
-    const element = controls.current.get(refocus.current);
+    // A control that is no longer drawn leaves the focus on nothing: the title takes it.
+    const element =
+      controls.current.get(refocus.current) ?? controls.current.get("title");
     refocus.current = null;
     const active = document.activeElement;
     if (!active || active === document.body) element?.focus();

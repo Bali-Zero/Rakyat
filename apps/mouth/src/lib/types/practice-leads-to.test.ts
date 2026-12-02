@@ -194,6 +194,20 @@ describe("parsePracticeLeadsTo", () => {
       expect(parsePracticeLeadsTo(body)?.links[0].decision).toBeNull();
     });
 
+    it("does not check the content of a decision, which the backend owns", () => {
+      for (const change of [
+        { reason: "   " },
+        { reason: "x".repeat(501) },
+        { decided_at: "not a date" },
+      ]) {
+        const body = good() as Mutable;
+        (body.links as Mutable[])[0].decision = { ...decision(), ...change };
+        const read = parsePracticeLeadsTo(body);
+        expect(read).not.toBeNull();
+        expect(read?.links[0].decision).toEqual({ ...decision(), ...change });
+      }
+    });
+
     it("takes closed and can_act as false when the keys are absent", () => {
       const read = parsePracticeLeadsTo(good());
       expect(read?.closed).toBe(false);

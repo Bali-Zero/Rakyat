@@ -956,18 +956,22 @@ describe("the decision actions are drawn only when they can be used", () => {
     expect(screen.queryByRole("button", { name: "Bring back" })).toBeNull();
   });
 
-  it("keeps the first cut's DOM when there is no decision, can_act is false and the practice is open", async () => {
+  it("draws no button but the answers, no Set aside, no closed line, no form, no row id and an empty status when there is no decision, can_act is false and the practice is open", async () => {
     await shown(SIMPLE);
+    const view = screen.getByTestId("practice-leads-to");
+    const buttons = within(view).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "No"]);
     expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByText("Set aside")).toBeNull();
     expect(screen.queryByTestId("leads-to-closed")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
-    const buttons = within(
-      screen.getByTestId("practice-leads-to"),
-    ).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent)).toEqual(["Yes", "No"]);
-    const view = screen.getByTestId("practice-leads-to");
+    expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+    for (const label of ["Zz first", "Zz second"]) {
+      expect(screen.getByText(label).getAttribute("id")).toBeNull();
+    }
+    expect(view.querySelectorAll("li [id]")).toHaveLength(0);
     expect(view.querySelectorAll("[aria-describedby]")).toHaveLength(0);
-    expect(screen.getByText("Zz first").getAttribute("id")).toBeNull();
+    expect(statusText()).toBe("");
     expect(screen.getByRole("heading", { name: TITLE }).tabIndex).toBe(-1);
   });
 });
@@ -1301,6 +1305,151 @@ describe("what a write answers, and what refuses it", () => {
     expect(getsOf()).toBe(2);
     expect(screen.getByTestId("leads-to-closed")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it.each([
+    ["practice_closed", "This practice is closed."],
+    ["link_not_available", "This link is no longer offered."],
+  ])(
+    "a 409 %s whose read again still draws Later gives it the focus",
+    async (code, message) => {
+      const write = deferred<unknown>();
+      apiMock.put.mockReturnValue(write.promise);
+      await shown(ACT());
+      apiMock.get.mockResolvedValue(ACT());
+      await userEvent.click(inRow("Zz first", "Later"));
+      blurAway();
+      await act(async () => write.reject(refusal(code, message)));
+      await settled();
+      expect(getsOf()).toBe(2);
+      expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+    },
+  );
+
+  it("a 409 practice_closed after Later, read again as closed, gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () =>
+      write.reject(refusal("practice_closed", "This practice is closed.")),
+    );
+    await settled();
+    expect(screen.getByTestId("leads-to-closed")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("a 409 link_not_available after Save of Not needed, read again without the link, gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Not needed"));
+    await userEvent.type(
+      screen.getByLabelText("Why is it not needed?"),
+      "Because",
+    );
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], [link(2, "Zz second", WAITS)]),
+    );
+    await userEvent.click(
+      within(rowOf("Zz first")).getByRole("button", { name: "Save" }),
+    );
+    blurAway();
+    await act(async () =>
+      write.reject(
+        refusal("link_not_available", "This link is no longer offered."),
+      ),
+    );
+    await settled();
+    expect(screen.queryByText("Zz first")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("a decision whose body does not parse, read again as decided, shows the row in Set aside and gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(firstLater());
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () => write.resolve({ nope: true }));
+    await settled();
+    expect(
+      within(screen.getByTestId("leads-to-set-aside")).getByText("Zz first"),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("a saved Later whose answer says the link no longer applies draws the row nowhere and gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () =>
+      write.resolve(
+        acting(
+          [COMPANY_Q],
+          [
+            link(1, "Zz first", { ...NO, decision: decided("later") }),
+            ...ROW_LINKS().slice(1),
+          ],
+        ),
+      ),
+    );
+    await settled();
+    expect(screen.queryByText("Zz first")).toBeNull();
+    expect(screen.queryByTestId("leads-to-set-aside")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bring back" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("an answer whose button is not drawn after the read again gives the focus to the title", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(readOf([], [link(1, "Zz first")]));
+    await userEvent.click(answerButton("Yes"));
+    blurAway();
+    await act(async () => write.resolve({}));
+    await settled();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: TITLE }),
+    );
+  });
+
+  it("does not move the focus to the title when the person put it elsewhere meanwhile", async () => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockResolvedValue(
+      acting([COMPANY_Q], ROW_LINKS(), { closed: true }),
+    );
+    await userEvent.click(inRow("Zz first", "Later"));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    await act(async () =>
+      write.reject(refusal("practice_closed", "This practice is closed.")),
+    );
+    await settled();
+    expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("a 409 reason_required shows its sentence and does not read again", async () => {
