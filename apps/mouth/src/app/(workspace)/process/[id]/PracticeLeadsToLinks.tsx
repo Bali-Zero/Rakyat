@@ -14,6 +14,16 @@ import type {
   LeadsToLink,
   LeadsToQuestion,
 } from "@/lib/types/practice-leads-to";
+import {
+  newOpenForm,
+  OpenedGroup,
+  OpenForm,
+  openRequestOf,
+  type LinkControls,
+  type OpenedRow,
+  type OpenFormState,
+  type OpenRequest,
+} from "./PracticeLeadsToOpen";
 import styles from "./PracticeLeadsTo.module.css";
 
 const EVERY = {
@@ -30,6 +40,10 @@ const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
 
 const REASON_MAX = 500;
 
+type FormState =
+  | { kind: "not_needed"; id: number; epoch: number; text: string }
+  | { kind: "open"; id: number; epoch: number; state: OpenFormState };
+
 export type SetAsideLink = LeadsToLink & { decision: LeadsToDecision };
 
 /** A link with a decision that still applies or waits: it is drawn in "Set aside". */
@@ -37,20 +51,21 @@ export function isSetAside(link: LeadsToLink): link is SetAsideLink {
   return link.decision !== null && link.applies !== "no";
 }
 
-export interface LinkControls {
-  register: (id: string, element: HTMLElement | null) => void;
-  focusOn: (id: string) => void;
-}
+export type { LinkControls };
 
 interface Props {
   suggested: LeadsToLink[];
   waiting: LeadsToLink[];
   setAside: SetAsideLink[];
+  opened: OpenedRow[];
+  /** Bumped by the block when an opening was saved: every form opened before is closed. */
+  epoch: number;
   questions: LeadsToQuestion[];
   /** The caller may decide and the practice is open. */
   actions: boolean;
   busy: boolean;
   controls: LinkControls;
+  onOpen: (link: LeadsToLink, request: OpenRequest) => void;
   onLater: (link: LeadsToLink) => void;
   onNotNeeded: (link: LeadsToLink, reason: string) => void;
   onBringBack: (link: SetAsideLink) => void;
@@ -158,22 +173,34 @@ export function PracticeLeadsToLinks({
   suggested,
   waiting,
   setAside,
+  opened,
+  epoch,
   questions,
   actions,
   busy,
   controls,
+  onOpen,
   onLater,
   onNotNeeded,
   onBringBack,
 }: Props) {
   const idBase = useId();
-  const [form, setForm] = useState<{ id: number; text: string } | null>(null);
-  // The form the person has just asked for: its text area takes the focus once, when it is first
-  // drawn. Set by the press, read and cleared by the mount effect that follows it.
+  const [form, setForm] = useState<FormState | null>(null);
+  // The form the person has just asked for: its first control takes the focus once, when it is
+  // first drawn. Set by the press, read and cleared by the mount effect that follows it.
   const opening = useRef<number | null>(null);
+  const openingOpen = useRef<number | null>(null);
   const rowIds = actions ? [...suggested, ...waiting].map((l) => l.id) : [];
-  // A form whose row is no longer drawn with its actions is gone, text included.
-  const open = form !== null && rowIds.includes(form.id) ? form : null;
+  const suggestedIds = actions ? suggested.map((l) => l.id) : [];
+  // A form whose row is no longer drawn with its actions, or that was opened before the last
+  // opening was saved, is gone, its state included. The "Open" form lives on a row of
+  // "Suggested" only; the "Not needed" form follows its row to "Depends on an answer".
+  const open =
+    form !== null &&
+    form.epoch === epoch &&
+    (form.kind === "open" ? suggestedIds : rowIds).includes(form.id)
+      ? form
+      : null;
   if (form !== null && open === null) setForm(null);
 
   const labelId = (link: LeadsToLink) => `${idBase}-link-${link.id}`;
@@ -183,12 +210,41 @@ export function PracticeLeadsToLinks({
     controls.focusOn(`notneeded:${link.id}`);
   };
 
-  const actionsOf = (link: LeadsToLink) => {
+  const closeOpenForm = (link: LeadsToLink) => {
+    setForm(null);
+    controls.focusOn(`open:${link.id}`);
+  };
+
+  const actionsOf = (link: LeadsToLink, withOpen = false) => {
     if (!actions) return null;
-    const isOpen = open !== null && open.id === link.id;
+    const isOpen = open?.kind === "not_needed" && open.id === link.id;
+    const isOpening = open?.kind === "open" && open.id === link.id;
     return (
       <>
         <div className={styles.actions}>
+          {withOpen && link.to.types.length > 0 ? (
+            <button
+              type="button"
+              ref={(element) => controls.register(`open:${link.id}`, element)}
+              className={styles.action}
+              aria-describedby={labelId(link)}
+              aria-expanded={isOpening}
+              disabled={busy}
+              onClick={() => {
+                if (!isOpening) {
+                  openingOpen.current = link.id;
+                  setForm({
+                    kind: "open",
+                    id: link.id,
+                    epoch,
+                    state: newOpenForm(),
+                  });
+                }
+              }}
+            >
+              Open
+            </button>
+          ) : null}
           <button
             type="button"
             ref={(element) => controls.register(`later:${link.id}`, element)}
@@ -211,7 +267,7 @@ export function PracticeLeadsToLinks({
             onClick={() => {
               if (isOpen) return;
               opening.current = link.id;
-              setForm({ id: link.id, text: "" });
+              setForm({ kind: "not_needed", id: link.id, epoch, text: "" });
             }}
           >
             Not needed
@@ -223,12 +279,40 @@ export function PracticeLeadsToLinks({
             text={open.text}
             busy={busy}
             controls={controls}
-            onText={(text) => setForm({ id: link.id, text })}
+            onText={(text) =>
+              setForm({ kind: "not_needed", id: link.id, epoch, text })
+            }
             onSave={() => onNotNeeded(link, open.text.trim())}
             onCancel={() => closeForm(link)}
             takeFocus={() => {
               const mine = opening.current === link.id;
               if (mine) opening.current = null;
+              return mine;
+            }}
+          />
+        ) : null}
+        {isOpening ? (
+          <OpenForm
+            link={link}
+            state={open.state}
+            busy={busy}
+            controls={controls}
+            onChange={(patch) =>
+              setForm({
+                kind: "open",
+                id: link.id,
+                epoch,
+                state: { ...open.state, ...patch },
+              })
+            }
+            onSubmit={() => {
+              const request = openRequestOf(link, open.state);
+              if (request !== null) onOpen(link, request);
+            }}
+            onCancel={() => closeOpenForm(link)}
+            takeFocus={() => {
+              const mine = openingOpen.current === link.id;
+              if (mine) openingOpen.current = null;
               return mine;
             }}
           />
@@ -253,7 +337,7 @@ export function PracticeLeadsToLinks({
                 </span>
                 <p className={styles.reason}>{link.reason}</p>
                 <LinkTags link={link} />
-                {actionsOf(link)}
+                {actionsOf(link, true)}
               </li>
             ))}
           </ul>
@@ -281,6 +365,8 @@ export function PracticeLeadsToLinks({
           </ul>
         </div>
       ) : null}
+
+      <OpenedGroup rows={opened} controls={controls} />
 
       {setAside.length > 0 ? (
         <div className={styles.group} data-testid="leads-to-set-aside">
