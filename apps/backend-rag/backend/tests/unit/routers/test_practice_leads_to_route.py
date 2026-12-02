@@ -189,6 +189,7 @@ def test_the_route_is_a_staff_route_only() -> None:
     }
     base = "/api/crm/practices/{practice_id}/leads-to"
     assert staff == {
+        ("GET", "/api/crm/practices/leads-to/by-client/{client_id}"),
         ("GET", base),
         ("PUT", base + "/{link_id}/decision"),
         ("DELETE", base + "/{link_id}/decision"),

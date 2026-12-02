@@ -46,6 +46,7 @@ from backend.app.deps.process_access import (
     assignment_clause,
     process_assignees,
     process_session,
+    process_view_grant,
     require_visible_process,
     visible_process_target,
 )
@@ -130,6 +131,7 @@ from backend.services.crm.service_links import (
     LinkRefused,
     clear_decision,
     decide_link,
+    leads_to_for_client,
     leads_to_for_practice,
 )
 from backend.services.invoicing import InvoiceAutomationService
@@ -3907,6 +3909,35 @@ async def delete_practice_subject_company(
         raise
     except Exception as e:
         logger.error("Failed to clear the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/leads-to/by-client/{client_id}")
+async def get_client_leads_to(
+    client_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Read services suggested by the client's practices, their state (missing, unclear,
+    periodic, or covered), and practices the client already has for each service. Practices
+    the caller cannot see contribute nothing; a client with no visible practices has two
+    empty lists.
+    """
+    if process_view_grant(session_user) == "none":
+        raise HTTPException(status_code=404, detail="Practice not found")
+    try:
+        async with db_pool.acquire() as conn:
+            return await leads_to_for_client(
+                conn,
+                client_id,
+                can_act=_may_decide_on(current_user),
+                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get client leads-to: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
