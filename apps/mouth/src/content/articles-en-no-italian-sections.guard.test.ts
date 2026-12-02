@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
  */
 const ARTICLES_DIR = join(__dirname, "articles");
 const TWIN = /\.[a-z]{2}\.mdx$/;
-const ITALIAN_HEADING = /^#{1,6}\s.*\b(Opinioni|Possibili sviluppi|Discussioni)\b/m;
+const ITALIAN_HEADING =
+  /^#{1,6}\s.*\b(Opinioni|Possibili sviluppi|Discussioni)\b/m;
 
 function englishArticles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
