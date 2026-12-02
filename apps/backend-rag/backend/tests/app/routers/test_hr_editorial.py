@@ -961,7 +961,9 @@ def test_every_cell_of_the_full_matrix_is_what_the_route_table_says_in_both_apps
             assert r.content == b""
         getattr(service, called).assert_awaited_once()
         return
-    r = any_client.request(method, path, headers=headers, follow_redirects=False)
+    # the PUT of the declared exception carries the VALID update body: only the id can fail
+    body = UPDATE if (kind == "dispatch_422" and method == "PUT") else None
+    r = any_client.request(method, path, json=body, headers=headers, follow_redirects=False)
     _assert_private(r)
     assert not service.method_calls
     if kind == "dispatch_422":
@@ -992,17 +994,26 @@ def test_an_anonymous_options_is_the_declared_enveloped_405_in_both_apps(any_cli
     assert not service.method_calls
 
 
-@pytest.mark.parametrize("method", ["PUT", "DELETE"])
-def test_a_registered_sibling_method_still_reaches_its_route(any_client, service, method):
-    """PUT and DELETE of /entries/bulk are PUT and DELETE of /entries/{entry_id}: a 422 on the id."""
-    r = any_client.request(
-        method,
-        f"{BASE}/entries/bulk",
-        json=UPDATE if method == "PUT" else None,
-        headers={"Authorization": f"Bearer {_token(WRITER)}"},
-    )
+@pytest.mark.parametrize(
+    ("method", "status", "called"), [("PUT", 200, "update_entry"), ("DELETE", 204, "delete_entry")]
+)
+def test_a_registered_sibling_method_still_reaches_its_route(
+    any_client, service, method, status, called
+):
+    """PUT and DELETE of /entries/bulk are PUT and DELETE of /entries/{entry_id}: a 422 on the id.
+    The paired control sends the SAME method and body to /entries/{ENTRY_ID}: it succeeds and the
+    service runs once, so the id is the only thing that differs and the only thing refused."""
+    headers = {"Authorization": f"Bearer {_token(WRITER)}"}
+    body = UPDATE if method == "PUT" else None
+    r = any_client.request(method, f"{BASE}/entries/bulk", json=body, headers=headers)
     assert (r.status_code, r.json()["code"]) == (422, "validation_error")
+    assert "path.entry_id" in r.json()["detail"]  # the location is the path id, not the body
+    assert "body" not in r.json()["detail"]
     _assert_private(r)
+    assert not service.method_calls
+    ok = any_client.request(method, f"{BASE}/entries/{ENTRY_ID}", json=body, headers=headers)
+    assert ok.status_code == status
+    getattr(service, called).assert_awaited_once()
 
 
 def test_a_request_without_a_session_gets_the_middleware_401_in_both_apps(any_client, service):
@@ -1071,26 +1082,42 @@ def test_a_cors_preflight_is_answered_by_the_middleware_where_there_is_one(any_c
     assert not service.method_calls
 
 
-def test_a_preflight_from_a_disallowed_origin_is_the_middlewares_400(real_client, service):
-    r = _preflight(real_client, "https://not-allowed.example.invalid")
-    assert r.status_code == 400
-    assert "code" not in r.text
+def test_a_preflight_from_a_disallowed_origin_in_both_apps(any_client, service):
+    """Per app, via `_is_real`. Real app: the CORS middleware's 400, no envelope. Router-only app:
+    no CORS middleware, so the router's own enveloped 405 with `Allow: GET`."""
+    r = _preflight(any_client, "https://not-allowed.example.invalid")
+    if _is_real(any_client):
+        assert r.status_code == 400
+        assert "code" not in r.text
+    else:
+        assert (r.status_code, r.json()["code"], r.headers["allow"]) == (
+            405,
+            "method_not_allowed",
+            "GET",
+        )
+        _assert_private(r)
     assert not service.method_calls
 
 
-def test_a_rate_limit_refusal_is_the_middlewares_429_not_the_envelope(
-    real_client, service, monkeypatch
-):
-    """The decision point is `rate_limiter.is_allowed`: refuse this one request, nothing else."""
+def test_a_rate_limit_refusal_in_both_apps(any_client, service, monkeypatch):
+    """Per app, via `_is_real`. The decision point is `rate_limiter.is_allowed`: refuse this one
+    request. Real app: the middleware's 429 with Retry-After, no envelope, no service call.
+    Router-only app: no rate-limit middleware, so the forced refusal never applies and the
+    request succeeds: 200 with the Access shape, `is_enabled_contributor` awaited once."""
     from backend.middleware import rate_limiter as limiter
 
     info = {"limit": 1, "remaining": 0, "reset": 0}
     monkeypatch.setattr(limiter.rate_limiter, "is_allowed", lambda *_a, **_k: (False, info))
-    r = _call(real_client, "GET", "/access", WRITER)
-    assert r.status_code == 429
-    assert "code" not in r.json() and r.json()["error"] == "Rate limit exceeded"
-    assert "retry-after" in r.headers
-    assert not service.method_calls
+    r = _call(any_client, "GET", "/access", WRITER)
+    if _is_real(any_client):
+        assert r.status_code == 429
+        assert "code" not in r.json() and r.json()["error"] == "Rate limit exceeded"
+        assert "retry-after" in r.headers
+        assert not service.method_calls
+    else:
+        assert r.status_code == 200
+        assert set(r.json()) == {"can_contribute", "can_review", "can_configure"}
+        service.is_enabled_contributor.assert_awaited_once()
 
 
 def test_an_unhandled_exception_is_the_generic_500_not_the_envelope(any_client, service):
