@@ -601,6 +601,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_client_leads_to",
+   "target": "logger.error",
+   "message": "'Failed to get client leads-to: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "get_practice",
    "target": "logger.info",
    "message": "'RBAC: Practice %s not visible to caller'",

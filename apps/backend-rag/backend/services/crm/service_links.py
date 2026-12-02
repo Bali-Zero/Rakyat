@@ -23,6 +23,7 @@ from typing import Any
 
 import asyncpg
 
+from backend.app.deps.process_access import assignment_clause
 from backend.services.crm.practice_cases import Viewer
 from backend.services.crm.service_link_openings import opened_by_link
 
@@ -52,6 +53,27 @@ JOIN service_group_members m ON m.group_key = l.from_group AND m.practice_type_i
 JOIN service_groups g ON g.key = l.to_group
 WHERE l.active AND {_NO_SWITCHED_OFF_QUESTION} AND {_TARGET_HAS_ACTIVE_TYPE}
 ORDER BY l.sort_order, l.id
+"""
+
+_CLIENT_PRACTICES_SQL = """
+SELECT p.id, p.practice_type_id, p.status, p.created_at, pt.code, pt.name
+FROM practices p
+LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
+WHERE p.client_id = $1
+"""
+_CLIENT_CANDIDATES_SQL = """
+SELECT DISTINCT m.practice_type_id FROM service_group_members m
+JOIN service_links l ON l.from_group = m.group_key AND l.active
+WHERE m.practice_type_id = ANY($1::int[])
+"""
+_CLIENT_SUBJECTS_SQL = """
+SELECT s.practice_id, c.id AS company_id, c.company_name
+FROM practice_subject_company s JOIN companies c ON c.id = s.company_id
+WHERE s.practice_id = ANY($1::int[])
+"""
+_CLIENT_MEMBERS_SQL = """
+SELECT group_key, practice_type_id FROM service_group_members
+WHERE group_key = ANY($1::text[])
 """
 
 _CONDITIONS_SQL = """
@@ -253,6 +275,132 @@ async def leads_to_for_practice(
         del link["_keys"]
         link["opened"] = opened.get(link["id"], [])
     return {"questions": questions, "links": links, **top}
+
+
+def _suggested(link: dict[str, Any]) -> bool:
+    return (
+        link["applies"] == "yes"
+        and link["decision"] is None
+        and not (link["one_per"] == "case" and link["opened"])
+    )
+
+
+def _completed(status: str | None) -> bool:
+    return (status or "").strip().lower() == "completed"
+
+
+def _client_row_state(row: dict[str, Any]) -> str:
+    if row["one_per"] == "period":
+        return "periodic"
+    if not row["has"]:
+        return "missing"
+    company_id = row["company"]["id"] if row["company"] else None
+    if row["one_per"] == "case" and any(h["company_id"] == company_id for h in row["has"]):
+        return "covered"
+    return "unclear"
+
+
+async def leads_to_for_client(
+    conn: asyncpg.Connection, client_id: int, *, can_act: Callable, viewer: Viewer
+) -> dict[str, Any]:
+    """Collect visible suggestions using each practice's own read.
+
+    Suggest links that apply, have no decision, and have no case opening for case links.
+    Coverage includes visible non-cancelled target group members other than the row's sources.
+    A period is always periodic, a person with coverage is unclear, and a case is covered
+    only by a practice with the same subject company (including no company).
+    """
+    params: list[Any] = [client_id]
+    clause = assignment_clause(viewer.owners, params, "p.assigned_to")
+    practices = [
+        p
+        for p in await conn.fetch(_CLIENT_PRACTICES_SQL + clause + " ORDER BY p.id", *params)
+        if not _is_cancelled(p["status"])
+    ]
+    if not practices:
+        return {"practices": [], "rows": []}
+    type_ids = list({p["practice_type_id"] for p in practices if p["practice_type_id"] is not None})
+    candidates = {r["practice_type_id"] for r in await conn.fetch(_CLIENT_CANDIDATES_SQL, type_ids)}
+    subjects = {
+        r["practice_id"]: {"id": r["company_id"], "name": r["company_name"]}
+        for r in await conn.fetch(_CLIENT_SUBJECTS_SQL, [p["id"] for p in practices])
+    }
+    sources: list[dict[str, Any]] = []
+    merged: dict[tuple[int | None, str], dict[str, Any]] = {}
+    for p in practices:
+        if p["practice_type_id"] not in candidates:
+            continue
+        read = await leads_to_for_practice(conn, p["id"], can_act=can_act, viewer=viewer)
+        if not read or not read["links"]:
+            continue
+        company = subjects.get(p["id"])
+        suggestions = [link for link in read["links"] if _suggested(link)]
+        sources.append(
+            {
+                "id": p["id"],
+                "type": {"code": p["code"], "name": p["name"]},
+                "completed": _completed(p["status"]),
+                "company": company,
+                "unanswered": sum(q["source"] != "confirmed" for q in read["questions"]),
+                "suggested": len(suggestions),
+            }
+        )
+        for link in read["links"]:
+            if not _suggested(link):
+                continue
+            key = (company["id"] if company else None, link["to"]["key"])
+            if key not in merged:
+                merged[key] = {
+                    "company": company,
+                    "to": {k: link["to"][k] for k in ("key", "label")},
+                    **{k: link[k] for k in ("reason", "earliest", "one_per", "period")},
+                    "from": [],
+                    "has": [],
+                }
+            merged[key]["from"].append(
+                {
+                    "practice_id": p["id"],
+                    "type_name": p["name"],
+                    "link_id": link["id"],
+                }
+            )
+    if not merged:
+        return {"practices": sources, "rows": []}
+    members: dict[str, set[int]] = {}
+    for member in await conn.fetch(_CLIENT_MEMBERS_SQL, list({k[1] for k in merged})):
+        members.setdefault(member["group_key"], set()).add(member["practice_type_id"])
+    for row in merged.values():
+        excluded = {source["practice_id"] for source in row["from"]}
+        matches = [
+            p
+            for p in practices
+            if p["practice_type_id"] in members.get(row["to"]["key"], set())
+            and p["id"] not in excluded
+        ]
+        matches.sort(key=lambda p: (p["created_at"], p["id"]), reverse=True)
+        row["has"] = [
+            {
+                "practice_id": p["id"],
+                "type_name": p["name"],
+                "completed": _completed(p["status"]),
+                "company_id": subjects[p["id"]]["id"] if p["id"] in subjects else None,
+                "created_at": p["created_at"].isoformat(),
+            }
+            for p in matches
+        ]
+        row["state"] = _client_row_state(row)
+    rank = {state: i for i, state in enumerate(("missing", "unclear", "periodic", "covered"))}
+    # Stable sorting preserves the source and link order already in the merged dict.
+    rows = sorted(
+        merged.values(),
+        key=lambda r: (
+            rank[r["state"]],
+            r["company"] is None,
+            r["company"]["name"].lower() if r["company"] else "",
+            r["company"]["id"] if r["company"] else 0,
+        ),
+    )
+    return {"practices": sources, "rows": rows}
 
 
 async def decide_link(
