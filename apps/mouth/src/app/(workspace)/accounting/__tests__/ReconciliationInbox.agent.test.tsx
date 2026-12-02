@@ -21,6 +21,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getAgentChannel: vi.fn(),
     reopenTransaction: vi.fn(),
     setAsideTransaction: vi.fn(),
+    undoConfirmation: vi.fn(),
   },
 }));
 
@@ -152,5 +153,62 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText("ROW ASIDE")).toBeNull());
+  });
+
+  it("Undo confirmation in Done today refetches the agent channel", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.getDoneToday.mockResolvedValue({
+      ...done,
+      counts: { confirmed: 1, linked: 0, ignored: 0, total: 1 },
+      items: [
+        {
+          txn_id: 5,
+          action: "confirmed",
+          done_at: "2026-12-02T10:00:00+08:00",
+          txn_date: "2026-12-02",
+          amount_idr: 1000,
+          description: "TRF CONTOH",
+          invoice_number: "INV-000000-00001",
+          client_name: "CLIENT A",
+        },
+      ],
+    } as never);
+    api.undoConfirmation.mockResolvedValue({} as never);
+    renderInbox();
+    await screen.findByTestId("cc-count-agent");
+    fireEvent.click(screen.getByTestId("cc-tab-done"));
+    fireEvent.click(await screen.findByTestId("done-today-undo-5"));
+    const before = api.getAgentChannel.mock.calls.length;
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
+    await waitFor(() => expect(api.undoConfirmation).toHaveBeenCalledWith(5));
+    await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("Reopen from Linked and ignored refetches the agent channel", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.getBankTransactions.mockImplementation(async (o) =>
+      (o?.reconciledStatus === "manual"
+        ? [
+            {
+              id: 8,
+              description: "ROW LINKED",
+              txn_date: "2026-12-02",
+              amount_idr: 1,
+              reconciled_status: "manual",
+              direction: "credit",
+            },
+          ]
+        : []) as never,
+    );
+    api.reopenTransaction.mockResolvedValue({} as never);
+    renderInbox();
+    await screen.findByTestId("cc-count-agent");
+    fireEvent.click(screen.getByTestId("cc-tab-done"));
+    fireEvent.click(await screen.findByRole("button", { name: "Linked and ignored" }));
+    await screen.findByText("ROW LINKED");
+    const before = api.getAgentChannel.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(8));
+    await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
   });
 });

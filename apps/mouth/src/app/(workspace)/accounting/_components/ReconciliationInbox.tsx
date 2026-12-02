@@ -506,6 +506,8 @@ export function ReconciliationInbox({
       try {
         await accountingApi.undoConfirmation(txnId);
         success("Confirmation undone");
+        // the invoice's paid amount went back: the agent tab's figures and chip follow
+        setAgentVersion((v) => v + 1);
         void load();
         void companies.reload();
         onConfirmed();
@@ -525,6 +527,7 @@ export function ReconciliationInbox({
       exclusive={lock.runWrite}
       onMovedToAside={() => setAgentVersion((v) => v + 1)}
       onReopened={() => {
+        setAgentVersion((v) => v + 1);
         void load();
         void companies.reload();
         onConfirmed();
@@ -606,6 +609,7 @@ export function ReconciliationInbox({
         locked={lock.locked}
         exclusive={lock.runWrite}
         onImported={() => {
+          setAgentVersion((v) => v + 1);
           void load();
           void bankDate.reload();
           void companies.reload();
