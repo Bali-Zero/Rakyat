@@ -26,7 +26,6 @@ export function LinkedIgnoredSection({
   locked,
   exclusive,
   onReopened,
-  onMovedToAside,
 }: {
   /** True while any write of the tab is pending or the confirm dialog is open. */
   locked: boolean;
@@ -36,9 +35,8 @@ export function LinkedIgnoredSection({
   version: number;
   /** The label of the set-aside place; null hides every "Set aside" button. */
   setAsideLabel?: string | null;
+  /** After any write here (reopen, move to the agent's tab): the page refreshes through its one helper. */
   onReopened: () => void;
-  /** An ignored row moved to the agent's tab: its count refreshes. */
-  onMovedToAside?: () => void;
 }) {
   const { error, success } = useToast();
   // null: the person has not touched it yet, so it opens by itself when it holds ignored rows.
@@ -128,7 +126,6 @@ export function LinkedIgnoredSection({
         // invalidate every refresh in flight and start the new one right here
         loadReq.current += 1;
         void load();
-        onMovedToAside?.();
         onReopened();
       } catch (err) {
         const detail = accountingMessage(err);

@@ -211,4 +211,57 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(8));
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
   });
+
+  it("Set aside from Ignore's form, open the agent tab, Undo from the toast: the transfer leaves the tab's list", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.setAsideTransaction.mockResolvedValue({} as never);
+    api.reopenTransaction.mockResolvedValue({} as never);
+    const aside = {
+      id: 1,
+      description: "ROW ASIDE",
+      txn_date: "2026-12-02",
+      amount_idr: 1,
+      reconciled_status: "set_aside",
+      ignore_note: "Client of AGENT",
+      direction: "credit",
+    } as never;
+    let asideRows: unknown[] = [];
+    api.getBankTransactions.mockImplementation(async (o) =>
+      (o?.reconciledStatus === "set_aside" ? asideRows : []) as never,
+    );
+    renderInbox();
+    await screen.findByText("ROW RED");
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Ignore/ }))[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Set aside for AGENT instead" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+    await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(1, "Client of AGENT"));
+    asideRows = [aside];
+    fireEvent.click(await screen.findByTestId("cc-tab-agent"));
+    await screen.findByText("ROW ASIDE");
+    const slip = toast.toast.mock.calls[toast.toast.mock.calls.length - 1][0] as {
+      action: { onClick: () => void };
+    };
+    asideRows = [];
+    slip.action.onClick();
+    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(screen.queryByText("ROW ASIDE")).toBeNull());
+  });
+
+  it("dayone with a label shows the agent tab and opening it shows the view", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    api.getReconciliationInbox.mockResolvedValue([]);
+    renderInbox();
+    const tab = await screen.findByTestId("cc-tab-agent");
+    expect(screen.getByTestId("cc-dayone")).toBeInTheDocument();
+    fireEvent.click(tab);
+    expect(await screen.findByTestId("cc-agent")).toBeInTheDocument();
+    expect(screen.queryByTestId("cc-dayone")).toBeNull();
+  });
+
+  it("dayone without a label has no tab bar, as on main", async () => {
+    api.getReconciliationInbox.mockResolvedValue([]);
+    renderInbox();
+    await screen.findByTestId("cc-dayone");
+    expect(screen.queryByRole("tablist")).toBeNull();
+  });
 });

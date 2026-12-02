@@ -325,8 +325,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
         api.getBankTransactions.mockResolvedValue([]);
         return {} as never;
       });
-      const onMovedToAside = vi.fn();
-      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" onMovedToAside={onMovedToAside} {...props} />);
+      render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />);
       fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
       const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
       const move = within(ignored).getByRole("button", { name: "Set aside for AGENT" });
@@ -338,7 +337,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       expect(await screen.findByTestId("moved-to-agent")).toHaveTextContent("Moved to the AGENT tab.");
       expect(screen.queryByText("ROW IGNORED")).toBeNull();
       await waitFor(() => expect(props.onReopened).toHaveBeenCalled());
-      expect(onMovedToAside).toHaveBeenCalledTimes(1);
+      expect(props.onReopened).toHaveBeenCalledTimes(1);
     });
 
     it("a move that succeeds leaves the row out even when the refresh then fails", async () => {

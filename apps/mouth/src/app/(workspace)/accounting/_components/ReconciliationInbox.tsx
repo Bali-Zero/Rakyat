@@ -167,14 +167,20 @@ export function ReconciliationInbox({
     void load();
   }, [load]);
 
-  const afterWrite = (txnId: number) => {
-    setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
-    if (ignoreRef.current?.txnId === txnId) setIgnoreForm(null);
-    setVersion((v) => v + 1);
+  // The ONE place a write path ends: the agent tab's single refresh signal is bumped here, so a
+  // path that calls this cannot leave the tab (figures, invoices, set-aside list) stale.
+  const refreshAfterWrite = () => {
     setAgentVersion((v) => v + 1);
     void load();
     void companies.reload();
     onConfirmed();
+  };
+
+  const afterWrite = (txnId: number) => {
+    setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
+    if (ignoreRef.current?.txnId === txnId) setIgnoreForm(null);
+    setVersion((v) => v + 1);
+    refreshAfterWrite();
   };
 
   const undoToast = useUndoToast();
@@ -185,10 +191,7 @@ export function ReconciliationInbox({
         await accountingApi.reopenTransaction(txnId);
         success("Transfer put back");
         setVersion((v) => v + 1);
-        setAgentVersion((v) => v + 1);
-        void load();
-        void companies.reload();
-        onConfirmed();
+        refreshAfterWrite();
       } catch (err) {
         error("Could not put it back", accountingMessage(err));
         logger.error(`accounting put back failed txn=${txnId}`, {}, err as Error);
@@ -506,11 +509,7 @@ export function ReconciliationInbox({
       try {
         await accountingApi.undoConfirmation(txnId);
         success("Confirmation undone");
-        // the invoice's paid amount went back: the agent tab's figures and chip follow
-        setAgentVersion((v) => v + 1);
-        void load();
-        void companies.reload();
-        onConfirmed();
+        refreshAfterWrite();
       } catch (err) {
         const detail = accountingMessage(err);
         setUndoError({ txnId, message: detail });
@@ -525,13 +524,7 @@ export function ReconciliationInbox({
       setAsideLabel={setAsideLabel}
       locked={lock.locked}
       exclusive={lock.runWrite}
-      onMovedToAside={() => setAgentVersion((v) => v + 1)}
-      onReopened={() => {
-        setAgentVersion((v) => v + 1);
-        void load();
-        void companies.reload();
-        onConfirmed();
-      }}
+      onReopened={refreshAfterWrite}
     />
   );
   const agentView =
@@ -543,12 +536,10 @@ export function ReconciliationInbox({
         onRetry={() => void agent.retry()}
         locked={lock.locked}
         exclusive={lock.runWrite}
+        version={agentVersion}
         onChanged={() => {
-          setAgentVersion((v) => v + 1);
           setVersion((v) => v + 1);
-          void load();
-          void companies.reload();
-          onConfirmed();
+          refreshAfterWrite();
         }}
       />
     ) : null;
@@ -609,11 +600,8 @@ export function ReconciliationInbox({
         locked={lock.locked}
         exclusive={lock.runWrite}
         onImported={() => {
-          setAgentVersion((v) => v + 1);
-          void load();
           void bankDate.reload();
-          void companies.reload();
-          onConfirmed();
+          refreshAfterWrite();
         }}
       />
       <CompanyStrip
@@ -624,7 +612,7 @@ export function ReconciliationInbox({
           if (lock.isFree()) setCompany(key);
         }}
       />
-      {view !== "dayone" && (
+      {(view !== "dayone" || setAsideLabel !== null) && (
         <ReconciliationTabs
           active={activeTab}
           counts={counts}
