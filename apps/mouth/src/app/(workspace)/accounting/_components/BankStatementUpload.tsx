@@ -217,7 +217,8 @@ export function BankStatementUpload({
             <div className="space-y-3">
               <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Stat label="Account">
-                  {report.account.number} · {report.account.name}
+                  {report.account.number}
+                  {report.account.name ? ` · ${report.account.name}` : ""}
                 </Stat>
                 <Stat label="Period">
                   {report.period.first.replace("T", " ")} to{" "}
