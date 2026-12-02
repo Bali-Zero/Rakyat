@@ -14,6 +14,7 @@ import asyncpg
 import pytest
 
 from backend.services.accounting.reconcile_service import (
+    PAYMENT_REFERENCE_MAX,
     START_TIMELINE_EVENT,
     ReconcileError,
     confirm_payment,
@@ -280,3 +281,34 @@ async def test_the_start_and_the_payment_reach_the_listener_as_one_change(db) ->
     await _confirm(db, pid, iid, txid)
     rows = [tuple(r) for r in await db.fetch("SELECT * FROM changes")]
     assert rows == [("sending_invoice", "on_process", "unpaid", "paid")]
+
+
+async def test_a_bank_line_longer_than_the_invoice_reference_still_confirms(db) -> None:
+    """The page sends the whole bank line as the payment reference; the invoice column holds 120
+    characters. A 140-character line (production, 2026-12-02) failed the whole confirmation."""
+    pid, iid, txid = await _case(db, "sending_invoice")
+    line = ("TRF INCOMING BIFAST DARI CONTOH KLIEN 0000000000 BANK CONTOH " * 3)[:140]
+    assert len(line) == 140 > PAYMENT_REFERENCE_MAX
+
+    await confirm_payment(
+        db,
+        bank_txn_id=txid,
+        practice_id=pid,
+        invoice_id=iid,
+        amount_applied_idr=4_000_000,
+        new_status="paid",
+        confirmed_by=WHO,
+        payment_reference=line,
+        movement_date=DAY,
+    )
+
+    state = await _state(db, pid)
+    assert (state["status"], state["payment_status"]) == ("on_process", "paid")
+    assert (
+        await db.fetchval("SELECT payment_reference FROM invoices WHERE id = $1", iid)
+        == line[:PAYMENT_REFERENCE_MAX]
+    )
+    assert (
+        await db.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id = $1", txid)
+        == "matched"
+    )

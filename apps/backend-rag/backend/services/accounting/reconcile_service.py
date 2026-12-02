@@ -38,6 +38,11 @@ from backend.services.accounting.matcher import (
 
 logger = logging.getLogger(__name__)
 
+# invoices.payment_reference is VARCHAR(120) (migration 238). The page sends the whole bank line,
+# which can be longer (140 characters in production on 2026-12-02): the invoice keeps the first
+# 120, the whole line stays on the bank transaction the confirmation links.
+PAYMENT_REFERENCE_MAX = 120
+
 # Mirrors crm_practices PAYMENT_STATUS_VALUES — keep in sync.
 PAYMENT_STATUS_VALUES = ("unpaid", "partial", "paid")
 
@@ -222,6 +227,8 @@ async def confirm_payment(
         raise ReconcileError(
             "a historical confirmation runs in a transaction of its own, not inside another"
         )
+    if payment_reference is not None:
+        payment_reference = payment_reference[:PAYMENT_REFERENCE_MAX]
 
     # D4 guard: the price decomposition must reconcile to the recorded final
     # price. final_price_idr is computed below as the sum; if the caller also
