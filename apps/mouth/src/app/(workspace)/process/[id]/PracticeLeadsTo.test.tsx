@@ -209,7 +209,8 @@ describe("the questions", () => {
   it("get a heading per fact_of, only when it has a question", async () => {
     await shown(readOf([PRACTICE_Q, COMPANY_Q], [link(1, "Zz first")]));
     expect(screen.getByText("About this company")).toBeTruthy();
-    expect(screen.getByText("About this practice")).toBeTruthy();
+    expect(screen.getByText("For this practice only")).toBeTruthy();
+    expect(screen.queryByText("About this practice")).toBeNull();
     expect(screen.queryByText("About the permit holder")).toBeNull();
     cleanup();
     await shown(readOf([PERSON_Q], [link(1, "Zz first")]));
@@ -594,7 +595,7 @@ describe("nothing outlives the block", () => {
     expect(screen.queryByText("Zz late")).toBeNull();
   });
 
-  it("a read of another practice that answers during a write is dropped", async () => {
+  it("a block whose practice changed draws nothing until the new read answers, then writes to the new practice", async () => {
     const slow = deferred<unknown>();
     const write = deferred<unknown>();
     apiMock.get.mockResolvedValueOnce(readOf([COMPANY_Q], [link(1, "Zz one")]));
@@ -603,10 +604,16 @@ describe("nothing outlives the block", () => {
     await screen.findByText("Zz one");
     apiMock.get.mockReturnValueOnce(slow.promise);
     view.rerender(<PracticeLeadsTo practiceId={11} canEdit cockpit />);
-    await userEvent.click(answerButton("Yes"));
+    await settled();
+    expect(block()).toBeNull();
     const other = readOf([COMPANY_Q], [link(2, "Zz other")]);
     await act(async () => slow.resolve(other));
-    expect(screen.queryByText("Zz other")).toBeNull();
+    expect(screen.getByText("Zz other")).toBeTruthy();
+    await userEvent.click(answerButton("Yes"));
+    expect(apiMock.put).toHaveBeenCalledWith(
+      "/api/crm/practices/11/situation/zz_company",
+      { value: "yes" },
+    );
     apiMock.get.mockResolvedValue(readOf([COMPANY_Q], [link(3, "Zz three")]));
     await act(async () => write.resolve({}));
     await settled();
@@ -655,5 +662,214 @@ describe("nothing outlives the block", () => {
     await settled();
     expect(screen.getByText("Zz after")).toBeTruthy();
     expect(screen.queryByText("Zz stale")).toBeNull();
+  });
+});
+
+const URL_11 = "/api/crm/practices/11/leads-to";
+const PUT_11_PERSON = "/api/crm/practices/11/situation/zz_person";
+const MAP_10 = readOf([COMPANY_Q], [link(1, "Zz ten")]);
+const MAP_11 = readOf([PERSON_Q], [link(2, "Zz eleven")]);
+const statusText = () => screen.getByRole("status").textContent;
+const getUrls = () => apiMock.get.mock.calls.map((call) => call[0]);
+
+/** Practice 10 is drawn and one answer of it is being written; then the block is given practice 11. */
+async function tenWithAWriteInFlightThenEleven() {
+  const write = deferred<unknown>();
+  apiMock.get.mockResolvedValueOnce(MAP_10);
+  apiMock.put.mockReturnValue(write.promise);
+  const view = render(<PracticeLeadsTo practiceId={10} canEdit cockpit />);
+  await screen.findByText("Zz ten");
+  await userEvent.click(answerButton("Yes"));
+  expect(apiMock.put).toHaveBeenCalledWith(PUT_URL, { value: "yes" });
+  apiMock.get.mockResolvedValueOnce(MAP_11);
+  view.rerender(<PracticeLeadsTo practiceId={11} canEdit cockpit />);
+  await screen.findByText("Zz eleven");
+  return { write, view };
+}
+
+async function nextPressWritesToEleven() {
+  apiMock.put.mockReset();
+  apiMock.put.mockResolvedValue({});
+  apiMock.get.mockResolvedValue(
+    readOf([stored("yes", "confirmed")], [link(3, "Zz after")]),
+  );
+  await userEvent.click(answerButton("Yes"));
+  expect(apiMock.put).toHaveBeenCalledTimes(1);
+  expect(apiMock.put).toHaveBeenCalledWith(PUT_11_PERSON, { value: "yes" });
+}
+
+describe("a practiceId that changes on a mounted block", () => {
+  it.each([
+    ["resolves", true],
+    ["is refused", false],
+  ])(
+    "with a write in flight that %s: nothing of the old practice is drawn, read or said",
+    async (_name, ok) => {
+      const { write } = await tenWithAWriteInFlightThenEleven();
+      expect(screen.queryByText("Zz ten")).toBeNull();
+      expect(answerButton("Yes").disabled).toBe(false);
+      expect(getUrls()).toEqual([URL, URL_11]);
+      await act(async () => {
+        if (ok) write.resolve({});
+        else write.reject(conflict(CLOSED));
+      });
+      await settled();
+      expect(getUrls()).toEqual([URL, URL_11]);
+      expect(screen.getByText("Zz eleven")).toBeTruthy();
+      expect(screen.queryByText("Zz ten")).toBeNull();
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(statusText()).toBe("");
+      expect(answerButton("Yes").disabled).toBe(false);
+      await nextPressWritesToEleven();
+      expect(getUrls()).toEqual([URL, URL_11, URL_11]);
+    },
+  );
+
+  it("the end of the old practice's write does not enable the buttons of the new practice's write", async () => {
+    const { write } = await tenWithAWriteInFlightThenEleven();
+    const second = deferred<unknown>();
+    apiMock.put.mockReset();
+    apiMock.put.mockReturnValue(second.promise);
+    await userEvent.click(answerButton("Yes"));
+    expect(apiMock.put).toHaveBeenCalledWith(PUT_11_PERSON, { value: "yes" });
+    expect(answerButton("No").disabled).toBe(true);
+    await act(async () => write.resolve({}));
+    await settled();
+    expect(answerButton("Yes").disabled).toBe(true);
+    expect(answerButton("No").disabled).toBe(true);
+    apiMock.get.mockResolvedValue(MAP_11);
+    await act(async () => second.resolve({}));
+    await settled();
+    expect(answerButton("Yes").disabled).toBe(false);
+    expect(answerButton("No").disabled).toBe(false);
+  });
+
+  it("with the first read in flight: the old read is dropped and the new one is drawn", async () => {
+    const first = deferred<unknown>();
+    apiMock.get.mockReturnValueOnce(first.promise);
+    const view = render(<PracticeLeadsTo practiceId={10} canEdit cockpit />);
+    apiMock.get.mockResolvedValueOnce(MAP_11);
+    view.rerender(<PracticeLeadsTo practiceId={11} canEdit cockpit />);
+    await screen.findByText("Zz eleven");
+    await act(async () => first.resolve(MAP_10));
+    expect(screen.queryByText("Zz ten")).toBeNull();
+    expect(screen.getByText("Zz eleven")).toBeTruthy();
+    expect(getUrls()).toEqual([URL, URL_11]);
+    expect(statusText()).toBe("");
+    await nextPressWritesToEleven();
+  });
+
+  it("draws nothing for the new practice until its read answers, and is not left busy", async () => {
+    const write = deferred<unknown>();
+    const second = deferred<unknown>();
+    apiMock.get.mockResolvedValueOnce(MAP_10);
+    apiMock.put.mockReturnValue(write.promise);
+    const view = render(<PracticeLeadsTo practiceId={10} canEdit cockpit />);
+    await screen.findByText("Zz ten");
+    await userEvent.click(answerButton("Yes"));
+    apiMock.get.mockReturnValueOnce(second.promise);
+    view.rerender(<PracticeLeadsTo practiceId={11} canEdit cockpit />);
+    await settled();
+    expect(block()).toBeNull();
+    await act(async () => write.resolve({}));
+    await settled();
+    expect(block()).toBeNull();
+    await act(async () => second.resolve(MAP_11));
+    expect(answerButton("Yes").disabled).toBe(false);
+  });
+});
+
+describe("the tick of a pressed answer", () => {
+  it("is outside the name of the button and hidden from the accessibility tree", async () => {
+    await shown(readOf([stored("no", "confirmed")], FIRST()));
+    const pressed = answerButton("No");
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: /✓/ })).toBeNull();
+    const tick = pressed.querySelector("[aria-hidden='true']");
+    expect(tick?.textContent).toBe("✓");
+    expect(answerButton("Yes").querySelector("[aria-hidden]")).toBeNull();
+  });
+
+  it("is drawn for the confirmed answer only, not for a suggested one", async () => {
+    await shown(readOf([stored("yes", "proposed")], FIRST()));
+    const group = screen.getByRole("group", { name: COMPANY_Q.question });
+    expect(group.querySelectorAll("[aria-hidden]")).toHaveLength(0);
+    expect(group.textContent).not.toContain("\u2713");
+    cleanup();
+    await shown(readOf([stored("yes", "confirmed")], FIRST()));
+    const confirmed = screen.getByRole("group", { name: COMPANY_Q.question });
+    expect(confirmed.querySelectorAll("[aria-hidden='true']")).toHaveLength(1);
+    expect(answerButton("Yes").querySelector("[aria-hidden]")).not.toBeNull();
+  });
+});
+
+describe("the sentence for a screen reader", () => {
+  const after = readOf(
+    [stored("yes", "confirmed")],
+    [link(1, "Zz first"), link(2, "Zz second"), link(3, "Zz hidden", NO)],
+  );
+  const SENTENCE = "2 suggested, 0 depending on an answer, 1 not relevant.";
+
+  it("is empty when the block is first drawn", async () => {
+    await shown(SIMPLE);
+    expect(statusText()).toBe("");
+  });
+
+  it("carries the counts of the new map after a saved answer", async () => {
+    apiMock.put.mockResolvedValue({});
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(after);
+    await userEvent.click(answerButton("Yes"));
+    expect(statusText()).toBe(SENTENCE);
+  });
+
+  it("is left as it was by a refusal, a failed re-read and a wrong re-read", async () => {
+    apiMock.put.mockResolvedValue({});
+    await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(after);
+    await userEvent.click(answerButton("Yes"));
+    expect(statusText()).toBe(SENTENCE);
+
+    apiMock.put.mockRejectedValueOnce(conflict(CLOSED));
+    await userEvent.click(answerButton("No"));
+    expect(statusText()).toBe(SENTENCE);
+
+    apiMock.put.mockResolvedValueOnce({});
+    apiMock.get.mockRejectedValueOnce(new Error("offline"));
+    await userEvent.click(answerButton("No"));
+    expect(statusText()).toBe(SENTENCE);
+
+    apiMock.put.mockResolvedValueOnce({});
+    apiMock.get.mockResolvedValueOnce({ nope: true });
+    await userEvent.click(answerButton("No"));
+    expect(statusText()).toBe(SENTENCE);
+  });
+});
+
+describe("what the earlier reviews found missing", () => {
+  it("a refused write releases the guard: a second answer sends a second PUT and then one GET", async () => {
+    apiMock.put
+      .mockRejectedValueOnce(conflict(CLOSED))
+      .mockResolvedValueOnce({});
+    await shown(SIMPLE);
+    await userEvent.click(answerButton("Yes"));
+    expect(toastMock.error).toHaveBeenCalledWith(CLOSED);
+    expect(getsOf()).toBe(1);
+    await userEvent.click(answerButton("No"));
+    expect(apiMock.put).toHaveBeenCalledTimes(2);
+    expect(getsOf()).toBe(2);
+  });
+
+  it("draws the three headings in the order company, person, practice", async () => {
+    await shown(readOf([PRACTICE_Q, PERSON_Q, COMPANY_Q], FIRST()));
+    const headings = screen
+      .getAllByRole("heading", { level: 4 })
+      .map((h) => h.textContent)
+      .filter((text) => /^(About|For this)/.test(text ?? ""));
+    expect(headings).toEqual([
+      "About this company",
+      "About the permit holder",
+      "For this practice only",
+    ]);
   });
 });
