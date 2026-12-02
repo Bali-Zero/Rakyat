@@ -1145,3 +1145,49 @@ def test_a_websocket_is_refused_and_never_reaches_the_service(any_client, servic
         with any_client.websocket_connect(BASE + path, headers=headers):
             pass
     assert not service.method_calls
+
+
+# ─── A 422 never quotes the submitted input (any part of it) ─────
+
+BAD = "zq9-xkvj"  # no 3-character piece of it occurs in any message pydantic writes
+
+
+def _bulk(**over):
+    return {"entries": [{**NEW_ENTRY, **over}]}
+
+
+QUOTING_CASES = [
+    # (method, path, query, body, field location the detail must name)
+    ("PUT", f"/entries/{BAD}", None, UPDATE, "path.entry_id"),
+    ("POST", f"/entries/{BAD}/review", None, REVIEW, "path.entry_id"),
+    ("POST", "/entries", None, {**NEW_ENTRY, "id": BAD}, "body.id"),
+    ("POST", "/entries", None, {**NEW_ENTRY, "published_on": BAD}, "body.published_on"),
+    ("POST", "/entries/bulk", None, _bulk(id=BAD), "body.entries.0.id"),
+    ("POST", "/entries/bulk", None, _bulk(published_on=BAD), "body.entries.0.published_on"),
+    ("GET", "/entries", f"month={BAD}", None, "query.month"),
+    ("GET", "/historical", f"month={BAD}", None, "query.month"),
+    ("POST", f"/entries/{ENTRY_ID}/review", None, {**REVIEW, "amount_idr": BAD}, "body.amount_idr"),
+    ("PUT", "/config/rates", None, {**RATES, "carousel_good": BAD}, "body.carousel_good"),
+    ("POST", "/entries", None, {**NEW_ENTRY, "kind": BAD}, "body.kind"),
+    ("POST", "/entries", None, {**NEW_ENTRY, "note_to_self": BAD}, "body.note_to_self"),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "query", "body", "where"), QUOTING_CASES)
+def test_a_422_never_quotes_any_part_of_the_input_in_both_apps(
+    any_client, service, method, path, query, body, where
+):
+    """The detail names the field and says what was wrong, nothing of what was sent: no backtick
+    (pydantic quotes the offending piece in backticks) and no 3-character piece of the value.
+    For an extra field the NAME is the location, so its value is what must stay out."""
+    url = BASE + path + (f"?{query}" if query else "")
+    headers = {"Authorization": f"Bearer {_token(WRITER)}"}
+    r = any_client.request(method, url, json=body, headers=headers)
+    assert (r.status_code, r.json()["code"]) == (422, "validation_error")
+    detail = r.json()["detail"]
+    assert where in detail
+    assert "`" not in detail
+    tail = detail.replace(where, "")  # the location may carry the submitted key itself
+    assert not any(BAD[i : i + 3] in tail for i in range(len(BAD) - 2)), detail
+    _assert_private(r)
+    assert not service.method_calls

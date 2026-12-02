@@ -6,7 +6,7 @@ review, HR writers configure. The service owns ownership, enablement and the mon
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -90,12 +90,25 @@ def _http_error(exc: StarletteHTTPException) -> JSONResponse:
     )
 
 
+def _without_input(error: Mapping[str, Any]) -> str:
+    """pydantic's message minus its parser diagnostic, which can quote part of the input.
+
+    The parsers (uuid, date, url, ...) put their text in `ctx["error"]` as a string and append it
+    to `msg` after a comma. The models of this router have no custom validator, so there is no
+    exception message to keep."""
+    msg = str(error["msg"])
+    diagnostic = (error.get("ctx") or {}).get("error")
+    if isinstance(diagnostic, str) and diagnostic:
+        msg = msg.replace(diagnostic, "").rstrip(" ,")
+    return msg
+
+
 def _invalid_request(exc: RequestValidationError) -> JSONResponse:
     """Name the fields at fault without echoing what was sent."""
     errors = exc.errors()
     if any(e.get("type") == "json_invalid" for e in errors):
         return _error(400, "bad_request", "The request body is not valid JSON")
-    msg = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in errors[:5])
+    msg = "; ".join(f"{'.'.join(map(str, e['loc']))}: {_without_input(e)}" for e in errors[:5])
     msg = msg.encode("utf-8", "backslashreplace").decode("utf-8")
     rows = sorted(
         {
