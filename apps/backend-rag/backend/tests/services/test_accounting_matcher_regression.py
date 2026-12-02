@@ -517,11 +517,14 @@ def test_the_tie_rule_moves_only_ties() -> None:
         assert sorted(c.invoice_id for c in out) == sorted(e[0] for e in expected)
 
 
-def test_default_limit_is_still_five() -> None:
+def test_default_limit_is_twenty() -> None:
     out = rank_candidates(
-        transfer_amount_idr=4_000_000, transfer_date=_DAY, payer_memo="", open_invoices=_INVOICES
+        transfer_amount_idr=4_000_000,
+        transfer_date=_DAY,
+        payer_memo="",
+        open_invoices=[_inv(i, 4_000_000, "Example") for i in range(25)],
     )
-    assert [c.invoice_id for c in out] == [1, 2, 3, 4, 5]
+    assert [c.invoice_id for c in out] == list(range(20))
 
 
 def test_a_candidate_built_the_old_way_still_works_and_carries_the_defaults() -> None:

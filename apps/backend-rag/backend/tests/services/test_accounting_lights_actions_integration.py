@@ -1634,3 +1634,62 @@ async def test_recorded_payment_uses_only_the_company_selected_for_that_case(db)
     await conn.execute("UPDATE practices SET invoice_company_id=$2 WHERE id=$1", pid, company)
     (invoice,) = await _fetch_invoice_pool(conn, recorded=True)
     assert (invoice.invoice_id, invoice.bill_to_company) == (iid, "PT Example Workshop")
+
+
+async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db):
+    from unittest.mock import MagicMock
+
+    from fastapi import HTTPException
+
+    from backend.app.routers.accounting import invoice_search
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    conn, _ = db
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    admin = {"role": "admin", "email": "admin@example.test"}
+    txn = await _bank(conn)
+    debit = await _bank(conn, direction="debit")
+    closed = await _bank(conn, status="ignored")
+    company = await conn.fetchval(
+        "INSERT INTO companies (company_name) VALUES ('Klien Example Orchard') RETURNING id"
+    )
+    pid, wanted = await _practice(conn, "unpaid")
+    await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
+    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
+    await _practice(conn, "paid")
+    _, foreign = await _practice(conn, "unpaid")
+    await conn.execute(
+        "UPDATE invoices SET issuer_entity_key=$1 WHERE id=$2",
+        next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY),
+        foreign,
+    )
+    _, settled = await _practice(conn, "partial")
+    await conn.execute("UPDATE invoices SET paid_amount_idr=amount_idr WHERE id=$1", settled)
+    others = []
+    for day in range(1, 23):
+        _, iid = await _practice(conn, "unpaid")
+        await conn.execute(
+            "UPDATE invoices SET generated_at=$1 WHERE id=$2",
+            datetime(2026, 1, day, tzinfo=timezone.utc),
+            iid,
+        )
+        others.append(iid)
+    await conn.execute("UPDATE invoices SET generated_at='2025-01-01' WHERE id=$1", wanted)
+
+    async with conn.transaction(readonly=True):
+        for q in ["oRCharD", "inv-202611", "01545", "20261101545"]:
+            result = await invoice_search(txn, q, pool, admin)
+            assert [row["invoice_id"] for row in result["results"]] == [wanted]
+        result = await invoice_search(txn, " klien ", pool, admin)
+        assert [row["invoice_id"] for row in result["results"]] == [wanted, *others[::-1][:19]]
+        assert result["more"] == 3
+        for tx, q, status in [
+            (txn, " a ", 422),
+            (debit, "ab", 422),
+            (closed, "ab", 422),
+            (-1, "ab", 404),
+        ]:
+            with pytest.raises(HTTPException) as exc:
+                await invoice_search(tx, q, pool, admin)
+            assert exc.value.status_code == status
