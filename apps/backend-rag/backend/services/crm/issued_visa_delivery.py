@@ -162,9 +162,9 @@ def sql_normalized(column: str, *, remove_spaces: bool = False) -> str:
     spaces = f"translate(coalesce({column},''),U&'{escapes}',repeat(' ',{len(codepoints)}))"
     clean = f"trim(regexp_replace({spaces},' +',' ','g'))"
     return (
-        f"upper(normalize(replace({clean},' ',''),NFC))"
+        f"upper(normalize(replace({clean},' ',''),NFC) COLLATE \"C\")"
         if remove_spaces
-        else f"upper(normalize({clean},NFC))"
+        else f'upper(normalize({clean},NFC) COLLATE "C")'
     )
 
 
@@ -213,7 +213,9 @@ async def canonical_passport_page(conn, drive, owner, document_id, fingerprint, 
 
 
 async def verified_subject(conn, req, g, drive):
-    # Include exact passport candidates on other cards and beneficiaries; name alone is only a lead.
+    # Any non-ASCII card reaches the Python comparison: PostgreSQL upper() need not
+    # expand characters such as sharp S and C collation does not fold accented names.
+    # ASCII discovery uses C collation, including on a database with Turkish casing.
     people = await conn.fetch(
         f"""SELECT * FROM (SELECT c.id cid,NULL::bigint fid,c.full_name name,c.passport_number passport,c.passport_expiry,
             c.date_of_birth dob,c.birth_date dob2,c.passport_ocr_data->'raw_response'->>'passport_number' scan
@@ -223,6 +225,9 @@ async def verified_subject(conn, req, g, drive):
             WHERE cid=$1 OR {sql_normalized("passport", remove_spaces=True)}=$2
             OR {sql_normalized("scan", remove_spaces=True)}=$2
             OR {sql_normalized("name")}=$3
+            OR octet_length(name) <> char_length(name)
+            OR octet_length(passport) <> char_length(passport)
+            OR octet_length(scan) <> char_length(scan)
             ORDER BY cid,fid NULLS FIRST""",
         req.client_id,
         g["passport"],

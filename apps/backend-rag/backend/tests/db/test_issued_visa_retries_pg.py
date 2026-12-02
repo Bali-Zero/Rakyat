@@ -140,3 +140,41 @@ async def test_lost_upload_and_concurrent_replays_share_one_document(monkeypatch
             await pool.close()
         await admin.execute(f"DROP SCHEMA {schema} CASCADE")
         await admin.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collation", ['COLLATE "C"', ""])
+async def test_real_name_discovery_matches_python_for_non_ascii_cards(collation):
+    dsn = os.environ.get("TEST_DATABASE_URL", "")
+    target = urlsplit(dsn)
+    if target.hostname not in ("127.0.0.1", "localhost", "::1") or "test" not in target.path:
+        pytest.skip("Requires a local disposable test database")
+    conn = await asyncpg.connect(dsn)
+    try:
+        await conn.execute(f"""
+            CREATE TEMP TABLE clients(id int, full_name text {collation}, passport_number text,
+                passport_expiry date, date_of_birth date, birth_date date, passport_ocr_data jsonb, deleted_at timestamptz);
+            CREATE TEMP TABLE client_family_members(client_id int, id int,full_name text {collation},
+                passport_number text,passport_expiry date,date_of_birth date);
+        """)
+        for name in ("Großmann", "Müller", "Grossmann", "Ipek", "E\u0301lodie"):
+            canonical = service.normalized(name)
+            await conn.execute("TRUNCATE clients")
+            await conn.execute(
+                "INSERT INTO clients(id,full_name,passport_number,date_of_birth) VALUES (1,$1,'TESTA0001','1990-01-02'),(2,$2,NULL,NULL),(3,$3,NULL,NULL)",
+                canonical,
+                name,
+                "Étranger",
+            )
+            req = service.Instruction(
+                group_hash="a" * 64,
+                client_id=1,
+                action="archive_only",
+                apply=False,
+                file_content="test",
+            )
+            g = dict(name=canonical, passport="TESTA0001", birth_date="1990-01-02")
+            owner, possible, competitors = await service.verified_subject(conn, req, g, None)
+            assert owner == (1, None) and possible == competitors == {(1, None), (2, None)}
+    finally:
+        await conn.close()
