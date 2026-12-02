@@ -26,6 +26,20 @@ import {
 /** What the inbox row shows for a transfer without a memo; the dialog says the same. */
 const NO_MEMO = "(no memo)";
 
+type DifferenceChoice = "partial" | "accepted" | "another" | "keep";
+
+/** A difference past the tolerance that the accountant decides: short (not net of PPh23) or over. */
+function differenceKind(
+  transfer: number,
+  balance: number,
+  tol: number,
+  withheld: boolean | undefined,
+): "short" | "over" | null {
+  if (!withheld && balance - transfer > tol) return "short";
+  if (transfer - balance > tol) return "over";
+  return null;
+}
+
 export function ConfirmModal({
   txn,
   candidate,
@@ -55,18 +69,50 @@ export function ConfirmModal({
   const identity = candidateIdentityParts(candidate);
   const paid = candidate.paid_idr ?? 0;
   const balance = candidate.balance_idr ?? candidate.invoice_amount_idr - paid;
-  // The invoice takes at most its balance: of an overpayment the excess stays in the inbox to be
-  // matched. A transfer within the FX band above the balance (exchange rate, bank charges) is
-  // applied whole: nothing stays in the inbox.
+  // A transfer within the FX band of the balance (exchange rate, bank charges) is applied whole:
+  // nothing stays in the inbox.
   const tol = fxTolerance(candidate);
-  const applied = txn.amount_idr <= balance + tol ? txn.amount_idr : balance;
-  const excess = txn.amount_idr - applied;
-  const delta = applied - balance;
+  // Past the tolerance the accountant says what the difference means; the dialog never decides.
+  const kind = differenceKind(
+    txn.amount_idr,
+    balance,
+    tol,
+    candidate.likely_withheld,
+  );
+  // The answer belongs to the question it was given to: another transfer, invoice, amount or kind
+  // of difference starts unanswered, even if the dialog is not remounted.
+  const question = [
+    txn.id,
+    candidate.invoice_id,
+    txn.amount_idr,
+    balance,
+    kind,
+  ].join(":");
+  const [answer, setAnswer] = useState<{
+    question: string;
+    choice: DifferenceChoice;
+  } | null>(null);
+  const decided =
+    kind !== null && answer?.question === question ? answer.choice : null;
+  const pending = kind !== null && decided === null;
+  const keepsExtra = decided === "keep";
+  const applied = kind === "over" && !keepsExtra ? balance : txn.amount_idr;
+  // Before a choice nothing is left in the inbox and nothing is applied yet: the dialog shows only
+  // the difference.
+  const shown = pending ? txn.amount_idr : applied;
+  const excess = pending ? 0 : txn.amount_idr - applied;
+  const delta = shown - balance;
   // A transfer net of PPh23 withholding (delta < 0 but flagged likely_withheld)
   // still SETTLES the invoice — the withheld tax is recorded separately, not a
-  // shortfall. Only a genuine underpayment (short, NOT withholding) is 'partial'.
-  const newStatus: "paid" | "partial" =
-    delta >= -tol || candidate.likely_withheld ? "paid" : "partial";
+  // shortfall. A genuine underpayment (short, NOT withholding) is the accountant's choice.
+  const newStatus: "paid" | "partial" | null = pending
+    ? null
+    : kind === "short"
+      ? decided === "partial"
+        ? "partial"
+        : "paid"
+      : "paid";
+  const gap = Math.abs(txn.amount_idr - balance);
   // An exchange-rate / bank-charge difference: past the rounding zone, inside the band. It is
   // shown, never stored: the invoice counts as paid and nothing is sent for it.
   const fxDelta =
@@ -77,7 +123,7 @@ export function ConfirmModal({
       : null;
 
   const handleConfirm = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || newStatus === null) return;
     inFlight.current = true;
     setBusy(true);
     setFailure(null);
@@ -97,14 +143,15 @@ export function ConfirmModal({
         practice_id: candidate.practice_id,
         invoice_id: candidate.invoice_id,
         amount_applied_idr: applied,
-        new_status: newStatus,
+        new_status: newStatus ?? "paid",
         payment_method: "bank_transfer",
         payment_reference: txn.description ?? undefined,
         movement_date: txn.txn_date,
-        pph_withheld_idr: candidate.likely_withheld ? -delta : 0,
+        pph_withheld_idr:
+          candidate.likely_withheld && kind !== "over" ? -delta : 0,
         ...(historical ? { historical: true } : {}),
       });
-      const what = `${identity.number ? `${identity.number} · ` : ""}${candidate.client_name} marked ${newStatus}`;
+      const what = `${identity.number ? `${identity.number} · ` : ""}${candidate.client_name} marked ${newStatus ?? "paid"}`;
       if (onUndo) undoToast("Payment confirmed", "Undo", onUndo, what);
       else success("Payment confirmed", what);
       onConfirmed();
@@ -202,7 +249,7 @@ export function ConfirmModal({
           <div className="flex justify-between">
             <dt className="text-[var(--bz-text-2)]">Delta</dt>
             <dd
-              className={`tabular-nums ${delta < 0 || excess > 0 ? "text-[var(--state-warning)]" : "text-[var(--state-success)]"}`}
+              className={`tabular-nums ${delta < 0 || excess > 0 || kind !== null ? "text-[var(--state-warning)]" : "text-[var(--state-success)]"}`}
             >
               {delta >= 0 ? "+" : ""}
               <Money value={delta} />
@@ -224,10 +271,13 @@ export function ConfirmModal({
           )}
           <div className="flex justify-between">
             <dt className="text-[var(--bz-text-2)]">New status</dt>
-            <dd className="font-semibold uppercase">{newStatus}</dd>
+            <dd className="font-semibold uppercase">{newStatus ?? "—"}</dd>
           </div>
           {excess > 0 && (
-            <p className="rounded-md bg-[color-mix(in_srgb,var(--state-warning)_10%,transparent)] p-2 text-xs text-[var(--state-warning)]">
+            <p
+              data-testid="inbox-excess"
+              className="rounded-md bg-[color-mix(in_srgb,var(--state-warning)_10%,transparent)] p-2 text-xs text-[var(--state-warning)]"
+            >
               <Money value={excess} /> stays in the inbox to be matched.
             </p>
           )}
@@ -252,13 +302,73 @@ export function ConfirmModal({
             ? ""
             : " Paid in full, a case waiting for payment moves to On Process."}
         </p>
-        <p data-testid="confirm-email-note" className="mt-2 text-sm font-medium">
-          {historical
-            ? NO_EMAIL_NOTE
-            : newStatus === "paid"
-              ? CONFIRM_EMAIL_NOTE
-              : PART_PAYMENT_EMAIL_NOTE}
-        </p>
+        {kind !== null && (
+          <fieldset className="mt-4 space-y-2 text-sm">
+            <legend className="font-medium">
+              This transfer is <Money value={gap} />{" "}
+              {kind === "short" ? "less" : "more"} than{" "}
+              {paid > 0 ? "what is left on the invoice" : "the invoice"}.
+            </legend>
+            {(kind === "short"
+              ? ([
+                  [
+                    "partial",
+                    <>
+                      Part payment: <Money value={gap} /> is still owed.
+                    </>,
+                  ],
+                  [
+                    "accepted",
+                    <>
+                      Paid in full: accept <Money value={gap} /> less.
+                    </>,
+                  ],
+                ] as const)
+              : ([
+                  [
+                    "another",
+                    <>
+                      The extra is for another invoice: <Money value={gap} />{" "}
+                      stays in the inbox to be matched.
+                    </>,
+                  ],
+                  [
+                    "keep",
+                    <>
+                      Keep the extra with this payment: nothing stays in the
+                      inbox.
+                    </>,
+                  ],
+                ] as const)
+            ).map(([value, label]) => (
+              <label key={value} className="flex items-start gap-2">
+                <input
+                  type="radio"
+                  name="difference-choice"
+                  value={value}
+                  checked={decided === value}
+                  onChange={() => setAnswer({ question, choice: value })}
+                  disabled={busy}
+                  className="mt-1"
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {/* Who is emailed depends on the choice: before it, only a historical payment can say. */}
+        {(historical || !pending) && (
+          <p
+            data-testid="confirm-email-note"
+            className="mt-2 text-sm font-medium"
+          >
+            {historical
+              ? NO_EMAIL_NOTE
+              : newStatus === "partial"
+                ? PART_PAYMENT_EMAIL_NOTE
+                : CONFIRM_EMAIL_NOTE}
+          </p>
+        )}
         {failure && (
           <p role="alert" className="mt-3 text-sm text-[var(--state-danger)]">
             {failure}
@@ -269,13 +379,13 @@ export function ConfirmModal({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={handleConfirm} disabled={busy}>
+          <Button onClick={handleConfirm} disabled={busy || pending}>
             {busy ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
               <CheckCircle2 className="mr-2 h-4 w-4" />
             )}
-            Confirm {newStatus}
+            {pending ? "Choose one above" : `Confirm ${newStatus}`}
           </Button>
         </div>
       </div>
