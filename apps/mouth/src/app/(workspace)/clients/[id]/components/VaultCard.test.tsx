@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VaultCard } from "./VaultCard";
@@ -206,5 +212,40 @@ describe("VaultCard — my.balizero.com", () => {
         configurable: true,
       });
     }
+  });
+
+  it("Open messages opens the whole thread, not only a scroll to the preview", async () => {
+    vi.mocked(api.crm.getPortalStatus).mockResolvedValue({
+      has_portal_access: true,
+      portal_email: "sample.client@example.test",
+      last_login: "2026-11-01T02:00:00Z",
+    } as never);
+    renderVault();
+    const card = screen.getByTestId("vault-card");
+    const open = within(card).getByRole("button", { name: "Open messages" });
+    const thread = await within(card).findByTestId("portal-thread");
+
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(open).toHaveAttribute("aria-controls", "portal-messages");
+    expect(thread.className).toContain("max-h-[300px]");
+
+    fireEvent.click(open);
+
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    expect(open).toHaveTextContent("Collapse messages");
+    expect(thread.className).not.toContain("max-h-[300px]");
+    expect(thread.className).toContain("max-h-[70vh]");
+    // the thread takes the full width: the two-column split is gone
+    const columns = document.getElementById("portal-messages")?.parentElement;
+    expect(columns?.className).not.toContain("lg:grid-cols-");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("#portal-messages input"),
+      ),
+    );
+
+    fireEvent.click(open);
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(thread.className).toContain("max-h-[300px]");
   });
 });
