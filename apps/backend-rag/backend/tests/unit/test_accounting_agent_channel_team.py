@@ -27,6 +27,10 @@ def test_commas_whitespace_and_case_are_normalised() -> None:
         (100, 100, "paid"),
         (100, 150, "paid"),
         (0, 0, "unpaid"),
+        # Outside the contract's partial window (0 < paid < amount): never "partial".
+        (0, 1, "unpaid"),
+        (-100, 50, "unpaid"),
+        (100, -5, "unpaid"),
     ],
 )
 def test_payment_status(amount, paid, status) -> None:

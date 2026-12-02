@@ -56,7 +56,7 @@ def parse_team_emails(raw: str | None) -> frozenset[str]:
 def payment_status(amount_idr: int, paid_amount_idr: int) -> str:
     if amount_idr > 0 and paid_amount_idr >= amount_idr:
         return "paid"
-    if paid_amount_idr > 0:
+    if 0 < paid_amount_idr < amount_idr:
         return "partial"
     return "unpaid"
 
