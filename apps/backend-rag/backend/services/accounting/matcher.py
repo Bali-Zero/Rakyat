@@ -39,6 +39,7 @@ NAME_HINT_FLOOR = 60.0
 # plausible installment — don't surface it (avoids spamming the review screen
 # with a tiny transfer "matching" every large open invoice).
 MIN_PARTIAL_FRACTION = 0.10
+CANDIDATE_LIMIT = 20
 
 
 def fx_tolerance_idr(invoice_amount_idr: int | Decimal | None) -> int:
@@ -264,7 +265,8 @@ def rank_candidates(
     transfer_date: date,
     payer_memo: str,
     open_invoices: list[OpenInvoice],
-    limit: int = 5,
+    limit: int = CANDIDATE_LIMIT,
+    manual_search: bool = False,
 ) -> list[MatchCandidate]:
     """Rank open invoices as candidate matches for one incoming transfer.
 
@@ -279,8 +281,9 @@ def rank_candidates(
 
     for inv in open_invoices:
         amount_score, reasons, delta, withheld, relation = _amount_signals(transfer_amount_idr, inv)
-        if amount_score <= 0.0:
-            continue  # no amount relationship at all -> not a candidate
+        manual = manual_search and transfer_amount_idr > 0 and inv.amount_idr > inv.paid_idr
+        if amount_score <= 0.0 and not manual:
+            continue  # Only a manual search can pick a balance without an amount signal.
 
         name = _name_score(payer_memo, inv.client_name)
         bill_prefix, bill_words = _company_name_tokens(inv.bill_to_company or "")

@@ -85,6 +85,7 @@ export interface CashbookSummary {
 }
 
 export interface MatchCandidate {
+  bill_to_company?: string | null;
   invoice_id: number;
   practice_id: number;
   client_name: string;
@@ -112,6 +113,11 @@ export interface MatchCandidate {
   link_excess_idr?: number | null;
   /** Recorded candidates only: money already recorded on the invoice (bank links and cash); absent from an older backend. */
   link_attached_idr?: number | null;
+}
+
+export interface InvoiceSearchResponse {
+  results: MatchCandidate[];
+  more: number;
 }
 
 export interface MatchCandidatesResponse {
@@ -712,6 +718,11 @@ export const accountingApi = {
     return api.get<MatchCandidatesResponse>(
       `/api/crm/accounting/match-candidates/${txnId}`,
     );
+  },
+
+  async searchInvoices(txnId: number, q: string): Promise<InvoiceSearchResponse> {
+    const params = new URLSearchParams({ txn_id: String(txnId), q });
+    return api.get<InvoiceSearchResponse>(`/api/crm/accounting/invoice-search?${params}`);
   },
 
   /** Confirm a payment match. Single writer of payment_status (superscar #9). */

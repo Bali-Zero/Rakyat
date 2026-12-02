@@ -58,6 +58,7 @@ from backend.services.accounting.companies import (
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
 from backend.services.accounting.lights import classify_transfer
 from backend.services.accounting.matcher import (
+    CANDIDATE_LIMIT,
     MatchCandidate,
     OpenInvoice,
     extract_payer_name,
@@ -472,6 +473,26 @@ def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
     }
 
 
+async def _matching_transfer(conn: asyncpg.Connection, txn_id: int) -> asyncpg.Record:
+    tx = await conn.fetchrow(
+        f"""
+        SELECT bt.id, bt.txn_date, bt.amount_idr, bt.direction, bt.reconciled_status, bt.description,
+               bs.account_number, {TRANSFER_APPLIED_SQL} AS applied_idr
+        FROM bank_transactions bt
+        LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
+        WHERE bt.id = $1
+        """,
+        txn_id,
+    )
+    if tx is None:
+        raise HTTPException(status_code=404, detail="bank transaction not found")
+    if tx["direction"] != "credit":
+        raise HTTPException(status_code=422, detail="only incoming (credit) transactions are matched")
+    if tx["reconciled_status"] != "unmatched":
+        raise HTTPException(status_code=422, detail=f"bank transaction {txn_id} is not unmatched")
+    return tx
+
+
 @router.get("/match-candidates/{txn_id}")
 async def match_candidates(
     txn_id: int,
@@ -484,21 +505,7 @@ async def match_candidates(
     """
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
-        tx = await conn.fetchrow(
-            f"""
-            SELECT bt.id, bt.txn_date, bt.amount_idr, bt.direction, bt.description,
-                   bs.account_number, {TRANSFER_APPLIED_SQL} AS applied_idr
-            FROM bank_transactions bt
-            LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
-            WHERE bt.id = $1
-            """,
-            txn_id,
-        )
-        if tx is None:
-            raise HTTPException(status_code=404, detail="bank transaction not found")
-        if tx["direction"] != "credit":
-            raise HTTPException(status_code=422, detail="only incoming (credit) transactions are matched")
-
+        tx = await _matching_transfer(conn, txn_id)
         company_key = company_key_for_account(tx["account_number"])
         open_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=False), company_key)
         recorded_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=True), company_key)
@@ -538,6 +545,59 @@ async def match_candidates(
             "candidates": [_candidate_json(c) for c in candidates],
             "recorded_candidates": recorded_json,
         }
+
+
+@router.get("/invoice-search")
+async def invoice_search(
+    txn_id: int,
+    q: str,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    _require_accounting_access(current_user)
+    q = q.strip()
+    if len(q) < 2:
+        raise HTTPException(status_code=422, detail="type at least 2 characters")
+    if len(q) > 80:
+        raise HTTPException(status_code=422, detail="type at most 80 characters")
+    term = q.casefold()
+    async with db_pool.acquire() as conn:
+        tx = await _matching_transfer(conn, txn_id)
+        # Nothing left of the transfer: there is nothing an invoice could receive from it.
+        remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
+        if remaining <= 0:
+            return {"results": [], "more": 0}
+        invoices = _own_company(
+            await _fetch_invoice_pool(conn, recorded=False),
+            company_key_for_account(tx["account_number"]),
+        )
+
+    matches: list[tuple[bool, OpenInvoice]] = []
+    for inv in invoices:
+        if inv.amount_idr <= inv.paid_idr:
+            continue
+        names = (inv.client_name.casefold(), (inv.bill_to_company or "").casefold())
+        number = (inv.invoice_number or "").casefold()
+        number_match = term in number or (term.isdigit() and term in number.replace("-", ""))
+        if number_match or any(term in name for name in names):
+            matches.append((any(name.startswith(term) for name in names), inv))
+    matches.sort(key=lambda m: (m[0], m[1].invoice_issued_at or "", m[1].invoice_id), reverse=True)
+    page = [inv for _, inv in matches[:CANDIDATE_LIMIT]]
+    ranked = rank_candidates(
+        transfer_amount_idr=remaining,
+        transfer_date=tx["txn_date"],
+        payer_memo=tx["description"] or "",
+        open_invoices=page,
+        limit=len(page),
+        manual_search=True,
+    )
+    by_id = {c.invoice_id: _candidate_json(c) for c in ranked}
+    return {
+        "results": [
+            {**by_id[inv.invoice_id], "bill_to_company": inv.bill_to_company} for inv in page
+        ],
+        "more": len(matches) - len(page),
+    }
 
 
 class CashReceiptRequest(BaseModel):

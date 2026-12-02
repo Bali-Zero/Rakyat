@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import type {
-  MatchCandidate,
-  MatchCandidatesResponse,
-  ReconciliationInboxItem,
+import {
+  accountingApi,
+  type InvoiceSearchResponse,
+  type MatchCandidate,
+  type MatchCandidatesResponse,
+  type ReconciliationInboxItem,
 } from "@/lib/api/workspace/accounting.api";
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
 import { CcAmount } from "./CcAmount";
@@ -16,7 +19,7 @@ import {
   type CcGlyphName,
 } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
-import { IGNORE_NOTE, LINK_NOTE, SET_ASIDE_NOTE } from "./accountingMessages";
+import { accountingMessage, IGNORE_NOTE, LINK_NOTE, SET_ASIDE_NOTE } from "./accountingMessages";
 
 // A control that carries the agent's label: the label can be long, so its text wraps at 390 px
 // instead of pushing the row wider (CC_TEXT and CC_PRIMARY never wrap).
@@ -148,7 +151,7 @@ function CandidateGroup({
   pick,
   onPick,
 }: {
-  title: string;
+  title?: string;
   rows: MatchCandidate[];
   count: number;
   group: CandidatePick["group"];
@@ -157,13 +160,15 @@ function CandidateGroup({
   pick: CandidatePick | null;
   onPick: (pick: CandidatePick) => void;
 }) {
-  const truncated = count > rows.length;
-  if (rows.length === 0 && !truncated) return null;
+  const truncated = count > 20 && count > rows.length;
+  if (rows.length === 0 && count === 0) return null;
   return (
     <div>
-      <h3 className="mt-3.5 text-xs font-semibold text-[var(--cc-tx-2)]">
-        {title}
-      </h3>
+      {title && (
+        <h3 className="mt-3.5 text-xs font-semibold text-[var(--cc-tx-2)]">
+          {title}
+        </h3>
+      )}
       {rows.length > 0 && (
         <div className="mt-3 overflow-hidden rounded-[12px] border border-[var(--cc-edge)]">
           {rows.map((candidate) => {
@@ -206,6 +211,12 @@ function CandidateGroup({
                       Suggested
                     </span>
                   )}
+                  {candidate.bill_to_company &&
+                    candidate.bill_to_company !== candidate.client_name && (
+                      <span className="block truncate text-xs font-normal text-[var(--cc-tx-2)]">
+                        {candidate.bill_to_company}
+                      </span>
+                    )}
                 </span>
                 <span className="text-right font-medium max-md:col-start-3 max-md:row-start-2">
                   <CcAmount value={candidate.invoice_amount_idr} />
@@ -290,7 +301,7 @@ export function OpenedTransfer({
   loading,
   failed,
   pair,
-  nothing,
+  nothing: noProposals,
   pick,
   ignoreForm,
   setAsideLabel = null,
@@ -330,7 +341,7 @@ export function OpenedTransfer({
   rowError: string | null;
   onRetry: () => void;
   onChooseAnother: () => void;
-  onPick: (pick: CandidatePick) => void;
+  onPick: (pick: CandidatePick | null) => void;
   onConfirm: () => void;
   onLink: () => void;
   onSkip: () => void;
@@ -340,6 +351,36 @@ export function OpenedTransfer({
   onSendIgnore: () => void;
   onCancelIgnore: () => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [answer, setAnswer] = useState<InvoiceSearchResponse | string | null>(null);
+  // Another transfer starts with an empty search. Reset while rendering, not by remounting:
+  // the keyboard focus stays on the button that moved to the next transfer.
+  const [searchedTxn, setSearchedTxn] = useState(item.txn_id);
+  if (searchedTxn !== item.txn_id) {
+    setSearchedTxn(item.txn_id);
+    setQuery("");
+    setAnswer(null);
+  }
+  const term = query.trim();
+  const searching = term.length >= 2;
+  const nothing = noProposals && !searching;
+  useEffect(() => {
+    if (!searching) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await accountingApi.searchInvoices(item.txn_id, term);
+        if (current) setAnswer(response);
+      } catch (err) {
+        if (current) setAnswer(accountingMessage(err));
+      }
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [item.txn_id, searching, term]);
+
   const formOpen = ignoreForm?.txnId === item.txn_id;
   const setAside = formOpen && ignoreForm.kind === "set_aside";
   // Offered inside Ignore's form, never in the foot: on md+ the opened card is a fixed 550 px and
@@ -428,7 +469,29 @@ export function OpenedTransfer({
             </span>
           </div>
         )}
-        <div data-testid="cc-scroll" className="min-h-0 flex-1 overflow-y-auto">
+        {!pair && !loading && !failed && candidates !== null && (
+          <input
+            type="search"
+            aria-label="Search a client, a company or an invoice number"
+            placeholder="Search a client, a company or an invoice number"
+            maxLength={80}
+            value={query}
+            disabled={locked}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value.trim() !== term) {
+                setAnswer(null);
+                if (searching || value.trim().length >= 2) onPick(null);
+              }
+              setQuery(value);
+            }}
+            className="mt-3 h-10 w-full flex-none rounded-[10px] border border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3 text-sm"
+          />
+        )}
+        <div
+          data-testid="cc-scroll"
+          className={`min-h-0 flex-1 overflow-y-auto${table ? " max-md:max-h-[50vh]" : ""}`}
+        >
           {failed ? (
             <div>
               <p className="text-sm text-[var(--state-danger)]">
@@ -449,6 +512,46 @@ export function OpenedTransfer({
             </div>
           ) : pair && pick ? (
             <PairView item={item} pick={pick} situation={situation} />
+          ) : searching ? (
+            <>
+              <h3 className="mt-3.5 text-xs font-semibold text-[var(--cc-tx-2)]">
+                Search results
+              </h3>
+              {answer === null ? (
+                <p role="status" className="mt-3 text-sm text-[var(--cc-tx-2)]">
+                  Searching…
+                </p>
+              ) : typeof answer === "string" ? (
+                <p
+                  role="alert"
+                  className="mt-3 text-sm text-[var(--state-danger)]"
+                >
+                  {answer}
+                </p>
+              ) : answer.results.length === 0 ? (
+                <p className="mt-3 text-sm text-[var(--cc-tx-2)]">
+                  No open invoice of this company matches. Check the spelling,
+                  or the invoice may already be paid.
+                </p>
+              ) : (
+                <>
+                  <CandidateGroup
+                    rows={answer.results}
+                    count={answer.results.length}
+                    group="open"
+                    item={item}
+                    situation={situation}
+                    pick={pick}
+                    onPick={onPick}
+                  />
+                  {answer.more > 0 && (
+                    <p className="mt-3 text-sm text-[var(--cc-tx-2)]">
+                      {answer.more} more match. Type more letters.
+                    </p>
+                  )}
+                </>
+              )}
+            </>
           ) : nothing ? (
             <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[1fr_40px_1fr] md:gap-0">
               <BankSide item={item} />

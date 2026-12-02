@@ -35,6 +35,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getReconciliationInbox: vi.fn(),
     getMatchCandidates: vi.fn(),
+    searchInvoices: vi.fn(),
     getBankTransactions: vi.fn(),
     getDoneToday: vi.fn(),
     linkRecorded: vi.fn(),
@@ -764,14 +765,14 @@ describe("ported reconciliation contract", () => {
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({
         ...four()[2],
-        open_candidates: 9,
-        recorded_candidates: 9,
+        open_candidates: 21,
+        recorded_candidates: 25,
       }),
     ]);
     api.getMatchCandidates.mockResolvedValue({
       ...candidatesFor(3),
-      candidates: [openOne, openTwo],
-      recorded_candidates: Array.from({ length: 5 }, (_, index) =>
+      candidates: Array.from({ length: 20 }, (_, i) => candidate({ invoice_id: 1 + i })),
+      recorded_candidates: Array.from({ length: 20 }, (_, index) =>
         candidate({
           invoice_id: 21 + index,
           practice_id: 31 + index,
@@ -783,12 +784,12 @@ describe("ported reconciliation contract", () => {
     await screen.findByText("ROW YELLOW");
     expect(
       await screen.findByText(
-        "9 invoices have this amount; the 2 closest are shown.",
+        "21 invoices have this amount; the 20 closest are shown.",
       ),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
-        "9 invoices have this amount; the 5 closest are shown.",
+        "25 invoices have this amount; the 20 closest are shown.",
       ),
     ).toBeInTheDocument();
   });
@@ -801,7 +802,7 @@ describe("ported reconciliation contract", () => {
     expect(screen.queryByText(/closest are shown/)).toBeNull();
   });
 
-  it("26: a positive count with zero rows still shows its heading and truncation", async () => {
+  it("26: a positive count with zero rows still shows its heading", async () => {
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({ ...four()[2], open_candidates: 3 }),
     ]);
@@ -814,8 +815,8 @@ describe("ported reconciliation contract", () => {
     await screen.findByText("ROW YELLOW");
     expect(await screen.findByText("Open invoices")).toBeInTheDocument();
     expect(
-      screen.getByText("3 invoices have this amount; the 0 closest are shown."),
-    ).toBeInTheDocument();
+      screen.queryByText(/closest are shown/),
+    ).toBeNull();
   });
 
   it("27: failed candidates show Try again and retry the same id", async () => {
@@ -2502,16 +2503,12 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     await screen.findByText("OPEN COUNT TRANSFER");
     await within(opened()).findByText("Open invoices");
     expect(opened()).not.toHaveTextContent("Nothing found");
-    expect(opened()).toHaveTextContent(
-      "2 invoices have this amount; the 0 closest are shown.",
-    );
+    expect(opened()).not.toHaveTextContent("closest are shown");
 
     fireEvent.click(row(202));
     await within(opened()).findByText("Already paid");
     expect(opened()).not.toHaveTextContent("Nothing found");
-    expect(opened()).toHaveTextContent(
-      "1 invoices have this amount; the 0 closest are shown.",
-    );
+    expect(opened()).not.toHaveTextContent("closest are shown");
   });
 
   it("80: Suggested stays in the matching candidate group and situation tab", async () => {
@@ -3007,5 +3004,84 @@ describe("set aside for the agent", () => {
     expect(send.className).toContain("whitespace-normal");
     expect(send.className).toContain("[overflow-wrap:anywhere]");
     expect(send.className).not.toContain("whitespace-nowrap");
+  });
+});
+
+
+describe("manual invoice search", () => {
+  const field = () => screen.getByPlaceholderText("Search a client, a company or an invoice number");
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  const found = candidate({ invoice_id: 91, practice_id: 92, client_name: "Example Elm", bill_to_company: "Example Orchard" });
+
+  it("drops an older answer and restores proposals and a safe selection on clearing", async () => {
+    const slow = deferred<{ results: typeof found[]; more: number }>();
+    api.searchInvoices.mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce({ results: [found], more: 3 });
+    renderInbox();
+    await ready();
+    await chooseTable();
+    type("el");
+    await waitFor(() => expect(api.searchInvoices).toHaveBeenCalledWith(1, "el"));
+    type("elm");
+    await screen.findByRole("heading", { name: "Search results" });
+    await screen.findByText("Example Orchard");
+    expect(opened()).toHaveTextContent("3 more match. Type more letters.");
+    await act(async () => slow.resolve({ results: [recorded], more: 0 }));
+    expect(screen.queryByTestId("cc-cand-12")).toBeNull();
+    expect(screen.queryByTestId("cc-cand-11")).toBeNull();
+    fireEvent.click(screen.getByTestId("cc-cand-91"));
+    type("");
+    expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();
+    expect(screen.queryByTestId("cc-cand-91")).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
+  });
+
+  it("confirms an invoice found from an empty no-match panel", async () => {
+    api.searchInvoices.mockResolvedValue({ results: [found], more: 0 });
+    renderInbox();
+    await ready();
+    await openTab("nomatch", "ROW RED");
+    await screen.findByText("Nothing found");
+    type("orch");
+    fireEvent.click(await screen.findByTestId("cc-cand-91"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm payment" }));
+    expect(api.confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm paid" }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledWith({
+      bank_txn_id: 4, invoice_id: 91, practice_id: 92, amount_applied_idr: 500000,
+      new_status: "paid", payment_method: "bank_transfer", payment_reference: "ROW RED",
+      movement_date: "2026-01-05", pph_withheld_idr: 0,
+    }));
+  });
+
+  it("starts another transfer with an empty search", async () => {
+    api.searchInvoices.mockResolvedValue({ results: [found], more: 0 });
+    renderInbox();
+    await ready();
+    await openTab("choose", "ROW YELLOW");
+    await screen.findByTestId("cc-cand-11");
+    type("elm");
+    await screen.findByTestId("cc-cand-91");
+    await openTab("nomatch", "ROW RED");
+    await screen.findByText("Nothing found");
+    expect(field()).toHaveValue("");
+    expect(screen.queryByTestId("cc-cand-91")).toBeNull();
+  });
+
+  it("shows the empty sentence and a plain error in the choice panel", async () => {
+    api.searchInvoices.mockResolvedValueOnce({ results: [], more: 0 })
+      .mockRejectedValueOnce(new Error("database stack details"));
+    renderInbox();
+    await ready();
+    await openTab("choose", "ROW YELLOW");
+    await screen.findByTestId("cc-cand-11");
+    type(" e ");
+    expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();
+    type(" el ");
+    await screen.findByText("No open invoice of this company matches. Check the spelling, or the invoice may already be paid.");
+    expect(api.searchInvoices).toHaveBeenCalledWith(3, "el");
+    type("elm");
+    await screen.findByText(GENERIC_ERROR);
+    expect(opened()).not.toHaveTextContent("database stack details");
   });
 });

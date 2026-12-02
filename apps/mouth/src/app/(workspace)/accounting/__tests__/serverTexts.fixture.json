@@ -150,6 +150,8 @@
  "this debit is already justified: undo it first",
  "this payment started the case on 7: the team has been working on it since, so it cannot be undone here",
  "this statement lists a day's transactions in a different order than the statement already stored; nothing was imported",
+ "type at least 2 characters",
+ "type at most 80 characters",
  "undo runs in a transaction of its own",
  "unknown bank_code 7; known: 7"
 ]

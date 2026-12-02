@@ -52,6 +52,7 @@ def _txn(account: str | None) -> dict:
         "txn_date": date(2026, 6, 25),
         "amount_idr": 4_000_000,
         "direction": "credit",
+        "reconciled_status": "unmatched",
         "account_number": account,
         "description": "TRF Contoh Klien",
     }
