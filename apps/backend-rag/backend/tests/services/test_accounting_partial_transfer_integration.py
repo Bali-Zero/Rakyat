@@ -383,3 +383,31 @@ async def test_a_whole_transfer_confirmed_at_once_behaves_as_before(db) -> None:
         await _apply(db, txid, pid, iid, 4 * M)
     await undo_confirmation(db, bank_txn_id=txid, undone_by=WHO)
     assert (await _bank(db, txid))["reconciled_status"] == "unmatched"
+
+
+
+async def test_the_inbox_reads_the_open_period_and_the_single_month(db) -> None:
+    """`since` keeps November and December and drops October; `month` keeps its one month;
+    neither keeps all three. A period filter that is ignored fails one of the three."""
+    _cases, _invoices, txid = await _world(db)
+    days = {"oct": date(2026, 10, 31), "nov": date(2026, 11, 1), "dec": date(2026, 12, 1)}
+    mine = {}
+    for name, day in days.items():
+        mine[name] = await _credit(db, txid, 1 * M)
+        await db.execute(
+            "UPDATE bank_transactions SET txn_date = $2 WHERE id = $1", mine[name], day
+        )
+
+    async def shown(**period) -> set[str]:
+        items = await accounting_module.reconciliation_inbox(
+            limit=200,
+            db_pool=_Pool(db),
+            current_user=ADMIN,
+            **{"month": None, "since": None, **period},
+        )
+        ids = {i["txn_id"] for i in items}
+        return {name for name, one in mine.items() if one in ids}
+
+    assert await shown(since=date(2026, 11, 1)) == {"nov", "dec"}
+    assert await shown(month=date(2026, 11, 1)) == {"nov"}
+    assert await shown() == {"oct", "nov", "dec"}
