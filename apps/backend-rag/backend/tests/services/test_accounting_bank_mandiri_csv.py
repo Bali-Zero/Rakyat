@@ -225,13 +225,13 @@ def test_a_line_number_counts_the_lines_of_the_file() -> None:
 
 
 def test_no_refusal_carries_a_cell_of_the_file() -> None:
-    secret = "SECRETCELL"
+    cell = "ONLYINTHEFILE"
     for row in (
-        (secret, "x", "", "1.00", "0.00", "1.00"),
-        ("1 November 2026 14:11:01", "x", "", secret, "0.00", "1.00"),
+        (cell, "x", "", "1.00", "0.00", "1.00"),
+        ("1 November 2026 14:11:01", "x", "", cell, "0.00", "1.00"),
     ):
-        assert secret not in _refused(_csv([row]))
-    assert secret not in _refused(_csv(acct=secret, ccy=secret))
+        assert cell not in _refused(_csv([row]))
+    assert cell not in _refused(_csv(acct=cell, ccy=cell))
 
 
 def test_the_header_decides_the_reader() -> None:
