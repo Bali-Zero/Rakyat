@@ -563,6 +563,10 @@ async def invoice_search(
     term = q.casefold()
     async with db_pool.acquire() as conn:
         tx = await _matching_transfer(conn, txn_id)
+        # Nothing left of the transfer: there is nothing an invoice could receive from it.
+        remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
+        if remaining <= 0:
+            return {"results": [], "more": 0}
         invoices = _own_company(
             await _fetch_invoice_pool(conn, recorded=False),
             company_key_for_account(tx["account_number"]),
@@ -580,10 +584,11 @@ async def invoice_search(
     matches.sort(key=lambda m: (m[0], m[1].invoice_issued_at or "", m[1].invoice_id), reverse=True)
     page = [inv for _, inv in matches[:CANDIDATE_LIMIT]]
     ranked = rank_candidates(
-        transfer_amount_idr=int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0),
+        transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
         open_invoices=page,
+        limit=len(page),
         manual_search=True,
     )
     by_id = {c.invoice_id: _candidate_json(c) for c in ranked}

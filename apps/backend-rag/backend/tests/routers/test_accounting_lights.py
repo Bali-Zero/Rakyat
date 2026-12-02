@@ -1334,6 +1334,19 @@ def test_invoice_search_query_bounds(mock_db_pool, q, status):
     assert resp.status_code == status
     if len(q.strip()) < 2:
         assert resp.json()["detail"] == "type at least 2 characters"
+    if len(q.strip()) > 80:
+        assert resp.json()["detail"] == "type at most 80 characters"
+
+
+def test_invoice_search_offers_nothing_once_the_transfer_is_used_up(mock_db_pool):
+    _, conn = mock_db_pool
+    used_up = dict(
+        _tx(7, 150_000, ""), direction="credit", reconciled_status="unmatched", applied_idr=150_000
+    )
+    conn.fetchrow = AsyncMock(return_value=used_up)
+    resp = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "ab"})
+    assert (resp.status_code, resp.json()) == (200, {"results": [], "more": 0})
+    conn.fetch.assert_not_called()
 
 
 @pytest.mark.parametrize(

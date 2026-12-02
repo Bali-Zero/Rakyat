@@ -3054,6 +3054,20 @@ describe("manual invoice search", () => {
     }));
   });
 
+  it("starts another transfer with an empty search", async () => {
+    api.searchInvoices.mockResolvedValue({ results: [found], more: 0 });
+    renderInbox();
+    await ready();
+    await openTab("choose", "ROW YELLOW");
+    await screen.findByTestId("cc-cand-11");
+    type("elm");
+    await screen.findByTestId("cc-cand-91");
+    await openTab("nomatch", "ROW RED");
+    await screen.findByText("Nothing found");
+    expect(field()).toHaveValue("");
+    expect(screen.queryByTestId("cc-cand-91")).toBeNull();
+  });
+
   it("shows the empty sentence and a plain error in the choice panel", async () => {
     api.searchInvoices.mockResolvedValueOnce({ results: [], more: 0 })
       .mockRejectedValueOnce(new Error("database stack details"));

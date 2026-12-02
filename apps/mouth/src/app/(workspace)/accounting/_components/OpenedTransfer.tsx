@@ -206,14 +206,17 @@ function CandidateGroup({
                 </span>
                 <span className="truncate font-semibold max-md:col-start-2 max-md:row-start-2 max-md:min-w-0">
                   {candidate.client_name}
-                  {candidate.bill_to_company && candidate.bill_to_company !== candidate.client_name && (
-                    <span className="block text-xs font-normal">{candidate.bill_to_company}</span>
-                  )}
                   {suggested && (
                     <span className="ml-2 rounded bg-[var(--cc-pill)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--cc-ink)]">
                       Suggested
                     </span>
                   )}
+                  {candidate.bill_to_company &&
+                    candidate.bill_to_company !== candidate.client_name && (
+                      <span className="block truncate text-xs font-normal text-[var(--cc-tx-2)]">
+                        {candidate.bill_to_company}
+                      </span>
+                    )}
                 </span>
                 <span className="text-right font-medium max-md:col-start-3 max-md:row-start-2">
                   <CcAmount value={candidate.invoice_amount_idr} />
@@ -350,6 +353,14 @@ export function OpenedTransfer({
 }) {
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<InvoiceSearchResponse | string | null>(null);
+  // Another transfer starts with an empty search. Reset while rendering, not by remounting:
+  // the keyboard focus stays on the button that moved to the next transfer.
+  const [searchedTxn, setSearchedTxn] = useState(item.txn_id);
+  if (searchedTxn !== item.txn_id) {
+    setSearchedTxn(item.txn_id);
+    setQuery("");
+    setAnswer(null);
+  }
   const term = query.trim();
   const searching = term.length >= 2;
   const nothing = noProposals && !searching;
