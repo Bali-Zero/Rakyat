@@ -1,0 +1,84 @@
+/* The company the practice is about: one quiet line under the group strip, same tokens. */
+.line {
+  min-width: 0;
+  margin: 0 0 16px;
+  color: var(--bz-text-1);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* The cockpit look: the same side padding and bottom margin as the group strip, so the text aligns. */
+.cockpit {
+  margin-bottom: 24px;
+  padding: 0 16px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.text {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.label {
+  color: var(--bz-text-2);
+}
+
+.note {
+  margin-left: 8px;
+  color: var(--bz-text-2);
+  font-size: 13px;
+}
+
+.editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.editor > * {
+  min-width: 0;
+}
+
+.field {
+  flex: 1 1 100%;
+  color: var(--bz-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.select {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--bz-border);
+  border-radius: 6px;
+  background: var(--bz-card);
+  color: var(--bz-text-1);
+  font-size: 14px;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--bz-border-accent);
+  outline-offset: 1px;
+}
+
+.hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--bz-text-2);
+  font-size: 13px;
+}
+
+.line button:focus-visible {
+  outline: 2px solid var(--bz-border-accent);
+  outline-offset: 2px;
+}
