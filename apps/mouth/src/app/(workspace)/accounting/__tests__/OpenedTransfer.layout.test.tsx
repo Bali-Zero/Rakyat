@@ -177,6 +177,27 @@ describe("opened transfer payment panel", () => {
     expect(document.querySelector("[data-testid='cc-band']")).toBeNull();
   });
 
+  it("keeps a long list of invoices in a box that scrolls, with the answer outside it", () => {
+    const open = Array.from({ length: 12 }, (_, index) =>
+      candidate({
+        invoice_id: 100 + index,
+        invoice_number: `INV-${100 + index}`,
+      }),
+    );
+    const paid = candidate({ invoice_id: 200, invoice_number: "INV-200" });
+    renderPanel({ candidates: open, recorded: [paid] });
+    const list = screen.getByRole("radiogroup", { name: "This pays for" });
+    expect(list).toHaveClass("max-h-[22rem]", "overflow-y-auto");
+    expect(within(list).getAllByRole("radio")).toHaveLength(13);
+    expect(within(list).getByText("Already marked paid")).toBeInTheDocument();
+    expect(list).not.toContainElement(screen.getByTestId("cc-foot"));
+    expect(list).not.toContainElement(
+      screen.getByPlaceholderText(
+        "Search a client, a company or an invoice number",
+      ),
+    );
+  });
+
   it("uses a ticked sure card before offering a different invoice", () => {
     const selected = candidate({
       invoice_number: "INV-011",

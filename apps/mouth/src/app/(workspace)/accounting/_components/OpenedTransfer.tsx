@@ -37,6 +37,8 @@ import {
 import { dismissUndoToasts } from "./useUndoToast";
 
 const SELECTED = "bg-[var(--cc-sel)]";
+/** A long list of invoices scrolls inside itself, so the answer below it stays in reach. */
+const PICK_LIST = "max-h-[22rem] overflow-y-auto";
 
 /** Why a link is refused: with the money already on the invoice when the backend says it. */
 function refusalSentence(attached: number | null, excess: number | null) {
@@ -516,7 +518,11 @@ export function OpenedTransfer({
                 </p>
               ) : (
                 <>
-                  <div role="radiogroup" aria-labelledby="cc-pays-for">
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="cc-pays-for"
+                    className={PICK_LIST}
+                  >
                     <CandidateGroup
                       rows={answer.results}
                       count={answer.results.length}
@@ -537,7 +543,11 @@ export function OpenedTransfer({
               Type one more letter to search.
             </p>
           ) : (
-            <div role="radiogroup" aria-labelledby="cc-pays-for">
+            <div
+              role="radiogroup"
+              aria-labelledby="cc-pays-for"
+              className={PICK_LIST}
+            >
               <TableGroups candidates={candidates} {...groupProps} />
             </div>
           )}
