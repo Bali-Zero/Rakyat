@@ -24,6 +24,7 @@ const KNOWN_SERVER_TEXTS = [
   "practice 9 has no recorded payment",
   "new_status must be one of ('paid',), got 'x'",
   "Cash is already recorded. This payment exceeds the remaining balance.",
+  "The invoice is already paid: this payment would exceed its amount.",
   "bank transaction 7 would exceed the amount of invoice 3",
   "bank transaction 7 is not manual or ignored",
   "bank transaction 7 has confirmations: undo its confirmations first",
