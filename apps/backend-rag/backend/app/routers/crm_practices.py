@@ -13,14 +13,26 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Path, Query, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -106,6 +118,14 @@ from backend.services.crm.practice_subject_company import (
     subject_of_practice,
 )
 from backend.services.crm.service_cards import seed_required_documents_from_card
+from backend.services.crm.service_link_openings import (
+    counting_openings,
+    placement_of,
+    record_opening,
+    replay_of,
+    scope_of,
+    sees_both,
+)
 from backend.services.crm.service_links import (
     LinkRefused,
     clear_decision,
@@ -3904,7 +3924,10 @@ async def get_practice_leads_to(
         async with db_pool.acquire() as conn:
             await require_visible_process(conn, practice_id, session_user)
             leads_to = await leads_to_for_practice(
-                conn, practice_id, can_act=_may_decide_on(current_user)
+                conn,
+                practice_id,
+                can_act=_may_decide_on(current_user),
+                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
             )
             if leads_to is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
@@ -3929,11 +3952,21 @@ def _may_decide_on(current_user: dict[str, Any]):
     return may
 
 
+MAX_LINK_ID = 9_223_372_036_854_775_807  # service_links.id is a bigint
+
+
 class LinkDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state: Literal["later", "not_needed"]
     reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _no_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("the reason cannot contain a NUL character")
+        return value
 
 
 DECISION_DENIAL = "You don't have permission to decide for this practice"
@@ -3944,7 +3977,7 @@ DECISION_DENIAL = "You don't have permission to decide for this practice"
 )
 async def put_practice_link_decision(
     practice_id: int = Path(..., gt=0),
-    link_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0, le=MAX_LINK_ID),
     payload: LinkDecision = Body(...),
     current_user: dict = Depends(get_current_user),
     session_user: dict = Depends(process_session),
@@ -3977,7 +4010,10 @@ async def put_practice_link_decision(
                         detail={"code": refused.code, "message": refused.message},
                     ) from refused
                 return await leads_to_for_practice(
-                    conn, practice_id, can_act=_may_decide_on(current_user)
+                    conn,
+                    practice_id,
+                    can_act=_may_decide_on(current_user),
+                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
                 )
     except HTTPException:
         raise
@@ -3991,7 +4027,7 @@ async def put_practice_link_decision(
 )
 async def delete_practice_link_decision(
     practice_id: int = Path(..., gt=0),
-    link_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0, le=MAX_LINK_ID),
     current_user: dict = Depends(get_current_user),
     session_user: dict = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
@@ -4005,12 +4041,237 @@ async def delete_practice_link_decision(
             ):
                 await clear_decision(conn, practice_id, link_id)
                 return await leads_to_for_practice(
-                    conn, practice_id, can_act=_may_decide_on(current_user)
+                    conn,
+                    practice_id,
+                    can_act=_may_decide_on(current_user),
+                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
                 )
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Failed to take back a practice link decision: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class LinkOpening(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    practice_type_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+    request_id: UUID
+    acknowledged: StrictBool = False
+    notify_client: StrictBool = False
+
+
+OPENING_ATTEMPTS = 3
+
+
+class _CaseMoved(Exception):
+    """The case of the source changed between the first read and the locks: start again."""
+
+
+def _opening_refused(code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": code, "message": message})
+
+
+async def _opening_already(
+    conn: asyncpg.Connection, opened_id: int, case_id: int | None
+) -> tuple[dict[str, Any], None]:
+    in_case, has_subject = await placement_of(conn, opened_id, case_id)
+    answer = {
+        "practice_id": opened_id,
+        "already": True,
+        "case": "joined" if in_case else "none",
+        "subject": "carried" if has_subject else "none",
+    }
+    return answer, None
+
+
+async def _open_once(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    link_id: int,
+    payload: LinkOpening,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+) -> tuple[dict[str, Any], tuple[int, str] | None]:
+    """One attempt of the opening, inside the caller's transaction (steps 1 to 10 of D5b-B). Returns
+    the answer and, when a practice was created, its client id and type code; raises and leaves
+    nothing written otherwise."""
+    actor = current_user.get("email", "system")
+    _, case_id, members = await scope_of(conn, practice_id)
+    touched = sorted({practice_id, *members})
+    viewer = await _lock_for_case_write(conn, practice_id, touched, current_user, session_user)
+    if case_id is not None:
+        await conn.fetchval("SELECT id FROM practice_cases WHERE id = $1 FOR UPDATE", case_id)
+
+    replay = await replay_of(conn, payload.request_id)
+    if replay is not None:
+        if (replay["practice_id"], replay["link_id"]) != (practice_id, link_id):
+            raise _opening_refused("request_id_reused", "This request id opened another service.")
+        if not await sees_both(conn, viewer, replay["opened_practice_id"], practice_id):
+            raise _opening_refused("link_already_opened", "This service is already opened.")
+        return await _opening_already(conn, replay["opened_practice_id"], case_id)
+
+    client_id, case_now, members_now = await scope_of(conn, practice_id)
+    if case_now != case_id or not members_now <= set(touched):
+        raise _CaseMoved
+    if client_id is None:
+        raise _opening_refused(
+            "practice_without_client", "This practice has no client: nothing can be opened."
+        )
+
+    try:
+        await conn.fetchval(
+            "SELECT 1 FROM clients WHERE id = $1 FOR NO KEY UPDATE NOWAIT", client_id
+        )
+    except asyncpg.exceptions.LockNotAvailableError as busy:
+        raise _opening_refused(
+            "client_busy", "The client is being changed by someone else: try again."
+        ) from busy
+
+    read = await leads_to_for_practice(conn, practice_id)
+    if read is None:
+        raise HTTPException(status_code=404, detail="Practice not found")
+    if read["closed"]:
+        raise _opening_refused("practice_closed", "This practice is closed: nothing can be opened.")
+    link = next((item for item in read["links"] if item["id"] == link_id), None)
+    if link is None:
+        raise _opening_refused(
+            "link_not_available", "This service is not offered for this practice."
+        )
+    if link["applies"] == "no":
+        raise _opening_refused(
+            "link_does_not_apply", "This service does not apply to this practice."
+        )
+    chosen = next((t for t in link["to"]["types"] if t["id"] == payload.practice_type_id), None)
+    if chosen is None:
+        raise _opening_refused(
+            "type_not_in_group", "This service is not one of those offered here."
+        )
+    if link["earliest"] and not payload.acknowledged:
+        raise _opening_refused("acknowledgement_required", "Confirm the timing before opening it.")
+
+    if link["one_per"] == "case":
+        oldest, may_see = await counting_openings(conn, link_id, practice_id, touched, viewer)
+        if oldest is not None:
+            if not may_see:
+                raise _opening_refused("link_already_opened", "This service is already opened.")
+            return await _opening_already(conn, oldest["opened_practice_id"], case_id)
+
+    assigned_to = await conn.fetchval(
+        "SELECT assigned_to FROM practices WHERE id = $1", practice_id
+    )
+    new_practice = await create_practice_on(
+        conn,
+        PracticeCreate(
+            client_id=client_id, practice_type_code=chosen["code"], assigned_to=assigned_to
+        ),
+        current_user,
+    )
+    new_id = new_practice["id"]
+    try:
+        await record_opening(
+            conn,
+            practice_id,
+            link_id,
+            payload.request_id,
+            new_id,
+            bool(link["earliest"]),
+            payload.notify_client,
+            actor,
+        )
+    except asyncpg.exceptions.UniqueViolationError as reused:
+        raise _opening_refused(
+            "request_id_reused", "This request id opened another service."
+        ) from reused
+
+    if case_id is not None:
+        try:
+            await join_case(conn, new_id, case_id, actor, viewer)
+        except CaseRefused as refused:
+            raise _opening_refused(refused.code, refused.message) from refused
+    carried = False
+    subject = ((await subject_of_practice(conn, practice_id)) or {}).get("subject")
+    if subject is not None and subject["linked"]:
+        try:
+            await set_subject(conn, new_id, subject["company_id"], actor)
+        except SubjectRefused as refused:
+            raise _opening_refused(refused.code, refused.message) from refused
+        carried = True
+    answer = {
+        "practice_id": new_id,
+        "already": False,
+        "case": "joined" if case_id is not None else "none",
+        "subject": "carried" if carried else "none",
+    }
+    return answer, (client_id, chosen["code"])
+
+
+@router.post(
+    "/{practice_id}/leads-to/{link_id}/open", dependencies=[Depends(visible_process_target)]
+)
+async def open_linked_service(
+    response: Response,
+    background_tasks: BackgroundTasks,
+    practice_id: int = Path(..., gt=0),
+    link_id: int = Path(..., gt=0, le=MAX_LINK_ID),
+    payload: LinkOpening = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Open a linked service from this practice with one click (admin, creator or assignee): a new
+    practice of a type of the link's to-group, for the same client and assignee, in the source's case
+    and about its subject company when it has them. Two clicks yield one practice.
+
+    Nothing is pushed to the client unless ``notify_client`` is true and this request created the
+    practice; the new practice is visible in the client's portal at once, as for every practice.
+    The whole opening is one transaction (at most three attempts, when the source's case changes
+    under it); 201 when a practice was created, 200 when the answer is an existing one."""
+    try:
+        async with db_pool.acquire() as conn:
+            for _attempt in range(OPENING_ATTEMPTS):
+                try:
+                    async with conn.transaction():
+                        answer, created = await _open_once(
+                            conn, practice_id, link_id, payload, current_user, session_user
+                        )
+                    break
+                except _CaseMoved:
+                    continue
+            else:
+                raise _opening_refused("case_changed", "The case changed meanwhile: try again.")
+
+        if created is None:
+            response.status_code = 200
+            return answer
+        response.status_code = 201
+        client_id, code = created
+        new_id = answer["practice_id"]
+        for pattern in ("zantara:crm_practices_stats:*", "zantara:crm_clients_stats:*"):
+            try:
+                await invalidate_cache(pattern)
+            except Exception as cache_error:
+                logger.warning(
+                    "Opened practice %s: stats cache not invalidated (%s)",
+                    new_id,
+                    type(cache_error).__name__,
+                )
+        if payload.notify_client:
+            try:
+                from backend.services.crm.welcome.welcome_practice_service import (
+                    send_practice_kickoff,
+                )
+
+                background_tasks.add_task(send_practice_kickoff, new_id, client_id, code, db_pool)
+            except Exception as e:
+                logger.error("Practice kickoff communication setup failed: %s", type(e).__name__)
+        logger.info("Practice %s opened from practice %s, link %s", new_id, practice_id, link_id)
+        return answer
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to open a linked service: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

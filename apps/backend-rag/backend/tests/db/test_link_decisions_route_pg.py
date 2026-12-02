@@ -36,7 +36,10 @@ PEOPLE = {"admin": ADMIN, "creator": CREATOR, "assignee": ASSIGNEE, "none": NONE
 
 async def _links(setup) -> int:
     """A link from the group of the practice's type to a target with an active type."""
-    await setup.execute(_forward("442_practice_link_decisions.sql"))
+    # the read now also looks at the case and at what was opened from the link
+    for name in ("424_practice_cases.sql", "442_practice_link_decisions.sql"):
+        await setup.execute(_forward(name))
+    await setup.execute(_forward("443_practice_link_openings.sql"))
     await setup.execute("ALTER TABLE practice_types ADD COLUMN name text")  # the read names types
     type_id = await setup.fetchval("SELECT id FROM practice_types WHERE code = $1", OTHER)
     await setup.execute(

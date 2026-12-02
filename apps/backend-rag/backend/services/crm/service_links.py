@@ -24,6 +24,8 @@ from typing import Any
 import asyncpg
 
 from backend.services.crm.card_documents import _is_closed
+from backend.services.crm.practice_cases import Viewer
+from backend.services.crm.service_link_openings import opened_by_link
 
 # The two conditions that hide an active link, written once for the read and for the write: a
 # condition on a switched-off question, and a target group with no active practice type.
@@ -140,6 +142,7 @@ async def leads_to_for_practice(
     practice_id: int,
     *,
     can_act: Callable[[str | None, str | None], bool] | None = None,
+    viewer: Viewer | None = None,
 ) -> dict | None:
     """The links of the practice's service and what is still unknown about them; None when no
     such practice.
@@ -147,7 +150,8 @@ async def leads_to_for_practice(
     ``closed`` is true for a completed or cancelled practice. ``can_act`` says whether the caller
     may decide on this practice: the caller passes the very function its write routes use for
     access, called here with the creator and the assignee of the row this read has (False when
-    none is given). A decision is shown on its link, ``null`` when there is none.
+    none is given). A decision is shown on its link, ``null`` when there is none. ``opened`` lists
+    what was opened from the link (D5b-B) as the ``viewer`` may see it: none when no viewer is given.
     """
     practice = await conn.fetchrow(
         "SELECT practice_type_id, status, created_by, assigned_to FROM practices WHERE id = $1",
@@ -239,8 +243,10 @@ async def leads_to_for_practice(
                     "source": own["source"] if own else None,
                 }
             )
+    opened = await opened_by_link(conn, practice_id, links, viewer)
     for link in links:
         del link["_keys"]
+        link["opened"] = opened.get(link["id"], [])
     return {"questions": questions, "links": links, **top}
 
 

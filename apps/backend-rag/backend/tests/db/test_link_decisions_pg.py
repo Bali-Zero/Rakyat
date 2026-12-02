@@ -339,6 +339,7 @@ async def test_the_read_keeps_every_key_and_value_of_d5a(db_tx) -> None:
         "waits_for",
         "conditions",
         "decision",
+        "opened",
     }
 
 
@@ -415,3 +416,13 @@ async def test_deleting_the_practice_deletes_its_decisions_and_a_decided_link_ca
     await db_tx.execute("DELETE FROM practices WHERE id = $1", pid)
     assert await _count(db_tx) == 0
     await db_tx.execute("DELETE FROM service_links WHERE id = $1", w["link"])
+
+
+@pytest.mark.asyncio
+async def test_decided_at_is_the_iso_format_of_the_stored_time(db_tx) -> None:
+    w = await _world(db_tx)
+    pid = await _practice(db_tx, w["source"])
+    await decide_link(db_tx, pid, w["link"], "later", None, USER)
+    row = await db_tx.fetchrow("SELECT decided_at FROM practice_link_decisions")
+    shown = (await leads_to_for_practice(db_tx, pid))["links"][0]["decision"]
+    assert shown["decided_at"] == row["decided_at"].isoformat()

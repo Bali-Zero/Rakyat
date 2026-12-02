@@ -696,6 +696,53 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "open_linked_service",
+   "target": "logger.info",
+   "message": "'Practice %s opened from practice %s, link %s'",
+   "args": [
+    "new_id",
+    "practice_id",
+    "link_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "open_linked_service",
+   "target": "logger.warning",
+   "message": "'Opened practice %s: stats cache not invalidated (%s)'",
+   "args": [
+    "new_id",
+    "type(cache_error).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "open_linked_service",
+   "target": "logger.error",
+   "message": "'Failed to open a linked service: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "open_linked_service",
+   "target": "logger.error",
+   "message": "'Practice kickoff communication setup failed: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "post_practice_case",
    "target": "logger.info",
    "message": "'Practice %s %s case %s: %s members'",
