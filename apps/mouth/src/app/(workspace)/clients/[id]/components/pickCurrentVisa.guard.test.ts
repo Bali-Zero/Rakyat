@@ -263,3 +263,28 @@ it.each(["itas", "itap"])(
     ).toBeUndefined();
   },
 );
+
+it("keeps a valid multiple-entry visa current after its visit ends", () => {
+  const entry = doc({
+    id: 71,
+    client_id: 7,
+    practice_id: 4,
+    document_type: "e_visa",
+    permit_code: "D12",
+    issue_date: "2000-01-01",
+    expiry_date: "2099-12-31",
+  });
+  const visit = doc({
+    id: 72,
+    client_id: 7,
+    practice_id: 4,
+    document_type: "itk",
+    issue_date: "2000-02-01",
+    expiry_date: "2000-03-01",
+  });
+  expect(pickCurrentVisa([entry, visit])?.id).toBe(entry.id);
+  expect(pickCurrentVisa([visit, entry])?.id).toBe(entry.id);
+  expect(
+    pickCurrentVisa([entry, { ...visit, expiry_date: "2098-03-01" }])?.id,
+  ).toBe(visit.id);
+});

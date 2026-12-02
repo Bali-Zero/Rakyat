@@ -22,6 +22,7 @@ export function isImmigrationDocType(
   if (!t) return false;
   return (
     IMMIGRATION_SUBSTRINGS.some((k) => t.includes(k)) ||
+    /\b(?:itas|itap|itk|imk|merp)\b/.test(t.replaceAll("_", " ")) ||
     VISA_WORD.test(t) ||
     IMMIGRATION_PERMIT.test(t)
   );

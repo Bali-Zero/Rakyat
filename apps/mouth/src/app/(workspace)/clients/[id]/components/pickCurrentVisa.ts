@@ -1,4 +1,5 @@
 import type { ClientDocument } from "@/lib/api/crm/crm.types";
+import { workDayOf } from "@/lib/format/work-day";
 import { isLive } from "./documentValidity";
 
 // The ONE rule for "which document is a person's current permit". The
@@ -35,7 +36,7 @@ const isVisaDocument = (doc: ClientDocument): boolean =>
     ));
 
 const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
-  /^e[ -]?visa$/i.test(doc.document_type?.trim() ?? "");
+  /^e[ _-]?visa$/i.test(doc.document_type?.trim() ?? "");
 
 const typeOf = (doc: ClientDocument): string =>
   `${doc.document_type ?? ""} ${doc.permit_family ?? ""}`.toLowerCase();
@@ -147,8 +148,23 @@ export const pickCurrentPermitFor = (
   // Among documents of the same permit the stay-permit document is the permit;
   // an e-Visa (entry visa) is only a copy of it. Then the latest issue date,
   // upload date and id.
+  const today = workDayOf();
+  const validMultiEntry =
+    isElectronicEntryVisa(winner) &&
+    /^D\d{1,2}[A-Z]?$/i.test(winner.permit_code?.trim() ?? "") &&
+    Boolean(winner.expiry_date && winner.expiry_date.slice(0, 10) >= today);
   const stay = candidates
-    .filter((d) => isStayPermitDocument(d) && isSamePermit(d, winner))
+    .filter((d) => {
+      if (!isStayPermitDocument(d) || !isSamePermit(d, winner)) return false;
+      // A finished visit never displaces a still-valid multiple-entry visa.
+      const visit = /\bitk\b/.test(typeOf(d).replaceAll("_", " "));
+      return !(
+        validMultiEntry &&
+        visit &&
+        d.expiry_date &&
+        d.expiry_date.slice(0, 10) < today
+      );
+    })
     .sort(
       (x, y) =>
         toTime(y.issue_date) - toTime(x.issue_date) ||
