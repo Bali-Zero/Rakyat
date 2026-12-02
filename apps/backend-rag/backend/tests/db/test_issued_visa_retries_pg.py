@@ -33,7 +33,7 @@ async def test_lost_upload_and_concurrent_replays_share_one_document(monkeypatch
             await c.execute("""
                 CREATE TABLE clients(id integer PRIMARY KEY);
                 CREATE TABLE practices(id integer PRIMARY KEY);
-                CREATE TABLE practice_delivery_fingerprints(practice_id int, sha256 text);
+                CREATE TABLE practice_delivery_fingerprints(practice_id int, sha256 text, slot_key text DEFAULT 'electronic_visa');
                 CREATE TABLE visa_records(practice_id int, visa_number text);
                 CREATE TABLE client_family_members(id integer PRIMARY KEY);
                 CREATE TABLE documents(id serial PRIMARY KEY,client_id int,family_member_id int,practice_id int,

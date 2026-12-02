@@ -131,7 +131,15 @@ async def test_subject_separates_household_and_contradictory_dob():
         person,
     ]
     d = MagicMock()
-    r = MagicMock(client_id=1, family_member_id=8, passport_document_id=None)
+    r = svc.Instruction(
+        group_hash="a" * 64,
+        action="repair",
+        client_id=1,
+        family_member_id=8,
+        passport_document_id=None,
+        file_content="test",
+        apply=False,
+    )
     owner, _, strong = await svc.verified_subject(c, r, g, d)
     assert owner == (1, 8) and strong == {owner}
     r.family_member_id = None
@@ -438,3 +446,81 @@ async def test_conflicting_global_application_reference_blocks_fallback(other_ca
         await svc.checked_case(db, req, g, (1, None), {(1, None)}, {(1, None)})
     query, *args = db.fetch.await_args.args
     assert "OR EXISTS" in query and args[-1] == g["reference"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["Ambiguous Drive folder name", "Drive destination is not a physical folder"]
+)
+async def test_ambiguous_physical_immigration_folder_is_a_named_hold(monkeypatch, failure):
+    db = AsyncMock()
+    db.fetchrow.return_value = {"root": "root", "typ": "individual"}
+    db.fetchval.return_value = False
+    drive = AsyncMock()
+    monkeypatch.setattr(svc, "physical_root_layout", lambda *args, **kwargs: "individual")
+    drive.find_folder.side_effect = RuntimeError(failure)
+    req = svc.Instruction(
+        group_hash="a" * 64, action="archive_only", client_id=1, file_content="test", apply=False
+    )
+    with pytest.raises(svc.Hold, match="immigration_folder_ambiguous_or_missing"):
+        await svc.destination(db, req, drive)
+
+
+@pytest.mark.asyncio
+async def test_signed_bio_page_cannot_discard_an_unverified_competing_household():
+    g = dict(
+        name="TEST CHILD",
+        passport="TESTPASS",
+        birth_date="1990-01-02",
+        passport_expiry="2031-01-02",
+    )
+    rows = [
+        dict(
+            cid=1,
+            fid=5,
+            name=g["name"],
+            passport=g["passport"],
+            scan=None,
+            dob=None,
+            dob2=None,
+            passport_expiry=date(2031, 1, 2),
+        ),
+        dict(
+            cid=1,
+            fid=None,
+            name="TEST PARENT",
+            passport=g["passport"],
+            scan=g["passport"],
+            dob=date(1990, 1, 2),
+            dob2=None,
+            passport_expiry=date(2031, 1, 2),
+        ),
+    ]
+    req = svc.Instruction(
+        group_hash="a" * 64,
+        action="repair",
+        client_id=1,
+        family_member_id=5,
+        practice_id=10,
+        file_content="test",
+        apply=False,
+        passport_document_id=8,
+        passport_document_md5="a" * 32,
+        full_passport_page=True,
+        household_document_id=9,
+        household_document_md5="b" * 32,
+        household_name_hash=svc.digest(b"TEST PARENT"),
+    )
+    db = AsyncMock()
+    drive = AsyncMock()
+    db.fetch.side_effect = [
+        rows,
+        [{"id": 8, "file_id": "child-file"}],
+        [{"id": 9, "file_id": "parent-file"}],
+    ]
+    drive.get_file_metadata.side_effect = [
+        {"trashed": False, "md5Checksum": "a" * 32},
+        {"trashed": False, "md5Checksum": "c" * 32},
+    ]
+    with pytest.raises(svc.Hold, match="competing_household_passport_unverified"):
+        await svc.verified_subject(db, req, g, drive)

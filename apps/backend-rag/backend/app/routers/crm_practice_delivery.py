@@ -149,6 +149,12 @@ async def reconcile_issued_visa(
         return await issued.reconcile(pool, instruction, data, grant, actor)
     except issued.Hold as exc:
         return issued.response("held", str(exc))
+    except issued.HttpError as exc:
+        if exc.resp.status == 404:
+            return issued.response("held", "drive_file_unavailable")
+        if exc.resp.status == 403 and bytes(exc.content or b"").lower().find(b"ratelimit") < 0:
+            return issued.response("held", "drive_access_denied")
+        raise HTTPException(503, "Drive temporarily unavailable") from None
     except HTTPException:
         return issued.response("held", "delivery_precondition_changed")
     except Exception:

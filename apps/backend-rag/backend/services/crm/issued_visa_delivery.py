@@ -43,6 +43,10 @@ class Instruction(BaseModel):
     practice_id: int | None = Field(default=None, gt=0)
     passport_document_id: int | None = Field(default=None, gt=0)
     passport_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    full_passport_page: bool = False
+    household_document_id: int | None = Field(default=None, gt=0)
+    household_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    household_name_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prior_visa_file_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,160}$")
     prior_visa_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     vision_fields: dict[str, str] | None = None
@@ -146,6 +150,24 @@ async def evidence_metadata(drive, file_id: str):
         raise
 
 
+async def canonical_passport_page(conn, drive, owner, document_id, fingerprint, *, unique=False):
+    # The private signed Vision reader attests the check digits of this exact file.
+    pages = await conn.fetch(
+        """SELECT id,file_id FROM documents WHERE client_id=$1 AND family_member_id IS NOT DISTINCT FROM $2::bigint
+        AND document_type ~* '^(passport|passport[ _](bio_page|copy|new|baru)|photo passport|family passport|passport family)$'
+        AND deleted_at IS NULL AND NOT coalesce(is_archived,false) AND coalesce(status,'') NOT IN ('deleted','rejected')
+        AND (family_member_id IS NOT NULL OR document_type !~* 'family') ORDER BY id""",
+        *owner,
+    )
+    if unique and len(pages) != 1:
+        return False
+    row = next((p for p in pages if p["id"] == document_id and p["file_id"]), None)
+    if not row:
+        return False
+    meta = await evidence_metadata(drive, row["file_id"])
+    return meta.get("trashed") is False and meta.get("md5Checksum") == fingerprint
+
+
 async def verified_subject(conn, req, g, drive):
     # Include exact passport candidates on other cards and beneficiaries; name alone is only a lead.
     people = await conn.fetch(
@@ -208,11 +230,51 @@ async def verified_subject(conn, req, g, drive):
             strong.add(subject)
     if target is None:
         raise Hold("subject_unavailable")
-    if (target["scan"] and norm_pp(target["scan"]) != g["passport"]) or (
+    if target["scan"] and norm_pp(target["scan"]) != g["passport"]:
+        raise Hold("registered_passport_evidence_differs")
+    expiry_differs = bool(
         target.get("passport_expiry")
         and g.get("passport_expiry")
         and str(target["passport_expiry"]) != g["passport_expiry"]
-    ):
+    )
+    page_verified = False
+    if req.full_passport_page:
+        if not (
+            req.passport_document_id
+            and req.passport_document_md5
+            and normalized(target["name"]) == g["name"]
+            and norm_pp(target["passport"]) == g["passport"]
+            and all(not target[k] or calendar(target[k]) == born for k in ("dob", "dob2"))
+        ):
+            raise Hold("passport_page_subject_changed")
+        page_verified = await canonical_passport_page(
+            conn, drive, owner, req.passport_document_id, req.passport_document_md5
+        )
+        if not page_verified:
+            raise Hold("passport_page_subject_changed")
+        strong.add(owner)
+        parent = (owner[0], None)
+        if req.household_document_id:
+            card = next((p for p in people if (p["cid"], p["fid"]) == parent), None)
+            if (
+                owner[1] is None
+                or not card
+                or normalized(card["name"]) == g["name"]
+                or digest(normalized(card["name"]).encode()) != req.household_name_hash
+                or not req.household_document_md5
+                or req.household_document_id == req.passport_document_id
+                or not await canonical_passport_page(
+                    conn,
+                    drive,
+                    parent,
+                    req.household_document_id,
+                    req.household_document_md5,
+                    unique=True,
+                )
+            ):
+                raise Hold("competing_household_passport_unverified")
+            competing_cards.discard(parent)
+    if expiry_differs and not page_verified:
         raise Hold("registered_passport_evidence_differs")
     if (
         owner not in strong
@@ -366,13 +428,13 @@ async def checked_case(conn, req, g, owner, possible, contenders):
         array_remove(ARRAY[p.metadata->>'application_reference',p.custom_fields->>'application_reference',
         p.metadata->>'application_number',p.custom_fields->>'application_number',
         p.metadata->>'application_reference_number',p.custom_fields->>'application_reference_number'],NULL) refs,
-        EXISTS(SELECT 1 FROM visa_records v WHERE v.practice_id=p.id AND upper(trim(v.visa_number))=$2) visa_record
+        EXISTS(SELECT 1 FROM visa_records v WHERE v.practice_id=p.id AND trim(regexp_replace(upper(v.visa_number),'[[:space:]]+',' ','g'))=$2) visa_record
         FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
         WHERE p.client_id=ANY($1::integer[]) OR EXISTS (
             SELECT 1 FROM unnest(ARRAY[p.metadata->>'application_reference',p.custom_fields->>'application_reference',
             p.metadata->>'application_number',p.custom_fields->>'application_number',
             p.metadata->>'application_reference_number',p.custom_fields->>'application_reference_number']) ref
-            WHERE upper(trim(ref))=$3) ORDER BY p.id""",
+            WHERE trim(regexp_replace(upper(normalize(ref,NFC)),'[[:space:]]+',' ','g'))=$3) ORDER BY p.id""",
         ids,
         g["visa_number"],
         g["reference"],
@@ -450,9 +512,10 @@ async def checked_case(conn, req, g, owner, possible, contenders):
         if family_cases:
             candidates = family_cases
     if await conn.fetchval(
-        """SELECT EXISTS (SELECT 1 FROM visa_records v JOIN practices p ON p.id=v.practice_id
-            WHERE upper(trim(v.visa_number))=$1 AND (p.client_id IS DISTINCT FROM $2 OR
-            p.family_member_id IS DISTINCT FROM $3::int))""",
+        """SELECT EXISTS (SELECT 1 FROM visa_records v LEFT JOIN practices p ON p.id=v.practice_id
+            WHERE trim(regexp_replace(upper(v.visa_number),'[[:space:]]+',' ','g'))=$1 AND ((v.practice_id IS NULL AND v.client_id IS DISTINCT FROM $2)
+            OR (v.practice_id IS NOT NULL AND (p.client_id IS DISTINCT FROM $2 OR
+            p.family_member_id IS DISTINCT FROM $3::int))))""",
         g["visa_number"],
         *owner,
     ):
@@ -489,13 +552,16 @@ async def destination(conn, req, drive):
     ):
         raise Hold("shared_client_drive_root")
     root = await drive.get_file_metadata(client["root"])
-    layout = physical_root_layout(
-        root,
-        client["root"],
-        client["typ"],
-        individuals_parent=settings.gdrive_individuals_folder_id,
-        companies_parent=settings.gdrive_companies_folder_id,
-    )
+    try:
+        layout = physical_root_layout(
+            root,
+            client["root"],
+            client["typ"],
+            individuals_parent=settings.gdrive_individuals_folder_id,
+            companies_parent=settings.gdrive_companies_folder_id,
+        )
+    except ValueError:
+        raise Hold("unverified_client_drive_layout") from None
     if layout != "individual":
         raise Hold("no_verified_immigration_folder")
     canonical = folder_for_category("immigration", layout)
@@ -505,7 +571,15 @@ async def destination(conn, req, drive):
     ]
     candidates = []
     for name in names:
-        entry = await drive.find_folder(name, client["root"])
+        try:
+            entry = await drive.find_folder(name, client["root"])
+        except RuntimeError as exc:
+            if str(exc) in {
+                "Ambiguous Drive folder name",
+                "Drive destination is not a physical folder",
+            }:
+                raise Hold("immigration_folder_ambiguous_or_missing") from None
+            raise
         if entry:
             candidates.append(entry["id"])
     if len(set(candidates)) != 1:
@@ -828,13 +902,21 @@ async def check_recorded_destination(conn, pid, grant, fingerprints):
         raise Hold("missing_verified_file_hash")
     targets = await conn.fetch(
         """SELECT practice_id FROM practice_delivery_fingerprints WHERE sha256=ANY($1::text[])
-            UNION SELECT practice_id FROM visa_records WHERE practice_id IS NOT NULL AND upper(trim(visa_number))=$2
+            UNION SELECT practice_id FROM visa_records WHERE practice_id IS NOT NULL AND trim(regexp_replace(upper(visa_number),'[[:space:]]+',' ','g'))=$2
             ORDER BY practice_id""",
         sorted(fingerprints),
         grant["visa_number"],
     )
     if any(row["practice_id"] != pid for row in targets):
         raise Hold("other_recorded_practice")
+    if pid is not None and await conn.fetchval(
+        """SELECT EXISTS(SELECT 1 FROM visa_records WHERE practice_id=$1 AND nullif(trim(visa_number),'') IS NOT NULL AND trim(regexp_replace(upper(visa_number),'[[:space:]]+',' ','g'))<>$2
+            UNION ALL SELECT 1 FROM practice_delivery_fingerprints WHERE practice_id=$1 AND slot_key='electronic_visa' AND NOT (sha256=ANY($3::text[])))""",
+        pid,
+        grant["visa_number"],
+        sorted(fingerprints),
+    ):
+        raise Hold("other_issuance_on_practice")
 
 
 async def case_file_conflict(conn, practice, file_id):
