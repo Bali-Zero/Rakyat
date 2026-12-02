@@ -2,7 +2,14 @@
  * The block "What this leads to", in both looks. The test mocks `@/lib/api` (the HTTP calls of
  * the contract) and `sonner`, and keeps the real ApiError. Every name is invented.
  */
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { StrictMode } from "react";
@@ -569,21 +576,24 @@ describe("nothing outlives the block", () => {
   it.each([
     ["resolves", true],
     ["is refused", false],
-  ])("an unmount with the PUT in flight that %s: nothing", async (_n, ok) => {
-    const write = deferred<unknown>();
-    apiMock.put.mockReturnValue(write.promise);
-    const view = await shown(SIMPLE);
-    await userEvent.click(answerButton("Yes"));
-    view.unmount();
-    await act(async () => {
-      if (ok) write.resolve({});
-      else write.reject(conflict(CLOSED));
-    });
-    await settled();
-    expect(getsOf()).toBe(1);
-    expect(toastMock.error).not.toHaveBeenCalled();
-    expect(toastMock.success).not.toHaveBeenCalled();
-  });
+  ])(
+    "an unmount with the PUT in flight that %s: the block is not drawn again",
+    async (_n, ok) => {
+      const write = deferred<unknown>();
+      apiMock.put.mockReturnValue(write.promise);
+      const view = await shown(SIMPLE);
+      await userEvent.click(answerButton("Yes"));
+      view.unmount();
+      await act(async () => {
+        if (ok) write.resolve({});
+        else write.reject(conflict(CLOSED));
+      });
+      await settled();
+      expect(getsOf()).toBe(1);
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(block()).toBeNull();
+    },
+  );
 
   it("an unmount with the second read in flight: nothing", async () => {
     apiMock.put.mockResolvedValue({});
@@ -1673,7 +1683,6 @@ describe("what a write answers, and what refuses it", () => {
 
   it.each([
     ["a 500", new ApiError("Boom", 500, undefined)],
-    ["a 403 with a sentence", new ApiError("Forbidden", 403, FORBIDDEN)],
     ["a network error", new Error("offline")],
   ])("%s shows the generic sentence of a decision", async (_name, error) => {
     apiMock.put.mockRejectedValue(error);
@@ -2096,11 +2105,23 @@ describe("who moves the focus: the form of Not needed", () => {
     await settled();
   };
 
-  it("row 16: Not needed on a closed form puts the focus in its text area, once", async () => {
-    await shown(ACT());
-    await userEvent.click(inRow("Zz first", "Not needed"));
-    expect(document.activeElement).toBe(areaIn("Zz first"));
-  });
+  it.each([
+    ["", false],
+    [" under StrictMode", true],
+  ])(
+    "row 16: Not needed on a closed form puts the focus in its text area, once%s",
+    async (_name, strict) => {
+      const spy = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
+      try {
+        await shown(ACT(), { strict });
+        await userEvent.click(inRow("Zz first", "Not needed"));
+        expect(document.activeElement).toBe(areaIn("Zz first"));
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 
   it("row 19: a form drawn again in the other group keeps its text and does not take the focus", async () => {
     await withFormOpen(async (spy) => {
@@ -2214,5 +2235,196 @@ describe("who moves the focus: the form of Not needed", () => {
     expect(readFileSync(`${DIR}PracticeLeadsToLinks.tsx`, "utf8")).toContain(
       "if (asked.current()) area.current?.focus();",
     );
+  });
+
+  it("Escape in the text area does not reach the document", async () => {
+    const onDocument = vi.fn();
+    document.addEventListener("keydown", onDocument);
+    try {
+      await shown(ACT());
+      await userEvent.click(inRow("Zz first", "Not needed"));
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByLabelText("Why is it not needed?")).toBeNull();
+      expect(onDocument).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", onDocument);
+    }
+  });
+});
+
+describe("the focus after a write, and what outlives a write", () => {
+  it("the target of a write is used once: a later render does not take the focus back", async () => {
+    apiMock.put.mockResolvedValue({});
+    const view = await shown(SIMPLE);
+    apiMock.get.mockResolvedValue(SIMPLE);
+    await userEvent.click(answerButton("Yes"));
+    blurAway();
+    expect(document.activeElement).toBe(document.body);
+    const again = (cockpit: boolean) => (
+      <>
+        <PracticeLeadsTo practiceId={10} canEdit cockpit={cockpit} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    view.rerender(again(true));
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("an older read that answers after a decision is not drawn over it", async () => {
+    const g11 = deferred<unknown>();
+    const g10 = deferred<unknown>();
+    apiMock.get
+      .mockResolvedValueOnce(ACT())
+      .mockReturnValueOnce(g11.promise)
+      .mockReturnValueOnce(g10.promise);
+    apiMock.put.mockResolvedValue(firstLater());
+    const block10 = (id: number) => (
+      <PracticeLeadsTo practiceId={id} canEdit cockpit={false} />
+    );
+    const view = render(block10(10));
+    await screen.findByText("Zz first");
+    view.rerender(block10(11));
+    view.rerender(block10(10));
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(statusText()).toBe("Zz first set aside for later.");
+    await act(async () =>
+      g11.resolve(acting([PERSON_Q], [link(5, "Zz eleven")])),
+    );
+    await act(async () => g10.resolve(ACT()));
+    await settled();
+    expect(screen.queryByText("Zz eleven")).toBeNull();
+    expect(
+      within(screen.getByTestId("leads-to-set-aside")).getByText("Zz first"),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("leads-to-suggested")).toBeNull();
+    expect(statusText()).toBe("Zz first set aside for later.");
+  });
+
+  it("pins the hook that gives the focus back: a layout effect, which runs in the commit and leaves no gap for a press", () => {
+    const source = readFileSync(
+      "src/app/(workspace)/process/[id]/PracticeLeadsTo.tsx",
+      "utf8",
+    );
+    expect(source).toContain(
+      "useLayoutEffect(() => {\n    if (busy || refocus.current === null) return;",
+    );
+  });
+
+  it("a press in the gap before the effects of the last write have run keeps its own target", async () => {
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const put1 = deferred<unknown>();
+    const put2 = deferred<unknown>();
+    apiMock.put
+      .mockReturnValueOnce(put1.promise)
+      .mockReturnValueOnce(put2.promise);
+    await shown(ACT());
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    let pressed = false;
+    const watcher = new MutationObserver(() => {
+      if (pressed || screen.queryByTestId("leads-to-set-aside") === null)
+        return;
+      pressed = true;
+      inRow("Zz second", "Later").click();
+    });
+    try {
+      watcher.observe(document.body, { childList: true, subtree: true });
+      inRow("Zz first", "Later").click();
+      put1.resolve(firstLater());
+      await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(2));
+      expect(pressed).toBe(true);
+      blurAway();
+      put2.reject(new ApiError("Boom", 500, undefined));
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(NOT_DECIDED),
+      );
+      await waitFor(() =>
+        expect(document.activeElement).toBe(inRow("Zz second", "Later")),
+      );
+    } finally {
+      watcher.disconnect();
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+});
+
+describe("a 403 on a decision", () => {
+  const FORBIDDEN_SENTENCE = "You cannot make this decision on this practice.";
+  const cannotAct = () => acting([COMPANY_Q], ROW_LINKS(), { can_act: false });
+
+  it.each([
+    ["Later", "put", () => ACT(), "Later"],
+    ["Bring back", "delete", () => firstLater(), "Bring back"],
+  ])(
+    "after %s says it, reads again, and draws no action when the read says the person cannot act",
+    async (_name, verb, first, button) => {
+      const write = apiMock[verb as "put" | "delete"];
+      write.mockRejectedValue(new ApiError("Forbidden", 403, FORBIDDEN));
+      await shown(first());
+      apiMock.get.mockResolvedValue(cannotAct());
+      await userEvent.click(
+        button === "Later"
+          ? inRow("Zz first", "Later")
+          : screen.getByRole("button", { name: "Bring back" }),
+      );
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
+      expect(getsOf()).toBe(2);
+      expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Bring back" })).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: TITLE }),
+      );
+    },
+  );
+
+  const pressLaterThenRefuse = async (again: () => Promise<unknown>) => {
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT());
+    apiMock.get.mockImplementation(again);
+    await userEvent.click(inRow("Zz first", "Later"));
+    blurAway();
+    await act(async () =>
+      write.reject(new ApiError("Forbidden", 403, FORBIDDEN)),
+    );
+    await settled();
+  };
+
+  it("after a 403 a read-again that still lets the person act keeps the actions, and the pressed control takes a lost focus", async () => {
+    await pressLaterThenRefuse(async () => ACT());
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
+    expect(getsOf()).toBe(2);
+    expect(inRow("Zz first", "Later")).toBeTruthy();
+    expect(inRow("Zz first", "Not needed")).toBeTruthy();
+    expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+    expect(statusText()).toBe(
+      "1 suggested, 1 depending on an answer, 0 not relevant.",
+    );
+  });
+
+  it("after a 403 a read-again that fails keeps what is drawn", async () => {
+    await pressLaterThenRefuse(async () => {
+      throw new Error("offline");
+    });
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(FORBIDDEN_SENTENCE);
+    expect(getsOf()).toBe(2);
+    const suggested = within(screen.getByTestId("leads-to-suggested"));
+    expect(suggested.getByText("Zz first")).toBeTruthy();
+    expect(inRow("Zz first", "Later")).toBeTruthy();
+    expect(inRow("Zz first", "Not needed")).toBeTruthy();
+    expect(document.activeElement).toBe(inRow("Zz first", "Later"));
+  });
+
+  it("an answer refused with a 403 keeps its own sentence and does not read again", async () => {
+    apiMock.put.mockRejectedValue(
+      new ApiError("Forbidden", 403, { detail: "No." }),
+    );
+    await shown(SIMPLE);
+    await userEvent.click(answerButton("Yes"));
+    expect(toastMock.error).toHaveBeenCalledWith(NOT_SAVED);
+    expect(getsOf()).toBe(1);
   });
 });

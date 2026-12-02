@@ -22,7 +22,14 @@
  * guard, the busy flag, the counters and the generation check. A decision answers with the read.
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
@@ -43,6 +50,7 @@ import styles from "./PracticeLeadsTo.module.css";
 
 const NOT_SAVED = "The answer was not saved. Try again.";
 const DECISION_NOT_SAVED = "The decision was not saved. Try again.";
+const DECISION_FORBIDDEN = "You cannot make this decision on this practice.";
 // A refusal after which what is drawn is no longer true: the block reads again.
 const STALE_CODES: readonly string[] = [
   "practice_closed",
@@ -182,7 +190,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
     };
   }, [load]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (busy || refocus.current === null) return;
     const wanted = controls.current.get(refocus.current);
     refocus.current = null;
@@ -268,8 +276,12 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
         setView({ url, read: next, note: said.note });
       },
       refused: async (err) => {
-        toast.error(refusalOf(err, DECISION_NOT_SAVED));
-        if (isStale(err)) await load(false);
+        // After a 403 the `can_act` of what is drawn is stale: say so and read again.
+        const forbidden = err instanceof ApiError && err.status === 403;
+        toast.error(
+          forbidden ? DECISION_FORBIDDEN : refusalOf(err, DECISION_NOT_SAVED),
+        );
+        if (forbidden || isStale(err)) await load(false);
       },
     });
   }
