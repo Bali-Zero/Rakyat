@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ClientDocument } from "@/lib/api/crm/crm.types";
-import { pickCurrentPermitFor, pickCurrentVisa } from "./pickCurrentVisa";
+import {
+  isSamePermit,
+  pickCurrentPermitFor,
+  pickCurrentVisa,
+} from "./pickCurrentVisa";
 
 const doc = (
   over: Partial<ClientDocument> & { id: number },
@@ -179,4 +183,37 @@ describe("pickCurrentVisa — a stay permit beats its own e-Visa copy", () => {
       ])?.id,
     ).toBe(5);
   });
+});
+
+it("keeps the issued visa available and prefers the subsequent stay permit for the same holder and process", () => {
+  const entry = doc({
+    id: 1,
+    practice_id: 8,
+    document_type: "evisa",
+    permit_number: "TEST-ENTRY",
+    issue_date: "2025-01-01",
+    created_at: "2025-10-01",
+  });
+  const stay = doc({
+    id: 2,
+    practice_id: 8,
+    document_type: "itk",
+    permit_number: "TEST-STAY",
+    issue_date: "2025-02-01",
+    expiry_date: "2025-04-01",
+    created_at: "2025-02-01",
+  });
+  const reentry = doc({
+    id: 3,
+    practice_id: 8,
+    document_type: "merp",
+    permit_family: "merp",
+  });
+  expect(isSamePermit(stay, entry)).toBe(true);
+  expect(pickCurrentVisa([entry, reentry, stay])?.id).toBe(stay.id);
+  expect(isSamePermit({ ...stay, family_member_id: 7 }, entry)).toBe(false);
+  expect(isSamePermit({ ...stay, practice_id: 9 }, entry)).toBe(false);
+  expect(isSamePermit({ ...stay, issue_date: "2024-12-01" }, entry)).toBe(
+    false,
+  );
 });
