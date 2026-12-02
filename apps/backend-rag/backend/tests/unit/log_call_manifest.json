@@ -406,6 +406,17 @@
   {
    "file": "app/routers/crm_practices.py",
    "function": "create_practice",
+   "target": "logger.error",
+   "message": "'Practice kickoff communication setup failed: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "create_practice_on",
    "target": "log_database_operation",
    "message": "'CREATE'",
    "args": [
@@ -418,7 +429,7 @@
   },
   {
    "file": "app/routers/crm_practices.py",
-   "function": "create_practice",
+   "function": "create_practice_on",
    "target": "logger.warning",
    "message": "'Could not create timeline event for practice create: %s'",
    "args": [
@@ -429,18 +440,7 @@
   },
   {
    "file": "app/routers/crm_practices.py",
-   "function": "create_practice",
-   "target": "logger.error",
-   "message": "'Practice kickoff communication setup failed: %s'",
-   "args": [
-    "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
-   "function": "create_practice",
+   "function": "create_practice_on",
    "target": "log_success",
    "message": "'Created practice'",
    "args": [],
