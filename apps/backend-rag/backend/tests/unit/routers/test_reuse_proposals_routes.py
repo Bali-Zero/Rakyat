@@ -155,7 +155,7 @@ def test_document_id_bounds(world, document_id):
 
 
 @pytest.mark.parametrize("action", ["confirm", "decline"])
-def test_document_type_length_and_extra_fields(world, action):
+def test_a_document_type_longer_than_fifty_characters_is_refused(world, action):
     client, _, _, _, _, confirm, decline, _ = world
     body = {"from_practice_id": 8, **({"document_id": None} if action == "confirm" else {})}
     response = client.post(f"/api/crm/practices/7/reuse-proposals/{'a' * 51}/{action}", json=body)
