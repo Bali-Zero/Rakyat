@@ -20,6 +20,7 @@ import {
   PROHIBITED_ACTIVITY_COPY,
   PROHIBITED_ACTIVITY_PRODUCT_COPY,
   E33F_E33E_DEPOSIT_NOTE_CODE,
+  GENERAL_SPONSOR_CONTEXT_COPY,
   REVIEW_REASON_COPY,
   SECOND_HOME_STUDIO_REVIEW_REASON_CODE,
   SECOND_HOME_STUDIO_URL,
@@ -484,6 +485,47 @@ describe("OutcomeSheet — honest five-state rendering", () => {
   });
 });
 
+describe("OutcomeSheet — general sponsor result copy", () => {
+  it.each([
+    ["NO_SUPPORTED_PATH", "MINOR_SPONSOR_NOT_CONFIRMED"],
+    ["HUMAN_REVIEW_REQUIRED", "DISCLOSED_AMBIGUOUS_SPONSOR_REVIEW"],
+  ] as const)(
+    "renders and prints the neutral %s sponsor reason in EN and ID",
+    (state, code) => {
+      for (const language of ["en", "id"] as const) {
+        const base = outcomeFor(state);
+        if (
+          base.state !== "NO_SUPPORTED_PATH" &&
+          base.state !== "HUMAN_REVIEW_REQUIRED"
+        ) {
+          throw new Error("unexpected fixture state");
+        }
+        const message = GENERAL_SPONSOR_CONTEXT_COPY[code];
+        const outcome: OutcomeViewModel =
+          base.state === "NO_SUPPORTED_PATH"
+            ? {
+                ...base,
+                noPathReasons: [{ code, message, sourceIds: [source.id] }],
+              }
+            : {
+                ...base,
+                reviewReasons: [{ code, message, sourceIds: [source.id] }],
+              };
+        const { container, unmount } = renderSheet(state, language, {
+          outcome,
+          facts: { category: "other" },
+        });
+        expect(screen.getByText(message[language])).toBeInTheDocument();
+        // Reasons are ordinary outcome content (and therefore part of the
+        // browser print tree); `.oracle-print-only` carries only the compact
+        // answer recap, not a duplicate reason list.
+        expect(container).toHaveTextContent(message[language]);
+        unmount();
+      }
+    },
+  );
+});
+
 // PR-O4 / Δ2 (spec §3): a held visitor must read a DEMONSTRATED cause, and a
 // hold that is ours must not be worded — or grouped — as something they did.
 describe("OutcomeSheet — Bali Zero typical processing time", () => {
@@ -849,6 +891,44 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
     },
   );
 
+  it.each(["other", "invest"])(
+    "localizes uncertain sponsorship in the %s interview and result",
+    (category) => {
+      for (const language of ["en", "id"] as const) {
+        const prompt = translate(
+          language,
+          "q.family_sponsor_confirmed.general",
+        );
+        const expected = translate(language, "assumption.generic", {
+          question: prompt,
+        });
+        const facts = { category, family_sponsor_confirmed: "unsure" };
+        const assumptions = [
+          {
+            id: "sponsor-uncertain",
+            questionId: "family_sponsor_confirmed",
+            editable: true,
+          },
+        ];
+        const result = render(
+          <OutcomeSheet
+            language={language}
+            facts={facts}
+            outcome={{
+              ...reviewOutcome(["DISCLOSED_UNCERTAINTY_REVIEW"]),
+              assumptions,
+            }}
+          />,
+        );
+        expect(screen.getByText(expected)).toBeInTheDocument();
+        result.unmount();
+        expect(
+          assumptionDisplay(language, "family_sponsor_confirmed", facts),
+        ).toBe(expected);
+      }
+    },
+  );
+
   it("names the question in the assumptions receipt instead of a raw key", () => {
     render(
       <OutcomeSheet
@@ -906,7 +986,7 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
             ? translate(language, question.i18nKey as I18nKey)
             : questionId,
         });
-        const text = assumptionDisplay(language, questionId);
+        const text = assumptionDisplay(language, questionId, {});
         expect(text).not.toBe(generic);
         expect(text).toBe(
           translate(language, `assumption.${questionId}` as I18nKey),

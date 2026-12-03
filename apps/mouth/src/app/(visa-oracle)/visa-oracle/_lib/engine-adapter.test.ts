@@ -7,6 +7,7 @@ const emitVisaOracleTelemetry = vi.hoisted(() => vi.fn());
 vi.mock("./telemetry", () => ({ emitVisaOracleTelemetry }));
 
 import {
+  GENERAL_SPONSOR_CONDITION,
   GENERIC_NOTICE_CONDITION,
   NOTICE_CONDITION_COPY,
   PROHIBITED_ACTIVITY_COPY,
@@ -37,6 +38,7 @@ import {
   E33G_ANNUAL_INCOME_THRESHOLD_USD,
   E33E_DEPOSIT_THRESHOLD_USD,
   E33F_E33E_DEPOSIT_NOTE_CODE,
+  GENERAL_SPONSOR_CONTEXT_COPY,
   RETIREMENT_INCOME_THRESHOLD_USD,
   buildEngineOutcome,
   e33fE33eDepositNote,
@@ -723,6 +725,71 @@ describe("Visa Oracle authoritative outcome adapter", () => {
     expect(outcome.reviewReasons[0].message.en).not.toContain("KITAS/KITAP");
   });
 
+  it.each(["other", "invest"] as const)(
+    "uses neutral EN/ID copy for the %s minor sponsor dead end without changing its reason or source",
+    (category) => {
+      const response = makeVisaOracleResponse("NO_SUPPORTED_PATH");
+      response.decision.no_path_reasons = [
+        {
+          code: "MINOR_SPONSOR_NOT_CONFIRMED",
+          rule_ids: ["hf.minor-without-confirmed-sponsor"],
+          source_refs: [TEST_SOURCE_ID],
+        },
+      ];
+
+      const outcome = buildEngineOutcome(response, { facts: { category } });
+      expect(outcome.state).toBe("NO_SUPPORTED_PATH");
+      if (outcome.state !== "NO_SUPPORTED_PATH")
+        throw new Error("unexpected state");
+      expect(outcome.noPathReasons).toHaveLength(1);
+      expect(outcome.noPathReasons[0]).toMatchObject({
+        code: "MINOR_SPONSOR_NOT_CONFIRMED",
+        message: GENERAL_SPONSOR_CONTEXT_COPY.MINOR_SPONSOR_NOT_CONFIRMED,
+        sourceIds: [TEST_SOURCE_ID],
+      });
+      expect(outcome.noPathReasons[0].message.en).not.toMatch(/family/i);
+      expect(outcome.noPathReasons[0].message.id).not.toMatch(/keluarga/i);
+    },
+  );
+
+  it.each(["family", "diaspora"] as const)(
+    "keeps family wording for the %s minor sponsor dead end",
+    (category) => {
+      const response = makeVisaOracleResponse("NO_SUPPORTED_PATH");
+      response.decision.no_path_reasons = [
+        {
+          code: "MINOR_SPONSOR_NOT_CONFIRMED",
+          rule_ids: ["hf.minor-without-confirmed-sponsor"],
+          source_refs: [TEST_SOURCE_ID],
+        },
+      ];
+      const outcome = buildEngineOutcome(response, { facts: { category } });
+      if (outcome.state !== "NO_SUPPORTED_PATH")
+        throw new Error("unexpected state");
+      expect(outcome.noPathReasons[0].message).toEqual(
+        SUPPORT_REASON_COPY.MINOR_SPONSOR_NOT_CONFIRMED,
+      );
+    },
+  );
+
+  it.each(["other", "invest"] as const)(
+    "uses the optional neutral ambiguous-sponsor review override for %s, preserving review state",
+    (category) => {
+      const response = makeVisaOracleResponse("HUMAN_REVIEW_REQUIRED");
+      response.decision.review_reasons[0].code =
+        "DISCLOSED_AMBIGUOUS_SPONSOR_REVIEW";
+      const outcome = buildEngineOutcome(response, { facts: { category } });
+      expect(outcome.state).toBe("HUMAN_REVIEW_REQUIRED");
+      if (outcome.state !== "HUMAN_REVIEW_REQUIRED")
+        throw new Error("unexpected state");
+      expect(outcome.reviewReasons[0].message).toEqual(
+        GENERAL_SPONSOR_CONTEXT_COPY.DISCLOSED_AMBIGUOUS_SPONSOR_REVIEW,
+      );
+      expect(outcome.reviewReasons[0].message.en).not.toMatch(/stay permit/i);
+      expect(outcome.reviewReasons[0].message.id).not.toMatch(/izin tinggal/i);
+    },
+  );
+
   it("throws for an unmapped review-reason code outside production", () => {
     const response = makeVisaOracleResponse("HUMAN_REVIEW_REQUIRED");
     response.decision.review_reasons[0].code = "SOME_FUTURE_RULE_CODE";
@@ -730,6 +797,26 @@ describe("Visa Oracle authoritative outcome adapter", () => {
       new VisaOracleResponseError("RESPONSE_INVARIANT"),
     );
   });
+
+  it.each(["other", "invest"])(
+    "asks for missing sponsorship in the %s interview's words",
+    (category) => {
+      const response = makeVisaOracleResponse("NEEDS_INPUT");
+      response.decision.missing_facts = ["family.sponsor_confirmed"];
+      const outcome = buildEngineOutcome(response, {
+        facts: { category },
+        editableQuestionIds: ["family_sponsor_confirmed"],
+      });
+      if (outcome.state !== "NEEDS_INPUT") throw new Error("unexpected state");
+      const item = outcome.missingInputs[0];
+      expect(item.questionId).toBe("family_sponsor_confirmed");
+      for (const language of ["en", "id"] as const) {
+        expect(item.message[language]).toBe(
+          translate(language, "q.family_sponsor_confirmed.general"),
+        );
+      }
+    },
+  );
 
   it("maps missing engine facts back to editable interview questions", () => {
     const outcome = buildEngineOutcome(makeVisaOracleResponse("NEEDS_INPUT"), {
@@ -3707,6 +3794,28 @@ describe("isSecondHomeStudioOnly (D23 B-STUDIO)", () => {
 // Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, N1-N3): `notices[]` was wired
 // to the wire and dark in the UI — this pins the render.
 describe("notices render as named conditions (slice A2)", () => {
+  it("keeps a non-family sponsor disclosure about sponsorship and preserves the family permit explanation", () => {
+    const response = makeVisaOracleResponse("NO_SUPPORTED_PATH");
+    const code = "DISCLOSED_AMBIGUOUS_SPONSOR_CONDITION";
+    response.decision.notices = [{ code, rule_ids: [], source_refs: [] }];
+
+    const result = buildEngineOutcome(response, {
+      facts: { category: "other" },
+    });
+    expect(result.state).toBe("NO_SUPPORTED_PATH");
+    expect(result.conditions).toHaveLength(1);
+    expect(result.conditions[0].code).toBe(code);
+    expect(result.conditions[0].message.en).toContain("sponsorship");
+    expect(result.conditions[0].message.id).toContain("sponsor");
+    expect(result.conditions[0].message.en).not.toContain("stay permit");
+    expect(result.conditions[0].message.id).not.toContain("izin tinggal");
+
+    for (const category of ["family", "diaspora"]) {
+      const family = buildEngineOutcome(response, { facts: { category } });
+      expect(family.conditions[0].message).toEqual(NOTICE_CONDITION_COPY[code]);
+    }
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     emitVisaOracleTelemetry.mockReset();
@@ -4200,7 +4309,10 @@ describe("notices render as named conditions (slice A2)", () => {
     );
 
   const DEFAULT_SOURCE_TABLES: ConditionsBlockSourceTables = {
-    noticeConditionCopy: NOTICE_CONDITION_COPY,
+    noticeConditionCopy: {
+      ...NOTICE_CONDITION_COPY,
+      GENERAL_SPONSOR_CONDITION,
+    },
     genericNoticeCondition: GENERIC_NOTICE_CONDITION,
     sourcelessNoPathCopy: SOURCELESS_NO_PATH_COPY,
     translate,
@@ -4281,6 +4393,7 @@ describe("notices render as named conditions (slice A2)", () => {
 
   const EXPECTED_CONDITIONS_BLOCK_KEYS = [
     ...Object.keys(NOTICE_CONDITION_COPY),
+    "GENERAL_SPONSOR_CONDITION",
     // Slice A3'-M (FIX-5): the ONE sourceless dead-end code — a LITERAL
     // name, not a spread, since it lives in SUPPORT_REASON_COPY (via
     // SOURCELESS_NO_PATH_CODES), never in NOTICE_CONDITION_COPY. Moves
@@ -4328,9 +4441,9 @@ describe("notices render as named conditions (slice A2)", () => {
     "assumption.generic",
   ].sort();
 
-  it("pins the scan's own iteration: exactly the title, intro, generic fallback, eleven codes, guardian consent, one sourceless dead-end code and sixteen assumption keys, both languages (NC-03 + NC-08: 72 - 4 + 2 = 70)", () => {
+  it("pins the scan's own iteration: exactly the title, intro, generic fallback, eleven codes, guardian consent, one sourceless dead-end code and sixteen assumption keys, and the sponsor variant in both languages", () => {
     const entries = conditionsBlockEntries();
-    expect(entries).toHaveLength(70);
+    expect(entries).toHaveLength(72);
     expect(Array.from(new Set(entries.map((e) => e.key))).sort()).toEqual(
       EXPECTED_CONDITIONS_BLOCK_KEYS,
     );
@@ -4345,7 +4458,7 @@ describe("notices render as named conditions (slice A2)", () => {
     }
   });
 
-  it("innocence: all 70 shipped strings pass the scan clean", () => {
+  it("all shipped condition strings pass the legal wording scan", () => {
     const hits = scanConditionsBlock();
     expect(hits, JSON.stringify(hits)).toEqual([]);
   });

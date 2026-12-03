@@ -3,7 +3,12 @@ import {
   VisaOracleResponseError,
 } from "./engine-response";
 import { mapStayDays } from "./fact-mapper";
-import { QUESTIONS, type OracleFacts } from "./tree";
+import {
+  QUESTIONS,
+  questionPromptI18nKey,
+  usesGeneralSponsorQuestion,
+  type OracleFacts,
+} from "./tree";
 import {
   E28A_OWN_SHAREHOLDING_THRESHOLD_IDR,
   E28A_PAID_UP_CAPITAL_THRESHOLD_IDR,
@@ -1094,6 +1099,23 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
   ),
 };
 
+/**
+ * These two reasons share the engine's historical `family.sponsor_confirmed`
+ * fact, but Other and Investment ask it as a general sponsorship question.
+ * Keep the wording at the presentation edge conditional on the interview
+ * context; the reason code, severity, sources and decision remain untouched.
+ */
+export const GENERAL_SPONSOR_CONTEXT_COPY = {
+  MINOR_SPONSOR_NOT_CONFIRMED: text(
+    "You told us you do not have a confirmed sponsor. For a minor, the Oracle can’t assess any route without a confirmed sponsor — a consultation is the route.",
+    "Anda menyampaikan bahwa Anda belum memiliki sponsor yang terkonfirmasi. Untuk anak di bawah umur, Oracle tidak dapat menilai jalur apa pun tanpa sponsor yang sudah dikonfirmasi — konsultasi adalah jalurnya.",
+  ),
+  DISCLOSED_AMBIGUOUS_SPONSOR_REVIEW: text(
+    "This case is paused because the sponsorship information you gave is not conclusive here — confirming whether you have a sponsor is what resolves it.",
+    "Kasus ini ditunda karena informasi sponsorship yang Anda berikan belum dapat dipastikan di sini — mengonfirmasi apakah Anda memiliki sponsor adalah yang akan menyelesaikannya.",
+  ),
+} as const;
+
 /** What a client reads for a reason code with no written copy: never a raw code. */
 export const UNMAPPED_REASON_COPY: LocalizedText = text(
   "Confirmed by the rules for this visa.",
@@ -1115,6 +1137,14 @@ function ownCopy(
 
 function reasonMessage(code: string): LocalizedText {
   return ownCopy(SUPPORT_REASON_COPY, code) ?? UNMAPPED_REASON_COPY;
+}
+
+function generalSponsorReason(
+  code: string,
+  facts?: OracleFacts,
+): LocalizedText | undefined {
+  if (!facts || !usesGeneralSponsorQuestion(facts)) return undefined;
+  return ownCopy(GENERAL_SPONSOR_CONTEXT_COPY, code);
 }
 
 // D3-3 gate finding, owner escalation 2026-09-13: `el.e33.property-basis` /
@@ -1475,7 +1505,7 @@ function secondHomeBasisClearsThreshold(facts: OracleFacts): boolean {
         : facts.category === "second_home"
           ? facts.secondhome_basis
           : undefined;
-    if (basis === "property") {
+  if (basis === "property") {
     if (facts.secondhome_property_title !== "completed_strata") {
       return false;
     }
@@ -1693,7 +1723,8 @@ function reason(
   // SUPPORT_REASON_COPY remains the fallback for every walk whose facts do
   // not reconstruct the number.
   const message =
-    code === "RETIREMENT_INCOME_BELOW_THRESHOLD"
+    generalSponsorReason(code, facts) ??
+    (code === "RETIREMENT_INCOME_BELOW_THRESHOLD"
       ? // Its own builder only: the retirement dead end must never be
         // answered by a Second Home or paid-activity sentence drawn from
         // unrelated (stale or mixed) facts.
@@ -1708,7 +1739,7 @@ function reason(
           reasonMessage(code))
         : DEPOSIT_ROUTE_DEAD_END_CODES.has(code)
           ? (secondHomeDepositHolderReason(facts ?? {}) ?? reasonMessage(code))
-          : reasonMessage(code);
+          : reasonMessage(code));
   return {
     code,
     message,
@@ -2048,8 +2079,7 @@ function secondHomeStudioReviewReason(
     return undefined;
   }
   if (
-    facts.secondhome_property_title ===
-    "non_qualifying_leasehold_villa_offplan"
+    facts.secondhome_property_title === "non_qualifying_leasehold_villa_offplan"
   ) {
     return SECOND_HOME_PROPERTY_TITLE_STUDIO_COPY.non_qualifying;
   }
@@ -2069,7 +2099,10 @@ function reviewReason(
     code === SECOND_HOME_STUDIO_REVIEW_REASON_CODE && facts
       ? secondHomeStudioReviewReason(facts)
       : undefined;
-  const message = factDerived ?? ownCopy(REVIEW_REASON_COPY, code);
+  const message =
+    factDerived ??
+    generalSponsorReason(code, facts) ??
+    ownCopy(REVIEW_REASON_COPY, code);
   if (message === undefined) {
     if (process.env.NODE_ENV !== "production") {
       throw new VisaOracleResponseError("RESPONSE_INVARIANT");
@@ -2155,6 +2188,11 @@ export const NOTICE_CONDITION_COPY: Record<string, LocalizedText> = {
     "Anda menandai riwayat overstay dalam pengungkapan Anda. Konsultan Bali Zero dapat meninjau tanggal dan catatan sanksi terkait bersama Anda sebelum pengajuan dan memberi tahu apa yang perlu disiapkan.",
   ),
 };
+
+export const GENERAL_SPONSOR_CONDITION = text(
+  "Your sponsorship details are still unclear. A Bali Zero advisor can help you confirm them.",
+  "Rincian sponsor Anda masih belum jelas. Konsultan Bali Zero dapat membantu Anda mengonfirmasinya.",
+);
 
 export const GENERIC_NOTICE_CONDITION: LocalizedText = text(
   "An additional condition applies to this result — a Bali Zero advisor can go over it with you before submission.",
@@ -2360,8 +2398,13 @@ function condition(
   code: string,
   sourceIds: readonly string[],
   trustedIds: ReadonlySet<string>,
+  facts?: OracleFacts,
 ): OutcomeReason {
-  const message = ownCopy(NOTICE_CONDITION_COPY, code);
+  const message =
+    code === "DISCLOSED_AMBIGUOUS_SPONSOR_CONDITION" &&
+    usesGeneralSponsorQuestion(facts)
+      ? GENERAL_SPONSOR_CONDITION
+      : ownCopy(NOTICE_CONDITION_COPY, code);
   if (message === undefined) {
     if (process.env.NODE_ENV !== "production") {
       throw new VisaOracleResponseError("RESPONSE_INVARIANT");
@@ -3067,7 +3110,7 @@ function buildValidatedOutcome(
     })
     .map((item) => {
       requireReviewHoldRefs(item.source_refs);
-      return condition(item.code, item.source_refs, trustedIds);
+      return condition(item.code, item.source_refs, trustedIds, options.facts);
     });
 
   const hasE33E = response.display.candidates.some(
@@ -3192,13 +3235,16 @@ function buildValidatedOutcome(
               options.facts,
             );
             const question = match ? QUESTIONS[match.questionId] : undefined;
+            const promptKey = question
+              ? (questionPromptI18nKey(
+                  question,
+                  options.facts ?? {},
+                ) as I18nKey)
+              : undefined;
             return {
               code: path,
-              message: question
-                ? text(
-                    translate("en", question.i18nKey as I18nKey),
-                    translate("id", question.i18nKey as I18nKey),
-                  )
+              message: promptKey
+                ? text(translate("en", promptKey), translate("id", promptKey))
                 : text(
                     "Bali Zero can help clarify an additional detail needed for this assessment.",
                     "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",

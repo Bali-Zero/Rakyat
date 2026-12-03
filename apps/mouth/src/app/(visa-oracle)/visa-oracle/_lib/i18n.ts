@@ -533,6 +533,10 @@ const en = {
     "Birth-certificate evidence is recorded as its own yes or no.",
   "q.family_sponsor_confirmed":
     "Has the family sponsor confirmed they will support the process?",
+  "q.family_sponsor_confirmed.general":
+    "Has your sponsor agreed to support this application?",
+  "q.family_sponsor_confirmed.general.hint":
+    "Choose yes only after the sponsor has agreed.",
   "q.family_sponsor_confirmed.hint":
     "Choose yes only after the sponsor has agreed.",
   "why.family_sponsor_confirmed":
@@ -1641,6 +1645,10 @@ const id: Record<Keys, string> = {
     "Bukti akta lahir dicatat sebagai jawaban ya atau tidak tersendiri.",
   "q.family_sponsor_confirmed":
     "Apakah sponsor keluarga sudah mengonfirmasi dukungan proses?",
+  "q.family_sponsor_confirmed.general":
+    "Apakah penjamin Anda sudah bersedia mendukung permohonan ini?",
+  "q.family_sponsor_confirmed.general.hint":
+    "Pilih Ya hanya jika penjamin sudah menyatakan kesediaannya.",
   "q.family_sponsor_confirmed.hint":
     "Pilih ya hanya setelah sponsor menyetujuinya.",
   "why.family_sponsor_confirmed":
