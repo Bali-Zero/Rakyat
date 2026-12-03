@@ -28,6 +28,7 @@ from backend.services.crm.drive_taxonomy import (
     folder_for_category,
     physical_root_layout,
 )
+from backend.services.crm.issued_visa_family_invoice import FamilyInvoice, verified_family_invoice
 from backend.services.crm.issued_visa_fields import normalized, read_grant
 from backend.services.crm.issued_visa_member_page import MemberPage, matches_grant
 from backend.services.crm.issued_visa_renewal import RenewalEvidence, verified_renewal
@@ -78,6 +79,7 @@ class Instruction(BaseModel):
     action: Literal["archive_only", "repair", "deliver"]
     file_content: str = Field(min_length=4, max_length=MAX_BODY)
     apply: bool
+    family_invoice: FamilyInvoice | None = None
 
 
 class Hold(Exception):
@@ -537,6 +539,25 @@ async def verified_subject(conn, req, g, drive):
         return owner, possible, {owner}
     if target["scan"] and norm_pp(target["scan"]) != g["passport"]:
         raise Hold("registered_passport_evidence_differs")
+    if req.family_invoice is not None:
+        if (
+            req.copied_grant_image
+            or req.full_passport_page
+            or req.household_document_id
+            or req.household_document_md5
+            or req.household_name_hash
+            or req.prior_visa_file_id
+            or req.prior_visa_md5
+            or req.registered_member_page
+            or req.passport_document_id
+            or req.passport_document_md5
+            or getattr(req, "foreign_ocr_source", None)
+            or getattr(req, "renewal_evidence", None)
+        ):
+            raise Hold("conflicting_issuer_evidence")
+        if not await verified_family_invoice(conn, drive, req, g, target, people, possible):
+            raise Hold("family_invoice_not_verified")
+        return owner, possible, {owner}
     expiry_differs = bool(
         target.get("passport_expiry")
         and g.get("passport_expiry")
@@ -858,6 +879,8 @@ async def checked_case(conn, req, g, owner, possible, contenders):
     ):
         raise Hold("visa_record_on_other_subject")
     if req.practice_id is None:
+        if getattr(req, "family_invoice", None) and candidates:
+            raise Hold("family_invoice_requires_case_proof")
         if (
             len(contenders) != 1
             or req.action != "archive_only"
@@ -1300,6 +1323,11 @@ class DatabaseEvidence:
 
 async def reconcile(pool, req, data, g, actor):
     sha = digest(data)
+    if getattr(req, "family_invoice", None) and sha in {
+        req.family_invoice.page_sha256,
+        req.family_invoice.invoice_sha256,
+    }:
+        raise Hold("source_is_current_grant")
     if getattr(req, "registered_member_page", None) and req.registered_member_page.sha256 == sha:
         raise Hold("passport_source_is_current_grant")
     key = token(g, ("visa_number", "reference", "passport"))
