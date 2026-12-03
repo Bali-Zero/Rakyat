@@ -78,84 +78,91 @@ canonicalUrl: "https://balizero.com/immigration/airport-procedures"
 ogImage: "/static/insights/immigration/airport.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "aab0e0293ffb1194eb7ff4b8e08abd59d8e83a2c7dbaa937c42e152c56ae33b9"
+source_sha256: "edf45d05cd39054e1c21fa89622d7dd55f67a32217914851ee023bffb892f674"
 ---
+
+import {
+  JourneyMap,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Prosedur Bandara Indonesia 2026: Panduan Kedatangan & Keberangkatan
 
-Baik mendarat di Bali atau Jakarta, berikut adalah panduan langkah demi langkah Anda untuk menavigasi bandara-bandara Indonesia.
+Baik mendarat di Bali maupun Jakarta, berikut panduan langkah demi langkah untuk melewati bandara di Indonesia.
 
 ## Proses Kedatangan
 
 <JourneyMap
-  title="Langkah-langkah Kedatangan Bandara"
-  description="Dari pendaratan hingga keluar"
-  estimatedTotal="30-90 menit"
+  title="Airport Arrival Steps"
+  description="From landing to exit"
+  estimatedTotal="30-90 minutes"
   steps={[
     {
       id: "land",
-      title: "Mendarat & Turun Pesawat",
-      description: "Ikuti tanda ke arah kedatangan",
-      duration: "10-15 menit",
-      status: "wajib",
+      title: "Land & Disembark",
+      description: "Follow signs to arrival",
+      duration: "10-15 min",
+      status: "required",
       tips: [
-        "Ikuti tanda 'Arrival'",
-        "Siapkan paspor",
-        "Catat lokasi karusel bagasi Anda",
+        "Follow 'Arrival' signs",
+        "Have passport ready",
+        "Note your baggage carousel",
       ],
     },
     {
       id: "voa",
-      title: "Kasir VOA (jika diperlukan)",
-      description: "Beli Visa on Arrival",
-      duration: "5-20 menit",
-      status: "opsional",
+      title: "VOA Counter (if needed)",
+      description: "Purchase Visa on Arrival",
+      duration: "5-20 min",
+      status: "optional",
       tips: [
-        "Sebelum imigrasi",
-        "IDR 500K atau USD/kartu",
-        "Lewati jika bebas visa atau sudah diatur sebelumnya",
+        "Before immigration",
+        "IDR 500K or USD/card",
+        "Skip if visa-free or pre-arranged",
       ],
     },
     {
       id: "immigration",
-      title: "Imigrasi",
-      description: "Pemeriksaan paspor",
-      duration: "10-45 menit",
-      status: "wajib",
+      title: "Immigration",
+      description: "Passport control",
+      duration: "10-45 min",
+      status: "required",
       tips: [
-        "Antri untuk orang asing",
-        "Paspor + visa/VOA",
-        "Mungkin ditanya pertanyaan",
-        "Dapatkan stempel masuk",
+        "Queue for foreigners",
+        "Passport + visa/VOA",
+        "May ask questions",
+        "Get entry stamp",
       ],
     },
     {
       id: "baggage",
-      title: "Klaim Bagasi",
-      description: "Ambil bagasi Anda",
-      duration: "10-30 menit",
-      status: "wajib",
-      tips: ["Cari karusel Anda", "Periksa label bagasi", "Laporkan jika bagasi hilang"],
+      title: "Baggage Claim",
+      description: "Collect your luggage",
+      duration: "10-30 min",
+      status: "required",
+      tips: ["Find your carousel", "Check bag tags", "Report missing bags"],
     },
     {
       id: "customs",
-      title: "Bea Cukai",
-      description: "Deklarasikan jika diperlukan",
-      duration: "5-15 menit",
-      status: "wajib",
+      title: "Customs",
+      description: "Declare if required",
+      duration: "5-15 min",
+      status: "required",
       tips: [
-        "Saluran hijau jika tidak ada yang harus dideklarasikan",
-        "Saluran merah untuk mendeklarasikan barang",
-        "Mungkin diperiksa secara acak",
+        "Green channel if nothing to declare",
+        "Red channel to declare goods",
+        "May be randomly checked",
       ],
     },
     {
       id: "exit",
-      title: "Keluar ke Lobi Kedatangan",
-      description: "Selamat datang di Indonesia!",
-      duration: "5 menit",
-      status: "akhir",
-      tips: ["ATM tersedia", "Kasir kartu SIM", "Opsi transportasi"],
+      title: "Exit to Arrivals Hall",
+      description: "Welcome to Indonesia!",
+      duration: "5 min",
+      status: "final",
+      tips: ["ATMs available", "SIM card counters", "Transport options"],
     },
   ]}
 />
@@ -164,28 +171,28 @@ Baik mendarat di Bali atau Jakarta, berikut adalah panduan langkah demi langkah 
 
 ## Pembayaran VOA
 
-### Di Kasir VOA
+### Di Konter VOA
 
 <InfoCard variant="note" title="Visa on Arrival">
-**Sebelum imigrasi, bayar untuk VOA:**
+**Sebelum imigrasi, bayarkan VOA:**
 
 - Biaya: IDR 500.000
 - Pembayaran: Tunai (IDR, USD) atau kartu
-- Kwitansi: Simpan untuk imigrasi
+- Tanda terima: Simpan untuk imigrasi
 - Durasi: 30 hari, dapat diperpanjang
 
-Cari kasir "Visa on Arrival" sebelum antrian imigrasi.
+Cari konter "Visa on Arrival" sebelum antrean imigrasi.
 
 </InfoCard>
 
 ### Opsi Pembayaran
 
-| Metode            | Diterima            |
-| ----------------- | ------------------- |
-| Rupiah Indonesia  | Ya                  |
-| Dolar AS          | Ya                  |
-| Kartu Kredit/Debit | Ya (sebagian besar bandara) |
-| Mata uang lain    | Beberapa diterima   |
+| Metode              | Diterima              |
+| ------------------- | --------------------- |
+| Rupiah Indonesia    | Ya                    |
+| Dolar Amerika Serikat | Ya                  |
+| Kartu Kredit/Debit  | Ya (sebagian besar bandara) |
+| Mata uang lain      | Sebagian diterima     |
 
 ---
 
@@ -193,139 +200,139 @@ Cari kasir "Visa on Arrival" sebelum antrian imigrasi.
 
 ### Yang Perlu Diharapkan
 
-| Item       | Yang Terjadi                       |
-| ---------- | ---------------------------------- |
-| Dokumen    | Tampilkan paspor + bukti/visa VOA  |
+| Item       | Yang Terjadi                         |
+| ---------- | ------------------------------------ |
+| Dokumen    | Tunjukkan paspor + tanda terima VOA/visa |
 | Pertanyaan | Mungkin ditanya tujuan, durasi, alamat |
-| Biometrik  | Foto dan sidik jari               |
-| Stempel    | Stempel masuk di paspor           |
-| Durasi     | Beragam (bisa cepat atau lambat)   |
+| Biometrik  | Foto dan sidik jari                  |
+| Cap        | Cap masuk di paspor                  |
+| Durasi     | Bervariasi (bisa cepat atau lambat)  |
 
-### Pertanyaan Umum yang Ditanyakan
+### Pertanyaan Umum yang Diajukan
 
-| Pertanyaan          | Jawaban Baik                                   |
-| ----------------- | --------------------------------------------- |
-| Tujuan kunjungan?  | Wisata / Rapat bisnis / Mengunjungi keluarga |
-| Berapa lama tinggal? | [Durasi rencana Anda]                |
-| Di mana menginap?    | [Nama hotel dan area]                         |
-| Penerbangan pulang?    | [Tanggal dan maskapai]                            |
-| Pekerjaan?       | [Pekerjaan/profesi Anda]                         |
+| Pertanyaan          | Jawaban yang Baik                              |
+| ------------------- | ---------------------------------------------- |
+| Tujuan kunjungan?   | Pariwisata / Pertemuan bisnis / Mengunjungi keluarga |
+| Berapa lama tinggal? | [Durasi rencana Anda yang sebenarnya]         |
+| Menginap di mana?   | [Nama dan area hotel]                          |
+| Penerbangan pulang? | [Tanggal dan maskapai]                         |
+| Pekerjaan?          | [Pekerjaan/profesi Anda]                       |
 
-<InfoCard variant="tip" title="Tips Imigrasi">
-**Untuk perjalanan lancar:**
+<InfoCard variant="tip" title="Immigration Tips">
+**Agar proses lancar:**
 
 - Bersikap sopan dan sabar
 - Jawab dengan jujur
 - Siapkan alamat akomodasi
-- Tahu tanggal penerbangan pulang
+- Ketahui tanggal penerbangan pulang Anda
 - Jangan bercanda tentang hal ilegal
-- Berpakaian wajar
+- Berpakaian sewajarnya
 </InfoCard>
 
 ---
 
 ## Bea Cukai
 
-### Yang Harus Dideklarasikan
+### Hal yang Harus Dideklarasikan
 
-| Deklarasikan                      | Kuota          |
-| ---------------------------- | --------------- |
-| Tunai di atas IDR 100M / USD 10K | Harus dideklarasikan    |
-| Rokok di atas 200             | Harus dideklarasikan    |
-| Alkohol di atas 1 liter       | Harus dideklarasikan    |
-| Barang di atas nilai USD 500   | Mungkin kena bea        |
+| Deklarasikan                     | Batas Ketentuan    |
+| -------------------------------- | ------------------ |
+| Uang tunai di atas IDR 100 juta / USD 10 ribu | Wajib dideklarasikan |
+| Rokok lebih dari 200 batang      | Wajib dideklarasikan |
+| Alkohol lebih dari 1 liter       | Wajib dideklarasikan |
+| Barang bernilai di atas USD 500  | Dapat dikenai bea  |
 
-### Barang Dilarang
+### Barang Terlarang
 
-<InfoCard variant="warning" title="Jangan Dibawa">
-**Dilarang keras:**
-- Narkotika/obat-obatan (hukuman mati!)
+<InfoCard variant="warning" title="Do Not Bring">
+**Sangat dilarang:**
+- Narkotika/obat-obatan terlarang (hukuman mati!)
 - Senjata
 - Pornografi
 - Barang palsu
 - Produk makanan tertentu
 - Barang yang menyinggung agama
 
-Narkoba membawa **hukuman mati** di Indonesia!
+Narkoba dapat dikenai **hukuman mati** di Indonesia!
 
 </InfoCard>
 
-### Saluran
+### Jalur
 
-| Saluran | Gunakan Saat           |
-| ------- | ------------------ |
-| Hijau   | Tidak ada yang harus dideklarasikan |
-| Merah   | Barang untuk dideklarasikan   |
+| Jalur | Gunakan Jika             |
+| ----- | ------------------------ |
+| Hijau | Tidak ada yang dideklarasikan |
+| Merah | Ada barang yang dideklarasikan |
 
-Anda masih bisa diperiksa secara acak di saluran hijau.
+Anda tetap dapat diperiksa secara acak di jalur hijau.
 
 ---
 
 ## Proses Keberangkatan
 
 <JourneyMap
-  title="Langkah-langkah Keberangkatan Bandara"
-  description="Meninggalkan Indonesia"
-  estimatedTotal="60-120 menit"
+  title="Airport Departure Steps"
+  description="Leaving Indonesia"
+  estimatedTotal="60-120 minutes"
   steps={[
     {
       id: "arrive",
-      title: "Datang ke Bandara",
-      description: "Berikan waktu yang cukup",
-      duration: "Datang lebih awal",
-      status: "wajib",
+      title: "Arrive at Airport",
+      description: "Allow plenty of time",
+      duration: "Get there early",
+      status: "required",
       tips: [
-        "3 jam untuk internasional",
-        "2 jam untuk domestik",
-        "Periksa kondisi lalu lintas"
+        "3 hours for international",
+        "2 hours for domestic",
+        "Check traffic conditions"
       ]
     },
     {
       id: "checkin",
       title: "Check-in",
-      description: "Dapatkan boarding pass",
-      duration: "15-45 menit",
-      status: "wajib",
+      description: "Get boarding pass",
+      duration: "15-45 min",
+      status: "required",
       tips: [
-        "Check-in online tersedia",
-        "Kasir atau kiosk",
-        "Serahkan bagasi"
+        "Online check-in available",
+        "Counter or kiosk",
+        "Drop bags"
       ]
     },
     {
       id: "immigration-out",
-      title: "Imigrasi",
-      description: "Keluar pemeriksaan paspor",
-      duration: "10-30 menit",
-      status: "wajib",
+      title: "Immigration",
+      description: "Exit passport control",
+      duration: "10-30 min",
+      status: "required",
       tips: [
-        "Paspor + boarding pass",
-        "Stempel keluar diberikan",
-        "Periksa validitas visa!"
+        "Passport + boarding pass",
+        "Exit stamp given",
+        "Check visa validity!"
       ]
     },
     {
       id: "security",
-      title: "Layanan Keamanan",
-      description: "X-ray dan pemeriksaan",
-      duration: "10-20 menit",
-      status: "wajib",
+      title: "Security Screening",
+      description: "X-ray and check",
+      duration: "10-20 min",
+      status: "required",
       tips: [
-        "Cairan dalam tas transparan",
-        "Keluarkan laptop",
-        "Sabuk sepatu mungkin perlu dilepas"
+        "Liquids in clear bag",
+        "Laptop out",
+        "Belt/shoes may need removal"
       ]
     },
     {
       id: "gate",
-      title: "Gerbang & Penumpang Naik",
-      description: "Cari gerbang, tunggu, naik pesawat",
-      duration: "Beragam",
-      status: "akhir",
+      title: "Gate & Boarding",
+      description: "Find gate, wait, board",
+      duration: "Variable",
+      status: "final",
       tips: [
-        "Periksa gerbang di layar",
-        "Makanan/berbelanja tersedia",
-        "Dengarkan pengumuman"
+        "Check gate on screen",
+        "Food/shopping available",
+        "Listen for announcements"
       ]
     }
   ]}
@@ -333,18 +340,18 @@ Anda masih bisa diperiksa secara acak di saluran hijau.
 
 ---
 
-## Cek Keterlambatan Visa
+## Pemeriksaan Overstay
 
-<InfoCard variant="warning" title="Cek Sebelum Keberangkatan">
-**Sebelum pergi ke imigrasi:**
+<InfoCard variant="warning" title="Check Before Departure">
+**Sebelum menuju imigrasi:**
 
-- Hitung hari Anda di Indonesia
-- Periksa tanggal kedaluwarsa visa
-- Keterlambatan = denda IDR 1.000.000 per hari
-- Denda dibayar di imigrasi bandara
+- Hitung jumlah hari Anda di Indonesia
+- Periksa tanggal masa berlaku visa
+- Overstay = denda IDR 1.000.000 per hari
+- Denda dibayarkan di imigrasi bandara
 - Dapat menunda keberangkatan Anda
 
-Hitung dengan hati-hati untuk menghindari kejutan!
+Hitung dengan cermat untuk menghindari kejutan!
 
 </InfoCard>
 
@@ -354,25 +361,25 @@ Hitung dengan hati-hati untuk menghindari kejutan!
 
 ### Bali (DPS) - Ngurah Rai
 
-| Fasilitas       | Lokasi                 |
-| -------------- | ------------------------ |
-| ATM             | Lobi kedatangan, keberangkatan  |
-| Tukar uang      | Beberapa kasir          |
-| Kartu SIM       | Lobi kedatangan         |
-| Grab/Gojek      | Area jemput             |
-| Taksi           | Kasir resmi             |
-| Porter          | Tersedia (tip diharapkan) |
+| Fasilitas      | Lokasi                    |
+| -------------- | ------------------------- |
+| ATM            | Aula kedatangan, keberangkatan |
+| Penukaran uang | Beberapa konter           |
+| Kartu SIM      | Aula kedatangan           |
+| Grab/Gojek     | Area penjemputan          |
+| Taksi          | Konter resmi              |
+| Porter         | Tersedia (diharapkan memberi tip) |
 
 ### Jakarta (CGK) - Soekarno-Hatta
 
-| Fasilitas        | Lokasi          |
-| --------------- | ----------------- |
-| ATM             | Seluruh area     |
-| Tukar uang      | Beberapa         |
-| Kartu SIM       | Lobi kedatangan  |
-| Kereta (Railink)| Ke pusat kota    |
-| Taksi           | Kasir resmi      |
-| Grab            | Area jemput      |
+| Fasilitas        | Lokasi              |
+| ---------------- | ------------------- |
+| ATM              | Di seluruh area     |
+| Penukaran uang   | Beberapa lokasi     |
+| Kartu SIM        | Aula kedatangan     |
+| Kereta (Railink) | Ke pusat kota       |
+| Taksi            | Konter resmi        |
+| Grab             | Area penjemputan    |
 
 ---
 
@@ -380,78 +387,78 @@ Hitung dengan hati-hati untuk menghindari kejutan!
 
 ### Dari Bandara Bali
 
-| Pilihan         | Biaya                | Catatan                     |
-| -------------- | ------------------- | ------------------------- |
-| Taksi resmi     | Harga tetap per zona | Aman, alternatif meter    |
-| Grab/Gojek     | Beragam             | Area jemput di luar       |
-| Jemput hotel    | Sering gratis       | Atur sebelumnya           |
-| Driver pribadi | IDR 200-400K        | Dipesan sebelumnya        |
+| Opsi           | Biaya                 | Catatan                         |
+| -------------- | --------------------- | ------------------------------- |
+| Taksi resmi    | Harga tetap berdasarkan zona | Aman, alternatif argo     |
+| Grab/Gojek     | Bervariasi            | Area penjemputan di luar        |
+| Penjemputan hotel | Sering kali gratis  | Atur terlebih dahulu            |
+| Sopir pribadi  | IDR 200-400 ribu      | Dipesan sebelumnya              |
 
 ### Dari Bandara Jakarta
 
-| Pilihan           | Biaya     | Catatan                |
-| ---------------- | -------- | -------------------- |
-| Kereta bandara   | IDR 70K  | Ke Sudirman, 45 menit  |
-| Taksi (Blue Bird) | Meter    | IDR 200-400K ke kota |
-| Grab             | Beragam  | Mungkin lebih murah   |
-| Jemput hotel     | Beragam  | Atur sebelumnya       |
+| Opsi             | Biaya       | Catatan                    |
+| ---------------- | ----------- | -------------------------- |
+| Kereta bandara   | IDR 70 ribu | Ke Sudirman, 45 menit      |
+| Taksi (Blue Bird) | Argo       | IDR 200-400 ribu ke kota   |
+| Grab             | Bervariasi  | Mungkin lebih murah        |
+| Penjemputan hotel | Bervariasi | Atur terlebih dahulu       |
 
 ---
 
-## Daftar Periksa Pra-Penerbangan
+## Checklist Sebelum Perjalanan
 
 <Checklist
-  title="Sebelum Terbang"
-  description="Jangan lupa ini"
+  title="Before You Fly"
+  description="Don't forget these"
   persistKey="airport-checklist"
   items={[
     {
       id: "passport",
-      label: "Paspor (validitas 6+ bulan)",
-      description: "Periksa tanggal kedaluwarsa",
+      label: "Passport (6+ months validity)",
+      description: "Check expiry date",
       required: true,
-      category: "dokumen",
+      category: "documents",
     },
     {
       id: "visa",
-      label: "Kelayakan visa atau VOA",
-      description: "Tahu jenis masuk Anda",
+      label: "Visa or VOA eligibility",
+      description: "Know your entry type",
       required: true,
-      category: "dokumen",
+      category: "documents",
     },
     {
       id: "return",
-      label: "Tiket pulang/onward",
-      description: "Mungkin diperiksa",
+      label: "Return/onward ticket",
+      description: "May be checked",
       required: true,
-      category: "perjalanan",
+      category: "travel",
     },
     {
       id: "accommodation",
-      label: "Alamat hotel",
-      description: "Untuk pertanyaan imigrasi",
+      label: "Hotel address",
+      description: "For immigration questions",
       required: true,
-      category: "perjalanan",
+      category: "travel",
     },
     {
       id: "cash",
-      label: "Tunai (IDR atau USD)",
-      description: "Untuk VOA jika diperlukan",
+      label: "Cash (IDR or USD)",
+      description: "For VOA if needed",
       required: true,
-      category: "uang",
+      category: "money",
     },
     {
       id: "cards",
-      label: "Kartu kredit/debit",
-      description: "Beritahu bank tentang perjalanan",
+      label: "Credit/debit cards",
+      description: "Notify bank of travel",
       required: false,
-      category: "uang",
+      category: "money",
     },
   ]}
   categories={[
-    { id: "dokumen", label: "Dokumen", color: "blue" },
-    { id: "perjalanan", label: "Perjalanan", color: "green" },
-    { id: "uang", label: "Uang", color: "amber" },
+    { id: "documents", label: "Documents", color: "blue" },
+    { id: "travel", label: "Travel", color: "green" },
+    { id: "money", label: "Money", color: "amber" },
   ]}
   showProgress={true}
 />
@@ -461,15 +468,21 @@ Hitung dengan hati-hati untuk menghindari kejutan!
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Bandara Indonesia, imigrasi, bea cukai, bandara Bali, bandara Jakarta, VOA"
-  placeholder="Tanya tentang prosedur bandara..."
+  context="Indonesia airport, immigration, customs, Bali airport, Jakarta airport, VOA"
+  placeholder="Ask about airport procedures..."
   suggestedQuestions={[
-    "Berapa lama proses imigrasi?",
-    "Apakah saya bisa bayar VOA dengan kartu kredit?",
-    "Bagaimana jika saya terlambat visa?",
-    "Di mana saya mendapatkan kartu SIM?",
+    "How long does immigration take?",
+    "Can I pay VOA with credit card?",
+    "What if I'm overstaying?",
+    "Where do I get a SIM card?",
   ]}
 />
+
+<InfoCard variant="tip" title="Need a visa before you fly?">
+
+Pengajuan visa, perpanjangan, dan dokumen yang terkait dengannya merupakan bagian dari layanan visa kami. [Lihat layanan visa dan KITAS kami](/services/visa).
+
+</InfoCard>
 
 ---
 

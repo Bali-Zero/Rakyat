@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/property-investment-guide"
 ogImage: "/static/insights/property/property-investment.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "c1da98f9bd7cd74d9fea1ce321514a266b007aafce142ecbdac1be535257574d"
+source_sha256: "b753efc1da49fff1aea8f90b9737fce29881476bd9c2af495827cd1aa8eb11a2"
 ---
 
 import {
@@ -87,72 +87,87 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Investasi Properti di Indonesia 2026: Panduan Lengkap bagi Orang Asing
+# Investasi Properti di Indonesia 2026: Panduan Lengkap bagi Warga Negara Asing
 
 <ConfidenceMeter
   level="high"
   lastUpdated="2026-01"
-  source="Hukum Pertanahan, Regulasi BPN"
+  source="Land Law, BPN Regulations"
 />
 
-Investasi properti di Indonesia menarik namun kompleks bagi orang asing. Memahami apa yang dapat Anda miliki secara legal sangatlah penting sebelum berinvestasi.
+Investasi properti di Indonesia menarik tetapi kompleks bagi warga negara asing. Memahami apa yang secara hukum dapat Anda miliki sangat penting sebelum berinvestasi.
+
+<InfoCard
+  variant="danger"
+  title="2026 Regulatory Alert: Rice Field Criminalization"
+>
+
+  Sejak Maret 2026, pembangunan di atas lahan pertanian pangan berkelanjutan
+  (LP2B) kini merupakan tindak pidana berdasarkan **Bali Perda 4/2026**.
+  Investor harus melakukan audit zonasi yang ketat untuk memastikan tanah mereka
+  tidak diklasifikasikan sebagai "Green Zone" atau sawah yang dilindungi.
+  Penggunaan perjanjian nominee untuk menghindari pembatasan ini kini membawa
+  risiko hukum dan pidana yang signifikan. [Baca laporan lengkap mengenai
+  Kriminalisasi Sawah di Bali
+  →](/business/bali-rice-field-conversion-criminalization-perda-4-2026)
+</InfoCard>
 
 ## Aturan Dasar
 
-<InfoCard variant="warning" title="Orang Asing Tidak Dapat Memiliki Tanah">
+<InfoCard variant="warning" title="Foreigners Cannot Own Land">
 
-  Hukum Indonesia (UUPA 1960) melarang orang asing untuk memiliki tanah secara
-  mutlak dengan **Hak Milik** (freehold). Namun, terdapat alternatif hukum yang
-  memberikan berbagai tingkat kepemilikan dan kendali.
+  Hukum Indonesia (UUPA 1960) melarang warga negara asing memiliki tanah secara
+  penuh dengan **Hak Milik**. Namun, terdapat alternatif legal yang memberikan
+  tingkat kepemilikan dan kendali yang beragam.
 </InfoCard>
 
 ---
 
-## Apa yang Bisa Dimiliki Orang Asing?
+## Apa yang Dapat Dimiliki Warga Negara Asing?
 
 <DecisionTree
-  title="Pilihan Kepemilikan Properti"
-  description="Temukan apa yang dapat Anda miliki secara legal"
+  title="Property Ownership Options"
+  description="Find what you can legally own"
   nodes={[
     {
       id: "start",
-      question: "Jenis properti apa yang Anda minati?",
+      question: "What type of property interests you?",
       options: [
-        { label: "Tanah dengan bangunan (rumah/vila)", next: "land" },
-        { label: "Apartemen/kondominium", next: "apartment" },
-        { label: "Properti komersial", next: "commercial" },
+        { label: "Land with building (house/villa)", next: "land" },
+        { label: "Apartment/condominium", next: "apartment" },
+        { label: "Commercial property", next: "commercial" },
       ],
     },
     {
       id: "land",
-      question: "Bagaimana Anda ingin menyusun kepemilikan?",
+      question: "How do you want to structure ownership?",
       options: [
-        { label: "Nama pribadi", next: "personal-land" },
-        { label: "Melalui perusahaan", next: "company-land" },
+        { label: "Personal name", next: "personal-land" },
+        { label: "Through company", next: "company-land" },
       ],
     },
     {
       id: "apartment",
-      question: "Jenis apartemen apa?",
+      question: "What type of apartment?",
       options: [
         { label: "Strata title (HGB Strata)", next: "strata" },
-        { label: "Apartemen sewa (Leasehold)", next: "lease-apt" },
+        { label: "Leasehold apartment", next: "lease-apt" },
       ],
     },
     {
       id: "commercial",
       result: {
-        title: "Properti Komersial PT PMA",
+        title: "PT PMA Commercial Property",
         description:
-          "Properti komersial biasanya diperoleh melalui PT PMA dengan hak HGB (Hak Guna Bangunan). Bisa mencakup kantor, retail, hotel, pabrik.",
+          "Commercial property typically acquired through PT PMA with HGB (Building Rights). Can include offices, retail, hotels, factories.",
       },
     },
     {
       id: "personal-land",
       result: {
-        title: "Hak Pakai",
+        title: "Hak Pakai (Right to Use)",
         description:
-          "Orang asing dengan izin tinggal yang valid (KITAS/KITAP) dapat memegang hak Hak Pakai untuk properti hunian. Maksimal 30 tahun, dapat diperpanjang hingga total 80 tahun.",
+          "Foreigners with valid residence permit (KITAS/KITAP) can hold Hak Pakai title for residential property. Maximum 30 years, extendable to 80 years total.",
       },
     },
     {
@@ -160,7 +175,7 @@ Investasi properti di Indonesia menarik namun kompleks bagi orang asing. Memaham
       result: {
         title: "PT PMA + HGB",
         description:
-          "Perusahaan Anda (PT PMA) dapat memegang HGB (Hak Guna Bangunan) selama 30 tahun, dapat diperpanjang hingga 80 tahun. Bagus untuk properti investasi, namun biaya pendiriannya lebih tinggi.",
+          "Your company (PT PMA) can hold HGB (Building Rights) for 30 years, extendable to 80 years. Good for investment properties, but higher setup costs.",
       },
     },
     {
@@ -168,15 +183,15 @@ Investasi properti di Indonesia menarik namun kompleks bagi orang asing. Memaham
       result: {
         title: "Hak Milik Satuan Rumah Susun",
         description:
-          "Orang asing dengan KITAS/KITAP dapat memiliki apartemen strata title di gedung-gedung yang ditentukan. Kepemilikan penuh atas unit, kepemilikan bersama atas area publik.",
+          "Foreigners with KITAS/KITAP can own strata title apartments in designated buildings. Full ownership of the unit, shared ownership of common areas.",
       },
     },
     {
       id: "lease-apt",
       result: {
-        title: "Apartemen Sewa (Leasehold)",
+        title: "Leasehold Apartment",
         description:
-          "Tidak memerlukan KITAS. Perjanjian sewa memberi Anda hak penggunaan eksklusif selama masa sewa. Tidak ada pengalihan kepemilikan, namun lebih mudah diatur.",
+          "No KITAS required. Lease agreement gives you exclusive use rights for the lease term. No ownership transfer, but simpler to arrange.",
       },
     },
   ]}
@@ -184,51 +199,51 @@ Investasi properti di Indonesia menarik namun kompleks bagi orang asing. Memaham
 
 ---
 
-## Perbandingan Jenis Kepemilikan
+## Perbandingan Jenis Hak
 
 <ComparisonTable
-  title="Perbandingan Hak Properti"
-  description="Memahami berbagai jenis kepemilikan"
+  title="Property Rights Comparison"
+  description="Understanding different ownership types"
   items={[
     {
       name: "Hak Milik",
-      subtitle: "Freehold - Hanya untuk WNI",
+      subtitle: "Freehold - Indonesians only",
       values: {
-        Foreigners: "Tidak diperbolehkan",
-        Duration: "Selamanya",
-        Transfer: "Jual beli penuh",
-        Inheritance: "Ya",
+        Foreigners: "Not allowed",
+        Duration: "Perpetual",
+        Transfer: "Full sale",
+        Inheritance: "Yes",
       },
     },
     {
       name: "Hak Pakai",
-      subtitle: "Hak untuk Menggunakan",
+      subtitle: "Right to Use",
       values: {
-        Foreigners: "Ya (dengan KITAS/KITAP)",
-        Duration: "30+20+30 tahun",
-        Transfer: "Terbatas",
-        Inheritance: "Ya (jika ahli waris memenuhi syarat)",
+        Foreigners: "Yes (with KITAS/KITAP)",
+        Duration: "30+20+30 years",
+        Transfer: "Limited",
+        Inheritance: "Yes (if heir eligible)",
       },
       highlight: true,
     },
     {
       name: "HGB",
-      subtitle: "Hak Guna Bangunan",
+      subtitle: "Building Rights",
       values: {
-        Foreigners: "Melalui PT PMA",
-        Duration: "30+20+30 tahun",
-        Transfer: "Penjualan perusahaan",
-        Inheritance: "Melalui saham perusahaan",
+        Foreigners: "Via PT PMA",
+        Duration: "30+20+30 years",
+        Transfer: "Company sale",
+        Inheritance: "Via company shares",
       },
     },
     {
       name: "Leasehold",
-      subtitle: "Perjanjian Sewa",
+      subtitle: "Lease agreement",
       values: {
-        Foreigners: "Ya (tidak butuh KITAS)",
-        Duration: "Negosiasi (10-99 tahun)",
-        Transfer: "Sesuai perjanjian",
-        Inheritance: "Sesuai perjanjian",
+        Foreigners: "Yes (no KITAS needed)",
+        Duration: "Negotiated (10-99 years)",
+        Transfer: "Per agreement",
+        Inheritance: "Per agreement",
       },
     },
   ]}
@@ -238,92 +253,93 @@ Investasi properti di Indonesia menarik namun kompleks bagi orang asing. Memaham
 
 ## Hak Pakai untuk Hunian
 
-Cara paling langsung bagi orang asing untuk memiliki properti hunian:
+Cara paling langsung bagi warga negara asing untuk memiliki properti hunian:
 
 ### Persyaratan
 
-- KITAS atau KITAP yang valid
-- Properti di area yang ditentukan
+- KITAS atau KITAP yang masih berlaku
+- Properti berada di kawasan yang ditetapkan
 - Hanya untuk penggunaan hunian
-- Persyaratan nilai minimum di beberapa area
+- Persyaratan nilai minimum di beberapa wilayah
 
-### Durasi
+### Jangka Waktu
 
 - **Awal**: 30 tahun
 - **Perpanjangan pertama**: 20 tahun
 - **Perpanjangan kedua**: 30 tahun
-- **Total**: maksimal 80 tahun
+- **Total**: maksimum 80 tahun
 
-<InfoCard variant="note" title="Perpanjangan Tidak Otomatis">
+<InfoCard variant="note" title="Extension Not Automatic">
 
-  Perpanjangan harus diajukan sebelum masa berlaku habis. Tidak ada jaminan
-  perpanjangan - itu tergantung pada kelayakan dan kepatuhan yang berkelanjutan.
+  Perpanjangan harus diajukan sebelum masa berlaku berakhir. Tidak ada jaminan
+  perpanjangan—hal tersebut bergantung pada kelayakan dan kepatuhan yang
+  berkelanjutan.
 </InfoCard>
 
-### Apa yang Terjadi Saat Anda Pergi?
+### Apa yang Terjadi Ketika Anda Meninggalkan Indonesia?
 
-Jika KITAS/KITAP Anda habis masa berlakunya:
+Jika KITAS/KITAP Anda berakhir:
 
-1. Harus mengalihkan properti dalam waktu 1 tahun
+1. Properti harus dialihkan dalam waktu 1 tahun
 2. Jual kepada pembeli yang memenuhi syarat
-3. Konversi ke pasangan WNI (jika berlaku)
-4. Risiko penyitaan jika tidak dialihkan
+3. Alihkan kepada pasangan warga negara Indonesia (jika berlaku)
+4. Berisiko disita apabila tidak dialihkan
 
 ---
 
-## Kepemilikan Properti PT PMA
+## Kepemilikan Properti melalui PT PMA
 
 Menggunakan perusahaan untuk memegang properti:
 
 ### Keuntungan
 
 - Dapat memiliki beberapa properti
-- Bisa untuk komersial dan hunian
-- Lebih mudah dialihkan (jual saham perusahaan)
-- Warisan melalui pengalihan saham
-- Dapat menghasilkan pendapatan sewa sebagai bisnis
+- Properti komersial dan hunian dimungkinkan
+- Lebih mudah dialihkan (menjual saham perusahaan)
+- Pewarisan melalui pengalihan saham
+- Dapat menghasilkan pendapatan sewa sebagai usaha
 
 ### Kekurangan
 
-- Biaya pendirian perusahaan (IDR 100jt+)
+- Biaya pendirian perusahaan (IDR 100M+)
 - Kepatuhan tahunan (pajak, pelaporan)
-- Pajak properti + pajak perusahaan
+- Pajak properti + pajak badan
 - Persyaratan investasi minimum
-- Struktur yang lebih kompleks
+- Struktur lebih kompleks
 
-### Terbaik Untuk
+### Paling Sesuai Untuk
 
-- Memiliki banyak properti
-- Fokus pada investasi/penyewaan
+- Beberapa properti
+- Fokus investasi/penyewaan
 - Properti komersial
 - Perencanaan jangka panjang
 
 ---
 
-## Penjelasan Leasehold (Sewa Guna)
+## Penjelasan Leasehold
 
-Opsi termudah bagi orang asing:
+Opsi paling sederhana bagi warga negara asing:
 
 ### Cara Kerja Leasehold
 
-1. Pemilik WNI tetap memegang hak milik (Hak Milik)
-2. Anda mendapatkan hak penggunaan eksklusif
+1. Pemilik Indonesia tetap memegang hak (Hak Milik)
+2. Anda memperoleh hak penggunaan eksklusif
 3. Sewa didaftarkan di kantor pertanahan
-4. Durasi: biasanya 25-30 tahun
+4. Jangka waktu: biasanya 25-30 tahun
 
-### Ketentuan Sewa yang Perlu Dinegosiasikan
+### Ketentuan Leasehold yang Perlu Dinegosiasikan
 
-- **Durasi**: Semakin lama semakin baik
-- **Perpanjangan**: Ketentuan pembaruan yang disepakati sebelumnya
-- **Hak membangun**: Bisakah Anda membangun/merenovasi?
-- **Hak pengalihan**: Bisakah Anda menjual hak sewa tersebut?
-- **Warisan**: Apa yang terjadi jika Anda meninggal dunia?
+- **Jangka waktu**: Semakin panjang semakin baik
+- **Perpanjangan**: Ketentuan perpanjangan yang disepakati sebelumnya
+- **Hak membangun**: Apakah Anda dapat membangun/merenovasi?
+- **Hak pengalihan**: Apakah Anda dapat menjual hak sewa?
+- **Pewarisan**: Apa yang terjadi jika Anda meninggal?
 
-<InfoCard variant="warning" title="Risiko Leasehold">
+<InfoCard variant="warning" title="Leasehold Risks">
 
-  - Anda tidak memiliki tanah - Sengketa dengan pemilik tanah mungkin terjadi -
-  Perpanjangan tidak dijamin - Nilai menurun seiring pendeknya sisa masa sewa -
-  Bank mungkin tidak menerima sebagai agunan
+  - Anda tidak memiliki tanahnya - Sengketa dengan pemilik tanah mungkin terjadi
+  - Perpanjangan tidak dijamin - Nilai menurun seiring sisa masa sewa berkurang
+  - Bank mungkin tidak menerimanya sebagai agunan
 </InfoCard>
 
 ---
@@ -331,72 +347,72 @@ Opsi termudah bagi orang asing:
 ## Daftar Periksa Pembelian Properti
 
 <Checklist
-  title="Uji Tuntas Pembelian Properti"
-  description="Verifikasi sebelum membeli"
+  title="Property Purchase Due Diligence"
+  description="Verify before buying"
   persistKey="due-diligence-indonesia"
   items={[
     {
       id: "title",
-      label: "Verifikasi sertifikat tanah",
-      description: "Cek di BPN (Kantor Pertanahan)",
+      label: "Verify land title (Sertifikat)",
+      description: "Check at BPN (Land Office)",
       required: true,
       category: "legal",
     },
     {
       id: "ownership",
-      label: "Konfirmasi penjual adalah pemilik",
-      description: "Nama sesuai dengan sertifikat",
+      label: "Confirm seller is owner",
+      description: "Name matches certificate",
       required: true,
       category: "legal",
     },
     {
       id: "encumbrance",
-      label: "Cek beban atau sengketa",
-      description: "Hipotek, sengketa, klaim",
+      label: "Check for encumbrances",
+      description: "Mortgages, disputes, claims",
       required: true,
       category: "legal",
     },
     {
       id: "zoning",
-      label: "Verifikasi zonasi/tata ruang",
-      description: "Sesuai dengan rencana penggunaan Anda",
+      label: "Verify zoning/land use",
+      description: "Matches your intended use",
       required: true,
       category: "planning",
     },
     {
       id: "building",
-      label: "Cek izin bangunan",
-      description: "IMB/PBG untuk struktur yang ada",
+      label: "Check building permits",
+      description: "IMB/PBG for existing structures",
       required: true,
       category: "planning",
     },
     {
       id: "tax",
-      label: "Konfirmasi pajak sudah dibayar",
-      description: "Pajak Bumi dan Bangunan (PBB) lancar",
+      label: "Confirm taxes paid",
+      description: "PBB (land tax) current",
       required: true,
       category: "tax",
     },
     {
       id: "survey",
-      label: "Survei fisik",
-      description: "Batas-batas sesuai dengan sertifikat",
+      label: "Physical survey",
+      description: "Boundaries match certificate",
       required: true,
       category: "physical",
     },
     {
       id: "access",
-      label: "Hak akses",
-      description: "Akses jalan, hak melintas",
+      label: "Access rights",
+      description: "Road access, easements",
       required: true,
       category: "physical",
     },
   ]}
   categories={[
     { id: "legal", label: "Legal", color: "blue" },
-    { id: "planning", label: "Tata Ruang", color: "green" },
-    { id: "tax", label: "Pajak", color: "amber" },
-    { id: "physical", label: "Fisik", color: "purple" },
+    { id: "planning", label: "Planning", color: "green" },
+    { id: "tax", label: "Tax", color: "amber" },
+    { id: "physical", label: "Physical", color: "purple" },
   ]}
   showProgress={true}
 />
@@ -405,21 +421,21 @@ Opsi termudah bagi orang asing:
 
 ## Biaya dan Pajak
 
-### Biaya Akuisisi
+### Biaya Perolehan
 
-| Biaya                    | Tarif                    | Dibayar Oleh     |
-| ------------------------ | ------------------------ | ---------------- |
-| BPHTB (Pajak pengalihan) | 5% dari nilai kena pajak | Pembeli          |
-| PPh (Pajak penjual)      | 2,5% dari transaksi      | Penjual          |
-| Biaya Notaris            | 0,5-1%                   | Biasanya pembeli |
-| Registrasi BPN           | ~IDR 1jt                 | Pembeli          |
+| Biaya                    | Tarif               | Dibayar Oleh    |
+| ------------------------ | ------------------- | --------------- |
+| BPHTB (Pajak pengalihan) | 5% dari nilai kena pajak | Pembeli     |
+| PPh (Pajak penghasilan penjual) | 2,5% dari transaksi | Penjual   |
+| Biaya Notaris            | 0,5-1%              | Biasanya pembeli |
+| Pendaftaran kantor pertanahan | ~IDR 1M         | Pembeli         |
 
 ### Biaya Berkelanjutan
 
-| Pajak                     | Tarif         | Frekuensi      |
-| ------------------------- | ------------- | -------------- |
-| PBB (Pajak bumi/bangunan) | 0,1-0,3%      | Tahunan        |
-| Pajak pendapatan sewa     | 10% dari sewa | Jika disewakan |
+| Pajak                   | Tarif          | Frekuensi    |
+| ----------------------- | -------------- | ------------ |
+| PBB (Pajak tanah/bangunan) | 0,1-0,3%    | Tahunan      |
+| Pajak pendapatan sewa   | 10% dari sewa  | Jika disewakan |
 
 ---
 
@@ -428,20 +444,20 @@ Opsi termudah bagi orang asing:
 ### Bali
 
 - Permintaan tinggi, harga premium
-- Pasar sewa yang kuat
-- Dominasi leasehold
-- Pembatasan area wisata
+- Pasar sewa kuat
+- Leasehold dominan
+- Pembatasan kawasan wisata
 
 ### Jakarta
 
 - Apartemen lebih mudah diakses
-- Pasar strata title yang kuat
+- Pasar strata title kuat
 - Fokus bisnis
 - Infrastruktur lebih baik
 
-### Area Lainnya
+### Wilayah Lain
 
-- Lombok (sedang berkembang)
+- Lombok (berkembang)
 - Surabaya (komersial)
 - Bandung (hunian)
 - Bintan (resor)
@@ -450,27 +466,35 @@ Opsi termudah bagi orang asing:
 
 ## Kesalahan Umum yang Harus Dihindari
 
-<InfoCard variant="error" title="Kesalahan Berbahaya">
-  1. **Pengaturan Nominee** - Menggunakan nama WNI untuk memegang hak milik
-  adalah ILEGAL 2. **Pelaporan pajak rendah** - Melaporkan harga lebih rendah
-  menciptakan masalah 3. **Melewatkan uji tuntas** - Masalah sertifikat sering
-  terjadi 4. **Perjanjian lisan** - Semua harus tertulis 5. **Mengabaikan masa
-  berlaku** - Gagal memperpanjang hak tepat waktu 6. **Tanpa tinjauan hukum** -
-  Selalu gunakan pengacara properti
+<InfoCard variant="error" title="Dangerous Mistakes">
+  1. **Pengaturan nominee** - Menggunakan nama warga negara Indonesia untuk
+  memegang hak adalah ILEGAL 2. **Membayar pajak lebih rendah** - Melaporkan
+  harga yang lebih rendah menimbulkan masalah 3. **Melewatkan due diligence** -
+  Masalah hak atas tanah umum terjadi 4. **Perjanjian lisan** - Semua harus
+  dibuat secara tertulis 5. **Mengabaikan masa berlaku** - Gagal memperpanjang
+  hak tepat waktu 6. **Tanpa peninjauan hukum** - Selalu gunakan pengacara
+  properti
 </InfoCard>
 
 ---
 
+<InfoCard variant="tip" title="Want the property checked before you invest?">
+
+Pemeriksaan sertifikat tanah, struktur kepemilikan asing, dan nasihat investasi
+merupakan bagian dari layanan properti kami. [Lihat layanan properti kami](/services/property).
+
+</InfoCard>
+
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Investasi properti Indonesia, kepemilikan asing, Hak Pakai, leasehold, real estat"
-  placeholder="Tanyakan tentang investasi properti..."
+  context="Property investment Indonesia, foreign ownership, Hak Pakai, leasehold, real estate"
+  placeholder="Ask about property investment..."
   suggestedQuestions={[
-    "Bisakah saya mendapatkan KPR sebagai orang asing?",
-    "Bagaimana dengan membeli melalui pasangan WNI?",
-    "Apakah properti investasi yang bagus di Bali?",
-    "Bagaimana cara menjual properti saya nanti?",
+    "Can I get a mortgage as a foreigner?",
+    "What about buying through an Indonesian spouse?",
+    "Is property a good investment in Bali?",
+    "How do I sell my property later?",
   ]}
 />
 
@@ -481,4 +505,4 @@ Opsi termudah bagi orang asing:
 - [Leasehold vs Freehold](/insights/property/leasehold-vs-freehold)
 - [Membeli Apartemen di Indonesia](/insights/property/buying-apartment-indonesia)
 - [Aturan Kepemilikan Tanah](/insights/property/land-ownership-indonesia)
-- [Perpajakan Pendapatan Sewa](/insights/property/rental-income-tax)
+- [Pajak Pendapatan Sewa](/insights/property/rental-income-tax)
