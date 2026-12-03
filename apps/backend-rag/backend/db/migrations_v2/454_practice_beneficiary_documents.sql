@@ -16,3 +16,14 @@ BEGIN
         GRANT SELECT ON practice_beneficiary_documents TO nuzantara_readonly;
     END IF;
 END $$;
+
+-- === ROLLBACK ===
+-- Keep existing audit evidence when rolling back an application release.
+LOCK TABLE practice_beneficiary_documents IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM practice_beneficiary_documents) THEN
+        RAISE EXCEPTION 'Reviewed document links exist; preserve them before rolling back';
+    END IF;
+END $$;
+DROP TABLE practice_beneficiary_documents;

@@ -11,6 +11,7 @@ import asyncpg
 import pytest
 from fastapi import HTTPException
 
+from backend.db.migration_base import split_migration_sql
 from backend.services.accounting.matcher import confirmed_company, statement_sender
 from backend.services.accounting.practice_payer import corporate_payments
 from backend.services.crm.practice_supporting_documents import (
@@ -59,7 +60,12 @@ async def test_link_exact_reviewed_file_without_changing_billing_or_workflow():
         migration = (
             Path(__file__).parents[2] / "db/migrations_v2/454_practice_beneficiary_documents.sql"
         )
-        await pool.execute(migration.read_text())
+        forward, rollback = split_migration_sql(migration.read_text())
+        assert rollback
+        await pool.execute(forward)
+        await pool.execute(rollback)
+        assert not await available(pool)
+        await pool.execute(forward)
         assert await available(pool)
 
         async def attach(client_id):
@@ -71,6 +77,8 @@ async def test_link_exact_reviewed_file_without_changing_billing_or_workflow():
         assert refused.value.status_code == 409
         await asyncio.gather(attach(2), attach(2))
         assert await pool.fetchval("SELECT count(*) FROM practice_beneficiary_documents") == 1
+        with pytest.raises(asyncpg.RaiseError, match="Reviewed document links exist"):
+            await pool.execute(rollback)
         (linked,) = await personal_documents(pool, 3)
         assert (linked["document_id"], linked["client_id"]) == (4, 2)
         before = await pool.fetchrow(
