@@ -13,6 +13,21 @@ import {
 } from "./tree";
 
 describe("tree.ts — interview registry only", () => {
+  it("asks about the sponsor without assuming a family relationship outside the family interview", () => {
+    const question = QUESTIONS.family_sponsor_confirmed;
+    for (const category of ["other", "invest"]) {
+      expect(treeRegistry.questionPromptI18nKey(question, { category })).toBe(
+        "q.family_sponsor_confirmed.general",
+      );
+    }
+    expect(
+      treeRegistry.questionPromptI18nKey(question, { category: "family" }),
+    ).toBe(question.i18nKey);
+    expect(treeRegistry.questionPromptI18nKey(question, {})).toBe(
+      question.i18nKey,
+    );
+  });
+
   it("exports no frontend visa catalog or volatile display facts", () => {
     expect("MOCK_CATALOG" in treeRegistry).toBe(false);
     expect("MockVisaCard" in treeRegistry).toBe(false);

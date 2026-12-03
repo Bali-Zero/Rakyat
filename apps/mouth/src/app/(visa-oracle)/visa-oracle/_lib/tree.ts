@@ -1845,6 +1845,13 @@ export function questionPromptI18nKey(
   facts: OracleFacts,
 ): string {
   if (
+    question.id === "family_sponsor_confirmed" &&
+    facts.category &&
+    facts.category !== "family"
+  ) {
+    return "q.family_sponsor_confirmed.general";
+  }
+  if (
     question.id === "wants_onshore_conversion" &&
     facts.in_indonesia === "no"
   ) {

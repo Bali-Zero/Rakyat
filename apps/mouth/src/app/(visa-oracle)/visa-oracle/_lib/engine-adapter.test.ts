@@ -3707,6 +3707,28 @@ describe("isSecondHomeStudioOnly (D23 B-STUDIO)", () => {
 // Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, N1-N3): `notices[]` was wired
 // to the wire and dark in the UI — this pins the render.
 describe("notices render as named conditions (slice A2)", () => {
+  it("keeps a non-family sponsor disclosure about sponsorship and preserves the family permit explanation", () => {
+    const response = makeVisaOracleResponse("NO_SUPPORTED_PATH");
+    const code = "DISCLOSED_AMBIGUOUS_SPONSOR_CONDITION";
+    response.decision.notices = [{ code, rule_ids: [], source_refs: [] }];
+
+    const result = buildEngineOutcome(response, {
+      facts: { category: "other" },
+    });
+    expect(result.state).toBe("NO_SUPPORTED_PATH");
+    expect(result.conditions).toHaveLength(1);
+    expect(result.conditions[0].code).toBe(code);
+    expect(result.conditions[0].message.en).toContain("sponsorship");
+    expect(result.conditions[0].message.id).toContain("penjamin");
+    expect(result.conditions[0].message.en).not.toContain("stay permit");
+    expect(result.conditions[0].message.id).not.toContain("izin tinggal");
+
+    const family = buildEngineOutcome(response, {
+      facts: { category: "family" },
+    });
+    expect(family.conditions[0].message).toEqual(NOTICE_CONDITION_COPY[code]);
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     emitVisaOracleTelemetry.mockReset();

@@ -1475,7 +1475,7 @@ function secondHomeBasisClearsThreshold(facts: OracleFacts): boolean {
         : facts.category === "second_home"
           ? facts.secondhome_basis
           : undefined;
-    if (basis === "property") {
+  if (basis === "property") {
     if (facts.secondhome_property_title !== "completed_strata") {
       return false;
     }
@@ -2048,8 +2048,7 @@ function secondHomeStudioReviewReason(
     return undefined;
   }
   if (
-    facts.secondhome_property_title ===
-    "non_qualifying_leasehold_villa_offplan"
+    facts.secondhome_property_title === "non_qualifying_leasehold_villa_offplan"
   ) {
     return SECOND_HOME_PROPERTY_TITLE_STUDIO_COPY.non_qualifying;
   }
@@ -2360,8 +2359,17 @@ function condition(
   code: string,
   sourceIds: readonly string[],
   trustedIds: ReadonlySet<string>,
+  facts?: OracleFacts,
 ): OutcomeReason {
-  const message = ownCopy(NOTICE_CONDITION_COPY, code);
+  const message =
+    code === "DISCLOSED_AMBIGUOUS_SPONSOR_CONDITION" &&
+    facts?.category &&
+    facts.category !== "family"
+      ? text(
+          "Your sponsorship details are still unclear. A Bali Zero advisor can help you confirm them.",
+          "Rincian penjamin Anda masih belum jelas. Konsultan Bali Zero dapat membantu Anda mengonfirmasinya.",
+        )
+      : ownCopy(NOTICE_CONDITION_COPY, code);
   if (message === undefined) {
     if (process.env.NODE_ENV !== "production") {
       throw new VisaOracleResponseError("RESPONSE_INVARIANT");
@@ -3067,7 +3075,7 @@ function buildValidatedOutcome(
     })
     .map((item) => {
       requireReviewHoldRefs(item.source_refs);
-      return condition(item.code, item.source_refs, trustedIds);
+      return condition(item.code, item.source_refs, trustedIds, options.facts);
     });
 
   const hasE33E = response.display.candidates.some(
