@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { FOCUS } from "@/components/workspace/r19";
 import type {
   ClientLeadsTo,
   ClientLeadsToRow,
@@ -43,6 +44,13 @@ describe("groupServicesByCompany", () => {
       groupServicesByCompany([z, a, same]).map((group) => group.company),
     ).toEqual([same.company, a.company, z.company]);
   });
+  it("sorts companies by name when ids run in reverse", () => {
+    const alpha = { ...row, company: { id: 2, name: "Zz alpha" } };
+    const beta = { ...row, company: { id: 1, name: "Zz beta" } };
+    expect(
+      groupServicesByCompany([beta, alpha]).map((group) => group.company),
+    ).toEqual([alpha.company, beta.company]);
+  });
   it("groups rows without a company together", () => {
     const other = { ...row, state: "unclear" as const };
     expect(groupServicesByCompany([row, other])).toEqual([
@@ -51,6 +59,99 @@ describe("groupServicesByCompany", () => {
   });
 });
 describe("ServicesStillNeeded", () => {
+  it("uses headings only for drawn rows", () => {
+    render(
+      <ServicesStillNeeded
+        n={1}
+        read={read([
+          row,
+          { ...row, state: "covered", company: { id: 1, name: "Zz company" } },
+        ])}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "Zz company" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "No company recorded" }),
+    ).toBeNull();
+  });
+  it("omits frequency for a non-periodic row with a period", () => {
+    render(
+      <ServicesStillNeeded n={1} read={read([{ ...row, period: "year" }])} />,
+    );
+    expect(screen.queryByText(/Every /)).toBeNull();
+  });
+  it("renders company group headings at level 3", () => {
+    render(
+      <ServicesStillNeeded
+        n={1}
+        read={read([{ ...row, company: { id: 1, name: "Zz company" } }, row])}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Zz company" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No company recorded" }),
+    ).toBeInTheDocument();
+  });
+  it("uses no copper class on section buttons", () => {
+    const data = read([
+      {
+        ...row,
+        has: [
+          {
+            practice_id: 3,
+            type_name: "Zz existing",
+            completed: false,
+            company_id: null,
+            created_at: "2026-11-12",
+          },
+        ],
+      },
+    ]);
+    data.practices.push({
+      id: 9,
+      type: { code: null, name: "Zz pending" },
+      completed: false,
+      company: null,
+      unanswered: 1,
+      suggested: 0,
+    });
+    render(<ServicesStillNeeded n={1} read={data} />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.length).toBeGreaterThan(0);
+    // The shared focus ring is the one place copper is allowed on a control.
+    for (const button of buttons)
+      expect(button.className.replace(FOCUS, "")).not.toContain("copper");
+  });
+  it.each([
+    [false, 1, "1 service is already covered by a practice of this client."],
+    [false, 2, "2 services are already covered by practices of this client."],
+    [true, 1, "1 more is already covered by a practice of this client."],
+    [true, 2, "2 more are already covered by practices of this client."],
+  ])(
+    "uses the covered wording for drawn=%s and count=%s",
+    (drawn, count, wording) => {
+      const data = read([
+        ...(drawn ? [row] : []),
+        ...Array.from({ length: count }, (_, i) => ({
+          ...row,
+          state: "covered" as const,
+          to: { key: `zz-covered-${i}`, label: "Zz covered" },
+        })),
+      ]);
+      data.practices.push({
+        id: 9,
+        type: { code: null, name: "Zz pending" },
+        completed: false,
+        company: null,
+        unanswered: 1,
+        suggested: 0,
+      });
+      render(<ServicesStillNeeded n={1} read={data} />);
+      expect(screen.getByText(wording, { exact: true })).toBeInTheDocument();
+    },
+  );
   it("shows reason and timing when practices share a link", () => {
     render(
       <ServicesStillNeeded
@@ -308,7 +409,12 @@ describe("ServicesStillNeeded", () => {
         n={1}
         read={read([
           { ...row, state: "periodic", period: "quarter" },
-          { ...row, state: "unclear", one_per: "case" },
+          {
+            ...row,
+            state: "unclear",
+            one_per: "case",
+            to: { key: "zz-other", label: "Zz other service" },
+          },
         ])}
       />,
     );
@@ -334,7 +440,7 @@ describe("ServicesStillNeeded", () => {
     });
     render(<ServicesStillNeeded n={1} read={data} />);
     for (const text of [
-      "1 more is already covered by a practice of this client.",
+      "1 service is already covered by a practice of this client.",
       "Answers that could change this list",
       "A service is suggested only once its questions are answered.",
     ])

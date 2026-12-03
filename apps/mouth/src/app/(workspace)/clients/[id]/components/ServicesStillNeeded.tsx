@@ -68,7 +68,7 @@ export function ServicesStillNeeded({
   const button = (id: number, label: string) => (
     <button
       type="button"
-      className={`${FOCUS} text-[var(--bz-copper-text)] underline`}
+      className={`${FOCUS} underline underline-offset-4 hover:text-[var(--tx-pure)]`}
       onClick={() => router.push(`/process/${id}`)}
       aria-label={`Go to ${label}`}
     >
@@ -175,9 +175,13 @@ export function ServicesStillNeeded({
         ))}
         {covered > 0 && (
           <p className="text-sm text-[var(--tx-secondary)]">
-            {covered === 1
-              ? "1 more is already covered by a practice of this client."
-              : `${covered} more are already covered by practices of this client.`}
+            {rows.length === 0
+              ? covered === 1
+                ? "1 service is already covered by a practice of this client."
+                : `${covered} services are already covered by practices of this client.`
+              : covered === 1
+                ? "1 more is already covered by a practice of this client."
+                : `${covered} more are already covered by practices of this client.`}
           </p>
         )}
         {unanswered.length > 0 && (

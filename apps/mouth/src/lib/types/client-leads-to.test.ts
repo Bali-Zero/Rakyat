@@ -39,6 +39,22 @@ describe("parseClientLeadsTo", () => {
     const read = fixture();
     expect(parseClientLeadsTo(read)).toEqual(read);
   });
+  it("rejects row companies with a missing name or string id", () => {
+    for (const company of [{ id: 2 }, { id: "2", name: "Zz company" }]) {
+      const read = fixture();
+      expect(
+        parseClientLeadsTo({ ...read, rows: [{ ...read.rows[0], company }] }),
+      ).toBeNull();
+    }
+  });
+  it("preserves null practice and source type names", () => {
+    const read = fixture();
+    const input = {
+      ...read,
+      practices: [{ ...read.practices[0], type: { code: null, name: null } }],
+    };
+    expect(parseClientLeadsTo(input)).toEqual(input);
+  });
   it("rejects invalid shapes and missing keys", () => {
     const cases: unknown[] = [null, "bad", { practices: [], rows: "bad" }];
     for (const [part, key, value] of [

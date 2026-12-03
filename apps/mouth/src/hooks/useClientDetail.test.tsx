@@ -62,6 +62,31 @@ describe("useClientLeadsTo", () => {
     expect(result.current.data).toEqual(answer);
   });
 
+  it("registers the read under the client's key with retries off", async () => {
+    vi.mocked(api.get).mockResolvedValue(leadsToAnswer());
+    const client = new QueryClient();
+    const { result } = renderHook(() => useClientLeadsTo(7), {
+      wrapper: wrapperFor(client),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const query = client
+      .getQueryCache()
+      .find({ queryKey: ["client", "7", "leads-to"] });
+    expect(query).toBeDefined();
+    expect(query?.options.retry).toBe(false);
+  });
+  it("reuses a fresh answer on a second mount", async () => {
+    const answer = leadsToAnswer();
+    vi.mocked(api.get).mockResolvedValue(answer);
+    const wrapper = wrapperFor(new QueryClient());
+    const first = renderHook(() => useClientLeadsTo(7), { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    first.unmount();
+    const second = renderHook(() => useClientLeadsTo(7), { wrapper });
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    expect(second.result.current.data).toEqual(answer);
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
   it("returns null for an invalid answer", async () => {
     const answer = leadsToAnswer();
     answer.rows[0].state = "done";

@@ -365,6 +365,89 @@ describe("ClientDetailClient", () => {
     },
   );
 
+  it("places services after Overview and Company & tax next without a business story", async () => {
+    const profile = companyLessProfile();
+    mockUseClientDetail.mockReturnValue({
+      data: profile,
+      isLoading: false,
+      error: null,
+    });
+    mockUseClientLeadsTo.mockReturnValue({
+      data: {
+        practices: [],
+        rows: [
+          {
+            company: null,
+            to: { key: "zz", label: "Zz service" },
+            reason: null,
+            earliest: null,
+            one_per: "case",
+            period: null,
+            state: "missing",
+            from: [],
+            has: [],
+          },
+        ],
+      },
+      error: null,
+      isLoading: false,
+    });
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    const { overviewLedgerCount } = await import("./components/OverviewTab");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+    const count = overviewLedgerCount(
+      profile.documents,
+      profile.attention,
+      [],
+      profile.attention_error,
+      "2026-12-03",
+    );
+    const ordinal = (name: string) =>
+      screen
+        .getByRole("heading", { name })
+        .closest("section")
+        ?.querySelector("span")?.textContent;
+    expect(ordinal("Services this client may still need")).toBe(
+      String(count + 1).padStart(2, "0"),
+    );
+    expect(ordinal("Company & tax")).toBe(String(count + 2).padStart(2, "0"));
+    expect(screen.queryByTestId("BusinessStoryPanel")).not.toBeInTheDocument();
+  });
+
+  it.each(["failed", "invalid", "success", "loading"])(
+    "logs service read outcomes for %s",
+    async (kind) => {
+      const failure = new Error("Zz failure");
+      mockUseClientLeadsTo.mockReturnValue({
+        data:
+          kind === "invalid"
+            ? null
+            : kind === "success"
+              ? { practices: [], rows: [] }
+              : undefined,
+        error: kind === "failed" ? failure : null,
+        isLoading: kind === "loading",
+      });
+      const { logger } = await import("@/lib/logger");
+      const { ClientDetailClient } = await import("./ClientDetailClient");
+      render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+      const calls = vi
+        .mocked(logger.error)
+        .mock.calls.filter(
+          ([message]) =>
+            message === "Failed to load client services" ||
+            message === "Failed to parse client services",
+        );
+      if (kind === "failed")
+        expect(calls).toEqual([
+          ["Failed to load client services", {}, failure],
+        ]);
+      else if (kind === "invalid")
+        expect(calls).toEqual([["Failed to parse client services"]]);
+      else expect(calls).toEqual([]);
+    },
+  );
+
   it("selects a status with the mouse and patches the authoritative client", async () => {
     const user = userEvent.setup();
     const { ClientDetailClient } = await import("./ClientDetailClient");
