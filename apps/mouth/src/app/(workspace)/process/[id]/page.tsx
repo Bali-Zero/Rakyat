@@ -56,6 +56,7 @@ import {
   getStatusColumn,
 } from "@/components/process/kanban-colors";
 import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
+import { BeneficiaryDocuments } from "./BeneficiaryDocuments";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
@@ -1448,6 +1449,17 @@ function StaffProcessDetail({
             }}
           />
         )}
+
+      {caseId && practice.can_link_beneficiary_document && (
+        <BeneficiaryDocuments
+          key={caseId}
+          practice={practice}
+          refresh={async () => {
+            const updated = await readPractice(caseId, identity);
+            setPractice((previous) => previous?.id === updated.id ? updated : previous);
+          }}
+        />
+      )}
 
       {/* prettier-ignore */}
       <>{cockpitShown ? cockpitBody : <>

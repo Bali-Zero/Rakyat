@@ -35,6 +35,21 @@ export interface Practice {
   assignee_name?: string | null;
   can_edit_process?: boolean;
   can_manage_delivery?: boolean;
+  can_link_beneficiary_document?: boolean;
+  beneficiary_documents?: {
+    document_id: number;
+    client_id: number;
+    client_name: string;
+    document_name: string;
+    file_id: string;
+  }[];
+  confirmed_company_payments?: {
+    confirmation_id: number;
+    payer_name: string;
+    invoice_number: string;
+    amount_idr: number;
+    txn_date: string;
+  }[];
   start_date?: string | null;
   completion_date?: string | null;
   expiry_date?: string | null;

@@ -1,0 +1,18 @@
+-- A staff-reviewed personal document can support another client's practice.
+-- This relation is internal. It neither transfers the file nor fills a delivery slot.
+CREATE TABLE IF NOT EXISTS practice_beneficiary_documents (
+    practice_id INTEGER NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL CHECK (file_id <> ''),
+    reviewed_by TEXT NOT NULL,
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (practice_id, document_id)
+);
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly') THEN
+        GRANT SELECT ON practice_beneficiary_documents TO nuzantara_readonly;
+    END IF;
+END $$;

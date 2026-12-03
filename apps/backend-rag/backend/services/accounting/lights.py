@@ -114,7 +114,17 @@ def classify_transfer(
     elif len(open_s) == 1 and not rec_s:
         light = GREEN
         suggestion = open_s[0]
-    elif rec_s and not open_s and (len(rec_s) == 1 or not is_permata_transfer(payer_memo)):
+    elif (
+        rec_s
+        and not open_s
+        and (
+            len(rec_s) == 1
+            or (
+                not is_permata_transfer(payer_memo)
+                and not any("payer matches the company on the invoice" in c.reasons for c in rec_s)
+            )
+        )
+    ):
         light = RECORDED
         recorded_ranked = tuple(sorted(rec_s, key=lambda c: (-c.confidence, c.invoice_id)))
         suggestion = recorded_ranked[0]
