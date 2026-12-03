@@ -37,6 +37,15 @@ from backend.services.integrations.service_account_drive_service import ServiceA
 
 logger = logging.getLogger(__name__)
 
+# Private staff profile: project the printed date only for the exact receipted original.
+VERIFIED_MULTIPLE_REENTRY_EXPIRY = """CASE WHEN lower(d.document_type) IN ('itas','kitas')
+    AND d.ocr_extracted_data->'issued_stay_reentry'->>'mode' = 'multiple'
+    AND EXISTS (SELECT 1 FROM issued_visa_receipts r
+         WHERE r.document_id=d.id AND r.file_id=d.file_id AND r.client_id=d.client_id
+           AND r.family_member_id IS NOT DISTINCT FROM d.family_member_id)
+    THEN d.ocr_extracted_data->'issued_stay_reentry'->>'expires_on'
+END"""
+
 
 def _validate_document_date_string(value: str | None) -> str | None:
     """Reject asyncpg's date-infinity sentinels at HTTP request boundaries."""
@@ -1075,6 +1084,7 @@ async def get_client_profile(
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,
+                {VERIFIED_MULTIPLE_REENTRY_EXPIRY} AS multiple_reentry_expiry,
                 fm.full_name as family_member_name,
                 CASE
                     WHEN d.expiry_date <= CURRENT_DATE THEN 'expired'

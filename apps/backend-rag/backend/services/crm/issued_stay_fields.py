@@ -23,6 +23,10 @@ _HEADERS = {
     "ebd7de1f31a439b6c6e3519c6846e37b0456d6447bd63669a56091913d7bd9fe": "imk",
 }
 _TITLES = {
+    "LIMITED STAY PERMIT": "itas",
+    "ELECTRONIC LIMITED STAY PERMIT": "itas",
+    "IZIN TINGGAL TERBATAS": "itas",
+    "IZIN TINGGAL TERBATAS ELEKTRONIK": "itas",
     "IZIN TINGGAL KUNJUNGAN": "itk",
     "VISIT STAY PERMIT": "itk",
     "IZIN MASUK KEMBALI": "imk",
@@ -46,11 +50,14 @@ class UnverifiedPermit(ValueError):
 
 
 def _kind(data: bytes, headings: list[str]) -> str | None:
-    official = any(
+    directorate = any(
         h in {"DIRECTORATE GENERAL OF IMMIGRATION", "DIREKTORAT JENDERAL IMIGRASI"}
         for h in headings
     )
-    kinds = {_TITLES[h] for h in headings if h in _TITLES} if official else set()
+    kinds = {_TITLES[h] for h in headings if h in _TITLES}
+    legacy_itas = "itas" in kinds and "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA" in headings
+    if not (directorate or legacy_itas):
+        kinds.clear()
     with _RENDER_LOCK, pypdfium2.PdfDocument(data) as pdf:
         page = pdf[0]
         width, height = page.get_size()
@@ -129,6 +136,19 @@ def _parse_pdf(data: bytes) -> dict[str, str] | None:
         return None
     head = lines[: number_rows[0]]
     kind = _kind(data, head)
+    combined = r"STAY\s*/\s*MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
+    multiple = r"MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
+    combined_row = any(re.match(combined + r"\s*:", line) for line in lines)
+    multiple_row = any(re.match(multiple + r"\s*:", line) for line in lines)
+    if kind == "itas" and not (combined_row or multiple_row):
+        return None
+    if (combined_row or multiple_row) and kind != "itas":
+        raise UnverifiedPermit("embedded_reentry_title_unverified")
+    if kind == "itas" and any(
+        re.match(r"(?:STAY\s*/\s*)?SINGLE (?:ENTRY|RE[- ]ENTRY) PERMIT EXPIRY\s*:", line)
+        for line in lines
+    ):
+        raise UnverifiedPermit("conflicting_entry_conditions")
     if not kind:
         if any(line in {"LIMITED STAY PERMIT", "PERMANENT STAY PERMIT"} for line in head):
             return None
@@ -145,7 +165,7 @@ def _parse_pdf(data: bytes) -> dict[str, str] | None:
         return found[0]
 
     captions = {"FULL NAME", "NAME", "NAMA", "NAMA LENGKAP", *_TITLES}
-    if any(re.match(r"^(?:FULL NAME|NAME)\s*:", x) for x in head):
+    if any(re.match(r"^(?:FULL NAME|NAME)\s*:", x) for x in (lines if kind == "itas" else head)):
         name = field(r"(?:FULL NAME|NAME)")
     else:
         name = " ".join(x for x in head if x not in captions)
@@ -156,13 +176,26 @@ def _parse_pdf(data: bytes) -> dict[str, str] | None:
     if not all(re.fullmatch(r"[A-Z0-9][A-Z0-9./-]{4,39}", x) for x in (number, passport)):
         raise UnverifiedPermit("invalid_identifier")
     birth = _date(field(r"(?:PLACE\s*/\s*)?DATE OF BIRTH").rsplit(" / ", 1)[-1])
-    expiry = _date(
-        field(r"(?:STAY PERMIT EXPIRY|RE-ENTRY PERMIT EXPIRY|PERMIT EXPIRY|DATE OF EXPIRY)")
-    )
+    expiry_label = r"(?:STAY PERMIT EXPIRY|RE-ENTRY PERMIT EXPIRY|PERMIT EXPIRY|DATE OF EXPIRY)"
+    if combined_row:
+        expiry_label = rf"(?:{expiry_label}|{combined})"
+    expiry = _date(field(expiry_label))
+    entitlement = {}
+    if kind == "itas":
+        if combined_row and multiple_row:
+            raise UnverifiedPermit("repeated_reentry_expiry")
+        reentry_expiry = expiry if combined_row else _date(field(multiple))
+        entitlement = {
+            "embedded_reentry": "multiple",
+            "reentry_expiry_date": reentry_expiry.isoformat(),
+        }
+    issue_format = r"\d{1,2}\s+[A-Z]+\s+\d{4}"
+    if kind == "itas":
+        issue_format += r"|\d{2}-\d{2}-\d{4}"
     dates = [
         _date(m[1])
         for line in lines
-        if (m := re.fullmatch(r"[^,\d]{2,55},\s*(\d{1,2}\s+[A-Z]+\s+\d{4})", line))
+        if (m := re.fullmatch(r"[^,\d]{2,55},\s*(" + issue_format + ")", line))
     ]
     dates.extend(
         _date(m[1])
@@ -175,14 +208,18 @@ def _parse_pdf(data: bytes) -> dict[str, str] | None:
         or dates[0] > datetime.now(ZoneInfo("Asia/Makassar")).date()
     ):
         raise UnverifiedPermit("issue_date_unverified")
+    if kind == "itas" and not dates[0] <= reentry_expiry <= expiry:
+        raise UnverifiedPermit("reentry_expiry_outside_stay")
     indexes = []
     for i, line in enumerate(lines):
         m = re.fullmatch(r"(?:STAY|RE-ENTRY) PERMIT INDEX(?:\s*:\s*(.+))?", line)
         if m:
             indexes.append(m[1] or (lines[i + 1].lstrip(": ") if i + 1 < len(lines) else ""))
-    if len(indexes) > 1 or (indexes and not re.fullmatch(r"[A-Z0-9]{2,16}", indexes[0])):
+    index_format = r"[A-Z0-9]{1,16}(?: [A-Z0-9]{1,8})?" if kind == "itas" else r"[A-Z0-9]{2,16}"
+    if len(indexes) > 1 or (indexes and not re.fullmatch(index_format, indexes[0])):
         raise UnverifiedPermit("index_unverified")
     return {
+        **entitlement,
         "kind": kind,
         "permit_number": number,
         "passport": passport,

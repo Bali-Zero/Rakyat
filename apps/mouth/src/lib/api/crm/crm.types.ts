@@ -513,6 +513,8 @@ export interface ClientDocument {
    * onto the visa index (e.g. "E33G2C12"). Display-only, safe to ignore. */
   permit_stay_index?: string;
   permit_number?: string;
+  /** Multiple re-entry expiry printed on the verified ITAS itself. */
+  multiple_reentry_expiry?: string | null;
   permit_sponsor?: string;
   /**
    * Fiscal year of a tax filing (`spt`, `spt_personal`). Optional: the Tax tab

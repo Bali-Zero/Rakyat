@@ -19,6 +19,40 @@ vi.mock("@/hooks/useOcrPolling", () => ({
 }));
 
 describe("VisaCard upload contract", () => {
+  it("shows the current ITAS and the separate printed multiple re-entry expiry", () => {
+    const entry: ClientDocument = {
+      id: 1,
+      client_id: 42,
+      document_type: "evisa",
+      issue_date: "2026-02-01",
+      expiry_date: "2027-05-30",
+    };
+    const stay: ClientDocument = {
+      id: 2,
+      client_id: 42,
+      document_type: "itas",
+      issue_date: "2026-02-04",
+      expiry_date: "2027-02-04",
+      multiple_reentry_expiry: "2026-12-31",
+    };
+    render(
+      <VisaCard
+        client={{ id: 42 } as ClientProfile["client"]}
+        clientId={42}
+        documents={[entry, stay]}
+        activePractices={[]}
+        formatDate={String}
+        formatCurrency={String}
+        onRefresh={vi.fn()}
+        day="2026-11-01"
+      />,
+    );
+    expect(
+      screen.getByText("Multiple re-entry valid until"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2026-12-31")).toBeInTheDocument();
+    expect(screen.getByText("2027-02-04")).toBeInTheDocument();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.post).mockResolvedValue({ success: true });

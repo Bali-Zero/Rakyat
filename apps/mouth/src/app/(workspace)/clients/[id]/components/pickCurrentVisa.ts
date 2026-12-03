@@ -125,10 +125,16 @@ export const pickCurrentPermitFor = (
   familyMemberId: number | null,
   day?: string,
 ): ClientDocument | undefined => {
+  const today = day ?? workDayOf();
   const candidates = documents.filter(
     (doc) =>
       isVisaDocument(doc) &&
       (doc.family_member_id ?? null) === familyMemberId &&
+      !(familyMemberId === null && doc.family_member_name) &&
+      (!doc.multiple_reentry_expiry ||
+        (doc.issue_date &&
+          doc.issue_date.slice(0, 10) <= today &&
+          doc.expiry_date)) &&
       isLive(doc),
   );
 
@@ -158,7 +164,6 @@ export const pickCurrentPermitFor = (
   // Among documents of the same permit the stay-permit document is the permit;
   // an e-Visa (entry visa) is only a copy of it. Then the latest issue date,
   // upload date and id.
-  const today = day ?? workDayOf();
   const validMultiEntry =
     isElectronicEntryVisa(winner) &&
     /^D\d{1,2}[A-Z]?$/i.test(winner.permit_code?.trim() ?? "") &&
@@ -168,9 +173,10 @@ export const pickCurrentPermitFor = (
       if (!isStayPermitDocument(d)) return false;
       // An active visit permit can arrive before a process has been linked.
       // Its official issue date establishes precedence for the same holder.
-      const currentVisit =
+      const embeddedItas = Boolean(d.multiple_reentry_expiry);
+      const currentStay =
         isElectronicEntryVisa(winner) &&
-        isItkDocument(d) &&
+        (isItkDocument(d) || embeddedItas) &&
         d.client_id === winner.client_id &&
         (!d.practice_id ||
           !winner.practice_id ||
@@ -180,8 +186,13 @@ export const pickCurrentPermitFor = (
         d.expiry_date &&
         d.issue_date.slice(0, 10) >= winner.issue_date.slice(0, 10) &&
         d.issue_date.slice(0, 10) <= today &&
-        (!validMultiEntry || d.expiry_date.slice(0, 10) >= today);
-      if (!currentVisit && !isSamePermit(d, winner)) return false;
+        (!(validMultiEntry || embeddedItas) ||
+          d.expiry_date.slice(0, 10) >= today ||
+          (embeddedItas &&
+            (!winner.expiry_date || winner.expiry_date.slice(0, 10) < today)));
+      if (embeddedItas && isElectronicEntryVisa(winner))
+        return Boolean(currentStay);
+      if (!currentStay && !isSamePermit(d, winner)) return false;
       // A finished visit never displaces a still-valid multiple-entry visa.
       const visit = /\bitk\b/.test(typeOf(d).replaceAll("_", " "));
       return !(

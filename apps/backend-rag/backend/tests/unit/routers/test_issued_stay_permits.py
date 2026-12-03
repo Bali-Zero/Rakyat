@@ -77,6 +77,30 @@ def test_official_fields_and_title(kind: str) -> None:
     )
 
 
+@pytest.mark.parametrize("kind", ["itk", "imk"])
+def test_legacy_ministry_header_and_numeric_city_date_are_itas_only(kind: str) -> None:
+    lines = layout(kind)
+    grant = parse_stay_pdf(pdf(lines + ["EXAMPLE CITY, 01-02-2025"]))
+    assert grant and grant["issue_date"] == "2026-11-05"
+    lines[0] = "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA"
+    with pytest.raises(UnverifiedPermit, match="permit_title_unverified"):
+        parse_stay_pdf(pdf(lines))
+    lines.insert(1, "LIMITED STAY PERMIT")
+    with pytest.raises(UnverifiedPermit, match="conflicting_titles"):
+        parse_stay_pdf(pdf(lines))
+
+
+def test_combined_itas_legacy_ministry_format() -> None:
+    lines = layout()
+    lines[0:2] = ["KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA", "LIMITED STAY PERMIT"]
+    lines[4] = "STAY/MULTIPLE ENTRIES PERMIT EXPIRY: 14/05/2027"
+    lines[-1] = "EXAMPLE CITY, 05-11-2026"
+    grant = parse_stay_pdf(pdf(lines))
+    assert grant and grant["kind"] == "itas" and grant["issue_date"] == "2026-11-05"
+    with pytest.raises(UnverifiedPermit, match="issue_date_unverified"):
+        parse_stay_pdf(pdf(lines + ["DATE OF ISSUE: 01/02/2025"]))
+
+
 def test_other_document_and_conflicting_fields() -> None:
     assert (
         parse_stay_pdf(pdf(["ORDINARY CORRESPONDENCE", "Please upload your stay permit."])) is None
@@ -87,6 +111,61 @@ def test_other_document_and_conflicting_fields() -> None:
         parse_stay_pdf(pdf(layout()[1:]))
     with pytest.raises(UnverifiedPermit):
         parse_stay_pdf(pdf(layout()[:1] + ["RE-ENTRY PERMIT"] + layout()[1:]))
+
+
+def test_itas_requires_printed_multiple_entries_expiry() -> None:
+    lines = layout()
+    lines[1] = "ELECTRONIC LIMITED STAY PERMIT"
+    assert parse_stay_pdf(pdf(lines)) is None
+    lines[4] = "STAY/MULTIPLE ENTRIES PERMIT EXPIRY: 14/05/2027"
+    grant = parse_stay_pdf(pdf(lines))
+    assert grant and (grant["kind"], grant["embedded_reentry"], grant["reentry_expiry_date"]) == (
+        "itas",
+        "multiple",
+        "2027-05-14",
+    )
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 15/05/2027"]))
+    lines[4] = "STAY PERMIT EXPIRY: 14/05/2027"
+    assert (
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 01/04/2027"]))[
+            "reentry_expiry_date"
+        ]
+        == "2027-04-01"
+    )
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 15/05/2027"]))
+    lines[1] = "VISIT STAY PERMIT"
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 01/04/2027"]))
+
+
+@pytest.mark.asyncio
+async def test_combined_itas_links_only_the_stay_output(monkeypatch) -> None:
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {
+        "client_id": 2,
+        "family_member_id": None,
+        "status": "on_process",
+        "payment_status": "paid",
+        "code": "example",
+    }
+    slots = [
+        {"key": key, "label": label, "document_id": None, "waiver_reason": None}
+        for key, label in (
+            ("stay", "e-ITAS — Limited Stay Permit"),
+            ("reentry", "IMK — Re-entry Permit"),
+        )
+    ]
+    monkeypatch.setattr(visa.final, "state", AsyncMock(return_value={"slots": slots}))
+    monkeypatch.setattr(visa.final, "completed_company", AsyncMock(return_value=False))
+    write = AsyncMock(return_value="slot_verified")
+    monkeypatch.setattr(visa, "write_slot", write)
+    assert (
+        await stay.link_slot(conn, 1, (2, None), 3, {"kind": "itas"}, "sha", "test")
+        == "slot_verified"
+    )
+    assert write.await_args.kwargs["key"] == "stay"
 
 
 @pytest.mark.asyncio

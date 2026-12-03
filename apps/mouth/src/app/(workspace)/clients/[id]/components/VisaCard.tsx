@@ -364,6 +364,11 @@ export function VisaCard({
                 NOT_RECORDED
               )}
             </Fact>
+            {latestVisa.multiple_reentry_expiry && (
+              <Fact label="Multiple re-entry valid until" wide>
+                {formatDate(latestVisa.multiple_reentry_expiry)}
+              </Fact>
+            )}
             {latestVisa.permit_sponsor ? (
               <Fact label="Sponsor" wide>
                 {latestVisa.permit_sponsor}
