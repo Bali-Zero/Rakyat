@@ -74,6 +74,12 @@ describe("Wave 0 video shorts manifest and /v/[slug] metadata", () => {
     expect(
       resolveMediaUrl("shorts/wave0/P1.mp4", "https://evil.example.com"),
     ).toBeNull();
+    expect(
+      resolveMediaUrl("shorts/wave0/P1.mp4", "//evil.example.com"),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("shorts/wave0/P1.mp4", "/\\evil.example.com"),
+    ).toBeNull();
     expect(resolveMediaUrl("shorts/wave0/P1.mp4", "")).toBeNull();
   });
 

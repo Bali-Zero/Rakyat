@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
 export const metadata: Metadata = {
@@ -205,6 +206,12 @@ export default function PropertyPage() {
           ))}
         </div>
       </section>
+
+      {/* 20-Second Zoning Desk Briefing */}
+      <ServiceVideoBriefings
+        slugs={["zoning-before-price"]}
+        variant="inline"
+      />
 
       {/* Prime Intelligence callout */}
       <section className="pb-16 md:pb-24">

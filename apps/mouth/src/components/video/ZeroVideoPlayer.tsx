@@ -41,7 +41,13 @@ export function ZeroVideoPlayer({
         {title} ({durationSec} seconds)
       </figcaption>
 
-      <div className="relative w-full aspect-[9/16] rounded-2xl overflow-hidden bg-black border border-white/10 shadow-2xl">
+      <div
+        className="relative w-full aspect-[9/16] rounded-2xl overflow-hidden border shadow-2xl"
+        style={{
+          background: "var(--surface-ink, #0a0a0a)",
+          borderColor: "var(--border-subtle, rgba(255,255,255,0.12))",
+        }}
+      >
         {canPlayVideo && videoUrl ? (
           <video
             {...lazyAttr}
@@ -55,7 +61,8 @@ export function ZeroVideoPlayer({
             aria-labelledby={headingId}
             aria-details={transcriptId}
             onError={() => setMediaError(true)}
-            className="w-full h-full object-cover bg-black"
+            className="w-full h-full object-cover"
+            style={{ background: "var(--surface-ink, #0a0a0a)" }}
           >
             <source src={videoUrl} type="video/mp4" />
             {captionsUrl ? (
@@ -69,25 +76,38 @@ export function ZeroVideoPlayer({
             ) : null}
           </video>
         ) : (
-          <div className="w-full h-full flex flex-col justify-between p-6 bg-[#0a0a0a] text-white">
-            <div className="inline-flex items-center gap-2 self-start rounded px-2.5 py-1 bg-white/10 border-l-2 border-[#F4C430] text-[11px] font-bold tracking-[0.08em] uppercase text-white/90">
+          <div
+            className="w-full h-full flex flex-col justify-between p-6"
+            style={{
+              background: "var(--surface-ink, #0a0a0a)",
+              color: "var(--r19-cta-ink, #ffffff)",
+            }}
+          >
+            <div
+              className="inline-flex items-center gap-2 self-start rounded px-2.5 py-1 border-l-2 text-[11px] font-bold tracking-[0.08em] uppercase opacity-95"
+              style={{
+                background: "var(--surface-ink-subtle, rgba(255,255,255,0.1))",
+                borderColor: "var(--r19-gold, #F4C430)",
+              }}
+            >
               {tag}
             </div>
 
             <div className="space-y-4 text-center px-2">
               <div
                 aria-hidden="true"
-                className="w-10 h-0.5 bg-[#F4C430] mx-auto"
+                className="w-10 h-0.5 mx-auto"
+                style={{ background: "var(--r19-gold, #F4C430)" }}
               />
-              <p className="text-xl font-extrabold leading-tight tracking-tight uppercase [text-wrap:balance]">
+              <p className="text-xl font-bold leading-tight tracking-tight uppercase [text-wrap:balance]">
                 {headline}
               </p>
-              <p className="text-sm leading-relaxed text-white/75 [text-wrap:pretty]">
+              <p className="text-sm leading-relaxed opacity-80 [text-wrap:pretty]">
                 {actionCue}
               </p>
             </div>
 
-            <div className="text-center text-[11px] tracking-[0.14em] uppercase text-white/50">
+            <div className="text-center text-[11px] tracking-[0.14em] uppercase opacity-60">
               Bali Zero · Kerobokan · {durationSec}s Briefing
             </div>
           </div>
@@ -98,7 +118,7 @@ export function ZeroVideoPlayer({
         id={transcriptId}
         className="mt-4 rounded-xl border border-current/15 bg-current/[0.03] px-4 py-2"
       >
-        <summary className="min-h-[44px] flex items-center justify-between cursor-pointer text-sm font-semibold select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4C430]">
+        <summary className="min-h-[44px] flex items-center justify-between cursor-pointer text-sm font-semibold select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--r19-copper)]">
           <span>Read full transcript ({durationSec}s)</span>
         </summary>
         <div className="pb-3 pt-1 space-y-2 text-sm leading-relaxed opacity-85 [text-wrap:pretty]">

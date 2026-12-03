@@ -45,7 +45,11 @@ export function resolveMediaUrl(
   if (!cleanRel || !cdnBase?.trim()) return null;
 
   const trimmed = cdnBase.trim().replace(/\/+$/, "");
-  if (trimmed.startsWith("/")) {
+  if (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.startsWith("/\\")
+  ) {
     return `${trimmed}/${cleanRel}`;
   }
 
@@ -83,4 +87,26 @@ export function getVideoShortBySlug(
     posterUrl: resolveMediaUrl(entry.posterPath, cdnBase),
     captionsUrl: resolveMediaUrl(entry.captionsPath, cdnBase),
   };
+}
+
+export function getVideoShortsForService(
+  serviceSlug: string,
+  cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
+): ResolvedVideoShort[] {
+  const targetHref = `/services/${serviceSlug}`;
+  return getAllVideoShorts(cdnBase).filter(
+    (entry) => entry.serviceHref === targetHref,
+  );
+}
+
+export function getVideoShortsBySlugs(
+  slugs: readonly string[],
+  cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
+): ResolvedVideoShort[] {
+  const bySlug = new Map(
+    getAllVideoShorts(cdnBase).map((entry) => [entry.slug, entry]),
+  );
+  return slugs
+    .map((slug) => bySlug.get(slug))
+    .filter((entry): entry is ResolvedVideoShort => Boolean(entry));
 }

@@ -628,4 +628,20 @@ describe("sitemap lists HTML pages only", () => {
     const urls = (await sitemap()).map((e) => e.url);
     expect(urls.filter((u) => /\.txt$/.test(u))).toEqual([]);
   });
+
+  it("lists all /v/[slug] video briefing pages without fabricated lastModified", async () => {
+    const entries = await sitemap();
+    const videoEntries = entries.filter((e) => e.url.startsWith(`${BASE}/v/`));
+    expect(videoEntries.map((e) => e.url)).toEqual([
+      `${BASE}/v/activity-code-trap`,
+      `${BASE}/v/coretax-residency-check`,
+      `${BASE}/v/remote-worker-kitas`,
+      `${BASE}/v/family-retirement-permit`,
+      `${BASE}/v/zoning-before-price`,
+      `${BASE}/v/permit-ending-exit`,
+    ]);
+    for (const entry of videoEntries) {
+      expect(entry.lastModified).toBeUndefined();
+    }
+  });
 });

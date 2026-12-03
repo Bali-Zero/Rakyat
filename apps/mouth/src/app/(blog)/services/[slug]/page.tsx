@@ -16,6 +16,7 @@ import ServicePricing from "@/components/services/ServicePricing";
 import { logger } from "@/lib/logger";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
 export async function generateMetadata({
@@ -540,6 +541,9 @@ export default async function ServiceDetailPage({
             </div>
           </div>
         </section>
+
+        {/* 20-Second Desk Video Briefings */}
+        <ServiceVideoBriefings serviceSlug={slug} />
 
         {/* FAQ */}
         <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
