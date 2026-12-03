@@ -9,3 +9,5 @@ A household disambiguation needs two different personal passport pages. Each mus
 A delivery receipt identifies one issuance, beneficiary, physical folder, Drive object and Kita document. Keep the reservation durable across a lost upload acknowledgement. Compare candidate, existing and reserved bytes to all relevant final-slot fingerprints. Conflicting recipients or final files stop the write. Temporary Drive quota and transport failures must retry. Verified folder ambiguity or permanent missing evidence leaves the item on hold.
 
 Re-evaluate business closure in the serializable transaction. Already completed cases only accept a permitted repair. An unpaid or otherwise ineligible case may receive the verified document without a financial update, closure or client notification.
+
+A prior physical passport, independently bound by its digest in the subject registry, can corroborate a named dependent on a household service invoice. Verify the invoice bytes, its assignment to the originating case and personal folder, and both people printed under the same visa service. This evidence permits private dossier filing only.
