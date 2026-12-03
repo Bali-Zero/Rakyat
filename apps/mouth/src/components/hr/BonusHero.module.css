@@ -1,0 +1,192 @@
+/* The plate and its card: titanium in the dark themes, embossed paper in the light one. Tokens only. */
+/* The plate composes on ITS OWN width: .box is the size container. One fixed height per layout
+   (rem, so a larger default font grows the box with its content), shared with the skeleton. */
+.box {
+  container-type: inline-size;
+  margin-bottom: 1.25rem;
+}
+.plate {
+  --h: 36rem;
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  grid-template-rows: auto auto 1fr;
+  height: var(--bh, var(--h));
+  padding: 1.25rem;
+  overflow: hidden;
+  --hi: var(--tx-pure);
+  --lo: var(--bz-base);
+  --tone: var(--tx-pure);
+  --k: 1.6;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum", "tnum";
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--hi) 5%, transparent),
+      transparent 60%
+    ),
+    var(--bz-card);
+}
+:global([data-theme="operative-light"]) .plate {
+  --hi: var(--bz-card);
+  --lo: var(--tx-pure);
+  --tone: color-mix(in srgb, var(--bz-base), var(--tx-pure) 6%);
+  --k: 4;
+}
+.stage::after {
+  content: "";
+  position: absolute;
+  bottom: 6px;
+  width: 64%;
+  height: 16px;
+  filter: blur(5px);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--lo) 85%, transparent),
+    transparent
+  );
+}
+.card {
+  --c24: color-mix(in srgb, var(--tone) calc(var(--k) * 24%), var(--bz-card));
+  --c8: color-mix(in srgb, var(--tone) calc(var(--k) * 8%), var(--bz-card));
+  --c18: color-mix(in srgb, var(--tone) calc(var(--k) * 18%), var(--bz-card));
+  --c7: color-mix(in srgb, var(--tone) calc(var(--k) * 7%), var(--bz-card));
+  transform: rotateX(4deg) rotateY(-10deg);
+  border: 1px solid transparent;
+  background:
+    repeating-linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--tx-pure) 5%, transparent) 0 1px,
+        transparent 1px 3px
+      )
+      padding-box,
+    linear-gradient(
+        125deg,
+        var(--c24),
+        var(--c8) 45%,
+        var(--c18) 72%,
+        var(--c7)
+      )
+      padding-box,
+    linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--hi) 72%, transparent),
+        color-mix(in srgb, var(--hi) 8%, transparent) 35%,
+        color-mix(in srgb, var(--lo) 60%, transparent)
+      )
+      border-box;
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--hi) 45%, transparent);
+}
+.card em {
+  color: color-mix(in srgb, var(--tone) calc(var(--k) * 14%), var(--bz-card));
+  text-shadow:
+    -1px -1px 0 color-mix(in srgb, var(--hi) 55%, transparent),
+    1px 2px 1px color-mix(in srgb, var(--lo) 50%, transparent);
+}
+.sweep {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--hi) 38%, transparent),
+    transparent
+  );
+}
+.digit > span {
+  display: block;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.digit > span > span {
+  display: block;
+  height: 1.1em;
+}
+.area {
+  fill: color-mix(in srgb, var(--tx-secondary) 14%, transparent);
+}
+.line {
+  fill: none;
+  stroke: var(--bz-copper-text);
+  stroke-width: 1.5px;
+  stroke-dasharray: 1;
+}
+
+.stage {
+  padding-bottom: 1.375rem;
+}
+.card {
+  width: min(100%, 14.5rem);
+}
+.fig {
+  font-size: min(4rem, 11cqi);
+}
+.cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 0.25rem;
+}
+.amount {
+  font-size: clamp(0.5625rem, 3.9cqi, 0.8125rem);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.chartRow {
+  align-self: end;
+}
+.chart {
+  position: relative;
+  container-type: size;
+  height: 4.5rem;
+}
+.tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border-radius: 9999px;
+  border: 1.5px solid var(--bz-copper-text);
+  background: var(--tx-pure);
+  transform: translate(calc(var(--x) * 1cqw), calc(var(--y) * 1cqh))
+    translate(-50%, -50%);
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@container (min-width: 36rem) {
+  .plate {
+    --h: 25.5rem;
+    grid-template-columns: minmax(0, 1fr) clamp(13.75rem, 38cqi, 18.5rem);
+    grid-template-rows: 1fr auto;
+    align-content: stretch;
+    align-items: center;
+    padding: 1.75rem;
+  }
+  .copy {
+    grid-area: 1 / 1;
+  }
+  .stage {
+    grid-area: 1 / 2;
+  }
+  .chartRow {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    align-self: stretch;
+  }
+  .card {
+    width: 100%;
+  }
+  .fig {
+    font-size: min(4rem, 6.4cqi);
+  }
+  .chart {
+    height: 5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .digit > span,
+  .tip {
+    transition: none;
+  }
+  .card {
+    transform: none;
+  }
+}
