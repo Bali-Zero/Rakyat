@@ -94,10 +94,7 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
-    "investment.proposed_role": {
-      "status": "KNOWN",
-      "value": "SHAREHOLDER_DIRECTOR"
-    },
+    "investment.proposed_role": { "status": "UNKNOWN", "reason": "UNVERIFIED" },
     "investment.investment_amount_usd": {
       "status": "KNOWN",
       "value": 1000000000
@@ -204,5 +201,5 @@
     },
     "commercial.wants_quote": { "status": "UNKNOWN", "reason": "NOT_ASKED" }
   },
-  "disclosed_review_flags": ["ACTIVITY_BOUNDARY"]
+  "disclosed_review_flags": ["ACTIVITY_BOUNDARY", "NOT_CERTAIN"]
 }

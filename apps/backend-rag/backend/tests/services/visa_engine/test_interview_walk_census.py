@@ -2086,11 +2086,21 @@ EXPECTED_DEAD_END_FACT_CENSUS: dict[str, int] = EXPECTED_DEAD_END_FACT_CENSUS_BY
 #:     `mapDisclosedReviewFlags`'s own output on the regenerated fixtures,
 #:     never hand-copied.
 EXPECTED_DISCLOSED_REVIEW_FLAGS: dict[str, tuple[str, ...]] = {
-    "offshore/invest/family": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/merit": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/merit/currency_usd": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/undecided": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/undecided/currency_still_unsure": ("ACTIVITY_BOUNDARY",),
+    # W-VO-Q: a newly asked company-role question preserves these legacy
+    # scenarios' unknown role as an explicit uncertainty. `NOT_CERTAIN` is a
+    # non-holding informational flag: the public outcome remains the existing
+    # ACTIVITY_BOUNDARY no-path result.
+    "offshore/invest/family": ("ACTIVITY_BOUNDARY", "NOT_CERTAIN"),
+    "offshore/invest/merit": ("ACTIVITY_BOUNDARY", "NOT_CERTAIN"),
+    "offshore/invest/merit/currency_usd": (
+        "ACTIVITY_BOUNDARY",
+        "NOT_CERTAIN",
+    ),
+    "offshore/invest/undecided": ("ACTIVITY_BOUNDARY", "NOT_CERTAIN"),
+    "offshore/invest/undecided/currency_still_unsure": (
+        "ACTIVITY_BOUNDARY",
+        "NOT_CERTAIN",
+    ),
     "offshore/other/no_paid_activity/medical": ("ACTIVITY_BOUNDARY",),
     "offshore/other/paid/sponsor_unsure": ("NOT_CERTAIN",),
     "offshore/work/sponsor_unsure": ("NOT_CERTAIN",),
@@ -4654,14 +4664,18 @@ def test_every_disclosure_flag_reports_the_walks_it_rewrites(
         for label, before, after in rows:
             walk_flags = EXPECTED_DISCLOSED_REVIEW_FLAGS[label]
             co_held = bool(set(walk_flags) & _HOLDING_DISCLOSED_FLAG_NAMES)
+            # A conditioning flag can coexist with a dead-end flag. The
+            # latter, not the conditioning flag, rewrites the candidate set.
+            co_dead_end = bool(set(walk_flags) & _DEAD_END_DISCLOSED_FLAG_NAMES)
             assert (
                 outcomes[label]["candidates"] == flagged_outcomes[label]["candidates"]
                 or holds
                 or dead_ends
                 or co_held
+                or co_dead_end
             ), (
-                f"{label}: {flag} changed the candidate set — a conditioning "
-                "flag can never create, reorder or remove a candidate"
+                f"{label}: {flag} changed the candidate set without a holding "
+                "or dead-end co-flag"
             )
             if holds:
                 review_code = EXPECTED_REVIEW_REASON_FOR_HOLDING_FLAG[flag]
@@ -4704,6 +4718,11 @@ def test_every_disclosure_flag_reports_the_walks_it_rewrites(
                         f"{label}: co-discloses a holding flag alongside {flag}, "
                         f"but funnel state is {after}"
                     )
+                elif co_dead_end:
+                    assert after == "NO_SUPPORTED_PATH", (
+                        f"{label}: co-discloses a dead-end flag alongside {flag}, "
+                        f"but funnel state is {after}"
+                    )
                 else:
                     assert after == before, (
                         f"{label}: raises {flag}, a non-holding flag, but the funnel "
@@ -4721,7 +4740,10 @@ def test_every_disclosure_flag_reports_the_walks_it_rewrites(
     assert {flag: len(rows) for flag, rows in per_flag.items()} == {
         # T06: +10 undecidable-purpose walks; PR-13: +1 (the paid `other` medical walk)
         "ACTIVITY_BOUNDARY": 6 + len(_T06_FLAGGED_WALKS) + 1,
-        "NOT_CERTAIN": 5,  # PR-12: +3 unsure work-tile walks
+        # W-VO-Q: +5 legacy investment walks now state their newly asked role
+        # is uncertain; ACTIVITY_BOUNDARY, not NOT_CERTAIN, supplies their
+        # no-path rewrite.
+        "NOT_CERTAIN": 10,
         # A4 (mission VISA-ORACLE-DW-20260919): one walk each, the nine
         # conditioning items on `offshore/tourism/disclosed_conditions` plus
         # the two single-item walks.
