@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
-import { candidate } from "./fixtures";
+import { candidate, confirmButton } from "./fixtures";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import {
   CONFIRM_EMAIL_NOTE,
+  INVOICE_CHANGED_NOTICE,
   PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
 } from "../_components/accountingMessages";
@@ -482,5 +483,135 @@ describe("Payment into another company's account", () => {
       await pending();
     });
     expect(accountingApi.confirm).not.toHaveBeenCalled();
+  });
+});
+
+// ── A refusal that says the invoice changed belongs to the page, which reads the invoices again ──
+
+describe("A confirmation refused because the invoice changed", () => {
+  const RELOAD =
+    "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.";
+  const TEXT = "The invoice balance changed since you opened the list.";
+  const changed = () => Object.assign(new Error(TEXT), { code: "invoice_changed" });
+  const txn = {
+    id: 1,
+    amount_idr: 500000,
+    description: "TRF CONTOH",
+    txn_date: "2026-01-15",
+  };
+  const panel = (onInvoiceChanged?: (message: string) => void) =>
+    render(
+      <PaymentPanelFixture
+        txn={txn}
+        candidate={candidate()}
+        onInvoiceChanged={onInvoiceChanged}
+      />,
+    );
+
+  beforeEach(() => {
+    vi.mocked(accountingApi.confirm).mockReset();
+  });
+
+  it.each([
+    ["its code", changed()],
+    ["today's text alone", new Error(TEXT)],
+  ])(
+    "told by %s, it goes to the page with the notice, and the panel keeps no line of its own",
+    async (_, refusal) => {
+      vi.mocked(accountingApi.confirm).mockRejectedValue(refusal);
+      const onInvoiceChanged = vi.fn();
+      panel(onInvoiceChanged);
+      fireEvent.click(await confirmButton());
+      await waitFor(() =>
+        expect(onInvoiceChanged).toHaveBeenCalledWith(INVOICE_CHANGED_NOTICE),
+      );
+      expect(onInvoiceChanged).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("any other refusal stays a line in the panel and asks the page for nothing", async () => {
+    vi.mocked(accountingApi.confirm).mockRejectedValue(
+      new Error("bank transaction 1 is not unmatched"),
+    );
+    const onInvoiceChanged = vi.fn();
+    panel(onInvoiceChanged);
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This transfer was already handled.",
+    );
+    expect(onInvoiceChanged).not.toHaveBeenCalled();
+  });
+
+  it("with no page to read the invoices again, the panel says it and asks for a reload", async () => {
+    vi.mocked(accountingApi.confirm).mockRejectedValue(changed());
+    panel();
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(RELOAD);
+  });
+});
+
+// ── An input kept from before the transfer started again answers nothing after it ──
+
+describe("An input kept from an earlier state of the transfer", () => {
+  const kept = (element: HTMLElement) => {
+    const key = Object.keys(element).find((name) =>
+      name.startsWith("__reactProps$"),
+    );
+    if (!key) throw new Error("rendered props not found");
+    return (
+      element as unknown as Record<
+        string,
+        { onChange: (event?: unknown) => void }
+      >
+    )[key].onChange;
+  };
+  const txn = {
+    id: 7,
+    amount_idr: 1_000_000,
+    description: "TRF",
+    txn_date: "2026-01-15",
+  };
+  const paidInFull = () => screen.getByRole("radio", { name: /Paid in full/ });
+
+  it("does not answer the difference question, and the same click made now does", async () => {
+    const short = (epoch: number) => (
+      <PaymentPanelFixture
+        txn={txn}
+        candidate={candidate({ invoice_amount_idr: 1_470_000 })}
+        epoch={epoch}
+      />
+    );
+    const view = render(short(0));
+    const before = kept(paidInFull());
+    view.rerender(short(1));
+    act(() => before());
+    expect(paidInFull()).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Choose one above" })).toBeDisabled();
+    fireEvent.click(paidInFull());
+    expect(paidInFull()).toBeChecked();
+    expect(await confirmButton()).toBeEnabled();
+  });
+
+  it("does not approve another company's invoice, and the same click made now does", async () => {
+    const other = (epoch: number) => (
+      <PaymentPanelFixture
+        txn={{ ...txn, amount_idr: 500000 }}
+        candidate={candidate({
+          other_company: true,
+          issuer_company_name: "PT Example Issuer",
+        })}
+        epoch={epoch}
+      />
+    );
+    const view = render(other(0));
+    const before = kept(screen.getByRole("checkbox"));
+    view.rerender(other(1));
+    act(() => before({ target: { checked: true } }));
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Choose one above" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(await confirmButton()).toBeEnabled();
   });
 });

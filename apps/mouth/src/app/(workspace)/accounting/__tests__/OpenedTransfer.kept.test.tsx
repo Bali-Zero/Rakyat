@@ -41,6 +41,7 @@ const page = () => ({
   onChooseAnother: vi.fn(),
   onPick: vi.fn(),
   onConfirmed: vi.fn(),
+  onInvoiceChanged: vi.fn(),
   onLink: vi.fn(),
   onSkip: vi.fn(),
   onClassify: vi.fn(),
@@ -246,16 +247,18 @@ const hidable = (panel: ReactNode) => (
 );
 const mount = (shape: Shape) => {
   const calls = page();
-  const panel = (light: InboxLight) => (
+  const panel = (light: InboxLight, epoch = 0) => (
     <OpenedTransfer
       {...base}
       {...shape.props}
       item={transfer(light, shape.amount)}
+      epoch={epoch}
       {...calls}
     />
   );
   const view = render(hidable(panel("yellow")));
-  const show = (light: InboxLight) => view.rerender(hidable(panel(light)));
+  const show = (light: InboxLight, epoch = 0) =>
+    view.rerender(hidable(panel(light, epoch)));
   return { calls, view, show, restart: () => show("red") };
 };
 /** The ways a visit ends. Coming back shows the state the handlers were kept from, again. */
@@ -288,6 +291,7 @@ const endings: [
       expect(screen.queryByTestId("hidden")).toBeNull();
     },
   ],
+  ["the page's refresh epoch moved", ({ show }) => show("yellow", 1)],
 ];
 const quiet = (calls: ReturnType<typeof page>) => {
   Object.values(calls).forEach((spy) => spy.mockClear());
