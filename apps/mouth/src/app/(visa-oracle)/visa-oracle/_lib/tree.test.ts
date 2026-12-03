@@ -20,9 +20,11 @@ describe("tree.ts — interview registry only", () => {
         "q.family_sponsor_confirmed.general",
       );
     }
-    expect(
-      treeRegistry.questionPromptI18nKey(question, { category: "family" }),
-    ).toBe(question.i18nKey);
+    for (const category of ["family", "diaspora"]) {
+      expect(treeRegistry.questionPromptI18nKey(question, { category })).toBe(
+        question.i18nKey,
+      );
+    }
     expect(treeRegistry.questionPromptI18nKey(question, {})).toBe(
       question.i18nKey,
     );

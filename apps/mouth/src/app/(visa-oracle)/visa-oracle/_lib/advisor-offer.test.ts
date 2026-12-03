@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  GENERAL_SPONSOR_CONDITION,
   GENERIC_NOTICE_CONDITION,
   GENERIC_REVIEW_REASON,
   NOTICE_CONDITION_COPY,
@@ -128,6 +129,7 @@ describe("the advisor is offered, never promised (every non-E33 code; E33 is Tra
       offenders([
         ...table("NOTICE_CONDITION_COPY", NOTICE_CONDITION_COPY),
         ["GENERIC_NOTICE_CONDITION", GENERIC_NOTICE_CONDITION],
+        ["GENERAL_SPONSOR_CONDITION", GENERAL_SPONSOR_CONDITION],
         ["GENERIC_REVIEW_REASON", GENERIC_REVIEW_REASON],
         ["DEGRADED_REVIEW_REASON", degraded.message],
       ]),

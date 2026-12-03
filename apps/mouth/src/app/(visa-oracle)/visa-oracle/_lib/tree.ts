@@ -1823,11 +1823,16 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
   },
 };
 
+export function usesGeneralSponsorQuestion(facts?: OracleFacts): boolean {
+  return facts?.category === "other" || facts?.category === "invest";
+}
+
 /**
  * The prompt to render for `question` given the answers so far.
  *
  * Almost every question has exactly one prompt and this returns
- * `question.i18nKey` unchanged. The exception is
+ * `question.i18nKey` unchanged. Sponsor confirmation uses general wording on
+ * the Other and Investment paths. A second case is
  * `wants_onshore_conversion`, which two different walks ask from opposite
  * standpoints: onshore it is about a status change from inside the
  * country, offshore it is a plan for after arrival. Adversarial review
@@ -1846,8 +1851,7 @@ export function questionPromptI18nKey(
 ): string {
   if (
     question.id === "family_sponsor_confirmed" &&
-    facts.category &&
-    facts.category !== "family"
+    usesGeneralSponsorQuestion(facts)
   ) {
     return "q.family_sponsor_confirmed.general";
   }

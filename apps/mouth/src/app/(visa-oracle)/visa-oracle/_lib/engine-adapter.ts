@@ -3,7 +3,11 @@ import {
   VisaOracleResponseError,
 } from "./engine-response";
 import { mapStayDays } from "./fact-mapper";
-import { QUESTIONS, type OracleFacts } from "./tree";
+import {
+  QUESTIONS,
+  usesGeneralSponsorQuestion,
+  type OracleFacts,
+} from "./tree";
 import {
   E28A_OWN_SHAREHOLDING_THRESHOLD_IDR,
   E28A_PAID_UP_CAPITAL_THRESHOLD_IDR,
@@ -2155,6 +2159,11 @@ export const NOTICE_CONDITION_COPY: Record<string, LocalizedText> = {
   ),
 };
 
+export const GENERAL_SPONSOR_CONDITION = text(
+  "Your sponsorship details are still unclear. A Bali Zero advisor can help you confirm them.",
+  "Rincian sponsor Anda masih belum jelas. Konsultan Bali Zero dapat membantu Anda mengonfirmasinya.",
+);
+
 export const GENERIC_NOTICE_CONDITION: LocalizedText = text(
   "An additional condition applies to this result — a Bali Zero advisor can go over it with you before submission.",
   "Kondisi tambahan berlaku untuk hasil ini — konsultan Bali Zero dapat membahasnya bersama Anda sebelum pengajuan.",
@@ -2363,12 +2372,8 @@ function condition(
 ): OutcomeReason {
   const message =
     code === "DISCLOSED_AMBIGUOUS_SPONSOR_CONDITION" &&
-    facts?.category &&
-    facts.category !== "family"
-      ? text(
-          "Your sponsorship details are still unclear. A Bali Zero advisor can help you confirm them.",
-          "Rincian penjamin Anda masih belum jelas. Konsultan Bali Zero dapat membantu Anda mengonfirmasinya.",
-        )
+    usesGeneralSponsorQuestion(facts)
+      ? GENERAL_SPONSOR_CONDITION
       : ownCopy(NOTICE_CONDITION_COPY, code);
   if (message === undefined) {
     if (process.env.NODE_ENV !== "production") {

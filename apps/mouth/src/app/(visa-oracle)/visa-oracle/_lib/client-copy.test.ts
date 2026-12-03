@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   E33F_E33E_DEPOSIT_NOTE_CODE,
+  GENERAL_SPONSOR_CONDITION,
   GENERIC_NOTICE_CONDITION,
   NOTICE_CONDITION_COPY,
   PROHIBITED_ACTIVITY_COPY,
@@ -162,6 +163,7 @@ function clientStrings(): { where: string; value: string; strict?: boolean }[] {
       ...SUPPORT_REASON_COPY,
       ...REVIEW_REASON_COPY,
       ...NOTICE_CONDITION_COPY,
+      GENERAL_SPONSOR_CONDITION,
       ...PROHIBITED_ACTIVITY_COPY,
     })) {
       rows.push({ where: `${language}:reason.${name}`, value: copy[language] });

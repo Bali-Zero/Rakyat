@@ -7,6 +7,7 @@ const emitVisaOracleTelemetry = vi.hoisted(() => vi.fn());
 vi.mock("./telemetry", () => ({ emitVisaOracleTelemetry }));
 
 import {
+  GENERAL_SPONSOR_CONDITION,
   GENERIC_NOTICE_CONDITION,
   NOTICE_CONDITION_COPY,
   PROHIBITED_ACTIVITY_COPY,
@@ -3719,14 +3720,14 @@ describe("notices render as named conditions (slice A2)", () => {
     expect(result.conditions).toHaveLength(1);
     expect(result.conditions[0].code).toBe(code);
     expect(result.conditions[0].message.en).toContain("sponsorship");
-    expect(result.conditions[0].message.id).toContain("penjamin");
+    expect(result.conditions[0].message.id).toContain("sponsor");
     expect(result.conditions[0].message.en).not.toContain("stay permit");
     expect(result.conditions[0].message.id).not.toContain("izin tinggal");
 
-    const family = buildEngineOutcome(response, {
-      facts: { category: "family" },
-    });
-    expect(family.conditions[0].message).toEqual(NOTICE_CONDITION_COPY[code]);
+    for (const category of ["family", "diaspora"]) {
+      const family = buildEngineOutcome(response, { facts: { category } });
+      expect(family.conditions[0].message).toEqual(NOTICE_CONDITION_COPY[code]);
+    }
   });
 
   afterEach(() => {
@@ -4222,7 +4223,10 @@ describe("notices render as named conditions (slice A2)", () => {
     );
 
   const DEFAULT_SOURCE_TABLES: ConditionsBlockSourceTables = {
-    noticeConditionCopy: NOTICE_CONDITION_COPY,
+    noticeConditionCopy: {
+      ...NOTICE_CONDITION_COPY,
+      GENERAL_SPONSOR_CONDITION,
+    },
     genericNoticeCondition: GENERIC_NOTICE_CONDITION,
     sourcelessNoPathCopy: SOURCELESS_NO_PATH_COPY,
     translate,
@@ -4303,6 +4307,7 @@ describe("notices render as named conditions (slice A2)", () => {
 
   const EXPECTED_CONDITIONS_BLOCK_KEYS = [
     ...Object.keys(NOTICE_CONDITION_COPY),
+    "GENERAL_SPONSOR_CONDITION",
     // Slice A3'-M (FIX-5): the ONE sourceless dead-end code — a LITERAL
     // name, not a spread, since it lives in SUPPORT_REASON_COPY (via
     // SOURCELESS_NO_PATH_CODES), never in NOTICE_CONDITION_COPY. Moves
@@ -4350,9 +4355,9 @@ describe("notices render as named conditions (slice A2)", () => {
     "assumption.generic",
   ].sort();
 
-  it("pins the scan's own iteration: exactly the title, intro, generic fallback, eleven codes, guardian consent, one sourceless dead-end code and sixteen assumption keys, both languages (NC-03 + NC-08: 72 - 4 + 2 = 70)", () => {
+  it("pins the scan's own iteration: exactly the title, intro, generic fallback, eleven codes, guardian consent, one sourceless dead-end code and sixteen assumption keys, and the sponsor variant in both languages", () => {
     const entries = conditionsBlockEntries();
-    expect(entries).toHaveLength(70);
+    expect(entries).toHaveLength(72);
     expect(Array.from(new Set(entries.map((e) => e.key))).sort()).toEqual(
       EXPECTED_CONDITIONS_BLOCK_KEYS,
     );
@@ -4367,7 +4372,7 @@ describe("notices render as named conditions (slice A2)", () => {
     }
   });
 
-  it("innocence: all 70 shipped strings pass the scan clean", () => {
+  it("all shipped condition strings pass the legal wording scan", () => {
     const hits = scanConditionsBlock();
     expect(hits, JSON.stringify(hits)).toEqual([]);
   });
