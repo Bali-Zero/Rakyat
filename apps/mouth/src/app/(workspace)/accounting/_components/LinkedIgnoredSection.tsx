@@ -8,7 +8,7 @@
 
 import { useAccountingPeriod } from "./accountingPeriod";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
@@ -205,18 +205,26 @@ export function LinkedIgnoredSection({
         aria-labelledby={titleId}
         aria-describedby={ignoredCount > 0 ? countId : undefined}
         onClick={() => setOpen((cur) => !cur)}
-        className="flex w-full flex-wrap items-baseline justify-between gap-x-3 p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
+        className="flex w-full flex-wrap items-center justify-between gap-x-3 p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
       >
         <span id={titleId}>Linked and ignored</span>
-        {ignoredCount > 0 && (
-          <span
-            id={countId}
-            data-testid="ignored-count"
-            className="font-normal tabular-nums text-[var(--bz-text-2)]"
-          >
-            {`${ignoredCount} ignored`}
-          </span>
-        )}
+        {/* one group at the right, so the number and the chevron never part */}
+        <span className="ml-auto flex items-center gap-2">
+          {ignoredCount > 0 && (
+            <span
+              id={countId}
+              data-testid="ignored-count"
+              className="font-normal tabular-nums text-[var(--bz-text-2)]"
+            >
+              {`${ignoredCount} ignored`}
+            </span>
+          )}
+          <ChevronDown
+            aria-hidden="true"
+            data-testid="linked-ignored-chevron"
+            className={`h-4 w-4 shrink-0 text-[var(--bz-text-2)] transition-transform${open ? " rotate-180" : ""}`}
+          />
+        </span>
       </button>
       {movedTo !== null && (
         <p
