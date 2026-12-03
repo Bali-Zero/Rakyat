@@ -22,8 +22,10 @@
  * - Consecutive messages from the same sender are grouped: one avatar, one
  *   name, one tail. No avatar on the client's own messages.
  * - The thread only auto-scrolls when the reader is already at the bottom
- *   (or just sent something) — a 30 s poll no longer yanks them out of
- *   history they are reading.
+ *   (or just sent something) — a poll no longer yanks them out of history
+ *   they are reading.
+ * - The thread polls every CHAT_POLL_VISIBLE_MS (5 s) while the tab is
+ *   visible, stops while hidden, and refetches once on return.
  * - Copper small text reads --bz-copper-text (5.04:1 on paper). The 12%-tint
  *   chip pattern is NOT used under small copper text (tint drops it to
  *   ~4.4:1 on BOTH themes) — chips/tabs get a hairline copper border on the
@@ -55,8 +57,7 @@ import type {
 } from "@/lib/api/portal/portal.types";
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
-
-const POLL_INTERVAL = 30000; // 30 seconds
+import { CHAT_POLL_VISIBLE_MS, useVisiblePolling } from "@/lib/chatPolling";
 
 const PAGE_SIZE = 100;
 
@@ -170,6 +171,13 @@ export default function ChatPage() {
     [],
   );
 
+  // Polling for new messages: every CHAT_POLL_VISIBLE_MS while visible, none
+  // while hidden. `refreshThread` shares the poll's in-flight guard.
+  const refreshThread = useVisiblePolling(
+    () => loadMessages(true),
+    CHAT_POLL_VISIBLE_MS,
+  );
+
   // Load earlier messages (prepend)
   const loadMoreMessages = useCallback(async () => {
     try {
@@ -228,22 +236,13 @@ export default function ChatPage() {
 
     // Refresh to update read status
     if (unreadMessages.length > 0) {
-      loadMessages(true);
+      void refreshThread();
     }
-  }, [loadMessages, queryClient]);
+  }, [refreshThread, queryClient]);
 
   // Initial load
   useEffect(() => {
     loadMessages();
-  }, [loadMessages]);
-
-  // Polling for new messages
-  useEffect(() => {
-    const interval = setInterval(() => {
-      loadMessages(true);
-    }, POLL_INTERVAL);
-
-    return () => clearInterval(interval);
   }, [loadMessages]);
 
   // Auto-scroll: first paint jumps to the newest message; afterwards only

@@ -75,6 +75,7 @@ vi.mock("@/lib/logger", () => ({
 // ─── Test helpers ─────────────────────────────────────────────────────────────
 
 import type { MessagesResponse } from "@/lib/api/portal/portal.types";
+import { CHAT_POLL_VISIBLE_MS } from "@/lib/chatPolling";
 
 const EMPTY_RESPONSE: MessagesResponse = {
   messages: [],
@@ -131,7 +132,7 @@ describe("ChatPage – infinite-fetch regression", () => {
       render(<ChatPage />);
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30000);
+      await vi.advanceTimersByTimeAsync(CHAT_POLL_VISIBLE_MS);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1100);
@@ -588,3 +589,44 @@ function render(ui: React.ReactElement) {
     ),
   });
 }
+
+// ─── Adaptive poll (2026-12-03) ──────────────────────────────────────────────
+//
+// A team reply used to reach this page up to 30 s late, and the poll kept
+// running in a hidden tab. Now: every CHAT_POLL_VISIBLE_MS while visible,
+// nothing while hidden, one refetch on coming back.
+
+describe("ChatPage – adaptive poll (2026-12-03)", () => {
+  it("refetches the thread within CHAT_POLL_VISIBLE_MS while visible", async () => {
+    mockGetMessages.mockResolvedValue(EMPTY_RESPONSE);
+    await act(async () => {
+      render(<ChatPage />);
+    });
+    expect(mockGetMessages).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CHAT_POLL_VISIBLE_MS);
+    });
+    expect(mockGetMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not poll while hidden and refetches once on return", async () => {
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    mockGetMessages.mockResolvedValue(EMPTY_RESPONSE);
+    await act(async () => {
+      render(<ChatPage />);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(mockGetMessages).toHaveBeenCalledTimes(1);
+
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mockGetMessages).toHaveBeenCalledTimes(2);
+    visibility.mockRestore();
+  });
+});
