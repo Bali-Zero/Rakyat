@@ -3649,7 +3649,8 @@ async def _lock_for_case_write(
     if not practice:
         raise HTTPException(status_code=404, detail="Practice not found")
 
-    await require_visible_process(conn, practice_id, session_user)
+    owners = await process_assignees(conn, session_user)
+    await require_visible_process(conn, practice_id, session_user, owners=owners)
 
     user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
         current_user, practice.get("created_by"), practice.get("assigned_to")
@@ -3660,7 +3661,7 @@ async def _lock_for_case_write(
             current_user,
             "You don't have permission to change the case of this practice",
         )
-    return _case_viewer(await process_assignees(conn, session_user), current_user)
+    return _case_viewer(owners, current_user)
 
 
 @router.get("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
@@ -3674,8 +3675,9 @@ async def get_practice_case(
     caller may not see are neither listed nor counted."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, session_user)
-            viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            viewer = _case_viewer(owners, current_user)
             result = await case_of_practice(conn, practice_id, viewer)
             if result is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
@@ -3954,12 +3956,13 @@ async def get_practice_leads_to(
     still leads)."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, session_user)
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
             leads_to = await leads_to_for_practice(
                 conn,
                 practice_id,
                 can_act=_may_decide_on(current_user),
-                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                viewer=_case_viewer(owners, current_user),
             )
             if leads_to is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
