@@ -1426,16 +1426,20 @@ async def _park_trigger(conn, table: str, key: int, when: str = "") -> None:
     )
 
 
-async def _crossing(c: _Conns, key: int, first, second):
+async def _crossing(c: _Conns, key: int, first, second, *, queued: bool = False):
     """`first` runs until it is parked on advisory lock `key`; `second` is then started; the
-    lock is released and both finish. Returns both outcomes (values or exceptions)."""
+    lock is released and both finish. Returns both outcomes (values or exceptions). With
+    `queued` the second must be seen waiting behind the first before the lock is released:
+    without it a slow start lets the two run one after the other and the test proves less."""
     await c.holder.execute("SELECT pg_advisory_lock($1)", key)
     task_a = asyncio.create_task(first(c.a))
     assert await _until_waiting(c.holder, 1), "the first action never reached its parking point"
     task_b = asyncio.create_task(second(c.b))
-    await _until_waiting(c.holder, 2, patience=1.5)
+    waiting = await _until_waiting(c.holder, 2, patience=10.0 if queued else 1.5)
     await c.holder.execute("SELECT pg_advisory_unlock($1)", key)
-    return await asyncio.gather(task_a, task_b, return_exceptions=True)
+    outcomes = await asyncio.gather(task_a, task_b, return_exceptions=True)
+    assert waiting or not queued, "the second action never queued behind the first"
+    return outcomes
 
 
 async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_do_not_deadlock(
@@ -1520,6 +1524,7 @@ async def test_a5_two_confirms_crossing_on_one_invoice_pay_it_once(db) -> None:
             7,
             lambda x: _confirm(x, t_first, pid, iid),
             lambda x: _confirm(x, t_second, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, BaseException), a
     assert isinstance(b, ReconcileError) and str(b) == INVOICE_ALREADY_PAID, b

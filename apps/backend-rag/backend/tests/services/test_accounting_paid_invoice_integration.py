@@ -1,7 +1,8 @@
 """On a case already paid a confirmation obeys the ceiling a link obeys.
 
-Real PostgreSQL (the reconcile stubs plus migrations 238, 239, 355 and 363); skipped when none is
-reachable. Every value is invented. A refusal leaves every row of every table as it was.
+Real PostgreSQL (the reconcile stubs and the migrations _fresh_db applies); skipped when none is
+reachable. Every value is invented. A refusal leaves unchanged every row of the tables _full
+compares: clients, cases, invoices, statements, bank transactions, cash-out, reconciliation log.
 """
 
 from __future__ import annotations
@@ -11,10 +12,12 @@ from datetime import date
 
 import pytest
 
+from backend.services.accounting.matcher import fx_tolerance_idr
 from backend.services.accounting.reconcile_service import (
     INVOICE_ALREADY_PAID,
     confirm_payment,
     link_recorded,
+    reopen_transaction,
     undo_confirmation,
 )
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY
@@ -125,7 +128,7 @@ async def test_a_paid_invoice_of_another_company_is_refused_like_ones_own(db) ->
     assert await _status(db, elsewhere) == "unmatched"
 
 
-async def test_an_invoice_paid_net_of_withholding_takes_no_second_payment(db) -> None:
+async def test_an_invoice_paid_net_of_withholding_takes_no_second_full_payment(db) -> None:
     pid, iid = await _case(db)
     net, again = await _transfer(db, 3_920_000), await _transfer(db)
     await _confirm(db, net, pid, iid, 3_920_000)
@@ -182,3 +185,82 @@ async def test_after_an_undo_the_invoice_takes_a_confirmation_again(db) -> None:
     await _confirm(db, second, pid, iid)
     assert (await _paid(db, pid, iid))[:2] == ("paid", 4_000_000)
     assert (await _status(db, first), await _status(db, second)) == ("unmatched", "matched")
+
+
+@pytest.mark.parametrize(("over", "accepted"), [(0, True), (1, False)])
+async def test_the_ceiling_is_the_invoice_plus_its_fx_band_to_the_rupiah(db, over, accepted):
+    """An invoice of 4,000,000 has a band of 80,000: the transfer that proves a case marked paid
+    by hand may be 4,080,000, and not one rupiah more."""
+    band = fx_tolerance_idr(4_000_000)
+    assert band == 80_000
+    pid, iid = await _case(db, status="paid")
+    amount = 4_000_000 + band + over
+    txid = await _transfer(db, amount)
+    if accepted:
+        await _confirm(db, txid, pid, iid, amount)
+        assert await _status(db, txid) == "matched"
+    else:
+        await _refused(db, lambda: _confirm(db, txid, pid, iid, amount), ALREADY_PAID)
+        assert await _status(db, txid) == "unmatched"
+
+
+@pytest.mark.parametrize(("extra", "accepted"), [(80_000, True), (80_001, False)])
+async def test_attached_money_and_the_payment_reach_the_ceiling_together(db, extra, accepted):
+    """What a first transfer paid counts in full: after 4,000,000 on an invoice of 4,000,000 only
+    the band is left, as for a link."""
+    pid, iid = await _case(db)
+    first, second = await _transfer(db), await _transfer(db, extra)
+    await _confirm(db, first, pid, iid)
+    if accepted:
+        await _confirm(db, second, pid, iid, extra)
+        assert await _status(db, second) == "matched"
+    else:
+        await _refused(db, lambda: _confirm(db, second, pid, iid, extra), ALREADY_PAID)
+
+
+async def test_the_ceiling_keeps_the_invoices_cents(db) -> None:
+    """An invoice of 4,000,049.60: the band is 80,000 and the ceiling 4,080,049.60, so 4,080,049
+    passes and 4,080,050 does not (it would, were the amount rounded up)."""
+    await db.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15, 2)")
+    pid, iid = await _case(db, status="paid")
+    await db.execute("UPDATE invoices SET amount_idr = 4000049.60 WHERE id = $1", iid)
+    over, within = await _transfer(db, 4_080_050), await _transfer(db, 4_080_049)
+    await _refused(db, lambda: _confirm(db, over, pid, iid, 4_080_050), ALREADY_PAID)
+    await _confirm(db, within, pid, iid, 4_080_049)
+    assert await _status(db, within) == "matched"
+
+
+async def test_a_lump_sum_partly_applied_counts_on_the_invoice_it_paid(db) -> None:
+    """A transfer of 10,000,000 pays an invoice of 4,000,000 and keeps 6,000,000 to match: it is
+    still unmatched, yet its payment stands on the invoice. Neither another transfer nor the rest
+    of the same one confirms that invoice again."""
+    pid, iid = await _case(db)
+    lump, other = await _transfer(db, 10_000_000), await _transfer(db)
+    await _confirm(db, lump, pid, iid)
+    assert await _status(db, lump) == "unmatched"
+    await _refused(db, lambda: _confirm(db, other, pid, iid), ALREADY_PAID)
+    await _refused(db, lambda: _confirm(db, lump, pid, iid), ALREADY_PAID)
+    assert await _paid(db, pid, iid) == ("paid", 4_000_000, 1)
+
+
+async def test_a_reopened_link_gives_the_invoice_its_room_back(db) -> None:
+    pid, iid = await _case(db, status="paid")
+    linked, second = await _transfer(db), await _transfer(db)
+    await _link(db, linked, pid, iid)
+    await _refused(db, lambda: _confirm(db, second, pid, iid), ALREADY_PAID)
+    await reopen_transaction(db, bank_txn_id=linked, reopened_by=WHO)
+    await _confirm(db, second, pid, iid)
+    assert (await _status(db, linked), await _status(db, second)) == ("unmatched", "matched")
+
+
+async def test_cash_on_a_paid_case_is_refused_in_its_own_words_first(db) -> None:
+    """The cash check comes before the ceiling: the accountant reads about the cash."""
+    pid, iid = await _case(db, status="paid")
+    await db.execute(
+        "INSERT INTO weekly_cashout (movement_date, direction, type, amount_idr, payment_method,"
+        " linked_practice_id) VALUES ($1, 'in', 'invoice_payment', 4000000, 'cash', $2)",
+        DAY,
+        pid,
+    )
+    txid = await _transfer(db)
+    await _refused(db, lambda: _confirm(db, txid, pid, iid), "Cash is already recorded")
