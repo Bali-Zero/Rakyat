@@ -222,6 +222,62 @@ function QueueCard({
   );
 }
 
+/** The pending cards and their decisions: the Editorial Queue tab and /hr/editorial show the same. */
+export function PendingEditorialApprovals({
+  queue,
+  onReviewed,
+}: {
+  queue: EditorialQueue;
+  /** Re-reads whatever the caller shows after a decision. */
+  onReviewed: () => Promise<void>;
+}) {
+  const pending = queue.items.filter((i) => i.status === "pending");
+
+  // Refused or not, the server's state is read again: a 409 means this one is old.
+  const review = async (item: EditorialQueueItem, body: EditorialReview) => {
+    try {
+      await reviewEditorialEntry(item.id, body);
+      toast.success(
+        body.decision === "rejected"
+          ? "Entry rejected"
+          : "Approved and booked in the bonus ledger",
+      );
+    } catch (error) {
+      toast.error(editorialErrorMessage(error));
+    }
+    await onReviewed();
+  };
+
+  return (
+    <section
+      aria-label="Pending editorial approvals"
+      className="space-y-3 rounded-2xl border p-4"
+      style={CARD}
+    >
+      <h2 className="text-lg font-semibold text-[var(--bz-text-1)]">
+        Pending Editorial Approvals — {pending.length}{" "}
+        {pending.length === 1 ? "item" : "items"}
+      </h2>
+      {pending.length === 0 ? (
+        <p className="text-sm text-[var(--bz-text-2)]">
+          Nothing is waiting for a decision.
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {pending.map((item) => (
+            <QueueCard
+              key={`${item.id}:${item.version}`}
+              item={item}
+              rates={queue.rates}
+              onReview={review}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function EditorialQueueView({
   queue,
   failed,
@@ -256,51 +312,9 @@ export function EditorialQueueView({
     );
   }
 
-  const pending = queue.items.filter((i) => i.status === "pending");
-
-  // Refused or not, the server's state is read again: a 409 means this one is old.
-  const review = async (item: EditorialQueueItem, body: EditorialReview) => {
-    try {
-      await reviewEditorialEntry(item.id, body);
-      toast.success(
-        body.decision === "rejected"
-          ? "Entry rejected"
-          : "Approved and booked in the bonus ledger",
-      );
-    } catch (error) {
-      toast.error(editorialErrorMessage(error));
-    }
-    await onReviewed();
-  };
-
   return (
     <div className="space-y-5">
-      <section
-        aria-label="Pending editorial approvals"
-        className="space-y-3 rounded-2xl border p-4"
-        style={CARD}
-      >
-        <h2 className="text-lg font-semibold text-[var(--bz-text-1)]">
-          Pending Editorial Approvals — {pending.length}{" "}
-          {pending.length === 1 ? "item" : "items"}
-        </h2>
-        {pending.length === 0 ? (
-          <p className="text-sm text-[var(--bz-text-2)]">
-            Nothing is waiting for a decision.
-          </p>
-        ) : (
-          <ul className="space-y-3">
-            {pending.map((item) => (
-              <QueueCard
-                key={`${item.id}:${item.version}`}
-                item={item}
-                rates={queue.rates}
-                onReview={review}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+      <PendingEditorialApprovals queue={queue} onReviewed={onReviewed} />
 
       <section
         aria-label="Booked in the bonus ledger"

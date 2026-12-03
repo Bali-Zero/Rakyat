@@ -8,9 +8,11 @@ import { api } from "@/lib/api";
 import {
   deleteEditorialEntry,
   editorialErrorMessage,
+  getEditorialQueue,
   listEditorialEntries,
   type EditorialEntry,
   type EditorialEntryList,
+  type EditorialQueue,
 } from "@/lib/api/hr/editorial";
 import { bonusDayLabel } from "@/lib/hr/bonus-run-format";
 import {
@@ -23,6 +25,7 @@ import {
   runLabel,
 } from "@/lib/hr/editorial-format";
 import { useEditorialAccess } from "@/lib/hr/use-editorial-access";
+import { PendingEditorialApprovals } from "../bonuses/_components/editorial-queue";
 import { witaToday } from "../bonuses/_components/manual-bonus-form";
 import { BulkPasteDrawer, type DrawerTab } from "./_components/BulkPasteDrawer";
 import { EntryDialog } from "./_components/entry-dialog";
@@ -74,6 +77,13 @@ export default function EditorialPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const request = useRef(0);
+  // A reviewer decides here too: the month's pending entries, with the rates and visa holds.
+  const [queue, setQueue] = useState<{
+    month: string;
+    data: EditorialQueue;
+  } | null>(null);
+  const [queueFailed, setQueueFailed] = useState(false);
+  const queueRequest = useRef(0);
   // A mutation outlives the render that started it: it refreshes the month on screen NOW.
   const selectedMonth = useRef(month);
   selectedMonth.current = month;
@@ -105,7 +115,36 @@ export default function EditorialPage() {
     if (allowed) void load(month);
   }, [allowed, month, load]);
 
-  const refresh = useCallback(() => void load(selectedMonth.current), [load]);
+  const loadQueue = useCallback(async (target: string) => {
+    const mine = ++queueRequest.current;
+    setQueueFailed(false);
+    try {
+      const next = await getEditorialQueue(target);
+      if (mine === queueRequest.current)
+        setQueue({ month: target, data: next });
+    } catch {
+      if (mine !== queueRequest.current) return;
+      setQueue(null);
+      setQueueFailed(true);
+    }
+  }, []);
+
+  const canReview = access.can_review;
+  useEffect(() => {
+    if (canReview) void loadQueue(month);
+  }, [canReview, month, loadQueue]);
+
+  const refresh = useCallback(() => {
+    void load(selectedMonth.current);
+    if (canReview) void loadQueue(selectedMonth.current);
+  }, [load, loadQueue, canReview]);
+
+  const reviewed = useCallback(async () => {
+    await Promise.all([
+      load(selectedMonth.current),
+      loadQueue(selectedMonth.current),
+    ]);
+  }, [load, loadQueue]);
 
   const showMonth = (publishedOn: string) => {
     const target = publishedOn.slice(0, 7);
@@ -141,6 +180,9 @@ export default function EditorialPage() {
   }
 
   const current = data?.month === month ? data : null;
+  const reviewQueue = queue?.month === month ? queue.data : null;
+  const awaiting =
+    reviewQueue?.items.some((item) => item.status === "pending") ?? false;
   const shortMonth = editorialMonthLabel(month, true).split(" ")[0];
   const showMember = access.can_review;
   const actionProps = (entry: EditorialEntry) => ({
@@ -288,6 +330,29 @@ export default function EditorialPage() {
               }
             />
           </div>
+
+          {access.can_review && queueFailed && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
+              style={CARD}
+            >
+              <span>The pending approvals could not be loaded.</span>
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                onClick={() => void loadQueue(selectedMonth.current)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {access.can_review && reviewQueue && awaiting && (
+            <PendingEditorialApprovals
+              queue={reviewQueue}
+              onReviewed={reviewed}
+            />
+          )}
 
           {current.items.length === 0 ? (
             <p
