@@ -1284,9 +1284,10 @@ async def garuda_outbox_health(request: Request) -> dict[str, Any]:
 
     This endpoint is the OTHER path's eyes. It is deliberately:
 
-    - **unauthenticated**, like every other `/health/*` route here, because a
-      reader that needs a credential is a reader that goes quiet the day the
-      credential does — the failure this whole row exists to end;
+    - **unauthenticated**, like the liveness and readiness probes and unlike
+      the rest of `/health/*`, because a reader that needs a credential is a
+      reader that goes quiet the day the credential does — the failure this
+      whole row exists to end;
     - **aggregate only**. No id, no job payload, no `job_type`: a count leaks
       nothing about a customer, while a per-type breakdown on a public URL
       would narrate which of our jobs fail. Whoever is paged reads the detail
