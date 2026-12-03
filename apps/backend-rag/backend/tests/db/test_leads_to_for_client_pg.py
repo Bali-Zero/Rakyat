@@ -393,3 +393,270 @@ async def test_a_practice_whose_read_lists_no_link_is_not_a_source(db_tx):
     result = await read(db_tx, w)
     assert result["practices"] == []
     assert result["rows"] == []
+
+
+class CountingConnection:
+    def __init__(self, conn):
+        self.conn = conn
+        self.fetches = []
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+    async def fetch(self, sql, *args):
+        self.fetches.append(sql)
+        return await self.conn.fetch(sql, *args)
+
+
+@pytest.mark.asyncio
+async def test_typeless_and_non_candidate_short_circuits(db_tx):
+    w = await world(db_tx)
+    await db_tx.execute("UPDATE practices SET practice_type_id = NULL WHERE id = $1", w["source"])
+    counted = CountingConnection(db_tx)
+    assert await read(counted, w) == {"practices": [], "rows": []}
+    assert len(counted.fetches) == 1
+    unrelated = await type_id(db_tx, "zz_unrelated")
+    await db_tx.execute(
+        "UPDATE practices SET practice_type_id = $1 WHERE id = $2", unrelated, w["source"]
+    )
+    counted = CountingConnection(db_tx)
+    assert await read(counted, w) == {"practices": [], "rows": []}
+    assert len(counted.fetches) == 2
+
+
+@pytest.mark.asyncio
+async def test_same_source_links_merge_in_link_order(db_tx):
+    w = await world(db_tx)
+    await group(db_tx, "zz_other_source", w["source_type"])
+    other = await link(db_tx, "zz_other_source", "zz_target_group", sort=2)
+    await db_tx.execute(
+        "UPDATE service_links SET reason = 'Zz case', earliest = 'Zz first' WHERE id = $1",
+        w["link"],
+    )
+    await db_tx.execute(
+        "UPDATE service_links SET reason = 'Zz period', earliest = 'Zz second', one_per = 'period', period = 'year' WHERE id = $1",
+        other,
+    )
+    await practice(db_tx, w, type_id=w["target_type"])
+    for first, expected in [
+        (w["link"], ("Zz case", "Zz first", "case", None, "covered")),
+        (other, ("Zz period", "Zz second", "period", "year", "periodic")),
+    ]:
+        await db_tx.execute(
+            "UPDATE service_links SET sort_order = CASE WHEN id = $1 THEN 0 ELSE 1 END WHERE id = ANY($2::int[])",
+            first,
+            [w["link"], other],
+        )
+        result = await read(db_tx, w)
+        (row,) = result["rows"]
+        assert [(s["practice_id"], s["link_id"]) for s in row["from"]] == [
+            (w["source"], first),
+            (w["source"], other if first == w["link"] else w["link"]),
+        ]
+        assert (
+            tuple(row[k] for k in ("reason", "earliest", "one_per", "period", "state")) == expected
+        )
+
+
+@pytest.mark.asyncio
+async def test_first_source_wins_even_when_its_link_sorts_later(db_tx):
+    w = await world(db_tx)
+    tid = await type_id(db_tx, "zz_second_source", name="Zz second")
+    await group(db_tx, "zz_second_source_group", tid)
+    other = await link(db_tx, "zz_second_source_group", "zz_target_group", sort=0)
+    second = await practice(db_tx, w, type_id=tid)
+    await db_tx.execute(
+        "UPDATE service_links SET reason = 'Zz first', sort_order = 9 WHERE id = $1", w["link"]
+    )
+    await db_tx.execute(
+        "UPDATE service_links SET reason = 'Zz second', one_per = 'person' WHERE id = $1", other
+    )
+    await practice(db_tx, w, type_id=w["target_type"])
+    row = (await read(db_tx, w))["rows"][0]
+    assert [s["practice_id"] for s in row["from"]] == [w["source"], second]
+    assert (row["reason"], row["one_per"], row["state"]) == ("Zz first", "case", "covered")
+
+
+@pytest.mark.asyncio
+async def test_target_can_also_be_a_source(db_tx):
+    w = await world(db_tx)
+    third_type = await type_id(db_tx, "zz_third", name="Zz third")
+    await group(db_tx, "zz_third_group", third_type)
+    second_link = await link(db_tx, "zz_target_group", "zz_third_group")
+    middle = await practice(db_tx, w, type_id=w["target_type"])
+    result = await read(db_tx, w)
+    rows = {r["to"]["key"]: r for r in result["rows"]}
+    assert {p["id"] for p in result["practices"]} == {w["source"], middle}
+    assert rows["zz_target_group"]["state"] == "covered"
+    assert [p["practice_id"] for p in rows["zz_target_group"]["has"]] == [middle]
+    assert rows["zz_third_group"]["state"] == "missing"
+    assert [(s["practice_id"], s["link_id"]) for s in rows["zz_third_group"]["from"]] == [
+        (middle, second_link)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_member_type_of_the_target_group_covers(db_tx):
+    w = await world(db_tx)
+    inactive = await type_id(db_tx, "zz_inactive", name="Zz inactive", active=False)
+    await db_tx.execute(
+        "INSERT INTO service_group_members VALUES ($1, $2)", "zz_target_group", inactive
+    )
+    held = await practice(db_tx, w, type_id=inactive)
+    result = await read(db_tx, w)
+    assert [p["id"] for p in result["practices"]] == [w["source"]]
+    assert result["rows"][0]["state"] == "covered"
+    assert [p["practice_id"] for p in result["rows"][0]["has"]] == [held]
+
+
+@pytest.mark.asyncio
+async def test_typeless_neighbour_is_neither_source_nor_coverage(db_tx):
+    w = await world(db_tx)
+    typeless = await practice(db_tx, w)
+    await db_tx.execute("UPDATE practices SET practice_type_id = NULL WHERE id = $1", typeless)
+    result = await read(db_tx, w)
+    assert [p["id"] for p in result["practices"]] == [w["source"]]
+    assert result["rows"][0]["has"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,ended", [("inactive", False), ("active", True)])
+async def test_ended_inactive_client_company_link_does_not_hide_subject(db_tx, status, ended):
+    w = await world(db_tx)
+    cid = await company(db_tx)
+    await subject(db_tx, w["source"], cid)
+    await db_tx.execute(
+        "INSERT INTO client_company_links (client_id, company_id, status, end_date) VALUES ($1, $2, $3, CASE WHEN $4 THEN current_date - 1 ELSE NULL END)",
+        w["client"],
+        cid,
+        status,
+        ended,
+    )
+    result = await read(db_tx, w)
+    assert result["practices"][0]["company"] == {"id": cid, "name": "Zz company"}
+    assert result["rows"][0]["company"] == result["practices"][0]["company"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status", [" Cancelled ", " CANCELED ", "  cancelled  ", " COMPLETED ", " Completed "]
+)
+async def test_status_spelling_on_sources_and_targets(db_tx, status):
+    w = await world(db_tx)
+    target = await practice(db_tx, w, type_id=w["target_type"], status=status)
+    result = await read(db_tx, w)
+    kept = status.strip().lower() == "completed"
+    assert [p["practice_id"] for p in result["rows"][0]["has"]] == ([target] if kept else [])
+    if kept:
+        assert result["rows"][0]["has"][0]["completed"] is True
+    await db_tx.execute("UPDATE practices SET status = $1 WHERE id = $2", status, w["source"])
+    result = await read(db_tx, w)
+    assert bool(result["practices"]) == kept
+    if kept:
+        assert result["practices"][0]["completed"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "one_per,source_named,target_same,expected",
+    [
+        ("case", False, False, "unclear"),
+        ("person", True, True, "unclear"),
+        ("person", True, False, "unclear"),
+        ("period", True, True, "periodic"),
+        ("period", True, False, "periodic"),
+    ],
+)
+async def test_named_company_state_cells(db_tx, one_per, source_named, target_same, expected):
+    w = await world(db_tx)
+    await db_tx.execute(
+        "UPDATE service_links SET one_per = $1, period = $2 WHERE id = $3",
+        one_per,
+        "year" if one_per == "period" else None,
+        w["link"],
+    )
+    cid = await company(db_tx)
+    if source_named:
+        await subject(db_tx, w["source"], cid)
+    target = await practice(db_tx, w, type_id=w["target_type"])
+    await subject(db_tx, target, cid if target_same else await company(db_tx, "Zz other"))
+    assert (await read(db_tx, w))["rows"][0]["state"] == expected
+
+
+@pytest.mark.asyncio
+async def test_proposed_shared_question_counts_once_and_does_not_suggest(db_tx):
+    w = await world(db_tx)
+    await question(db_tx, "zz_question", 1)
+    await group(db_tx, "zz_other_target", w["target_type"])
+    other = await link(db_tx, "zz_source_group", "zz_other_target")
+    for lid in (w["link"], other):
+        await db_tx.execute(
+            "INSERT INTO service_link_conditions VALUES ($1, $2, $3)", lid, "zz_question", ["yes"]
+        )
+    await answer(db_tx, w["source"], "zz_question", "yes", source="proposed")
+    result = await read(db_tx, w)
+    assert result["practices"][0]["unanswered"] == 1
+    assert result["practices"][0]["suggested"] == 0
+    assert result["rows"] == []
+
+
+@pytest.mark.asyncio
+async def test_person_opening_and_hidden_opening_still_suggest(db_tx):
+    w = await world(db_tx)
+    opened = await practice(db_tx, w, type_id=w["target_type"], owner=OTHER)
+    await db_tx.execute(
+        "INSERT INTO practice_link_openings (practice_id, link_id, request_id, opened_practice_id, opened_by) VALUES ($1, $2, $3, $4, $5)",
+        w["source"],
+        w["link"],
+        uuid4(),
+        opened,
+        OWNER,
+    )
+    restricted = Viewer(owners=[OWNER], can_change=lambda _c, _a: True)
+    result = await read(db_tx, w, restricted)
+    assert result["practices"][0]["suggested"] == 1
+    assert [p["id"] for p in result["practices"]] == [w["source"]]
+    assert result["rows"][0]["has"] == []
+    assert [p["practice_id"] for p in result["rows"][0]["from"]] == [w["source"]]
+    await db_tx.execute("UPDATE service_links SET one_per = 'person' WHERE id = $1", w["link"])
+    result = await read(db_tx, w)
+    assert result["practices"][0]["suggested"] == 1
+    assert result["rows"][0]["from"][0]["practice_id"] == w["source"]
+
+
+@pytest.mark.asyncio
+async def test_all_sources_are_excluded_from_their_row_coverage(db_tx):
+    w = await world(db_tx)
+    second = await practice(db_tx, w)
+    await db_tx.execute(
+        "INSERT INTO service_group_members VALUES ($1, $2)", "zz_target_group", w["source_type"]
+    )
+    row = (await read(db_tx, w))["rows"][0]
+    assert [p["practice_id"] for p in row["from"]] == [w["source"], second]
+    assert row["has"] == [] and row["state"] == "missing"
+
+
+@pytest.mark.asyncio
+async def test_company_sort_and_coverage_ties_and_empty_owners(db_tx):
+    w = await world(db_tx)
+    second = await practice(db_tx, w)
+    third = await practice(db_tx, w)
+    beta = await company(db_tx, "Zz Beta")
+    alpha1 = await company(db_tx, "zz alpha")
+    alpha2 = await company(db_tx, "zz alpha")
+    for pid, cid in ((w["source"], beta), (second, alpha2), (third, alpha1)):
+        await subject(db_tx, pid, cid)
+    rows = (await read(db_tx, w))["rows"]
+    assert [r["company"]["id"] for r in rows] == [alpha1, alpha2, beta]
+    first = await practice(db_tx, w, type_id=w["target_type"])
+    last = await practice(db_tx, w, type_id=w["target_type"])
+    await db_tx.execute(
+        "UPDATE practices SET created_at = '2026-01-01 UTC' WHERE id = ANY($1::int[])",
+        [first, last],
+    )
+    row = (await read(db_tx, w))["rows"][0]
+    assert [p["practice_id"] for p in row["has"]] == [last, first]
+    assert await read(db_tx, w, Viewer(owners=[], can_change=lambda _c, _a: True)) == {
+        "practices": [],
+        "rows": [],
+    }

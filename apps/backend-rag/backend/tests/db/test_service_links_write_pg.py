@@ -300,3 +300,48 @@ async def test_a_question_only_the_card_asks_is_refused_on_a_completed_practice(
         assert (
             await _refused(db_tx, pid, "holder_permit_kind", "family_spouse") == "practice_closed"
         )
+
+
+@pytest.mark.asyncio
+async def test_completed_answer_skips_card_and_untouched_slots_with_open_control(
+    db_tx, monkeypatch
+):
+    from backend.services.crm import practice_situation
+    from backend.tests.db.test_leads_to_for_client_pg import CountingConnection
+
+    await arm(db_tx, monkeypatch)
+    tid = await type_id(db_tx, OTHER)
+    await group(db_tx, "zz_from", tid)
+    await group(db_tx, "zz_to", await type_id(db_tx, "zz_target"))
+    await link(db_tx, "zz_from", "zz_to", conditions=(("holder_permit_kind", ["investor"]),))
+    for status in ("completed", "in_progress"):
+        pid = await practice(db_tx, tid, status=status)
+        await db_tx.execute(
+            "INSERT INTO practice_required_documents (practice_id, document_type, document_label) VALUES ($1, 'marriage_certificate', 'Zz certificate')",
+            pid,
+        )
+        await db_tx.execute(
+            "UPDATE practices SET client_notification_sent = true, updated_at = '2020-01-01 UTC' WHERE id = $1",
+            pid,
+        )
+        before = await _footprint(db_tx, pid)
+        counted = CountingConnection(db_tx)
+        result = await answer_situation(counted, pid, "holder_permit_kind", "investor", USER)
+        assert await _stored(db_tx, pid, "holder_permit_kind") == ("investor", "confirmed", USER)
+        if status == "completed":
+            assert result["added"] == result["no_longer_applies"] == []
+            after = await _footprint(db_tx, pid)
+            assert after[1:] == before[1:]
+            assert practice_situation._UNTOUCHED_SLOTS_SQL not in counted.fetches
+        else:
+            assert len(result["added"]) == 3
+            assert result["no_longer_applies"] == [
+                {"document_type": "marriage_certificate", "label": "Zz certificate"}
+            ]
+            assert practice_situation._UNTOUCHED_SLOTS_SQL in counted.fetches
+            assert (
+                await db_tx.fetchval(
+                    "SELECT client_notification_sent FROM practices WHERE id = $1", pid
+                )
+                is False
+            )

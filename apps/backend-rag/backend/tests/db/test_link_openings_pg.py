@@ -1210,3 +1210,114 @@ async def test_a_completed_practice_opens_once_and_replays(db_tx, monkeypatch) -
     status, again = await open_(db_tx, w)
     assert status == 200 and again["practice_id"] == first["practice_id"]
     assert await db_tx.fetchval("SELECT count(*) FROM practice_link_openings") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cell", ["hidden-owner", "other-client"])
+async def test_completed_source_with_unusable_open_member_opens_outside(db_tx, monkeypatch, cell):
+    w = await world(db_tx, monkeypatch)
+    if cell == "hidden-owner":
+        # The caller sees only their own practices and the open member is someone else's.
+        sibling = await practice(db_tx, w, assigned_to=OTHER_EMAIL)
+        monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", "{}")
+    else:
+        # The caller sees every practice; the open member is another client's.
+        other = await db_tx.fetchval(
+            "INSERT INTO clients (full_name) VALUES ('Zz other client') RETURNING id"
+        )
+        sibling = await practice(db_tx, w, client=other)
+    case_id = await case_of(db_tx, w["source"], sibling)
+    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    assert (
+        await db_tx.fetchval(
+            "SELECT m.case_id FROM practice_case_members m "
+            "JOIN practices p ON p.id = m.practice_id "
+            "WHERE p.id = $1 AND p.status = 'in_progress'",
+            sibling,
+        )
+        == case_id
+    )
+    before_case = [tuple(r) for r in await db_tx.fetch("SELECT * FROM practice_cases ORDER BY id")]
+    before_members = [
+        tuple(r)
+        for r in await db_tx.fetch("SELECT * FROM practice_case_members ORDER BY practice_id")
+    ]
+    request_id = uuid4()
+    status, result = await open_(db_tx, w, request_id=request_id)
+    assert status == 201 and result["case"] == "none"
+    assert (
+        await db_tx.fetchval(
+            "SELECT count(*) FROM practice_case_members WHERE practice_id = $1",
+            result["practice_id"],
+        )
+        == 0
+    )
+    assert [
+        tuple(r) for r in await db_tx.fetch("SELECT * FROM practice_cases ORDER BY id")
+    ] == before_case
+    assert [
+        tuple(r)
+        for r in await db_tx.fetch("SELECT * FROM practice_case_members ORDER BY practice_id")
+    ] == before_members
+    status, replay = await open_(db_tx, w, request_id=request_id)
+    assert (
+        status == 200
+        and replay["practice_id"] == result["practice_id"]
+        and replay["case"] == "none"
+    )
+
+
+@pytest.mark.asyncio
+async def test_outside_opening_carries_subject_preserves_declines_and_counts_from_siblings(
+    db_tx, monkeypatch
+):
+    w = await world(db_tx, monkeypatch)
+    completed = await practice(db_tx, w, status="completed")
+    cancelled = await practice(db_tx, w, status="cancelled")
+    await case_of(db_tx, w["source"], completed, cancelled)
+    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["source"])
+    company_id = await db_tx.fetchval(
+        "INSERT INTO companies (company_name) VALUES ('Zz company') RETURNING id"
+    )
+    await db_tx.execute(
+        "INSERT INTO client_company_links (client_id, company_id, role, status) VALUES ($1, $2, 'owner', 'active')",
+        w["client"],
+        company_id,
+    )
+    await db_tx.execute(
+        "INSERT INTO practice_subject_company (practice_id, company_id, set_by) VALUES ($1, $2, $3)",
+        w["source"],
+        company_id,
+        ME_EMAIL,
+    )
+    await db_tx.execute(
+        "INSERT INTO practice_case_declines (practice_id, declined_by) VALUES ($1, $2)",
+        w["source"],
+        ME_EMAIL,
+    )
+    declines = [
+        tuple(r)
+        for r in await db_tx.fetch("SELECT * FROM practice_case_declines ORDER BY practice_id")
+    ]
+    status, result = await open_(db_tx, w)
+    assert status == 201 and result["case"] == "none" and result["subject"] == "carried"
+    assert (
+        await db_tx.fetchval(
+            "SELECT company_id FROM practice_subject_company WHERE practice_id = $1",
+            result["practice_id"],
+        )
+        == company_id
+    )
+    assert [
+        tuple(r)
+        for r in await db_tx.fetch("SELECT * FROM practice_case_declines ORDER BY practice_id")
+    ] == declines
+    status, sibling = await open_(db_tx, w, completed)
+    assert (
+        status == 200
+        and sibling["already"]
+        and sibling["practice_id"] == result["practice_id"]
+        and sibling["case"] == "none"
+    )
+    assert await code_of(db_tx, w, cancelled) == "practice_closed"
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_link_openings") == 1
