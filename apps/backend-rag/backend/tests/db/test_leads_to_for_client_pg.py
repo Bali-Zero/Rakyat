@@ -6,7 +6,13 @@ from uuid import uuid4
 import pytest
 
 from backend.services.crm.practice_cases import Viewer
-from backend.services.crm.service_links import leads_to_for_client, leads_to_for_practice
+from backend.services.crm.service_links import (
+    _CLIENT_CANDIDATES_SQL,
+    _LINKS_SQL,
+    leads_to_for_client,
+    leads_to_for_practice,
+)
+from backend.tests.db.query_counter import CountingConnection
 from backend.tests.db.test_link_openings_pg import EXTRA_DDL
 from backend.tests.db.test_service_links_pg import (
     M442,
@@ -390,22 +396,12 @@ async def test_a_practice_whose_read_lists_no_link_is_not_a_source(db_tx):
     await db_tx.execute(
         "UPDATE practice_types SET is_active = false WHERE id = $1", w["target_type"]
     )
-    result = await read(db_tx, w)
+    counted = CountingConnection(db_tx)
+    result = await read(counted, w)
     assert result["practices"] == []
     assert result["rows"] == []
-
-
-class CountingConnection:
-    def __init__(self, conn):
-        self.conn = conn
-        self.fetches = []
-
-    def __getattr__(self, name):
-        return getattr(self.conn, name)
-
-    async def fetch(self, sql, *args):
-        self.fetches.append(sql)
-        return await self.conn.fetch(sql, *args)
+    assert _CLIENT_CANDIDATES_SQL in counted.fetches
+    assert _LINKS_SQL in counted.fetches
 
 
 @pytest.mark.asyncio
@@ -415,6 +411,7 @@ async def test_typeless_and_non_candidate_short_circuits(db_tx):
     counted = CountingConnection(db_tx)
     assert await read(counted, w) == {"practices": [], "rows": []}
     assert len(counted.fetches) == 1
+    assert len(counted.queries) == 1
     unrelated = await type_id(db_tx, "zz_unrelated")
     await db_tx.execute(
         "UPDATE practices SET practice_type_id = $1 WHERE id = $2", unrelated, w["source"]
@@ -422,6 +419,7 @@ async def test_typeless_and_non_candidate_short_circuits(db_tx):
     counted = CountingConnection(db_tx)
     assert await read(counted, w) == {"practices": [], "rows": []}
     assert len(counted.fetches) == 2
+    assert len(counted.queries) == 2
 
 
 @pytest.mark.asyncio
@@ -517,6 +515,17 @@ async def test_typeless_neighbour_is_neither_source_nor_coverage(db_tx):
     result = await read(db_tx, w)
     assert [p["id"] for p in result["practices"]] == [w["source"]]
     assert result["rows"][0]["has"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_practice_whose_type_is_no_candidate_is_not_read(db_tx):
+    w = await world(db_tx)
+    await practice(db_tx, w, type_id=await type_id(db_tx, "zz_unrelated"))
+    counted = CountingConnection(db_tx)
+    result = await read(counted, w)
+    assert [p["id"] for p in result["practices"]] == [w["source"]]
+    # the practice's own read is made for the candidate only
+    assert counted.fetches.count(_LINKS_SQL) == 1
 
 
 @pytest.mark.asyncio
