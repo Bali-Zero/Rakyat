@@ -10,6 +10,7 @@ export function PaymentPanelFixture({
   historical = false,
   exclusive = (write) => write(),
   onInvoiceChanged,
+  epoch = 0,
 }: {
   txn: {
     id: number;
@@ -21,6 +22,7 @@ export function PaymentPanelFixture({
   historical?: boolean;
   exclusive?: (write: () => Promise<unknown>) => Promise<unknown>;
   onInvoiceChanged?: (message: string) => void;
+  epoch?: number;
 }) {
   const noop = vi.fn();
   return (
@@ -64,6 +66,7 @@ export function PaymentPanelFixture({
       onConfirmed={noop}
       exclusive={exclusive}
       onInvoiceChanged={onInvoiceChanged}
+      epoch={epoch}
       historical={historical}
     />
   );

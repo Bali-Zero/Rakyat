@@ -39,9 +39,9 @@ import { dismissUndoToasts } from "./useUndoToast";
 
 const SELECTED = "bg-[var(--cc-sel)]";
 /** The state an answer belongs to: what decides the default answer and what is left to match,
-    and the page's refresh epoch (it moves when an undo or a put back in this tab, or a refusal
-    that says the invoice changed, made what the panel shows untrue). When the state changes, the
-    panel and the candidates read for it start again. */
+    and the page's refresh epoch (it moves when an undo of a confirmation or a reopen of a link
+    in this tab, or a refusal that says the invoice changed, made what the panel shows untrue).
+    When the state changes, the panel and the candidates read for it start again. */
 export const answerKey = (item: ReconciliationInboxItem, epoch = 0): string =>
   `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}:${epoch}`;
 
@@ -653,7 +653,10 @@ export function OpenedTransfer({
             <PaymentDifference
               review={review}
               locked={locked}
-              onAnswer={setDifference}
+              onAnswer={(answer) => {
+                // An input kept from an earlier state answers nothing in this one.
+                if (activeKey.current === stateKey) setDifference(answer);
+              }}
             />
           )}
           {companyQuestion && review && (
@@ -662,9 +665,10 @@ export function OpenedTransfer({
               receiver={company?.company_name}
               approved={approved}
               locked={locked}
-              onChange={(checked) =>
-                setApprovedQuestion(checked ? companyQuestion : null)
-              }
+              onChange={(checked) => {
+                if (activeKey.current === stateKey)
+                  setApprovedQuestion(checked ? companyQuestion : null);
+              }}
             />
           )}
           {verdict?.kind === "refused" && (

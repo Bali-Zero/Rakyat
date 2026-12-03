@@ -301,7 +301,7 @@ describe("the open transfer and the state its answer belongs to", () => {
     </AccountingPeriodContext.Provider>
   );
 
-  it("starts the open transfer again after an Undo in this tab: nothing read before it is shown, kept or sent", async () => {
+  it("starts the open transfer again after an Undo in this tab: no candidates and no pick in its first render, and a write kept from before is refused", async () => {
     api.getReconciliationInbox.mockResolvedValue([transfer({ light: "yellow", open_candidates: 2 })]);
     api.getMatchCandidates
       .mockResolvedValueOnce(answer([eleven]) as never)

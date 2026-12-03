@@ -18,6 +18,7 @@ import {
   PART_PAYMENT_EMAIL_NOTE,
   GENERIC_ERROR,
   IGNORE_NOTE,
+  INVOICE_CHANGED_NOTICE,
   LINK_NOTE,
   NO_EMAIL_NOTE,
 } from "../_components/accountingMessages";
@@ -2616,8 +2617,7 @@ describe("plain words before and after every action", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("bank transaction 1");
   });
 
-  const CHANGED_SENTENCE =
-    "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.";
+  const CHANGED_SENTENCE = INVOICE_CHANGED_NOTICE;
   const invoiceChanged = () =>
     Object.assign(
       new Error("The invoice balance changed since you opened the list."),
@@ -2691,9 +2691,57 @@ describe("plain words before and after every action", () => {
     );
   });
 
+  it("promises nothing when the invoices cannot be read again: the notice, the panel's own retry, no confirm, and a way on", async () => {
+    let down = false;
+    api.getMatchCandidates.mockImplementation(async (id) => {
+      if (id === 1 && down) throw new Error("no answer");
+      return candidatesFor(id);
+    });
+    api.confirm.mockImplementationOnce(async () => {
+      down = true;
+      throw invoiceChanged();
+    });
+    renderInbox();
+    await ready();
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByText(CHANGED_SENTENCE)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Could not load the invoices for this transfer."),
+    ).toBeInTheDocument();
+    const primary = screen.queryByRole("button", { name: "Confirm payment" });
+    expect(primary === null || (primary as HTMLButtonElement).disabled).toBe(true);
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await confirmButton()).toBeEnabled();
+    expect(screen.getByText(CHANGED_SENTENCE)).toBeInTheDocument();
+  });
+
+  it("when the list cannot be read again after the refusal, the invoices still are and she can decide", async () => {
+    api.confirm.mockRejectedValueOnce(invoiceChanged());
+    renderInbox();
+    await ready();
+    const first = await confirmButton();
+    const reads = () =>
+      api.getMatchCandidates.mock.calls.filter(([id]) => id === 1).length;
+    const before = reads();
+    api.getReconciliationInbox.mockRejectedValueOnce(new Error("no answer"));
+    fireEvent.click(first);
+    expect(await screen.findByText(CHANGED_SENTENCE)).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Failed to load reconciliation inbox",
+      "Please try again",
+    );
+    expect(await confirmButton()).toBeEnabled();
+    expect(screen.getByText(CHANGED_SENTENCE)).toBeInTheDocument();
+  });
+
   it.each([
     [
       "Undo of a confirmation",
+      1,
       1,
       async () => {
         fireEvent.click(await confirmButton());
@@ -2701,15 +2749,25 @@ describe("plain words before and after every action", () => {
     ],
     [
       "Reopen of a link",
+      1,
       2,
       async () => {
         await openTransfer("link", "ROW RECORDED");
         fireEvent.click(await linkButton());
       },
     ],
+    [
+      "Put back of an ignored transfer (it touched no invoice)",
+      0,
+      1,
+      async () => {
+        fireEvent.change(await openIgnore(), { target: { value: "bank interest" } });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      },
+    ],
   ] as const)(
-    "after %s from the toast, the transfer open by then reads its candidates again",
-    async (_, acted, write) => {
+    "after %s from the toast, the transfer open by then reads its candidates %i more time(s)",
+    async (_, more, acted, write) => {
       api.undoConfirmation.mockResolvedValue(ack);
       renderInbox();
       await ready();
@@ -2725,8 +2783,17 @@ describe("plain words before and after every action", () => {
       const reads = () =>
         api.getMatchCandidates.mock.calls.filter(([id]) => id === open).length;
       const before = reads();
+      const lists = api.getReconciliationInbox.mock.calls.length;
       await act(async () => lastSlip().action.onClick());
-      await waitFor(() => expect(reads()).toBe(before + 1));
+      await waitFor(() =>
+        expect(api.getReconciliationInbox.mock.calls.length).toBeGreaterThan(lists),
+      );
+      await waitFor(() => expect(reads()).toBe(before + more));
+      await skipButton();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(reads()).toBe(before + more);
     },
   );
 

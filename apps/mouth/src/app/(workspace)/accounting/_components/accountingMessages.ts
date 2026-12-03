@@ -30,9 +30,22 @@ export const GENERIC_ERROR =
 
 const ASK_ZERO = "Ask Zero.";
 
+/** Today's text of the refusal of a confirmation whose invoice changed (its code: invoice_changed). */
+const INVOICE_CHANGED_TEXT =
+  /^the invoice balance changed since you opened the list\.$/i;
+
+/**
+ * The notice the page keeps on a transfer whose confirmation was refused because the invoice
+ * changed, once it has asked for the invoices again. It promises nothing about that reading:
+ * if it fails, the panel says so next to it.
+ */
+export const INVOICE_CHANGED_NOTICE =
+  "Another payment or a correction changed this invoice after you opened it, so nothing was recorded. Look at the invoices again and decide.";
+
 const BY_CODE: Record<string, string> = {
+  // Where nothing reads the invoices again (no page around the panel), only a reload does.
   invoice_changed:
-    "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.",
+    "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
   not_confirmed:
     "This payment is not confirmed, so there is nothing to undo. Reload the page to see where it stands.",
   nothing_to_undo:
@@ -72,7 +85,7 @@ const BY_HAND = "Justify it by hand instead.";
 const BY_TEXT: Array<[RegExp, string]> = [
   [/^type at least 2 characters$/i, "Type at least two characters to search."],
   [/^type at most 80 characters$/i, "Shorten your search to eighty characters or fewer."],
-  [/^the invoice balance changed since you opened the list\.$/i, BY_CODE.invoice_changed],
+  [INVOICE_CHANGED_TEXT, BY_CODE.invoice_changed],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
   [/has a newer confirmation/i, BY_CODE.newer_entry_first],
@@ -304,6 +317,12 @@ const BY_TEXT: Array<[RegExp, string]> = [
 // Texts the cash receipt already writes in plain words with the next step: shown as they are.
 const AS_WRITTEN =
   /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
+
+/** A confirmation refused because its invoice changed: by the code, else by today's text. */
+export function isInvoiceChanged(err: unknown): boolean {
+  if ((err as { code?: unknown } | null)?.code === "invoice_changed") return true;
+  return err instanceof Error && INVOICE_CHANGED_TEXT.test(err.message);
+}
 
 /**
  * The sentence for a failed accounting call: by its code, else by today's text, else the

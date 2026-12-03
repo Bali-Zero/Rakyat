@@ -4,6 +4,8 @@ import {
   CASH_EMAIL_NOTE,
   CONFIRM_EMAIL_NOTE,
   GENERIC_ERROR,
+  INVOICE_CHANGED_NOTICE,
+  isInvoiceChanged,
   NO_EMAIL_NOTE,
   PART_PAYMENT_EMAIL_NOTE,
 } from "../_components/accountingMessages";
@@ -100,8 +102,30 @@ describe("accountingMessage", () => {
     new Error("The invoice balance changed since you opened the list."),
   ])("explains the changed invoice and how to review it again", (err) => {
     expect(accountingMessage(err)).toBe(
-      "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.",
+      "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
     );
+  });
+
+  it("tells the refusal of a changed invoice by its code or by today's text, and nothing else", () => {
+    expect(isInvoiceChanged(withCode("invoice_changed"))).toBe(true);
+    expect(
+      isInvoiceChanged(
+        new Error("The invoice balance changed since you opened the list."),
+      ),
+    ).toBe(true);
+    expect(isInvoiceChanged(withCode("not_unmatched"))).toBe(false);
+    expect(
+      isInvoiceChanged(new Error("bank transaction 7 is not unmatched")),
+    ).toBe(false);
+    expect(isInvoiceChanged(null)).toBe(false);
+    expect(isInvoiceChanged("invoice_changed")).toBe(false);
+  });
+
+  it("the notice kept while the invoices are read again asks for no reload and promises no fresh list", () => {
+    expect(INVOICE_CHANGED_NOTICE).toBe(
+      "Another payment or a correction changed this invoice after you opened it, so nothing was recorded. Look at the invoices again and decide.",
+    );
+    expect(INVOICE_CHANGED_NOTICE).not.toMatch(/reload|up to date|refreshed|current/i);
   });
 
   it.each([

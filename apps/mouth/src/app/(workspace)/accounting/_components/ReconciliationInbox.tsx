@@ -119,9 +119,10 @@ export function ReconciliationInbox({
     message: string;
   } | null>(null);
   const [version, setVersion] = useState(0);
-  // The refresh epoch, part of the open transfer's state: it moves when an undo or a put back in
-  // this tab, or a refusal that says the invoice changed, made the candidates on screen untrue.
-  // An import or a reload does not move it: they change no invoice.
+  // The refresh epoch, part of the open transfer's state: it moves when an undo of a confirmation
+  // or a reopen of a link in this tab, or a refusal that says the invoice changed, made the
+  // candidates on screen untrue. An import, a reload, or an ignored transfer put back does not
+  // move it: they change no invoice.
   const [candEpoch, setCandEpoch] = useState(0);
   const candidatesUntrue = () => setCandEpoch((e) => e + 1);
   const loadReq = useRef(0);
@@ -183,13 +184,14 @@ export function ReconciliationInbox({
 
   const undoToast = useUndoToast();
   // A linked or ignored transfer put back to the inbox: the way back the toast offers.
-  const putBack = (txnId: number) =>
+  const putBack = (txnId: number, linked: boolean) =>
     lock.runWrite(async () => {
       try {
         await accountingApi.reopenTransaction(txnId);
         success("Transfer put back");
         setVersion((v) => v + 1);
-        candidatesUntrue();
+        // Only a link attached money to an invoice: reopening it gives the invoice room again.
+        if (linked) candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
         error("Could not put it back", accountingMessage(err));
@@ -208,12 +210,14 @@ export function ReconciliationInbox({
     undoLabel: string,
     // what the log names: never the agent's label, which the title can carry
     logTag: string = title,
+    // the action attached the transfer to an invoice (a link)
+    linked: boolean = false,
   ) =>
     lock.runWrite(async () => {
       setRowError(null);
       try {
         await run();
-        undoToast(title, undoLabel, () => putBack(txnId));
+        undoToast(title, undoLabel, () => putBack(txnId, linked));
         afterWrite(txnId);
       } catch (err) {
         const detail = accountingMessage(err);
@@ -375,6 +379,8 @@ export function ReconciliationInbox({
           invoice_id: current.candidate.invoice_id,
         }),
       "Reopen",
+      "Linked",
+      true,
     );
   };
 
