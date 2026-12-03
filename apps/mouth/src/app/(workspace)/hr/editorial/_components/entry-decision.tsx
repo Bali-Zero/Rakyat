@@ -164,3 +164,57 @@ export function EntryDecision({
     </div>
   );
 }
+/**
+ * A reviewer's way back from a decision: "Change" asks once, in the row, then the entry is
+ * pending again and the decision buttons take its place.
+ */
+export function EntryReopen({
+  entry,
+  saving,
+  onReopen,
+}: {
+  entry: EditorialEntry;
+  saving: boolean;
+  onReopen: (entry: EditorialEntry) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const link = "font-medium underline-offset-2 hover:underline";
+  if (saving) {
+    return (
+      <button type="button" className={link} disabled>
+        Saving…
+      </button>
+    );
+  }
+  if (!asking) {
+    return (
+      <button type="button" className={link} onClick={() => setAsking(true)}>
+        Change
+      </button>
+    );
+  }
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-xs text-[var(--bz-text-2)]">
+        {entry.decision === "rejected"
+          ? "Decide again?"
+          : "Withdraw the booked bonus and decide again?"}
+      </p>
+      <span className="inline-flex gap-2 whitespace-nowrap">
+        <button
+          type="button"
+          className={`${link} text-[var(--state-danger)]`}
+          onClick={() => {
+            setAsking(false);
+            onReopen(entry);
+          }}
+        >
+          Yes, change
+        </button>
+        <button type="button" className={link} onClick={() => setAsking(false)}>
+          Keep
+        </button>
+      </span>
+    </div>
+  );
+}
