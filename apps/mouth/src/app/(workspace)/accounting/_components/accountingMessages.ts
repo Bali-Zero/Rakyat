@@ -32,7 +32,7 @@ const ASK_ZERO = "Ask Zero.";
 
 const BY_CODE: Record<string, string> = {
   invoice_changed:
-    "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
+    "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.",
   not_confirmed:
     "This payment is not confirmed, so there is nothing to undo. Reload the page to see where it stands.",
   nothing_to_undo:

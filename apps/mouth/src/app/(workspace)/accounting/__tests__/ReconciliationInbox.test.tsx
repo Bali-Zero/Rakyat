@@ -2616,6 +2616,120 @@ describe("plain words before and after every action", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("bank transaction 1");
   });
 
+  const CHANGED_SENTENCE =
+    "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.";
+  const invoiceChanged = () =>
+    Object.assign(
+      new Error("The invoice balance changed since you opened the list."),
+      { code: "invoice_changed" },
+    );
+
+  it("a confirm refused because the invoice changed refreshes the transfer in place, and the next confirm names the balance now on screen", async () => {
+    const now = { ...openOne, paid_idr: 5000, balance_idr: 495000, fx_tolerance_idr: 10000 };
+    let refused = false;
+    api.getMatchCandidates.mockImplementation(async (id) =>
+      id === 1 && refused ? { ...candidatesFor(1), candidates: [now] } : candidatesFor(id),
+    );
+    api.confirm.mockImplementationOnce(async () => {
+      refused = true;
+      throw invoiceChanged();
+    });
+    // a payer next to the memo gives the panel a bank line she can open
+    api.getReconciliationInbox.mockResolvedValue([
+      { ...four()[0], payer_name: "CONTOH PEMBAYAR" },
+      ...four().slice(1),
+    ]);
+    renderInbox();
+    await ready();
+    const first = await confirmButton();
+    const historical = () =>
+      within(screen.getByTestId("historical-mode")).getByRole("checkbox");
+    fireEvent.click(historical());
+    fireEvent.click(screen.getByRole("button", { name: "Show bank line" }));
+    expect(screen.getByRole("button", { name: "Hide bank line" })).toBeInTheDocument();
+    const lists = api.getReconciliationInbox.mock.calls.length;
+    const reads = () =>
+      api.getMatchCandidates.mock.calls.filter(([id]) => id === 1).length;
+    const before = reads();
+
+    fireEvent.click(first);
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
+    expect(toast.error).toHaveBeenCalledWith("Confirm failed", CHANGED_SENTENCE);
+    await waitFor(() => {
+      expect(api.getReconciliationInbox.mock.calls.length).toBe(lists + 1);
+      expect(reads()).toBe(before + 1);
+    });
+    // her settings stay, the panel started again, and the notice is the only line
+    expect(historical()).toBeChecked();
+    expect(await screen.findByRole("button", { name: "Show bank line" })).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(2));
+    expect(api.confirm.mock.calls[0][0]).toMatchObject({ seen_balance_idr: 500000 });
+    expect(api.confirm.mock.calls[1][0]).toMatchObject({
+      invoice_id: 11,
+      seen_balance_idr: 495000,
+      historical: true,
+    });
+  });
+
+  it("a notice from an earlier attempt does not stay next to the next attempt's answer", async () => {
+    api.confirm
+      .mockRejectedValueOnce(invoiceChanged())
+      .mockRejectedValueOnce(new Error("bank transaction 1 is not unmatched"));
+    renderInbox();
+    await ready();
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This transfer was already handled.",
+      ),
+    );
+  });
+
+  it.each([
+    [
+      "Undo of a confirmation",
+      1,
+      async () => {
+        fireEvent.click(await confirmButton());
+      },
+    ],
+    [
+      "Reopen of a link",
+      2,
+      async () => {
+        await openTransfer("link", "ROW RECORDED");
+        fireEvent.click(await linkButton());
+      },
+    ],
+  ] as const)(
+    "after %s from the toast, the transfer open by then reads its candidates again",
+    async (_, acted, write) => {
+      api.undoConfirmation.mockResolvedValue(ack);
+      renderInbox();
+      await ready();
+      await write();
+      await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+      const lastRead = () => {
+        const calls = api.getMatchCandidates.mock.calls;
+        return calls[calls.length - 1][0];
+      };
+      await waitFor(() => expect(lastRead()).not.toBe(acted));
+      await skipButton();
+      const open = lastRead();
+      const reads = () =>
+        api.getMatchCandidates.mock.calls.filter(([id]) => id === open).length;
+      const before = reads();
+      await act(async () => lastSlip().action.onClick());
+      await waitFor(() => expect(reads()).toBe(before + 1));
+    },
+  );
+
   it("after a link the toast offers Reopen and it calls reopen-transaction", async () => {
     renderInbox();
     await ready();

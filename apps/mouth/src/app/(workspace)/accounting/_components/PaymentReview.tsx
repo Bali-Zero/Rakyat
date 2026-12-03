@@ -126,6 +126,7 @@ export function useConfirmPayment(approvedQuestion: string | null) {
     exclusive: (write: () => Promise<unknown>) => Promise<unknown>,
     onConfirmed: () => void,
     onUndo?: () => unknown,
+    onInvoiceChanged?: (message: string) => void,
   ) {
     const { txn, candidate, applied, newStatus, kind, delta, question } =
       review;
@@ -158,7 +159,12 @@ export function useConfirmPayment(approvedQuestion: string | null) {
           onConfirmed();
         } catch (err) {
           const sentence = accountingMessage(err);
-          setFailure({ question, message: sentence });
+          // The invoice changed since its candidates were read: the page reads them again and
+          // keeps the notice on the transfer; a line tied to the old question would vanish.
+          const changed =
+            (err as { code?: unknown } | null)?.code === "invoice_changed";
+          if (changed && onInvoiceChanged) onInvoiceChanged(sentence);
+          else setFailure({ question, message: sentence });
           error("Confirm failed", sentence);
           logger.error(
             `accounting confirm failed txn=${txn.id} inv=${candidate.invoice_id}`,

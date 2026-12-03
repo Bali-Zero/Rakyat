@@ -100,7 +100,7 @@ describe("accountingMessage", () => {
     new Error("The invoice balance changed since you opened the list."),
   ])("explains the changed invoice and how to review it again", (err) => {
     expect(accountingMessage(err)).toBe(
-      "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
+      "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.",
     );
   });
 

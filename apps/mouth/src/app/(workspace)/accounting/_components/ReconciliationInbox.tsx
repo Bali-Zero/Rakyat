@@ -119,6 +119,11 @@ export function ReconciliationInbox({
     message: string;
   } | null>(null);
   const [version, setVersion] = useState(0);
+  // The refresh epoch, part of the open transfer's state: it moves when an undo or a put back in
+  // this tab, or a refusal that says the invoice changed, made the candidates on screen untrue.
+  // An import or a reload does not move it: they change no invoice.
+  const [candEpoch, setCandEpoch] = useState(0);
+  const candidatesUntrue = () => setCandEpoch((e) => e + 1);
   const loadReq = useRef(0);
   // The list as last shown: a write that ends after a reload still finds the row that follows.
   const rowsRef = useRef<ReconciliationInboxItem[]>([]);
@@ -184,6 +189,7 @@ export function ReconciliationInbox({
         await accountingApi.reopenTransaction(txnId);
         success("Transfer put back");
         setVersion((v) => v + 1);
+        candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
         error("Could not put it back", accountingMessage(err));
@@ -246,7 +252,7 @@ export function ReconciliationInbox({
       : null;
   const activeSituation = opened ? situationForLight(opened.light) : null;
   const openedId = opened?.txn_id ?? null;
-  const openedKey = opened ? answerKey(opened) : null;
+  const openedKey = opened ? answerKey(opened, candEpoch) : null;
   // A reload can change the open transfer's state under the panel. Until the candidates of the
   // state now shown are read, the panel gets none, no pick, and no write goes out.
   const fresh = openedKey !== null && candKey === openedKey;
@@ -258,9 +264,9 @@ export function ReconciliationInbox({
   });
 
   const loadCandidates = useCallback(
-    async (item: ReconciliationInboxItem) => {
+    async (item: ReconciliationInboxItem, key: string) => {
       const token = ++candReq.current;
-      setCandKey(answerKey(item));
+      setCandKey(key);
       setPick(null);
       setChooseAnotherTxn(null);
       setCandidates(null);
@@ -311,7 +317,7 @@ export function ReconciliationInbox({
 
   // The candidates are read for one state of the open transfer, and again when it changes.
   useEffect(() => {
-    if (opened) void loadCandidates(opened);
+    if (opened && openedKey) void loadCandidates(opened, openedKey);
     else {
       candReq.current += 1;
       setCandKey(null);
@@ -458,6 +464,7 @@ export function ReconciliationInbox({
       try {
         await accountingApi.undoConfirmation(txnId);
         success("Confirmation undone");
+        candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
         const detail = accountingMessage(err);
@@ -524,8 +531,15 @@ export function ReconciliationInbox({
           locked={lock.locked || settling}
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
+          epoch={candEpoch}
+          onInvoiceChanged={(message) => {
+            setRowError({ txnId: opened.txn_id, message });
+            candidatesUntrue();
+            void load();
+          }}
           onRetry={() => {
-            if (openedKeyRef.current === openedKey) void loadCandidates(opened);
+            if (openedKey && openedKeyRef.current === openedKey)
+              void loadCandidates(opened, openedKey);
           }}
           onChooseAnother={() => setChooseAnotherTxn(opened.txn_id)}
           onPick={(next) => {
@@ -544,6 +558,8 @@ export function ReconciliationInbox({
               pick.txnId !== opened.txn_id
             )
               return false;
+            // A notice kept from an earlier attempt does not stay next to this one's answer.
+            setRowError(null);
             return lock.runWrite(write);
           }}
           onLink={link}

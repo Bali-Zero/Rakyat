@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
-import { candidate } from "./fixtures";
+import { candidate, confirmButton } from "./fixtures";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import {
   CONFIRM_EMAIL_NOTE,
@@ -482,5 +482,64 @@ describe("Payment into another company's account", () => {
       await pending();
     });
     expect(accountingApi.confirm).not.toHaveBeenCalled();
+  });
+});
+
+// ── A refusal that says the invoice changed belongs to the page, which refreshes the transfer ──
+
+describe("A confirmation refused because the invoice changed", () => {
+  const SENTENCE =
+    "Another payment or a correction changed this invoice after you opened it. The list is up to date now: check it and decide again.";
+  const changed = () =>
+    Object.assign(
+      new Error("The invoice balance changed since you opened the list."),
+      { code: "invoice_changed" },
+    );
+  const panel = (onInvoiceChanged?: (message: string) => void) =>
+    render(
+      <PaymentPanelFixture
+        txn={{
+          id: 1,
+          amount_idr: 500000,
+          description: "TRF CONTOH",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate()}
+        onInvoiceChanged={onInvoiceChanged}
+      />,
+    );
+
+  beforeEach(() => {
+    vi.mocked(accountingApi.confirm).mockReset();
+  });
+
+  it("goes to the page with the plain sentence, and the panel keeps no line of its own", async () => {
+    vi.mocked(accountingApi.confirm).mockRejectedValue(changed());
+    const onInvoiceChanged = vi.fn();
+    panel(onInvoiceChanged);
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(onInvoiceChanged).toHaveBeenCalledWith(SENTENCE));
+    expect(onInvoiceChanged).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("any other refusal stays a line in the panel and asks the page for nothing", async () => {
+    vi.mocked(accountingApi.confirm).mockRejectedValue(
+      new Error("bank transaction 1 is not unmatched"),
+    );
+    const onInvoiceChanged = vi.fn();
+    panel(onInvoiceChanged);
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This transfer was already handled.",
+    );
+    expect(onInvoiceChanged).not.toHaveBeenCalled();
+  });
+
+  it("is never swallowed: with no page to hand it to, the panel says it", async () => {
+    vi.mocked(accountingApi.confirm).mockRejectedValue(changed());
+    panel();
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(SENTENCE);
   });
 });

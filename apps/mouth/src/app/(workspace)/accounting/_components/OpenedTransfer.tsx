@@ -38,10 +38,12 @@ import {
 import { dismissUndoToasts } from "./useUndoToast";
 
 const SELECTED = "bg-[var(--cc-sel)]";
-/** The state an answer belongs to: what decides the default answer and what is left to match.
-    When a reload changes it, the panel and the candidates read for it start again. */
-export const answerKey = (item: ReconciliationInboxItem): string =>
-  `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}`;
+/** The state an answer belongs to: what decides the default answer and what is left to match,
+    and the page's refresh epoch (it moves when an undo or a put back in this tab, or a refusal
+    that says the invoice changed, made what the panel shows untrue). When the state changes, the
+    panel and the candidates read for it start again. */
+export const answerKey = (item: ReconciliationInboxItem, epoch = 0): string =>
+  `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}:${epoch}`;
 
 /** A long list of invoices scrolls inside its own box, so the answer below it stays in reach. */
 const PICK_BOX = "max-h-[22rem] overflow-y-auto";
@@ -292,6 +294,10 @@ type Props = {
   locked: boolean;
   isFree?: () => boolean;
   rowError: string | null;
+  /** The page's refresh epoch: part of the state the panel's answer belongs to. */
+  epoch?: number;
+  /** A confirmation refused because the invoice changed since the candidates were read. */
+  onInvoiceChanged?: (message: string) => void;
   onRetry: () => void;
   onChooseAnother: () => void;
   onPick: (pick: CandidatePick | null) => void;
@@ -319,6 +325,8 @@ export function OpenedTransfer({
   locked,
   isFree = () => !locked,
   rowError,
+  epoch = 0,
+  onInvoiceChanged,
   onRetry,
   onChooseAnother,
   onPick,
@@ -344,7 +352,7 @@ export function OpenedTransfer({
     setDraft(value);
   }
   const [difference, setDifference] = useState<DifferenceAnswer | null>(null);
-  const stateKey = answerKey(item);
+  const stateKey = answerKey(item, epoch);
   const [answeredKey, setAnsweredKey] = useState(stateKey);
   const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
   const activeKey = useRef(stateKey);
@@ -454,7 +462,14 @@ export function OpenedTransfer({
         onClassify(current, draftRef.current.tile === "agent");
     } else if (activePick?.group === "recorded") onLink();
     else if (review)
-      void payment.confirm(review, historical, exclusive, onConfirmed, onUndo);
+      void payment.confirm(
+        review,
+        historical,
+        exclusive,
+        onConfirmed,
+        onUndo,
+        onInvoiceChanged,
+      );
   }
 
   return (
