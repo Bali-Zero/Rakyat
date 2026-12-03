@@ -381,6 +381,11 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/crm/internal/stay-permits/reconcile",
+        "Scoped CRM write credential plus a signed request for the configured permit group.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/crm/internal/issued-evisas/reconcile",
         "WA mirror CRM write key and scope-specific HMAC checked on the signed body.",
     ),
