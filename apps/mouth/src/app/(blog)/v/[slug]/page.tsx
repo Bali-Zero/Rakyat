@@ -1,0 +1,189 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
+import { ZeroVideoPlayer } from "@/components/video/ZeroVideoPlayer";
+import { getAllVideoShorts, getVideoShortBySlug } from "@/lib/video-shorts";
+import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
+
+const ORIGIN = "https://balizero.com";
+
+export function generateStaticParams(): { slug: string }[] {
+  return getAllVideoShorts().map((short) => ({ slug: short.slug }));
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const short = getVideoShortBySlug(slug);
+  if (!short) {
+    return {
+      title: "Briefing Not Found",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const canonicalUrl = `${ORIGIN}/v/${short.slug}`;
+  return {
+    title: short.title,
+    description: short.description,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      type: "video.other",
+      url: canonicalUrl,
+      title: `${short.title} | Bali Zero`,
+      description: short.description,
+      ...(short.posterUrl
+        ? { images: [{ url: short.posterUrl, width: 1080, height: 1920 }] }
+        : {}),
+    },
+  };
+}
+
+export default async function VideoShortPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const short = getVideoShortBySlug(slug);
+  if (!short) notFound();
+
+  const related = getAllVideoShorts().filter((item) => item.slug !== short.slug);
+  const waFallback = buildWhatsAppLink(short.funnel, short.whatsappGreeting);
+
+  const videoJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "VideoObject",
+    name: short.title,
+    description: short.description,
+    duration: `PT${short.durationSec}S`,
+    inLanguage: "en",
+    url: `${ORIGIN}/v/${short.slug}`,
+    ...(short.videoUrl ? { contentUrl: short.videoUrl } : {}),
+    ...(short.posterUrl ? { thumbnailUrl: [short.posterUrl] } : {}),
+    transcript: short.transcript.join(" "),
+    publisher: {
+      "@type": "Organization",
+      name: "Bali Zero",
+      url: ORIGIN,
+    },
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-10 sm:py-14">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(videoJsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        <div className="lg:col-span-5">
+          <ZeroVideoPlayer
+            priority
+            title={short.title}
+            tag={short.tag}
+            headline={short.headline}
+            actionCue={short.actionCue}
+            durationSec={short.durationSec}
+            videoUrl={short.videoUrl}
+            posterUrl={short.posterUrl}
+            captionsUrl={short.captionsUrl}
+            transcript={short.transcript}
+          />
+        </div>
+
+        <div className="lg:col-span-7 space-y-6">
+          <div className="inline-flex items-center gap-2 rounded-full border border-current/20 px-3 py-1 text-xs font-semibold tracking-wider uppercase">
+            <span>{short.tag}</span>
+          </div>
+
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight [text-wrap:balance]">
+            {short.headline}
+          </h1>
+
+          <p className="text-base sm:text-lg leading-relaxed opacity-85 [text-wrap:pretty]">
+            {short.description}
+          </p>
+
+          <div className="rounded-2xl border border-current/15 bg-current/[0.03] p-5 space-y-4">
+            <h2 className="text-sm font-bold uppercase tracking-wider opacity-75">
+              Next Step
+            </h2>
+            <p className="text-sm sm:text-base leading-relaxed [text-wrap:pretty]">
+              {short.actionCue}
+            </p>
+
+            <div className="flex flex-wrap gap-3 pt-1">
+              <WhatsAppLeadButton
+                source="cta_handoff"
+                resultHash={`video-${short.slug}`}
+                fallbackHref={waFallback}
+                context={{
+                  video_slug: short.slug,
+                  video_code: short.code,
+                  funnel: short.funnel,
+                  desk_ref: short.deskRef,
+                }}
+                whatsappContext={[
+                  { label: "Briefing", value: short.title },
+                  { label: "Topic", value: short.tag },
+                ]}
+                className="min-h-[44px] inline-flex items-center justify-center rounded-xl bg-[#25D366] text-[var(--accent-whatsapp-ink)] font-semibold px-5 py-2.5 text-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366]"
+              >
+                Ask Our Team on WhatsApp
+              </WhatsAppLeadButton>
+
+              <Link
+                href={short.serviceHref}
+                className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-current/25 px-5 py-2.5 text-sm font-semibold hover:bg-current/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {short.serviceLabel}
+              </Link>
+
+              {short.secondaryHref !== short.serviceHref ? (
+                <Link
+                  href={short.secondaryHref}
+                  className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-current/15 px-4 py-2.5 text-sm font-medium opacity-85 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  {short.secondaryLabel}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+
+          <section aria-label="More desk briefings" className="pt-4 space-y-3">
+            <h2 className="text-sm font-bold uppercase tracking-wider opacity-75">
+              More 20-Second Desk Briefings
+            </h2>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {related.map((item) => (
+                <li key={item.slug}>
+                  <Link
+                    href={`/v/${item.slug}`}
+                    className="block rounded-xl border border-current/15 p-3.5 hover:bg-current/[0.04] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    <span className="block text-[11px] font-bold tracking-wider uppercase opacity-65">
+                      {item.tag}
+                    </span>
+                    <span className="mt-1 block text-sm font-semibold leading-snug">
+                      {item.title}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
