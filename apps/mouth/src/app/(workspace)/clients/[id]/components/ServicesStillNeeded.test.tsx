@@ -189,6 +189,15 @@ describe("ServicesStillNeeded", () => {
         // The height is a finger's: with a pointer the sentence stays tight.
         expect(classes).not.toContain(token);
       }
+      // No height and no display of its own outside the variant, under any name.
+      expect(
+        classes.filter((c) =>
+          /^(min-h-|h-|py-|pt-|pb-)|^(inline-flex|flex|block|grid)$/.test(c),
+        ),
+      ).toEqual([]);
+      // The underline is what says the name can be pressed.
+      expect(classes).toContain("underline");
+      expect(classes.some((c) => c.endsWith("no-underline"))).toBe(false);
     }
   });
   it("says the sentences of To check on no other row", () => {

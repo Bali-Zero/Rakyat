@@ -270,7 +270,7 @@ describe("the block What this leads to on the page", () => {
       act(() => listener());
       expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1);
       expect(mocks.wrongRefresh).not.toHaveBeenCalled();
-      // The card's other writes refresh the practice, never the client.
+      // The card's other writes never refresh the client.
       const changed = mocks.card.mock.lastCall?.[0].onDocumentsChanged;
       expect(changed).not.toBe(listener);
       await act(async () => {
