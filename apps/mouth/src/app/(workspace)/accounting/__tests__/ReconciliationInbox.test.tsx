@@ -661,6 +661,7 @@ describe("ported reconciliation contract", () => {
       practice_id: 21,
       invoice_id: 11,
       amount_applied_idr: 500000,
+      seen_balance_idr: 500000,
       new_status: "paid",
       payment_method: "bank_transfer",
       payment_reference: "ROW GREEN",
@@ -1785,6 +1786,7 @@ describe("ported reconciliation contract", () => {
       practice_id: 23,
       invoice_id: 13,
       amount_applied_idr: 500000,
+      seen_balance_idr: 500000,
       new_status: "paid",
       payment_method: "bank_transfer",
       payment_reference: "ROW YELLOW",
@@ -1957,6 +1959,7 @@ describe("ported reconciliation contract", () => {
       practice_id: 23,
       invoice_id: 13,
       amount_applied_idr: 500000,
+      seen_balance_idr: 500000,
       new_status: "paid",
       payment_method: "bank_transfer",
       payment_reference: "ROW GREEN",
@@ -2059,6 +2062,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
       invoice_id: 11_032,
       // the invoice balance: the excess of the 1,000,103 transfer stays in the inbox
       amount_applied_idr: 501_032,
+      seen_balance_idr: 501_032,
       new_status: "paid",
       payment_method: "bank_transfer",
       payment_reference: "TRANSFER 103",
@@ -2300,6 +2304,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
       invoice_id: 11_032,
       // the invoice balance: the excess of the 1,000,103 transfer stays in the inbox
       amount_applied_idr: 501_032,
+      seen_balance_idr: 501_032,
       new_status: "paid",
       payment_method: "bank_transfer",
       payment_reference: "TRANSFER 103",
@@ -2471,6 +2476,7 @@ describe("historical mode: recorded without emails", () => {
     practice_id: 21,
     invoice_id: 11,
     amount_applied_idr: 500000,
+    seen_balance_idr: 500000,
     new_status: "paid",
     payment_method: "bank_transfer",
     payment_reference: "ROW GREEN",
@@ -2967,6 +2973,7 @@ describe("manual invoice search", () => {
     fireEvent.click(await confirmButton());
     await waitFor(() => expect(api.confirm).toHaveBeenCalledWith({
       bank_txn_id: 4, invoice_id: 91, practice_id: 92, amount_applied_idr: 500000,
+      seen_balance_idr: 500000,
       new_status: "paid", payment_method: "bank_transfer", payment_reference: "ROW RED",
       movement_date: "2026-01-05", pph_withheld_idr: 0,
     }));

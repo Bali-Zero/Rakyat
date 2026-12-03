@@ -29,6 +29,7 @@ from decimal import ROUND_CEILING, Decimal
 import asyncpg
 
 from backend.services.accounting.companies import company_key_for_account, company_key_for_issuer
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL, invoice_balance_idr
 from backend.services.accounting.matcher import (
     EXACT_TOLERANCE_IDR,
     PPH23_RATE,
@@ -49,9 +50,9 @@ PAYMENT_STATUS_VALUES = ("unpaid", "partial", "paid")
 
 # Migration 125 binds one invoice to each billed practice. A legacy payment can
 # live on either record. Never subtract it twice when they both carry it.
-INVOICE_BALANCE_SQL = """
+INVOICE_BALANCE_SQL = f"""
     i.amount_idr - COALESCE(i.pph_expected_idr, 0)
-    - GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0))
+    - {PAID_IDR_SQL}
 """
 
 _CASH_APPLIED = """
@@ -215,6 +216,7 @@ async def confirm_payment(
     historical: bool = False,
     other_company: bool = False,
     prior_recorded_idr: int | None = None,
+    seen_balance_idr: int | None = None,
 ) -> ConfirmResult:
     """Confirm a payment match in one transaction. Returns the audit ids.
 
@@ -315,8 +317,9 @@ async def confirm_payment(
         invoice_paid_amount = None
         if invoice_id is not None:
             inv = await conn.fetchrow(
-                "SELECT practice_id, amount_idr, issuer_entity_key, paid_date, paid_amount_idr FROM invoices"
-                " WHERE id = $1 FOR SHARE",
+                "SELECT i.practice_id, i.amount_idr, i.issuer_entity_key, i.paid_date, i.paid_amount_idr,"
+                f" {PAID_IDR_SQL} AS paid_idr FROM invoices i"
+                " LEFT JOIN practices p ON p.id = i.practice_id WHERE i.id = $1 FOR SHARE OF i",
                 invoice_id,
             )
             if inv is None:
@@ -331,6 +334,13 @@ async def confirm_payment(
             invoice_paid_amount = inv["paid_amount_idr"]
             if invoice_amount is not None and not Decimal(invoice_amount).is_finite():
                 raise ReconcileError(f"invoice {invoice_id} has no usable amount")
+
+            if seen_balance_idr is not None and seen_balance_idr != invoice_balance_idr(
+                invoice_amount, inv["paid_idr"]
+            ):
+                raise ReconcileError(
+                    "The invoice balance changed since you opened the list.", "invoice_changed"
+                )
 
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.

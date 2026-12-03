@@ -267,6 +267,7 @@ export interface ReconciliationActionResponse {
 }
 
 export interface ConfirmRequest {
+  seen_balance_idr?: number;
   other_company?: boolean;
   bank_txn_id?: number | null;
   practice_id: number;

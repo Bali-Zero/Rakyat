@@ -31,6 +31,8 @@ export const GENERIC_ERROR =
 const ASK_ZERO = "Ask Zero.";
 
 const BY_CODE: Record<string, string> = {
+  invoice_changed:
+    "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
   not_confirmed:
     "This payment is not confirmed, so there is nothing to undo. Reload the page to see where it stands.",
   nothing_to_undo:
@@ -70,6 +72,7 @@ const BY_HAND = "Justify it by hand instead.";
 const BY_TEXT: Array<[RegExp, string]> = [
   [/^type at least 2 characters$/i, "Type at least two characters to search."],
   [/^type at most 80 characters$/i, "Shorten your search to eighty characters or fewer."],
+  [/^the invoice balance changed since you opened the list\.$/i, BY_CODE.invoice_changed],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
   [/has a newer confirmation/i, BY_CODE.newer_entry_first],
