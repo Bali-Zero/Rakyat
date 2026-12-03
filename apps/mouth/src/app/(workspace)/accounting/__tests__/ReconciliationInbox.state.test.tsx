@@ -704,15 +704,65 @@ describe("the open transfer and the state its answer belongs to", () => {
     await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
     fireEvent.click(within(screen.getByTestId("historical-mode")).getByRole("checkbox"));
     expect(last().props.historical).toBe(true);
-    act(() => last().props.onInvoiceChanged?.("The notice."));
+    act(() => last().props.onInvoiceChanged?.("The notice.", 11));
     const after = renders().filter((row) => row.epoch !== 0);
     expect(after[0]).toMatchObject({ loading: true, candidates: null, pick: null, notice: "The notice." });
     await waitFor(() =>
       expect(last()).toMatchObject({ loading: false, candidates: [11, 12], pick: 11, notice: "The notice." }),
     );
+    // the refused confirmation was for the row's own suggestion: it is offered again as before
+    expect(last().props.pair).toBe(true);
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(2);
     expect(last().props.historical).toBe(true);
+  });
+
+  it("after a refusal of an invoice she chose herself, the row's suggestion is not picked in its place", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      transfer({ light: "green", open_candidates: 2, suggestion: eleven }),
+    ]);
+    api.getMatchCandidates.mockResolvedValue(answer([eleven, twelve]) as never);
+    render(page());
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
+    expect(last().props.pair).toBe(true);
+    act(() => last().props.onPick({ txnId: 1, group: "open", candidate: twelve }));
+    expect(last()).toMatchObject({ pick: 12 });
+
+    act(() => last().props.onInvoiceChanged?.("The notice.", 12));
+    await waitFor(() =>
+      expect(last()).toMatchObject({ loading: false, candidates: [11, 12], notice: "The notice." }),
+    );
+    // the invoices are shown with none picked: no write can go out until she picks
+    expect(last()).toMatchObject({ pick: null });
+    expect(last().props.pair).toBe(false);
+    const write = vi.fn(async () => undefined);
+    expect(await last().props.exclusive(write)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+
+    // a later read of the same transfer's candidates keeps it so
+    act(() => last().props.onRetry());
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: null }));
+    expect(last().props.pair).toBe(false);
+
+    // her own pick is taken as any pick is
+    act(() => last().props.onPick({ txnId: 1, group: "open", candidate: twelve }));
+    expect(last()).toMatchObject({ pick: 12, notice: null });
+
+    // once a write on the transfer goes through, the mark ends: applied in part, the transfer
+    // comes back in another state and its suggestion is picked as on any row
+    api.getReconciliationInbox.mockResolvedValue([
+      transfer({ light: "green", open_candidates: 2, suggestion: eleven, applied_idr: 100000 }),
+    ]);
+    await act(async () => {
+      await last().props.exclusive(write);
+      last().props.onConfirmed();
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(last()).toMatchObject({ state: "green:11:100000", loading: false, pick: 11 }),
+    );
+    expect(last().props.pair).toBe(true);
   });
 
   it("an attempt the write lock refuses does not clear the notice an earlier one left", async () => {
@@ -724,7 +774,7 @@ describe("the open transfer and the state its answer belongs to", () => {
     api.undoConfirmation.mockImplementation(() => new Promise(() => {}));
     render(page());
     await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
-    act(() => last().props.onInvoiceChanged?.("The notice."));
+    act(() => last().props.onInvoiceChanged?.("The notice.", 11));
     await waitFor(() =>
       expect(last()).toMatchObject({ loading: false, pick: 11, notice: "The notice." }),
     );

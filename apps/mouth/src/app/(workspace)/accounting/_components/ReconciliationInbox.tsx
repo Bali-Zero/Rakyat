@@ -96,6 +96,11 @@ export function ReconciliationInbox({
   const [candKey, setCandKey] = useState<string | null>(null);
   const [candFailed, setCandFailed] = useState(false);
   const [chooseAnotherTxn, setChooseAnotherTxn] = useState<number | null>(null);
+  // The transfer whose refused confirmation was for an invoice she had chosen herself. When its
+  // candidates are read again the row's suggestion is not picked in its place: with no pick the
+  // panel shows the invoices and has nothing to confirm, until a write on that transfer goes
+  // through.
+  const ownChoice = useRef<number | null>(null);
   const pickRef = useRef<CandidatePick | null>(null);
   const [pick, setPickState] = useState<CandidatePick | null>(null);
   const setPick = (value: CandidatePick | null) => {
@@ -174,6 +179,7 @@ export function ReconciliationInbox({
   };
 
   const afterWrite = (txnId: number) => {
+    if (ownChoice.current === txnId) ownChoice.current = null;
     setSettling(true);
     setSelectedTxn(followingTransfer(rowsRef.current, txnId));
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
@@ -275,6 +281,7 @@ export function ReconciliationInbox({
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem, key: string) => {
       const token = ++candReq.current;
+      const chosenByHer = ownChoice.current === item.txn_id;
       setCandKey(key);
       setPick(null);
       setChooseAnotherTxn(null);
@@ -300,7 +307,7 @@ export function ReconciliationInbox({
                 )
               : undefined;
         setPick(
-          defaultCandidate
+          defaultCandidate && !chosenByHer
             ? {
                 txnId: item.txn_id,
                 group: light === "recorded" ? "recorded" : "open",
@@ -544,9 +551,11 @@ export function ReconciliationInbox({
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
           epoch={candEpoch}
-          onInvoiceChanged={(message) => {
+          onInvoiceChanged={(message, invoiceId) => {
             // The list read again can sort this transfer elsewhere: it stays the open one.
             setSelectedTxn(opened.txn_id);
+            ownChoice.current =
+              invoiceId === opened.suggestion?.invoice_id ? null : opened.txn_id;
             setRowError({ txnId: opened.txn_id, message });
             candidatesUntrue();
             void load();

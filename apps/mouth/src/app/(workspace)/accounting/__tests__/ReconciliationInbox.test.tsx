@@ -2713,6 +2713,42 @@ describe("plain words before and after every action", () => {
     expect(screen.queryByRole("button", { name: "Link payment" })).toBeNull();
   });
 
+  it("a refusal of an invoice she chose herself comes back with the invoices and none picked, not with the suggestion", async () => {
+    const both = () => ({ ...candidatesFor(1), candidates: [openOne, openTwo] });
+    api.getMatchCandidates.mockImplementation(async (id) =>
+      id === 1 ? both() : candidatesFor(id),
+    );
+    api.confirm.mockRejectedValueOnce(invoiceChanged());
+    renderInbox();
+    await ready();
+    await confirmButton();
+    // the row suggests INV-000000-00001; she chooses the other one
+    await chooseTable();
+    fireEvent.click(within(screen.getByTestId("cc-cand-13")).getByRole("radio"));
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
+    expect(api.confirm.mock.calls[0][0]).toMatchObject({ invoice_id: 13 });
+
+    // the invoices again, none picked, and nothing to confirm until she picks
+    await waitFor(() =>
+      expect(within(screen.getByTestId("cc-cand-13")).getByRole("radio")).not.toBeChecked(),
+    );
+    expect(within(screen.getByTestId("cc-cand-11")).getByRole("radio")).not.toBeChecked();
+    expect(
+      screen.queryByRole("button", { name: "Choose a different invoice" }),
+    ).toBeNull();
+    const primary = screen.queryByRole("button", { name: "Confirm payment" });
+    expect(primary === null || (primary as HTMLButtonElement).disabled).toBe(true);
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
+
+    // she picks hers again: that invoice is the one confirmed
+    fireEvent.click(within(screen.getByTestId("cc-cand-13")).getByRole("radio"));
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(2));
+    expect(api.confirm.mock.calls[1][0]).toMatchObject({ invoice_id: 13 });
+  });
+
   it("when the refused transfer is not in the list read again, the first one opens and carries no notice", async () => {
     let refused = false;
     api.confirm.mockImplementationOnce(async () => {
