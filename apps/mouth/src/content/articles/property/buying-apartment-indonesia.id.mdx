@@ -75,39 +75,48 @@ canonicalUrl: "https://balizero.com/property/buying-apartment-indonesia"
 ogImage: "/static/insights/property/apartment.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "1f62503e3945705a2f6ba293945cbf5cbbfa225a8ed46943bcd09ad6e095557a"
+source_sha256: "2333c8c7c006f7d2af50618c7957a0d9c113f34d51cdb24f4717bb6a9b5922bc"
 ---
 
-# Membeli Apartemen di Indonesia 2026: Panduan untuk Orang Asing
+import {
+  JourneyMap,
+  ComparisonTable,
+  Checklist,
+  InfoCard,
+  Calculator,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Apartemen (kondominium) menawarkan jalur hukum yang paling jelas bagi orang asing untuk memiliki properti di Indonesia. Berikut adalah panduan lengkap Anda.
+# Membeli Apartemen di Indonesia 2026: Panduan untuk Warga Negara Asing
 
-## Apakah Orang Asing Boleh Membeli Apartemen?
+Apartemen (kondominium) menawarkan salah satu jalur hukum paling jelas bagi warga negara asing untuk memiliki properti di Indonesia. Berikut panduan lengkapnya.
 
-<InfoCard variant="note" title="Ya, Dengan Persyaratan">
+## Apakah Warga Negara Asing Dapat Membeli Apartemen?
 
-  Orang asing dapat memiliki apartemen di Indonesia dengan kondisi tertentu: -
-  Harus memiliki **KITAS atau KITAP** yang berlaku - Properti harus memenuhi
-  **persyaratan harga minimum** - Harus berada di bangunan **hak milik strata**
-  yang disetujui untuk kepemilikan asing - Kepemilikan dilakukan melalui **Hak
-  Milik Satuan Rumah Susun** (HMSRS) atau **Hak Pakai** strata
+<InfoCard variant="note" title="Yes, With Requirements">
+
+  Warga negara asing dapat memiliki apartemen di Indonesia dalam kondisi tertentu: - Harus
+  memiliki **KITAS atau KITAP** yang masih berlaku - Properti harus memenuhi persyaratan
+  **harga minimum** - Harus berada di bangunan **strata title** yang disetujui untuk kepemilikan
+  asing - Kepemilikan melalui **Hak Milik Satuan Rumah Susun** (HMSRS) atau
+  strata **Hak Pakai**
 </InfoCard>
 
 ---
 
-## Kepemilikan Hak Milik Strata
+## Kepemilikan Strata Title
 
-Saat Anda membeli apartemen, Anda mendapatkan:
+Saat membeli apartemen, Anda mendapatkan:
 
-### Apa yang Anda Miliki
+### Yang Anda Miliki
 
 - **Unit**: Ruang apartemen spesifik Anda
-- **Saham properti bersama**: Kepemilikan proporsional atas fasilitas bersama
-- **Hak keanggotaan**: Dalam manajemen bangunan (P3SRS)
+- **Bagian atas properti bersama**: Kepemilikan proporsional atas fasilitas bersama
+- **Hak keanggotaan**: Dalam pengelolaan gedung (P3SRS)
 
-### Properti Bersama Termasuk
+### Properti Bersama Mencakup
 
-- Lahan tempat bangunan berada
+- Tanah tempat gedung berdiri
 - Struktur dan atap
 - Koridor dan lobi
 - Kolam renang dan pusat kebugaran
@@ -118,56 +127,56 @@ Saat Anda membeli apartemen, Anda mendapatkan:
 
 ## Persyaratan Harga Minimum
 
-Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
+Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga negara asing:
 
 <ComparisonTable
-  title="Harga Minimum Apartemen"
-  description="Berdasarkan lokasi (per 2026)"
+  title="Minimum Apartment Prices"
+  description="By location (as of 2026)"
   items={[
     {
       name: "Jakarta",
-      subtitle: "Ibukota negara",
+      subtitle: "Capital city",
       values: {
-        Apartemen: "IDR 3 miliar",
-        Rumah: "IDR 5 miliar",
-        Notes: "Harga premium",
+        Apartment: "IDR 3 billion",
+        House: "IDR 5 billion",
+        Notes: "Premium prices",
       },
     },
     {
       name: "Bali",
-      subtitle: "Destinasi wisata",
+      subtitle: "Tourist destination",
       values: {
-        Apartemen: "IDR 2 miliar",
-        Rumah: "IDR 5 miliar",
-        Notes: "Permintaan tinggi",
+        Apartment: "IDR 2 billion",
+        House: "IDR 5 billion",
+        Notes: "High demand",
       },
       highlight: true,
     },
     {
-      name: "Kota-Kota Besar Lainnya",
-      subtitle: "Surabaya, Bandung, dll.",
+      name: "Other Major Cities",
+      subtitle: "Surabaya, Bandung, etc.",
       values: {
-        Apartemen: "IDR 1-2 miliar",
-        Rumah: "IDR 3-5 miliar",
-        Notes: "Bervariasi menurut kota",
+        Apartment: "IDR 1-2 billion",
+        House: "IDR 3-5 billion",
+        Notes: "Varies by city",
       },
     },
     {
-      name: "Area Lainnya",
-      subtitle: "Kota-kota kecil",
+      name: "Other Areas",
+      subtitle: "Smaller cities",
       values: {
-        Apartemen: "IDR 500 juta-1 miliar",
-        Rumah: "IDR 2-3 miliar",
-        Notes: "Ambang batas lebih rendah",
+        Apartment: "IDR 500M-1 billion",
+        House: "IDR 2-3 billion",
+        Notes: "Lower thresholds",
       },
     },
   ]}
 />
 
-<InfoCard variant="warning" title="Verifikasi Minimum Saat Ini">
+<InfoCard variant="warning" title="Verify Current Minimums">
 
-  Harga minimum ditetapkan oleh pemerintah daerah dan dapat berubah. Selalu
-  verifikasi persyaratan saat ini untuk lokasi spesifik Anda sebelum membeli.
+  Harga minimum ditetapkan oleh pemerintah daerah dan dapat berubah. Selalu verifikasi
+  persyaratan terkini untuk lokasi spesifik Anda sebelum melakukan pembelian.
 </InfoCard>
 
 ---
@@ -175,93 +184,93 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 ## Proses Pembelian
 
 <JourneyMap
-  title="Perjalanan Membeli Apartemen"
-  description="Dari pencarian hingga kepemilikan"
-  estimatedTotal="2-4 bulan"
+  title="Apartment Buying Journey"
+  description="From search to ownership"
+  estimatedTotal="2-4 months"
   steps={[
     {
       id: "search",
-      title: "Pencarian & Pemilihan",
-      description: "Temukan apartemen yang tepat",
-      duration: "1-4 minggu",
-      status: "diperlukan",
+      title: "Search & Select",
+      description: "Find the right apartment",
+      duration: "1-4 weeks",
+      status: "required",
       tips: [
-        "Verifikasi bangunan mengizinkan kepemilikan asing",
-        "Periksa apakah harga minimum terpenuhi",
-        "Kunjungi beberapa properti",
-        "Riset reputasi pengembang",
+        "Verify building allows foreign ownership",
+        "Check minimum price met",
+        "Visit multiple properties",
+        "Research developer reputation",
       ],
     },
     {
       id: "eligibility",
-      title: "Konfirmasi Kelayakan",
-      description: "Verifikasi kualifikasi Anda",
-      duration: "1 minggu",
-      status: "diperlukan",
+      title: "Confirm Eligibility",
+      description: "Verify your qualification",
+      duration: "1 week",
+      status: "required",
       tips: [
-        "KITAS atau KITAP yang berlaku",
-        "Properti memenuhi nilai minimum",
-        "Bangunan adalah strata yang disetujui",
+        "Valid KITAS or KITAP",
+        "Property meets minimum value",
+        "Building is approved strata",
       ],
     },
     {
       id: "reservation",
-      title: "Reservasi",
-      description: "Amankan unit",
-      duration: "1-2 minggu",
-      status: "diperlukan",
+      title: "Reservation",
+      description: "Secure the unit",
+      duration: "1-2 weeks",
+      status: "required",
       tips: [
-        "Bayar biaya pemesanan",
-        "Tanda tangan perjanjian reservasi",
-        "Lakukan uji tuntas",
+        "Pay booking fee",
+        "Sign reservation agreement",
+        "Conduct due diligence",
       ],
     },
     {
       id: "sale-agreement",
-      title: "Perjanjian Jual Beli (PPJB)",
-      description: "Kontrak pembelian yang mengikat",
-      duration: "2-4 minggu",
-      status: "diperlukan",
+      title: "Sale Agreement (PPJB)",
+      description: "Binding purchase contract",
+      duration: "2-4 weeks",
+      status: "required",
       tips: [
-        "Tinjau dengan pengacara",
-        "Setujui jadwal pembayaran",
-        "Tentukan ketentuan serah terima",
+        "Review with lawyer",
+        "Agree payment schedule",
+        "Specify handover terms",
       ],
     },
     {
       id: "payment",
-      title: "Pembayaran Lengkap",
-      description: "Bayar harga penuh",
-      duration: "Sesuai kesepakatan",
-      status: "diperlukan",
+      title: "Complete Payment",
+      description: "Pay full price",
+      duration: "Per agreement",
+      status: "required",
       tips: [
-        "Transfer bank ke penjual",
-        "Simpan semua bukti penerimaan",
-        "Mungkin pembayaran bertahap",
+        "Bank transfer to seller",
+        "Keep all receipts",
+        "May be staged payments",
       ],
     },
     {
       id: "transfer",
-      title: "Transfer Hak (AJB)",
-      description: "Transfer resmi di hadapan notaris",
-      duration: "1-2 minggu",
-      status: "diperlukan",
+      title: "Title Transfer (AJB)",
+      description: "Official transfer at notary",
+      duration: "1-2 weeks",
+      status: "required",
       tips: [
-        "Tanda tangan di hadapan PPAT/Notaris",
-        "Bayar pajak transfer",
-        "Dapatkan akta yang ditandatangani",
+        "Sign before PPAT/Notary",
+        "Pay transfer taxes",
+        "Get signed deed",
       ],
     },
     {
       id: "registration",
-      title: "Pendaftaran BPN",
-      description: "Daftarkan kepemilikan",
-      duration: "2-4 minggu",
+      title: "BPN Registration",
+      description: "Register ownership",
+      duration: "2-4 weeks",
       status: "final",
       tips: [
-        "Serahkan ke Kantor Pertanahan",
-        "Sertifikat diterbitkan atas nama Anda",
-        "Simpan aslinya dengan aman",
+        "Submit to Land Office",
+        "Certificate issued in your name",
+        "Keep original safe",
       ],
     },
   ]}
@@ -269,60 +278,60 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 
 ---
 
-## Dokumen yang Dibutuhkan
+## Dokumen yang Diperlukan
 
 <Checklist
-  title="Dokumen Pembelian Apartemen"
-  description="Apa yang Anda butuhkan untuk membeli"
+  title="Apartment Purchase Documents"
+  description="What you need to buy"
   persistKey="apartment-docs-checklist"
   items={[
     {
       id: "passport",
-      label: "Paspor (asli + salinan)",
-      description: "Paspor yang berlaku",
+      label: "Passport (original + copy)",
+      description: "Valid passport",
       required: true,
-      category: "identitas",
+      category: "identity",
     },
     {
       id: "kitas",
-      label: "KITAS atau KITAP",
-      description: "Izin tinggal yang berlaku",
+      label: "KITAS or KITAP",
+      description: "Valid residence permit",
       required: true,
-      category: "identitas",
+      category: "identity",
     },
     {
       id: "npwp",
-      label: "NPWP pribadi",
-      description: "Nomor pajak Indonesia",
+      label: "Personal NPWP",
+      description: "Indonesian tax number",
       required: true,
-      category: "pajak",
+      category: "tax",
     },
     {
       id: "address",
-      label: "Bukti alamat",
-      description: "Surat domisili atau sejenisnya",
+      label: "Proof of address",
+      description: "Domicile letter or similar",
       required: true,
-      category: "identitas",
+      category: "identity",
     },
     {
       id: "photos",
-      label: "Foto paspor",
-      description: "Foto terbaru untuk formulir",
+      label: "Passport photos",
+      description: "Recent photos for forms",
       required: true,
-      category: "identitas",
+      category: "identity",
     },
     {
       id: "funds",
-      label: "Bukti dana",
-      description: "Rekening koran",
+      label: "Proof of funds",
+      description: "Bank statements",
       required: false,
-      category: "keuangan",
+      category: "financial",
     },
   ]}
   categories={[
-    { id: "identity", label: "Identitas", color: "blue" },
-    { id: "tax", label: "Pajak", color: "green" },
-    { id: "financial", label: "Keuangan", color: "amber" },
+    { id: "identity", label: "Identity", color: "blue" },
+    { id: "tax", label: "Tax", color: "green" },
+    { id: "financial", label: "Financial", color: "amber" },
   ]}
   showProgress={true}
 />
@@ -332,12 +341,12 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 ## Rincian Biaya
 
 <Calculator
-  title="Biaya Pembelian Apartemen"
-  description="Hitung total biaya pembelian"
+  title="Apartment Purchase Costs"
+  description="Calculate total buying costs"
   fields={[
     {
       id: "price",
-      label: "Harga Pembelian (IDR)",
+      label: "Purchase Price (IDR)",
       type: "number",
       defaultValue: 3000000000,
       min: 500000000,
@@ -348,27 +357,27 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
   calculateResult={(values) => {
     const price = Number(values.price);
 
-    // Biaya transfer
-    const bphtb = price * 0.05; // Pajak transfer pembeli
-    const notary = price * 0.01; // Biaya notaris (perkiraan)
-    const registration = 1000000; // Pendaftaran BPN
+    // Transfer costs
+    const bphtb = price * 0.05; // Buyer transfer tax
+    const notary = price * 0.01; // Notary fees (approx)
+    const registration = 1000000; // BPN registration
 
-    // Penjual membayar, tetapi memengaruhi negosiasi
-    const pph = price * 0.025; // Pajak penghasilan penjual
+    // Seller pays, but affects negotiation
+    const pph = price * 0.025; // Seller income tax
 
     const totalBuyerCosts = price + bphtb + notary + registration;
 
     return {
       total: totalBuyerCosts,
       breakdown: [
-        { label: "Harga Pembelian", amount: price },
-        { label: "BPHTB (pajak transfer 5%)", amount: bphtb },
-        { label: "Biaya Notaris (~1%)", amount: notary },
-        { label: "Pendaftaran BPN", amount: registration },
-        { label: "Total Biaya", amount: totalBuyerCosts }
+        { label: "Purchase Price", amount: price },
+        { label: "BPHTB (5% transfer tax)", amount: bphtb },
+        { label: "Notary Fees (~1%)", amount: notary },
+        { label: "BPN Registration", amount: registration },
+        { label: "Total Cost", amount: totalBuyerCosts }
       ],
       currency: "IDR",
-      note: `Penjual juga membayar PPh ${(pph / 1000000).toFixed(0)}M (2.5%)`
+      note: `Seller also pays PPh ${(pph / 1000000).toFixed(0)}M (2.5%)`
     };
 
 }}
@@ -382,21 +391,21 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 
 - Rekam jejak pengembang
 - Status penyelesaian bangunan
-- Hak milik strata diterbitkan/tertunda
-- Kualitas perusahaan manajemen
-- Kepemilikan asing diizinkan
+- Strata title telah diterbitkan/masih menunggu
+- Kualitas perusahaan pengelola
+- Kepemilikan asing diperbolehkan
 
 ### Uji Tuntas Unit
 
-- Status hak milik (SHMSRS diterbitkan)
-- Beban apapun
+- Status hak (SHMSRS telah diterbitkan)
+- Beban atau hak tanggungan apa pun
 - Kondisi serah terima
-- Termasuk (perabot, dll.)
+- Termasuk dalam pembelian (furnitur, dll.)
 
-<InfoCard variant="tip" title="Baru vs Bekas">
+<InfoCard variant="tip" title="New vs Resale">
 
-  **Baru dari pengembang**: Mungkin mendapatkan hak milik strata nanti (PPJB
-  dulu) **Bekas**: Seharusnya memiliki hak milik strata yang siap untuk transfer
+  **Baru dari pengembang**: Strata title mungkin diperoleh kemudian (PPJB terlebih dahulu) **Dijual kembali**:
+  Seharusnya sudah memiliki strata title yang siap dialihkan
 </InfoCard>
 
 ---
@@ -405,65 +414,65 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 
 ### Biaya Bulanan/Tahunan
 
-| Biaya                | Kisaran Tipikal       | Catatan                  |
-| -------------------- | --------------------- | ------------------------ |
-| Biaya layanan        | IDR 50-100k/sqm/bulan | Pemeliharaan bangunan    |
-| Dana cadangan        | IDR 10-30k/sqm/bulan  | Cadangan perbaikan besar |
-| PBB (pajak properti) | 0.1-0.3% per tahun    | Pajak tahunan            |
-| Asuransi             | Bervariasi            | Isi pribadi              |
+| Biaya               | Kisaran Umum            | Catatan                     |
+| ------------------- | ----------------------- | --------------------------- |
+| Biaya layanan       | IDR 50-100k/sqm/bulan   | Pemeliharaan gedung         |
+| Dana cadangan       | IDR 10-30k/sqm/bulan    | Cadangan perbaikan besar    |
+| PBB (pajak properti) | 0.1-0.3% dari nilai/tahun | Pajak tahunan             |
+| Asuransi            | Bervariasi              | Barang pribadi              |
 
 ### Jika Disewakan
 
-- Pajak penghasilan sewa: 10% dari bruto sewa
-- Biaya manajemen: 10-20% dari sewa
+- Pajak penghasilan sewa: 10% dari sewa bruto
+- Biaya pengelolaan: 10-20% dari sewa
 
 ---
 
 ## Jenis Apartemen
 
 <ComparisonTable
-  title="Kategori Apartemen"
-  description="Pilihan untuk pembeli asing"
+  title="Apartment Categories"
+  description="Options for foreign buyers"
   items={[
     {
-      name: "Apartemen Mewah Tingkat Tinggi",
-      subtitle: "Bangunan premium",
+      name: "Luxury High-Rise",
+      subtitle: "Premium buildings",
       values: {
-        "Kisaran Harga": "IDR 3-20B+",
-        "Akses Asing": "Ya",
-        Facilities: "Fasilitas lengkap",
-        Rental: "Korporat yang baik",
+        "Price Range": "IDR 3-20B+",
+        "Foreign Access": "Yes",
+        Facilities: "Full amenities",
+        Rental: "Good corporate",
       },
       highlight: true,
     },
     {
-      name: "Menengah",
-      subtitle: "Apartemen standar",
+      name: "Mid-Range",
+      subtitle: "Standard apartments",
       values: {
-        "Kisaran Harga": "IDR 1-3B",
-        "Akses Asing": "Periksa minimum",
-        Facilities: "Dasar-baik",
-        Rental: "Pasar lokal",
+        "Price Range": "IDR 1-3B",
+        "Foreign Access": "Check minimums",
+        Facilities: "Basic-good",
+        Rental: "Local market",
       },
     },
     {
-      name: "Apartemen Layanan",
-      subtitle: "Layanan seperti hotel",
+      name: "Serviced Apartment",
+      subtitle: "Hotel-like service",
       values: {
-        "Kisaran Harga": "IDR 2-10B",
-        "Akses Asing": "Ya",
-        Facilities: "Layanan penuh",
-        Rental: "Hasil tinggi",
+        "Price Range": "IDR 2-10B",
+        "Foreign Access": "Yes",
+        Facilities: "Full service",
+        Rental: "High yield",
       },
     },
     {
       name: "Condotel",
-      subtitle: "Hibrida kondominium-hotel",
+      subtitle: "Condo-hotel hybrid",
       values: {
-        "Kisaran Harga": "IDR 1-5B",
-        "Akses Asing": "Periksa aturan",
-        Facilities: "Tingkat hotel",
-        Rental: "Manajemen kolam",
+        "Price Range": "IDR 1-5B",
+        "Foreign Access": "Check rules",
+        Facilities: "Hotel level",
+        Rental: "Pool management",
       },
     },
   ]}
@@ -471,16 +480,22 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 
 ---
 
+<InfoCard variant="tip" title="Want the apartment title checked before you sign?">
+
+Pemeriksaan hak atas apartemen, struktur kepemilikan asing, dan saran pembelian merupakan bagian dari layanan properti kami. [Lihat layanan properti kami](/services/property).
+
+</InfoCard>
+
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Beli apartemen Indonesia, kepemilikan kondominium asing, hak milik strata, HMSRS"
-  placeholder="Tanyakan tentang membeli apartemen..."
+  context="Buy apartment Indonesia, condo foreign ownership, strata title, HMSRS"
+  placeholder="Ask about buying apartments..."
   suggestedQuestions={[
-    "Bisakah saya mendapatkan KPR sebagai orang asing?",
-    "Bagaimana jika KITAS saya kedaluwarsa?",
-    "Bisakah saya menyewakan apartemen saya?",
-    "Bagaimana cara menjualnya nanti?",
+    "Can I get a mortgage as a foreigner?",
+    "What if my KITAS expires?",
+    "Can I rent out my apartment?",
+    "How do I sell later?",
   ]}
 />
 
@@ -489,6 +504,6 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga asing:
 ## Artikel Terkait
 
 - [Panduan Investasi Properti](/insights/property/property-investment-guide)
-- [Hak Milik Strata Dijelaskan](/insights/property/strata-title-explained)
-- [Kepemilikan Lahan di Indonesia](/insights/property/land-ownership-indonesia)
+- [Penjelasan Strata Title](/insights/property/strata-title-explained)
+- [Kepemilikan Tanah di Indonesia](/insights/property/land-ownership-indonesia)
 - [Pajak Penghasilan Sewa](/insights/property/rental-income-tax)

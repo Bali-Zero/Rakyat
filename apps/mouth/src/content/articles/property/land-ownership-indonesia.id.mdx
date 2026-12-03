@@ -78,73 +78,81 @@ canonicalUrl: "https://balizero.com/property/land-ownership-indonesia"
 ogImage: "/static/insights/property/land-ownership.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "127ff290fb31d7c48a3acd4ff519f8985f98629dae01fbdd5cb2c6e448312741"
+source_sha256: "15148f6793adac3759eb9126b8424d6b316d8096fbd19fe450bf05bc959b814d"
 ---
 
-# Kepemilikan Lahan di Indonesia 2026: Aturan untuk Orang Asing
+import {
+  ComparisonTable,
+  InfoCard,
+  DecisionTree,
+  GlossaryTerm,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Hukum pertanahan Indonesia didasarkan pada Undang-Undang Pokok Agraria (UUPA) tahun 1960 yang menetapkan berbagai jenis hak atas tanah. Memahami ini sangat penting untuk setiap transaksi properti.
+# Kepemilikan Tanah di Indonesia 2026: Aturan bagi Warga Asing
 
-## Aturan Fundamental
+Hukum pertanahan Indonesia didasarkan pada Undang-Undang Pokok Agraria (UUPA) tahun 1960 yang menetapkan berbagai jenis hak atas tanah. Memahaminya sangat penting dalam setiap transaksi properti.
 
-<InfoCard variant="error" title="Orang Asing Tidak Dapat Memiliki Lahan">
-**Pasal 21 UUPA**: Hak Milik (hak milik penuh) hanya dapat dimiliki oleh warga negara Indonesia. Ini adalah prinsip konstitusional, bukan hanya peraturan.
+## Aturan Mendasar
 
-Namun, orang asing dapat mengakses tanah melalui hak hukum lainnya.
+<InfoCard variant="error" title="Foreigners Cannot Own Land">
+**Pasal 21 UUPA**: Hak Milik hanya dapat dimiliki oleh warga negara Indonesia. Ini merupakan prinsip konstitusional, bukan sekadar peraturan.
+
+Namun, warga asing dapat memperoleh akses atas tanah melalui hak hukum lainnya.
 
 </InfoCard>
 
 ---
 
-## Jenis-Jenis Hak Atas Tanah
+## Jenis-Jenis Hak atas Tanah
 
 <ComparisonTable
-  title="Hak Atas Tanah di Indonesia"
-  description="Memahami berbagai jenis hak milik"
+  title="Indonesian Land Rights"
+  description="Understanding different title types"
   items={[
     {
       name: "Hak Milik",
-      subtitle: "Hak Milik Penuh",
+      subtitle: "Freehold",
       values: {
-        Meaning: "Hak kepemilikan",
-        Duration: "Abadi",
-        Foreigners: "Tidak diperbolehkan",
-        Inheritable: "Ya",
-        "Strongest Right": "Ya",
+        Meaning: "Ownership right",
+        Duration: "Perpetual",
+        Foreigners: "Not allowed",
+        Inheritable: "Yes",
+        "Strongest Right": "Yes",
       },
     },
     {
       name: "HGB",
-      subtitle: "Hak Guna Bangunan",
+      subtitle: "Building Rights",
       values: {
-        Meaning: "Hak untuk membangun di atas tanah",
-        Duration: "30+20+30 tahun",
-        Foreigners: "Melalui PT PMA",
-        Inheritable: "Melalui perusahaan",
-        "Strongest Right": "Hak terkuat kedua",
+        Meaning: "Right to build on land",
+        Duration: "30+20+30 years",
+        Foreigners: "Via PT PMA",
+        Inheritable: "Via company",
+        "Strongest Right": "Second strongest",
       },
       highlight: true,
     },
     {
       name: "Hak Pakai",
-      subtitle: "Hak Penggunaan",
+      subtitle: "Right to Use",
       values: {
-        Meaning: "Hak untuk menggunakan tanah",
-        Duration: "25+20+25 tahun atau 30+20+30",
-        Foreigners: "Ya (dengan KITAS)",
-        Inheritable: "Terbatas",
-        "Strongest Right": "Tingkat ketiga",
+        Meaning: "Right to use land",
+        Duration: "25+20+25 years or 30+20+30",
+        Foreigners: "Yes (with KITAS)",
+        Inheritable: "Limited",
+        "Strongest Right": "Third level",
       },
     },
     {
       name: "Hak Sewa",
-      subtitle: "Hak Sewa",
+      subtitle: "Lease Right",
       values: {
-        Meaning: "Sewa berdasarkan kontrak",
-        Duration: "Sesuai perjanjian",
-        Foreigners: "Ya",
-        Inheritable: "Sesuai kontrak",
-        "Strongest Right": "Terlemah",
+        Meaning: "Contractual lease",
+        Duration: "Per agreement",
+        Foreigners: "Yes",
+        Inheritable: "Per contract",
+        "Strongest Right": "Weakest",
       },
     },
   ]}
@@ -156,31 +164,31 @@ Namun, orang asing dapat mengakses tanah melalui hak hukum lainnya.
 
 <GlossaryTerm
   term="Hak Milik"
-  definition="Hak yang terkuat dan paling penuh atas tanah dalam hukum Indonesia. Hak ini abadi, dapat dipindahtangankan secara bebas, dan dapat diwariskan - tetapi hanya untuk warga negara Indonesia."
+  definition="The strongest and fullest right over land in Indonesian law. It is perpetual, freely transferable, and inheritable - but only for Indonesian citizens."
 />
 
 ### Karakteristik
 
-- **Abadi**: Tidak ada tanggal kedaluwarsa
-- **Penguasaan penuh**: Dapat dijual, dihibahkan, diagunkan
-- **Dapat diwariskan**: Beralih ke ahli waris
-- **Eksklusif**: Hanya satu Hak Milik per petak
+- **Berlaku selamanya**: Tidak memiliki tanggal berakhir
+- **Kebebasan penuh untuk mengalihkan**: Dapat menjual, menghibahkan, menjaminkan
+- **Dapat diwariskan**: Beralih kepada ahli waris
+- **Eksklusif**: Hanya satu Hak Milik untuk setiap bidang tanah
 
-### Siapa yang Dapat Memiliki Hak Milik?
+### Siapa yang Dapat Memegang Hak Milik?
 
 - Warga negara Indonesia (perorangan)
 - Badan hukum Indonesia tertentu:
-  - Badan keagamaan (untuk ibadah)
-  - Yayasan sosial (penggunaan khusus)
-  - Pemerintah (untuk tujuan khusus)
+  - Badan keagamaan (untuk peribadatan)
+  - Yayasan sosial (untuk penggunaan tertentu)
+  - Pemerintah (untuk tujuan tertentu)
 
 ### TIDAK Memenuhi Syarat
 
-- Orang asing (kebangsaan apapun)
+- Warga asing (kewarganegaraan apa pun)
 - Perusahaan asing
-- PT PMA (perusahaan investasi asing)
-- PT Lokal dengan pemegang saham asing
-- Warga negara ganda (konflik)
+- PT PMA (perusahaan penanaman modal asing)
+- PT lokal dengan pemegang saham asing
+- Warga negara ganda (berpotensi konflik)
 
 ---
 
@@ -188,126 +196,126 @@ Namun, orang asing dapat mengakses tanah melalui hak hukum lainnya.
 
 <GlossaryTerm
   term="HGB"
-  definition="Hak untuk memiliki bangunan di atas tanah yang dimiliki oleh pihak lain (biasanya negara atau pemegang Hak Milik). Durasi hingga 80 tahun dengan perpanjangan."
+  definition="Right to own buildings on land that belongs to another party (usually the state or a Hak Milik holder). Duration up to 80 years with extensions."
 />
 
-### Untuk Orang Asing Melalui PT PMA
+### Bagi Warga Asing melalui PT PMA
 
 Perusahaan PT PMA Anda dapat memegang HGB, yang memungkinkan:
 
 - Membangun dan memiliki bangunan
-- Menggunakan tanah untuk bisnis
+- Menggunakan tanah untuk usaha
 - Memperpanjang hak
-- Mentransfer (menjual perusahaan)
+- Mengalihkan (menjual perusahaan)
 
-### Durasi
+### Jangka Waktu
 
 - **Awal**: 30 tahun
 - **Perpanjangan pertama**: 20 tahun
-- **Perpanjangan kedua**: 30 tahun
-- **Total potensial**: 80 tahun
+- **Pembaharuan**: 30 tahun
+- **Total potensi**: 80 tahun
 
-<InfoCard variant="note" title="HGB atas Tanah Negara vs Tanah Privat">
+<InfoCard variant="note" title="HGB on State vs Private Land">
 
-  - **HGB atas tanah negara**: Lebih stabil, perpanjangan biasanya diberikan -
-  **HGB atas Hak Milik**: Tergantung kesepakatan pemilik tanah
+  - **HGB di atas tanah negara**: Lebih stabil, perpanjangan biasanya diberikan - **HGB di atas
+  Hak Milik**: Bergantung pada persetujuan pemilik tanah
 </InfoCard>
 
 ---
 
-## Hak Pakai (Right to Use)
+## Hak Pakai (Hak untuk Menggunakan)
 
-Opsi utama untuk warga negara asing:
+Pilihan utama bagi warga asing perorangan:
 
-### Untuk Orang Asing
+### Bagi Warga Asing
 
-- Harus memiliki KITAS atau KITAP yang berlaku
-- Terbatas untuk penggunaan tempat tinggal
-- Harus berupa rumah tinggal tunggal
-- Persyaratan nilai minimum (di beberapa area)
+- Harus memiliki KITAS atau KITAP yang masih berlaku
+- Terbatas untuk penggunaan hunian
+- Harus berupa hunian tunggal
+- Persyaratan nilai minimum (di beberapa wilayah)
 
-### Durasi
+### Jangka Waktu
 
-- 25 tahun awal, dapat diperpanjang menjadi 70 tahun total (untuk tempat tinggal)
-- 30 tahun awal, dapat diperpanjang menjadi 80 tahun total (tergantung peraturan)
+- Masa awal 25 tahun, dapat diperpanjang hingga total 70 tahun (untuk hunian)
+- Masa awal 30 tahun, dapat diperpanjang hingga total 80 tahun (tergantung peraturan)
 
 ### Keterbatasan
 
-- Tidak dapat digunakan untuk bisnis (perlu PT PMA)
-- Terikat pada status tempat tinggal
-- Harus dipindahkan jika meninggalkan Indonesia
-- Tidak dapat diagunkan dengan mudah
+- Tidak dapat digunakan untuk usaha (memerlukan PT PMA)
+- Terikat pada status izin tinggal
+- Harus dialihkan jika Anda meninggalkan Indonesia
+- Tidak mudah dijaminkan
 
 ---
 
-## Verifikasi Hak Milik
+## Verifikasi Sertifikat Tanah
 
-### Sertifikat Tanah
+### Sertifikat Tanah (Sertifikat)
 
-Informasi penting:
+Informasi utama:
 
-- **Nama pemegang**: Pemilik hukum saat ini
-- **Jenis hak**: Hak Milik, HGB, dll.
-- **Tanggal kedaluwarsa**: Untuk hak berbatas waktu
-- **Ukuran dan batas**: Detail petak
-- **Hak tanggungan**: Hipotek, klaim
+- **Nama pemegang**: Pemilik sah saat ini
+- **Jenis hak**: Hak Milik, HGB, dan sebagainya
+- **Tanggal berakhir**: Untuk hak yang dibatasi waktu
+- **Luas dan batas-batas**: Rincian bidang tanah
+- **Beban**: Hak Tanggungan, klaim
 
 ### Verifikasi di BPN
 
-<InfoCard variant="tip" title="Selalu Verifikasi di BPN">
+<InfoCard variant="tip" title="Always Verify at BPN">
 
-  Sebelum transaksi apa pun: 1. Kunjungi Kantor BPN (Kantor Pertanahan) setempat
-  2. Minta verifikasi sertifikat 3. Periksa sengketa atau klaim 4. Konfirmasi
-  kepemilikan saat ini 5. Tinjau hak tanggungan apa pun
+  Sebelum transaksi apa pun: 1. Kunjungi BPN setempat (Kantor Pertanahan) 2. Ajukan
+  verifikasi sertifikat 3. Periksa sengketa atau klaim 4. Konfirmasi
+  kepemilikan saat ini 5. Tinjau setiap beban yang ada
 </InfoCard>
 
-### Masalah Hak Milik yang Umum
+### Masalah Sertifikat yang Umum Terjadi
 
-- Klaim tumpang tindih
-- HGB kedaluwarsa tidak diperpanjang
-- Pemindahan yang tidak terdaftar
-- Sengketa warisan
+- Klaim yang tumpang tindih
+- HGB yang telah berakhir dan belum diperpanjang
+- Pengalihan yang belum terdaftar
+- Warisan yang disengketakan
 - Sertifikat palsu
 
 ---
 
-## Memperoleh Akses Lahan
+## Memperoleh Akses atas Tanah
 
 <DecisionTree
-  title="Bagaimana Anda Dapat Mengakses Lahan?"
-  description="Opsi berdasarkan status Anda"
+  title="How Can You Access Land?"
+  description="Options based on your status"
   nodes={[
     {
       id: "start",
-      question: "Bagaimana status Anda di Indonesia?",
+      question: "What is your status in Indonesia?",
       options: [
-        { label: "Pemegang KITAS/KITAP", next: "kitas" },
-        { label: "Tidak memiliki izin tinggal Indonesia", next: "no-kitas" },
-        { label: "Melalui perusahaan PT PMA", next: "pma" },
+        { label: "KITAS/KITAP holder", next: "kitas" },
+        { label: "No Indonesian residence", next: "no-kitas" },
+        { label: "Through PT PMA company", next: "pma" },
       ],
     },
     {
       id: "kitas",
-      question: "Apa tujuan penggunaan lahan?",
+      question: "What's the intended use?",
       options: [
-        { label: "Tempat tinggal (rumah)", next: "hak-pakai" },
-        { label: "Bisnis/investasi", next: "need-pma" },
+        { label: "Residential (home)", next: "hak-pakai" },
+        { label: "Business/investment", next: "need-pma" },
       ],
     },
     {
       id: "no-kitas",
       result: {
-        title: "Hanya Hak Sewa",
+        title: "Leasehold Only",
         description:
-          "Tanpa KITAS, Anda tidak dapat memegang Hak Pakai. Opsi Anda adalah hak sewa (Hak Sewa) - hak kontraktual untuk menggunakan tanah milik seseorang.",
+          "Without KITAS, you cannot hold Hak Pakai. Your option is leasehold (Hak Sewa) - a contractual right to use someone's land.",
       },
     },
     {
       id: "pma",
       result: {
-        title: "HGB Melalui Perusahaan",
+        title: "HGB Through Company",
         description:
-          "Perusahaan PT PMA Anda dapat memegang HGB untuk jangka waktu hingga 80 tahun. Cocok untuk properti komersial, beberapa unit, atau tujuan investasi.",
+          "Your PT PMA can hold HGB (Building Rights) for up to 80 years. Good for commercial property, multiple units, or investment purposes.",
       },
     },
     {
@@ -315,15 +323,15 @@ Informasi penting:
       result: {
         title: "Hak Pakai",
         description:
-          "Dengan KITAS/KITAP, Anda dapat memegang Hak Pakai untuk properti tempat tinggal. Ini adalah hak atas tanah yang terdaftar, hingga 70-80 tahun total.",
+          "With KITAS/KITAP, you can hold Hak Pakai for residential property. This is a registered land right, up to 70-80 years total.",
       },
     },
     {
       id: "need-pma",
       result: {
-        title: "PT PMA Diperlukan",
+        title: "PT PMA Required",
         description:
-          "Untuk penggunaan bisnis, Anda memerlukan PT PMA untuk memegang HGB. Hak Pakai pribadi hanya untuk tujuan tempat tinggal.",
+          "For business use, you need a PT PMA to hold HGB. Personal Hak Pakai is only for residential purposes.",
       },
     },
   ]}
@@ -331,65 +339,69 @@ Informasi penting:
 
 ---
 
-## Aturan Lahan Pertanian
+## Aturan Tanah Pertanian
 
-<InfoCard variant="warning" title="Pembatasan Lahan Pertanian">
+<InfoCard variant="warning" title="Agricultural Land Restrictions">
 
-  Lahan pertanian memiliki pembatasan tambahan: - Seringkali hanya untuk petani
-  Indonesia - Beberapa area ditutup untuk non-lokal - Konversi ke penggunaan
-  non-pertanian memerlukan izin - Pembatasan lingkungan mungkin berlaku
+  Tanah pertanian memiliki pembatasan tambahan: - Sering kali hanya untuk petani Indonesia - Beberapa wilayah tertutup bagi pendatang - Pengalihan fungsi menjadi penggunaan nonpertanian
+  memerlukan izin - Pembatasan lingkungan dapat berlaku
 </InfoCard>
 
-### Apakah Orang Asing Dapat Mengakses Lahan Pertanian?
+### Apakah Warga Asing Dapat Mengakses Tanah Pertanian?
 
-- Umumnya **tidak** untuk kepemilikan langsung
-- PT PMA dapat mengakses untuk operasi perkebunan (skala besar)
-- Hak sewa mungkin terjadi dalam beberapa kasus
+- Secara umum **tidak** untuk kepemilikan langsung
+- PT PMA dapat memperoleh akses untuk kegiatan perkebunan (skala besar)
+- Hak Sewa dimungkinkan dalam beberapa kasus
 - Banyak pembatasan berlaku
 
 ---
 
-## Lahan Pesisir dan Hutan
+## Tanah Pesisir dan Kawasan Hutan
 
-### Lahan Pesisir
+### Wilayah Pesisir
 
-- Banyak lahan yang merupakan tanah negara
+- Banyak tanah merupakan tanah negara
 - Izin khusus untuk akses
 - Pembatasan lingkungan
 - Hak penggunaan tradisional mungkin ada
 
-### Lahan Hutan
+### Kawasan Hutan
 
 - Tidak dapat dimiliki secara pribadi
-- Konsesi mungkin untuk PT PMA
+- Konsesi dimungkinkan bagi PT PMA
 - Aturan lingkungan yang ketat
-- Hak masyarakat sering berlaku
+- Hak masyarakat sering kali berlaku
 
 ---
 
 ## Praktik Ilegal yang Umum
 
-<InfoCard variant="error" title="Hindari Ini">
-  1. **Kepemilikan melalui perantara**: Menggunakan nama orang Indonesia untuk
-  Hak Milik - ILEGAL 2. **Pernikahan palsu**: Menikah untuk hak properti -
-  penipuan 3. **Perusahaan cangkang**: PT Lokal dengan kendali asing tersembunyi
-  - ilegal 4. **Pinjaman tidak diungkapkan**: "Meminjamkan" uang yang dijaminkan
-  dengan properti 5. **Perjanjian sampingan**: Kontrak rahasia yang bertentangan
-  dengan dokumen resmi
+<InfoCard variant="error" title="Avoid These">
+  1. **Kepemilikan nominee**: Menggunakan nama warga Indonesia untuk Hak Milik - ILEGAL 2.
+  **Perkawinan palsu**: Menikah demi hak properti - penipuan 3. **Perusahaan
+  cangkang**: PT lokal dengan kendali asing tersembunyi - ilegal 4. **Pinjaman
+  yang tidak diungkapkan**: "Meminjamkan" uang dengan jaminan properti 5. **Perjanjian sampingan**: Kontrak rahasia
+  yang bertentangan dengan dokumen resmi
 </InfoCard>
 
 ---
 
+<InfoCard variant="tip" title="Want the land checked before you sign?">
+
+Pemeriksaan sertifikat tanah, struktur kepemilikan asing, dan nasihat investasi merupakan bagian dari layanan properti kami. [Lihat layanan properti kami](/services/property).
+
+</InfoCard>
+
 ## Pertanyaan Umum
 
 <AskZantara
-  context="kepemilikan lahan Indonesia, Hak Milik, HGB, Hak Pakai, kepemilikan lahan orang asing"
-  placeholder="Tanyakan tentang kepemilikan lahan..."
+  context="Land ownership Indonesia, Hak Milik, HGB, Hak Pakai, foreign ownership land"
+  placeholder="Ask about land ownership..."
   suggestedQuestions={[
-    "Bagaimana jika saya menikahi orang Indonesia?",
-    "Bisakah saya mewarisi tanah dari keluarga Indonesia?",
-    "Apakah ada cara untuk memiliki tanah secara langsung?",
-    "Apa yang terjadi pada hak saya jika undang-undang berubah?",
+    "What if I marry an Indonesian?",
+    "Can I inherit land from Indonesian family?",
+    "Is there any way to own land outright?",
+    "What happens to my rights if laws change?",
   ]}
 />
 
@@ -398,5 +410,5 @@ Informasi penting:
 ## Artikel Terkait
 
 - [Panduan Investasi Properti](/insights/property/property-investment-guide)
-- [Hak Sewa vs Hak Milik](/insights/property/leasehold-vs-freehold)
+- [Hak Sewa vs Freehold](/insights/property/leasehold-vs-freehold)
 - [Membeli Apartemen di Indonesia](/insights/property/buying-apartment-indonesia)

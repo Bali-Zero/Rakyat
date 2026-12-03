@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/property-investment-guide"
 ogImage: "/static/insights/property/property-investment.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "c1da98f9bd7cd74d9fea1ce321514a266b007aafce142ecbdac1be535257574d"
+source_sha256: "b753efc1da49fff1aea8f90b9737fce29881476bd9c2af495827cd1aa8eb11a2"
 ---
 
 import {
@@ -87,72 +87,88 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Investimento Immobiliare in Indonesia 2026: Guida Completa per gli Stranieri
+# Investire in immobili in Indonesia nel 2026: guida completa per stranieri
 
 <ConfidenceMeter
   level="high"
   lastUpdated="2026-01"
-  source="Legge Fondiaria, Regolamenti BPN"
+  source="Land Law, BPN Regulations"
 />
 
-L'investimento immobiliare in Indonesia è attraente ma complesso per gli stranieri. Comprendere cosa puoi legalmente possedere è essenziale prima di investire.
+L'investimento immobiliare in Indonesia è interessante ma complesso per gli stranieri. Comprendere cosa si può possedere legalmente è essenziale prima di investire.
 
-## La Regola di Base
+<InfoCard
+  variant="danger"
+  title="2026 Regulatory Alert: Rice Field Criminalization"
+>
 
-<InfoCard variant="warning" title="Gli Stranieri Non Possono Possedere Terreni">
+  A partire da marzo 2026, costruire su terreni agricoli destinati
+  all'alimentazione sostenibile (LP2B) costituisce ora un reato ai sensi della
+  **Bali Perda 4/2026**. Gli investitori devono svolgere una rigorosa verifica
+  della zonizzazione per assicurarsi che il terreno non sia classificato come
+  "Green Zone" o risaia protetta. L'uso di accordi fiduciari per aggirare tali
+  restrizioni comporta ora rischi legali e penali significativi. [Leggi il
+  rapporto completo sulla criminalizzazione delle risaie a
+  Bali
+  →](/business/bali-rice-field-conversion-criminalization-perda-4-2026)
+</InfoCard>
 
-  La legge indonesiana (UUPA 1960) proibisce agli stranieri di possedere terreni
-  a titolo definitivo con **Hak Milik** (freehold). Tuttavia, esistono
-  alternative legali che forniscono vari gradi di proprietà e controllo.
+## La regola di base
+
+<InfoCard variant="warning" title="Foreigners Cannot Own Land">
+
+  La legge indonesiana (UUPA 1960) vieta agli stranieri di possedere terreni a
+  pieno titolo con **Hak Milik** (titolo di proprietà piena). Tuttavia,
+  esistono alternative legali che offrono diversi gradi di proprietà e controllo.
 </InfoCard>
 
 ---
 
-## Cosa Possono Possedere gli Stranieri?
+## Cosa possono possedere gli stranieri?
 
 <DecisionTree
-  title="Opzioni di Proprietà Immobiliare"
-  description="Scopri cosa puoi possedere legalmente"
+  title="Property Ownership Options"
+  description="Find what you can legally own"
   nodes={[
     {
       id: "start",
-      question: "Quale tipo di proprietà ti interessa?",
+      question: "What type of property interests you?",
       options: [
-        { label: "Terreno con edificio (casa/villa)", next: "land" },
-        { label: "Appartamento/condominio", next: "apartment" },
-        { label: "Proprietà commerciale", next: "commercial" },
+        { label: "Land with building (house/villa)", next: "land" },
+        { label: "Apartment/condominium", next: "apartment" },
+        { label: "Commercial property", next: "commercial" },
       ],
     },
     {
       id: "land",
-      question: "Come vuoi strutturare la proprietà?",
+      question: "How do you want to structure ownership?",
       options: [
-        { label: "Nome personale", next: "personal-land" },
-        { label: "Tramite società", next: "company-land" },
+        { label: "Personal name", next: "personal-land" },
+        { label: "Through company", next: "company-land" },
       ],
     },
     {
       id: "apartment",
-      question: "Quale tipo di appartamento?",
+      question: "What type of apartment?",
       options: [
         { label: "Strata title (HGB Strata)", next: "strata" },
-        { label: "Appartamento in leasehold", next: "lease-apt" },
+        { label: "Leasehold apartment", next: "lease-apt" },
       ],
     },
     {
       id: "commercial",
       result: {
-        title: "Proprietà Commerciale PT PMA",
+        title: "PT PMA Commercial Property",
         description:
-          "Le proprietà commerciali sono tipicamente acquisite tramite PT PMA con titolo HGB (Diritti di Costruzione). Può includere uffici, negozi, hotel, fabbriche.",
+          "Commercial property typically acquired through PT PMA with HGB (Building Rights). Can include offices, retail, hotels, factories.",
       },
     },
     {
       id: "personal-land",
       result: {
-        title: "Hak Pakai (Diritto d'Uso)",
+        title: "Hak Pakai (Right to Use)",
         description:
-          "Gli stranieri con un permesso di soggiorno valido (KITAS/KITAP) possono detenere il titolo Hak Pakai per proprietà residenziali. Massimo 30 anni, estendibile fino a 80 anni totali.",
+          "Foreigners with valid residence permit (KITAS/KITAP) can hold Hak Pakai title for residential property. Maximum 30 years, extendable to 80 years total.",
       },
     },
     {
@@ -160,7 +176,7 @@ L'investimento immobiliare in Indonesia è attraente ma complesso per gli strani
       result: {
         title: "PT PMA + HGB",
         description:
-          "La tua società (PT PMA) può detenere l'HGB (Diritti di Costruzione) per 30 anni, estendibile fino a 80 anni. Ideale per immobili da investimento, ma con costi di configurazione più elevati.",
+          "Your company (PT PMA) can hold HGB (Building Rights) for 30 years, extendable to 80 years. Good for investment properties, but higher setup costs.",
       },
     },
     {
@@ -168,15 +184,15 @@ L'investimento immobiliare in Indonesia è attraente ma complesso per gli strani
       result: {
         title: "Hak Milik Satuan Rumah Susun",
         description:
-          "Gli stranieri con KITAS/KITAP possono possedere appartamenti con strata title in edifici designati. Piena proprietà dell'unità, comproprietà delle aree comuni.",
+          "Foreigners with KITAS/KITAP can own strata title apartments in designated buildings. Full ownership of the unit, shared ownership of common areas.",
       },
     },
     {
       id: "lease-apt",
       result: {
-        title: "Appartamento in Leasehold",
+        title: "Leasehold Apartment",
         description:
-          "Nessun KITAS richiesto. L'accordo di locazione ti conferisce diritti d'uso esclusivi per la durata del contratto. Nessun trasferimento di proprietà, ma più semplice da organizzare.",
+          "No KITAS required. Lease agreement gives you exclusive use rights for the lease term. No ownership transfer, but simpler to arrange.",
       },
     },
   ]}
@@ -184,51 +200,51 @@ L'investimento immobiliare in Indonesia è attraente ma complesso per gli strani
 
 ---
 
-## Confronto tra Tipi di Proprietà
+## Confronto tra i tipi di proprietà
 
 <ComparisonTable
-  title="Confronto dei Diritti Immobiliari"
-  description="Comprendere i diversi tipi di proprietà"
+  title="Property Rights Comparison"
+  description="Understanding different ownership types"
   items={[
     {
       name: "Hak Milik",
-      subtitle: "Freehold - Solo per Indonesiani",
+      subtitle: "Freehold - Indonesians only",
       values: {
-        Foreigners: "Non consentito",
-        Duration: "Perpetuo",
-        Transfer: "Vendita completa",
-        Inheritance: "Sì",
+        Foreigners: "Not allowed",
+        Duration: "Perpetual",
+        Transfer: "Full sale",
+        Inheritance: "Yes",
       },
     },
     {
       name: "Hak Pakai",
-      subtitle: "Diritto d'Uso",
+      subtitle: "Right to Use",
       values: {
-        Foreigners: "Sì (con KITAS/KITAP)",
-        Duration: "30+20+30 anni",
-        Transfer: "Limitato",
-        Inheritance: "Sì (se l'erede è idoneo)",
+        Foreigners: "Yes (with KITAS/KITAP)",
+        Duration: "30+20+30 years",
+        Transfer: "Limited",
+        Inheritance: "Yes (if heir eligible)",
       },
       highlight: true,
     },
     {
       name: "HGB",
-      subtitle: "Diritti di Costruzione",
+      subtitle: "Building Rights",
       values: {
-        Foreigners: "Tramite PT PMA",
-        Duration: "30+20+30 anni",
-        Transfer: "Vendita della società",
-        Inheritance: "Tramite quote societarie",
+        Foreigners: "Via PT PMA",
+        Duration: "30+20+30 years",
+        Transfer: "Company sale",
+        Inheritance: "Via company shares",
       },
     },
     {
       name: "Leasehold",
-      subtitle: "Contratto di locazione",
+      subtitle: "Lease agreement",
       values: {
-        Foreigners: "Sì (nessun KITAS necessario)",
-        Duration: "Negoziata (10-99 anni)",
-        Transfer: "Secondo l'accordo",
-        Inheritance: "Secondo l'accordo",
+        Foreigners: "Yes (no KITAS needed)",
+        Duration: "Negotiated (10-99 years)",
+        Transfer: "Per agreement",
+        Inheritance: "Per agreement",
       },
     },
   ]}
@@ -236,13 +252,13 @@ L'investimento immobiliare in Indonesia è attraente ma complesso per gli strani
 
 ---
 
-## Hak Pakai per il Residenziale
+## Hak Pakai per uso residenziale
 
 Il modo più diretto per gli stranieri di possedere una proprietà residenziale:
 
 ### Requisiti
 
-- KITAS o KITAP valido
+- KITAS o KITAP validi
 - Proprietà in aree designate
 - Solo uso residenziale
 - Requisiti di valore minimo in alcune aree
@@ -250,196 +266,196 @@ Il modo più diretto per gli stranieri di possedere una proprietà residenziale:
 ### Durata
 
 - **Iniziale**: 30 anni
-- **Prima proroga**: 20 anni
-- **Seconda proroga**: 30 anni
-- **Totale**: 80 anni massimo
+- **Prima estensione**: 20 anni
+- **Seconda estensione**: 30 anni
+- **Totale**: massimo 80 anni
 
-<InfoCard variant="note" title="Proroga Non Automatica">
+<InfoCard variant="note" title="Extension Not Automatic">
 
-  Le proroghe devono essere richieste prima della scadenza. Non c'è garanzia di
-  proroga: dipende dalla continua idoneità e conformità.
+  Le estensioni devono essere richieste prima della scadenza. Non vi è alcuna
+  garanzia di estensione: dipende dal mantenimento dei requisiti e dalla conformità.
 </InfoCard>
 
-### Cosa Succede Quando Lasci il Paese?
+### Cosa succede quando lasci il Paese?
 
 Se il tuo KITAS/KITAP scade:
 
 1. Devi trasferire la proprietà entro 1 anno
-2. Vendere a un acquirente idoneo
-3. Convertire al coniuge indonesiano (se applicabile)
-4. Rischio di confisca se non trasferita
+2. Venderla a un acquirente idoneo
+3. Trasferirla al coniuge indonesiano, se applicabile
+4. Rischi la confisca se non viene trasferita
 
 ---
 
-## Proprietà Immobiliare PT PMA
+## Proprietà immobiliare tramite PT PMA
 
-Utilizzo di una società per detenere l'immobile:
+Utilizzare una società per detenere un immobile:
 
 ### Vantaggi
 
-- Può possedere più proprietà
-- Possibile uso commerciale e residenziale
-- Più facile da trasferire (vendita delle quote societarie)
-- Eredità tramite trasferimento delle quote
-- Può generare reddito da locazione come attività commerciale
+- Può possedere più immobili
+- Possibili sia immobili commerciali sia residenziali
+- Più facile da trasferire vendendo le quote societarie
+- Successione tramite trasferimento delle quote
+- Può generare reddito da locazione come attività d'impresa
 
 ### Svantaggi
 
-- Costi di costituzione della società (100 milioni di IDR+)
-- Adempimenti annuali (tasse, reporting)
-- Tassa sulla proprietà + tassa societaria
+- Costi di costituzione della società (IDR 100M+)
+- Adempimenti annuali fiscali e di rendicontazione
+- Imposta immobiliare + imposta societaria
 - Requisiti minimi di investimento
 - Struttura più complessa
 
-### Ideale Per
+### Ideale per
 
-- Proprietà multiple
-- Focus su investimento/affitto
-- Proprietà commerciali
+- Più immobili
+- Focus su investimento o locazione
+- Immobili commerciali
 - Pianificazione a lungo termine
 
 ---
 
-## Spiegazione del Leasehold
+## Spiegazione del leasehold
 
 L'opzione più semplice per gli stranieri:
 
-### Come Funziona il Leasehold
+### Come funziona il leasehold
 
 1. Il proprietario indonesiano mantiene il titolo (Hak Milik)
-2. Ottieni diritti d'uso esclusivi
-3. Contratto registrato presso l'ufficio del territorio
-4. Durata: tipicamente 25-30 anni
+2. Ottieni diritti di utilizzo esclusivo
+3. Il contratto di locazione viene registrato presso l'ufficio fondiario
+4. Durata: in genere 25-30 anni
 
-### Termini del Contratto da Negoziare
+### Termini di locazione da negoziare
 
-- **Durata**: Più lunga è, meglio è
-- **Proroga**: Termini di rinnovo prestabiliti
-- **Diritti di costruzione**: Puoi costruire/ristrutturare?
-- **Diritti di trasferimento**: Puoi vendere il contratto di locazione?
-- **Eredità**: Cosa succede in caso di decesso?
+- **Durata**: più lunga è, meglio è
+- **Estensione**: termini di rinnovo concordati in anticipo
+- **Diritti di costruzione**: puoi costruire o ristrutturare?
+- **Diritti di trasferimento**: puoi vendere il lease?
+- **Successione**: cosa succede se muori?
 
-<InfoCard variant="warning" title="Rischi del Leasehold">
+<InfoCard variant="warning" title="Leasehold Risks">
 
-  - Non possiedi il terreno - Possibili dispute con il proprietario - Proroga
-  non garantita - Il valore diminuisce con l'accorciarsi della locazione - Le
-  banche potrebbero non accettarlo come garanzia
+  - Non possiedi il terreno - Possibili controversie con il proprietario del
+  terreno - Estensione non garantita - Il valore diminuisce con l'accorciarsi
+  del lease - Le banche potrebbero non accettarlo come garanzia
 </InfoCard>
 
 ---
 
-## Checklist per l'Acquisto Immobiliare
+## Checklist per l'acquisto di immobili
 
 <Checklist
-  title="Due Diligence per l'Acquisto Immobiliare"
-  description="Verificare prima di acquistare"
+  title="Property Purchase Due Diligence"
+  description="Verify before buying"
   persistKey="due-diligence-indonesia"
   items={[
     {
       id: "title",
-      label: "Verificare il titolo fondiario (Sertifikat)",
-      description: "Controllare al BPN (Ufficio del Territorio)",
+      label: "Verify land title (Sertifikat)",
+      description: "Check at BPN (Land Office)",
       required: true,
       category: "legal",
     },
     {
       id: "ownership",
-      label: "Confermare che il venditore sia il proprietario",
-      description: "Il nome deve corrispondere al certificato",
+      label: "Confirm seller is owner",
+      description: "Name matches certificate",
       required: true,
       category: "legal",
     },
     {
       id: "encumbrance",
-      label: "Controllare eventuali gravami",
-      description: "Ipoteche, dispute, rivendicazioni",
+      label: "Check for encumbrances",
+      description: "Mortgages, disputes, claims",
       required: true,
       category: "legal",
     },
     {
       id: "zoning",
-      label: "Verificare l'uso del territorio/urbanistica",
-      description: "Deve corrispondere all'uso previsto",
+      label: "Verify zoning/land use",
+      description: "Matches your intended use",
       required: true,
       category: "planning",
     },
     {
       id: "building",
-      label: "Controllare i permessi di costruzione",
-      description: "IMB/PBG per le strutture esistenti",
+      label: "Check building permits",
+      description: "IMB/PBG for existing structures",
       required: true,
       category: "planning",
     },
     {
       id: "tax",
-      label: "Confermare il pagamento delle tasse",
-      description: "PBB (tassa fondiaria) in regola",
+      label: "Confirm taxes paid",
+      description: "PBB (land tax) current",
       required: true,
       category: "tax",
     },
     {
       id: "survey",
-      label: "Perizia fisica",
-      description: "I confini devono corrispondere al certificato",
+      label: "Physical survey",
+      description: "Boundaries match certificate",
       required: true,
       category: "physical",
     },
     {
       id: "access",
-      label: "Diritti di accesso",
-      description: "Accesso stradale, servitù",
+      label: "Access rights",
+      description: "Road access, easements",
       required: true,
       category: "physical",
     },
   ]}
   categories={[
-    { id: "legal", label: "Legale", color: "blue" },
-    { id: "planning", label: "Urbanistica", color: "green" },
-    { id: "tax", label: "Tasse", color: "amber" },
-    { id: "physical", label: "Fisico", color: "purple" },
+    { id: "legal", label: "Legal", color: "blue" },
+    { id: "planning", label: "Planning", color: "green" },
+    { id: "tax", label: "Tax", color: "amber" },
+    { id: "physical", label: "Physical", color: "purple" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Costi e Tasse
+## Costi e imposte
 
-### Costi di Acquisizione
+### Costi di acquisizione
 
-| Costo                             | Aliquota                 | Pagato Da              |
-| --------------------------------- | ------------------------ | ---------------------- |
-| BPHTB (Tassa di trasferim.)       | 5% del valore imponibile | Acquirente             |
-| PPh (Tassa sul reddito venditore) | 2,5% della transazione   | Venditore              |
-| Spese notarili                    | 0,5-1%                   | Solitamente acquirente |
-| Registrazione ufficio terr.       | ~1 milione IDR           | Acquirente             |
+| Costo                         | Aliquota                    | Pagato da          |
+| ----------------------------- | --------------------------- | ------------------ |
+| BPHTB (imposta di trasferimento) | 5% del valore imponibile | Acquirente         |
+| PPh (imposta sul reddito del venditore) | 2,5% della transazione | Venditore |
+| Onorari notarili              | 0,5-1%                      | Di solito acquirente |
+| Registrazione presso l'ufficio fondiario | ~IDR 1M        | Acquirente         |
 
-### Costi Ricorrenti
+### Costi ricorrenti
 
-| Tassa                      | Aliquota         | Frequenza    |
-| -------------------------- | ---------------- | ------------ |
-| PBB (Tassa terr./fabbric.) | 0,1-0,3%         | Annuale      |
-| Tassa reddito locazione    | 10% dell'affitto | Se affittato |
+| Imposta                    | Aliquota         | Frequenza       |
+| -------------------------- | ---------------- | --------------- |
+| PBB (imposta su terreno/edificio) | 0,1-0,3% | Annuale         |
+| Imposta sul reddito da locazione | 10% del canone | Se affittato |
 
 ---
 
-## Località Popolari
+## Località popolari
 
 ### Bali
 
 - Domanda elevata, prezzi premium
-- Forte mercato degli affitti
-- Dominanza del leasehold
+- Solido mercato degli affitti
+- Leasehold predominante
 - Restrizioni nelle aree turistiche
 
-### Giacarta
+### Jakarta
 
 - Appartamenti più accessibili
-- Forte mercato strata title
-- Focus sul business
-- Migliori infrastrutture
+- Solido mercato dei titoli strata
+- Focus commerciale
+- Infrastrutture migliori
 
-### Altre Aree
+### Altre aree
 
 - Lombok (emergente)
 - Surabaya (commerciale)
@@ -448,37 +464,42 @@ L'opzione più semplice per gli stranieri:
 
 ---
 
-## Errori Comuni da Evitare
+## Errori comuni da evitare
 
-<InfoCard variant="error" title="Errori Pericolosi">
-  1. **Accordi con prestanome (nominee)** - Usare un nome indonesiano per
-  detenere il titolo è ILLEGALE 2. **Pagare meno tasse** - Dichiarare un prezzo
-  inferiore crea problemi 3. **Saltare la due diligence** - Problemi sui titoli
-  sono comuni 4. **Accordi verbali** - Tutto deve essere scritto 5. **Ignorare
-  la scadenza** - Mancata proroga dei diritti in tempo 6. **Nessuna revisione
-  legale** - Usare sempre un avvocato immobiliare
+<InfoCard variant="error" title="Dangerous Mistakes">
+  1. **Accordi fiduciari** - Usare un nome indonesiano per detenere il titolo è ILLEGALE
+  2. **Sottopagare le imposte** - Dichiarare un prezzo inferiore crea problemi 3.
+  **Saltare la due diligence** - I problemi relativi al titolo sono comuni 4. **Accordi verbali** -
+  Tutto deve essere messo per iscritto 5. **Ignorare la scadenza** - Non estendere
+  i diritti in tempo 6. **Nessuna revisione legale** - Rivolgiti sempre a un avvocato immobiliare
 </InfoCard>
 
 ---
 
-## Domande Comuni
+<InfoCard variant="tip" title="Want the property checked before you invest?">
+
+Le verifiche dei certificati fondiari, le strutture di proprietà per stranieri e la consulenza sugli investimenti fanno parte dei nostri servizi immobiliari. [Scopri il nostro servizio immobiliare](/services/property).
+
+</InfoCard>
+
+## Domande frequenti
 
 <AskZantara
-  context="Investimento immobiliare Indonesia, proprietà straniera, Hak Pakai, leasehold, real estate"
-  placeholder="Chiedi sugli investimenti immobiliari..."
+  context="Property investment Indonesia, foreign ownership, Hak Pakai, leasehold, real estate"
+  placeholder="Ask about property investment..."
   suggestedQuestions={[
-    "Posso ottenere un mutuo come straniero?",
-    "Cosa succede se acquisto tramite un coniuge indonesiano?",
-    "La proprietà è un buon investimento a Bali?",
-    "Come posso vendere la mia proprietà in seguito?",
+    "Can I get a mortgage as a foreigner?",
+    "What about buying through an Indonesian spouse?",
+    "Is property a good investment in Bali?",
+    "How do I sell my property later?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Leasehold vs Freehold](/insights/property/leasehold-vs-freehold)
-- [Acquistare un Appartamento in Indonesia](/insights/property/buying-apartment-indonesia)
-- [Regole per la Proprietà Fondiaria](/insights/property/land-ownership-indonesia)
-- [Tassazione dei Redditi da Locazione](/insights/property/rental-income-tax)
+- [Leasehold vs proprietà piena](/insights/property/leasehold-vs-freehold)
+- [Acquistare un appartamento in Indonesia](/insights/property/buying-apartment-indonesia)
+- [Regole sulla proprietà fondiaria](/insights/property/land-ownership-indonesia)
+- [Tassazione del reddito da locazione](/insights/property/rental-income-tax)

@@ -78,254 +78,261 @@ canonicalUrl: "https://balizero.com/immigration/airport-procedures"
 ogImage: "/static/insights/immigration/airport.jpg"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "aab0e0293ffb1194eb7ff4b8e08abd59d8e83a2c7dbaa937c42e152c56ae33b9"
+source_sha256: "edf45d05cd39054e1c21fa89622d7dd55f67a32217914851ee023bffb892f674"
 ---
 
-# Procedure Aeroportuali Indonesia 2026: Guida all'Arrivo e alla Partenza
+import {
+  JourneyMap,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Che tu atterri a Bali o a Jakarta, ecco la tua guida passo dopo passo per orientarti negli aeroporti indonesiani.
+# Procedure aeroportuali in Indonesia 2026: guida all'arrivo e alla partenza
 
-## Processo di Arrivo
+Che tu atterri a Bali o Jakarta, ecco la guida passo dopo passo per orientarti negli aeroporti indonesiani.
+
+## Procedura di arrivo
 
 <JourneyMap
-  title="Passaggi per l'Arrivo in Aeroporto"
-  description="Dall'atterraggio all'uscita"
-  estimatedTotal="30-90 minuti"
+  title="Airport Arrival Steps"
+  description="From landing to exit"
+  estimatedTotal="30-90 minutes"
   steps={[
     {
       id: "land",
-      title: "Atterraggio & Disbarco",
-      description: "Segui i cartelli per l'arrivo",
+      title: "Land & Disembark",
+      description: "Follow signs to arrival",
       duration: "10-15 min",
       status: "required",
       tips: [
-        "Segui i cartelli 'Arrival'",
-        "Tieni il passaporto pronto",
-        "Nota il nastro del tuo bagaglio",
+        "Follow 'Arrival' signs",
+        "Have passport ready",
+        "Note your baggage carousel",
       ],
     },
     {
       id: "voa",
-      title: "Conteggio VOA (se necessario)",
-      description: "Acquista il Visa on Arrival",
+      title: "VOA Counter (if needed)",
+      description: "Purchase Visa on Arrival",
       duration: "5-20 min",
       status: "optional",
       tips: [
-        "Prima dell'immigrazione",
-        "IDR 500K o USD/cartella",
-        "Salta se sei esente da visto o hai un visto pre-organizzato",
+        "Before immigration",
+        "IDR 500K or USD/card",
+        "Skip if visa-free or pre-arranged",
       ],
     },
     {
       id: "immigration",
-      title: "Immigrazione",
-      description: "Controllo passaporti",
+      title: "Immigration",
+      description: "Passport control",
       duration: "10-45 min",
       status: "required",
       tips: [
-        "Fila per i cittadini stranieri",
-        "Passaporto + visto/VOA",
-        "Potrebbero farti domande",
-        "Ricevi il timbro di ingresso",
+        "Queue for foreigners",
+        "Passport + visa/VOA",
+        "May ask questions",
+        "Get entry stamp",
       ],
     },
     {
       id: "baggage",
-      title: "Recupero Bagagli",
-      description: "Ritira i tuoi bagagli",
+      title: "Baggage Claim",
+      description: "Collect your luggage",
       duration: "10-30 min",
       status: "required",
-      tips: ["Trova il tuo nastro", "Controlla gli etichette dei bagagli", "Segnala bagagli mancanti"],
+      tips: ["Find your carousel", "Check bag tags", "Report missing bags"],
     },
     {
       id: "customs",
-      title: "Dogana",
-      description: "Dichiara se richiesto",
+      title: "Customs",
+      description: "Declare if required",
       duration: "5-15 min",
       status: "required",
       tips: [
-        "Canale verde se non hai nulla da dichiarare",
-        "Canale rosso per dichiarare merci",
-        "Potresti essere controllato casualmente",
+        "Green channel if nothing to declare",
+        "Red channel to declare goods",
+        "May be randomly checked",
       ],
     },
     {
       id: "exit",
-      title: "Uscita verso la Sala Arrivi",
-      description: "Benvenuto in Indonesia!",
+      title: "Exit to Arrivals Hall",
+      description: "Welcome to Indonesia!",
       duration: "5 min",
       status: "final",
-      tips: ["Dispone di bancomat", "Conteggi per schede SIM", "Opzioni di trasporto"],
+      tips: ["ATMs available", "SIM card counters", "Transport options"],
     },
   ]}
 />
 
 ---
 
-## Pagamento VOA
+## Pagamento del VOA
 
-### Al Conteggio VOA
+### Al banco VOA
 
 <InfoCard variant="note" title="Visa on Arrival">
 **Prima dell'immigrazione, paga il VOA:**
 
 - Costo: IDR 500.000
-- Pagamento: Contanti (IDR, USD) o carta
-- Ricevuta: Conservala per l'immigrazione
+- Pagamento: contanti (IDR, USD) o carta
+- Ricevuta: conservala per l'immigrazione
 - Durata: 30 giorni, estendibile
 
-Cerca il banco "Visa on Arrival" prima delle file per l'immigrazione.
+Cerca il banco "Visa on Arrival" prima delle code per l'immigrazione.
 
 </InfoCard>
 
-### Opzioni di Pagamento
+### Opzioni di pagamento
 
-| Metodo            | Accettato            |
-| ----------------- | ------------------- |
-| Rupiah Indonesiana | Sì                 |
-| Dollari USA        | Sì                 |
-| Carta di Credito/Prepagata | Sì (nella maggior parte degli aeroporti) |
-| Altre valute       | Alcune accettate   |
+| Metodo              | Accettato               |
+| ------------------- | ----------------------- |
+| Rupia indonesiana   | Sì                      |
+| Dollari statunitensi | Sì                     |
+| Carta di credito/debito | Sì (nella maggior parte degli aeroporti) |
+| Altre valute        | Alcune sono accettate   |
 
 ---
 
 ## Immigrazione
 
-### Cosa Aspettarsi
+### Cosa aspettarsi
 
-| Elemento       | Cosa Succede                       |
-| ---------- | ---------------------------------- |
-| Documenti  | Mostra passaporto + ricevuta visto/VOA   |
-| Domande  | Potrebbero chiedere scopo, durata e indirizzo di soggiorno |
-| Biometria | Foto e impronte digitali             |
-| Timbro      | Timbro di ingresso nel passaporto            |
-| Durata   | Varia (può essere veloce o lenta)      |
+| Elemento       | Cosa succede                              |
+| -------------- | ------------------------------------------ |
+| Documenti      | Mostra passaporto + ricevuta VOA/visto     |
+| Domande        | Possono chiedere scopo, durata, indirizzo  |
+| Dati biometrici | Foto e impronte digitali                  |
+| Timbro         | Timbro d'ingresso sul passaporto           |
+| Durata         | Varia (può essere veloce o lenta)          |
 
-### Domande Comuni Poste
+### Domande frequenti
 
-| Domanda          | Buona Risposta                                   |
-| ----------------- | --------------------------------------------- |
-| Scopo della visita? | Turismo / Riunioni d'affari / Visita a familiari |
-| Quanto tempo resterai? | [La tua durata pianificata reale]                |
-| Dove starai?    | [Nome dell'hotel e zona]                         |
-| Volo di ritorno?    | [Data e compagnia aerea]                            |
-| Professione?       | [Il tuo lavoro/professione]                         |
+| Domanda              | Buona risposta                                  |
+| -------------------- | ----------------------------------------------- |
+| Scopo della visita?  | Turismo / Riunioni d'affari / Visita a familiari |
+| Quanto rimani?       | [La durata effettivamente prevista]             |
+| Dove alloggi?        | [Nome e zona dell'hotel]                        |
+| Volo di ritorno?     | [Data e compagnia aerea]                        |
+| Professione?         | [Il tuo lavoro/professione]                     |
 
-<InfoCard variant="tip" title="Consigli per l'Immigrazione">
-**Per un passaggio fluido:**
+<InfoCard variant="tip" title="Immigration Tips">
+**Per un passaggio senza problemi:**
 
-- Sii cortese e paziente
-- Rispondi con verità
-- Tieni pronto l'indirizzo del luogo di alloggio
+- Sii gentile e paziente
+- Rispondi sinceramente
+- Tieni pronto l'indirizzo dell'alloggio
 - Conosci la data del tuo volo di ritorno
-- Non scherzare su cose illegali
-- Vestiti in modo appropriato
+- Non scherzare su attività illegali
+- Vestiti in modo adeguato
 </InfoCard>
 
 ---
 
 ## Dogana
 
-### Cosa Dichiarare
+### Cosa dichiarare
 
-| Dichiarare                      | Limite           |
-| ---------------------------- | --------------- |
-| Contanti superiori a IDR 100M / USD 10K | Deve essere dichiarato    |
-| Sigarette oltre 200          | Deve essere dichiarato    |
-| Alcol oltre 1 litro         | Deve essere dichiarato    |
-| Merci con valore superiore a USD 500     | Potrebbe essere tassabile |
+| Da dichiarare                 | Franchigia                 |
+| ----------------------------- | -------------------------- |
+| Contanti oltre IDR 100M / USD 10K | Devono essere dichiarati |
+| Sigarette oltre 200           | Devono essere dichiarate   |
+| Alcol oltre 1 litro           | Deve essere dichiarato     |
+| Beni di valore superiore a USD 500 | Potrebbero essere soggetti a dazio |
 
-### Oggetti Proibiti
+### Articoli proibiti
 
-<InfoCard variant="warning" title="Non Portare">
-**Strettamente proibito:**
+<InfoCard variant="warning" title="Do Not Bring">
+**Rigorosamente vietati:**
 - Narcotici/droghe (pena di morte!)
 - Armi
 - Pornografia
 - Merci contraffatte
-- Alcuni prodotti alimentari
-- Oggetti offensivi per la religione
+- Determinati prodotti alimentari
+- Articoli offensivi verso la religione
 
-Le droghe comportano **pena di morte** in Indonesia!
+Le droghe comportano la **pena di morte** in Indonesia!
 
 </InfoCard>
 
 ### Canali
 
-| Canale | Quando Usare           |
-| ------- | ------------------ |
-| Verde   | Nulla da dichiarare |
-| Rosso     | Oggetti da dichiarare   |
+| Canale | Da usare quando             |
+| ------ | --------------------------- |
+| Verde  | Non hai nulla da dichiarare |
+| Rosso  | Hai articoli da dichiarare  |
 
-Puoi comunque essere controllato casualmente anche nel canale verde.
+Potresti comunque essere controllato a campione nel canale verde.
 
 ---
 
-## Processo di Partenza
+## Procedura di partenza
 
 <JourneyMap
-  title="Passaggi per la Partenza dall'Aeroporto"
-  description="Lasciare l'Indonesia"
-  estimatedTotal="60-120 minuti"
+  title="Airport Departure Steps"
+  description="Leaving Indonesia"
+  estimatedTotal="60-120 minutes"
   steps={[
     {
       id: "arrive",
-      title: "Arrivo in Aeroporto",
-      description: "Lasciati molto tempo",
-      duration: "Arriva presto",
+      title: "Arrive at Airport",
+      description: "Allow plenty of time",
+      duration: "Get there early",
       status: "required",
       tips: [
-        "3 ore per voli internazionali",
-        "2 ore per voli nazionali",
-        "Controlla le condizioni del traffico"
+        "3 hours for international",
+        "2 hours for domestic",
+        "Check traffic conditions"
       ]
     },
     {
       id: "checkin",
       title: "Check-in",
-      description: "Ottieni il biglietto di bordo",
+      description: "Get boarding pass",
       duration: "15-45 min",
       status: "required",
       tips: [
-        "Check-in online disponibile",
-        "Al banco o al chiosco",
-        "Deposita i bagagli"
+        "Online check-in available",
+        "Counter or kiosk",
+        "Drop bags"
       ]
     },
     {
       id: "immigration-out",
-      title: "Immigrazione",
-      description: "Uscita dal controllo passaporti",
+      title: "Immigration",
+      description: "Exit passport control",
       duration: "10-30 min",
       status: "required",
       tips: [
-        "Passaporto + biglietto di bordo",
-        "Timbro di uscita rilasciato",
-        "Controlla la validità del visto!"
+        "Passport + boarding pass",
+        "Exit stamp given",
+        "Check visa validity!"
       ]
     },
     {
       id: "security",
-      title: "Controllo di Sicurezza",
-      description: "Raggi X e controllo",
+      title: "Security Screening",
+      description: "X-ray and check",
       duration: "10-20 min",
       status: "required",
       tips: [
-        "Liquidi in sacchetto trasparente",
-        "Portatile fuori",
-        "Gommino/cintura potrebbero dover essere rimossi"
+        "Liquids in clear bag",
+        "Laptop out",
+        "Belt/shoes may need removal"
       ]
     },
     {
       id: "gate",
-      title: "Porta e Bordo",
-      description: "Trova la porta, aspetta, imbarca",
-      duration: "Variabile",
+      title: "Gate & Boarding",
+      description: "Find gate, wait, board",
+      duration: "Variable",
       status: "final",
       tips: [
-        "Controlla la porta sullo schermo",
-        "Cibo/acquisti disponibili",
-        "Ascolta gli annunci"
+        "Check gate on screen",
+        "Food/shopping available",
+        "Listen for announcements"
       ]
     }
   ]}
@@ -333,15 +340,15 @@ Puoi comunque essere controllato casualmente anche nel canale verde.
 
 ---
 
-## Controllo Soggiorno Eccessivo
+## Verifica dell'overstay
 
-<InfoCard variant="warning" title="Controlla Prima della Partenza">
+<InfoCard variant="warning" title="Check Before Departure">
 **Prima di andare all'immigrazione:**
 
 - Conta i giorni trascorsi in Indonesia
 - Controlla la data di scadenza del visto
-- Soggiorno eccessivo = multa IDR 1.000.000 al giorno
-- Le multe si pagano all'immigrazione dell'aeroporto
+- Overstay = multa di IDR 1.000.000 al giorno
+- Le multe vengono pagate all'immigrazione aeroportuale
 - Può ritardare la tua partenza
 
 Calcola attentamente per evitare sorprese!
@@ -350,131 +357,137 @@ Calcola attentamente per evitare sorprese!
 
 ---
 
-## Strutture Aeroportuali
+## Servizi aeroportuali
 
 ### Bali (DPS) - Ngurah Rai
 
-| Struttura       | Posizione                 |
-| -------------- | ------------------------ |
-| Bancomat           | Sala arrivi, partenza  |
-| Cambio valuta      | Numerosi banchi        |
-| Schede SIM         | Sala arrivi             |
-| Grab/Gojek     | Zona di ritiro          |
-| Taxi              | Banco ufficiale         |
-| Portiere         | Disponibile (si aspetta la mancia) |
+| Servizio         | Posizione                         |
+| ---------------- | --------------------------------- |
+| Bancomat         | Sala arrivi, partenze             |
+| Cambio valuta    | Più sportelli                     |
+| Schede SIM       | Sala arrivi                       |
+| Grab/Gojek       | Area di prelievo                  |
+| Taxi             | Sportello ufficiale               |
+| Facchino         | Disponibile (mancia prevista)     |
 
 ### Jakarta (CGK) - Soekarno-Hatta
 
-| Struttura        | Posizione          |
-| --------------- | ----------------- |
-| Bancomat            | In tutto l'aeroporto        |
-| Cambio valuta       | Numerosi             |
-| Schede SIM         | Sale arrivi          |
-| Treno (Railink)    | Verso il centro città    |
-| Taxi                | Banchi ufficiali      |
-| Grab                | Zone di ritiro        |
+| Servizio          | Posizione              |
+| ----------------- | ---------------------- |
+| Bancomat          | In tutto l'aeroporto   |
+| Cambio valuta     | Più punti              |
+| Schede SIM        | Sale arrivi            |
+| Treno (Railink)   | Verso il centro città  |
+| Taxi              | Sportelli ufficiali    |
+| Grab              | Aree di prelievo       |
 
 ---
 
-## Opzioni di Trasporto
+## Opzioni di trasporto
 
-### Dall'Aeroporto di Bali
+### Dall'aeroporto di Bali
 
-| Opzione         | Costo                | Note                     |
-| -------------- | ------------------- | ------------------------- |
-| Taxi ufficiale  | Prezzo fisso per zona | Sicuro, alternativa con tassametro |
-| Grab/Gojek     | Variabile            | Zona di ritiro esterna       |
-| Ritiro hotel   | Spesso gratuito          | Organizza in anticipo        |
-| Autista privato | IDR 200-400K        | Prenotato in anticipo                |
+| Opzione            | Costo                 | Note                                |
+| ------------------ | --------------------- | ----------------------------------- |
+| Taxi ufficiale     | Prezzo fisso per zona | Sicuro, alternativa con tassametro  |
+| Grab/Gojek         | Variabile             | Area di prelievo esterna            |
+| Trasferimento hotel | Spesso gratuito      | Organizzalo in anticipo             |
+| Autista privato    | IDR 200-400K          | Prenotato in anticipo               |
 
-### Dall'Aeroporto di Jakarta
+### Dall'aeroporto di Jakarta
 
-| Opzione           | Costo     | Note                |
-| ---------------- | -------- | -------------------- |
-| Treno aeroportuale    | IDR 70K  | Verso Sudirman, 45 min  |
-| Taxi (Blue Bird) | A consumo  | IDR 200-400K verso la città |
-| Grab             | Variabile | Potrebbe essere più economico       |
-| Ritiro hotel     | Varia   | Organizza in anticipo   |
+| Opzione             | Costo     | Note                           |
+| ------------------- | --------- | ------------------------------ |
+| Treno aeroportuale  | IDR 70K   | Per Sudirman, 45 min           |
+| Taxi (Blue Bird)    | A tassametro | IDR 200-400K per la città   |
+| Grab                | Variabile | Può essere più economico       |
+| Trasferimento hotel | Variabile | Organizzalo in anticipo        |
 
 ---
 
-## Checklist Pre-Viaggio
+## Checklist prima del viaggio
 
 <Checklist
-  title="Prima di Volare"
-  description="Non dimenticare questi elementi"
+  title="Before You Fly"
+  description="Don't forget these"
   persistKey="airport-checklist"
   items={[
     {
       id: "passport",
-      label: "Passaporto (validità 6+ mesi)",
-      description: "Controlla la data di scadenza",
+      label: "Passport (6+ months validity)",
+      description: "Check expiry date",
       required: true,
       category: "documents",
     },
     {
       id: "visa",
-      label: "Eligibilità visto o VOA",
-      description: "Conosci il tipo di ingresso",
+      label: "Visa or VOA eligibility",
+      description: "Know your entry type",
       required: true,
       category: "documents",
     },
     {
       id: "return",
-      label: "Biglietto di ritorno/in transito",
-      description: "Potrebbe essere controllato",
+      label: "Return/onward ticket",
+      description: "May be checked",
       required: true,
       category: "travel",
     },
     {
       id: "accommodation",
-      label: "Indirizzo dell'hotel",
-      description: "Per domande all'immigrazione",
+      label: "Hotel address",
+      description: "For immigration questions",
       required: true,
       category: "travel",
     },
     {
       id: "cash",
-      label: "Contanti (IDR o USD)",
-      description: "Per il VOA se necessario",
+      label: "Cash (IDR or USD)",
+      description: "For VOA if needed",
       required: true,
       category: "money",
     },
     {
       id: "cards",
-      label: "Carte di credito/prepagate",
-      description: "Informa la banca del viaggio",
+      label: "Credit/debit cards",
+      description: "Notify bank of travel",
       required: false,
       category: "money",
     },
   ]}
   categories={[
-    { id: "documents", label: "Documenti", color: "blue" },
-    { id: "travel", label: "Viaggio", color: "green" },
-    { id: "money", label: "Denaro", color: "amber" },
+    { id: "documents", label: "Documents", color: "blue" },
+    { id: "travel", label: "Travel", color: "green" },
+    { id: "money", label: "Money", color: "amber" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Domande Comuni
+## Domande frequenti
 
 <AskZantara
-  context="Aeroporto Indonesia, immigrazione, dogana, aeroporto di Bali, aeroporto di Jakarta, VOA"
-  placeholder="Chiedi sulle procedure aeroportuali..."
+  context="Indonesia airport, immigration, customs, Bali airport, Jakarta airport, VOA"
+  placeholder="Ask about airport procedures..."
   suggestedQuestions={[
-    "Quanto tempo dura l'immigrazione?",
-    "Posso pagare il VOA con carta di credito?",
-    "Cosa succede se sono in soggiorno eccessivo?",
-    "Dove ottengo una scheda SIM?",
+    "How long does immigration take?",
+    "Can I pay VOA with credit card?",
+    "What if I'm overstaying?",
+    "Where do I get a SIM card?",
   ]}
 />
 
+<InfoCard variant="tip" title="Need a visa before you fly?">
+
+Le domande di visto, le estensioni e i documenti correlati rientrano nei nostri servizi visti. [Scopri il nostro servizio visti e KITAS](/services/visa).
+
+</InfoCard>
+
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Requisiti d'Ingresso](/visas/visa-free-vs-evoa-indonesia-comparison)
-- [Guida all'Estensione VOA](/visas/e-voa-electronic-visa-on-arrival-guide)
-- [Dichiarazione Doganale](/insights/immigration/customs-declaration)
+- [Requisiti d'ingresso](/visas/visa-free-vs-evoa-indonesia-comparison)
+- [Guida all'estensione del VOA](/visas/e-voa-electronic-visa-on-arrival-guide)
+- [Dichiarazione doganale](/insights/immigration/customs-declaration)
