@@ -16,8 +16,10 @@ from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["itk", "itas"])
 async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
     monkeypatch: pytest.MonkeyPatch,
+    kind: str,
 ) -> None:
     dsn = os.getenv("TEST_DATABASE_URL", "")
     url = urlsplit(dsn)
@@ -60,7 +62,7 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
         INSERT INTO practice_delivery_slots VALUES(11,'electronic_visa',1,NULL,'visa_c1_tourism');
         """)
         fields = {
-            "kind": "itk",
+            "kind": kind,
             "name": "TEST HOLDER",
             "passport": "TEST12345",
             "birth_date": "1980-02-06",
@@ -69,6 +71,8 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
             "index": "C12B14",
             "permit_number": "TESTSTAY",
         }
+        if kind == "itas":
+            fields.update(embedded_reentry="multiple", reentry_expiry_date="2026-03-31")
         # A concurrently filed entry visa for another passport must not
         # invalidate this permit's pre-upload evidence snapshot.
         async with pool.acquire() as proof_conn:
@@ -128,9 +132,15 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
 
         monkeypatch.setattr(stay.visa, "store_original", store)
         monkeypatch.setattr(stay.visa.final, "invalidate_delivery_cache", AsyncMock())
-        target = stay.Destination(client_id=7, practice_id=11, action="attach")
+        pid = 11 if kind == "itk" else None
+        target = stay.Destination(
+            client_id=7,
+            family_member_id=None,
+            practice_id=pid,
+            action="attach" if pid else "dossier",
+        )
         raw = b"%PDF-synthetic-one"
-        assert (await stay.reconcile(pool, False, raw, fields, "fixture"))["practice_id"] == 11
+        assert (await stay.reconcile(pool, False, raw, fields, "fixture"))["practice_id"] == pid
         with pytest.raises(stay.visa.Hold, match="destination_or_action_changed"):
             await stay.reconcile(
                 pool,
@@ -146,7 +156,9 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
         a, b = await asyncio.gather(
             *(stay.reconcile(pool, True, raw, fields, "fixture", target=target) for _ in range(2))
         )
-        assert a == b and a["outcome"] == "linked" and a["practice_id"] == 11
+        assert (
+            a == b and a["outcome"] == ("linked" if pid else "archived") and a["practice_id"] == pid
+        )
         assert len(stored) == await pool.fetchval("SELECT count(*) FROM issued_visa_receipts") == 1
         recorded = await pool.fetchrow(
             """SELECT jsonb_typeof(ocr_extracted_data) AS shape,
@@ -156,6 +168,14 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
             a["document_id"],
         )
         assert tuple(recorded) == ("object", fields["permit_number"], fields["index"])
+        if kind == "itas":
+            assert (
+                await pool.fetchval(
+                    "SELECT ocr_extracted_data->'issued_stay_reentry'->>'expires_on' FROM documents WHERE id=$1",
+                    a["document_id"],
+                )
+                == "2026-03-31"
+            )
         assert await pool.fetchval("SELECT count(*) FROM documents") == 2
         assert await pool.fetchval("SELECT document_id FROM practice_delivery_slots") == 1
         assert await pool.fetchval("SELECT status FROM practices") == "sending_invoice"

@@ -89,6 +89,33 @@ def test_other_document_and_conflicting_fields() -> None:
         parse_stay_pdf(pdf(layout()[:1] + ["RE-ENTRY PERMIT"] + layout()[1:]))
 
 
+def test_itas_requires_printed_multiple_entries_expiry() -> None:
+    lines = layout()
+    lines[1] = "ELECTRONIC LIMITED STAY PERMIT"
+    assert parse_stay_pdf(pdf(lines)) is None
+    lines[4] = "STAY/MULTIPLE ENTRIES PERMIT EXPIRY: 14/05/2027"
+    grant = parse_stay_pdf(pdf(lines))
+    assert grant and (grant["kind"], grant["embedded_reentry"], grant["reentry_expiry_date"]) == (
+        "itas",
+        "multiple",
+        "2027-05-14",
+    )
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 15/05/2027"]))
+    lines[4] = "STAY PERMIT EXPIRY: 14/05/2027"
+    assert (
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 01/04/2027"]))[
+            "reentry_expiry_date"
+        ]
+        == "2027-04-01"
+    )
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 15/05/2027"]))
+    lines[1] = "VISIT STAY PERMIT"
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(pdf(lines + ["MULTIPLE RE-ENTRY PERMIT EXPIRY: 01/04/2027"]))
+
+
 @pytest.mark.asyncio
 async def test_foreign_group_cannot_use_even_a_valid_signed_pdf(
     monkeypatch: pytest.MonkeyPatch,

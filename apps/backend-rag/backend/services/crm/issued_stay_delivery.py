@@ -48,6 +48,10 @@ LIVE = """d.deleted_at IS NULL AND NOT coalesce(d.is_archived,false)
           AND coalesce(d.status,'') NOT IN ('deleted','rejected')"""
 
 
+def permit_types(kind: str) -> list[str]:
+    return {"itas": ["itas", "kitas"], "imk": ["imk", "merp"], "itk": ["itk"]}[kind]
+
+
 async def receipt_owners(conn: Any, g: dict[str, str]) -> set[tuple[int, int | None]]:
     # Reconstruct both independent receipt keys from this permit's printed
     # passport, name and birth date and the recorded original entry issuance.
@@ -350,7 +354,7 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
         receipt["sha256"],
         key,
         receipt["document_id"],
-        ["imk", "merp"] if g["kind"] == "imk" else ["itk"],
+        permit_types(g["kind"]),
         g["permit_number"],
         md5,
     )
@@ -388,11 +392,7 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
             or row["deleted_at"]
             or row["is_archived"]
             or row["status"] in ("deleted", "rejected")
-            or (
-                not generic
-                and row["document_type"].lower()
-                not in ({g["kind"], "merp"} if g["kind"] == "imk" else {"itk"})
-            )
+            or (not generic and row["document_type"].lower() not in permit_types(g["kind"]))
             or row["issue_date"] not in (None, issued)
             or row["expiry_date"] not in (None, expiry)
         ):
@@ -496,9 +496,18 @@ async def reconcile(
         raise visa.Hold("passport_source_is_current_permit")
     key = visa.token(g, ("kind", "permit_number", "passport"))
     number = visa.token(g, ("kind", "permit_number"))
-    binding = visa.token(
-        g, ("kind", "passport", "name", "birth_date", "issue_date", "expiry_date", "index")
+    identity_fields = (
+        "kind",
+        "passport",
+        "name",
+        "birth_date",
+        "issue_date",
+        "expiry_date",
+        "index",
     )
+    if g["kind"] == "itas":
+        identity_fields += ("embedded_reentry", "reentry_expiry_date")
+    binding = visa.token(g, identity_fields)
     sha = visa.digest(data)
     drive = visa.ServiceAccountDriveService(validate_folders=False)
     async with pool.acquire() as conn, visa.issuance_lock(conn, number):
@@ -521,7 +530,7 @@ async def reconcile(
             f"""SELECT d.file_id,d.client_id,d.family_member_id FROM documents d
               WHERE lower(d.document_type)=ANY($1::text[]) AND {LIVE}
               AND upper(d.ocr_extracted_data->'raw_response'->>'visa_number')=$2""",
-            ["imk", "merp"] if g["kind"] == "imk" else ["itk"],
+            permit_types(g["kind"]),
             g["permit_number"],
         )
         if len(recorded) > 1 or any(
@@ -570,6 +579,28 @@ async def reconcile(
         async with conn.transaction(isolation="serializable"):
             await evidence.recheck()
             document = await bind(conn, prior, req, g, actor, meta.get("md5Checksum"))
+            if g["kind"] == "itas":
+                # The dedicated property belongs to the verified PDF reader. Preserve
+                # all legacy OCR fields when adopting an existing original.
+                value = json.dumps(
+                    {"mode": g["embedded_reentry"], "expires_on": g["reentry_expiry_date"]}
+                )
+                confirmed = await conn.fetchval(
+                    """UPDATE documents SET ocr_extracted_data =
+                         coalesce(ocr_extracted_data,'{}'::jsonb) || jsonb_build_object('issued_stay_reentry',$2::text::jsonb)
+                       WHERE id=$1 AND jsonb_typeof(coalesce(ocr_extracted_data,'{}'::jsonb))='object'
+                         AND NOT (coalesce(ocr_extracted_data,'{}'::jsonb) ? 'issued_stay_reentry')
+                       RETURNING id""",
+                    document,
+                    value,
+                )
+                if confirmed != document and not await conn.fetchval(
+                    """SELECT ocr_extracted_data->'issued_stay_reentry'=$2::text::jsonb
+                       FROM documents WHERE id=$1""",
+                    document,
+                    value,
+                ):
+                    raise visa.Hold("existing_reentry_evidence_conflict")
             await conn.execute(
                 "UPDATE issued_visa_receipts SET document_id=$2,practice_id=$3 WHERE emission_key=$1",
                 key,

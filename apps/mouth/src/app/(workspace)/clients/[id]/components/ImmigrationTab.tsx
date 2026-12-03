@@ -265,7 +265,10 @@ export function ImmigrationTab({
         (d) =>
           (isVisaFamilyDocument(d) || isItkDocument(d)) &&
           !isMerpDocument(d) &&
-          !(isItkDocument(actualVisa) && isElectronicEntryVisa(d)) &&
+          !(
+            (isItkDocument(actualVisa) || actualVisa.multiple_reentry_expiry) &&
+            isElectronicEntryVisa(d)
+          ) &&
           isSamePermit(d, actualVisa),
       )
     : [];
@@ -653,6 +656,12 @@ export function ImmigrationTab({
                   {formatDate(currentValidity.expiry)} ·{" "}
                   {expiryWording(currentValidity.daysLeft)}
                 </b>
+              </span>
+            )}
+            {actualVisa.multiple_reentry_expiry && (
+              <span>
+                Multiple re-entry valid until{" "}
+                <b>{formatDate(actualVisa.multiple_reentry_expiry)}</b>
               </span>
             )}
             {actualVisa.permit_number && (

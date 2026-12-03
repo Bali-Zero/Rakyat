@@ -85,6 +85,53 @@ const renderTab = (documents: ClientDocument[]) =>
   );
 
 describe("ImmigrationTab — current permit panel vs visa history (R6 restyle)", () => {
+  it("retains the preceding entry visa in history for a combined ITAS", () => {
+    const entry: ClientDocument = {
+      ...baseDoc,
+      id: 1,
+      practice_id: 12,
+      document_type: "evisa",
+      permit_label: "Entry visa",
+      issue_date: "2026-02-01",
+      expiry_date: "2027-05-30",
+    };
+    const stay: ClientDocument = {
+      ...baseDoc,
+      id: 2,
+      practice_id: 12,
+      document_type: "itas",
+      permit_label: "Combined stay",
+      issue_date: "2026-02-04",
+      expiry_date: "2027-02-04",
+      multiple_reentry_expiry: "2026-12-31",
+    };
+    render(
+      <ImmigrationTab
+        clientId={1}
+        documents={[entry, stay]}
+        formatDate={String}
+        onAddClick={vi.fn()}
+        onEditClick={vi.fn()}
+        onRefresh={vi.fn()}
+        day="2026-11-01"
+      />,
+    );
+    expect(screen.getByText(/Multiple re-entry valid until/)).toHaveTextContent(
+      "2026-12-31",
+    );
+    const history = document.querySelector(
+      '[data-hgrid="immigration-visa-history"]',
+    )!;
+    expect(history).toHaveTextContent("Entry visa");
+    expect(history.querySelector("[data-current=true]")).toHaveTextContent(
+      "Combined stay",
+    );
+    expect(pickCurrentVisa([entry, stay], "2027-03-01")?.id).toBe(entry.id);
+    expect(
+      pickCurrentVisa([entry, { ...stay, family_member_id: 3 }], "2026-11-01")
+        ?.id,
+    ).toBe(entry.id);
+  });
   it("shows an unexpired VOA in the current-permit panel, not only in history (GUILT)", () => {
     const futureDate = new Date(Date.now() + 60 * 86400000)
       .toISOString()
