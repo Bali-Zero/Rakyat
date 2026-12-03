@@ -4189,6 +4189,6 @@ describe("accepted write notifications", () => {
     await userEvent.click(inRow("Zz first", "Later"));
     expect(changed).toHaveBeenCalledTimes(1);
     expect(inRow("Zz first", "Bring back")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(toastMock.error).not.toHaveBeenCalled();
   });
 });
