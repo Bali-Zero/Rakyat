@@ -1446,7 +1446,7 @@ export function OutcomeSheet({
                     generic sentence, with the question named in it. */}
                 {assumption.message
                   ? localized(assumption.message, language)
-                  : assumptionDisplay(language, assumption.questionId)}
+                  : assumptionDisplay(language, assumption.questionId, facts)}
               </li>
             ))}
           </ul>

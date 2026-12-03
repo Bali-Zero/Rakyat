@@ -105,6 +105,7 @@ export function formatFactDisplay(
 export function assumptionDisplay(
   language: Language,
   questionId: string,
+  facts: OracleFacts,
 ): string {
   const key = `assumption.${questionId}` as I18nKey;
   const specific = translate(language, key);
@@ -112,7 +113,7 @@ export function assumptionDisplay(
   const question = QUESTIONS[questionId];
   return translate(language, "assumption.generic", {
     question: question
-      ? translate(language, question.i18nKey as I18nKey)
+      ? translate(language, questionPromptI18nKey(question, facts) as I18nKey)
       : questionId,
   });
 }
@@ -217,7 +218,7 @@ export function ConfirmationCard({
                 <span>
                   {a.message
                     ? localized(a.message, language)
-                    : assumptionDisplay(language, a.questionId)}
+                    : assumptionDisplay(language, a.questionId, facts)}
                 </span>
                 <button
                   type="button"

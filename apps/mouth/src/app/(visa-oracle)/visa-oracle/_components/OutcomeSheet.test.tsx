@@ -849,6 +849,44 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
     },
   );
 
+  it.each(["other", "invest"])(
+    "localizes uncertain sponsorship in the %s interview and result",
+    (category) => {
+      for (const language of ["en", "id"] as const) {
+        const prompt = translate(
+          language,
+          "q.family_sponsor_confirmed.general",
+        );
+        const expected = translate(language, "assumption.generic", {
+          question: prompt,
+        });
+        const facts = { category, family_sponsor_confirmed: "unsure" };
+        const assumptions = [
+          {
+            id: "sponsor-uncertain",
+            questionId: "family_sponsor_confirmed",
+            editable: true,
+          },
+        ];
+        const result = render(
+          <OutcomeSheet
+            language={language}
+            facts={facts}
+            outcome={{
+              ...reviewOutcome(["DISCLOSED_UNCERTAINTY_REVIEW"]),
+              assumptions,
+            }}
+          />,
+        );
+        expect(screen.getByText(expected)).toBeInTheDocument();
+        result.unmount();
+        expect(
+          assumptionDisplay(language, "family_sponsor_confirmed", facts),
+        ).toBe(expected);
+      }
+    },
+  );
+
   it("names the question in the assumptions receipt instead of a raw key", () => {
     render(
       <OutcomeSheet
@@ -906,7 +944,7 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
             ? translate(language, question.i18nKey as I18nKey)
             : questionId,
         });
-        const text = assumptionDisplay(language, questionId);
+        const text = assumptionDisplay(language, questionId, {});
         expect(text).not.toBe(generic);
         expect(text).toBe(
           translate(language, `assumption.${questionId}` as I18nKey),

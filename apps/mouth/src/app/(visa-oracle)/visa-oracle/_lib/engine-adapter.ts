@@ -5,6 +5,7 @@ import {
 import { mapStayDays } from "./fact-mapper";
 import {
   QUESTIONS,
+  questionPromptI18nKey,
   usesGeneralSponsorQuestion,
   type OracleFacts,
 } from "./tree";
@@ -3205,13 +3206,16 @@ function buildValidatedOutcome(
               options.facts,
             );
             const question = match ? QUESTIONS[match.questionId] : undefined;
+            const promptKey = question
+              ? (questionPromptI18nKey(
+                  question,
+                  options.facts ?? {},
+                ) as I18nKey)
+              : undefined;
             return {
               code: path,
-              message: question
-                ? text(
-                    translate("en", question.i18nKey as I18nKey),
-                    translate("id", question.i18nKey as I18nKey),
-                  )
+              message: promptKey
+                ? text(translate("en", promptKey), translate("id", promptKey))
                 : text(
                     "Bali Zero can help clarify an additional detail needed for this assessment.",
                     "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",

@@ -732,6 +732,26 @@ describe("Visa Oracle authoritative outcome adapter", () => {
     );
   });
 
+  it.each(["other", "invest"])(
+    "asks for missing sponsorship in the %s interview's words",
+    (category) => {
+      const response = makeVisaOracleResponse("NEEDS_INPUT");
+      response.decision.missing_facts = ["family.sponsor_confirmed"];
+      const outcome = buildEngineOutcome(response, {
+        facts: { category },
+        editableQuestionIds: ["family_sponsor_confirmed"],
+      });
+      if (outcome.state !== "NEEDS_INPUT") throw new Error("unexpected state");
+      const item = outcome.missingInputs[0];
+      expect(item.questionId).toBe("family_sponsor_confirmed");
+      for (const language of ["en", "id"] as const) {
+        expect(item.message[language]).toBe(
+          translate(language, "q.family_sponsor_confirmed.general"),
+        );
+      }
+    },
+  );
+
   it("maps missing engine facts back to editable interview questions", () => {
     const outcome = buildEngineOutcome(makeVisaOracleResponse("NEEDS_INPUT"), {
       editableQuestionIds: ["stay_days"],
