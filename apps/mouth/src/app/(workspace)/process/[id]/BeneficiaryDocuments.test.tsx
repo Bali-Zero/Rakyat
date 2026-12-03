@@ -18,7 +18,11 @@ vi.mock("../../second-home/components/ClientPicker", () => ({
     <button onClick={() => onSelect({ id: 9 })}>Select holder</button>
   ),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
 
 it("links only the selected person's file and presents the reconciled invoice separately", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
@@ -72,5 +76,40 @@ it("links only the selected person's file and presents the reconciled invoice se
       "/api/crm/practices/2/beneficiary-documents",
       { client_id: 9, document_id: 8 },
     ],
+  ]);
+});
+
+it("warns before permanent withdrawal and does nothing on cancellation", async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(
+    <BeneficiaryDocuments
+      practice={
+        {
+          id: 2,
+          beneficiary_documents: [
+            {
+              document_id: 3,
+              client_id: 9,
+              client_name: "Holder",
+              document_name: "Permit",
+              file_id: "original",
+            },
+          ],
+        } as Practice
+      }
+      refresh={refresh}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+  expect(confirm.mock.calls[0][0]).toContain(
+    "cannot be linked to this process again",
+  );
+  expect(mocks.post).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(mocks.post.mock.calls).toEqual([
+    ["/api/crm/practices/2/beneficiary-documents/3/withdraw", {}],
   ]);
 });

@@ -175,3 +175,36 @@ async def test_update_cannot_use_creator_or_admin_role_to_modify_a_hidden_practi
     async with http(db, "outsider@example.test", "admin") as client:
         result = await client.patch("/api/crm/practices/102", json={"priority": "urgent"})
         assert result.status_code == 404
+
+
+@pytest.mark.parametrize("admin", [False, True])
+async def test_beneficiary_link_http_boundaries(db, monkeypatch, admin):
+    # Exercise the real process-visibility gate. A staff member can see the process
+    # but cannot see the private projection or mutate it. A pre-migration admin
+    # still gets the ordinary process and an explicit 503 on both mutations.
+    ready = AsyncMock(return_value=not admin)
+    monkeypatch.setattr(crm_practices.supporting, "available", ready)
+    verify = AsyncMock(return_value=(True, None))
+    monkeypatch.setattr(crm_practices, "verify_client_access", verify)
+    email, role = ("owner@example.test", "admin") if admin else ("lead@example.test", "direktur")
+    async with http(db, email, role) as client:
+        base = "/api/crm/practices/101"
+        detail = await client.get(base)
+        assert detail.status_code == 200
+        assert not {
+            "can_link_beneficiary_document",
+            "beneficiary_documents",
+            "confirmed_company_payments",
+        }.intersection(detail.json())
+        expected = 503 if admin else 403
+        response = await client.post(
+            base + "/beneficiary-documents", json={"client_id": 20, "document_id": 4}
+        )
+        assert response.status_code == expected
+        response = await client.post(base + "/beneficiary-documents/4/withdraw")
+        assert response.status_code == expected
+    if admin:
+        verify.assert_awaited_once()
+    else:
+        verify.assert_not_awaited()
+        ready.assert_not_awaited()

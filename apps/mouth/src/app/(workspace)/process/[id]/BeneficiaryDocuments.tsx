@@ -83,7 +83,7 @@ export function BeneficiaryDocuments({
     if (
       busy ||
       !window.confirm(
-        "Remove this link from the process? The original stays in the beneficiary’s dossier.",
+        "Permanently remove this link? This document cannot be linked to this process again. The original stays in the beneficiary’s dossier.",
       )
     )
       return;
