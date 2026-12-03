@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   isAdmin: vi.fn(),
   get: vi.fn(),
+  put: vi.fn(),
   updatePractice: vi.fn(),
   getInvoiceCompanySuggestion: vi.fn(),
   deletePractice: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     get: mocks.get,
-    put: vi.fn(),
+    put: mocks.put,
     delete: vi.fn(),
     getProfile: mocks.getProfile,
     requestWithCredential: mocks.request,
@@ -242,6 +243,23 @@ afterEach(() => {
 });
 
 describe("the block What this leads to on the page", () => {
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])("invalidates the client after a write in %s", async (_look, cockpit) => {
+    if (cockpit) showCockpit();
+    mocks.put.mockResolvedValue({});
+    render(<CaseDetailPage />);
+    const block = await screen.findByTestId("practice-leads-to");
+    const before = mocks.invalidateClient.mock.calls.length;
+    await act(async () => {
+      within(block).getByRole("button", { name: "Yes" }).click();
+    });
+    await waitFor(() =>
+      expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1),
+    );
+  });
+
   it("is drawn once, last in the side column, cockpit look", async () => {
     showCockpit();
     render(<CaseDetailPage />);

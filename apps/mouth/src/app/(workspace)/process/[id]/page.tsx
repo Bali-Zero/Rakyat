@@ -1011,7 +1011,12 @@ function StaffProcessDetail({
         />
         <PracticeStatusHistoryCard entries={practice.status_history} />
         {caseId ? (
-          <PracticeLeadsTo practiceId={caseId} canEdit={canEdit} cockpit />
+          <PracticeLeadsTo
+            practiceId={caseId}
+            canEdit={canEdit}
+            cockpit
+            onChanged={() => void invalidateClient()}
+          />
         ) : null}
       </aside>
     </div>
@@ -2242,6 +2247,7 @@ function StaffProcessDetail({
               practiceId={caseId}
               canEdit={canEdit}
               cockpit={false}
+              onChanged={() => void invalidateClient()}
             />
           ) : null}
         </div>

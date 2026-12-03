@@ -39,6 +39,15 @@ describe("parseClientLeadsTo", () => {
     const read = fixture();
     expect(parseClientLeadsTo(read)).toEqual(read);
   });
+  it("parses a periodic row unchanged", () => {
+    const read = fixture();
+    Object.assign(read.rows[0], {
+      one_per: "period",
+      period: "year",
+      state: "periodic",
+    });
+    expect(parseClientLeadsTo(read)).toEqual(read);
+  });
   it("rejects row companies with a missing name or string id", () => {
     for (const company of [{ id: 2 }, { id: "2", name: "Zz company" }]) {
       const read = fixture();

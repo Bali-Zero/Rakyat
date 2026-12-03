@@ -6,6 +6,8 @@ import { api } from "@/lib/api";
 import {
   buildBusinessStorySearchTerms,
   clientDetailQueryKey,
+  clientLeadsToQueryKey,
+  useInvalidateClientProfile,
   useInvalidateClient,
   useSetClientCache,
   clientTimelineQueryKey,
@@ -69,6 +71,8 @@ describe("useClientLeadsTo", () => {
       wrapper: wrapperFor(client),
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(clientLeadsToQueryKey(7)).toEqual(["client", "7", "leads-to"]);
+    expect(clientLeadsToQueryKey("7")).toEqual(["client", "7", "leads-to"]);
     const query = client
       .getQueryCache()
       .find({ queryKey: ["client", "7", "leads-to"] });
@@ -87,6 +91,28 @@ describe("useClientLeadsTo", () => {
     expect(second.result.current.data).toEqual(answer);
     expect(api.get).toHaveBeenCalledTimes(1);
   });
+  it("keeps an answer fresh for 60 seconds and refetches after 121 seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      vi.mocked(api.get).mockResolvedValue(leadsToAnswer());
+      const wrapper = wrapperFor(new QueryClient());
+      const first = renderHook(() => useClientLeadsTo(7), { wrapper });
+      await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+      first.unmount();
+      vi.setSystemTime(new Date("2026-01-01T00:01:00Z"));
+      const second = renderHook(() => useClientLeadsTo(7), { wrapper });
+      expect(api.get).toHaveBeenCalledTimes(1);
+      second.unmount();
+      vi.setSystemTime(new Date("2026-01-01T00:02:01Z"));
+      const third = renderHook(() => useClientLeadsTo(7), { wrapper });
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+      third.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns null for an invalid answer", async () => {
     const answer = leadsToAnswer();
     answer.rows[0].state = "done";
@@ -98,14 +124,17 @@ describe("useClientLeadsTo", () => {
     expect(result.current.data).toBeNull();
   });
 
-  it.each([0, "0"])("does not request client id %s", async (id) => {
-    const { result } = renderHook(() => useClientLeadsTo(id), {
-      wrapper: wrapperFor(new QueryClient()),
-    });
-    await act(async () => {});
-    expect(result.current.fetchStatus).toBe("idle");
-    expect(api.get).not.toHaveBeenCalled();
-  });
+  it.each([0, "0", -1, Number.NaN, "abc"])(
+    "does not request client id %s",
+    async (id) => {
+      const { result } = renderHook(() => useClientLeadsTo(id), {
+        wrapper: wrapperFor(new QueryClient()),
+      });
+      await act(async () => {});
+      expect(result.current.fetchStatus).toBe("idle");
+      expect(api.get).not.toHaveBeenCalled();
+    },
+  );
 });
 
 const makeClient = (status: Client["status"]): Client => ({
@@ -285,6 +314,63 @@ describe("client detail cache transitions", () => {
       exact: true,
       refetchType: "all",
     });
+  });
+
+  it("invalidates only the exact client keys including services", async () => {
+    const client = new QueryClient();
+    const spy = vi.spyOn(client, "invalidateQueries");
+    client.setQueryData(clientLeadsToQueryKey(8), leadsToAnswer());
+    const { result } = renderHook(() => useInvalidateClient(7), {
+      wrapper: wrapperFor(client),
+    });
+    await act(async () => {
+      await result.current();
+    });
+    expect(spy).toHaveBeenCalledTimes(3);
+    for (const queryKey of [
+      clientDetailQueryKey(7),
+      clientTimelineQueryKey(7),
+      clientLeadsToQueryKey(7),
+    ])
+      expect(spy).toHaveBeenCalledWith({
+        queryKey,
+        exact: true,
+        refetchType: "all",
+      });
+    expect(client.getQueryState(clientLeadsToQueryKey(8))?.isInvalidated).toBe(
+      false,
+    );
+  });
+
+  it("refetches inactive client services", async () => {
+    const client = new QueryClient();
+    const key = clientLeadsToQueryKey(7);
+    const fetch = vi.fn().mockResolvedValue(leadsToAnswer());
+    client.setQueryDefaults(key, { queryFn: fetch });
+    client.setQueryData(key, leadsToAnswer());
+    const { result } = renderHook(() => useInvalidateClient(7), {
+      wrapper: wrapperFor(client),
+    });
+    await act(async () => {
+      await result.current();
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("profile-only invalidation leaves services untouched", async () => {
+    const client = new QueryClient();
+    client.setQueryData(clientLeadsToQueryKey(7), leadsToAnswer());
+    const spy = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useInvalidateClientProfile(7), {
+      wrapper: wrapperFor(client),
+    });
+    await act(async () => {
+      await result.current();
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(clientLeadsToQueryKey(7))?.isInvalidated).toBe(
+      false,
+    );
   });
 
   it.each([0, Number.NaN, undefined])(
