@@ -257,3 +257,5 @@ async def test_leads_to_reads_and_checks_as_the_session_and_its_viewer_is_the_ca
     viewer = service.await_args.kwargs["viewer"]
     assert viewer.can_change("zz-caller@example.test", None) is True
     assert viewer.can_change("zz-session@example.test", None) is False
+    assert service.await_args.kwargs["can_act"]("zz-caller@example.test", None) is True
+    assert service.await_args.kwargs["can_act"]("zz-session@example.test", None) is False
