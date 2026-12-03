@@ -223,120 +223,217 @@ describe("/hr/editorial", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("lets a review-only admin decide pending entries on the page", async () => {
-    serve({ can_contribute: false, can_review: true });
-    post.mockResolvedValue(entry({ decision: "approved", status: "approved" }));
-    render(<EditorialPage />);
-    const approvals = within(
-      await screen.findByRole("region", {
-        name: "Pending editorial approvals",
-      }),
-    );
-    expect(
-      approvals.getByText("Pending Editorial Approvals — 2 items"),
-    ).toBeInTheDocument();
-    expect(approvals.queryByText("Paid piece")).not.toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith("/api/hr/editorial/queue?month=2026-11");
+  describe("deciding in the row", () => {
+    const REVIEWER = { can_contribute: false, can_review: true };
+    const APPROVED = entry({
+      decision: "approved",
+      approved_idr: 6000,
+      ledger_id: 764,
+      ledger_status: "approved",
+      status: "approved",
+    });
+    const asAdmin = () => getProfile.mockResolvedValue({ id: "admin-1" });
+    const enabled = (row: ReturnType<typeof rowOf>, name: string) =>
+      waitFor(() => {
+        const found = row.getByRole("button", { name });
+        expect(found).toBeEnabled();
+        return found;
+      });
+    const deferredRead = () => {
+      const answer = get.getMockImplementation()!;
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let armed = false;
+      get.mockImplementation(async (url: string) => {
+        const result = await answer(url);
+        if (armed && url.includes("/entries?")) await gate;
+        return result;
+      });
+      return { arm: () => (armed = true), release };
+    };
 
-    const card = within(approvals.getByText("Pending piece").closest("li")!);
-    const reads = get.mock.calls.length;
-    fireEvent.click(card.getByRole("button", { name: "Approve → Ledger" }));
-    expect(approvals.queryByText("Pending piece")).not.toBeInTheDocument();
-    expect(approvals.getByText("Other pending piece")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/api/hr/editorial/entries/e1/review", {
-        decision: "approved",
-        amount_idr: 6000,
-        version: 4,
-      }),
-    );
-    await waitFor(() =>
-      expect(get.mock.calls.slice(reads).map((c) => c[0])).toEqual(
-        expect.arrayContaining([
-          "/api/hr/editorial/entries?month=2026-11",
-          "/api/hr/editorial/queue?month=2026-11",
-        ]),
-      ),
-    );
-    expect(toast.success).toHaveBeenCalledWith(
-      "Approved and booked in the bonus ledger",
-    );
-    // The fake server still lists it as pending: a stale read never brings it back.
-    expect(approvals.queryByText("Pending piece")).not.toBeInTheDocument();
-    expect(post).toHaveBeenCalledTimes(1);
+    it("shows the result in the same row before the re-read lands", async () => {
+      asAdmin();
+      serve(REVIEWER, [ITEMS[0], ITEMS[3]]);
+      post.mockResolvedValue(APPROVED);
+      const read = deferredRead();
+      render(<EditorialPage />);
+      const t = await table();
+      const row = rowOf(t, "Pending piece");
+      const other = rowOf(t, "Other pending piece");
+      const button = await enabled(row, "Approve · 6k");
+      read.arm();
+      fireEvent.click(button);
+      expect(row.getByRole("button", { name: "Saving…" })).toBeDisabled();
+      expect(other.getByRole("button", { name: "Approve · 6k" })).toBeEnabled();
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          "/api/hr/editorial/entries/e1/review",
+          { decision: "approved", amount_idr: 6000, version: 4 },
+        ),
+      );
+      expect(await row.findByText("Approved · #764")).toBeInTheDocument();
+      expect(row.getByText(/6\.000/)).toBeInTheDocument();
+      expect(row.queryByRole("button", { name: /Approve/ })).toBeNull();
+      expect(row.getByText("Locked")).toBeInTheDocument();
+      expect(toast.success).toHaveBeenCalledWith(
+        "Approved and booked in the bonus ledger",
+      );
+      expect(other.getByRole("button", { name: "Approve · 6k" })).toBeEnabled();
+      read.release();
+    });
+
+    it("never brings the buttons back when a stale read still lists it pending", async () => {
+      asAdmin();
+      serve(REVIEWER, [ITEMS[0]]);
+      post.mockResolvedValue(APPROVED);
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Pending piece");
+      const reads = () =>
+        get.mock.calls.filter((c) => String(c[0]).includes("/entries?")).length;
+      fireEvent.click(await enabled(row, "Approve · 6k"));
+      const before = reads();
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      await waitFor(() => expect(row.queryByRole("button")).toBeNull());
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers a carousel's two ratings and sends a typed amount", async () => {
+      asAdmin();
+      serve(REVIEWER, [
+        entry({
+          id: "c1",
+          kind: "carousel",
+          origin: "wr2",
+          title: "Carousel piece",
+        }),
+      ]);
+      post.mockResolvedValue(entry({ id: "c1", status: "approved" }));
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Carousel piece");
+      await enabled(row, "Good · 55k");
+      expect(
+        row.getByRole("button", { name: "Excellent · 120k" }),
+      ).toBeEnabled();
+      fireEvent.click(row.getByRole("button", { name: "Amount" }));
+      fireEvent.change(row.getByLabelText("Bonus amount for Carousel piece"), {
+        target: { value: "75.000" },
+      });
+      fireEvent.click(row.getByRole("button", { name: "Excellent · 75k" }));
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          "/api/hr/editorial/entries/c1/review",
+          { decision: "excellent", amount_idr: 75000, version: 4 },
+        ),
+      );
+    });
+
+    it("blocks an invalid typed amount", async () => {
+      asAdmin();
+      serve(REVIEWER, [ITEMS[0]]);
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Pending piece");
+      await enabled(row, "Approve · 6k");
+      fireEvent.click(row.getByRole("button", { name: "Amount" }));
+      fireEvent.change(row.getByLabelText("Bonus amount for Pending piece"), {
+        target: { value: "12x" },
+      });
+      expect(
+        row.getByText("Enter whole rupiah from 1 to 100.000.000."),
+      ).toBeInTheDocument();
+      expect(row.getByRole("button", { name: /^Approve/ })).toBeDisabled();
+    });
+
+    it("rejects with a note and shows the rejected pill", async () => {
+      asAdmin();
+      serve(REVIEWER, [ITEMS[0]]);
+      post.mockResolvedValue(
+        entry({ decision: "rejected", status: "rejected" }),
+      );
+      const read = deferredRead();
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Pending piece");
+      await enabled(row, "Approve · 6k");
+      read.arm();
+      fireEvent.click(row.getByRole("button", { name: "Reject" }));
+      fireEvent.change(row.getByLabelText("Rejection note (optional)"), {
+        target: { value: "Off topic" },
+      });
+      fireEvent.click(row.getByRole("button", { name: "Confirm reject" }));
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          "/api/hr/editorial/entries/e1/review",
+          { decision: "rejected", note: "Off topic", version: 4 },
+        ),
+      );
+      expect(await row.findByText("Rejected")).toBeInTheDocument();
+      expect(toast.success).toHaveBeenCalledWith("Entry rejected");
+    });
+
+    it("brings the buttons back when a decision is refused", async () => {
+      asAdmin();
+      serve(REVIEWER, [ITEMS[0]]);
+      post.mockRejectedValue(
+        new ApiError("off payroll", 409, { code: "off_payroll" }),
+      );
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Pending piece");
+      fireEvent.click(await enabled(row, "Approve · 6k"));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      await enabled(row, "Approve · 6k");
+    });
+
+    it("gives the reviewer's own pending entry no decision, only Edit and Delete", async () => {
+      serve({ can_contribute: true, can_review: true });
+      render(<EditorialPage />);
+      const t = await table();
+      await waitFor(() =>
+        expect(rowOf(t, "Pending piece").getByText("Edit")).toBeInTheDocument(),
+      );
+      expect(
+        rowOf(t, "Pending piece").queryByRole("button", { name: /Approve/ }),
+      ).toBeNull();
+      expect(
+        rowOf(t, "Other pending piece").getByRole("button", {
+          name: "Approve · 6k",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("decides from the mobile card too", async () => {
+      asAdmin();
+      serve(REVIEWER, [ITEMS[0]]);
+      post.mockResolvedValue(APPROVED);
+      const read = deferredRead();
+      render(<EditorialPage />);
+      await table();
+      read.arm();
+      const card = within(
+        screen
+          .getByRole("list", { name: "Editorial entry cards" })
+          .querySelector("li")!,
+      );
+      fireEvent.click(
+        await card.findByRole("button", { name: "Approve · 6k" }),
+      );
+      expect(await card.findByText("Approved · #764")).toBeInTheDocument();
+    });
   });
 
-  it("offers a refused decision again", async () => {
-    serve({ can_contribute: false, can_review: true }, [ITEMS[0]]);
-    post.mockRejectedValue(
-      new ApiError("off payroll", 409, { code: "off_payroll" }),
-    );
-    render(<EditorialPage />);
-    const region = await screen.findByRole("region", {
-      name: "Pending editorial approvals",
-    });
-    fireEvent.click(
-      within(region).getByRole("button", { name: "Approve → Ledger" }),
-    );
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    const again = await screen.findByRole("region", {
-      name: "Pending editorial approvals",
-    });
-    expect(
-      within(again).getByRole("button", { name: "Approve → Ledger" }),
-    ).toBeEnabled();
-  });
-
-  it("offers a carousel's two ratings and a reject with its note", async () => {
-    serve({ can_contribute: false, can_review: true }, [
-      entry({
-        id: "c1",
-        kind: "carousel",
-        origin: "wr2",
-        title: "Carousel piece",
-      }),
-    ]);
-    post.mockResolvedValue(entry({ id: "c1", status: "rejected" }));
-    render(<EditorialPage />);
-    const approvals = within(
-      await screen.findByRole("region", {
-        name: "Pending editorial approvals",
-      }),
-    );
-    expect(
-      approvals.getByRole("button", { name: /^Good/ }),
-    ).toBeInTheDocument();
-    expect(
-      approvals.getByRole("button", { name: /^Excellent/ }),
-    ).toBeInTheDocument();
-    fireEvent.click(approvals.getByRole("button", { name: "Reject" }));
-    fireEvent.change(approvals.getByLabelText("Rejection note (optional)"), {
-      target: { value: "Off topic" },
-    });
-    fireEvent.click(approvals.getByRole("button", { name: "Confirm reject" }));
-    await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/api/hr/editorial/entries/c1/review", {
-        decision: "rejected",
-        note: "Off topic",
-        version: 4,
-      }),
-    );
-  });
-
-  it("shows no approvals and asks for no queue without the review flag", async () => {
+  it("shows no decision controls and asks for no queue without the review flag", async () => {
     serve(CONTRIBUTOR);
     render(<EditorialPage />);
     await table();
-    expect(
-      screen.queryByRole("region", { name: "Pending editorial approvals" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
     expect(get.mock.calls.some((c) => String(c[0]).includes("/queue"))).toBe(
       false,
     );
   });
 
-  it("offers a retry when the approvals cannot be read", async () => {
+  it("offers a retry when the rates cannot be read", async () => {
     serve({ can_contribute: false, can_review: true });
+    getProfile.mockResolvedValue({ id: "admin-1" });
     const answer = get.getMockImplementation()!;
     let fail = true;
     get.mockImplementation(async (url: string) => {
@@ -351,10 +448,8 @@ describe("/hr/editorial", () => {
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByRole("region", {
-        name: "Pending editorial approvals",
-      }),
-    ).toBeInTheDocument();
+      (await screen.findAllByRole("button", { name: "Approve · 6k" })).length,
+    ).toBeGreaterThan(0);
   });
 
   it("gives a review-only admin no contributor actions", async () => {
@@ -579,43 +674,40 @@ describe("/hr/editorial", () => {
     };
 
     it("never offers a decision in flight again after a month switch", async () => {
+      getProfile.mockResolvedValue({ id: "admin-1" });
       serve({ can_contribute: false, can_review: true }, ITEMS.slice(0, 1), {
         "2026-12": DECEMBER,
       });
       const pending = deferred();
       post.mockReturnValue(pending.promise);
       render(<EditorialPage />);
-      const december = await screen.findByRole("region", {
-        name: "Pending editorial approvals",
-      });
+      const december = rowOf(await table(), "December piece");
       fireEvent.click(
-        within(december).getByRole("button", { name: "Approve → Ledger" }),
+        await waitFor(() => {
+          const found = december.getByRole("button", { name: "Approve · 6k" });
+          expect(found).toBeEnabled();
+          return found;
+        }),
       );
-      expect(
-        screen.queryByRole("region", { name: "Pending editorial approvals" }),
-      ).not.toBeInTheDocument();
+      expect(december.getByRole("button", { name: "Saving…" })).toBeDisabled();
 
       choose("2026-11");
-      expect(
-        within(
-          await screen.findByRole("region", {
-            name: "Pending editorial approvals",
-          }),
-        ).getByText("Pending piece"),
-      ).toBeInTheDocument();
+      expect((await table()).getByText("Pending piece")).toBeInTheDocument();
       choose("2026-12");
       await screen.findAllByText("December piece");
-      await waitFor(() =>
-        expect(
-          screen.queryByRole("region", { name: "Pending editorial approvals" }),
-        ).not.toBeInTheDocument(),
-      );
+      expect(
+        rowOf(await table(), "December piece").queryByRole("button", {
+          name: /^Approve/,
+        }),
+      ).toBeNull();
 
       pending.resolve(entry({ id: "d1", status: "approved" }));
       await waitFor(() => expect(toast.success).toHaveBeenCalled());
       expect(
-        screen.queryByRole("region", { name: "Pending editorial approvals" }),
-      ).not.toBeInTheDocument();
+        rowOf(await table(), "December piece").queryByRole("button", {
+          name: /^Approve/,
+        }),
+      ).toBeNull();
       expect(post).toHaveBeenCalledTimes(1);
     });
 
