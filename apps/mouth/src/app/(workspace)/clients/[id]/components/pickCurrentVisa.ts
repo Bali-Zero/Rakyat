@@ -134,8 +134,7 @@ export const pickCurrentPermitFor = (
       (!doc.multiple_reentry_expiry ||
         (doc.issue_date &&
           doc.issue_date.slice(0, 10) <= today &&
-          doc.expiry_date &&
-          doc.expiry_date.slice(0, 10) >= today)) &&
+          doc.expiry_date)) &&
       isLive(doc),
   );
 
@@ -188,7 +187,9 @@ export const pickCurrentPermitFor = (
         d.issue_date.slice(0, 10) >= winner.issue_date.slice(0, 10) &&
         d.issue_date.slice(0, 10) <= today &&
         (!(validMultiEntry || embeddedItas) ||
-          d.expiry_date.slice(0, 10) >= today);
+          d.expiry_date.slice(0, 10) >= today ||
+          (embeddedItas &&
+            (!winner.expiry_date || winner.expiry_date.slice(0, 10) < today)));
       if (embeddedItas && isElectronicEntryVisa(winner))
         return Boolean(currentStay);
       if (!currentStay && !isSamePermit(d, winner)) return false;

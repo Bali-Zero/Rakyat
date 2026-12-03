@@ -117,6 +117,34 @@ def test_itas_requires_printed_multiple_entries_expiry() -> None:
 
 
 @pytest.mark.asyncio
+async def test_combined_itas_links_only_the_stay_output(monkeypatch) -> None:
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {
+        "client_id": 2,
+        "family_member_id": None,
+        "status": "on_process",
+        "payment_status": "paid",
+        "code": "example",
+    }
+    slots = [
+        {"key": key, "label": label, "document_id": None, "waiver_reason": None}
+        for key, label in (
+            ("stay", "e-ITAS — Limited Stay Permit"),
+            ("reentry", "IMK — Re-entry Permit"),
+        )
+    ]
+    monkeypatch.setattr(visa.final, "state", AsyncMock(return_value={"slots": slots}))
+    monkeypatch.setattr(visa.final, "completed_company", AsyncMock(return_value=False))
+    write = AsyncMock(return_value="slot_verified")
+    monkeypatch.setattr(visa, "write_slot", write)
+    assert (
+        await stay.link_slot(conn, 1, (2, None), 3, {"kind": "itas"}, "sha", "test")
+        == "slot_verified"
+    )
+    assert write.await_args.kwargs["key"] == "stay"
+
+
+@pytest.mark.asyncio
 async def test_foreign_group_cannot_use_even_a_valid_signed_pdf(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

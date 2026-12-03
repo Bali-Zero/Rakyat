@@ -127,6 +127,18 @@ describe("ImmigrationTab — current permit panel vs visa history (R6 restyle)",
       "Combined stay",
     );
     expect(pickCurrentVisa([entry, stay], "2027-03-01")?.id).toBe(entry.id);
+    expect(pickCurrentVisa([stay], "2027-03-01")?.id).toBe(stay.id);
+    for (const expiry_date of [undefined, "2026-09-30", "2027-02-28"]) {
+      expect(
+        pickCurrentVisa([{ ...entry, expiry_date }, stay], "2027-03-01")?.id,
+      ).toBe(stay.id);
+    }
+    expect(
+      pickCurrentVisa(
+        [entry, { ...stay, family_member_name: "Sample dependent" }],
+        "2026-11-01",
+      )?.id,
+    ).toBe(entry.id);
     expect(
       pickCurrentVisa([entry, { ...stay, family_member_id: 3 }], "2026-11-01")
         ?.id,

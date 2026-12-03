@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 import os
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock
@@ -11,15 +12,19 @@ from uuid import uuid4
 import asyncpg
 import pytest
 
+from backend.app.routers.crm_enhanced import VERIFIED_MULTIPLE_REENTRY_EXPIRY
 from backend.services.crm import issued_stay_delivery as stay
 from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["itk", "itas"])
+@pytest.mark.parametrize(
+    ("kind", "legacy"), [("itk", None), ("itas", None), ("itas", "visa"), ("itas", "kitas")]
+)
 async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
+    legacy: str | None,
 ) -> None:
     dsn = os.getenv("TEST_DATABASE_URL", "")
     url = urlsplit(dsn)
@@ -73,6 +78,11 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
         }
         if kind == "itas":
             fields.update(embedded_reentry="multiple", reentry_expiry_date="2026-03-31")
+        if legacy:
+            await pool.execute("""UPDATE practice_types SET code='kitas_dependent_1yr_offshore';
+                UPDATE practice_delivery_slots SET service_code='kitas_dependent_1yr_offshore';
+                UPDATE documents SET ocr_extracted_data='{"raw_response":{"visa_type":"E31A"}}'""")
+            fields["index"] = "E31A"
         # A concurrently filed entry visa for another passport must not
         # invalidate this permit's pre-upload evidence snapshot.
         async with pool.acquire() as proof_conn:
@@ -132,7 +142,7 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
 
         monkeypatch.setattr(stay.visa, "store_original", store)
         monkeypatch.setattr(stay.visa.final, "invalidate_delivery_cache", AsyncMock())
-        pid = 11 if kind == "itk" else None
+        pid = 11 if kind == "itk" or legacy else None
         target = stay.Destination(
             client_id=7,
             family_member_id=None,
@@ -153,6 +163,22 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
         assert not stored
         with pytest.raises(TimeoutError):
             await stay.reconcile(pool, True, raw, fields, "fixture", target=target)
+        if legacy:
+            # An independent filing registered the same physical original before the retry.
+            await pool.execute(
+                """INSERT INTO documents(client_id,document_type,file_id,ocr_extracted_data)
+                VALUES(7,$1,'new-permit',$2::text::jsonb)""",
+                legacy,
+                json.dumps(
+                    {
+                        "legacy_evidence": "preserve",
+                        "raw_response": {
+                            "visa_number": fields["permit_number"],
+                            "visa_type": fields["index"],
+                        },
+                    }
+                ),
+            )
         a, b = await asyncio.gather(
             *(stay.reconcile(pool, True, raw, fields, "fixture", target=target) for _ in range(2))
         )
@@ -169,13 +195,43 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
         )
         assert tuple(recorded) == ("object", fields["permit_number"], fields["index"])
         if kind == "itas":
-            assert (
-                await pool.fetchval(
-                    "SELECT ocr_extracted_data->'issued_stay_reentry'->>'expires_on' FROM documents WHERE id=$1",
-                    a["document_id"],
+            doc = a["document_id"]
+            projection = f"SELECT {VERIFIED_MULTIPLE_REENTRY_EXPIRY} FROM documents d WHERE d.id=$1"
+            assert await pool.fetchval(projection, doc) == fields["reentry_expiry_date"]
+            if legacy:
+                assert (
+                    await pool.fetchval(
+                        "SELECT ocr_extracted_data->>'legacy_evidence' FROM documents WHERE id=$1",
+                        doc,
+                    )
+                    == "preserve"
                 )
-                == "2026-03-31"
-            )
+            with pytest.raises(stay.visa.Hold, match="existing_issuance_conflict"):
+                await stay.reconcile(
+                    pool, False, raw, {**fields, "reentry_expiry_date": "2026-03-30"}, "fixture"
+                )
+            async with pool.acquire() as conn:
+                for tamper in (
+                    "UPDATE issued_visa_receipts SET file_id='elsewhere' WHERE document_id=$1",
+                    "UPDATE issued_visa_receipts SET family_member_id=88 WHERE document_id=$1",
+                    "DELETE FROM issued_visa_receipts WHERE document_id=$1",
+                    "UPDATE documents SET document_type='imk' WHERE id=$1",
+                ):
+                    tx = conn.transaction()
+                    await tx.start()
+                    try:
+                        await conn.execute(tamper, doc)
+                        assert await conn.fetchval(projection, doc) is None
+                    finally:
+                        await tx.rollback()
+            for conflicting in ("[]", '{"issued_stay_reentry":{"mode":"single"}}'):
+                await pool.execute(
+                    "UPDATE documents SET ocr_extracted_data=$2::text::jsonb WHERE id=$1",
+                    doc,
+                    conflicting,
+                )
+                with pytest.raises(stay.visa.Hold, match="existing_reentry_evidence_conflict"):
+                    await stay.reconcile(pool, True, raw, fields, "fixture", target=target)
         assert await pool.fetchval("SELECT count(*) FROM documents") == 2
         assert await pool.fetchval("SELECT document_id FROM practice_delivery_slots") == 1
         assert await pool.fetchval("SELECT status FROM practices") == "sending_invoice"
