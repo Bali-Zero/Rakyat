@@ -44,11 +44,14 @@ END $$;
 
 -- === ROLLBACK ===
 -- A rate goes only if no bonus receipt or ledger row exists for its code; otherwise it stays active with a NOTICE
--- (never delete the price a booked bonus was computed from).
+-- (never delete the price a booked bonus was computed from). Both tables are locked against writers before the check
+-- and until the delete commits: a receipt committed between the two would have its rate reference blanked by the
+-- ON DELETE SET NULL of its foreign key.
 DO $$
 DECLARE
     code text;
 BEGIN
+    LOCK TABLE hr_delivery_bonus_events, hr_bonus_ledger IN SHARE ROW EXCLUSIVE MODE;
     FOREACH code IN ARRAY ARRAY['company_dissolving', 'visa_c8_journalism'] LOOP
         IF EXISTS (SELECT 1 FROM hr_delivery_bonus_events WHERE service_code = code)
            OR EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE practice_type_code = code) THEN

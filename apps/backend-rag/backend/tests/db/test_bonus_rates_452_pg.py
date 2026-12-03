@@ -39,7 +39,6 @@ def test_the_file_declares_a_dependency_and_a_rollback() -> None:
 
 @pytest.mark.asyncio
 async def test_the_two_rates_are_as_ruled(db_tx) -> None:
-    await db_tx.execute(FORWARD)
     rows = await _rows(db_tx)
     assert set(rows) == set(RATES)
     for code, amount in RATES.items():
@@ -84,8 +83,56 @@ async def test_the_postcondition_refuses_rows_that_do_not_read_as_ruled(db_tx) -
 
 @pytest.mark.asyncio
 async def test_the_rollback_removes_the_rates_and_a_second_forward_brings_them_back(db_tx) -> None:
-    await db_tx.execute(FORWARD)
+    assert set(await _rows(db_tx)) == set(RATES)
     await db_tx.execute(ROLLBACK)
     assert await _rows(db_tx) == {}
     await db_tx.execute(FORWARD)
     assert {c: int(r["amount_idr"]) for c, r in (await _rows(db_tx)).items()} == RATES
+
+
+async def _free_of_foreign_keys(conn: asyncpg.Connection) -> None:
+    """Inside the rolled-back transaction: drop the foreign keys of the two receipt tables to practices and
+    employees, so a synthetic receipt needs no practice or employee row."""
+    for r in await conn.fetch(
+        "SELECT conrelid::regclass::text AS tbl, conname FROM pg_constraint WHERE contype = 'f'"
+        " AND conrelid IN ('hr_delivery_bonus_events'::regclass, 'hr_bonus_ledger'::regclass)"
+        " AND confrelid <> 'hr_bonus_rates'::regclass"
+    ):
+        await conn.execute(f'ALTER TABLE {r["tbl"]} DROP CONSTRAINT "{r["conname"]}"')
+
+
+@pytest.mark.asyncio
+async def test_the_rollback_keeps_a_rate_while_a_receipt_exists_for_its_code(db_tx) -> None:
+    await _free_of_foreign_keys(db_tx)
+    await db_tx.execute(
+        "INSERT INTO hr_delivery_bonus_events(practice_id, service_code, event_kind, earned_at, awarded_at)"
+        " VALUES (990001, 'company_dissolving', 'service_delivered', now(), now())"
+    )
+    await db_tx.execute(ROLLBACK)
+    assert set(await _rows(db_tx)) == {"company_dissolving"}
+
+
+@pytest.mark.asyncio
+async def test_the_rollback_keeps_a_rate_while_a_ledger_row_exists_for_its_code(db_tx) -> None:
+    await _free_of_foreign_keys(db_tx)
+    await db_tx.execute(
+        "INSERT INTO hr_bonus_ledger(practice_id, employee_id, practice_type_code, amount_idr)"
+        " VALUES (990002, 990002, 'visa_c8_journalism', 100000)"
+    )
+    await db_tx.execute(ROLLBACK)
+    assert set(await _rows(db_tx)) == {"visa_c8_journalism"}
+
+
+@pytest.mark.asyncio
+async def test_the_rollback_locks_both_receipt_tables_against_writers(db_tx) -> None:
+    """A writer committing between the check and the delete would lose its rate reference (ON DELETE SET NULL):
+    the rollback holds SHARE ROW EXCLUSIVE on both tables until its transaction ends."""
+    await db_tx.execute(ROLLBACK)
+    locked = {
+        r["relname"]
+        for r in await db_tx.fetch(
+            "SELECT c.relname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
+            " WHERE l.pid = pg_backend_pid() AND l.mode = 'ShareRowExclusiveLock'"
+        )
+    }
+    assert {"hr_delivery_bonus_events", "hr_bonus_ledger"} <= locked
