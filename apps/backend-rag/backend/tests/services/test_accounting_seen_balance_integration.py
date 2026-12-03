@@ -73,6 +73,31 @@ async def test_paid_case_refuses_stale_part_payment_even_with_room_under_the_lin
     await _changed(db, small, pid, iid, 1, status="partial", seen_balance_idr=4_000_000)
 
 
+async def test_a_stale_full_confirmation_on_a_paid_invoice_is_told_it_changed_not_already_paid(db):
+    """The balance comes before the ceiling of a paid case: she reads that it changed, and the
+    page refreshes; "already paid" would leave her at a refusal with nothing new on screen."""
+    pid, iid = await _case(db)
+    first, second = await _transfer(db), await _transfer(db)
+    await _confirm(db, first, pid, iid, seen_balance_idr=4_000_000)
+    await _changed(db, second, pid, iid, 4_000_000, seen_balance_idr=4_000_000)
+
+
+async def test_a_stale_confirmation_after_cash_is_told_it_changed_before_the_cash_refusal(db):
+    pid, iid = await _case(db)
+    await db.execute(
+        "INSERT INTO weekly_cashout (movement_date, direction, type, amount_idr, payment_method,"
+        " linked_practice_id) VALUES ($1, 'in', 'invoice_payment', 4000000, 'cash', $2)",
+        DAY,
+        pid,
+    )
+    await db.execute("UPDATE invoices SET paid_amount_idr = 4000000 WHERE id = $1", iid)
+    await db.execute(
+        "UPDATE practices SET payment_status = 'paid', paid_amount = 4000000 WHERE id = $1", pid
+    )
+    transfer = await _transfer(db)
+    await _changed(db, transfer, pid, iid, 4_000_000, seen_balance_idr=4_000_000)
+
+
 async def test_a_named_invoice_is_checked_even_without_a_transfer(db):
     pid, iid = await _case(db)
     await _changed(db, None, pid, iid, 4_000_000, seen_balance_idr=0)
@@ -94,6 +119,7 @@ async def test_without_an_invoice_the_seen_balance_is_ignored(db):
         ("9000.10", 1000, Decimal("3400.90"), 5600),
         ("9000.90", 3400, Decimal("1000.10"), 5600),
         ("9000", None, Decimal("2600.50"), 6400),
+        ("9000", -500, None, 9000),
     ],
 )
 async def test_the_ranked_pool_balance_matches_the_locked_check(

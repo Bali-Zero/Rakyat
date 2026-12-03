@@ -538,3 +538,63 @@ async def test_signed_bio_page_cannot_discard_an_unverified_competing_household(
         ]
     with pytest.raises(svc.Hold, match="competing_household_passport_unverified"):
         await svc.verified_subject(db, req, g, drive)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        "",
+        "digest",
+        "card_name",
+        "lost_audit",
+        "more_cards",
+        "ocr_subject",
+        "unassociated",
+        "missing_birth",
+    ],
+)
+async def test_same_grant_image_never_counts_as_independent_holder_evidence(change):
+    from datetime import date
+    from unittest.mock import AsyncMock
+
+    g = dict(
+        name="TEST HOLDER", passport="TEST12345", birth_date="1990-01-02", issue_date="2025-01-01"
+    )
+    req = svc.Instruction(
+        group_hash="a" * 64,
+        client_id=1,
+        practice_id=8 if change != "unassociated" else None,
+        action="repair",
+        apply=False,
+        file_content="fixture",
+        copied_grant_image={"document_id": 7, "sha256": "f" * 64},
+    )
+    card = dict(
+        name=g["name"],
+        passport=g["passport"],
+        dob=date(1990, 1, 2) if change != "missing_birth" else None,
+        dob2=None,
+    )
+    row = dict(
+        file_id="fixture-file",
+        full_name="OTHER CARD" if change != "card_name" else g["name"],
+        passport_number=g["passport"],
+        scan_passport=g["passport"],
+        scan_birth=g["birth_date"],
+        scan_name=g["name"] if change != "ocr_subject" else "OTHER CARD",
+    )
+    db = AsyncMock()
+    db.fetchrow.return_value = row if change != "lost_audit" else None
+    drive = AsyncMock()
+    drive.get_file_metadata.return_value = {
+        "trashed": False,
+        "mimeType": "image/jpeg",
+        "sha256Checksum": ("0" if change == "digest" else "f") * 64,
+    }
+    others = {(2, None)} if change != "more_cards" else {(2, None), (3, None)}
+    if change:
+        with pytest.raises(svc.Hold):
+            await svc.copied_card(db, req, g, card, others, drive)
+    else:
+        assert await svc.copied_card(db, req, g, card, others, drive) == (2, None)
