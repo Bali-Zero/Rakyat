@@ -6,6 +6,10 @@ Database discovery must include any competing identity or case found by the read
 
 A household disambiguation needs two different personal passport pages. Each must remain an active document of its claimed holder. Both its Drive file ID and its content digest must differ from the other page. Require a nonempty registered household name. A duplicate database row or two copies of the same scan supply a single observation.
 
+A signed historical recovery may observe an existing final delivery or repair a completed case when two separate passport originals and the creation audit establish that another person's OCR replaced the holder's fields. A repair requires a verified family source and the existing repair authorization. No identity fields change.
+
+A changed passport number requires independent continuity evidence. Verify both physical pages and their exact biographical fields, a direct incoming original from the single registered account before the case, and one compatible case. The private reader verifies the direct-message envelope and original bytes before signing. The writer checks the signed receipt, current and audited card, old original and registered phone again before writing. Both routes retain the canonical payment, closure and duplicate checks.
+
 A delivery receipt identifies one issuance, beneficiary, physical folder, Drive object and Kita document. Keep the reservation durable across a lost upload acknowledgement. Compare candidate, existing and reserved bytes to all relevant final-slot fingerprints. Conflicting recipients or final files stop the write. Temporary Drive quota and transport failures must retry. Verified folder ambiguity or permanent missing evidence leaves the item on hold.
 
 Re-evaluate business closure in the serializable transaction. Already completed cases only accept a permitted repair. An unpaid or otherwise ineligible case may receive the verified document without a financial update, closure or client notification.
