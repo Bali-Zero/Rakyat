@@ -372,6 +372,28 @@ async def _auto_ocr_visa(
         return {"success": False, "error": str(e)}
 
 
+async def _linked_company_for_ocr(conn: Any, client_id: int) -> Any:
+    """The client's linked company for an NIB/NPWP OCR write, with the link count.
+
+    One row (`id` = lowest linked company id, `linked` = distinct companies
+    linked) or None when the client has no company. With more than one linked
+    company the document cannot be tied to one of them, so the callers write to
+    no company (DAI-236, fail-closed).
+    """
+    return await conn.fetchrow(
+        """SELECT min(c.id) AS id, count(DISTINCT c.id) AS linked FROM companies c
+        JOIN client_company_links ccl ON ccl.company_id = c.id
+        WHERE ccl.client_id = $1
+        HAVING count(*) > 0""",
+        client_id,
+    )
+
+
+def _links_more_than_one_company(company: Any) -> bool:
+    # A row without the count is read as the single company it names.
+    return company is not None and (company.get("linked") or 1) > 1
+
+
 async def _auto_ocr_nib(
     db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
 ) -> dict:
@@ -379,6 +401,7 @@ async def _auto_ocr_nib(
     OCR on NIB (Nomor Induk Berusaha) document → extract NIB number, company_name, KBLI codes.
     Updates companies table if client has a linked company. A NIB already on the company is
     never replaced: a different NIB is logged as a conflict and nothing is written to the company.
+    A client linked to more than one company gets no company write (DAI-236).
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
@@ -417,13 +440,18 @@ async def _auto_ocr_nib(
 
             # Try to update linked company
             if extracted.get("nib_number") or extracted.get("company_name"):
-                company = await conn.fetchrow(
-                    """SELECT c.id FROM companies c
-                    JOIN client_company_links ccl ON ccl.company_id = c.id
-                    WHERE ccl.client_id = $1 LIMIT 1""",
-                    client_id,
-                )
-                if company:
+                company = await _linked_company_for_ocr(conn, client_id)
+                if _links_more_than_one_company(company):
+                    # The NIB cannot be tied to one of the companies: none is written.
+                    # Ids and the count only; the values stay out of the log.
+                    logger.warning(
+                        "NIB OCR not written to any company: client %s is linked to %s "
+                        "companies (document %s)",
+                        client_id,
+                        company["linked"],
+                        doc_id,
+                    )
+                elif company:
                     nib = str(extracted["nib_number"]) if extracted.get("nib_number") else None
                     # Fill an empty NIB; never replace one already set. The same NIB in another
                     # format is no conflict and keeps the stored text. The check is in the
@@ -474,7 +502,8 @@ async def _auto_ocr_npwp(
     """
     OCR on NPWP (tax ID) document → extract NPWP number, address, KPP.
     Fills the linked company's empty NPWP, or the client's custom_fields when
-    there is no company; a family member's document updates neither.
+    there is no company; a family member's document updates neither, and a
+    client linked to more than one company gets neither write (DAI-236).
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
@@ -518,13 +547,18 @@ async def _auto_ocr_npwp(
             # no document and keeps the write as before.
             if extracted.get("npwp_number"):
                 # Check if this is a company NPWP (linked company exists)
-                company = await conn.fetchrow(
-                    """SELECT c.id FROM companies c
-                    JOIN client_company_links ccl ON ccl.company_id = c.id
-                    WHERE ccl.client_id = $1 ORDER BY c.id LIMIT 1""",
-                    client_id,
-                )
-                if company:
+                company = await _linked_company_for_ocr(conn, client_id)
+                if _links_more_than_one_company(company):
+                    # A company NPWP that cannot be tied to one of the companies is
+                    # written to none of them, nor to the client as a personal NPWP.
+                    logger.warning(
+                        "NPWP OCR not written to any company: client %s is linked to %s "
+                        "companies (document %s)",
+                        client_id,
+                        company["linked"],
+                        doc_id,
+                    )
+                elif company:
                     # Fill an empty company NPWP; never replace one already set.
                     try:
                         result = await conn.execute(

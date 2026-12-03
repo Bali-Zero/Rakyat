@@ -17,6 +17,7 @@ OCR call itself is faked.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from collections.abc import AsyncGenerator
@@ -212,3 +213,27 @@ async def test_an_npwp_held_by_another_company_is_skipped_without_an_error(
     assert await _company_npwp(pool, 1) is None
     assert await _company_npwp(pool, 2) == OTHER_NPWP
     assert await _doc_ocr_status(pool, 11) == "completed"
+
+
+@pytest.mark.asyncio
+async def test_a_client_with_two_companies_gets_neither_a_company_nor_a_personal_npwp(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture
+) -> None:
+    # DAI-236: the NPWP cannot be tied to one of two companies, so neither company
+    # is written, and it is not stored on the client as a personal NPWP either.
+    await pool.execute(
+        "INSERT INTO companies (id, company_name, npwp_company) VALUES (3, 'PT Synthetic Third', NULL)"
+    )
+    await pool.execute("INSERT INTO client_company_links VALUES ($1, 3)", _WITH_COMPANY)
+    with caplog.at_level(logging.DEBUG):
+        result = await _run_ocr(pool, _WITH_COMPANY, 11)
+
+    assert result["success"] is True
+    assert await _company_npwp(pool, 1) is None
+    assert await _company_npwp(pool, 3) is None
+    assert await _custom_fields(pool, _WITH_COMPANY) is None
+    assert await _doc_ocr_status(pool, 11) == "completed"
+    skipped = [r for r in caplog.records if "NPWP OCR not written to any company" in r.getMessage()]
+    assert len(skipped) == 1
+    assert skipped[0].args == (_WITH_COMPANY, 2, 11)
+    assert all(OCR_NPWP not in r.getMessage() for r in caplog.records)
