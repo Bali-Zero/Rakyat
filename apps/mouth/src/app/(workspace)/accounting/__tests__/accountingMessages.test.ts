@@ -96,6 +96,15 @@ const withCode = (code: string, message = "raw backend text 42") =>
 
 describe("accountingMessage", () => {
   it.each([
+    withCode("invoice_changed"),
+    new Error("The invoice balance changed since you opened the list."),
+  ])("explains the changed invoice and how to review it again", (err) => {
+    expect(accountingMessage(err)).toBe(
+      "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
+    );
+  });
+
+  it.each([
     "constructor",
     "toString",
     "__proto__",

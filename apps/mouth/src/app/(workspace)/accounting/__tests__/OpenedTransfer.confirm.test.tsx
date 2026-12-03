@@ -274,7 +274,11 @@ describe("Inline difference choice", () => {
   });
 });
 
-describe("the request for the reviewed invoice", () => {
+describe.each([
+  ["whole invoice", {}],
+  ["partly paid invoice", { invoice_amount_idr: 700000, paid_idr: 200000, balance_idr: 500000 }],
+  ["older partly paid candidate", { invoice_amount_idr: 700000, paid_idr: 200000 }],
+] as const)("the request for the reviewed %s", (_label, invoice) => {
   it.each([
     ["exact", 500000, {}, null, 500000, "paid", 0, false],
     ["part payment", 490000, {}, /Part payment/, 490000, "partial", 0, false],
@@ -303,7 +307,7 @@ describe("the request for the reviewed invoice", () => {
     ["FX", 502000, { fx_tolerance_idr: 3000 }, null, 502000, "paid", 0, false],
     ["historical", 500000, {}, null, 500000, "paid", 0, true],
   ] as const)(
-    "%s sends exactly the former dialog payload once on a double click",
+    "%s sends the reviewed balance and payment details once on a double click",
     async (
       _case,
       amount,
@@ -330,7 +334,7 @@ describe("the request for the reviewed invoice", () => {
             description: "TRF CONTOH",
             txn_date: "2026-01-15",
           }}
-          candidate={candidate(over)}
+          candidate={candidate({ ...invoice, ...over })}
           historical={historical}
         />,
       );
@@ -345,6 +349,7 @@ describe("the request for the reviewed invoice", () => {
             bank_txn_id: 71,
             practice_id: 21,
             invoice_id: 11,
+            seen_balance_idr: 500000,
             amount_applied_idr: applied,
             new_status: status,
             payment_method: "bank_transfer",
@@ -415,6 +420,7 @@ describe("Payment into another company's account", () => {
       practice_id: 21,
       invoice_id: 11,
       amount_applied_idr: 500000,
+      seen_balance_idr: 500000,
       new_status: "paid",
       payment_method: "bank_transfer",
       payment_reference: "TRF Example",

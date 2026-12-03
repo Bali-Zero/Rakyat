@@ -22,6 +22,8 @@ from decimal import ROUND_FLOOR, Decimal
 
 from rapidfuzz import fuzz
 
+from backend.services.accounting.invoice_balance import invoice_balance_idr
+
 # Default Indonesian B2B PPh23 withholding rate (2%).
 PPH23_RATE = 0.02
 # Amount tolerance for "exact" match (rounding / sub-rupiah noise), in IDR.
@@ -131,7 +133,7 @@ def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[st
     """Score the amount relationship. Returns (score, reasons, delta, withheld, relation)."""
     reasons: list[str] = []
     # An instalment is judged against what is still owed, not against the whole invoice.
-    due = inv.amount_idr - inv.paid_idr
+    due = invoice_balance_idr(inv.amount_idr, inv.paid_idr)
     delta = transfer_idr - due
 
     # D6 guard: a zero/non-positive transfer or an invoice with nothing left to pay can never be
@@ -357,7 +359,7 @@ def rank_candidates(
                 invoice_issued_at=inv.invoice_issued_at,
                 service_name=inv.service_name,
                 paid_idr=inv.paid_idr,
-                balance_idr=inv.amount_idr - inv.paid_idr,
+                balance_idr=invoice_balance_idr(inv.amount_idr, inv.paid_idr),
             )
         )
 

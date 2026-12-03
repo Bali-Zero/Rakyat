@@ -141,6 +141,7 @@ export function useConfirmPayment(approvedQuestion: string | null) {
             bank_txn_id: txn.id,
             practice_id: candidate.practice_id,
             invoice_id: candidate.invoice_id,
+            seen_balance_idr: review.balance,
             amount_applied_idr: applied,
             new_status: newStatus ?? "paid",
             payment_method: "bank_transfer",
