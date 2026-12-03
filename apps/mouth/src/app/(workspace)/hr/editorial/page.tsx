@@ -10,6 +10,7 @@ import {
   editorialErrorMessage,
   getEditorialQueue,
   listEditorialEntries,
+  reviewEditorialEntry,
   type EditorialEntry,
   type EditorialEntryList,
   type EditorialQueue,
@@ -25,12 +26,13 @@ import {
   runLabel,
 } from "@/lib/hr/editorial-format";
 import { useEditorialAccess } from "@/lib/hr/use-editorial-access";
-import {
-  PendingEditorialApprovals,
-  useSentDecisions,
-} from "../bonuses/_components/editorial-queue";
+import { useSentDecisions } from "../bonuses/_components/editorial-queue";
 import { witaToday } from "../bonuses/_components/manual-bonus-form";
 import { BulkPasteDrawer, type DrawerTab } from "./_components/BulkPasteDrawer";
+import {
+  EntryDecision,
+  type EntryDecisionBody,
+} from "./_components/entry-decision";
 import { EntryDialog } from "./_components/entry-dialog";
 import {
   BTN_PRIMARY,
@@ -80,7 +82,7 @@ export default function EditorialPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const request = useRef(0);
-  // A reviewer decides here too: the month's pending entries, with the rates and visa holds.
+  // A reviewer decides in the rows: the month's queue supplies the rates.
   const [queue, setQueue] = useState<{
     month: string;
     data: EditorialQueue;
@@ -88,6 +90,7 @@ export default function EditorialPage() {
   const [queueFailed, setQueueFailed] = useState(false);
   const queueRequest = useRef(0);
   const sentDecisions = useSentDecisions();
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
   // A mutation outlives the render that started it: it refreshes the month on screen NOW.
   const selectedMonth = useRef(month);
   selectedMonth.current = month;
@@ -95,12 +98,12 @@ export default function EditorialPage() {
   // A reviewer's list holds other people's rows, so ownership needs the signed-in id.
   // Anyone else is only ever sent their own.
   useEffect(() => {
-    if (!access.can_contribute || !access.can_review) return;
+    if (!access.can_review) return;
     api
       .getProfile()
       .then((user) => setMemberId(String(user.id)))
       .catch(() => {});
-  }, [access.can_contribute, access.can_review]);
+  }, [access.can_review]);
 
   const load = useCallback(async (target: string) => {
     const mine = ++request.current;
@@ -143,12 +146,40 @@ export default function EditorialPage() {
     if (canReview) void loadQueue(selectedMonth.current);
   }, [load, loadQueue, canReview]);
 
-  const reviewed = useCallback(async () => {
-    await Promise.all([
-      load(selectedMonth.current),
-      loadQueue(selectedMonth.current),
-    ]);
-  }, [load, loadQueue]);
+  const decide = async (entry: EditorialEntry, body: EntryDecisionBody) => {
+    const key = `${entry.id}:${entry.version}`;
+    sentDecisions.mark(key, true);
+    setSaving((prev) => new Set(prev).add(key));
+    let decided = false;
+    try {
+      const updated = await reviewEditorialEntry(entry.id, {
+        ...body,
+        version: entry.version,
+      });
+      decided = true;
+      setData(
+        (prev) =>
+          prev && {
+            ...prev,
+            items: prev.items.map((i) => (i.id === updated.id ? updated : i)),
+          },
+      );
+      toast.success(
+        body.decision === "rejected"
+          ? "Entry rejected"
+          : "Approved and booked in the bonus ledger",
+      );
+    } catch (err) {
+      toast.error(editorialErrorMessage(err));
+    }
+    setSaving((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    await load(selectedMonth.current);
+    if (!decided) sentDecisions.mark(key, false);
+  };
 
   const showMonth = (publishedOn: string) => {
     const target = publishedOn.slice(0, 7);
@@ -184,7 +215,7 @@ export default function EditorialPage() {
   }
 
   const current = data?.month === month ? data : null;
-  const reviewQueue = queue?.month === month ? queue.data : null;
+  const rates = queue?.month === month ? queue.data.rates : null;
   const shortMonth = editorialMonthLabel(month, true).split(" ")[0];
   const showMember = access.can_review;
   const actionProps = (entry: EditorialEntry) => ({
@@ -198,6 +229,27 @@ export default function EditorialPage() {
     onAskDelete: setConfirmId,
     onDelete: remove,
   });
+
+  const actions = (entry: EditorialEntry) => {
+    const key = `${entry.id}:${entry.version}`;
+    const isSaving = saving.has(key);
+    const decidable =
+      canReview &&
+      memberId !== null &&
+      entry.status === "pending" &&
+      entry.team_member_id !== memberId &&
+      (isSaving || !sentDecisions.sent.has(key));
+    return decidable ? (
+      <EntryDecision
+        entry={entry}
+        rates={rates}
+        saving={isSaving}
+        onDecide={decide}
+      />
+    ) : (
+      <EntryActions {...actionProps(entry)} />
+    );
+  };
 
   return (
     <div className="space-y-5" style={{ color: "var(--bz-text-1)" }}>
@@ -339,7 +391,7 @@ export default function EditorialPage() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
               style={CARD}
             >
-              <span>The pending approvals could not be loaded.</span>
+              <span>The bonus rates could not be loaded.</span>
               <button
                 type="button"
                 className={BTN_SECONDARY}
@@ -349,15 +401,6 @@ export default function EditorialPage() {
               </button>
             </div>
           )}
-          {access.can_review && reviewQueue && (
-            <PendingEditorialApprovals
-              queue={reviewQueue}
-              onReviewed={reviewed}
-              sent={sentDecisions}
-              hideWhenEmpty
-            />
-          )}
-
           {current.items.length === 0 ? (
             <p
               className="rounded-xl border p-8 text-center text-sm text-[var(--bz-text-2)]"
@@ -422,9 +465,7 @@ export default function EditorialPage() {
                         <td className="whitespace-nowrap px-3 py-3">
                           <EntryBonus entry={entry} />
                         </td>
-                        <td className="px-3 py-3">
-                          <EntryActions {...actionProps(entry)} />
-                        </td>
+                        <td className="px-3 py-3">{actions(entry)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -460,7 +501,7 @@ export default function EditorialPage() {
                       </span>
                       <ProofLink href={entry.proof_url} label="Open proof →" />
                     </div>
-                    <EntryActions {...actionProps(entry)} />
+                    {actions(entry)}
                   </li>
                 ))}
               </ul>
