@@ -391,7 +391,7 @@ export default function EditorialPage() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
               style={CARD}
             >
-              <span>The pending approvals could not be loaded.</span>
+              <span>The bonus rates could not be loaded.</span>
               <button
                 type="button"
                 className={BTN_SECONDARY}

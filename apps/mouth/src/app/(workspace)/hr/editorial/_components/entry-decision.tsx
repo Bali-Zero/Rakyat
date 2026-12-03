@@ -39,19 +39,27 @@ export function EntryDecision({
   const amountFor = (rate: number) =>
     typed === null ? rate : (parseIdr(typed) ?? rate);
 
+  // Rendered before the rates arrive (disabled), so nothing shifts under the cursor when they do.
   const approve = (
     decision: EditorialDecision,
-    rate: number,
+    rate: number | undefined,
     label: string,
     className: string,
   ) => (
     <button
       type="button"
       className={className}
-      disabled={disabled}
-      onClick={() => onDecide(entry, { decision, amount_idr: amountFor(rate) })}
+      disabled={disabled || rate === undefined}
+      onClick={() => {
+        if (rate !== undefined)
+          onDecide(entry, { decision, amount_idr: amountFor(rate) });
+      }}
     >
-      {saving ? "Saving…" : `${label} · ${shortIdr(amountFor(rate))}`}
+      {saving
+        ? "Saving…"
+        : rate === undefined
+          ? label
+          : `${label} · ${shortIdr(amountFor(rate))}`}
     </button>
   );
 
@@ -64,20 +72,19 @@ export function EntryDecision({
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="flex flex-wrap gap-2">
-        {rates &&
-          (article ? (
-            approve("approved", rates.article_approved, "Approve", BTN_PRIMARY)
-          ) : (
-            <>
-              {approve("good", rates.carousel_good, "Good", BTN_SECONDARY)}
-              {approve(
-                "excellent",
-                rates.carousel_excellent,
-                "Excellent",
-                BTN_PRIMARY,
-              )}
-            </>
-          ))}
+        {article ? (
+          approve("approved", rates?.article_approved, "Approve", BTN_PRIMARY)
+        ) : (
+          <>
+            {approve("good", rates?.carousel_good, "Good", BTN_SECONDARY)}
+            {approve(
+              "excellent",
+              rates?.carousel_excellent,
+              "Excellent",
+              BTN_PRIMARY,
+            )}
+          </>
+        )}
         <button
           type="button"
           className={BTN_DANGER}

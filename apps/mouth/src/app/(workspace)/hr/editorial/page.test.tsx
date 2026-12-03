@@ -443,8 +443,14 @@ describe("/hr/editorial", () => {
     render(<EditorialPage />);
     await table();
     expect(
-      await screen.findByText("The pending approvals could not be loaded."),
+      await screen.findByText("The bonus rates could not be loaded."),
     ).toBeInTheDocument();
+    // Without rates the approve button already holds its place, disabled: nothing shifts later.
+    const row = rowOf(await table(), "Pending piece");
+    const buttons = row.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.indexOf("Approve")).toBeLessThan(buttons.indexOf("Reject"));
+    expect(row.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(row.getByRole("button", { name: "Reject" })).toBeEnabled();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
