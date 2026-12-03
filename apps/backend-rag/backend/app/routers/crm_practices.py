@@ -4222,7 +4222,7 @@ async def _open_once(
         try:
             await join_case(conn, new_id, case_id, actor, viewer)
         except CaseRefused as refused:
-            # A case with no open member the caller can see is finished.
+            # A case with no open member of this client that the caller can see cannot be joined.
             # Open the service outside that case and leave the case as it is.
             if refused.code != "case_not_available":
                 raise _opening_refused(refused.code, refused.message) from refused
@@ -4260,8 +4260,8 @@ async def open_linked_service(
 ) -> dict[str, Any]:
     """Open a linked service from this practice with one click (admin, creator or assignee): a new
     practice of a type of the link's to-group, for the same client and assignee, in the source's case
-    and about its subject company when it has them. A case with no open member is not joined.
-    Two clicks yield one practice.
+    and about its subject company when it has them. A case with no open member of this client that
+    the caller can see is not joined: the service is opened outside it. Two clicks yield one practice.
 
     Nothing is pushed to the client unless ``notify_client`` is true and this request created the
     practice; the new practice is visible in the client's portal at once, as for every practice.
