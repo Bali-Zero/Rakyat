@@ -355,8 +355,10 @@ def rank_candidates(
             and company_words == bill_words
             and (not payer_prefix or not bill_prefix or payer_prefix == bill_prefix)
         )
-        statement_company = bool(sender) and confirmed_company(
-            sender, [inv.bill_to_company or inv.client_name]
+        # Without a separate bill-to company, the inbox already ranks the client's own
+        # name. The process reports a third-party payer only after reconciliation.
+        statement_company = bool(inv.bill_to_company) and confirmed_company(
+            sender, [inv.bill_to_company]
         )
         company_match = company_match or statement_company
         number_hit = bool(inv.invoice_number) and inv.invoice_number in _INVOICE_NUMBER.findall(

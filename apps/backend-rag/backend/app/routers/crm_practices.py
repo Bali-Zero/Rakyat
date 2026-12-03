@@ -1831,7 +1831,6 @@ async def get_practice(
                         assignee.member_id AS assignee_member_id, assignee.name AS assignee_name,
                         assignee.department AS assignee_department, assignee.color_index AS assignee_color_index,
                         c.full_name as client_name,
-                        c.client_type as case_client_type,
                         c.email as client_email,
                         c.phone as client_phone,
                         c.assigned_to as client_lead,

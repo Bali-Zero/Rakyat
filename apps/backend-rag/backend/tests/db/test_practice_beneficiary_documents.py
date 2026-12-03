@@ -127,14 +127,14 @@ async def test_company_payment_requires_a_live_unambiguous_invoice_allocation():
     try:
         await conn.execute("""
             CREATE TEMP TABLE bank_statements(id int);
-            CREATE TEMP TABLE clients(id int, full_name text);
+            CREATE TEMP TABLE clients(id int, full_name text, client_type text);
             CREATE TEMP TABLE companies(id int, company_name text);
-            CREATE TEMP TABLE practices(id int, invoice_company_id int);
+            CREATE TEMP TABLE practices(id int, invoice_company_id int, client_id int);
             CREATE TEMP TABLE invoices(id int,practice_id int,client_id int,invoice_number text);
             CREATE TEMP TABLE bank_transactions(id int,statement_id int,txn_date date,description text,direction text,amount_idr bigint);
             CREATE TEMP TABLE reconciliation_log(id int,bank_txn_id int,practice_id int,invoice_ids jsonb,amount_applied_idr bigint,reversal_of_id int,note text);
-            INSERT INTO clients VALUES(1,'PT EXAMPLE HOLDINGS');
-            INSERT INTO practices VALUES(2,NULL);
+            INSERT INTO clients VALUES(1,'PT EXAMPLE HOLDINGS','individual');
+            INSERT INTO practices VALUES(2,NULL,1);
             INSERT INTO bank_statements VALUES(1);
             INSERT INTO invoices VALUES(3,2,1,'INV-TEST');
             INSERT INTO bank_transactions VALUES(4,1,'2025-01-02','ATM Prima   TRF FR EXAMPLE HOLDINGS 000000000 BANK TEST','credit',110);
