@@ -1076,7 +1076,7 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
                 branch === "capital_market"
                 ? ptPmaCommitmentQuestionIds(facts)
                 : [];
-    return [
+    return Array.from(new Set([
       "sponsor_category",
       "investment_vehicle",
       // W-VO-Q: `el.e33c.world-figure-invitation` covers INVESTMENT only, so
@@ -1122,7 +1122,7 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
               : []),
           ]),
       "stay_days",
-    ];
+    ]));
   }
 
   // Second Home (owner ruling 3, 2026-09-06; comment corrected PR-D4d —
