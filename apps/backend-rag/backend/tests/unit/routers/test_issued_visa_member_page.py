@@ -1,9 +1,18 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
 from backend.services.crm import issued_visa_delivery as svc
 from backend.services.crm.issued_visa_member_page import MemberPage, matches_grant
+
+
+def test_non_ascii_check_digit_is_rejected_at_the_boundary():
+    _, page = fixture()
+    fields = page.model_dump()
+    fields["numbers_line"] = page.numbers_line[:42] + "\u0661" + page.numbers_line[43]
+    with pytest.raises(ValidationError):
+        MemberPage(**fields)
 
 
 def check(value):

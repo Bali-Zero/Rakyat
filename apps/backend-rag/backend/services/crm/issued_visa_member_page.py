@@ -8,11 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 class MemberPage(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    received_on: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
-    printed_birth: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    received_on: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    printed_birth: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     names_line: str = Field(pattern=r"^P[A-Z<][A-Z]{3}[A-Z<]{39}$")
     numbers_line: str = Field(
-        pattern=r"^[A-Z0-9<]{9}\d[A-Z<]{3}\d{7}[MFX<]\d{7}[A-Z0-9<]{14}[\d<]\d$"
+        pattern=r"^[A-Z0-9<]{9}[0-9][A-Z<]{3}[0-9]{7}[MFX<][0-9]{7}[A-Z0-9<]{14}[0-9<][0-9]$"
     )
 
 
