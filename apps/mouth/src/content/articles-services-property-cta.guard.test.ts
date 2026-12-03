@@ -17,6 +17,13 @@ const ARTICLES: [file: string, topic: string][] = [
   ["property/leasehold-vs-freehold.mdx", "Hak Milik"],
   ["property/land-certificates-indonesia-guide.mdx", "BPN"],
   ["property/villa-purchase-bali.mdx", "PPAT"],
+  // Five evergreen ownership and title guides (3 Dec 2026). Their topic word is
+  // one the card itself does not contain. No twin is pinned by a test.
+  ["property/land-ownership-indonesia.mdx", "Hak Pakai"],
+  ["property/buying-apartment-indonesia.mdx", "SHMSRS"],
+  ["property/property-notary-ppat-indonesia.mdx", "AJB"],
+  ["property/strata-title-explained.mdx", "PPJB"],
+  ["property/property-investment-guide.mdx", "Leasehold"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/property)";
