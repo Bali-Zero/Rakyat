@@ -12,7 +12,9 @@ async def corporate_payments(conn, practice: dict, beneficiaries: set[int]) -> l
     # A person who owns the process is already an established beneficiary. A
     # company-owned process needs an explicit, document-backed beneficiary.
     billed = practice.get("client_name") or ""
-    corporate_owner = bool(company_name_tokens(billed)[0])
+    corporate_owner = practice.get("case_client_type") == "company" or bool(
+        company_name_tokens(billed)[0]
+    )
     if corporate_owner and not beneficiaries.difference({practice["client_id"]}):
         return []
     if not practice.get("id") or not billed or practice.get("family_member_id"):

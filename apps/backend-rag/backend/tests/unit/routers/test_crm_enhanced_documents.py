@@ -2298,8 +2298,8 @@ async def test_client_documents_list_returns_stored_client_visible(mock_db_pool,
     from backend.app.routers.crm_enhanced_documents import get_client_documents
 
     rows = [
-        {"id": 1, "client_visible": True},
-        {"id": 2, "client_visible": False},
+        {"id": 1, "client_id": 1, "client_visible": True},
+        {"id": 2, "client_id": 1, "client_visible": False},
     ]
     mock_db_pool._mock_conn.fetch.side_effect = _db_honouring_projection(rows)
 
@@ -2313,6 +2313,7 @@ async def test_client_documents_list_returns_stored_client_visible(mock_db_pool,
         )
 
     assert {d["id"]: d["client_visible"] for d in result} == {1: True, 2: False}
+    assert {d["client_id"] for d in result} == {1}
 
 
 @pytest.mark.asyncio

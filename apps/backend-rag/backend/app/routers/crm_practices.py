@@ -1831,6 +1831,7 @@ async def get_practice(
                         assignee.member_id AS assignee_member_id, assignee.name AS assignee_name,
                         assignee.department AS assignee_department, assignee.color_index AS assignee_color_index,
                         c.full_name as client_name,
+                        c.client_type as case_client_type,
                         c.email as client_email,
                         c.phone as client_phone,
                         c.assigned_to as client_lead,
@@ -2736,6 +2737,23 @@ async def link_beneficiary_document(
             conn, practice_id, body.client_id, body.document_id, current_user["email"]
         )
     return {"document_id": body.document_id, "client_id": body.client_id, "practice_id": practice_id}
+
+
+@router.post("/{practice_id}/beneficiary-documents/{document_id}/withdraw", dependencies=[Depends(visible_process_target)])
+async def withdraw_beneficiary_document(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict:
+    """Withdraw this case's attestation while preserving the original personal file."""
+    if not is_crm_admin(current_user):
+        raise HTTPException(status_code=403, detail="Admin review required")
+    async with db_pool.acquire() as conn:
+        if not await supporting.available(conn):
+            raise HTTPException(status_code=503, detail="Beneficiary linking is not ready")
+        await supporting.withdraw_link(conn, practice_id, document_id, current_user["email"])
+    return {"practice_id": practice_id, "document_id": document_id}
 
 
 @router.post("/{practice_id}/documents/add", dependencies=[Depends(visible_process_target)])

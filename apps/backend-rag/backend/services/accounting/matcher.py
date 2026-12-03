@@ -125,6 +125,8 @@ class MatchCandidate:
     paid_idr: int = 0
     balance_idr: int = 0  # what is still owed: invoice amount - paid_idr
 
+    company_match: bool = False
+
     @property
     def fx_tolerance_idr(self) -> int:
         return fx_tolerance_idr(self.invoice_amount_idr)
@@ -272,6 +274,8 @@ def statement_sender(memo: str) -> str:
 
 def confirmed_company(sender: str, candidates: list[str]) -> bool:
     designator, words = company_name_tokens(sender)
+    if len(words) < 2 and not designator:
+        return False
     matches = set()
     for name in candidates:
         prefix, other = company_name_tokens(name or "")
@@ -400,6 +404,7 @@ def rank_candidates(
                 invoice_amount_idr=inv.amount_idr,
                 confidence=confidence,
                 reasons=reasons,
+                company_match=company_match,
                 amount_delta_idr=delta,
                 likely_withheld=withheld,
                 amount_relation=relation,

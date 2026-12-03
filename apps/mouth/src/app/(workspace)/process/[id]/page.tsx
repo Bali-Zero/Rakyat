@@ -1456,7 +1456,15 @@ function StaffProcessDetail({
           practice={practice}
           refresh={async () => {
             const updated = await readPractice(caseId, identity);
-            setPractice((previous) => previous?.id === updated.id ? updated : previous);
+            setPractice((previous) =>
+              previous?.id === updated.id
+                ? {
+                    ...previous,
+                    beneficiary_documents: updated.beneficiary_documents,
+                    confirmed_company_payments: updated.confirmed_company_payments,
+                  }
+                : previous,
+            );
           }}
         />
       )}

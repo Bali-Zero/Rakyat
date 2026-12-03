@@ -79,6 +79,31 @@ export function BeneficiaryDocuments({
     }
   }
 
+  async function withdraw(documentId: number) {
+    if (
+      busy ||
+      !window.confirm(
+        "Remove this link from the process? The original stays in the beneficiary’s dossier.",
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.post(
+        `/api/crm/practices/${practice.id}/beneficiary-documents/${documentId}/withdraw`,
+        {},
+      );
+      await refresh();
+    } catch {
+      setError(
+        "Could not verify the removal. Reload the process to check its documents.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className={styles.sideCard}>
       <h3>Beneficiary documents</h3>
@@ -92,7 +117,15 @@ export function BeneficiaryDocuments({
             rel="noopener noreferrer"
           >
             {d.document_name}
-          </a>
+          </a>{" "}
+          <button
+            type="button"
+            className={styles.textButton}
+            disabled={busy}
+            onClick={() => void withdraw(d.document_id)}
+          >
+            Remove link
+          </button>
         </p>
       ))}
       {practice.confirmed_company_payments?.map((p) => (

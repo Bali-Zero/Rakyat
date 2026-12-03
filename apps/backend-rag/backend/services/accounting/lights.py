@@ -119,10 +119,7 @@ def classify_transfer(
         and not open_s
         and (
             len(rec_s) == 1
-            or (
-                not is_permata_transfer(payer_memo)
-                and not any("payer matches the company on the invoice" in c.reasons for c in rec_s)
-            )
+            or (not is_permata_transfer(payer_memo) and not any(c.company_match for c in rec_s))
         )
     ):
         light = RECORDED

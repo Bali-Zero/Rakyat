@@ -18,6 +18,7 @@ from backend.services.crm.practice_supporting_documents import (
     available,
     link_personal_document,
     personal_documents,
+    withdraw_link,
 )
 
 
@@ -31,6 +32,8 @@ def test_sender_must_be_in_the_statement_header():
     assert confirmed_company("EXAMPLE HOLDINGS", ["PT. Example Holdings"])
     assert not confirmed_company("CV EXAMPLE HOLDINGS", ["PT Example Holdings"])
     assert not confirmed_company("EXAMPLE", ["PT Example Holdings"])
+    assert not confirmed_company("EXAMPLE", ["PT Example"])
+    assert confirmed_company("PT EXAMPLE", ["PT Example"])
     assert not confirmed_company("EXAMPLE HOLDINGS", ["PT Example Holdings", "CV Example Holdings"])
 
 
@@ -49,12 +52,12 @@ async def test_link_exact_reviewed_file_without_changing_billing_or_workflow():
             dsn, server_settings={"search_path": schema}, min_size=1, max_size=3
         )
         await pool.execute("""
-            CREATE TABLE clients(id int PRIMARY KEY,full_name text,deleted_at timestamptz);
+            CREATE TABLE clients(id int PRIMARY KEY,full_name text,deleted_at timestamptz,client_type text);
             CREATE TABLE documents(id int PRIMARY KEY,client_id int,file_name text,file_id text,deleted_at timestamptz,
               is_archived bool,status text,family_member_id int,document_category text);
             CREATE TABLE practices(id int PRIMARY KEY,status text,payment_status text,documents jsonb);
             INSERT INTO practices VALUES(3,'on_process','partial','{"invoice":{"ref":"TEST"}}');
-            INSERT INTO clients VALUES(2,'TEST HOLDER',NULL),(9,'OTHER HOLDER',NULL);
+            INSERT INTO clients VALUES(2,'TEST HOLDER',NULL,'individual'),(9,'OTHER HOLDER',NULL,'individual');
             INSERT INTO documents VALUES(4,2,'Permit','private-file',NULL,FALSE,'received',NULL,'immigration');
         """)
         migration = (
@@ -91,6 +94,20 @@ async def test_link_exact_reviewed_file_without_changing_billing_or_workflow():
             await attach(9)
         await pool.execute("UPDATE documents SET client_id=2,file_id='other-file'")
         assert not await personal_documents(pool, 3)
+        with pytest.raises(HTTPException):
+            await attach(2)
+        await pool.execute("UPDATE documents SET file_id='private-file'")
+        assert len(await personal_documents(pool, 3)) == 1
+        await pool.execute("UPDATE clients SET client_type='company' WHERE id=2")
+        assert not await personal_documents(pool, 3)
+        await pool.execute("UPDATE clients SET client_type='individual' WHERE id=2")
+        await withdraw_link(pool, 3, 4, "test admin")
+        await withdraw_link(pool, 3, 4, "later caller")
+        assert not await personal_documents(pool, 3)
+        assert (
+            await pool.fetchval("SELECT withdrawn_by FROM practice_beneficiary_documents")
+            == "test admin"
+        )
         with pytest.raises(HTTPException):
             await attach(2)
     finally:

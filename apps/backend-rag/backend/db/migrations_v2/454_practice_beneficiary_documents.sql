@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS practice_beneficiary_documents (
     file_id TEXT NOT NULL CHECK (file_id <> ''),
     reviewed_by TEXT NOT NULL,
     reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    withdrawn_at TIMESTAMPTZ,
+    withdrawn_by TEXT,
+    CHECK ((withdrawn_at IS NULL) = (withdrawn_by IS NULL)),
     PRIMARY KEY (practice_id, document_id)
 );
 
@@ -19,7 +22,7 @@ END $$;
 
 -- === ROLLBACK ===
 -- Keep existing audit evidence when rolling back an application release.
-LOCK TABLE practice_beneficiary_documents IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE practice_beneficiary_documents IN ACCESS EXCLUSIVE MODE NOWAIT;
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM practice_beneficiary_documents) THEN
