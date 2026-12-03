@@ -75,41 +75,49 @@ canonicalUrl: "https://balizero.com/property/buying-apartment-indonesia"
 ogImage: "/static/insights/property/apartment.jpg"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "1f62503e3945705a2f6ba293945cbf5cbbfa225a8ed46943bcd09ad6e095557a"
+source_sha256: "2333c8c7c006f7d2af50618c7957a0d9c113f34d51cdb24f4717bb6a9b5922bc"
 ---
 
-# Acquisto di un Appartamento in Indonesia nel 2026: Guida per gli Stranieri
+import {
+  JourneyMap,
+  ComparisonTable,
+  Checklist,
+  InfoCard,
+  Calculator,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Gli appartamenti (condomini) offrono uno dei percorsi legali più chiari per gli stranieri per possedere proprietà in Indonesia. Ecco la tua guida completa.
+# Acquistare un Appartamento in Indonesia nel 2026: Guida per Stranieri
+
+Gli appartamenti (condomini) offrono uno dei percorsi legali più chiari per gli stranieri che desiderano possedere immobili in Indonesia. Ecco la guida completa.
 
 ## Gli Stranieri Possono Acquistare Appartamenti?
 
-<InfoCard variant="note" title="Sì, con Requisiti">
+<InfoCard variant="note" title="Yes, With Requirements">
 
-  Gli stranieri possono possedere appartamenti in Indonesia a determinate
-  condizioni: - Devono avere un **KITAS o KITAP** valido - La proprietà deve
-  soddisfare i **requisiti di prezzo minimo** - Deve trovarsi in un edificio con
-  **titolo di proprietà per strati** approvato per la proprietà straniera - La
-  proprietà avviene tramite **Hak Milik Satuan Rumah Susun** (HMSRS) o **Hak
-  Pakai** a strati
+  Gli stranieri possono possedere appartamenti in Indonesia a determinate condizioni: - Devono
+  avere un **KITAS o KITAP** valido - L'immobile deve soddisfare i requisiti di
+  **prezzo minimo** - Deve trovarsi in un edificio con **strata title** approvato per la
+  proprietà straniera - La proprietà avviene tramite **Hak Milik Satuan Rumah Susun** (HMSRS) o
+  **Hak Pakai** strata
 </InfoCard>
 
 ---
 
-## Proprietà con Titolo di Proprietà per Strati
+## Proprietà con Strata Title
 
 Quando acquisti un appartamento, ottieni:
 
-### Ciò che Possiedi
+### Cosa Possiedi
 
-- **L'unità**: Il tuo spazio abitativo specifico
-- **Quota di proprietà comune**: Proprietà proporzionale delle strutture condivise
-- **Diritti di appartenenza**: Nell'amministrazione dell'edificio (P3SRS)
+- **L'unità**: Il tuo specifico spazio abitativo
+- **Quota delle parti comuni**: Proprietà proporzionale delle strutture condivise
+- **Diritti di appartenenza**: Nella gestione dell'edificio (P3SRS)
 
-### Proprietà Comune Include
+### Le Parti Comuni Comprendono
 
-- Terreno su cui sorge l'edificio
-- Struttura e tetto
+- Il terreno su cui sorge l'edificio
+- La struttura e il tetto
 - Corridoi e hall
 - Piscine e palestre
 - Strutture di parcheggio
@@ -119,56 +127,56 @@ Quando acquisti un appartamento, ottieni:
 
 ## Requisiti di Prezzo Minimo
 
-Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
+Il Regolamento Governativo stabilisce valori minimi per l'acquisto da parte di stranieri:
 
 <ComparisonTable
-  title="Prezzi Minimi degli Appartamenti"
-  description="Per località (a partire dal 2026)"
+  title="Minimum Apartment Prices"
+  description="By location (as of 2026)"
   items={[
     {
       name: "Jakarta",
-      subtitle: "Capitale",
+      subtitle: "Capital city",
       values: {
-        Apartment: "IDR 3 miliardi",
-        House: "IDR 5 miliardi",
-        Notes: "Prezzi premium",
+        Apartment: "IDR 3 billion",
+        House: "IDR 5 billion",
+        Notes: "Premium prices",
       },
     },
     {
       name: "Bali",
-      subtitle: "Destinazione turistica",
+      subtitle: "Tourist destination",
       values: {
-        Apartment: "IDR 2 miliardi",
-        House: "IDR 5 miliardi",
-        Notes: "Alta domanda",
+        Apartment: "IDR 2 billion",
+        House: "IDR 5 billion",
+        Notes: "High demand",
       },
       highlight: true,
     },
     {
-      name: "Altre Città Maggiori",
-      subtitle: "Surabaya, Bandung, ecc.",
+      name: "Other Major Cities",
+      subtitle: "Surabaya, Bandung, etc.",
       values: {
-        Apartment: "IDR 1-2 miliardi",
-        House: "IDR 3-5 miliardi",
-        Notes: "Varia a seconda della città",
+        Apartment: "IDR 1-2 billion",
+        House: "IDR 3-5 billion",
+        Notes: "Varies by city",
       },
     },
     {
-      name: "Altre Aree",
-      subtitle: "Città più piccole",
+      name: "Other Areas",
+      subtitle: "Smaller cities",
       values: {
-        Apartment: "IDR 500M-1 miliardo",
-        House: "IDR 2-3 miliardi",
-        Notes: "Soglie inferiori",
+        Apartment: "IDR 500M-1 billion",
+        House: "IDR 2-3 billion",
+        Notes: "Lower thresholds",
       },
     },
   ]}
 />
 
-<InfoCard variant="warning" title="Verifica i Prezzi Minimi Attuali">
+<InfoCard variant="warning" title="Verify Current Minimums">
 
-  I prezzi minimi sono stabiliti dal governo locale e possono cambiare. Verifica
-  sempre i requisiti attuali per la tua località specifica prima dell'acquisto.
+  I prezzi minimi sono stabiliti dal governo locale e possono cambiare. Verifica sempre
+  i requisiti vigenti per la tua specifica località prima dell'acquisto.
 </InfoCard>
 
 ---
@@ -176,93 +184,93 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
 ## Processo di Acquisto
 
 <JourneyMap
-  title="Percorso di Acquisto dell'Appartamento"
-  description="Dalla ricerca alla proprietà"
-  estimatedTotal="2-4 mesi"
+  title="Apartment Buying Journey"
+  description="From search to ownership"
+  estimatedTotal="2-4 months"
   steps={[
     {
       id: "search",
-      title: "Ricerca e Selezione",
-      description: "Trova l'appartamento giusto",
-      duration: "1-4 settimane",
-      status: "richiesto",
+      title: "Search & Select",
+      description: "Find the right apartment",
+      duration: "1-4 weeks",
+      status: "required",
       tips: [
-        "Verifica che l'edificio consenta la proprietà straniera",
-        "Controlla se il prezzo minimo è stato raggiunto",
-        "Visita più proprietà",
-        "Ricerca la reputazione dello sviluppatore",
+        "Verify building allows foreign ownership",
+        "Check minimum price met",
+        "Visit multiple properties",
+        "Research developer reputation",
       ],
     },
     {
       id: "eligibility",
-      title: "Conferma dell'Idoneità",
-      description: "Verifica la tua qualificazione",
-      duration: "1 settimana",
-      status: "richiesto",
+      title: "Confirm Eligibility",
+      description: "Verify your qualification",
+      duration: "1 week",
+      status: "required",
       tips: [
-        "KITAS o KITAP valido",
-        "La proprietà soddisfa il valore minimo",
-        "L'edificio è approvato a strati",
+        "Valid KITAS or KITAP",
+        "Property meets minimum value",
+        "Building is approved strata",
       ],
     },
     {
       id: "reservation",
-      title: "Prenotazione",
-      description: "Assicura l'unità",
-      duration: "1-2 settimane",
-      status: "richiesto",
+      title: "Reservation",
+      description: "Secure the unit",
+      duration: "1-2 weeks",
+      status: "required",
       tips: [
-        "Paga la caparra",
-        "Firma l'accordo di prenotazione",
-        "Esegui la due diligence",
+        "Pay booking fee",
+        "Sign reservation agreement",
+        "Conduct due diligence",
       ],
     },
     {
       id: "sale-agreement",
-      title: "Contratto di Vendita (PPJB)",
-      description: "Contratto di acquisto vincolante",
-      duration: "2-4 settimane",
-      status: "richiesto",
+      title: "Sale Agreement (PPJB)",
+      description: "Binding purchase contract",
+      duration: "2-4 weeks",
+      status: "required",
       tips: [
-        "Rivedi con un avvocato",
-        "Accorda un programma di pagamento",
-        "Specifica i termini di consegna",
+        "Review with lawyer",
+        "Agree payment schedule",
+        "Specify handover terms",
       ],
     },
     {
       id: "payment",
-      title: "Completamento del Pagamento",
-      description: "Paga il prezzo pieno",
-      duration: "Secondo l'accordo",
-      status: "richiesto",
+      title: "Complete Payment",
+      description: "Pay full price",
+      duration: "Per agreement",
+      status: "required",
       tips: [
-        "Bonifico bancario al venditore",
-        "Conserva tutte le ricevute",
-        "Potrebbero essere pagamenti scaglionati",
+        "Bank transfer to seller",
+        "Keep all receipts",
+        "May be staged payments",
       ],
     },
     {
       id: "transfer",
-      title: "Trasferimento del Titolo (AJB)",
-      description: "Trasferimento ufficiale presso il notaio",
-      duration: "1-2 settimane",
-      status: "richiesto",
+      title: "Title Transfer (AJB)",
+      description: "Official transfer at notary",
+      duration: "1-2 weeks",
+      status: "required",
       tips: [
-        "Firma davanti al PPAT/Notaio",
-        "Paga le tasse di trasferimento",
-        "Ottieni l'atto firmato",
+        "Sign before PPAT/Notary",
+        "Pay transfer taxes",
+        "Get signed deed",
       ],
     },
     {
       id: "registration",
-      title: "Registrazione BPN",
-      description: "Registra la proprietà",
-      duration: "2-4 settimane",
-      status: "finale",
+      title: "BPN Registration",
+      description: "Register ownership",
+      duration: "2-4 weeks",
+      status: "final",
       tips: [
-        "Invia all'Ufficio del Catasto",
-        "Certificato emesso a tuo nome",
-        "Conserva l'originale al sicuro",
+        "Submit to Land Office",
+        "Certificate issued in your name",
+        "Keep original safe",
       ],
     },
   ]}
@@ -273,57 +281,57 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
 ## Documenti Necessari
 
 <Checklist
-  title="Documenti per l'Acquisto di un Appartamento"
-  description="Cosa ti serve per acquistare"
+  title="Apartment Purchase Documents"
+  description="What you need to buy"
   persistKey="apartment-docs-checklist"
   items={[
     {
       id: "passport",
-      label: "Passaporto (originale + copia)",
-      description: "Passaporto valido",
+      label: "Passport (original + copy)",
+      description: "Valid passport",
       required: true,
-      category: "identità",
+      category: "identity",
     },
     {
       id: "kitas",
-      label: "KITAS o KITAP",
-      description: "Permesso di soggiorno valido",
+      label: "KITAS or KITAP",
+      description: "Valid residence permit",
       required: true,
-      category: "identità",
+      category: "identity",
     },
     {
       id: "npwp",
-      label: "NPWP personale",
-      description: "Numero di identificazione fiscale indonesiano",
+      label: "Personal NPWP",
+      description: "Indonesian tax number",
       required: true,
-      category: "tasse",
+      category: "tax",
     },
     {
       id: "address",
-      label: "Prova di residenza",
-      description: "Lettera di domicilio o simile",
+      label: "Proof of address",
+      description: "Domicile letter or similar",
       required: true,
-      category: "identità",
+      category: "identity",
     },
     {
       id: "photos",
-      label: "Foto del passaporto",
-      description: "Foto recenti per i moduli",
+      label: "Passport photos",
+      description: "Recent photos for forms",
       required: true,
-      category: "identità",
+      category: "identity",
     },
     {
       id: "funds",
-      label: "Prova di fondi",
-      description: "Estratti conto bancari",
+      label: "Proof of funds",
+      description: "Bank statements",
       required: false,
-      category: "finanziario",
+      category: "financial",
     },
   ]}
   categories={[
-    { id: "identity", label: "Identità", color: "blue" },
-    { id: "tax", label: "Tasse", color: "green" },
-    { id: "financial", label: "Finanziario", color: "amber" },
+    { id: "identity", label: "Identity", color: "blue" },
+    { id: "tax", label: "Tax", color: "green" },
+    { id: "financial", label: "Financial", color: "amber" },
   ]}
   showProgress={true}
 />
@@ -333,12 +341,12 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
 ## Ripartizione dei Costi
 
 <Calculator
-  title="Costi di Acquisto dell'Appartamento"
-  description="Calcola i costi totali di acquisto"
+  title="Apartment Purchase Costs"
+  description="Calculate total buying costs"
   fields={[
     {
       id: "price",
-      label: "Prezzo di Acquisto (IDR)",
+      label: "Purchase Price (IDR)",
       type: "number",
       defaultValue: 3000000000,
       min: 500000000,
@@ -349,27 +357,27 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
   calculateResult={(values) => {
     const price = Number(values.price);
 
-    // Costi di trasferimento
-    const bphtb = price * 0.05; // Tassa di trasferimento dell'acquirente
-    const notary = price * 0.01; // Tasse notarili (circa)
-    const registration = 1000000; // Registrazione BPN
+    // Transfer costs
+    const bphtb = price * 0.05; // Buyer transfer tax
+    const notary = price * 0.01; // Notary fees (approx)
+    const registration = 1000000; // BPN registration
 
-    // Il venditore paga, ma influisce sulla negoziazione
-    const pph = price * 0.025; // Tassa sul reddito del venditore
+    // Seller pays, but affects negotiation
+    const pph = price * 0.025; // Seller income tax
 
     const totalBuyerCosts = price + bphtb + notary + registration;
 
     return {
       total: totalBuyerCosts,
       breakdown: [
-        { label: "Prezzo di Acquisto", amount: price },
-        { label: "BPHTB (tassa di trasferimento del 5%)", amount: bphtb },
-        { label: "Tasse Notarili (~1%)", amount: notary },
-        { label: "Registrazione BPN", amount: registration },
-        { label: "Costo Totale", amount: totalBuyerCosts }
+        { label: "Purchase Price", amount: price },
+        { label: "BPHTB (5% transfer tax)", amount: bphtb },
+        { label: "Notary Fees (~1%)", amount: notary },
+        { label: "BPN Registration", amount: registration },
+        { label: "Total Cost", amount: totalBuyerCosts }
       ],
       currency: "IDR",
-      note: `Il venditore paga anche PPh ${(pph / 1000000).toFixed(0)}M (2.5%)`
+      note: `Seller also pays PPh ${(pph / 1000000).toFixed(0)}M (2.5%)`
     };
 
 }}
@@ -377,95 +385,94 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
 
 ---
 
-## Cosa Controllare
+## Cosa Verificare
 
-### Due Diligence sull'Edificio
+### Due Diligence dell'Edificio
 
-- Track record dello sviluppatore
+- Storico dello sviluppatore
 - Stato di completamento dell'edificio
-- Titolo di proprietà per strati emesso/in sospeso
+- Strata title emesso/in attesa
 - Qualità della società di gestione
 - Proprietà straniera consentita
 
-### Due Diligence sull'Unità
+### Due Diligence dell'Unità
 
 - Stato del titolo (SHMSRS emesso)
 - Eventuali gravami
-- Condizioni di consegna
-- Inclusione (arredamento, ecc.)
+- Condizioni alla consegna
+- Elementi inclusi (mobili, ecc.)
 
-<InfoCard variant="tip" title="Nuovo vs Resale">
+<InfoCard variant="tip" title="New vs Resale">
 
-  **Nuovo dallo sviluppatore**: Potrebbe ottenere il titolo di proprietà per
-  strati in seguito (prima PPJB) **Resale**: Dovrebbe avere il titolo di
-  proprietà per strati pronto per il trasferimento
+  **Nuovo dallo sviluppatore**: Potrebbe ottenere lo strata title successivamente (prima PPJB) **Rivendita**:
+  Dovrebbe avere lo strata title pronto per il trasferimento
 </InfoCard>
 
 ---
 
-## Costi Correnti
+## Costi Ricorrenti
 
-### Tariffe Mensili/Annue
+### Spese Mensili/Annuali
 
-| Costo                       | Intervallo Tipico        | Note                                  |
-| --------------------------- | ------------------------ | ------------------------------------- |
-| Tariffa di servizio         | IDR 50-100k/mq/mese      | Manutenzione dell'edificio            |
-| Fondo di ammortamento       | IDR 10-30k/mq/mese       | Riserva per le principali riparazioni |
-| PBB (tassa sulla proprietà) | 0.1-0.3% del valore/anno | Tassa annuale                         |
-| Assicurazione               | Varia                    | Contenuti personali                   |
+| Costo               | Intervallo tipico       | Note                  |
+| ------------------- | ----------------------- | --------------------- |
+| Spese di servizio   | IDR 50-100k/mq/mese     | Manutenzione edificio |
+| Fondo di riserva    | IDR 10-30k/mq/mese      | Riserva per riparazioni importanti |
+| PBB (imposta immobiliare) | 0.1-0.3% del valore/anno | Imposta annuale |
+| Assicurazione       | Varia                   | Beni personali        |
 
-### Se si Affitta
+### In Caso di Locazione
 
-- Tassa sul reddito da locazione: 10% del reddito lordo
-- Commissioni di gestione: 10-20% del canone di locazione
+- Imposta sul reddito da locazione: 10% del canone lordo
+- Spese di gestione: 10-20% del canone
 
 ---
 
 ## Tipi di Appartamento
 
 <ComparisonTable
-  title="Categorie di Appartamento"
-  description="Opzioni per acquirenti stranieri"
+  title="Apartment Categories"
+  description="Options for foreign buyers"
   items={[
     {
       name: "Luxury High-Rise",
-      subtitle: "Edifici premium",
+      subtitle: "Premium buildings",
       values: {
-        "Intervallo di Prezzo": "IDR 3-20B+",
-        "Accesso Straniero": "Sì",
-        Facilities: "Servizi completi",
-        Rental: "Buono per aziende",
+        "Price Range": "IDR 3-20B+",
+        "Foreign Access": "Yes",
+        Facilities: "Full amenities",
+        Rental: "Good corporate",
       },
       highlight: true,
     },
     {
       name: "Mid-Range",
-      subtitle: "Appartamenti standard",
+      subtitle: "Standard apartments",
       values: {
-        "Intervallo di Prezzo": "IDR 1-3B",
-        "Accesso Straniero": "Controlla i minimi",
-        Facilities: "Base-buono",
-        Rental: "Mercato locale",
+        "Price Range": "IDR 1-3B",
+        "Foreign Access": "Check minimums",
+        Facilities: "Basic-good",
+        Rental: "Local market",
       },
     },
     {
       name: "Serviced Apartment",
-      subtitle: "Servizio tipo hotel",
+      subtitle: "Hotel-like service",
       values: {
-        "Intervallo di Prezzo": "IDR 2-10B",
-        "Accesso Straniero": "Sì",
-        Facilities: "Servizio completo",
-        Rental: "Alto rendimento",
+        "Price Range": "IDR 2-10B",
+        "Foreign Access": "Yes",
+        Facilities: "Full service",
+        Rental: "High yield",
       },
     },
     {
       name: "Condotel",
-      subtitle: "Ibrido condo-hotel",
+      subtitle: "Condo-hotel hybrid",
       values: {
-        "Intervallo di Prezzo": "IDR 1-5B",
-        "Accesso Straniero": "Controlla le regole",
-        Facilities: "Livello hotel",
-        Rental: "Gestione della piscina",
+        "Price Range": "IDR 1-5B",
+        "Foreign Access": "Check rules",
+        Facilities: "Hotel level",
+        Rental: "Pool management",
       },
     },
   ]}
@@ -473,16 +480,22 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
 
 ---
 
-## Domande Frequenti
+<InfoCard variant="tip" title="Want the apartment title checked before you sign?">
+
+Le verifiche del titolo, le strutture di proprietà straniera e la consulenza per l'acquisto rientrano nei nostri servizi immobiliari. [Scopri il nostro servizio immobiliare](/services/property).
+
+</InfoCard>
+
+## Domande Comuni
 
 <AskZantara
-  context="Acquisto appartamento Indonesia, proprietà di condo straniera, titolo per strati, HMSRS"
-  placeholder="Chiedi informazioni sull'acquisto di appartamenti..."
+  context="Buy apartment Indonesia, condo foreign ownership, strata title, HMSRS"
+  placeholder="Ask about buying apartments..."
   suggestedQuestions={[
-    "Posso ottenere un mutuo come straniero?",
-    "Cosa succede se scade il mio KITAS?",
-    "Posso affittare il mio appartamento?",
-    "Come posso venderlo in seguito?",
+    "Can I get a mortgage as a foreigner?",
+    "What if my KITAS expires?",
+    "Can I rent out my apartment?",
+    "How do I sell later?",
   ]}
 />
 
@@ -490,7 +503,7 @@ Il Regolamento Governativo stabilisce valori minimi per gli acquisti esteri:
 
 ## Articoli Correlati
 
-- [Guida all'Investimento Immobiliare](/insights/property/property-investment-guide)
-- [Titolo per Strati Spiegato](/insights/property/strata-title-explained)
+- [Guida agli Investimenti Immobiliari](/insights/property/property-investment-guide)
+- [Spiegazione dello Strata Title](/insights/property/strata-title-explained)
 - [Proprietà Terriera in Indonesia](/insights/property/land-ownership-indonesia)
-- [Tassa sul Reddito da Locazione](/insights/property/rental-income-tax)
+- [Imposta sul Reddito da Locazione](/insights/property/rental-income-tax)
