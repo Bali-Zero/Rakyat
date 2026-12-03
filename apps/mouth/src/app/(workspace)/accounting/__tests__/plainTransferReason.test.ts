@@ -20,6 +20,10 @@ it.each([
   ],
   ["payer name ~ client", "Same name as the payer"],
   [
+    "payer paid for this client before",
+    "This payer paid for this client before",
+  ],
+  [
     "invoice issued after the bank transfer",
     "Invoice issued after the transfer",
   ],
