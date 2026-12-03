@@ -9,6 +9,7 @@ import {
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
+import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
 import fs from "fs";
 import path from "path";
@@ -222,6 +223,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       error instanceof Error ? error : new Error(String(error)),
     );
   }
+
+  // 8. Video briefing pages (/v/[slug]) — static manifest catalog
+  const videoShortPages = getAllVideoShorts().map((short) => ({
+    url: `${baseUrl}/v/${short.slug}`,
+  }));
+  routes.push(...videoShortPages);
 
   return routes;
 }
