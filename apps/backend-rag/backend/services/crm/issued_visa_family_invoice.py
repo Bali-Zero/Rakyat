@@ -1,0 +1,176 @@
+"""Validate a registered dependent's named service invoice for dossier-only filing."""
+
+import asyncio
+import hashlib
+import re
+from datetime import date
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.services.crm.issued_visa_fields import normalized as normalize
+
+
+class FamilyInvoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    invoice_id: int = Field(gt=0)
+    subject_id: int = Field(gt=0)
+    invoice_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    page_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def names_on_invoice(data, number, principal, member, visa_type):
+    """Both complete names must be separate beneficiaries of the same typed service."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
+
+    try:
+        pdf = PdfReader(BytesIO(data))
+        if pdf.is_encrypted or len(pdf.pages) != 1:
+            return False
+        lines = [
+            normalize(s) for s in (pdf.pages[0].extract_text() or "").splitlines() if s.strip()
+        ]
+    except (ValueError, PdfReadError):
+        return False
+    if (
+        not lines
+        or lines[0] != "INVOICE"
+        or lines.count(normalize(number)) != 1
+        or lines.count("BILL TO") != 1
+        or lines.count("DESCRIPTION") != 1
+        or not principal
+        or not member
+        or principal == member
+    ):
+        return False
+    bill_to = lines.index("BILL TO") + 1
+    if lines[bill_to : bill_to + 1] != [principal]:
+        return False
+    sections = [
+        i
+        for i, s in enumerate(lines)
+        if re.fullmatch(r"APPLICATION " + re.escape(visa_type) + r" [A-Z ]*VISA(?: - [A-Z ]+)?", s)
+    ]
+    if len(sections) != 1 or sections[0] <= lines.index("DESCRIPTION"):
+        return False
+    names = []
+    for s in lines[sections[0] + 1 :]:
+        if not s.startswith("- "):
+            break
+        names.append(s[2:])
+    return len(names) == 2 and set(names) == {principal, member}
+
+
+async def verified_family_invoice(conn, drive, req, grant, target, people, possible):
+    from backend.services.crm.issued_visa_delivery import calendar, compatible, evidence_metadata
+
+    claim = req.family_invoice
+    owner = (req.client_id, req.family_member_id)
+    if (
+        not owner[1]
+        or possible != {owner}
+        or req.action != "archive_only"
+        or req.practice_id is not None
+        or target["passport"]
+        or target["scan"]
+        or normalize(target["name"]) != grant["name"]
+        or any(
+            calendar(target[k]) != date.fromisoformat(grant["birth_date"])
+            for k in ("dob", "dob2")
+            if target[k]
+        )
+        or (
+            target["passport_expiry"]
+            and str(target["passport_expiry"]) != grant.get("passport_expiry")
+        )
+    ):
+        return False
+    principal = next((p for p in people if (p["cid"], p["fid"]) == (owner[0], None)), None)
+    if not principal:
+        return False
+    subs = await conn.fetch(
+        """SELECT s.id,s.display_name,s.date_of_birth,
+                EXISTS (SELECT 1 FROM related_subject_documents d WHERE d.subject_id=s.id
+                            AND d.doc_type='passport' AND d.sha256=$3) AS matches_original,
+                EXISTS(SELECT 1 FROM related_subject_link_reviews r WHERE r.subject_id=s.id
+                          AND (r.client_id<>$1 OR r.decision NOT IN ('confirmed'))) AS disputed,
+                EXISTS(SELECT 1 FROM related_subject_links l WHERE l.subject_id=s.id AND l.client_id<>$1) AS another_household
+                FROM related_subject_identifiers i JOIN related_subjects s ON s.id=i.subject_id
+                WHERE i.id_type='passport' AND i.id_norm=$2 AND s.kind='person' AND s.merged_into IS NULL""",
+        req.client_id,
+        grant["passport"],
+        claim.page_sha256,
+    )
+    if (
+        len(subs) != 1
+        or subs[0]["id"] != claim.subject_id
+        or not subs[0]["matches_original"]
+        or subs[0]["disputed"]
+        or subs[0]["another_household"]
+        or normalize(subs[0]["display_name"]) != grant["name"]
+        or calendar(subs[0]["date_of_birth"]) != date.fromisoformat(grant["birth_date"])
+    ):
+        return False
+    records = await conn.fetch(
+        """SELECT i.id, i.invoice_number, i.drive_file_id, i.practice_id, pt.code, c.google_drive_folder_id AS root_id
+              FROM invoices i JOIN practices p ON p.id=i.practice_id AND p.client_id=i.client_id
+              JOIN practice_types pt ON pt.id=p.practice_type_id JOIN clients c ON c.id=p.client_id AND c.deleted_at IS NULL
+              JOIN client_family_members f ON f.id=$2 AND f.client_id=p.client_id
+              WHERE p.client_id=$1 AND p.family_member_id IS NULL AND p.status<>'cancelled'
+              AND p.documents->'invoice'->>'invoice_drive_id'=i.drive_file_id
+              AND p.documents->'invoice'->>'invoice_number'=i.invoice_number
+              AND (f.created_at AT TIME ZONE 'Asia/Makassar')::date <= $3::date
+              AND (i.generated_at AT TIME ZONE 'Asia/Makassar')::date <= $3::date
+              AND (p.created_at AT TIME ZONE 'Asia/Makassar')::date <= $3::date ORDER BY i.id LIMIT 17""",
+        *owner,
+        date.fromisoformat(grant["issue_date"]),
+    )
+    if len(records) > 16:
+        return False
+    matches = []
+    for row in records:
+        if not compatible(row["code"], grant["visa_type"]):
+            continue
+        fid = row["drive_file_id"]
+        meta = await evidence_metadata(drive, fid)
+        if (
+            meta.get("trashed") is not False
+            or meta.get("mimeType") != "application/pdf"
+            or not 0 < int(meta.get("size") or 0) <= 16 * 1024 * 1024
+        ):
+            return False
+        root = row["root_id"]
+        parents = meta.get("parents") or []
+        if (
+            not root
+            or len(parents) != 1
+            or not any(
+                owner.get("emailAddress", "").lower().endswith("@balizero.com")
+                for owner in meta.get("owners", [])
+            )
+        ):
+            return False
+        if parents != [root]:
+            folder = await evidence_metadata(drive, parents[0])
+            if (
+                folder.get("trashed") is not False
+                or folder.get("parents") != [root]
+                or folder.get("mimeType") != "application/vnd.google-apps.folder"
+            ):
+                return False
+        data = await drive.download_file_content(fid)
+        if len(data) != int(meta["size"]):
+            return False
+        principal_name = normalize(principal["name"])
+        if await asyncio.to_thread(
+            names_on_invoice,
+            data,
+            row["invoice_number"],
+            principal_name,
+            grant["name"],
+            grant["visa_type"],
+        ):
+            matches.append((row["id"], hashlib.sha256(data).hexdigest()))
+    return matches == [(claim.invoice_id, claim.invoice_sha256)]
