@@ -75,11 +75,13 @@ export function ServicesStillNeeded({
       {label}
     </button>
   );
+  // Copper is a person, never a status (r19 law 1): no state of the read says
+  // who acts next, so no row takes the tone "you".
   const status: Record<
     Exclude<ClientLeadsToRow["state"], "covered">,
-    { tone: "you" | "ours" | "wait"; label: string }
+    { tone: "ours" | "wait"; label: string }
   > = {
-    missing: { tone: "you", label: "Not opened" },
+    missing: { tone: "wait", label: "Not opened" },
     unclear: { tone: "ours", label: "To check" },
     periodic: { tone: "wait", label: "Recurring" },
   };

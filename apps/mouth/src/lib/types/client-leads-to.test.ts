@@ -82,4 +82,15 @@ describe("parseClientLeadsTo", () => {
     }
     for (const value of cases) expect(parseClientLeadsTo(value)).toBeNull();
   });
+  it("rejects a company whose name is null and an id that is not an integer", () => {
+    const named = fixture();
+    Object.assign(named.rows[0], { company: { id: 2, name: null } });
+    expect(parseClientLeadsTo(named)).toBeNull();
+    const fraction = fixture();
+    Object.assign(fraction.practices[0], { id: 1.5 });
+    expect(parseClientLeadsTo(fraction)).toBeNull();
+    const link = fixture();
+    Object.assign(link.rows[0].from[0], { link_id: 2.5 });
+    expect(parseClientLeadsTo(link)).toBeNull();
+  });
 });

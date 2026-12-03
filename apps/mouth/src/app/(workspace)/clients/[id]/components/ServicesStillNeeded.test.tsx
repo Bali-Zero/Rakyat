@@ -51,6 +51,14 @@ describe("groupServicesByCompany", () => {
       groupServicesByCompany([beta, alpha]).map((group) => group.company),
     ).toEqual([alpha.company, beta.company]);
   });
+  it("keeps two companies with one name as two groups, by id", () => {
+    const second = { ...row, company: { id: 2, name: "Zz twin" } };
+    const first = { ...row, company: { id: 1, name: "Zz twin" } };
+    expect(groupServicesByCompany([second, first])).toEqual([
+      { company: first.company, rows: [first] },
+      { company: second.company, rows: [second] },
+    ]);
+  });
   it("groups rows without a company together", () => {
     const other = { ...row, state: "unclear" as const };
     expect(groupServicesByCompany([row, other])).toEqual([
@@ -94,7 +102,7 @@ describe("ServicesStillNeeded", () => {
       screen.getByRole("heading", { level: 3, name: "No company recorded" }),
     ).toBeInTheDocument();
   });
-  it("uses no copper class on section buttons", () => {
+  it("draws no copper anywhere in the section but the shared focus ring", () => {
     const data = read([
       {
         ...row,
@@ -108,6 +116,19 @@ describe("ServicesStillNeeded", () => {
           },
         ],
       },
+      {
+        ...row,
+        to: { key: "zz-check", label: "Zz check" },
+        state: "unclear",
+        company: { id: 4, name: "Zz company" },
+      },
+      {
+        ...row,
+        to: { key: "zz-recurring", label: "Zz recurring" },
+        state: "periodic",
+        one_per: "period",
+        period: "year",
+      },
     ]);
     data.practices.push({
       id: 9,
@@ -117,12 +138,69 @@ describe("ServicesStillNeeded", () => {
       unanswered: 1,
       suggested: 0,
     });
-    render(<ServicesStillNeeded n={1} read={data} />);
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.length).toBeGreaterThan(0);
-    // The shared focus ring is the one place copper is allowed on a control.
-    for (const button of buttons)
-      expect(button.className.replace(FOCUS, "")).not.toContain("copper");
+    const { container } = render(<ServicesStillNeeded n={1} read={data} />);
+    for (const word of ["Not opened", "To check", "Recurring"])
+      expect(screen.getByText(word)).toBeInTheDocument();
+    expect(screen.getAllByRole("button").length).toBeGreaterThan(0);
+    // Copper is a person on this page, never a status. The shared focus ring
+    // is the one place it is allowed on a control.
+    const elements = Array.from(container.querySelectorAll("*"));
+    expect(elements.length).toBeGreaterThan(20);
+    for (const element of elements)
+      expect(
+        (element.getAttribute("class") ?? "").replace(FOCUS, ""),
+      ).not.toContain("copper");
+  });
+  it("says the sentences of To check on no other row", () => {
+    render(
+      <ServicesStillNeeded
+        n={1}
+        read={read([
+          { ...row, one_per: "person" },
+          {
+            ...row,
+            to: { key: "zz-case", label: "Zz case" },
+            one_per: "case",
+          },
+          {
+            ...row,
+            to: { key: "zz-recurring", label: "Zz recurring" },
+            state: "periodic",
+            one_per: "period",
+            period: "year",
+          },
+        ])}
+      />,
+    );
+    expect(
+      screen.queryByText(
+        "One per person: check whether someone else still needs it.",
+      ),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "It exists for another company or with no company recorded: check whether it covers this one.",
+      ),
+    ).toBeNull();
+  });
+  it("separates the practices that suggest a row with a comma", () => {
+    render(
+      <ServicesStillNeeded
+        n={1}
+        read={read([
+          {
+            ...row,
+            from: [
+              row.from[0],
+              { practice_id: 3, type_name: "Zz other", link_id: 2 },
+            ],
+          },
+        ])}
+      />,
+    );
+    expect(screen.getByText("Suggested by:").textContent).toBe(
+      "Suggested by: Zz type #1, Zz other #3",
+    );
   });
   it.each([
     [false, 1, "1 service is already covered by a practice of this client."],
@@ -497,6 +575,23 @@ describe("ServicesStillNeeded", () => {
     const covered = read([{ ...row, state: "covered" }]);
     expect(servicesStillNeededShown(read())).toBe(true);
     expect(servicesStillNeededShown(covered)).toBe(false);
+    const answered: ClientLeadsTo = {
+      ...covered,
+      practices: [
+        {
+          id: 8,
+          type: { code: null, name: "Zz answered" },
+          completed: true,
+          company: null,
+          unanswered: 0,
+          suggested: 0,
+        },
+      ],
+    };
+    expect(servicesStillNeededShown(answered)).toBe(false);
+    expect(
+      render(<ServicesStillNeeded n={1} read={answered} />).container,
+    ).toBeEmptyDOMElement();
     expect(servicesStillNeededShown(read([]))).toBe(false);
     expect(servicesStillNeededShown(null)).toBe(false);
     expect(servicesStillNeededShown(undefined)).toBe(false);
