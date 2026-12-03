@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -82,6 +83,13 @@ vi.mock("../_components/OpenedTransfer", async (original) => {
   };
 });
 
+/** While set, the boundary around the page shows its fallback and React hides the page. */
+const gate = { blocked: null as Promise<void> | null };
+function Gate() {
+  if (gate.blocked) throw gate.blocked;
+  return null;
+}
+
 const api = vi.mocked(accountingApi);
 const eleven = candidate({ invoice_id: 11, invoice_number: "INV-000000-00011", invoice_amount_idr: 500000 });
 const twelve = candidate({ invoice_id: 12, invoice_number: "INV-000000-00012", invoice_amount_idr: 500000 });
@@ -99,6 +107,7 @@ beforeEach(() => {
   seen.renders.length = 0;
   seen.duringRender = null;
   seen.afterCommit = null;
+  gate.blocked = null;
   api.getBankTransactions.mockResolvedValue([]);
   api.getDoneToday.mockResolvedValue({
     day: "2026-12-02",
@@ -381,6 +390,7 @@ describe("the open transfer and the state its answer belongs to", () => {
         expect(last()).toMatchObject({ state: stateOf(after), loading: false, pick: 12, group }),
       );
       expect(early).toHaveLength(STARTS.length);
+      const shownPick = last().props.pick;
       const starts = startsOf(kept, write);
       const late = STARTS.map((name) => starts[name]());
       await act(async () => {
@@ -391,9 +401,16 @@ describe("the open transfer and the state its answer belongs to", () => {
       expect(api.linkRecorded).not.toHaveBeenCalled();
       expect(api.ignoreTransaction).not.toHaveBeenCalled();
       expect(api.getMatchCandidates.mock.calls.filter(([id]) => id === 1)).toHaveLength(2);
-      expect(last()).toMatchObject({ state: stateOf(after), loading: false, pick: 12, group });
+      expect(last()).toMatchObject({
+        state: stateOf(after),
+        loading: false,
+        failed: false,
+        pick: 12,
+        group,
+      });
       expect(last().props.item.txn_id).toBe(1);
       expect(last().props.pair).toBe(true);
+      expect(last().props.pick).toBe(shownPick);
     },
   );
 
@@ -512,6 +529,61 @@ describe("the open transfer and the state its answer belongs to", () => {
         await Promise.all(gone);
       });
       nothingStarted(write, 1);
+    },
+  );
+
+  it.each(["open", "recorded"] as const)(
+    "a start kept from before React hid the page does nothing while it is hidden, and nothing after it is shown again (%s pick)",
+    async (group) => {
+      const item = row(group, eleven);
+      api.getReconciliationInbox.mockResolvedValue([item, second()]);
+      api.getMatchCandidates.mockImplementation(
+        async (id) => ({ ...read(group, [eleven]), txn_id: id }) as never,
+      );
+      const write = vi.fn(async () => undefined);
+      const hidable = () => (
+        <Suspense fallback={<i data-testid="hidden" />}>
+          {tree(SINCE_NOVEMBER)}
+          <Gate />
+        </Suspense>
+      );
+      const view = render(hidable());
+      await settled(stateOf(item), 11, group);
+      const kept = last().props;
+
+      let release = () => {};
+      gate.blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      view.rerender(hidable());
+      expect(screen.getByTestId("hidden")).toBeInTheDocument();
+      const away = callAll(kept, write);
+      await act(async () => {
+        await Promise.all(away);
+      });
+      nothingStarted(write, 1);
+
+      gate.blocked = null;
+      await act(async () => {
+        release();
+      });
+      expect(screen.queryByTestId("hidden")).toBeNull();
+      await settled(stateOf(item), 11, group);
+      const shownPick = last().props.pick;
+      const back = callAll(kept, write);
+      await act(async () => {
+        await Promise.all(back);
+      });
+      nothingStarted(write, 1);
+      expect(last().props.item.txn_id).toBe(1);
+      expect(last().props.pair).toBe(true);
+      expect(last().props.pick).toBe(shownPick);
+
+      // and the page shown again takes what its own panel asks
+      act(() => last().props.onChooseAnother());
+      expect(last().props.pair).toBe(false);
+      act(() => last().props.onSkip());
+      expect(last().props.item.txn_id).toBe(2);
     },
   );
 

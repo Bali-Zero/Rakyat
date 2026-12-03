@@ -1,14 +1,15 @@
 /**
  * A handler rendered for one state of the open transfer does nothing when it is called after
  * the state on screen changed. The panel's side of that rule, proved by enumeration: a scan of
- * the component's source (every handler it declares goes through the check), and six shapes of
+ * the component's source (every handler it declares goes through the check), and seven shapes of
  * the rendered panel in which every onClick and onChange is collected, the visit ends (the
- * state changes, it changes and comes back, the panel leaves the screen) and each kept handler
- * is called. All names and amounts are invented.
+ * state changes, it changes and comes back, the panel leaves the screen, React hides it and
+ * shows it again) and each kept handler is called. All names and amounts are invented.
  */
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Suspense, type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -231,6 +232,18 @@ const shapes: [string, Shape][] = [
     },
   ],
 ];
+/** While set, the boundary shows its fallback and React hides the panel, its state kept. */
+let blocked: Promise<void> | null = null;
+function Gate() {
+  if (blocked) throw blocked;
+  return null;
+}
+const hidable = (panel: ReactNode) => (
+  <Suspense fallback={<i data-testid="hidden" />}>
+    {panel}
+    <Gate />
+  </Suspense>
+);
 const mount = (shape: Shape) => {
   const calls = page();
   const panel = (light: InboxLight) => (
@@ -241,20 +254,40 @@ const mount = (shape: Shape) => {
       {...calls}
     />
   );
-  const view = render(panel("yellow"));
-  return { calls, view, panel, restart: () => view.rerender(panel("red")) };
+  const view = render(hidable(panel("yellow")));
+  const show = (light: InboxLight) => view.rerender(hidable(panel(light)));
+  return { calls, view, show, restart: () => show("red") };
 };
 /** The ways a visit ends. Coming back shows the state the handlers were kept from, again. */
-const endings: [string, (mounted: ReturnType<typeof mount>) => void][] = [
-  ["the state changed", ({ view, panel }) => view.rerender(panel("red"))],
+const endings: [
+  string,
+  (mounted: ReturnType<typeof mount>) => void | Promise<void>,
+][] = [
+  ["the state changed", ({ show }) => show("red")],
   [
     "the state changed and came back",
-    ({ view, panel }) => {
-      view.rerender(panel("red"));
-      view.rerender(panel("yellow"));
+    ({ show }) => {
+      show("red");
+      show("yellow");
     },
   ],
   ["the panel left the screen", ({ view }) => view.unmount()],
+  [
+    "React hid the panel and showed it again",
+    async ({ show }) => {
+      let release = () => {};
+      blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      show("yellow");
+      expect(screen.getByTestId("hidden")).toBeInTheDocument();
+      blocked = null;
+      await act(async () => {
+        release();
+      });
+      expect(screen.queryByTestId("hidden")).toBeNull();
+    },
+  ],
 ];
 const quiet = (calls: ReturnType<typeof page>) => {
   Object.values(calls).forEach((spy) => spy.mockClear());
@@ -272,6 +305,7 @@ const pastTheSearchDelay = () =>
   });
 
 beforeEach(() => {
+  blocked = null;
   vi.mocked(accountingApi.confirm).mockReset();
   vi.mocked(accountingApi.searchInvoices).mockReset();
   vi.mocked(accountingApi.searchInvoices).mockResolvedValue({
@@ -369,7 +403,7 @@ describe("a handler kept from an earlier visit of the open transfer", () => {
     expect(kept.length).toBeGreaterThan(1);
     quiet(calls);
 
-    end(mounted);
+    await end(mounted);
     const started = view.container.innerHTML;
     for (const call of kept) await act(async () => call());
     await pastTheSearchDelay();
@@ -387,6 +421,19 @@ describe("a handler kept from an earlier visit of the open transfer", () => {
     for (const call of mine) await act(async () => call());
     await pastTheSearchDelay();
     expect(view.container.innerHTML !== before || reached(calls)).toBe(true);
+  });
+
+  it("after React hid the panel and showed it again, the controls on screen act", async () => {
+    const mounted = mount(shapes[0][1]);
+    const hideAndShow = endings[3][1];
+    await hideAndShow(mounted);
+    quiet(mounted.calls);
+    fireEvent.click(screen.getByRole("button", { name: "Not sure, skip" }));
+    expect(mounted.calls.onSkip).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose a different invoice" }),
+    );
+    expect(mounted.calls.onChooseAnother).toHaveBeenCalledTimes(1);
   });
 
   it("a Back to the invoices kept from before does not close the form she opened again", () => {
