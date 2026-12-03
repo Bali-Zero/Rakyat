@@ -142,12 +142,15 @@ interface UseRequiredDocumentsOptions {
   practiceId?: number;
   clientId?: number;
   onDocumentsChanged?: () => void;
+  /** Called once each time the backend accepted an answer about the case. */
+  onSituationAnswered?: () => void;
 }
 
 export function useRequiredDocuments(
   options: UseRequiredDocumentsOptions = {},
 ) {
-  const { practiceId, clientId, onDocumentsChanged } = options;
+  const { practiceId, clientId, onDocumentsChanged, onSituationAnswered } =
+    options;
   const [documents, setDocuments] = useState<RequiredDocument[]>([]);
   const [clientDocuments, setClientDocuments] = useState<
     ClientRequiredDocument[]
@@ -541,6 +544,11 @@ export function useRequiredDocuments(
         `/api/crm/practices/${practiceId}/situation/${encodeURIComponent(key)}`,
         { value },
       );
+      try {
+        onSituationAnswered?.();
+      } catch {
+        // A throwing listener must not make an accepted answer read as a refused one.
+      }
       // The practice changed while the answer was in flight: its result is returned,
       // but nothing of the old practice is read again or announced
       if (epoch !== practiceEpoch.current) return result;
@@ -549,7 +557,12 @@ export function useRequiredDocuments(
       onDocumentsChanged?.();
       return result;
     },
-    [practiceId, loadPracticeDocuments, onDocumentsChanged],
+    [
+      practiceId,
+      loadPracticeDocuments,
+      onDocumentsChanged,
+      onSituationAnswered,
+    ],
   );
 
   // Auto-fetch on mount

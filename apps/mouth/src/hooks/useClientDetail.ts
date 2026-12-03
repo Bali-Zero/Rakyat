@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { parseClientLeadsTo } from "@/lib/types/client-leads-to";
@@ -158,7 +159,7 @@ export function useClientLeadsTo(clientId: string | number) {
  */
 export function useInvalidateClient(clientId?: string | number | null) {
   const queryClient = useQueryClient();
-  return () => {
+  return useCallback(() => {
     if (!clientId || Number(clientId) <= 0) {
       return Promise.resolve();
     }
@@ -179,7 +180,7 @@ export function useInvalidateClient(clientId?: string | number | null) {
         refetchType: "all",
       }),
     ]).then(() => undefined);
-  };
+  }, [queryClient, clientId]);
 }
 
 /**

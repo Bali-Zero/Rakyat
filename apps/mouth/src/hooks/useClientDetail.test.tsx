@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/components/providers/QueryProvider";
 import { api } from "@/lib/api";
 import {
   buildBusinessStorySearchTerms,
@@ -113,6 +114,29 @@ describe("useClientLeadsTo", () => {
     }
   });
 
+  it("does not refetch a stale answer on a second mount under QueryProvider", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      vi.mocked(api.get).mockResolvedValue(leadsToAnswer());
+      const first = renderHook(() => useClientLeadsTo(98765), {
+        wrapper: QueryProvider,
+      });
+      await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+      first.unmount();
+      vi.setSystemTime(new Date("2026-01-01T00:02:01Z"));
+      const second = renderHook(() => useClientLeadsTo(98765), {
+        wrapper: QueryProvider,
+      });
+      await act(async () => {});
+      expect(second.result.current.isSuccess).toBe(true);
+      expect(api.get).toHaveBeenCalledTimes(1);
+      second.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns null for an invalid answer", async () => {
     const answer = leadsToAnswer();
     answer.rows[0].state = "done";
@@ -212,6 +236,61 @@ describe("buildBusinessStorySearchTerms", () => {
 });
 
 describe("client detail cache transitions", () => {
+  it("keeps the invalidator identity until the client id changes", () => {
+    const { result, rerender } = renderHook(
+      ({ id }) => useInvalidateClient(id),
+      { initialProps: { id: 7 }, wrapper: wrapperFor(new QueryClient()) },
+    );
+    const first = result.current;
+    rerender({ id: 7 });
+    expect(result.current).toBe(first);
+    rerender({ id: 8 });
+    expect(result.current).not.toBe(first);
+  });
+
+  it("waits for the services refetch before settling", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let resolve!: (value: ReturnType<typeof leadsToAnswer>) => void;
+    const held = new Promise<ReturnType<typeof leadsToAnswer>>((done) => {
+      resolve = done;
+    });
+    const services = vi.fn(() => held);
+    const other = vi.fn(async () => []);
+    client.setQueryDefaults(clientDetailQueryKey(7), { queryFn: other });
+    client.setQueryDefaults(clientTimelineQueryKey(7), { queryFn: other });
+    client.setQueryDefaults(clientLeadsToQueryKey(7), { queryFn: services });
+    for (const key of [
+      clientDetailQueryKey(7),
+      clientTimelineQueryKey(7),
+      clientLeadsToQueryKey(7),
+    ])
+      client.setQueryData(key, []);
+    const { result } = renderHook(() => useInvalidateClient(7), {
+      wrapper: wrapperFor(client),
+    });
+    let settled = false;
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current().then(() => {
+        settled = true;
+      });
+    });
+    // The two other reads have answered; only the services read is still out.
+    await waitFor(() => expect(other).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(services).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    await act(async () => {
+      resolve(leadsToAnswer());
+      await pending;
+    });
+    expect(settled).toBe(true);
+  });
+
   it("patches the client immediately while preserving the rest of the profile", () => {
     const queryClient = new QueryClient();
     const queryKey = clientDetailQueryKey(7);

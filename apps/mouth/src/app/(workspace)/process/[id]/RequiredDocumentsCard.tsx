@@ -59,6 +59,8 @@ interface RequiredDocumentsCardProps {
   readOnly?: boolean;
   practiceId: number;
   onDocumentsChanged?: () => void;
+  /** Called once each time the backend accepted an answer about the case. */
+  onSituationAnswered?: () => void;
   /** Staff can put a file into a pending or rejected slot (absent means false). */
   staffUpload?: boolean;
   /** The approved Kita look (absent means the legacy look). */
@@ -673,6 +675,7 @@ export function RequiredDocumentsCard({
   practiceId,
   readOnly = false,
   onDocumentsChanged,
+  onSituationAnswered,
   staffUpload = false,
   cockpit = false,
   clientName,
@@ -695,7 +698,11 @@ export function RequiredDocumentsCard({
     answerSituation: answerSituationOrAbsent,
     refetch,
     refreshQuietly: refreshQuietlyOrAbsent,
-  } = useRequiredDocuments({ practiceId, onDocumentsChanged });
+  } = useRequiredDocuments({
+    practiceId,
+    onDocumentsChanged,
+    onSituationAnswered,
+  });
   // A test may mock the hook with its base shape: absent means no states and no button.
   const requestStates = requestsBySlot ?? {};
   const correctRequestText = correctRequestTextOrAbsent as
