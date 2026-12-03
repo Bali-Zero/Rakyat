@@ -2742,6 +2742,14 @@ describe("plain words before and after every action", () => {
     expect(api.confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
 
+    // picking the row's suggestion there is a pick like any other: the invoices stay on screen
+    fireEvent.click(within(screen.getByTestId("cc-cand-11")).getByRole("radio"));
+    expect(within(screen.getByTestId("cc-cand-11")).getByRole("radio")).toBeChecked();
+    expect(screen.getByTestId("cc-cand-13")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Choose a different invoice" }),
+    ).toBeNull();
+
     // she picks hers again: that invoice is the one confirmed
     fireEvent.click(within(screen.getByTestId("cc-cand-13")).getByRole("radio"));
     fireEvent.click(await confirmButton());
