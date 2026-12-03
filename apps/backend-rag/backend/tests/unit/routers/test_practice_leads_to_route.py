@@ -234,3 +234,26 @@ async def test_leads_to_answers_404_above_the_bound_without_a_query() -> None:
     assert exc.value.detail == "Practice not found"
     assert conn.queries == []
     service.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_leads_to_reads_and_checks_as_the_session_and_its_viewer_is_the_callers() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = {"email": "zz-caller@example.test", "role": "team"}
+    session = {"email": "zz-session@example.test", "role": "team"}
+    owners = AsyncMock(return_value=["zz-session@example.test"])
+    visible = AsyncMock()
+    service = AsyncMock(return_value=BODY)
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        patch.object(crm_practices, "leads_to_for_practice", service),
+    ):
+        await crm_practices.get_practice_leads_to(7, session, caller, FakePool(conn))
+    owners.assert_awaited_once_with(conn, session)
+    visible.assert_awaited_once_with(conn, 7, session, owners=["zz-session@example.test"])
+    viewer = service.await_args.kwargs["viewer"]
+    assert viewer.can_change("zz-caller@example.test", None) is True
+    assert viewer.can_change("zz-session@example.test", None) is False

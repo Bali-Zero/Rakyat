@@ -570,3 +570,48 @@ async def test_case_read_uses_one_assignee_read_for_visibility_and_viewer() -> N
     owners.assert_awaited_once_with(conn, user)
     visible.assert_awaited_once_with(conn, 7, user, owners=["zz-first@example.test"])
     assert service.await_args.args[2].owners == ["zz-first@example.test"]
+
+
+SESSION = "zz-session@example.test"
+
+
+@pytest.mark.asyncio
+async def test_case_write_reads_and_checks_as_the_session_and_decides_as_the_caller() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn([])
+    caller, session = _user(CREATOR), _user(SESSION)
+    owners = AsyncMock(return_value=[SESSION])
+    visible = AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+    ):
+        viewer = await crm_practices._lock_for_case_write(conn, 7, [7], caller, session)
+    owners.assert_awaited_once_with(conn, session)
+    visible.assert_awaited_once_with(conn, 7, session, owners=[SESSION])
+    # The locked practice was created by the caller: a 403 here means the session decided.
+    assert viewer.can_change(CREATOR, None) is True
+    assert viewer.can_change(SESSION, None) is False
+
+
+@pytest.mark.asyncio
+async def test_case_read_reads_and_checks_as_the_session_and_its_viewer_is_the_callers() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn([])
+    caller, session = _user(CREATOR), _user(SESSION)
+    owners = AsyncMock(return_value=[SESSION])
+    visible = AsyncMock()
+    service = AsyncMock(return_value=READ)
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        patch.object(crm_practices, "case_of_practice", service),
+    ):
+        await crm_practices.get_practice_case(7, caller, session, FakePool(conn))
+    owners.assert_awaited_once_with(conn, session)
+    visible.assert_awaited_once_with(conn, 7, session, owners=[SESSION])
+    viewer = service.await_args.args[2]
+    assert viewer.can_change(CREATOR, None) is True
+    assert viewer.can_change(SESSION, None) is False
