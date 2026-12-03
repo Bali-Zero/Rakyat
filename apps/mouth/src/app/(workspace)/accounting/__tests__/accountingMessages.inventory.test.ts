@@ -47,6 +47,7 @@ describe("an unknown text is always the generic sentence", () => {
 
 describe("the codes of the backend", () => {
   it.each([
+    "invoice_changed",
     "started_case",
     "started_case_moved_on",
     "undo_not_recordable",

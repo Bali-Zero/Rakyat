@@ -8,7 +8,7 @@ import { RefreshCw } from "lucide-react";
 import { DashboardErrorBoundary } from "@/components/ErrorBoundary";
 import { dashboardQueryKey, useDashboardData } from "@/hooks/useDashboardData";
 import { useRealtime } from "@/lib/realtime";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { logger } from "@/lib/logger";
 import { api } from "@/lib/api";
 import { STRINGS } from "@/lib/strings";
@@ -16,30 +16,15 @@ import { Masthead } from "@/components/workspace/r19";
 import { DeskLink, LedgerSection } from "./desk";
 import { TeamReelMonthlyHub } from "./TeamReelMonthlyHub";
 import { PortalChampionsLastMonthPodium } from "./PortalChampionsLastMonthPodium";
-import {
-  DashboardNewsCarousel,
-  type DashboardNewsArticle,
-} from "./DashboardNewsCarousel";
+import { DashboardNewsCarousel } from "./DashboardNewsCarousel";
 import { VisaOracleTestingBanner } from "./VisaOracleTestingBanner";
 import { ProofReminderBanner } from "./ProofReminderBanner";
-
-// ── Intel feed (latest 6 published articles) ──────────────
-function useIntelFeed(identity: string) {
-  return useQuery<DashboardNewsArticle[]>({
-    queryKey: ["intel-feed", identity],
-    queryFn: async () => {
-      const data = await api.blog.listArticles(6, 0);
-      return ((data.articles ?? []) as DashboardNewsArticle[]).slice(0, 6);
-    },
-    staleTime: 5 * 60_000,
-    refetchInterval: 10 * 60_000,
-    enabled: Boolean(identity),
-  });
-}
+import { useIntelFeed } from "./_lib/useIntelFeed";
+import { dashboardIdentity } from "./prefetch";
 
 // ── Main page ──────────────────────────────────────────────
 export default function DashboardPage() {
-  const authIdentity = api.getUserProfile()?.email?.trim().toLowerCase() ?? "";
+  const authIdentity = dashboardIdentity(api.getUserProfile());
   const { data: intelArticles, isLoading: intelLoading } =
     useIntelFeed(authIdentity);
   const { user, isLoading, isError, refetch } = useDashboardData(authIdentity);

@@ -1226,6 +1226,9 @@ export interface PortalMessageThread {
   is_read?: boolean;
   created_at: string;
   practice_id?: number;
+  /** Automatic notification, not a person writing (DAI-217). Passed through
+   *  by normalizePortalMessage when the API sends it. */
+  is_system?: boolean;
 }
 
 // AI Summary (CRM-Guardian Phase 1 cross-folder L1)

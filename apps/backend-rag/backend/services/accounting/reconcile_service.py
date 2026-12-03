@@ -29,12 +29,14 @@ from decimal import ROUND_CEILING, Decimal
 import asyncpg
 
 from backend.services.accounting.companies import company_key_for_account, company_key_for_issuer
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL, invoice_balance_idr
 from backend.services.accounting.matcher import (
     EXACT_TOLERANCE_IDR,
     PPH23_RATE,
     fx_tolerance_idr,
     matches_net_of_withholding,
 )
+from backend.services.invoicing.entities import ENTITIES
 
 logger = logging.getLogger(__name__)
 
@@ -48,9 +50,9 @@ PAYMENT_STATUS_VALUES = ("unpaid", "partial", "paid")
 
 # Migration 125 binds one invoice to each billed practice. A legacy payment can
 # live on either record. Never subtract it twice when they both carry it.
-INVOICE_BALANCE_SQL = """
+INVOICE_BALANCE_SQL = f"""
     i.amount_idr - COALESCE(i.pph_expected_idr, 0)
-    - GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0))
+    - {PAID_IDR_SQL}
 """
 
 _CASH_APPLIED = """
@@ -58,6 +60,9 @@ _CASH_APPLIED = """
     WHERE linked_practice_id=$1 AND direction='in' AND type='invoice_payment'
       AND payment_method='cash' AND reversed_by_id IS NULL
 """
+
+# The refusal of a confirmation on a paid case whose invoice has no room left for it.
+INVOICE_ALREADY_PAID = "The invoice is already paid: this payment would exceed its amount."
 
 # The note of a confirmation recorded in historical mode: a payment that arrived in the past,
 # reconciled now. The practice listener sends no email for the change it made.
@@ -124,7 +129,11 @@ async def _transfer_company(conn: asyncpg.Connection, bank_txn_id: int) -> str:
 
 
 def _require_issuer(company: str, issuer_entity_key: str | None, bank_txn_id: int, invoice_id: int) -> None:
-    """Owner rule d: a transfer into one company's account never settles another company's invoice."""
+    """Owner rule d: a transfer into one company's account never settles another company's invoice.
+
+    confirm_payment lifts it for a named invoice on the accountant's explicit word (other_company);
+    a link never does.
+    """
     if company_key_for_issuer(issuer_entity_key) != company:
         raise ReconcileError(
             f"invoice {invoice_id} was issued by another company than the owner of the account"
@@ -205,7 +214,9 @@ async def confirm_payment(
     margin_idr: int = 0,
     movement_date: date | None = None,
     historical: bool = False,
+    other_company: bool = False,
     prior_recorded_idr: int | None = None,
+    seen_balance_idr: int | None = None,
 ) -> ConfirmResult:
     """Confirm a payment match in one transaction. Returns the audit ids.
 
@@ -306,8 +317,9 @@ async def confirm_payment(
         invoice_paid_amount = None
         if invoice_id is not None:
             inv = await conn.fetchrow(
-                "SELECT practice_id, amount_idr, issuer_entity_key, paid_date, paid_amount_idr FROM invoices"
-                " WHERE id = $1 FOR SHARE",
+                "SELECT i.practice_id, i.amount_idr, i.issuer_entity_key, i.paid_date, i.paid_amount_idr,"
+                f" {PAID_IDR_SQL} AS paid_idr FROM invoices i"
+                " LEFT JOIN practices p ON p.id = i.practice_id WHERE i.id = $1 FOR SHARE OF i",
                 invoice_id,
             )
             if inv is None:
@@ -323,12 +335,24 @@ async def confirm_payment(
             if invoice_amount is not None and not Decimal(invoice_amount).is_finite():
                 raise ReconcileError(f"invoice {invoice_id} has no usable amount")
 
+            if seen_balance_idr is not None and seen_balance_idr != invoice_balance_idr(
+                invoice_amount, inv["paid_idr"]
+            ):
+                raise ReconcileError(
+                    "The invoice balance changed since you opened the list.", "invoice_changed"
+                )
+
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.
+        #     The accountant's explicit word (other_company) admits a NAMED invoice of another of
+        #     our registered companies, and nothing else: the money stays on the receiving account
+        #     and Done today derives the mark from the rows. Nothing extra is written for it.
         if bank_txn_id is not None:
             company = await _transfer_company(conn, bank_txn_id)
             if invoice_id is not None:
-                _require_issuer(company, invoice_issuer, bank_txn_id, invoice_id)
+                admitted = other_company and company_key_for_issuer(invoice_issuer) in ENTITIES
+                if not admitted:
+                    _require_issuer(company, invoice_issuer, bank_txn_id, invoice_id)
             else:
                 issued = await conn.fetch(
                     "SELECT id, issuer_entity_key FROM invoices WHERE practice_id = $1 ORDER BY id FOR SHARE",
@@ -348,6 +372,22 @@ async def confirm_payment(
                 )
                 if status_before == "paid" or balance is None or amount_applied_idr > balance:
                     raise ReconcileError("Cash is already recorded. This payment exceeds the remaining balance.")
+
+            # 1d. On a case already paid a confirmation obeys the ceiling a link obeys: what is
+            #     attached to the invoice (transfers linked or confirmed) plus this payment may not
+            #     pass the invoice's amount by more than the FX band. The page offers such an
+            #     invoice only as a link; a list read before the other payment still offers a
+            #     confirmation, and without this the invoice was paid twice.
+            if invoice_id is not None and invoice_amount is not None and status_before == "paid":
+                position = await link_position(
+                    conn,
+                    invoice_id=invoice_id,
+                    practice_id=practice_id,
+                    invoice_amount=Decimal(invoice_amount),
+                    transfer_idr=Decimal(amount_applied_idr),
+                )
+                if not position.allowed:
+                    raise ReconcileError(INVOICE_ALREADY_PAID)
 
         # 2. Update practices — SAME columns/path the CRM PATCH writes (superscar #9).
         #    The invoice amount fills actual_price only while it is still NULL. A case that

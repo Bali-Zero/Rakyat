@@ -447,8 +447,10 @@ async def test_links_come_by_sort_order_then_id_and_a_type_in_two_groups_gets_bo
     read = await leads_to_for_practice(db_tx, await practice(db_tx, both))
     assert [link["to"]["key"] for link in read["links"]] == ["zz_c", "zz_b", "zz_a"]
 
-    closed = await practice(db_tx, both, status="completed")
-    assert await leads_to_for_practice(db_tx, closed) == {**read, "closed": True}
+    completed = await practice(db_tx, both, status="completed")
+    assert await leads_to_for_practice(db_tx, completed) == {**read, "closed": False}
+    cancelled = await practice(db_tx, both, status="cancelled")
+    assert await leads_to_for_practice(db_tx, cancelled) == {**read, "closed": True}
 
 
 @pytest.mark.asyncio

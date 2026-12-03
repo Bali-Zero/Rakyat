@@ -1,17 +1,15 @@
 import type { ReconciliationInboxItem } from "@/lib/api/workspace/accounting.api";
 import { CcAmount } from "./CcAmount";
 import { ccD, ccHasDate, ccMon } from "./ccFormat";
-import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
+import { SITUATION_CLASS, situationForLight } from "./ReconciliationTabs";
 
 const OPENED_ROW = "bg-[var(--cc-sel)]";
 
 export function TransferList({
-  situation,
   rows,
   openedId,
   onOpen,
 }: {
-  situation: Situation;
   rows: ReconciliationInboxItem[];
   openedId: number | null;
   onOpen: (id: number) => void;
@@ -19,7 +17,7 @@ export function TransferList({
   return (
     <ul
       aria-label="Transfers"
-      className={`${SITUATION_CLASS[situation]} min-h-0 overflow-y-auto rounded-[14px] max-md:max-h-72 border border-[var(--cc-edge)] bg-[var(--cc-card)]`}
+      className="min-h-0 overflow-y-auto rounded-[14px] max-md:max-h-72 cc-list border border-[var(--cc-edge)] bg-[var(--cc-card)]"
     >
       {rows.map((item) => {
         const opened = item.txn_id === openedId;
@@ -31,7 +29,7 @@ export function TransferList({
               data-testid={`inbox-row-${item.txn_id}`}
               aria-current={opened ? "true" : undefined}
               onClick={() => onOpen(item.txn_id)}
-              className={`relative grid min-h-[72px] w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-4 border-b border-[var(--cc-hair)] px-[22px] py-3 text-left text-[var(--cc-tx)] ${opened ? OPENED_ROW : ""}`}
+              className={`${SITUATION_CLASS[situationForLight(item.light)]} relative grid min-h-[72px] w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-4 border-b border-[var(--cc-hair)] px-[22px] py-3 text-left text-[var(--cc-tx)] ${opened ? OPENED_ROW : ""}`}
             >
               {opened && (
                 <span

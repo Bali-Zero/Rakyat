@@ -4,10 +4,11 @@ from datetime import date
 from typing import Annotated, Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, Path
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.app.dependencies import get_database_pool
+from backend.app.deps.crm_service_write import verify_crm_write_key
 from backend.app.deps.process_access import process_session
 from backend.app.routers.portal import get_current_client
 from backend.services.crm import practice_delivery as delivery
@@ -135,3 +136,54 @@ async def get_delivered_documents(
 
 router.include_router(staff)
 router.include_router(portal_router)
+
+
+@router.post("/api/crm/internal/issued-evisas/reconcile", include_in_schema=False)
+async def reconcile_issued_visa(
+    request: Request, pool: Pool, actor: Annotated[str, Depends(verify_crm_write_key)]
+) -> dict[str, Any]:
+    from backend.services.crm import issued_visa_delivery as issued
+
+    instruction, data, grant = await issued.authenticated_request(request)
+    try:
+        return await issued.reconcile(pool, instruction, data, grant, actor)
+    except issued.Hold as exc:
+        return issued.response("held", str(exc))
+    except issued.HttpError as exc:
+        if exc.resp.status == 404:
+            return issued.response("held", "drive_file_unavailable")
+        if exc.resp.status == 403 and not issued.drive_rate_limited(exc):
+            return issued.response("held", "drive_access_denied")
+        raise HTTPException(503, "Drive temporarily unavailable") from None
+    except HTTPException:
+        return issued.response("held", "delivery_precondition_changed")
+    except Exception:
+        # SQL/Drive messages can contain record values. The Pro worker retries an unconfirmed call.
+        raise HTTPException(503, "Issued visa delivery could not be verified") from None
+
+
+@router.post("/api/crm/internal/stay-permits/reconcile", include_in_schema=False)
+async def reconcile_stay_permit(
+    request: Request, pool: Pool, actor: Annotated[str, Depends(verify_crm_write_key)]
+) -> dict[str, Any]:
+    import asyncio
+
+    from backend.services.crm import issued_stay_delivery as stay
+    from backend.services.crm import issued_visa_delivery as visa
+
+    instruction, data = await visa.signed_pdf(request, stay.Instruction, "ISSUED_STAY_PERMIT_GROUP_SHA256")
+    try:
+        fields = await asyncio.to_thread(stay.parse_stay_pdf, data)
+        if not fields:
+            return visa.response("held", "unverified_stay_permit")
+        return await stay.reconcile(pool, instruction.apply, data, fields, actor,target=instruction.target,page=instruction.passport_page)
+    except (stay.UnverifiedPermit, visa.Hold) as exc:
+        return visa.response("held", str(exc))
+    except visa.HttpError as exc:
+        if exc.resp.status == 404:
+            return visa.response("held","drive_file_unavailable")
+        if exc.resp.status == 403 and not visa.drive_rate_limited(exc):
+            return visa.response("held","drive_access_denied")
+        raise HTTPException(503,"Drive temporarily unavailable") from None
+    except Exception:
+        raise HTTPException(503, "Stay permit delivery could not be verified") from None

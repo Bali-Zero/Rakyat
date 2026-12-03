@@ -23,10 +23,14 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   isAdmin: vi.fn(),
   get: vi.fn(),
+  put: vi.fn(),
   updatePractice: vi.fn(),
   getInvoiceCompanySuggestion: vi.fn(),
   deletePractice: vi.fn(),
   invalidateClient: vi.fn(),
+  wrongRefresh: vi.fn(),
+  useInvalidateClient: vi.fn(),
+  card: vi.fn(),
   metrics: vi.fn(),
   team: vi.fn(),
   catalog: vi.fn(),
@@ -47,7 +51,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     get: mocks.get,
-    put: vi.fn(),
+    put: mocks.put,
     delete: vi.fn(),
     getProfile: mocks.getProfile,
     requestWithCredential: mocks.request,
@@ -75,11 +79,14 @@ vi.mock("@/hooks/useTeamMembers", () => ({
   useTeamMemberOptions: () => ({ options: mocks.team() }),
 }));
 vi.mock("@/hooks/useClientDetail", () => ({
-  useInvalidateClient: () => mocks.invalidateClient,
+  useInvalidateClient: mocks.useInvalidateClient,
 }));
 vi.mock("./FinalDeliveryCard", () => ({ FinalDeliveryCard: () => null }));
 vi.mock("./RequiredDocumentsCard", () => ({
-  RequiredDocumentsCard: () => <div data-testid="documents-card" />,
+  RequiredDocumentsCard: (props: { onSituationAnswered?: () => void }) => {
+    mocks.card(props);
+    return <div data-testid="documents-card" />;
+  },
 }));
 
 import CaseDetailPage from "./page";
@@ -228,6 +235,12 @@ beforeEach(() => {
     companies: [],
   });
   mocks.invalidateClient.mockResolvedValue(undefined);
+  mocks.wrongRefresh.mockResolvedValue(undefined);
+  // Only the practice's client gets the refresh these tests count: a listener
+  // bound to the refresh from before the practice loaded calls the other one.
+  mocks.useInvalidateClient.mockImplementation((id?: number) =>
+    id === 7 ? mocks.invalidateClient : mocks.wrongRefresh,
+  );
   mocks.get.mockImplementation(async (url: string) => {
     if (url === GROUP_URL) return { case: group, proposal: null };
     if (url === SUBJECT_URL) return subjectRead;
@@ -242,6 +255,61 @@ afterEach(() => {
 });
 
 describe("the block What this leads to on the page", () => {
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])(
+    "refreshes the client with a stable document listener in %s",
+    async (_look, cockpit) => {
+      if (cockpit) showCockpit();
+      const view = render(<CaseDetailPage />);
+      await screen.findByTestId("documents-card");
+      const listener = mocks.card.mock.lastCall?.[0].onSituationAnswered;
+      expect(typeof listener).toBe("function");
+      const before = mocks.invalidateClient.mock.calls.length;
+      act(() => listener());
+      expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1);
+      expect(mocks.wrongRefresh).not.toHaveBeenCalled();
+      // The card's other writes never refresh the client.
+      const changed = mocks.card.mock.lastCall?.[0].onDocumentsChanged;
+      expect(changed).not.toBe(listener);
+      await act(async () => {
+        changed?.();
+      });
+      expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1);
+      expect(mocks.wrongRefresh).not.toHaveBeenCalled();
+      view.rerender(<CaseDetailPage />);
+      expect(mocks.card.mock.lastCall?.[0].onSituationAnswered).toBe(listener);
+    },
+  );
+
+  it("asks to invalidate the practice client, including before loading", async () => {
+    render(<CaseDetailPage />);
+    await screen.findByTestId("documents-card");
+    const ids = mocks.useInvalidateClient.mock.calls.map(([id]) => id);
+    expect(ids).toContain(undefined);
+    expect(ids).toContain(7);
+    expect(ids.every((id) => id === undefined || id === 7)).toBe(true);
+    expect(ids).not.toContain(42);
+  });
+
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])("invalidates the client after a write in %s", async (_look, cockpit) => {
+    if (cockpit) showCockpit();
+    mocks.put.mockResolvedValue({});
+    render(<CaseDetailPage />);
+    const block = await screen.findByTestId("practice-leads-to");
+    const before = mocks.invalidateClient.mock.calls.length;
+    await act(async () => {
+      within(block).getByRole("button", { name: "Yes" }).click();
+    });
+    await waitFor(() =>
+      expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1),
+    );
+  });
+
   it("is drawn once, last in the side column, cockpit look", async () => {
     showCockpit();
     render(<CaseDetailPage />);

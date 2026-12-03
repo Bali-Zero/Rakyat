@@ -46,6 +46,7 @@ from backend.app.deps.process_access import (
     assignment_clause,
     process_assignees,
     process_session,
+    process_view_grant,
     require_visible_process,
     visible_process_target,
 )
@@ -130,6 +131,7 @@ from backend.services.crm.service_links import (
     LinkRefused,
     clear_decision,
     decide_link,
+    leads_to_for_client,
     leads_to_for_practice,
 )
 from backend.services.invoicing import InvoiceAutomationService
@@ -3647,7 +3649,8 @@ async def _lock_for_case_write(
     if not practice:
         raise HTTPException(status_code=404, detail="Practice not found")
 
-    await require_visible_process(conn, practice_id, session_user)
+    owners = await process_assignees(conn, session_user)
+    await require_visible_process(conn, practice_id, session_user, owners=owners)
 
     user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
         current_user, practice.get("created_by"), practice.get("assigned_to")
@@ -3658,7 +3661,7 @@ async def _lock_for_case_write(
             current_user,
             "You don't have permission to change the case of this practice",
         )
-    return _case_viewer(await process_assignees(conn, session_user), current_user)
+    return _case_viewer(owners, current_user)
 
 
 @router.get("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
@@ -3672,8 +3675,9 @@ async def get_practice_case(
     caller may not see are neither listed nor counted."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, session_user)
-            viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            viewer = _case_viewer(owners, current_user)
             result = await case_of_practice(conn, practice_id, viewer)
             if result is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
@@ -3910,6 +3914,35 @@ async def delete_practice_subject_company(
         raise handle_database_error(e)
 
 
+@router.get("/leads-to/by-client/{client_id}")
+async def get_client_leads_to(
+    client_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Read services suggested by the client's practices, their state (missing, unclear,
+    periodic, or covered), and practices the client already has for each service. Practices
+    the caller cannot see contribute nothing; a client with no visible practices has two
+    empty lists.
+    """
+    if process_view_grant(session_user) == "none":
+        raise HTTPException(status_code=404, detail="Practice not found")
+    try:
+        async with db_pool.acquire() as conn:
+            return await leads_to_for_client(
+                conn,
+                client_id,
+                can_act=_may_decide_on(current_user),
+                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get client leads-to: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
 @router.get("/{practice_id}/leads-to")
 async def get_practice_leads_to(
     practice_id: int = Path(..., gt=0),
@@ -3919,15 +3952,17 @@ async def get_practice_leads_to(
 ) -> dict[str, Any]:
     """The services this practice may lead to, what is still unknown about each and the decision
     taken on it (staff). ``can_act`` says whether the caller passes the access check of the
-    decision writes below; ``closed`` whether the practice is completed or cancelled."""
+    decision writes below; ``closed`` whether the practice is cancelled (a completed practice
+    still leads)."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, session_user)
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
             leads_to = await leads_to_for_practice(
                 conn,
                 practice_id,
                 can_act=_may_decide_on(current_user),
-                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                viewer=_case_viewer(owners, current_user),
             )
             if leads_to is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
@@ -4185,11 +4220,17 @@ async def _open_once(
             "request_id_reused", "This request id opened another service."
         ) from reused
 
+    joined = False
     if case_id is not None:
         try:
             await join_case(conn, new_id, case_id, actor, viewer)
         except CaseRefused as refused:
-            raise _opening_refused(refused.code, refused.message) from refused
+            # A case with no open member of this client that the caller can see cannot be joined.
+            # Open the service outside that case and leave the case as it is.
+            if refused.code != "case_not_available":
+                raise _opening_refused(refused.code, refused.message) from refused
+        else:
+            joined = True
     carried = False
     subject = ((await subject_of_practice(conn, practice_id)) or {}).get("subject")
     if subject is not None and subject["linked"]:
@@ -4201,7 +4242,7 @@ async def _open_once(
     answer = {
         "practice_id": new_id,
         "already": False,
-        "case": "joined" if case_id is not None else "none",
+        "case": "joined" if joined else "none",
         "subject": "carried" if carried else "none",
     }
     return answer, (client_id, chosen["code"])
@@ -4222,7 +4263,8 @@ async def open_linked_service(
 ) -> dict[str, Any]:
     """Open a linked service from this practice with one click (admin, creator or assignee): a new
     practice of a type of the link's to-group, for the same client and assignee, in the source's case
-    and about its subject company when it has them. Two clicks yield one practice.
+    and about its subject company when it has them. A case with no open member of this client that
+    the caller can see is not joined: the service is opened outside it. Two clicks yield one practice.
 
     Nothing is pushed to the client unless ``notify_client`` is true and this request created the
     practice; the new practice is visible in the client's portal at once, as for every practice.

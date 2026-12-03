@@ -408,6 +408,10 @@ function StaffProcessDetail({
     if (cockpitShown) setSummaryRefresh((current) => current + 1);
   }, [cockpitShown]);
 
+  const refreshClientAfterAnswer = useCallback(() => {
+    void invalidateClient();
+  }, [invalidateClient]);
+
   const formatDate = (dateString?: string | null) => {
     if (!dateString) return "Not set";
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -920,6 +924,7 @@ function StaffProcessDetail({
             clientName={practice.client_name?.trim() || undefined}
             portalHidden={practice.status === "cancelled"}
             onDocumentsChanged={refreshPracticeSummary}
+            onSituationAnswered={refreshClientAfterAnswer}
           />
         )}
         <PracticeNotesCard
@@ -1011,7 +1016,12 @@ function StaffProcessDetail({
         />
         <PracticeStatusHistoryCard entries={practice.status_history} />
         {caseId ? (
-          <PracticeLeadsTo practiceId={caseId} canEdit={canEdit} cockpit />
+          <PracticeLeadsTo
+            practiceId={caseId}
+            canEdit={canEdit}
+            cockpit
+            onChanged={() => void invalidateClient()}
+          />
         ) : null}
       </aside>
     </div>
@@ -1453,6 +1463,7 @@ function StaffProcessDetail({
               clientName={practice.client_name?.trim() || undefined}
               portalHidden={practice.status === "cancelled"}
               onDocumentsChanged={refreshPracticeSummary}
+              onSituationAnswered={refreshClientAfterAnswer}
             />
           )}
 
@@ -2137,6 +2148,7 @@ function StaffProcessDetail({
               readOnly={!canEdit}
               staffUpload={false}
               onDocumentsChanged={undefined}
+              onSituationAnswered={refreshClientAfterAnswer}
             />
           )}
 
@@ -2242,6 +2254,7 @@ function StaffProcessDetail({
               practiceId={caseId}
               canEdit={canEdit}
               cockpit={false}
+              onChanged={() => void invalidateClient()}
             />
           ) : null}
         </div>

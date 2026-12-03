@@ -1350,7 +1350,16 @@ def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, 
     conn.fetch = AsyncMock(side_effect=[pool_rows, []])
     body = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": q}).json()
     assert body["more"] == 0
-    (result,) = body["results"]
+    result, other = body["results"]
+    assert (result["other_company"], result["issuer_company_name"]) == (
+        False,
+        ENTITIES[DEFAULT_ENTITY_KEY].company_name,
+    )
+    assert (other["invoice_id"], other["other_company"], other["issuer_company_name"]) == (
+        2,
+        True,
+        ENTITIES[foreign].company_name,
+    )
     assert (result["invoice_id"], result["bill_to_company"]) == (1, "Cloud Example")
     assert result["balance_idr"] == 3_900_000
     assert result["amount_delta_idr"] == -3_800_000  # below the automatic proposal floor
@@ -1376,7 +1385,12 @@ def test_invoice_search_orders_before_cutting_and_matches_candidate_shape(mock_d
     conn.fetch.side_effect = [invoices, [], []]
     proposals = client.get(f"{BASE}/match-candidates/7").json()["candidates"]
     assert len(proposals) == 20
-    assert result["results"][1] == {**proposals[0], "bill_to_company": "Elm Orchard"}
+    assert result["results"][1] == {
+        **proposals[0],
+        "bill_to_company": "Elm Orchard",
+        "issuer_company_name": ENTITIES[DEFAULT_ENTITY_KEY].company_name,
+        "other_company": False,
+    }
 
 
 @pytest.mark.parametrize(
@@ -1462,3 +1476,35 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
         }
         assert conn.fetch.await_count == len(reads)
         assert conn.fetch.await_args_list[-1].args == (history_query,)
+
+
+def test_invoice_search_on_an_unowned_account_offers_nothing(mock_db_pool):
+    _, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value=dict(
+            _tx(7, 500_000, ""),
+            direction="credit",
+            reconciled_status="unmatched",
+            account_number=None,
+        )
+    )
+    response = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "Example"})
+    assert response.json() == {"results": [], "more": 0}
+    conn.fetch.assert_not_called()
+
+
+def test_invoice_search_paginates_once_after_ranking_both_groups(mock_db_pool):
+    _, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value=dict(_tx(7, 500_000, ""), direction="credit", reconciled_status="unmatched")
+    )
+    foreign = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
+    rows = [_inv(i, "Other Example", gen=datetime(2026, 1, i)) for i in range(1, 24)]
+    for row in rows[2:]:
+        row.update(issuer_entity_key=foreign)
+    rows[2]["client_name"] = "Example Orchard"
+    # the invoices, then a payer history with nothing in it
+    conn.fetch = AsyncMock(side_effect=[rows, []])
+    result = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "Example"}).json()
+    assert [row["invoice_id"] for row in result["results"]] == [2, 1, 3, *range(23, 6, -1)]
+    assert result["more"] == 3

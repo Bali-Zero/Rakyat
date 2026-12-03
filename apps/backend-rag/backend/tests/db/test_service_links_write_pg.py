@@ -8,8 +8,10 @@ from __future__ import annotations
 import pytest
 
 from backend.app.core.config import settings
+from backend.services.crm import practice_situation
 from backend.services.crm.card_documents import CardDocumentRefused
 from backend.services.crm.practice_situation import answer_situation
+from backend.tests.db.query_counter import CountingConnection
 from backend.tests.db.test_service_links_pg import (
     answer,
     arm,
@@ -141,7 +143,7 @@ async def test_a_key_no_link_and_no_card_row_asks_is_refused_as_before_and_write
     assert await _refused(db_tx, usable, "zz_q1", "maybe") == "invalid_answer"
     assert await _refused(db_tx, unusable, "zz_q1", "maybe") == "invalid_answer"
     # A closed practice.
-    closed = await practice(db_tx, other, status="completed")
+    closed = await practice(db_tx, other, status="cancelled")
     assert await _refused(db_tx, closed, "zz_q1", "yes") == "practice_closed"
     # A question that is switched off, though a link names it.
     await db_tx.execute("UPDATE situation_questions SET active = false WHERE key = 'zz_q1'")
@@ -255,3 +257,137 @@ async def test_a_link_answer_is_read_back_by_the_leads_to_read_and_changes_no_sl
         ("zz_q1", "yes", "confirmed")
     ]
     assert await _slots(db_tx, pid) == []
+
+
+@pytest.mark.asyncio
+async def test_a_link_answer_on_a_completed_practice_is_stored_and_creates_no_slot(
+    db_tx, monkeypatch
+) -> None:
+    from backend.services.crm.service_links import leads_to_for_practice
+
+    await arm(db_tx, monkeypatch)
+    other = await type_id(db_tx, OTHER)
+    await group(db_tx, "zz_from", other)
+    await group(db_tx, "zz_to", await type_id(db_tx, "zz_to_type"))
+    await link(db_tx, "zz_from", "zz_to", conditions=(("holder_permit_kind", ["family_spouse"]),))
+    pid = await practice(db_tx, other, status="completed")
+    await db_tx.execute("UPDATE practices SET client_notification_sent = true WHERE id = $1", pid)
+    result = await answer_situation(db_tx, pid, "holder_permit_kind", "family_spouse", USER)
+    assert result["added"] == result["no_longer_applies"] == []
+    assert await _stored(db_tx, pid, "holder_permit_kind") == ("family_spouse", "confirmed", USER)
+    assert await _slots(db_tx, pid) == []
+    assert (
+        await db_tx.fetchval("SELECT client_notification_sent FROM practices WHERE id = $1", pid)
+        is True
+    )
+    assert (await leads_to_for_practice(db_tx, pid))["links"][0]["applies"] == "yes"
+    assert await _refused(db_tx, pid, "family_tie", "child") == "practice_closed"
+    assert await _refused(db_tx, pid, "holder_permit_kind", "invalid") == "invalid_answer"
+    for status in ("cancelled", "canceled"):
+        cancelled = await practice(db_tx, other, status=status)
+        assert (
+            await _refused(db_tx, cancelled, "holder_permit_kind", "family_spouse")
+            == "practice_closed"
+        )
+        assert await _refused(db_tx, cancelled, "family_tie", "child") == "practice_closed"
+
+
+@pytest.mark.asyncio
+async def test_a_question_only_the_card_asks_is_refused_on_a_completed_practice(
+    db_tx, monkeypatch
+) -> None:
+    other, _ = await _world(db_tx, monkeypatch)
+    for status in ("completed", "cancelled", "canceled"):
+        pid = await practice(db_tx, other, status=status)
+        assert (
+            await _refused(db_tx, pid, "holder_permit_kind", "family_spouse") == "practice_closed"
+        )
+
+
+@pytest.mark.asyncio
+async def test_completed_answer_skips_card_and_untouched_slots_with_open_control(
+    db_tx, monkeypatch
+):
+    await arm(db_tx, monkeypatch)
+    tid = await type_id(db_tx, OTHER)
+    await group(db_tx, "zz_from", tid)
+    await group(db_tx, "zz_to", await type_id(db_tx, "zz_target"))
+    await link(db_tx, "zz_from", "zz_to", conditions=(("holder_permit_kind", ["investor"]),))
+    for status in ("completed", "in_progress"):
+        pid = await practice(db_tx, tid, status=status)
+        await db_tx.execute(
+            "INSERT INTO practice_required_documents (practice_id, document_type, document_label) VALUES ($1, 'marriage_certificate', 'Zz certificate')",
+            pid,
+        )
+        await db_tx.execute(
+            "UPDATE practices SET client_notification_sent = true, updated_at = '2020-01-01 UTC' WHERE id = $1",
+            pid,
+        )
+        before = await _footprint(db_tx, pid)
+        counted = CountingConnection(db_tx)
+        result = await answer_situation(counted, pid, "holder_permit_kind", "investor", USER)
+        assert await _stored(db_tx, pid, "holder_permit_kind") == ("investor", "confirmed", USER)
+        if status == "completed":
+            assert result["added"] == result["no_longer_applies"] == []
+            after = await _footprint(db_tx, pid)
+            assert after[1:] == before[1:]
+            assert practice_situation._UNTOUCHED_SLOTS_SQL not in counted.fetches
+        else:
+            assert len(result["added"]) == 3
+            assert result["no_longer_applies"] == [
+                {"document_type": "marriage_certificate", "label": "Zz certificate"}
+            ]
+            assert practice_situation._UNTOUCHED_SLOTS_SQL in counted.fetches
+            assert (
+                await db_tx.fetchval(
+                    "SELECT client_notification_sent FROM practices WHERE id = $1", pid
+                )
+                is False
+            )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [" Completed ", "COMPLETED", "completed "])
+async def test_completed_status_variants_skip_card_and_untouched_slots(db_tx, monkeypatch, status):
+    await arm(db_tx, monkeypatch)
+    tid = await type_id(db_tx, OTHER)
+    await group(db_tx, "zz_from", tid)
+    await group(db_tx, "zz_to", await type_id(db_tx, "zz_target"))
+    await link(db_tx, "zz_from", "zz_to", conditions=(("holder_permit_kind", ["investor"]),))
+    pid = await practice(db_tx, tid, status=status)
+    await db_tx.execute(
+        "INSERT INTO practice_required_documents (practice_id, document_type, document_label) "
+        "VALUES ($1, 'marriage_certificate', 'Zz certificate')",
+        pid,
+    )
+    before = await _footprint(db_tx, pid)
+    counted = CountingConnection(db_tx)
+    result = await answer_situation(counted, pid, "holder_permit_kind", "investor", USER)
+    assert await _stored(db_tx, pid, "holder_permit_kind") == ("investor", "confirmed", USER)
+    assert result["added"] == result["no_longer_applies"] == []
+    # the slots and the practice row are what they were: nothing was added, nobody is told
+    assert (await _footprint(db_tx, pid))[1:] == before[1:]
+    assert practice_situation._UNTOUCHED_SLOTS_SQL not in counted.fetches
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("card", ["absent", "switched_off"])
+async def test_open_answer_without_usable_card_skips_untouched_slots(db_tx, monkeypatch, card):
+    other, nocard = await _world(db_tx, monkeypatch)
+    if card == "switched_off":
+        await db_tx.execute(
+            "UPDATE service_cards SET active = false WHERE practice_type_id = $1", other
+        )
+    pid = await practice(db_tx, nocard if card == "absent" else other)
+    await db_tx.execute(
+        "INSERT INTO practice_required_documents (practice_id, document_type, document_label) "
+        "VALUES ($1, 'marriage_certificate', 'Zz certificate')",
+        pid,
+    )
+    before = await _slots(db_tx, pid)
+    counted = CountingConnection(db_tx)
+    result = await answer_situation(counted, pid, "zz_q1", "yes", USER)
+    assert await _stored(db_tx, pid, "zz_q1") == ("yes", "confirmed", USER)
+    assert result["added"] == result["no_longer_applies"] == []
+    assert await _slots(db_tx, pid) == before
+    assert practice_situation._UNTOUCHED_SLOTS_SQL not in counted.fetches

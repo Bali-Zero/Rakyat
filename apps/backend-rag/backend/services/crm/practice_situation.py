@@ -21,7 +21,7 @@ from backend.services.crm.card_documents import (
     practice_card_state,
 )
 from backend.services.crm.service_cards import seeding_armed_for
-from backend.services.crm.service_links import asked_by_links
+from backend.services.crm.service_links import _is_cancelled, asked_by_links
 
 _ROWS_SQL = """
 SELECT d.document_type, d.label, d.client_text, c.key, c.answers, q.active AS question_active,
@@ -177,6 +177,8 @@ async def answer_situation(
     ``no_longer_applies``, nothing more. A question that a link the leads-to read lists (active,
     not hidden by a switched-off question or an empty target) asks about the practice's service is
     accepted as well (D5a): it is stored, and creates a slot only where a card row names it.
+    On a completed practice, a question a link asks is stored and creates no slot; every other
+    question is refused with ``practice_closed``. A cancelled practice refuses every answer.
     Raises ``CardDocumentRefused`` (codes ``practice_not_found``, ``practice_closed``,
     ``no_card``, ``not_a_question``, ``invalid_answer``) and writes nothing in that case.
     """
@@ -187,31 +189,38 @@ async def answer_situation(
         )
         if practice is None:
             raise CardDocumentRefused("practice_not_found", "Practice not found")
-        if _is_closed(practice["status"]):
+        closed = _is_closed(practice["status"])
+        if _is_cancelled(practice["status"]):
             raise CardDocumentRefused(
                 "practice_closed", "This practice is closed: no document can be added to it."
             )
-        card = await conn.fetchrow(
-            """
-            SELECT pt.code, sc.active
-            FROM service_cards sc
-            JOIN practice_types pt ON pt.id = sc.practice_type_id
-            WHERE sc.practice_type_id = $1
-            """,
-            practice["practice_type_id"],
-        )
-        usable = card is not None and card["active"] and seeding_armed_for(card["code"])
-        # A question that a link asks about this service may be answered where the card has no
-        # row for it, or no card at all: the answer is stored and creates no slot.
         asked = await asked_by_links(conn, practice["practice_type_id"], key)
-        if not usable and not asked:
-            raise CardDocumentRefused("no_card", "This service has no card in use.")
-
-        rows = (
-            await _structured_rows(conn, practice["practice_type_id"], practice_id)
-            if usable
-            else {}
-        )
+        if closed and not asked:
+            raise CardDocumentRefused(
+                "practice_closed", "This practice is closed: no document can be added to it."
+            )
+        if closed:
+            rows = {}
+        else:
+            card = await conn.fetchrow(
+                """
+                SELECT pt.code, sc.active
+                FROM service_cards sc
+                JOIN practice_types pt ON pt.id = sc.practice_type_id
+                WHERE sc.practice_type_id = $1
+                """,
+                practice["practice_type_id"],
+            )
+            usable = card is not None and card["active"] and seeding_armed_for(card["code"])
+            # A question that a link asks about this service may be answered where the card has
+            # no row for it, or no card at all: the answer is stored and creates no slot.
+            if not usable and not asked:
+                raise CardDocumentRefused("no_card", "This service has no card in use.")
+            rows = (
+                await _structured_rows(conn, practice["practice_type_id"], practice_id)
+                if usable
+                else {}
+            )
         question = await conn.fetchrow(_QUESTION_SQL, key)
         if question is None or not (asked or any(key in row["needs"] for row in rows.values())):
             raise CardDocumentRefused(
@@ -247,10 +256,14 @@ async def answer_situation(
                 practice_id,
             )
 
-        without_file = {
-            r["document_type"]: r["document_label"]
-            for r in await conn.fetch(_UNTOUCHED_SLOTS_SQL, practice_id)
-        }
+        without_file = (
+            {
+                r["document_type"]: r["document_label"]
+                for r in await conn.fetch(_UNTOUCHED_SLOTS_SQL, practice_id)
+            }
+            if rows
+            else {}
+        )
         no_longer_applies = [
             {"document_type": row["document_type"], "label": without_file[row["document_type"]]}
             for row in rows.values()

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -6,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VaultCard } from "./VaultCard";
 import { api } from "@/lib/api";
 
@@ -240,12 +241,72 @@ describe("VaultCard — my.balizero.com", () => {
     expect(columns?.className).not.toContain("lg:grid-cols-");
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        document.querySelector("#portal-messages input"),
+        document.querySelector("#portal-messages textarea"),
       ),
     );
 
     fireEvent.click(open);
     expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(thread.className).toContain("max-h-[300px]");
+  });
+});
+
+describe("VaultCard — arriving from the team alert bell", () => {
+  const activePortal = () =>
+    vi.mocked(api.crm.getPortalStatus).mockResolvedValue({
+      has_portal_access: true,
+      portal_email: "sample.client@example.test",
+      last_login: "2026-11-01T02:00:00Z",
+    } as never);
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("a #portal-messages link opens the whole thread, not the 300px preview", async () => {
+    activePortal();
+    window.history.replaceState(
+      null,
+      "",
+      "/clients/42?tab=overview#portal-messages",
+    );
+    renderVault();
+    const card = screen.getByTestId("vault-card");
+    const thread = await within(card).findByTestId("portal-thread");
+    const toggle = within(card).getByRole("button", {
+      name: "Collapse messages",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(thread.className).toContain("max-h-[70vh]");
+    expect(thread.className).not.toContain("max-h-[300px]");
+  });
+
+  it("a hash change to #portal-messages on the open page expands the thread", async () => {
+    activePortal();
+    renderVault();
+    const card = screen.getByTestId("vault-card");
+    const thread = await within(card).findByTestId("portal-thread");
+    const toggle = within(card).getByRole("button", { name: "Open messages" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    act(() => {
+      window.history.replaceState(null, "", "/clients/42#portal-messages");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(thread.className).toContain("max-h-[70vh]");
+  });
+
+  it("without the hash the card still starts on the preview", async () => {
+    activePortal();
+    window.history.replaceState(null, "", "/clients/42?tab=overview");
+    renderVault();
+    const card = screen.getByTestId("vault-card");
+    const thread = await within(card).findByTestId("portal-thread");
+    expect(
+      within(card).getByRole("button", { name: "Open messages" }),
+    ).toHaveAttribute("aria-expanded", "false");
     expect(thread.className).toContain("max-h-[300px]");
   });
 });

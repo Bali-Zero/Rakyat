@@ -4,7 +4,7 @@
  */
 
 export const IGNORE_NOTE =
-  "Only for money that is not a client's payment (a refund, a move between our accounts). A client's payment left here keeps the case waiting. You can put it back from Done today \u203A Linked and ignored.";
+  "Moves no money and marks no invoice. It leaves your to-do list with this label. You can put it back from Done today › Linked and ignored.";
 
 export const SET_ASIDE_NOTE =
   "For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can put it back from Done today › Linked and ignored.";
@@ -31,6 +31,8 @@ export const GENERIC_ERROR =
 const ASK_ZERO = "Ask Zero.";
 
 const BY_CODE: Record<string, string> = {
+  invoice_changed:
+    "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
   not_confirmed:
     "This payment is not confirmed, so there is nothing to undo. Reload the page to see where it stands.",
   nothing_to_undo:
@@ -70,6 +72,7 @@ const BY_HAND = "Justify it by hand instead.";
 const BY_TEXT: Array<[RegExp, string]> = [
   [/^type at least 2 characters$/i, "Type at least two characters to search."],
   [/^type at most 80 characters$/i, "Shorten your search to eighty characters or fewer."],
+  [/^the invoice balance changed since you opened the list\.$/i, BY_CODE.invoice_changed],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
   [/has a newer confirmation/i, BY_CODE.newer_entry_first],
@@ -122,6 +125,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [
     /Cash is already recorded/i,
     "Cash was already recorded on this invoice, so this payment is more than what is left. Check the invoice first.",
+  ],
+  [
+    /invoice is already paid: this payment would exceed/i,
+    "This invoice is already paid, and this transfer would go over its amount. Reload the page and pick another invoice, or leave this transfer for now.",
   ],
   [
     /has only .* left to apply/i,

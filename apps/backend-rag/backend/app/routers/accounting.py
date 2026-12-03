@@ -18,7 +18,6 @@ import tempfile
 import uuid
 from collections.abc import Callable, Coroutine
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
@@ -26,7 +25,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
@@ -53,6 +52,7 @@ from backend.services.accounting.companies import (
     load_companies,
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
 from backend.services.accounting.lights import YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
@@ -78,6 +78,7 @@ from backend.services.accounting.reconcile_service import (
     ReconcileError,
     link_outcome,
 )
+from backend.services.invoicing.entities import ENTITIES
 
 # 8 MB is generous for a digital cashout worksheet PDF (Asya's are < 1 MB).
 _MAX_CASHOUT_PDF_BYTES = 8 * 1024 * 1024
@@ -397,17 +398,6 @@ _RECORDED_POOL_SQL = """COALESCE(p.payment_status, 'unpaid') = 'paid'
     )"""
 
 
-def _finite_int(value: Any) -> int:
-    """A stored amount as an int; NULL, NaN and Infinity become 0 (the matcher never matches 0)."""
-    if value is None:
-        return 0
-    try:
-        number = value if isinstance(value, Decimal) else Decimal(value)
-    except (ArithmeticError, TypeError, ValueError):
-        return 0
-    return int(number) if number.is_finite() else 0
-
-
 def _iso(value: Any) -> str | None:
     """An ISO 8601 string when the stored value has `isoformat`, else None."""
     iso = getattr(value, "isoformat", None)
@@ -422,7 +412,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
                i.generated_at, COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr,
                c.full_name AS client_name, billed.company_name AS bill_to_company,
                i.invoice_number, pt.name AS service_name, i.issuer_entity_key,
-               GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0)) AS paid_idr
+               {PAID_IDR_SQL} AS paid_idr
         FROM invoices i
         JOIN practices p ON i.practice_id = p.id
         LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
@@ -437,9 +427,9 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
             practice_id=r["practice_id"],
             client_id=r.get("client_id"),
             client_name=r["client_name"] or "",
-            amount_idr=_finite_int(r["amount_idr"]),
+            amount_idr=finite_int(r["amount_idr"]),
             generated_at=r["generated_at"].date() if r["generated_at"] else None,
-            pph_expected_idr=_finite_int(r["pph_expected_idr"]),
+            pph_expected_idr=finite_int(r["pph_expected_idr"]),
             invoice_number=r.get("invoice_number"),
             invoice_issued_at=_iso(r["generated_at"]),
             service_name=r.get("service_name"),
@@ -447,7 +437,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
             bill_to_company=r.get("bill_to_company"),
             # A recorded invoice is already paid: the transfer is matched against the payment that
             # was recorded, so the whole invoice, never a balance of zero.
-            paid_idr=0 if recorded else _finite_int(r.get("paid_idr")),
+            paid_idr=0 if recorded else finite_int(r.get("paid_idr")),
         )
         for r in rows
     ]
@@ -456,8 +446,9 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
 def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[OpenInvoice]:
     """The invoices issued by the company that owns the receiving account (owner rule d).
 
-    A transfer into one company's account never settles another company's invoice, and a
-    transfer into an account no company owns settles none.
+    A transfer into one company's account never settles another company's invoice by proposal,
+    and a transfer into an account no company owns settles none. The search shows the other
+    companies' invoices too: the accountant may confirm one on her explicit word.
     """
     if company_key is None:
         return []
@@ -580,23 +571,28 @@ async def invoice_search(
         remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
         if remaining <= 0:
             return {"results": [], "more": 0}
-        invoices = _own_company(
-            await _fetch_invoice_pool(conn, recorded=False),
-            company_key_for_account(tx["account_number"]),
-        )
+        receiver = company_key_for_account(tx["account_number"])
+        if receiver is None:
+            return {"results": [], "more": 0}
+        invoices = await _fetch_invoice_pool(conn, recorded=False)
         payer_memory = await load_payer_memory(conn)
 
-    matches: list[tuple[bool, OpenInvoice]] = []
+
+    matches: list[tuple[bool, bool, OpenInvoice]] = []
     for inv in invoices:
-        if inv.amount_idr <= inv.paid_idr:
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        if issuer not in ENTITIES or inv.amount_idr <= inv.paid_idr:
             continue
         names = (inv.client_name.casefold(), (inv.bill_to_company or "").casefold())
         number = (inv.invoice_number or "").casefold()
         number_match = term in number or (term.isdigit() and term in number.replace("-", ""))
         if number_match or any(term in name for name in names):
-            matches.append((any(name.startswith(term) for name in names), inv))
-    matches.sort(key=lambda m: (m[0], m[1].invoice_issued_at or "", m[1].invoice_id), reverse=True)
-    page = [inv for _, inv in matches[:CANDIDATE_LIMIT]]
+            matches.append((issuer == receiver, any(name.startswith(term) for name in names), inv))
+    matches.sort(
+        key=lambda m: (m[0], m[1], m[2].invoice_issued_at or "", m[2].invoice_id),
+        reverse=True,
+    )
+    page = [inv for _, _, inv in matches[:CANDIDATE_LIMIT]]
     ranked = rank_candidates(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
@@ -607,12 +603,18 @@ async def invoice_search(
         manual_search=True,
     )
     by_id = {c.invoice_id: _candidate_json(c) for c in ranked}
-    return {
-        "results": [
-            {**by_id[inv.invoice_id], "bill_to_company": inv.bill_to_company} for inv in page
-        ],
-        "more": len(matches) - len(page),
-    }
+    results = []
+    for inv in page:
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        results.append(
+            {
+                **by_id[inv.invoice_id],
+                "bill_to_company": inv.bill_to_company,
+                "issuer_company_name": ENTITIES[issuer].company_name,
+                "other_company": issuer != receiver,
+            }
+        )
+    return {"results": results, "more": len(matches) - len(page)}
 
 
 class CashReceiptRequest(BaseModel):
@@ -661,6 +663,9 @@ class ConfirmRequest(BaseModel):
     bank_txn_id: int | None = None
     practice_id: int
     invoice_id: int | None = None
+    # What was left to pay on the invoice as the list showed it; absent (an older page, the
+    # API), the confirmation is judged without it.
+    seen_balance_idr: StrictInt | None = None
     amount_applied_idr: int = Field(ge=0)
     new_status: str = "paid"
     payment_method: str = "bank_transfer"
@@ -675,6 +680,7 @@ class ConfirmRequest(BaseModel):
     # Historical mode: a payment that arrived in the past, reconciled now. The same rows are
     # written; the practice listener sends no email to the client or the team for it.
     historical: bool = False
+    other_company: bool = False
 
 
 @router.post("/confirm")
@@ -698,6 +704,7 @@ async def confirm_reconciliation(
                 bank_txn_id=payload.bank_txn_id,
                 practice_id=payload.practice_id,
                 invoice_id=payload.invoice_id,
+                seen_balance_idr=payload.seen_balance_idr,
                 amount_applied_idr=payload.amount_applied_idr,
                 new_status=payload.new_status,
                 confirmed_by=confirmed_by,
@@ -711,6 +718,7 @@ async def confirm_reconciliation(
                 margin_idr=payload.margin_idr,
                 movement_date=payload.movement_date,
                 historical=payload.historical,
+                other_company=payload.other_company,
             )
         except ReconcileError as exc:
             raise _refusal(422, exc) from exc

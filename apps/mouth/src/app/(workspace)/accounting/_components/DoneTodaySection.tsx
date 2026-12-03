@@ -189,6 +189,11 @@ function DoneTodayEntry({
                 ? item.invoice_number
                 : NO_INVOICE_NUMBER}
               {filled(item.client_name) && <> · {item.client_name}</>}
+              {item.action === "confirmed" && item.other_company && (
+                <span className="block">
+                  Paid on {item.other_company.receiver}&apos;s account
+                </span>
+              )}
             </p>
           )}
         </div>

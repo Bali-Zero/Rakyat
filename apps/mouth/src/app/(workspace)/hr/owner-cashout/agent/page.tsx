@@ -23,14 +23,16 @@ const PANEL: React.CSSProperties = {
 
 const DEFAULT_WEEKS = 8;
 const GRID =
-  "grid grid-cols-2 gap-x-3 gap-y-1 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(0,1fr))] md:gap-y-0";
+  "grid grid-cols-2 gap-x-3 gap-y-1 @min-[46rem]:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(4,minmax(6.5rem,1fr))] @min-[46rem]:gap-y-0";
 
 const DAY_MS = 86_400_000;
 
 /** Today in UTC and eight weeks before it: the endpoint's own default on the server's clock. */
 function defaultPeriod(): { from: string; to: string } {
   const to = new Date().toISOString().slice(0, 10);
-  const from = new Date(Date.parse(`${to}T00:00:00Z`) - DEFAULT_WEEKS * 7 * DAY_MS)
+  const from = new Date(
+    Date.parse(`${to}T00:00:00Z`) - DEFAULT_WEEKS * 7 * DAY_MS,
+  )
     .toISOString()
     .slice(0, 10);
   return { from, to };
@@ -47,12 +49,14 @@ function Total({
 }: {
   label: string;
   value: React.ReactNode;
-  sub?: string;
+  sub?: React.ReactNode;
 }) {
   return (
     <div className="border rounded-xl p-4" style={PANEL}>
       <div className="text-xs text-[var(--bz-text-2)] mb-1">{label}</div>
-      <div className="text-xl font-bold text-[var(--bz-text-1)]">{value}</div>
+      <div className="min-w-0 break-words text-xl font-bold text-[var(--bz-text-1)]">
+        {value}
+      </div>
       {sub && <div className="text-xs text-[var(--bz-text-3)] mt-1">{sub}</div>}
     </div>
   );
@@ -67,10 +71,12 @@ function Cell({
 }) {
   return (
     <div className="min-w-0">
-      <span className="block text-xs text-[var(--bz-text-3)] md:hidden">
+      <span className="block text-xs text-[var(--bz-text-3)] @min-[46rem]:hidden">
         {label}
       </span>
-      <span className="tabular-nums md:block md:text-right">{children}</span>
+      <span className="tabular-nums @min-[46rem]:block @min-[46rem]:text-right">
+        {children}
+      </span>
     </div>
   );
 }
@@ -90,10 +96,10 @@ function RowView({ row }: { row: OwnerAgentRow }) {
       }}
     >
       <div className={GRID}>
-        <div className="col-span-2 min-w-0 font-medium break-words md:col-span-1">
+        <div className="col-span-2 min-w-0 font-medium break-words @min-[46rem]:col-span-1">
           {row.client_name}
         </div>
-        <div className="col-span-2 min-w-0 text-[var(--bz-text-2)] break-words md:col-span-1">
+        <div className="col-span-2 min-w-0 text-[var(--bz-text-2)] break-words @min-[46rem]:col-span-1">
           {row.process}
         </div>
         <Cell label="Paid">
@@ -138,21 +144,31 @@ function WeekCard({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 p-4 text-left"
+        className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 p-4 text-left"
       >
-        <span className="flex items-center gap-2 font-semibold text-[var(--bz-text-1)]">
+        <span className="flex shrink-0 items-center gap-2 whitespace-nowrap font-semibold text-[var(--bz-text-1)]">
           {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           Week of {week.week_start}
         </span>
-        <span className="text-sm text-[var(--bz-text-2)]">
+        <span className="min-w-0 break-words text-sm text-[var(--bz-text-2)]">
           {week.totals.count} {week.totals.count === 1 ? "client" : "clients"} ·
-          margin <Money value={week.totals.margin_idr} />
+          margin{" "}
+          <Money value={week.totals.margin_idr} className="whitespace-nowrap" />
+          {week.received_idr !== undefined && (
+            <>
+              {" "}
+              ·{" "}
+              <span data-testid="agent-week-received">
+                Received <Money value={week.received_idr} />
+              </span>
+            </>
+          )}
         </span>
       </button>
       {open && (
         <div>
           <div
-            className={`hidden md:grid px-4 pb-2 text-xs uppercase text-[var(--bz-text-2)] ${GRID}`}
+            className={`hidden @min-[46rem]:grid px-4 pb-2 text-xs uppercase text-[var(--bz-text-2)] ${GRID}`}
             aria-hidden="true"
           >
             <span>Client</span>
@@ -178,8 +194,14 @@ function AgentMarginInner() {
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   // Each answer carries the period it was asked for, so nothing of another period is shown.
-  const [result, setResult] = useState<{ key: string; data: OwnerAgentMargin } | null>(null);
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [result, setResult] = useState<{
+    key: string;
+    data: OwnerAgentMargin;
+  } | null>(null);
+  const [failure, setFailure] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const valid = Boolean(from && to && from <= to);
   const key = `${from}|${to}`;
 
@@ -213,13 +235,17 @@ function AgentMarginInner() {
   const loading = valid && !data && !error;
 
   const totals = data?.totals;
+  const received = data?.received;
+  const difference =
+    totals && received ? totals.total_income_idr - received.total_idr : 0;
+  const gaps = data?.bank_gaps ?? [];
   const percent =
     totals && totals.total_income_idr > 0
       ? `${((totals.margin_idr / totals.total_income_idr) * 100).toFixed(1)}% of paid`
       : undefined;
 
   return (
-    <div className="space-y-6">
+    <div className="@container space-y-6">
       <div>
         <Link
           href="/hr/owner-cashout"
@@ -282,7 +308,7 @@ function AgentMarginInner() {
       {data && totals && (
         <>
           <div
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-3"
             data-testid="agent-totals"
           >
             <Total
@@ -302,7 +328,57 @@ function AgentMarginInner() {
               value={<Money value={totals.margin_idr} />}
               sub={percent}
             />
+            {received && totals && (
+              <Total
+                label="Received on the bank"
+                value={<Money value={received.total_idr} />}
+                sub={
+                  <>
+                    Sheet says paid <Money value={totals.total_income_idr} /> ·
+                    difference{" "}
+                    <span
+                      className="whitespace-nowrap"
+                      data-testid="agent-received-difference"
+                    >
+                      {difference > 0 ? "+" : ""}
+                      <Money value={difference} />
+                    </span>
+                  </>
+                }
+              />
+            )}
           </div>
+
+          {received && (
+            <p
+              data-testid="agent-bank-days"
+              className="min-w-0 break-words text-sm text-[var(--bz-text-2)]"
+            >
+              Bank days {received.days_from} – {received.days_to}:{" "}
+              {received.set_aside_count} transfers set aside,{" "}
+              {received.invoices_paid_count} invoice payments.
+              {data.channel_configured === false &&
+                " Invoices of the agent's clients are not counted: the team is not set."}
+            </p>
+          )}
+
+          {gaps.length > 0 && (
+            <div
+              data-testid="agent-bank-gaps"
+              className="min-w-0 break-words text-sm text-[var(--state-warning)]"
+            >
+              The bank side is incomplete:
+              <ul className="mt-1 space-y-0.5">
+                {gaps.map((gap) => (
+                  <li key={gap.company_name}>
+                    {gap.data_through
+                      ? `${gap.company_name}: bank data through ${gap.data_through}`
+                      : `${gap.company_name}: no statement`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {data.weeks.length === 0 ? (
             <p className="text-sm text-[var(--bz-text-2)]">

@@ -22,7 +22,14 @@
  * guard, the busy flag, the counters and the generation check. A decision answers with the read.
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
@@ -39,14 +46,27 @@ import {
   type LinkControls,
   type SetAsideLink,
 } from "./PracticeLeadsToLinks";
+import type { OpenedRow, OpenRequest } from "./PracticeLeadsToOpen";
 import styles from "./PracticeLeadsTo.module.css";
 
 const NOT_SAVED = "The answer was not saved. Try again.";
 const DECISION_NOT_SAVED = "The decision was not saved. Try again.";
+const DECISION_FORBIDDEN = "You cannot make this decision on this practice.";
+const OPEN_NOT_SAVED =
+  'The page does not know whether the service was opened. Press "Open it" again: it is the same request and does not open a second practice.';
+const OPEN_FORBIDDEN = "You cannot open a service from this practice.";
 // A refusal after which what is drawn is no longer true: the block reads again.
 const STALE_CODES: readonly string[] = [
   "practice_closed",
   "link_not_available",
+];
+// After these a refused opening reads again: what is drawn is no longer true.
+const OPEN_STALE_CODES: readonly string[] = [
+  ...STALE_CODES,
+  "link_does_not_apply",
+  "type_not_in_group",
+  "link_already_opened",
+  "case_changed",
 ];
 
 const HEADINGS: ReadonlyArray<[LeadsToFactOf, string]> = [
@@ -59,6 +79,8 @@ interface Props {
   practiceId: number;
   canEdit: boolean;
   cockpit: boolean;
+  /** Called once each time the backend accepted a write of the block. */
+  onChanged?: () => void;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -81,25 +103,57 @@ function refusalOf(err: unknown, generic: string): string {
   return generic;
 }
 
-function isStale(err: unknown): boolean {
+function isStale(err: unknown, codes: readonly string[] = STALE_CODES) {
   const code = detailOf(err)?.code;
   return (
     err instanceof ApiError &&
     err.status === 409 &&
     typeof code === "string" &&
-    STALE_CODES.includes(code)
+    codes.includes(code)
   );
+}
+
+/** A link that is one per case and was opened is drawn in "Opened" only. */
+const isCaseOpened = (link: LeadsToLink) =>
+  link.one_per === "case" && link.opened.length > 0;
+
+/** Where each link is drawn: the one place the block and its spoken sentence agree on. */
+function partition(read: PracticeLeadsToRead) {
+  const live = read.links.filter((link) => !isCaseOpened(link));
+  return {
+    suggested: live.filter(
+      (link) => link.applies === "yes" && link.decision === null,
+    ),
+    waiting: live.filter(
+      (link) => link.applies === "unknown" && link.decision === null,
+    ),
+    setAside: live.filter(isSetAside),
+    notRelevant: live.filter((link) => link.applies === "no").length,
+    opened: read.links.flatMap((link) =>
+      link.opened.map((entry): OpenedRow => ({ link, entry })),
+    ),
+  };
+}
+
+/** What the API answers to an opening: the practice and whether it already existed. */
+function openingOf(body: unknown): {
+  practiceId: number | null;
+  already: boolean;
+} {
+  if (!isPlainObject(body)) return { practiceId: null, already: false };
+  const id = body.practice_id;
+  return {
+    practiceId: typeof id === "number" && Number.isInteger(id) ? id : null,
+    already: body.already === true,
+  };
 }
 
 /** What a screen reader hears after an answer was saved and the map read again. */
 function mapSummary(read: PracticeLeadsToRead): string {
-  const shown = (applies: LeadsToLink["applies"]) =>
-    read.links.filter((l) => l.applies === applies && l.decision === null)
-      .length;
-  const notRelevant = read.links.filter((l) => l.applies === "no").length;
-  const aside = read.links.filter(isSetAside).length;
-  const asideText = aside > 0 ? `, ${aside} set aside` : "";
-  return `${shown("yes")} suggested, ${shown("unknown")} depending on an answer, ${notRelevant} not relevant${asideText}.`;
+  const { suggested, waiting, setAside, notRelevant, opened } = partition(read);
+  const asideText = setAside.length > 0 ? `, ${setAside.length} set aside` : "";
+  const openedText = opened.length > 0 ? `, ${opened.length} opened` : "";
+  return `${suggested.length} suggested, ${waiting.length} depending on an answer, ${notRelevant} not relevant${asideText}${openedText}.`;
 }
 
 /**
@@ -109,6 +163,9 @@ function mapSummary(read: PracticeLeadsToRead): string {
 function isDisabledControl(element: Element): boolean {
   return element instanceof HTMLButtonElement && element.disabled;
 }
+
+/** What a read gave: the read drawn, "failed" (nothing new drawn) or "dropped" (stale: nothing said). */
+type Reread = PracticeLeadsToRead | "failed" | "dropped";
 
 interface WriteSpec {
   /** The control pressed: it gets the focus back after a refusal, if the focus is on nothing. */
@@ -124,11 +181,17 @@ interface View {
   note: string;
 }
 
-export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
+export function PracticeLeadsTo({
+  practiceId,
+  canEdit,
+  cockpit,
+  onChanged,
+}: Props) {
   const url = `/api/crm/practices/${practiceId}/leads-to`;
   const idBase = useId();
   const titleId = `${idBase}-title`;
   const [view, setView] = useState<View | null>(null);
+  const [epoch, setEpoch] = useState(0);
   const [busyState, setBusyState] = useState<{
     url: string;
     id: number;
@@ -151,7 +214,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   // A read that fails or has a wrong body draws nothing the first time; read again after an
   // answer, it keeps what the block shows.
   const load = useCallback(
-    async (first: boolean) => {
+    async (first: boolean, note?: string): Promise<Reread> => {
       const mine = ++newest.current;
       const gen = generation.current;
       let next: PracticeLeadsToRead | null = null;
@@ -160,12 +223,13 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
       } catch {
         next = null;
       }
-      if (!mounted.current || gen !== generation.current) return;
-      if (mine !== newest.current) return;
+      if (!mounted.current || gen !== generation.current) return "dropped";
+      if (mine !== newest.current) return "dropped";
       if (first) setView({ url, read: next, note: "" });
       else if (next !== null) {
-        setView({ url, read: next, note: mapSummary(next) });
+        setView({ url, read: next, note: note ?? mapSummary(next) });
       }
+      return next ?? "failed";
     },
     [url],
   );
@@ -182,7 +246,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
     };
   }, [load]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (busy || refocus.current === null) return;
     const wanted = controls.current.get(refocus.current);
     refocus.current = null;
@@ -202,7 +266,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
   });
 
   if (read === null || read.links.length === 0) return null;
-  const { questions, links, closed } = read;
+  const { questions, closed } = read;
   const actions = read.can_act && !closed;
 
   async function perform(spec: WriteSpec) {
@@ -216,6 +280,13 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
     newest.current += 1;
     try {
       const body = await spec.send();
+      // The write happened, whatever becomes of the block: the page is told first. A listener
+      // that throws must not make an accepted write read as a refused one.
+      try {
+        onChanged?.();
+      } catch {
+        // The block's own re-read below still runs.
+      }
       if (!mounted.current || gen !== generation.current) return;
       await spec.saved(body);
     } catch (err) {
@@ -240,7 +311,9 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
           `/api/crm/practices/${practiceId}/situation/${encodeURIComponent(question.key)}`,
           { value },
         ),
-      saved: () => load(false),
+      saved: async () => {
+        await load(false);
+      },
       refused: (err) => {
         toast.error(refusalOf(err, NOT_SAVED));
       },
@@ -268,8 +341,12 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
         setView({ url, read: next, note: said.note });
       },
       refused: async (err) => {
-        toast.error(refusalOf(err, DECISION_NOT_SAVED));
-        if (isStale(err)) await load(false);
+        // After a 403 the `can_act` of what is drawn is stale: say so and read again.
+        const forbidden = err instanceof ApiError && err.status === 403;
+        toast.error(
+          forbidden ? DECISION_FORBIDDEN : refusalOf(err, DECISION_NOT_SAVED),
+        );
+        if (forbidden || isStale(err)) await load(false);
       },
     });
   }
@@ -308,6 +385,52 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
       }),
     );
 
+  const openUrl = (link: LeadsToLink) =>
+    `/api/crm/practices/${practiceId}/leads-to/${link.id}/open`;
+
+  /**
+   * An opening answers with the practice, not the read: the form closes, then the block reads
+   * again; the sentence and the focus follow what that read drew.
+   */
+  const onOpen = (link: LeadsToLink, request: OpenRequest) =>
+    perform({
+      focus: `open-it:${link.id}`,
+      send: () => api.post<unknown>(openUrl(link), request),
+      saved: async (body) => {
+        const { practiceId, already } = openingOf(body);
+        const sentence = `${link.to.label} ${already ? "was already opened" : "opened"}.`;
+        setEpoch((n) => n + 1);
+        // The write names the link of the practice; when it is not drawn the effect gives the title.
+        if (practiceId !== null) refocus.current = `opened:${practiceId}`;
+        const reread = await load(false, sentence);
+        if (reread === "dropped") return;
+        if (
+          reread === "failed" ||
+          practiceId === null ||
+          !reread.links.some((item) =>
+            item.opened.some((opened) => opened.practice_id === practiceId),
+          )
+        ) {
+          toast.success(`${sentence} Reload the page to see it in the list.`);
+        }
+        if (reread === "failed") {
+          setView((held) =>
+            held !== null && held.url === url
+              ? { ...held, note: sentence }
+              : held,
+          );
+        }
+      },
+      refused: async (err) => {
+        // After a 403 the `can_act` of what is drawn is stale: say so and read again.
+        const forbidden = err instanceof ApiError && err.status === 403;
+        toast.error(
+          forbidden ? OPEN_FORBIDDEN : refusalOf(err, OPEN_NOT_SAVED),
+        );
+        if (forbidden || isStale(err, OPEN_STALE_CODES)) await load(false);
+      },
+    });
+
   const registry: LinkControls = {
     register: (id, element) => {
       if (element) controls.current.set(id, element);
@@ -316,14 +439,7 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
     focusOn: (id) => controls.current.get(id)?.focus(),
   };
 
-  const suggested = links.filter(
-    (link) => link.applies === "yes" && link.decision === null,
-  );
-  const waiting = links.filter(
-    (link) => link.applies === "unknown" && link.decision === null,
-  );
-  const setAside = links.filter(isSetAside);
-  const notRelevant = links.filter((link) => link.applies === "no").length;
+  const { suggested, waiting, setAside, notRelevant, opened } = partition(read);
 
   return (
     <section
@@ -415,10 +531,13 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
         suggested={suggested}
         waiting={waiting}
         setAside={setAside}
+        opened={opened}
+        epoch={epoch}
         questions={questions}
         actions={actions}
         busy={busy}
         controls={registry}
+        onOpen={(link, request) => void onOpen(link, request)}
         onLater={(link) => void onLater(link)}
         onNotNeeded={(link, reason) => void onNotNeeded(link, reason)}
         onBringBack={(link) => void onBringBack(link)}

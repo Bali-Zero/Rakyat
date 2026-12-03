@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
-/** The reason a set-aside form opens with, and the one-tap move from Ignored uses: editable in the form. */
+/** The reason used when classifying a transfer or moving it from Ignored to the agent. */
 export const setAsideReason = (label: string): string => `Client of ${label}`;
 
 /** The label of the set-aside place, loaded once; null while loading, when none is set or on failure. */

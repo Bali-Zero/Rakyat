@@ -19,6 +19,7 @@ from backend.services.accounting.bank_pdf_readers import (
     parse_permata_pages,
     preview_statement,
 )
+from backend.services.accounting.matcher import extract_payer_name
 from backend.tests.fixtures.bank_pdf_builder import (
     ACCOUNT,
     NAME,
@@ -125,6 +126,168 @@ def test_mandiri_the_same_account_on_two_pages_is_one_statement() -> None:
     both = [_mandiri(), _mandiri()]
     with pytest.raises(BankParseError):  # the same rows twice do not add up to the printed totals
         parse_mandiri_pages(both)
+
+
+def _later_page(page: list[Word], carried: tuple[str, ...] = ()) -> list[Word]:
+    """The page as Kopra prints it after the first: no summary block, the table moved up, and
+    above it the rest of the remark of the row the page break cut."""
+    table = next(w.top for w in page if w.text == "Posting")
+    created = [
+        Word("Created", 32, 60, 42),
+        Word("02", 63, 72, 42),
+        Word("Dec", 74, 88, 42),
+        Word("2026,", 90, 110, 42),
+        Word("14:39:25", 112, 145, 42),
+    ]
+    rest = [
+        Word(token, 119 + 30 * j, 119 + 30 * j + 5 * len(token), 102 + 9 * k)
+        for k, line in enumerate(carried)
+        for j, token in enumerate(line.split())
+    ]
+    up = 190 - 10 * len(carried)
+    moved = [
+        dataclasses.replace(w, top=w.top - up) if w.top < 790 else w
+        for w in page
+        if w.top >= table - 1
+    ]
+    return [w for w in page if w.top < 30] + created + rest + moved
+
+
+def test_mandiri_later_pages_without_the_summary_continue_the_statement() -> None:
+    pages = [
+        _mandiri(M_ROWS[:1]),
+        _later_page(_mandiri(M_ROWS[1:2])),
+        _later_page(_mandiri(M_ROWS[2:])),
+    ]
+    stmt = parse_mandiri_pages(pages)
+    assert stmt.account_number == ACCOUNT and stmt.account_name == NAME
+    assert [t.balance for t in stmt.transactions] == [
+        Decimal("7500000.00"),
+        Decimal("8500000.00"),
+        Decimal("8475000.00"),
+    ]
+    # the same file drawn as a real PDF goes through the upload entry point
+    _, report = parse_and_preview_statement(words_to_pdf(pages))
+    assert report["balance_check"] == {"ok": True, "mismatch_positions": []}
+    assert report["total_debit"] == "2525000.00" and report["total_credit"] == "1000000.00"
+
+
+def test_mandiri_a_remark_cut_by_the_page_end_continues_above_the_next_table() -> None:
+    cut = (*M_ROWS[0][:2], ["ATMB trf Credt 000001"], *M_ROWS[0][3:])
+    rest = ("/0000000001/ATB-", "0000000000001", "000000000000001")
+    pages = [_mandiri([cut]), _later_page(_mandiri(M_ROWS[1:]), carried=rest)]
+    whole = "ATMB trf Credt 000001 /0000000001/ATB-0000000000001 000000000000001"
+    for stmt in (parse_mandiri_pages(pages), parse_and_preview_statement(words_to_pdf(pages))[0]):
+        assert [t.description for t in stmt.transactions] == [
+            whole,
+            "Setoran masuk",
+            "Biaya Adm 17506",
+        ]
+    # text above the table of a page that follows no row belongs to nothing: refused
+    with pytest.raises(BankParseError, match="exactly one amount line"):
+        parse_mandiri_pages([_mandiri([]), _later_page(_mandiri(), carried=rest)])
+
+
+def test_mandiri_the_carried_text_goes_to_the_last_row_read_before_the_page_break() -> None:
+    cut = (*M_ROWS[1][:2], ["ATMB trf Credt 000001"], *M_ROWS[1][3:])
+    rest = ("/0000000001/ATB-", "0000000000001")
+    expected = [
+        "Transfer keluar ref satu",
+        "ATMB trf Credt 000001 /0000000001/ATB-0000000000001",
+        "Biaya Adm 17506",
+    ]
+    oldest_first = [
+        _mandiri([M_ROWS[0], cut]),
+        _later_page(_mandiri(M_ROWS[2:]), carried=rest),
+    ]
+    newest_first = [
+        _mandiri([M_ROWS[2], cut]),
+        _later_page(_mandiri(M_ROWS[:1]), carried=rest),
+    ]
+    for pages in (oldest_first, newest_first):
+        assert [t.description for t in parse_mandiri_pages(pages).transactions] == expected
+    # a word in the reference column above the table ends the cut row's reference, not its remark
+    with_reference = [oldest_first[0], [*oldest_first[1], Word("REF2", 239, 259, 102)]]
+    stmt = parse_mandiri_pages(with_reference)
+    assert [t.description for t in stmt.transactions] == expected
+    assert [t.raw_row["Reference No."] for t in stmt.transactions] == ["-", "- REF2", "-"]
+
+
+def test_mandiri_the_first_page_must_carry_the_summary() -> None:
+    with pytest.raises(BankParseError, match="header is incomplete"):
+        parse_mandiri_pages([_later_page(_mandiri())])
+
+
+def test_mandiri_a_missing_page_is_refused_by_the_printed_totals() -> None:
+    with pytest.raises(BankParseError, match="do not add up"):
+        parse_mandiri_pages([_mandiri(M_ROWS[:1]), _later_page(_mandiri(M_ROWS[2:]))])
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        [Word("Period", 31, 61, 60)],  # one label of a summary
+        [Word("0000000002", 31, 81, 60)],  # a number long enough to be an account
+        [Word("9,999.00", 31, 71, 60)],  # an amount
+        [Word("9,999.00", 350, 390, 60)],  # an amount where the table prints its amounts
+        [  # a whole account block spelt in capitals
+            Word("ACCOUNT", 31, 66, 60),
+            Word("NO.", 68, 83, 60),
+            Word("0000000002", 31, 81, 75),
+        ],
+    ],
+)
+def test_mandiri_a_later_page_with_anything_of_a_summary_is_refused(above) -> None:
+    later = _later_page(_mandiri(M_ROWS[1:]))
+    assert len(parse_mandiri_pages([_mandiri(M_ROWS[:1]), later]).transactions) == 3
+    with pytest.raises(BankParseError):
+        parse_mandiri_pages([_mandiri(M_ROWS[:1]), [*later, *above]])
+
+
+def test_mandiri_a_remark_cut_by_its_column_is_put_back_together() -> None:
+    rows = [
+        (
+            "16 Nov 2026",
+            "14:11:00",
+            [
+                "20261116ABCDIDJA010O0",  # a run cut where its line ends: it fills the line alone
+                "123456789",
+                "ABCDIDJA/CONTOH",
+                "PEMBAYAR SATU",
+                "0000000000001",
+            ],
+            "0.00",
+            "100.00",
+            "1,100.00",
+        ),
+        (
+            "16 Nov 2026",
+            "16:02:00",
+            ["ATMB trf Credt 000001", "/0000000001/ATB-", "0000000000001", "000000000000001"],
+            "0.00",
+            "200.00",
+            "1,300.00",
+        ),
+        (
+            "17 Nov 2026",
+            "09:00:00",
+            ["ABCDIDJA/CONTOHSATU", "DUA -", "TIGA"],  # a short run and a lone dash keep the space
+            "0.00",
+            "50.00",
+            "1,350.00",
+        ),
+    ]
+    page = mandiri_page(
+        rows, opening="1,000.00", closing="1,350.00", total_debit="0.00", total_credit="350.00"
+    )
+    stmt = parse_mandiri_pages([page])
+    assert [t.description for t in stmt.transactions] == [
+        "20261116ABCDIDJA010O0123456789 ABCDIDJA/CONTOH PEMBAYAR SATU 0000000000001",
+        "ATMB trf Credt 000001 /0000000001/ATB-0000000000001 000000000000001",
+        "ABCDIDJA/CONTOHSATU DUA - TIGA",
+    ]
+    # the consumer: the payer of a transfer from another bank is read from the rebuilt line
+    assert extract_payer_name(stmt.transactions[0].description) == "CONTOH PEMBAYAR SATU"
 
 
 def test_mandiri_a_row_with_two_amounts_on_one_side_is_refused() -> None:

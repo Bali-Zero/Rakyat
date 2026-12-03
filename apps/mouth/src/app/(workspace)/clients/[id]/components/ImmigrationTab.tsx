@@ -17,7 +17,11 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { ClientDocument } from "@/lib/api/crm/crm.types";
 import { extractDriveFileId } from "./utils";
-import { isImmigrationDocType } from "./immigration-doc-type";
+import {
+  isImmigrationDocument,
+  isItkDocument,
+  isEpoDocument,
+} from "./immigration-doc-type";
 import { documentPermitLabel } from "./permit-label";
 import { COMPLETED_PILL, CURRENT_PILL } from "./permit-status-pills";
 import { AiRecap } from "./AiRecap";
@@ -34,7 +38,10 @@ import {
 import { ValidityTrack } from "./ValidityTrack";
 import {
   isSamePermit,
+  isStayPermitType,
+  isReentryDocument as isMerpDocument,
   isStayPermitDocument,
+  isElectronicEntryVisa,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
 import {
@@ -107,28 +114,6 @@ function permitDisplayLabel(doc: ClientDocument): string {
   return documentPermitLabel(doc) || formatDocType(doc.document_type);
 }
 
-/** An EPO (Exit Permit Only) document, matched case-insensitively on its
- * type, category, family and label. It belongs to the history, with its date,
- * never to a card grid of its own. */
-function isEpoDocument(
-  d: Pick<
-    ClientDocument,
-    "document_type" | "document_category" | "permit_family" | "permit_label"
-  >,
-): boolean {
-  return /(^|[^a-z])epo([^a-z]|$)|exit[\s_-]*permit/i.test(
-    `${d.document_type ?? ""} ${d.document_category ?? ""} ${d.permit_family ?? ""} ${d.permit_label ?? ""}`,
-  );
-}
-
-/** An ITK is a stay permit (visit stay), a history kind like the KITAS family. */
-const isItkDocument = (
-  d: Pick<ClientDocument, "document_type" | "permit_family">,
-): boolean =>
-  /(^|[^a-z])itk([^a-z]|$)/i.test(
-    `${d.document_type ?? ""} ${d.permit_family ?? ""}`,
-  );
-
 /** What a file IS, for the "Other files of this permit" list: the document
  * kind, not the permit name ("e-Visa", "KITAS card", "Sponsor letter"). */
 function documentKindLabel(doc: ClientDocument): string {
@@ -148,12 +133,6 @@ function documentKindLabel(doc: ClientDocument): string {
 // (it is not itself a stay permit) — before this resolver existed it fell
 // into the generic "Other" bucket instead of riding along with the current
 // permit it re-enters on.
-const isMerpDocument = (
-  d: Pick<ClientDocument, "document_type" | "permit_family">,
-) =>
-  d.permit_family === "merp" ||
-  (d.document_type?.toLowerCase().includes("merp") ?? false);
-
 /** Shared download handler — same proxy-download logic renderDocCard used. */
 /** The Drive id of a document's file: from the Drive URL, else the stored
  * file id, else a file URL. A document with none has nothing to download. */
@@ -189,6 +168,7 @@ export const isVisaFamilyDocument = (
 ) => {
   const t = d.document_type?.toLowerCase() ?? "";
   return (
+    isStayPermitType(t) ||
     t.includes("kitas") ||
     t.includes("kitap") ||
     t.includes("visa") || // also matches "e-visa" / "evisa"
@@ -242,14 +222,6 @@ export function ImmigrationTab({
   };
 
   // Immigration docs: visas, permits, work authorizations — NO passports (shown in Overview)
-  const isPassport = (d: ClientDocument) =>
-    d.document_type?.toLowerCase().includes("passport");
-  const isImmigrationDocument = (d: ClientDocument) =>
-    !isPassport(d) &&
-    (d.document_category === "immigration" ||
-      isImmigrationDocType(d.document_type) ||
-      isItkDocument(d) ||
-      isEpoDocument(d));
   // Live only: a removed, archived or rejected document is neither current,
   // nor history, nor counted here. It is listed once, in Documents.
   const immigrationDocs = documents.filter(
@@ -283,16 +255,17 @@ export function ImmigrationTab({
   // the latest by expiry among the client's own permits, ignoring removed and
   // archived ones. Only the current permit is alive, so only it gets a
   // countdown; everything older is history with its validity period.
-  const actualVisa = pickCurrentVisa(sortedDocs);
+  const actualVisa = pickCurrentVisa(sortedDocs, day);
 
   // Other files of the SAME permit as the current one (a re-upload, an
   // e-Visa of the same KITAS): shown under the current-permit panel, not as
-  // history. Visa-family only; MERP and EPO have their own places.
+  // history. A visit permit retains its preceding entry visa in history.
   const sameFiles = actualVisa
     ? sortedDocs.filter(
         (d) =>
           (isVisaFamilyDocument(d) || isItkDocument(d)) &&
           !isMerpDocument(d) &&
+          !(isItkDocument(actualVisa) && isElectronicEntryVisa(d)) &&
           isSamePermit(d, actualVisa),
       )
     : [];

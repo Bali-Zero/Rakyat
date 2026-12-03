@@ -258,21 +258,155 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     }) as never;
   const props = { locked: false, exclusive: vi.fn(), onReopened: vi.fn(), version: 0 };
 
-  it("opens by itself when it holds an ignored row and shows its reason next to it", async () => {
-    api.getBankTransactions.mockImplementation(async (opts) =>
-      (opts?.reconciledStatus === "ignored"
-        ? [ignoredRow(5, "refund to a customer")]
-        : []) as never,
-    );
+  const held = () => {
+    const calls: Array<ReturnType<typeof deferred<unknown[]>>> = [];
+    api.getBankTransactions.mockImplementation(() => {
+      const d = deferred<unknown[]>();
+      calls.push(d);
+      return d.promise as never;
+    });
+    return calls;
+  };
+  const header = () =>
+    screen.getByRole("button", { name: "Linked and ignored" });
+
+  it("stays closed when the list arrives holding an ignored row; the first tap then opens it and shows the reason", async () => {
+    const calls = held();
     render(<LinkedIgnoredSection {...props} />);
-    expect(await screen.findByText("ROW IGNORED 5")).toBeInTheDocument();
+    await waitFor(() => expect(calls.length).toBe(2)); // manual + ignored
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([ignoredRow(5, "refund to a customer")]);
+    });
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("ROW IGNORED 5")).toBeNull();
+    // closed, it still says an ignored row is inside
+    expect(within(header()).getByTestId("ignored-count")).toHaveTextContent(
+      /^1 ignored$/,
+    );
+    expect(header()).toHaveAccessibleDescription("1 ignored");
+
+    fireEvent.click(header());
+    // no waiting: the row had arrived before the tap, and the tap opened the list
+    expect(header()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("ROW IGNORED 5")).toBeInTheDocument();
     expect(screen.getByTestId("ignore-reason")).toHaveTextContent(
       "Reason: refund to a customer",
     );
-    expect(screen.getByRole("button", { name: "Linked and ignored" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
+  });
+
+  it("a tap before the list arrives opens it, and it stays open when the ignored row arrives", async () => {
+    const calls = held();
+    render(<LinkedIgnoredSection {...props} />);
+    expect(screen.queryByTestId("ignored-count")).toBeNull();
+    fireEvent.click(header());
+    expect(header()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByTestId("ignored-count")).toBeNull();
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([ignoredRow(5, "refund to a customer")]);
+    });
+    expect(header()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("ROW IGNORED 5")).toBeInTheDocument();
+  });
+
+  it("the chevron shows closed, turns on one tap and back on the next", () => {
+    held();
+    render(<LinkedIgnoredSection {...props} />);
+    const chevron = () => within(header()).getByTestId("linked-ignored-chevron");
+    expect(chevron()).toHaveAttribute("aria-hidden", "true");
+    expect(chevron()).not.toHaveClass("rotate-180");
+    fireEvent.click(header());
+    expect(chevron()).toHaveClass("rotate-180");
+    fireEvent.click(header());
+    expect(chevron()).not.toHaveClass("rotate-180");
+  });
+
+  it("the chevron adds nothing to the header's name or description", async () => {
+    const calls = held();
+    render(<LinkedIgnoredSection {...props} />);
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([ignoredRow(5, "bank fee")]);
+    });
+    expect(header()).toHaveAccessibleName("Linked and ignored");
+    expect(header()).toHaveAccessibleDescription("1 ignored");
+  });
+
+  it("with no ignored row the name is the same and there is no description", async () => {
+    const calls = held();
+    render(<LinkedIgnoredSection {...props} />);
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([]);
+    });
+    expect(header()).toHaveAccessibleName("Linked and ignored");
+    expect(header()).not.toHaveAccessibleDescription();
+  });
+
+  it("an open list stays open when a refresh brings no ignored row, and a closed one stays closed when a refresh brings one", async () => {
+    const calls = held();
+    const { rerender } = render(<LinkedIgnoredSection {...props} />);
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([]);
+    });
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+    rerender(<LinkedIgnoredSection {...props} version={1} />);
+    await waitFor(() => expect(calls.length).toBe(4));
+    await act(async () => {
+      calls[2].resolve([]);
+      calls[3].resolve([ignoredRow(7, "bank fee")]);
+    });
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(header());
+    expect(screen.getByText("ROW IGNORED 7")).toBeInTheDocument();
+    rerender(<LinkedIgnoredSection {...props} version={2} />);
+    await waitFor(() => expect(calls.length).toBe(6));
+    await act(async () => {
+      calls[4].resolve([txn(1, "ROW LINKED")]);
+      calls[5].resolve([]);
+    });
+    expect(header()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("ROW LINKED")).toBeInTheDocument();
+  });
+
+  it("the number on the header follows the list: two ignored, one reopened, one left", async () => {
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "ignored"
+        ? [ignoredRow(8, "a"), ignoredRow(9, "b")]
+        : [txn(1, "ROW LINKED")]) as never,
     );
+    api.reopenTransaction.mockResolvedValue({} as never);
+    const exclusive = vi.fn(async (fn: () => Promise<unknown>) => fn());
+    render(<LinkedIgnoredSection {...props} exclusive={exclusive} />);
+    expect(await screen.findByTestId("ignored-count")).toHaveTextContent(
+      /^2 ignored$/,
+    );
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(header());
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "ignored"
+        ? [ignoredRow(8, "a")]
+        : [txn(1, "ROW LINKED")]) as never,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("linked-row-9")).getByRole("button", {
+        name: "Reopen",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("ignored-count")).toHaveTextContent(
+        /^1 ignored$/,
+      ),
+    );
+    expect(header()).toHaveAttribute("aria-expanded", "true");
   });
 
   it("stays closed with only linked rows, and an older backend (no note) shows no reason line", async () => {
@@ -281,9 +415,11 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     );
     const { unmount } = render(<LinkedIgnoredSection {...props} />);
     await waitFor(() => expect(api.getBankTransactions).toHaveBeenCalledTimes(2));
-    const button = screen.getByRole("button", { name: "Linked and ignored" });
+    const button = header();
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("ROW LINKED")).toBeNull();
+    expect(screen.queryByTestId("ignored-count")).toBeNull();
+    expect(button).not.toHaveAccessibleDescription();
     fireEvent.click(button);
     expect(await screen.findByText("ROW LINKED")).toBeInTheDocument();
     unmount();
@@ -292,6 +428,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       (opts?.reconciledStatus === "ignored" ? [ignoredRow(6)] : []) as never,
     );
     render(<LinkedIgnoredSection {...props} />);
+    fireEvent.click(header());
     expect(await screen.findByText("ROW IGNORED 6")).toBeInTheDocument();
     expect(screen.queryByTestId("ignore-reason")).toBeNull();
   });

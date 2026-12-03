@@ -1,7 +1,9 @@
 "use client";
 
+import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { parseClientLeadsTo } from "@/lib/types/client-leads-to";
 import type {
   Client,
   ClientCompanyLink,
@@ -18,6 +20,9 @@ export const clientDetailQueryKey = (clientId: string | number) =>
 // refreshed is always the key that is read.
 export const clientTimelineQueryKey = (clientId: string | number) =>
   ["client", String(clientId), "timeline"] as const;
+
+export const clientLeadsToQueryKey = (clientId: string | number) =>
+  ["client", String(clientId), "leads-to"] as const;
 
 export function buildBusinessStorySearchTerms(
   clientName: string,
@@ -132,13 +137,29 @@ export function useClientBusinessStory(
   });
 }
 
+export function useClientLeadsTo(clientId: string | number) {
+  return useQuery({
+    queryKey: clientLeadsToQueryKey(clientId),
+    queryFn: async () =>
+      parseClientLeadsTo(
+        await api.get<unknown>(
+          `/api/crm/practices/leads-to/by-client/${clientId}`,
+        ),
+      ),
+    staleTime: 2 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    enabled: Number(clientId) > 0,
+  });
+}
+
 /**
- * Returns a function that invalidates the client profile and timeline queries,
+ * Returns a function that invalidates the client profile, timeline and services queries,
  * refetching them even when they are currently inactive.
  */
 export function useInvalidateClient(clientId?: string | number | null) {
   const queryClient = useQueryClient();
-  return () => {
+  return useCallback(() => {
     if (!clientId || Number(clientId) <= 0) {
       return Promise.resolve();
     }
@@ -153,8 +174,13 @@ export function useInvalidateClient(clientId?: string | number | null) {
         exact: true,
         refetchType: "all",
       }),
+      queryClient.invalidateQueries({
+        queryKey: clientLeadsToQueryKey(clientId),
+        exact: true,
+        refetchType: "all",
+      }),
     ]).then(() => undefined);
-  };
+  }, [queryClient, clientId]);
 }
 
 /**

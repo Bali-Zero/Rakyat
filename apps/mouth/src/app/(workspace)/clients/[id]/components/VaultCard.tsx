@@ -31,11 +31,22 @@ export function VaultCard({
   // width under the access panel, then brings it into view with the reply
   // box focused. Pressing it again folds it back to the preview.
   const [messagesOpen, setMessagesOpen] = useState(false);
+  // The team alert bell links here with #portal-messages: arriving that way
+  // opens the whole thread, not the 300px preview. The hash only ever opens
+  // it; folding it back stays with the button.
+  useEffect(() => {
+    const openFromHash = () => {
+      if (window.location.hash === "#portal-messages") setMessagesOpen(true);
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, []);
   useEffect(() => {
     if (!messagesOpen) return;
     const thread = document.getElementById("portal-messages");
     thread?.scrollIntoView({ block: "start", behavior: "smooth" });
-    thread?.querySelector("input")?.focus({ preventScroll: true });
+    thread?.querySelector("textarea")?.focus({ preventScroll: true });
   }, [messagesOpen]);
 
   return (

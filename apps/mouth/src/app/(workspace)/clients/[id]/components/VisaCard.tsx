@@ -70,7 +70,7 @@ export function VisaCard({
   });
 
   // The current visa/KITAS — see pickCurrentVisa.
-  const latestVisa = pickCurrentVisa(documents);
+  const latestVisa = pickCurrentVisa(documents, day);
   const latestVisaFileUrl = latestVisa?.google_drive_file_url;
 
   // Find active visa process

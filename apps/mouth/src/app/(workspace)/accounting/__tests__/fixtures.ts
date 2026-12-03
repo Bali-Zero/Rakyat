@@ -1,3 +1,5 @@
+import { screen, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
 import type {
   BankStatementImportResponse,
   MatchCandidate,
@@ -75,3 +77,14 @@ export const candidate = (
   likely_withheld: false,
   ...over,
 });
+
+async function enabledFootButton(name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled(), { timeout: 3000 });
+  return button;
+}
+
+export const classifyButton = () => enabledFootButton("Not a client payment");
+export const confirmButton = () => enabledFootButton("Confirm payment");
+export const linkButton = () => enabledFootButton("Link payment");
+export const skipButton = () => enabledFootButton("Not sure, skip");

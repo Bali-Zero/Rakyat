@@ -40,6 +40,19 @@ const ARTICLES: [file: string, topic: string][] = [
     "business/indonesias-kbli-2026-what-foreign-investors-must-know-now.mdx",
     "DPI",
   ],
+  // Five licensing and business-entity guides (3 Dec 2026). Their topic word is
+  // one the card itself does not contain. No twin is pinned by a test.
+  ["business/audit-requirements-indonesia.mdx", "auditor"],
+  [
+    "business/bali-business-climate-2026-what-foreigners-actually-face.mdx",
+    "OSS",
+  ],
+  ["business/bali-fashion-craft-business-nib-kbli-siinas-check.mdx", "SIINas"],
+  ["business/agricultural-oss-licensing-kbli-nib-kkpr-checks-2026.mdx", "KKPR"],
+  [
+    "business/bali-construction-company-sbu-certification-scope-checks.mdx",
+    "SBU",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";

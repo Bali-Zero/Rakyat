@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from backend.app.core.config import settings
 from backend.app.deps.database import get_database_pool
 from backend.app.deps.owner import require_owner
+from backend.services.accounting.agent_channel_service import parse_team_emails
 from backend.services.hr.owner_cashout import repository, sync_service
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,7 @@ async def get_agent_margin(
         label=(settings.owner_agent_label or "").strip() or None,
         date_from=start,
         date_to=end,
+        team=parse_team_emails(settings.owner_agent_team_emails),
     )
 
 

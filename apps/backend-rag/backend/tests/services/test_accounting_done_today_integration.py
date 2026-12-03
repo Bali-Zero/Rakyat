@@ -228,6 +228,7 @@ async def test_b5_the_ignore_reason_and_the_actor_never_leave(db) -> None:
         "description",
         "invoice_number",
         "client_name",
+        "other_company",
     }
 
 

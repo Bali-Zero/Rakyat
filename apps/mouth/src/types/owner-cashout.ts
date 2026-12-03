@@ -110,6 +110,23 @@ export interface OwnerAgentWeek {
   week_start: string;
   rows: OwnerAgentRow[];
   totals: OwnerAgentTotals;
+  /** Optional: Vercel can serve this page before Fly serves the backend that sends it. */
+  received_idr?: number;
+}
+
+export interface OwnerAgentReceived {
+  set_aside_count: number;
+  set_aside_idr: number;
+  invoices_paid_count: number;
+  invoices_paid_idr: number;
+  total_idr: number;
+  days_from: string;
+  days_to: string;
+}
+
+export interface OwnerAgentBankGap {
+  company_name: string;
+  data_through: string | null;
 }
 
 export interface OwnerAgentMargin {
@@ -118,4 +135,7 @@ export interface OwnerAgentMargin {
   date_to: string;
   weeks: OwnerAgentWeek[];
   totals: OwnerAgentTotals;
+  received?: OwnerAgentReceived;
+  channel_configured?: boolean;
+  bank_gaps?: OwnerAgentBankGap[];
 }

@@ -9,7 +9,7 @@ const live = new Set<Live>();
 
 /**
  * Every undo toast goes away, and its button stops working, as soon as a new accounting write
- * starts or a dialog opens: a way back that is offered must be the one for the last thing done.
+ * starts or a transfer is opened for classification: a way back that is offered must be the one for the last thing done.
  * The persistent way back stays on Done today and on Justified.
  */
 export function dismissUndoToasts(): void {

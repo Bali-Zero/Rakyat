@@ -165,6 +165,35 @@ class TestConfirm:
         resp = client.post("/api/crm/accounting/confirm", json={"practice_id": 1, "amount_applied_idr": 100})
         assert resp.status_code == 403
 
+    @pytest.mark.parametrize("invalid", [1.5, True, "100"])
+    def test_present_seen_balance_requires_whole_rupiah(self, mock_db_pool, asya_user, invalid) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        resp = client.post("/api/crm/accounting/confirm", json={
+            "practice_id": 1, "invoice_id": 2, "amount_applied_idr": 100, "seen_balance_idr": invalid,
+        })
+        assert resp.status_code == 422
+        assert any(error["loc"][:2] == ["body", "seen_balance_idr"] for error in resp.json()["detail"])
+
+    def test_invoice_changed_returns_the_stable_code(self, mock_db_pool, asya_user) -> None:
+        _, conn = mock_db_pool
+        conn.fetchrow.side_effect = [
+            {"payment_status": "partial", "paid_amount": 20, "status": "inquiry"},
+            {"practice_id": 1, "amount_idr": 120, "issuer_entity_key": None, "paid_date": None,
+             "paid_amount_idr": None, "paid_idr": 20},
+        ]
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        resp = client.post("/api/crm/accounting/confirm", json={
+            "practice_id": 1, "invoice_id": 2, "amount_applied_idr": 100, "seen_balance_idr": 101,
+        })
+        assert resp.status_code == 422
+        assert resp.json() == {
+            "detail": "The invoice balance changed since you opened the list.", "code": "invoice_changed",
+        }
+        practice_read, invoice_read = conn.fetchrow.await_args_list
+        assert "FOR UPDATE" in practice_read.args[0]
+        assert "FOR SHARE" in invoice_read.args[0]
+        conn.execute.assert_not_awaited()
+
     def test_bad_status_422(self, mock_db_pool, asya_user) -> None:
         # reconcile_service raises ReconcileError -> 422; mock confirm to raise
         from backend.services.accounting.reconcile_service import ReconcileError
@@ -180,7 +209,11 @@ class TestConfirm:
             )
         assert resp.status_code == 422
 
-    def test_confirm_success_path(self, mock_db_pool, asya_user) -> None:
+    @pytest.mark.parametrize("override", [
+        {}, {"other_company": True}, {"seen_balance_idr": 321, "future_option": "sample"},
+        {"seen_balance_idr": None},
+    ])
+    def test_confirm_success_path(self, mock_db_pool, asya_user, override) -> None:
         """D3: a valid confirm returns 200, derives confirmed_by from the JWT
         (lowercased email — never client-supplied), echoes the audit ids, and
         invalidates the same CRM cache keys the PATCH path uses (superscar #9)."""
@@ -209,6 +242,7 @@ class TestConfirm:
                     "invoice_id": 5,
                     "amount_applied_idr": 4_000_000,
                     "new_status": "paid",
+                    **override,
                     "payment_reference": "CIMB-REF-1",
                     "margin_idr": 4_000_000,
                 },
@@ -226,6 +260,9 @@ class TestConfirm:
         assert confirm_mock.await_count == 1
         kwargs = confirm_mock.await_args.kwargs
         assert kwargs["confirmed_by"] == "admin@example.test"
+        assert kwargs["other_company"] == override.get("other_company", False)
+        assert kwargs["seen_balance_idr"] == override.get("seen_balance_idr")
+        assert "future_option" not in kwargs
         assert kwargs["practice_id"] == 10
         assert kwargs["amount_applied_idr"] == 4_000_000
 

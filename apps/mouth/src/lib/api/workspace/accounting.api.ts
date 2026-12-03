@@ -85,6 +85,8 @@ export interface CashbookSummary {
 }
 
 export interface MatchCandidate {
+  issuer_company_name?: string;
+  other_company?: boolean;
   bill_to_company?: string | null;
   invoice_id: number;
   practice_id: number;
@@ -139,6 +141,7 @@ export type DoneTodayAction =
 
 /** One transfer handled today (GET /done-today). */
 export interface DoneTodayItem {
+  other_company?: { receiver: string; issuer: string } | null;
   txn_id: number;
   action: DoneTodayAction;
   /** WITA local time, ISO with a +08:00 offset. */
@@ -264,6 +267,8 @@ export interface ReconciliationActionResponse {
 }
 
 export interface ConfirmRequest {
+  seen_balance_idr?: number;
+  other_company?: boolean;
   bank_txn_id?: number | null;
   practice_id: number;
   invoice_id?: number | null;

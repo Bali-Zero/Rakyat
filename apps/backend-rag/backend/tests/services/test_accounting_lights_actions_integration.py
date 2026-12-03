@@ -18,6 +18,7 @@ import pytest
 
 from backend.services.accounting.payer_memory import load_payer_memory
 from backend.services.accounting.reconcile_service import (
+    INVOICE_ALREADY_PAID,
     LINK_NOTE,
     REASON_REFUSAL,
     REOPEN_NOTE,
@@ -1537,16 +1538,20 @@ async def _park_trigger(conn, table: str, key: int, when: str = "") -> None:
     )
 
 
-async def _crossing(c: _Conns, key: int, first, second):
+async def _crossing(c: _Conns, key: int, first, second, *, queued: bool = False):
     """`first` runs until it is parked on advisory lock `key`; `second` is then started; the
-    lock is released and both finish. Returns both outcomes (values or exceptions)."""
+    lock is released and both finish. Returns both outcomes (values or exceptions). With
+    `queued` the second must be seen waiting behind the first before the lock is released:
+    without it a slow start lets the two run one after the other and the test proves less."""
     await c.holder.execute("SELECT pg_advisory_lock($1)", key)
     task_a = asyncio.create_task(first(c.a))
     assert await _until_waiting(c.holder, 1), "the first action never reached its parking point"
     task_b = asyncio.create_task(second(c.b))
-    await _until_waiting(c.holder, 2, patience=1.5)
+    waiting = await _until_waiting(c.holder, 2, patience=10.0 if queued else 1.5)
     await c.holder.execute("SELECT pg_advisory_unlock($1)", key)
-    return await asyncio.gather(task_a, task_b, return_exceptions=True)
+    outcomes = await asyncio.gather(task_a, task_b, return_exceptions=True)
+    assert waiting or not queued, "the second action never queued behind the first"
+    return outcomes
 
 
 async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_do_not_deadlock(
@@ -1562,7 +1567,11 @@ async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_
     await _park_trigger(conn, "practices", 7)
     async with _Conns(conn, dbname) as c:
         a, b = await _crossing(
-            c, 7, lambda x: _confirm(x, t_confirm, pid, iid), lambda x: _link(x, t_link, pid, iid)
+            c,
+            7,
+            lambda x: _confirm(x, t_confirm, pid, iid),
+            lambda x: _link(x, t_link, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, asyncpg.DeadlockDetectedError) and not isinstance(
         b, asyncpg.DeadlockDetectedError
@@ -1580,30 +1589,151 @@ async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_
     assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 1
 
 
+@pytest.mark.parametrize("invoice_idr", [8_000_000, 4_000_000])
 async def test_a5_a_link_holding_the_practice_and_a_confirm_on_the_same_invoice_do_not_deadlock(
-    db,
+    db, invoice_idr
 ) -> None:
     """The link arrives first and is parked (its UPDATE of the bank row fires the trigger);
-    then the confirm arrives. Both complete, in that order, with consistent rows."""
+    then the confirm arrives and queues. On an invoice of two such transfers both complete, in
+    that order, with consistent rows. On an invoice of one, the confirm then sees the link's
+    payment attached and is refused, as the link is in the test above: the invoice is paid once."""
     conn, dbname = db
-    pid, iid = await _practice(conn, "paid")
+    pid, iid = await _practice(conn, "paid", amount=invoice_idr)
     t_link = await _bank(conn)
     t_confirm = await _bank(conn)
     await _park_trigger(conn, "bank_transactions", 8, "WHEN (NEW.reconciled_status = 'manual')")
     async with _Conns(conn, dbname) as c:
         a, b = await _crossing(
-            c, 8, lambda x: _link(x, t_link, pid, iid), lambda x: _confirm(x, t_confirm, pid, iid)
+            c,
+            8,
+            lambda x: _link(x, t_link, pid, iid),
+            lambda x: _confirm(x, t_confirm, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, BaseException), a
-    assert not isinstance(b, BaseException), b
+    both = invoice_idr == 8_000_000
+    if both:
+        assert not isinstance(b, BaseException), b
+    else:
+        assert isinstance(b, ReconcileError) and str(b) == INVOICE_ALREADY_PAID, b
     rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
     assert [(r["id"], r["reconciled_status"]) for r in rows] == [
         (t_link, "manual"),
-        (t_confirm, "matched"),
+        (t_confirm, "matched" if both else "unmatched"),
     ]
-    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 2  # link + confirm
-    assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 2
+    written = 2 if both else 1  # the link, and the confirm when the invoice has room for it
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == written
+    assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == written
+    assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid) == (
+        4_000_000 if both else 0
+    )
+
+
+async def test_a5_two_confirms_crossing_on_one_invoice_pay_it_once(db) -> None:
+    """Two transfers are confirmed on one invoice at the same moment. The first is parked after
+    it took the practice lock; the second queues behind it, then reads the first's payment and
+    is refused."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid")
+    t_first = await _bank(conn)
+    t_second = await _bank(conn)
+    await _park_trigger(conn, "practices", 7)
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c,
+            7,
+            lambda x: _confirm(x, t_first, pid, iid),
+            lambda x: _confirm(x, t_second, pid, iid),
+            queued=True,
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and str(b) == INVOICE_ALREADY_PAID, b
+    rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
+    assert [(r["id"], r["reconciled_status"]) for r in rows] == [
+        (t_first, "matched"),
+        (t_second, "unmatched"),
+    ]
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
+    assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 1
     assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid) == 4_000_000
+
+
+def _seen(tx, pid, iid, amount, status, seen):
+    """A confirmation that names the balance the accountant saw."""
+    return lambda x: confirm_payment(
+        x,
+        bank_txn_id=tx,
+        practice_id=pid,
+        invoice_id=iid,
+        amount_applied_idr=amount,
+        new_status=status,
+        confirmed_by=WHO,
+        movement_date=date(2026, 6, 25),
+        seen_balance_idr=seen,
+    )
+
+
+async def test_a5_a_confirmation_queued_behind_a_part_payment_is_refused_for_the_changed_balance(
+    db,
+) -> None:
+    """Both confirmations name 8,000,000, the balance both lists showed. The part payment is
+    parked after it took the practice lock; the full one queues behind it, computes the balance
+    once it holds the lock, finds 4,000,000 and is refused with the code the page refreshes on."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid", amount=8_000_000)
+    t_part = await _bank(conn)
+    t_full = await _bank(conn, amount=8_000_000)
+    await _park_trigger(conn, "practices", 7)
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c,
+            7,
+            _seen(t_part, pid, iid, 4_000_000, "partial", 8_000_000),
+            _seen(t_full, pid, iid, 8_000_000, "paid", 8_000_000),
+            queued=True,
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and b.code == "invoice_changed", b
+    rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
+    assert [(r["id"], r["reconciled_status"]) for r in rows] == [
+        (t_part, "matched"),
+        (t_full, "unmatched"),
+    ]
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
+    case = await conn.fetchrow(
+        "SELECT payment_status, paid_amount FROM practices WHERE id = $1", pid
+    )
+    assert (case["payment_status"], case["paid_amount"]) == ("partial", 4_000_000)
+
+
+async def test_a5_a_confirmation_waits_for_a_correction_of_its_invoice_and_judges_the_new_amount(
+    db,
+) -> None:
+    """A correction of the invoice's amount is open in another transaction and holds the invoice
+    row. The confirmation takes the practice, then waits on the invoice (FOR SHARE OF i) instead
+    of reading an amount about to change; when the correction commits it sees 9,000,000, not the
+    8,000,000 the accountant saw, and is refused."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid", amount=8_000_000)
+    txid = await _bank(conn, amount=8_000_000)
+
+    async def correction(x):
+        async with x.transaction():
+            await x.execute("UPDATE invoices SET amount_idr = 9000000 WHERE id = $1", iid)
+            await x.execute("SELECT pg_advisory_xact_lock(12)")
+
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c, 12, correction, _seen(txid, pid, iid, 8_000_000, "paid", 8_000_000), queued=True
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and b.code == "invoice_changed", b
+    assert (
+        await conn.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id = $1", txid)
+        == "unmatched"
+    )
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 0
+    assert await conn.fetchval("SELECT payment_status FROM practices WHERE id = $1", pid) == "unpaid"
 
 
 PAIRS = 200
@@ -1819,7 +1949,7 @@ async def test_recorded_payment_uses_only_the_company_selected_for_that_case(db)
     assert (invoice.invoice_id, invoice.bill_to_company) == (iid, "PT Example Workshop")
 
 
-async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db):
+async def test_invoice_search_reads_open_invoices_across_companies_with_receiver_first(db):
     from unittest.mock import MagicMock
 
     from fastapi import HTTPException
@@ -1841,11 +1971,15 @@ async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db)
     await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
     await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
     await _practice(conn, "paid")
+    foreign_key = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
     _, foreign = await _practice(conn, "unpaid")
+    _, paid = await _practice(conn, "paid")
+    cancelled_pid, cancelled = await _practice(conn, "unpaid")
+    await conn.execute("UPDATE practices SET status='cancelled' WHERE id=$1", cancelled_pid)
     await conn.execute(
-        "UPDATE invoices SET issuer_entity_key=$1 WHERE id=$2",
-        next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY),
-        foreign,
+        "UPDATE invoices SET issuer_entity_key=$1, invoice_number='INV-EXAMPLE' WHERE id=ANY($2::int[])",
+        foreign_key,
+        [foreign, paid, cancelled],
     )
     _, settled = await _practice(conn, "partial")
     await conn.execute("UPDATE invoices SET paid_amount_idr=amount_idr WHERE id=$1", settled)
@@ -1866,7 +2000,12 @@ async def test_invoice_search_reads_only_the_receiving_company_open_invoices(db)
             assert [row["invoice_id"] for row in result["results"]] == [wanted]
         result = await invoice_search(txn, " klien ", pool, admin)
         assert [row["invoice_id"] for row in result["results"]] == [wanted, *others[::-1][:19]]
-        assert result["more"] == 3
+        assert result["more"] == 4
+        result = await invoice_search(txn, "INV-EXAMPLE", pool, admin)
+        assert [
+            (r["invoice_id"], r["issuer_company_name"], r["other_company"])
+            for r in result["results"]
+        ] == [(foreign, ENTITIES[foreign_key].company_name, True)]
         for tx, q, status in [
             (txn, " a ", 422),
             (debit, "ab", 422),

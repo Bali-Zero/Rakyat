@@ -100,6 +100,11 @@ vi.mock("@/hooks/useClientDetail", () => ({
     error: null,
     isLoading: false,
   }),
+  useClientLeadsTo: () => ({
+    data: undefined,
+    error: null,
+    isLoading: false,
+  }),
   useInvalidateClient: () => mockInvalidateClient,
   useInvalidateClientProfile: () => vi.fn(),
   useSetClientCache: () => mockSetClientCache,
