@@ -43,11 +43,13 @@ vi.mock("next/navigation", () => ({
 // Mock the api module
 const mockGetMessages = vi.fn();
 const mockMarkMessageRead = vi.fn();
+const mockSendMessage = vi.fn();
 vi.mock("@/lib/api", () => ({
   api: {
     portal: {
       getMessages: mockGetMessages,
       markMessageRead: mockMarkMessageRead,
+      sendMessage: mockSendMessage,
     },
   },
 }));
@@ -346,8 +348,8 @@ describe("ChatPage – day-theme semantic tokens (WS3 slice 6)", () => {
   it("composer input uses card surface + token border (no white-glass rgba)", async () => {
     await renderConversation();
     const input = document.querySelector(
-      'input[aria-label="Type a message to Bali Zero team"]',
-    ) as HTMLInputElement;
+      'textarea[aria-label="Type a message to Bali Zero team"]',
+    ) as HTMLTextAreaElement;
     expect(input).not.toBeNull();
     const style = input.getAttribute("style") ?? "";
     expect(style).toContain("var(--bz-card)");
@@ -428,6 +430,151 @@ describe("ChatPage – system events (DAI-217)", () => {
     expect(bubble).not.toBeNull();
     expect(bubble.textContent).toContain("Staff Fake");
     expect(staffText.closest('[data-testid="portal-system-event"]')).toBeNull();
+  });
+});
+
+// ─── WhatsApp-familiar behaviour (2026-12-03) ────────────────────────────────
+
+describe("ChatPage – WhatsApp-like sending", () => {
+  async function renderEmpty() {
+    mockGetMessages.mockResolvedValue(EMPTY_RESPONSE);
+    await act(async () => {
+      render(<ChatPage />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+  const composer = () =>
+    screen.getByLabelText("Type a message to Bali Zero team");
+
+  it("composer is a textarea: Shift+Enter does not send, Enter does", async () => {
+    mockSendMessage.mockReturnValue(new Promise(() => {}));
+    await renderEmpty();
+    expect(composer().tagName).toBe("TEXTAREA");
+    fireEvent.change(composer(), { target: { value: "line one" } });
+    fireEvent.keyDown(composer(), { key: "Enter", shiftKey: true });
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the message at once with a clock, clears and keeps the composer usable", async () => {
+    mockSendMessage.mockReturnValue(new Promise(() => {}));
+    await renderEmpty();
+    fireEvent.change(composer(), { target: { value: "Hello team" } });
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    expect(screen.getByText("Hello team")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Sending" })).toBeInTheDocument();
+    expect((composer() as HTMLTextAreaElement).value).toBe("");
+    expect(composer()).not.toBeDisabled();
+  });
+
+  it("turns the clock into a single tick once the API confirms", async () => {
+    mockSendMessage.mockResolvedValue({
+      id: "99",
+      content: "Hello team",
+      direction: "client_to_team",
+      sentBy: "Client",
+      createdAt: new Date().toISOString(),
+    });
+    await renderEmpty();
+    fireEvent.change(composer(), { target: { value: "Hello team" } });
+    await act(async () => {
+      fireEvent.keyDown(composer(), { key: "Enter" });
+    });
+    expect(screen.getByRole("img", { name: "Sent" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Sending" })).toBeNull();
+    expect(screen.getAllByText("Hello team")).toHaveLength(1);
+  });
+
+  it("keeps a failed message in the thread with a retry", async () => {
+    mockSendMessage.mockRejectedValueOnce(new Error("offline"));
+    await renderEmpty();
+    fireEvent.change(composer(), { target: { value: "Hello team" } });
+    await act(async () => {
+      fireEvent.keyDown(composer(), { key: "Enter" });
+    });
+    expect(screen.getByText("Hello team")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Not sent" })).toBeInTheDocument();
+    mockSendMessage.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: /tap to retry/i }));
+    expect(mockSendMessage).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("img", { name: "Sending" })).toBeInTheDocument();
+  });
+});
+
+describe("ChatPage – WhatsApp-like thread", () => {
+  const now = new Date().toISOString();
+  const THREAD: MessagesResponse = {
+    messages: [
+      {
+        id: "a",
+        content: "First from Dewi",
+        direction: "team_to_client",
+        sentBy: "Dewi",
+        createdAt: now,
+        readAt: now,
+      },
+      {
+        id: "b",
+        content: "Second from Dewi",
+        direction: "team_to_client",
+        sentBy: "Dewi",
+        createdAt: now,
+        readAt: now,
+      },
+      {
+        id: "c",
+        content: "Mine, read",
+        direction: "client_to_team",
+        sentBy: "Client",
+        createdAt: now,
+        readAt: now,
+      },
+      {
+        id: "d",
+        content: "Mine, unread",
+        direction: "client_to_team",
+        sentBy: "Client",
+        createdAt: now,
+      },
+    ],
+    total: 4,
+    unreadCount: 0,
+  };
+
+  async function renderThread() {
+    mockGetMessages.mockResolvedValue(THREAD);
+    await act(async () => {
+      render(<ChatPage />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  it("groups consecutive team messages: one name per run", async () => {
+    await renderThread();
+    expect(screen.getAllByText("Dewi")).toHaveLength(1);
+    const rows = screen.getAllByTestId("portal-message");
+    expect(rows.map((r) => r.dataset.startsGroup)).toEqual([
+      "true",
+      "false",
+      "true",
+      "false",
+    ]);
+  });
+
+  it("own messages carry ticks — ✓✓ read, ✓ sent — and no own avatar", async () => {
+    await renderThread();
+    expect(screen.getByRole("img", { name: "Read" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Sent" })).toBeInTheDocument();
+    const mine = screen
+      .getByText("Mine, unread")
+      .closest('[data-testid="portal-message"]') as HTMLElement;
+    // Only the tick icon — no avatar svg beside the bubble.
+    expect(mine.querySelectorAll("svg")).toHaveLength(1);
   });
 });
 

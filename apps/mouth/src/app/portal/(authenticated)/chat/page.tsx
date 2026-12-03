@@ -10,7 +10,20 @@
  *   .panel shadow); own bubble: --bz-accent-warm fill + --bz-on-warm fg
  *   (theme-aware — ink on sand dark 8.43:1, white on daylight-gold light
  *   4.86:1, both AA). Sender/team distinction is readable without color:
- *   alignment (left/right), avatar, sender label, "• Read" marker.
+ *   alignment (left/right), avatar, sender label, delivery ticks.
+ *
+ * WhatsApp-familiar behaviour (2026-12-03):
+ * - Optimistic send: the bubble appears the moment Enter is pressed, with a
+ *   clock; it turns into ✓ (sent) when the API answers and ✓✓ when the team
+ *   has read it. A failed send stays in the thread as "Not sent · Retry"
+ *   instead of vanishing behind a toast.
+ * - Composer is an auto-growing textarea: Enter sends, Shift+Enter is a new
+ *   line, and it is never locked while a message is in flight.
+ * - Consecutive messages from the same sender are grouped: one avatar, one
+ *   name, one tail. No avatar on the client's own messages.
+ * - The thread only auto-scrolls when the reader is already at the bottom
+ *   (or just sent something) — a 30 s poll no longer yanks them out of
+ *   history they are reading.
  * - Copper small text reads --bz-copper-text (5.04:1 on paper). The 12%-tint
  *   chip pattern is NOT used under small copper text (tint drops it to
  *   ~4.4:1 on BOTH themes) — chips/tabs get a hairline copper border on the
@@ -21,10 +34,12 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   AlertCircle,
+  Check,
+  CheckCheck,
+  Clock,
   Loader2,
   Send,
   MessageCircle,
-  User,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -45,30 +60,50 @@ const POLL_INTERVAL = 30000; // 30 seconds
 
 const PAGE_SIZE = 100;
 
+/** Composer grows with its content up to this height, then scrolls. */
+const COMPOSER_MAX_HEIGHT = 140;
+
+/** Distance (px) from the bottom that still counts as "at the bottom". */
+const NEAR_BOTTOM_PX = 120;
+
+/** A message the client typed that the API has not confirmed yet. */
+type LocalStatus = "sending" | "failed";
+type ChatMessage = PortalMessage & { localStatus?: LocalStatus };
+
+function isSameSender(a: ChatMessage, b: ChatMessage): boolean {
+  if (a.isSystem || b.isSystem) return false;
+  if (a.direction !== b.direction) return false;
+  return a.direction === "client_to_team" || a.sentBy === b.sentBy;
+}
+
 export default function ChatPage() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const { error } = useToast();
   const { formatDateTime: formatDateTimeLocale, formatDate: formatDateLocale } =
     usePortalDateFormat();
-  const [messages, setMessages] = useState<PortalMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [isSending, setIsSending] = useState(false);
   const [newMessage, setNewMessage] = useState("");
   const [activeThread, setActiveThread] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // WhatsApp only follows new messages when you are already at the bottom
+  // (or you just sent one). A poll must not drag a reader out of history.
+  const isNearBottomRef = useRef(true);
+  const forceScrollRef = useRef(false);
+  const hasInitialScrollRef = useRef(false);
   // Ref mirror of messages — lets markVisibleMessagesAsRead read current
   // messages without taking `messages` as a useCallback dep (which would
   // recreate the callback on every fetch and re-trigger the mark-as-read
   // effect, causing the infinite-fetch loop).
-  const messagesRef = useRef<PortalMessage[]>([]);
+  const messagesRef = useRef<ChatMessage[]>([]);
   // useToast returns inline arrow functions — new identity on every render.
   // Mirror in a ref so loadMessages can have empty deps and stay stable.
   const errorRef = useRef(error);
@@ -89,8 +124,16 @@ export default function ChatPage() {
           (a, b) =>
             new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
         );
-        messagesRef.current = sortedMessages;
-        setMessages(sortedMessages);
+        // Keep bubbles the API has not confirmed yet (sending / failed): a
+        // poll that lands mid-send must not make them disappear.
+        setMessages((prev) => {
+          const local = prev.filter(
+            (m) => m.localStatus && !sortedMessages.some((s) => s.id === m.id),
+          );
+          const next = [...sortedMessages, ...local];
+          messagesRef.current = next;
+          return next;
+        });
         setInitialLoadFailed(false);
         setUnreadCount(data.unreadCount);
         setOffset(PAGE_SIZE);
@@ -203,12 +246,33 @@ export default function ChatPage() {
     return () => clearInterval(interval);
   }, [loadMessages]);
 
-  // Auto-scroll to bottom when messages change
+  // Auto-scroll: first paint jumps to the newest message; afterwards only
+  // when the reader is at the bottom or has just sent something.
   useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
+    if (messages.length === 0) return;
+    if (!forceScrollRef.current && !isNearBottomRef.current) return;
+    forceScrollRef.current = false;
+    messagesEndRef.current?.scrollIntoView?.({
+      behavior: hasInitialScrollRef.current ? "smooth" : "auto",
+      block: "end",
+    });
+    hasInitialScrollRef.current = true;
   }, [messages]);
+
+  const handleThreadScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    isNearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+  };
+
+  // Composer grows with its content (WhatsApp), capped, then scrolls.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+  }, [newMessage]);
 
   // Depend on unread IDs, not message object identity. A poll or read-refresh
   // with the same IDs cannot trigger the old fetch/read/fetch loop.
@@ -233,29 +297,78 @@ export default function ChatPage() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [markVisibleMessagesAsRead]);
 
-  // Send message
-  const handleSendMessage = async () => {
-    const trimmedMessage = newMessage.trim();
-    if (!trimmedMessage || isSending) return;
-
-    try {
-      setIsSending(true);
-      const sentMessage = await api.portal.sendMessage({
-        content: trimmedMessage,
-        practiceId: activeThread ?? undefined,
+  const replaceMessage = useCallback(
+    (localId: string, update: (m: ChatMessage) => ChatMessage | null) => {
+      setMessages((prev) => {
+        const next: ChatMessage[] = [];
+        for (const m of prev) {
+          if (m.id !== localId) next.push(m);
+          else {
+            const u = update(m);
+            if (u) next.push(u);
+          }
+        }
+        messagesRef.current = next;
+        return next;
       });
-      setMessages((prev) => [...prev, sentMessage]);
-      setNewMessage("");
-      inputRef.current?.focus();
-    } catch (err) {
-      error("Failed to send message", "Please try again");
-      logger.error("Failed to send portal message", {}, err as Error);
-    } finally {
-      setIsSending(false);
-    }
+    },
+    [],
+  );
+
+  const deliver = useCallback(
+    async (localId: string, content: string, practiceId?: number) => {
+      try {
+        const sent = await api.portal.sendMessage({ content, practiceId });
+        setMessages((prev) => {
+          // A poll may already have brought the server copy in: keep one.
+          const next = prev
+            .filter((m) => m.id !== sent.id)
+            .map((m) => (m.id === localId ? sent : m));
+          messagesRef.current = next;
+          return next;
+        });
+      } catch (err) {
+        replaceMessage(localId, (m) => ({ ...m, localStatus: "failed" }));
+        logger.error("Failed to send portal message", {}, err as Error);
+      }
+    },
+    [replaceMessage],
+  );
+
+  // Send message — optimistic, like WhatsApp: the bubble is in the thread
+  // before the network answers; the composer is free for the next one.
+  const handleSendMessage = () => {
+    const content = newMessage.trim();
+    if (!content) return;
+    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const practiceId = activeThread ?? undefined;
+    const pending: ChatMessage = {
+      id: localId,
+      content,
+      direction: "client_to_team",
+      sentBy: "You",
+      practiceId,
+      createdAt: new Date().toISOString(),
+      localStatus: "sending",
+    };
+    forceScrollRef.current = true;
+    setMessages((prev) => {
+      const next = [...prev, pending];
+      messagesRef.current = next;
+      return next;
+    });
+    setNewMessage("");
+    inputRef.current?.focus();
+    void deliver(localId, content, practiceId);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleRetry = (message: ChatMessage) => {
+    replaceMessage(message.id, (m) => ({ ...m, localStatus: "sending" }));
+    void deliver(message.id, message.content, message.practiceId);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage();
@@ -325,7 +438,7 @@ export default function ChatPage() {
 
   // Group messages by date
   const groupedMessages = filteredMessages.reduce(
-    (groups, message) => {
+    (groups, message: ChatMessage) => {
       const date = new Date(message.createdAt).toDateString();
       if (!groups[date]) {
         groups[date] = [];
@@ -333,7 +446,7 @@ export default function ChatPage() {
       groups[date].push(message);
       return groups;
     },
-    {} as Record<string, PortalMessage[]>,
+    {} as Record<string, ChatMessage[]>,
   );
 
   if (isLoading) {
@@ -528,6 +641,7 @@ export default function ChatPage() {
       {/* Messages Container */}
       <div
         ref={messagesContainerRef}
+        onScroll={handleThreadScroll}
         className="flex-1 overflow-y-auto py-4 space-y-4 scrollbar-thin scrollbar-thumb-[var(--bz-border-hover)]"
       >
         {filteredMessages.length === 0 ? (
@@ -573,30 +687,33 @@ export default function ChatPage() {
             {Object.entries(groupedMessages).map(([date, dateMessages]) => (
               <div key={date}>
                 {/* Date Separator */}
-                <div className="flex items-center gap-3 my-4">
-                  <div
-                    className="flex-1 h-px"
-                    style={{ background: "var(--bz-border)" }}
-                  />
+                <div
+                  className="flex justify-center my-4"
+                  data-testid="portal-day-separator"
+                >
                   <span
-                    className="text-xs font-medium px-2"
-                    style={{ color: "var(--bz-text-2)" }}
+                    className="text-xs font-medium px-3 py-1 rounded-full border"
+                    style={{
+                      background: "var(--bz-card)",
+                      borderColor: "var(--bz-border)",
+                      color: "var(--bz-text-2)",
+                    }}
                   >
                     {formatDate(dateMessages[0].createdAt)}
                   </span>
-                  <div
-                    className="flex-1 h-px"
-                    style={{ background: "var(--bz-border)" }}
-                  />
                 </div>
 
                 {/* Messages for this date */}
-                <div className="space-y-3">
-                  {dateMessages.map((message) => (
+                <div>
+                  {dateMessages.map((message, i) => (
                     <MessageBubble
                       key={message.id}
                       message={message}
                       formatTime={formatTime}
+                      startsGroup={
+                        i === 0 || !isSameSender(dateMessages[i - 1], message)
+                      }
+                      onRetry={handleRetry}
                     />
                   ))}
                 </div>
@@ -612,40 +729,36 @@ export default function ChatPage() {
         className="flex-shrink-0 pt-4 border-t"
         style={{ borderColor: "var(--bz-border)" }}
       >
-        <div className="flex gap-2">
-          <input
+        <div className="flex items-end gap-2">
+          <textarea
             ref={inputRef}
-            type="text"
+            rows={1}
             value={newMessage}
             onChange={(e) => setNewMessage(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Type a message..."
             aria-label="Type a message to Bali Zero team"
             id="message-input"
-            disabled={isSending}
+            enterKeyHint="send"
             className={cn(
-              "flex-1 px-4 py-3 rounded-xl border",
+              "flex-1 px-4 py-3 rounded-xl border resize-none leading-6 overflow-y-auto",
               "focus:outline-none focus:ring-2 focus:ring-[var(--bz-border-accent)]",
-              "disabled:opacity-50 disabled:cursor-not-allowed",
             )}
             style={{
               background: "var(--bz-card)",
               borderColor: "var(--bz-border)",
               color: "var(--tx-primary)",
+              maxHeight: COMPOSER_MAX_HEIGHT,
             }}
           />
           <Button
             onClick={handleSendMessage}
-            disabled={!newMessage.trim() || isSending}
+            disabled={!newMessage.trim()}
             size="icon"
-            className="h-12 w-12 rounded-xl"
-            aria-label={isSending ? "Sending message" : "Send message"}
+            className="h-12 w-12 rounded-xl flex-shrink-0"
+            aria-label="Send message"
           >
-            {isSending ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
-            ) : (
-              <Send className="w-5 h-5" />
-            )}
+            <Send className="w-5 h-5" />
           </Button>
         </div>
       </div>
@@ -653,16 +766,34 @@ export default function ChatPage() {
   );
 }
 
+// Delivery state of the client's own message, WhatsApp-style.
+function DeliveryStatus({ message }: { message: ChatMessage }) {
+  const cls = "w-3.5 h-3.5 flex-shrink-0";
+  if (message.localStatus === "sending")
+    return <Clock aria-label="Sending" role="img" className={cls} />;
+  if (message.localStatus === "failed")
+    return <AlertCircle aria-label="Not sent" role="img" className={cls} />;
+  if (message.readAt)
+    return <CheckCheck aria-label="Read" role="img" className={cls} />;
+  return <Check aria-label="Sent" role="img" className={cls} />;
+}
+
 // Message Bubble Component
 function MessageBubble({
   message,
   formatTime,
+  startsGroup,
+  onRetry,
 }: {
-  message: PortalMessage;
+  message: ChatMessage;
   formatTime: (date: string) => string;
+  /** First of a run from the same sender: gets avatar, name and tail. */
+  startsGroup: boolean;
+  onRetry: (message: ChatMessage) => void;
 }) {
   const isFromTeam = message.direction === "team_to_client";
   const isUnread = isFromTeam && !message.readAt;
+  const failed = message.localStatus === "failed";
 
   // Automatic notifications are events in the thread, not a person writing:
   // a small centred line with its time, no avatar, no name, no bubble
@@ -670,7 +801,10 @@ function MessageBubble({
   // updated. Status: Active."), so the subject is not repeated.
   if (message.isSystem) {
     return (
-      <div className="flex justify-center" data-testid="portal-system-event">
+      <div
+        className="flex justify-center mt-3 first:mt-0"
+        data-testid="portal-system-event"
+      >
         <p
           className="max-w-[85%] text-center text-xs px-3 py-1 rounded-full border"
           style={{
@@ -689,99 +823,120 @@ function MessageBubble({
 
   return (
     <div
-      className={cn("flex gap-2", isFromTeam ? "justify-start" : "justify-end")}
-    >
-      {/* Team Avatar */}
-      {isFromTeam && (
-        <div
-          className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
-          style={{
-            background: "color-mix(in srgb, var(--bz-copper) 10%, transparent)",
-          }}
-        >
-          <Users className="w-4 h-4" style={{ color: "var(--bz-copper)" }} />
-        </div>
+      data-testid="portal-message"
+      data-starts-group={startsGroup ? "true" : "false"}
+      className={cn(
+        "flex gap-2 first:mt-0",
+        startsGroup ? "mt-3" : "mt-0.5",
+        isFromTeam ? "justify-start" : "justify-end",
       )}
+    >
+      {/* Team avatar — once per run, a spacer keeps the run aligned. No
+          avatar on the client's own messages, as in WhatsApp. */}
+      {isFromTeam &&
+        (startsGroup ? (
+          <div
+            className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
+            style={{
+              background:
+                "color-mix(in srgb, var(--bz-copper) 10%, transparent)",
+            }}
+          >
+            <Users className="w-4 h-4" style={{ color: "var(--bz-copper)" }} />
+          </div>
+        ) : (
+          <div aria-hidden="true" className="flex-shrink-0 w-8" />
+        ))}
 
-      {/* Message Content */}
       <div
         className={cn(
-          "max-w-[80%] md:max-w-[70%] rounded-2xl px-4 py-2.5",
-          isFromTeam ? "rounded-tl-sm border" : "rounded-tr-sm",
+          "flex flex-col max-w-[80%] md:max-w-[70%]",
+          isFromTeam ? "items-start" : "items-end",
         )}
-        style={
-          isFromTeam
-            ? {
-                background: "var(--bz-card)",
-                borderColor: "var(--bz-border)",
-                // Unread: hairline copper ring. Read: GARUDA Day concept
-                // .panel shadow (soft navy on paper, near-invisible on
-                // dark — same precedent as portal process page).
-                boxShadow: isUnread
-                  ? "0 0 0 2px color-mix(in srgb, var(--bz-copper) 35%, transparent)"
-                  : "0 14px 34px rgba(22, 33, 58, 0.07)",
-              }
-            : {
-                background: "var(--bz-accent-warm)",
-                color: "var(--bz-on-warm)",
-              }
-        }
       >
-        {/* Sender name for team messages */}
-        {isFromTeam && message.sentBy && (
-          <p
-            className="text-xs font-medium mb-1"
-            style={{ color: "var(--bz-copper-text)" }}
-          >
-            {message.sentBy}
-          </p>
-        )}
+        {/* Message Content */}
+        <div
+          className={cn(
+            "rounded-2xl px-4 py-2",
+            isFromTeam && "border",
+            startsGroup && (isFromTeam ? "rounded-tl-sm" : "rounded-tr-sm"),
+            message.localStatus === "sending" && "opacity-80",
+          )}
+          style={
+            isFromTeam
+              ? {
+                  background: "var(--bz-card)",
+                  borderColor: "var(--bz-border)",
+                  // Unread: hairline copper ring. Read: GARUDA Day concept
+                  // .panel shadow (soft navy on paper, near-invisible on
+                  // dark — same precedent as portal process page).
+                  boxShadow: isUnread
+                    ? "0 0 0 2px color-mix(in srgb, var(--bz-copper) 35%, transparent)"
+                    : "0 14px 34px rgba(22, 33, 58, 0.07)",
+                }
+              : {
+                  background: "var(--bz-accent-warm)",
+                  color: "var(--bz-on-warm)",
+                }
+          }
+        >
+          {/* Sender name for team messages — once per run */}
+          {isFromTeam && startsGroup && message.sentBy && (
+            <p
+              className="text-xs font-medium mb-1"
+              style={{ color: "var(--bz-copper-text)" }}
+            >
+              {message.sentBy}
+            </p>
+          )}
 
-        {/* Subject if present */}
-        {message.subject && (
+          {/* Subject if present */}
+          {message.subject && (
+            <p
+              className="text-sm font-semibold mb-1"
+              style={{
+                color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
+              }}
+            >
+              {message.subject}
+            </p>
+          )}
+
+          {/* Message content */}
           <p
-            className="text-sm font-semibold mb-1"
+            className="text-sm whitespace-pre-wrap break-words"
             style={{
               color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
             }}
           >
-            {message.subject}
+            {message.content}
           </p>
-        )}
 
-        {/* Message content */}
-        <p
-          className="text-sm whitespace-pre-wrap break-words"
-          style={{
-            color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
-          }}
-        >
-          {message.content}
-        </p>
-
-        {/* Time — full-strength fg on both bubble kinds: the previous
-            60%-opacity ink measured 2.54:1 on daylight gold (AA fail);
-            --bz-on-warm is 4.86:1 light / 8.43:1 dark. */}
-        <p
-          className="text-[10px] mt-1"
-          style={{
-            color: isFromTeam ? "var(--tx-secondary)" : "var(--bz-on-warm)",
-          }}
-        >
-          {formatTime(message.createdAt)}
-          {!isFromTeam && message.readAt && " • Read"}
-        </p>
-      </div>
-
-      {/* User Avatar */}
-      {!isFromTeam && (
-        <div
-          className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
-          style={{ background: "var(--bz-accent-warm)" }}
-        >
-          <User className="w-4 h-4" style={{ color: "var(--bz-on-warm)" }} />
+          {/* Time + ticks bottom-right, as in WhatsApp. Full-strength fg on
+              both bubble kinds: 60%-opacity ink measured 2.54:1 on daylight
+              gold (AA fail); --bz-on-warm is 4.86:1 light / 8.43:1 dark. */}
+          <p
+            className="text-[10px] mt-1 flex items-center justify-end gap-1"
+            style={{
+              color: isFromTeam ? "var(--tx-secondary)" : "var(--bz-on-warm)",
+            }}
+          >
+            {formatTime(message.createdAt)}
+            {!isFromTeam && <DeliveryStatus message={message} />}
+          </p>
         </div>
-      )}
+
+        {failed && (
+          <button
+            type="button"
+            onClick={() => onRetry(message)}
+            className="mt-1 text-xs underline underline-offset-2"
+            style={{ color: "var(--bz-copper-text)" }}
+          >
+            Not sent · Tap to retry
+          </button>
+        )}
+      </div>
     </div>
   );
 }

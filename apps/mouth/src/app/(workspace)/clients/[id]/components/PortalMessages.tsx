@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
+  AlertCircle,
   MessageSquare,
   Send,
+  Check,
   CheckCheck,
   Clock,
   User,
@@ -27,7 +29,26 @@ import { WORK_DAY_TIME_ZONE, workDayOf } from "@/lib/format/work-day";
  * stale on screen and cannot be matched against the client's copy of the
  * thread. Times are the team's Bali time (WITA) whatever zone the browser is
  * in, and the separator says so.
+ *
+ * WhatsApp-familiar (2026-12-03), matching the client's portal chat:
+ * - Oldest at the top, newest at the bottom — the API answers newest-first,
+ *   so the thread sorts it; the panel opens scrolled to the latest message.
+ * - Optimistic send: the reply shows at once with a clock, then ✓ (sent) and
+ *   ✓✓ in the info colour once the client has read it. A failed send stays
+ *   in place as "Not sent · Retry"; no success toast.
+ * - Composer is a growing textarea: Enter sends, Shift+Enter is a new line.
+ * - Automatic notifications (`is_system`) are a centred event line, not a
+ *   bubble signed by whoever triggered them (same rule as DAI-217 portal-side).
  */
+
+const COMPOSER_MAX_HEIGHT = 120;
+
+type LocalStatus = "sending" | "failed";
+type ThreadMessage = PortalMessageThread & { localStatus?: LocalStatus };
+
+function byCreatedAt(a: ThreadMessage, b: ThreadMessage): number {
+  return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+}
 const MESSAGE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   timeZone: WORK_DAY_TIME_ZONE,
   hour: "2-digit",
@@ -77,12 +98,14 @@ export function PortalMessages({
 }) {
   const queryClient = useQueryClient();
   const threadRef = useRef<HTMLDivElement>(null);
-  const [messages, setMessages] = useState<PortalMessageThread[]>([]);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [newMessage, setNewMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const hasSeenData = useRef(false);
   const prevMessageCountRef = useRef(0);
 
@@ -92,7 +115,14 @@ export function PortalMessages({
         Awaited<ReturnType<typeof api.crm.getPortalMessages>>
       >(earlyKey("portal-messages", clientId)) ??
         api.crm.getPortalMessages(clientId));
-      setMessages(data.messages || []);
+      const server = [...(data.messages || [])].sort(byCreatedAt);
+      // Keep replies the API has not confirmed yet across a poll.
+      setMessages((prev) => [
+        ...server,
+        ...prev.filter(
+          (m) => m.localStatus && !server.some((s) => s.id === m.id),
+        ),
+      ]);
       setLoadError(false);
       setIsLoading(false);
       if (document.visibilityState === "hidden") return;
@@ -139,11 +169,18 @@ export function PortalMessages({
     if (!hasSeenData.current) {
       hasSeenData.current = true;
       prevMessageCountRef.current = messages.length;
+      // Open on the newest message, like WhatsApp. Scroll the thread box
+      // itself, never the page (scrollIntoView would move the whole desk).
+      const list = listRef.current;
+      if (list) list.scrollTop = list.scrollHeight;
       return;
     }
 
     if (messages.length > prevMessageCountRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      messagesEndRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
     }
     prevMessageCountRef.current = messages.length;
   }, [messages]);
@@ -154,22 +191,61 @@ export function PortalMessages({
   // messages stored within 3.6s.
   const sendInFlight = useRef(false);
 
-  const handleSend = async () => {
-    if (sendInFlight.current || !newMessage.trim()) return;
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+  }, [newMessage]);
+
+  const deliver = async (localId: number, content: string) => {
+    if (sendInFlight.current) return;
     sendInFlight.current = true;
     setIsSending(true);
     try {
-      await api.crm.sendPortalMessage(clientId, newMessage.trim());
+      await api.crm.sendPortalMessage(clientId, content);
       void queryClient.invalidateQueries({ queryKey: teamPortalUnreadKey });
-      setNewMessage("");
       await loadMessages();
-      toast.success("Message sent to client portal");
+      setMessages((prev) => prev.filter((m) => m.id !== localId));
     } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === localId ? { ...m, localStatus: "failed" } : m,
+        ),
+      );
       toast.error("Failed to send", { description: (err as Error).message });
     } finally {
       sendInFlight.current = false;
       setIsSending(false);
     }
+  };
+
+  const handleSend = () => {
+    const content = newMessage.trim();
+    if (sendInFlight.current || !content) return;
+    // Negative ids never collide with the API's positive ones.
+    const localId = -Date.now();
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: localId,
+        content,
+        direction: "team_to_client",
+        created_at: new Date().toISOString(),
+        localStatus: "sending",
+      },
+    ]);
+    setNewMessage("");
+    inputRef.current?.focus();
+    void deliver(localId, content);
+  };
+
+  const handleRetry = (msg: ThreadMessage) => {
+    if (sendInFlight.current) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, localStatus: "sending" } : m)),
+    );
+    void deliver(msg.id, msg.content);
   };
 
   const unreadCount = messages.filter(
@@ -213,6 +289,7 @@ export function PortalMessages({
 
       {/* Messages */}
       <div
+        ref={listRef}
         data-testid="portal-thread"
         className={`flex-1 ${expanded ? "max-h-[70vh]" : "max-h-[300px]"} overflow-y-auto px-4 py-3 space-y-3`}
       >
@@ -280,52 +357,98 @@ export function PortalMessages({
                       <span className="h-px flex-1 bg-[var(--bz-border)]" />
                     </div>
                   )}
-                  <div
-                    className={`flex gap-2 ${isTeam ? "justify-end" : "justify-start"}`}
-                  >
-                    {!isTeam && (
-                      <div className="w-6 h-6 rounded-full bg-[color-mix(in_srgb,var(--state-info)_18%,transparent)] flex items-center justify-center shrink-0 mt-1">
-                        <User className="w-3 h-3 text-[var(--state-info)]" />
-                      </div>
-                    )}
+                  {msg.is_system ? (
                     <div
-                      className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${
-                        isTeam
-                          ? "bg-[var(--bz-card)] text-[var(--bz-text-1)]"
-                          : "bg-[color-mix(in_srgb,var(--state-info)_9%,transparent)] text-[var(--bz-text-1)]"
-                      }`}
+                      data-testid="portal-system-event"
+                      className="flex justify-center"
                     >
-                      {msg.subject && (
-                        <p className="text-xs font-semibold mb-1 opacity-70">
-                          {msg.subject}
-                        </p>
-                      )}
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
-                      <div className="flex items-center gap-1 mt-1 text-[10px] text-[var(--bz-text-2)]">
-                        <time dateTime={msg.created_at}>
+                      <p className="max-w-[85%] text-center text-[11px] px-3 py-1 rounded-full border border-[var(--bz-border)] text-[var(--bz-text-2)]">
+                        {msg.content}
+                        <time dateTime={msg.created_at} className="ml-2">
                           {formatMessageTime(msg.created_at)}
                         </time>
-                        {isTeam && msg.sent_by && (
-                          <span>&middot; {msg.sent_by.split("@")[0]}</span>
-                        )}
-                        {isTeam && (
-                          <CheckCheck
-                            className={`w-3 h-3 ml-1 ${msg.is_read ? "text-[var(--state-info)]" : "text-[var(--bz-text-2)]"}`}
-                          />
-                        )}
-                        {!isTeam && !msg.is_read && (
-                          <span className="text-[var(--state-warning)] font-semibold ml-1">
-                            NEW
-                          </span>
-                        )}
-                      </div>
+                      </p>
                     </div>
-                    {isTeam && (
-                      <div className="w-6 h-6 rounded-full bg-[var(--bz-card)] flex items-center justify-center shrink-0 mt-1">
-                        <Bot className="w-3 h-3 text-[var(--tx-secondary)]" />
+                  ) : (
+                    <div
+                      className={`flex gap-2 ${isTeam ? "justify-end" : "justify-start"}`}
+                    >
+                      {!isTeam && (
+                        <div className="w-6 h-6 rounded-full bg-[color-mix(in_srgb,var(--state-info)_18%,transparent)] flex items-center justify-center shrink-0 mt-1">
+                          <User className="w-3 h-3 text-[var(--state-info)]" />
+                        </div>
+                      )}
+                      <div
+                        className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${
+                          isTeam
+                            ? "bg-[var(--bz-card)] text-[var(--bz-text-1)]"
+                            : "bg-[color-mix(in_srgb,var(--state-info)_9%,transparent)] text-[var(--bz-text-1)]"
+                        }`}
+                      >
+                        {msg.subject && (
+                          <p className="text-xs font-semibold mb-1 opacity-70">
+                            {msg.subject}
+                          </p>
+                        )}
+                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                        <div className="flex items-center gap-1 mt-1 text-[10px] text-[var(--bz-text-2)]">
+                          <time dateTime={msg.created_at}>
+                            {formatMessageTime(msg.created_at)}
+                          </time>
+                          {isTeam && msg.sent_by && (
+                            <span>&middot; {msg.sent_by.split("@")[0]}</span>
+                          )}
+                          {isTeam && msg.localStatus === "sending" && (
+                            <Clock
+                              role="img"
+                              aria-label="Sending"
+                              className="w-3 h-3 ml-1"
+                            />
+                          )}
+                          {isTeam && msg.localStatus === "failed" && (
+                            <AlertCircle
+                              role="img"
+                              aria-label="Not sent"
+                              className="w-3 h-3 ml-1 text-[var(--state-warning)]"
+                            />
+                          )}
+                          {isTeam && !msg.localStatus && msg.is_read && (
+                            <CheckCheck
+                              role="img"
+                              aria-label="Read"
+                              className="w-3 h-3 ml-1 text-[var(--state-info)]"
+                            />
+                          )}
+                          {isTeam && !msg.localStatus && !msg.is_read && (
+                            <Check
+                              role="img"
+                              aria-label="Sent"
+                              className="w-3 h-3 ml-1 text-[var(--bz-text-2)]"
+                            />
+                          )}
+                          {!isTeam && !msg.is_read && (
+                            <span className="text-[var(--state-warning)] font-semibold ml-1">
+                              NEW
+                            </span>
+                          )}
+                        </div>
+                        {msg.localStatus === "failed" && (
+                          <button
+                            type="button"
+                            onClick={() => handleRetry(msg)}
+                            className="mt-1 text-[11px] underline underline-offset-2 text-[var(--state-warning)]"
+                          >
+                            Not sent · Retry
+                          </button>
+                        )}
                       </div>
-                    )}
-                  </div>
+                      {isTeam && (
+                        <div className="w-6 h-6 rounded-full bg-[var(--bz-card)] flex items-center justify-center shrink-0 mt-1">
+                          <Bot className="w-3 h-3 text-[var(--tx-secondary)]" />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </React.Fragment>
               );
             })}
@@ -335,9 +458,13 @@ export function PortalMessages({
       </div>
 
       {/* Input */}
-      <div className="flex items-center gap-2 px-4 py-3 border-t border-[var(--bz-border)]">
-        <input
-          type="text"
+      <div className="flex items-end gap-2 px-4 py-3 border-t border-[var(--bz-border)]">
+        <textarea
+          ref={inputRef}
+          rows={1}
+          enterKeyHint="send"
+          aria-label={`Message ${clientName}`}
+          style={{ maxHeight: COMPOSER_MAX_HEIGHT }}
           value={newMessage}
           onChange={(e) => setNewMessage(e.target.value)}
           onKeyDown={(e) => {
@@ -348,11 +475,11 @@ export function PortalMessages({
               !e.nativeEvent.isComposing
             ) {
               e.preventDefault();
-              void handleSend();
+              handleSend();
             }
           }}
           placeholder={`Message ${clientName}...`}
-          className="flex-1 bg-[var(--bz-surface)] border border-[var(--bz-border)] rounded-lg px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-2)] focus:outline-none focus:border-[var(--line-control)]"
+          className="flex-1 resize-none overflow-y-auto leading-5 bg-[var(--bz-surface)] border border-[var(--bz-border)] rounded-lg px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-2)] focus:outline-none focus:border-[var(--line-control)]"
         />
         {/* Secondary/utility action (repeatable, no alternative alongside
             it) — ghost per Masthead.tsx's law, not the shadcn default's
