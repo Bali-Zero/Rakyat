@@ -4,10 +4,15 @@ import {
   CASH_EMAIL_NOTE,
   CONFIRM_EMAIL_NOTE,
   GENERIC_ERROR,
+  IGNORE_NOTE,
   INVOICE_CHANGED_NOTICE,
   isInvoiceChanged,
+  LINK_NOTE,
   NO_EMAIL_NOTE,
   PART_PAYMENT_EMAIL_NOTE,
+  setAsideNote,
+  TRANSFER_REOPENED,
+  UNDO_FAILED,
 } from "../_components/accountingMessages";
 
 // Real texts of the accounting routers and services (placeholders for ids and amounts).
@@ -282,6 +287,49 @@ describe("email lines promise only what the listener sends", () => {
   it("keeps the no-email line of the historical mode (innocence)", () => {
     expect(NO_EMAIL_NOTE).toBe("No email will be sent.");
     expect(PART_PAYMENT_EMAIL_NOTE).toMatch(/^No email yet/);
+  });
+});
+
+describe("the way back is named as the page names it", () => {
+  const HAS_CONFIRMATIONS = "bank transaction 7 has confirmations: undo its confirmations first";
+
+  it("an ignore and a link are undone from Linked and ignored", () => {
+    expect(IGNORE_NOTE).toMatch(/You can undo it from Done today › Linked and ignored\.$/);
+    expect(LINK_NOTE).toContain("You can undo the link from Done today › Linked and ignored");
+  });
+
+  it("the link note does not promise that its Undo takes back a case that started", () => {
+    expect(LINK_NOTE).toMatch(/a case that has started stays started\.$/);
+  });
+
+  it("a set-aside transfer is undone from the agent's tab, named by its label", () => {
+    const note = setAsideNote("Example Desk");
+    expect(note).toMatch(/You can undo it from the Example Desk tab\.$/);
+    expect(note).not.toContain("Linked and ignored");
+  });
+
+  it("a transfer with confirmations says to undo those first, then try again", () => {
+    expect(accountingMessage(new Error(HAS_CONFIRMATIONS))).toBe(
+      "Payments were confirmed on this transfer. Undo those first, then try again: today's are in Done today; an earlier day's can't be undone here. Ask Zero.",
+    );
+  });
+
+  it("an earlier day's confirmation is not sent to Done today, which lists today only", () => {
+    const sentence = accountingMessage(new Error(HAS_CONFIRMATIONS));
+    expect(sentence).not.toMatch(/Undo those first \(Done today\)/);
+    expect(sentence).toContain("an earlier day's can't be undone here");
+  });
+
+  it("no sentence asks for a control the page no longer has", () => {
+    const sentences = [
+      IGNORE_NOTE,
+      LINK_NOTE,
+      setAsideNote("Example Desk"),
+      TRANSFER_REOPENED,
+      UNDO_FAILED,
+      accountingMessage(new Error(HAS_CONFIRMATIONS)),
+    ];
+    for (const sentence of sentences) expect(sentence).not.toMatch(/put (it )?back|reopen (it|later)/i);
   });
 });
 
