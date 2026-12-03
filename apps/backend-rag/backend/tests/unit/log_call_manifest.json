@@ -698,6 +698,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_reuse_proposals",
+   "target": "logger.error",
+   "message": "'Failed to read document reuse proposals: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "list_practices",
    "target": "logger.info",
    "message": "'RBAC: Filtering practices by p.assigned_to'",
@@ -746,6 +757,28 @@
    "function": "open_linked_service",
    "target": "logger.error",
    "message": "'Practice kickoff communication setup failed: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "post_confirm_reuse",
+   "target": "logger.error",
+   "message": "'Failed to confirm document reuse: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "post_decline_reuse",
+   "target": "logger.error",
+   "message": "'Failed to decline document reuse: %s'",
    "args": [
     "type(e).__name__"
    ],

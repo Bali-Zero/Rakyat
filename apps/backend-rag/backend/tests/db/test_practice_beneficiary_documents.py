@@ -61,7 +61,7 @@ async def test_link_exact_reviewed_file_without_changing_billing_or_workflow():
             INSERT INTO documents VALUES(4,2,'Permit','private-file',NULL,FALSE,'received',NULL,'immigration');
         """)
         migration = (
-            Path(__file__).parents[2] / "db/migrations_v2/454_practice_beneficiary_documents.sql"
+            Path(__file__).parents[2] / "db/migrations_v2/455_practice_beneficiary_documents.sql"
         )
         forward, rollback = split_migration_sql(migration.read_text())
         assert rollback

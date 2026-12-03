@@ -1,4 +1,5 @@
 import { SERVICES_DATA } from "@/data/services_data";
+import { getAllVideoShorts } from "@/lib/video-shorts";
 
 import { CATEGORY_SEO } from "./category-seo";
 
@@ -33,6 +34,7 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
   property: ["eligibility"],
   services: "*",
   taxes: ["gap"],
+  v: "*",
   visa: ["clock", "match", "privacy", "second-home", "terms", "voa"],
   "visa-oracle": ["privacy", "unlock"],
 };
@@ -50,6 +52,7 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
 export const STATIC_PARAM_VALUES: Readonly<Record<string, readonly string[]>> =
   {
     services: [...Object.keys(SERVICES_DATA), "compliance"],
+    v: getAllVideoShorts().map((s) => s.slug),
   };
 
 export type TwoSegmentVerdict = "pass" | "not-found";
