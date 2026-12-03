@@ -107,6 +107,7 @@ function serve(
   access: { can_contribute: boolean; can_review: boolean },
   items = ITEMS,
   otherMonths: Record<string, EditorialEntry[]> = {},
+  closed = false,
 ) {
   get.mockImplementation(async (url: string) => {
     if (url.endsWith("/access")) return { ...access, can_configure: false };
@@ -122,7 +123,7 @@ function serve(
         rates: RATES,
         run: {
           bonus_month: `${month}-01`,
-          closed: false,
+          closed,
           approval_opens_on: "2026-12-05",
         },
       };
@@ -131,7 +132,7 @@ function serve(
       month,
       run: {
         bonus_month: `${month}-01`,
-        closed: false,
+        closed,
         approval_opens_on: "2026-12-05",
       },
       items: month === "2026-11" ? items : (otherMonths[month] ?? []),
@@ -275,7 +276,7 @@ describe("/hr/editorial", () => {
       expect(await row.findByText("Approved · #764")).toBeInTheDocument();
       expect(row.getByText(/6\.000/)).toBeInTheDocument();
       expect(row.queryByRole("button", { name: /Approve/ })).toBeNull();
-      expect(row.getByText("Locked")).toBeInTheDocument();
+      expect(row.getByText("Change")).toBeInTheDocument();
       expect(toast.success).toHaveBeenCalledWith(
         "Approved and booked in the bonus ledger",
       );
@@ -399,6 +400,183 @@ describe("/hr/editorial", () => {
           name: "Approve · 6k",
         }),
       ).toBeInTheDocument();
+    });
+
+    describe("changing a decision", () => {
+      const REJECTED = entry({
+        id: "e5",
+        team_member_id: "member-b",
+        title: "Rejected piece",
+        decision: "rejected",
+        decision_note: "no",
+        decided_by: "admin-1",
+        decided_at: "2026-11-30T01:00:00Z",
+        status: "rejected",
+        version: 3,
+      });
+      const PAID = ITEMS[2];
+      const REOPENED = { ...APPROVED, ...entry({ version: 5 }) };
+      // The server moves on with the reopen: the re-read lists the pending entry.
+      const reopens = () =>
+        post.mockImplementationOnce(async () => {
+          serve(REVIEWER, [REOPENED, ITEMS[3]]);
+          return REOPENED;
+        });
+      const confirmChange = (row: ReturnType<typeof rowOf>) => {
+        fireEvent.click(row.getByRole("button", { name: "Change" }));
+        return row.getByRole("button", { name: "Yes, change" });
+      };
+
+      it("offers Change only to a reviewer, on another person's approved or rejected row of an open month", async () => {
+        asAdmin();
+        serve(REVIEWER, [APPROVED, REJECTED, PAID, ITEMS[1]]);
+        render(<EditorialPage />);
+        const t = await table();
+        await waitFor(() =>
+          expect(
+            rowOf(t, "Pending piece").getByRole("button", { name: "Change" }),
+          ).toBeInTheDocument(),
+        );
+        expect(
+          rowOf(t, "Rejected piece").getByRole("button", { name: "Change" }),
+        ).toBeInTheDocument();
+        for (const title of ["Paid piece", "Reversed piece"]) {
+          expect(rowOf(t, title).getByText("Locked")).toBeInTheDocument();
+          expect(
+            rowOf(t, title).queryByRole("button", { name: "Change" }),
+          ).toBeNull();
+        }
+      });
+
+      it("keeps Locked in a closed month, on the reviewer's own row, and for a non-reviewer", async () => {
+        asAdmin();
+        serve(REVIEWER, [APPROVED, REJECTED], {}, true);
+        const { unmount } = render(<EditorialPage />);
+        let t = await table();
+        await waitFor(() => expect(getProfile).toHaveBeenCalled());
+        expect(
+          rowOf(t, "Pending piece").getByText("Locked"),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+        unmount();
+
+        getProfile.mockResolvedValue({ id: "member-a" });
+        serve({ can_contribute: true, can_review: true }, [APPROVED, REJECTED]);
+        render(<EditorialPage />);
+        t = await table();
+        await waitFor(() =>
+          expect(
+            rowOf(t, "Rejected piece").getByRole("button", { name: "Change" }),
+          ).toBeInTheDocument(),
+        );
+        expect(
+          rowOf(t, "Pending piece").getByText("Locked"),
+        ).toBeInTheDocument();
+        unmount();
+      });
+
+      it("shows a non-reviewer no Change", async () => {
+        serve(CONTRIBUTOR, [APPROVED, REJECTED]);
+        render(<EditorialPage />);
+        const t = await table();
+        expect(
+          rowOf(t, "Pending piece").getByText("Locked"),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+      });
+
+      it("asks first, then reopens with the version and shows the decision buttons in the row", async () => {
+        asAdmin();
+        serve(REVIEWER, [APPROVED, ITEMS[3]]);
+        reopens();
+        render(<EditorialPage />);
+        const row = rowOf(await table(), "Pending piece");
+        await waitFor(() =>
+          expect(row.getByRole("button", { name: "Change" })).toBeEnabled(),
+        );
+        confirmChange(row);
+        expect(
+          row.getByText("Withdraw the booked bonus and decide again?"),
+        ).toBeInTheDocument();
+        expect(post).not.toHaveBeenCalled();
+        fireEvent.click(row.getByRole("button", { name: "Keep" }));
+        expect(row.getByRole("button", { name: "Change" })).toBeInTheDocument();
+        fireEvent.click(row.getByRole("button", { name: "Change" }));
+        fireEvent.click(row.getByRole("button", { name: "Yes, change" }));
+        await waitFor(() =>
+          expect(post).toHaveBeenCalledWith(
+            "/api/hr/editorial/entries/e1/reopen",
+            { version: 4 },
+          ),
+        );
+        expect(
+          await row.findByRole("button", { name: "Approve · 6k" }),
+        ).toBeEnabled();
+        expect(row.queryByRole("button", { name: "Change" })).toBeNull();
+        expect(row.getByText("Pending")).toBeInTheDocument();
+        // The reopened entry has a new version, so it is decidable again.
+        post.mockResolvedValueOnce(APPROVED);
+        fireEvent.click(row.getByRole("button", { name: "Approve · 6k" }));
+        await waitFor(() =>
+          expect(post).toHaveBeenLastCalledWith(
+            "/api/hr/editorial/entries/e1/review",
+            { decision: "approved", amount_idr: 6000, version: 5 },
+          ),
+        );
+      });
+
+      it("asks a shorter question for a rejection", async () => {
+        asAdmin();
+        serve(REVIEWER, [REJECTED]);
+        render(<EditorialPage />);
+        const row = rowOf(await table(), "Rejected piece");
+        await waitFor(() =>
+          expect(row.getByRole("button", { name: "Change" })).toBeEnabled(),
+        );
+        confirmChange(row);
+        expect(row.getByText("Decide again?")).toBeInTheDocument();
+      });
+
+      it("keeps the row and explains a refusal", async () => {
+        asAdmin();
+        serve(REVIEWER, [APPROVED]);
+        post.mockRejectedValue(
+          new ApiError("paid", 409, { code: "not_reopenable" }),
+        );
+        render(<EditorialPage />);
+        const row = rowOf(await table(), "Pending piece");
+        await waitFor(() =>
+          expect(row.getByRole("button", { name: "Change" })).toBeEnabled(),
+        );
+        fireEvent.click(confirmChange(row));
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            expect.stringContaining("already paid, reversed or withdrawn"),
+          ),
+        );
+        expect(
+          await row.findByRole("button", { name: "Change" }),
+        ).toBeInTheDocument();
+        expect(row.queryByRole("button", { name: /Approve/ })).toBeNull();
+      });
+
+      it("changes from the mobile card too", async () => {
+        asAdmin();
+        serve(REVIEWER, [APPROVED]);
+        reopens();
+        render(<EditorialPage />);
+        await table();
+        const card = within(
+          screen
+            .getByRole("list", { name: "Editorial entry cards" })
+            .querySelector("li")!,
+        );
+        fireEvent.click(await card.findByRole("button", { name: "Change" }));
+        fireEvent.click(card.getByRole("button", { name: "Yes, change" }));
+        expect(
+          await card.findByRole("button", { name: "Approve · 6k" }),
+        ).toBeInTheDocument();
+      });
     });
 
     it("decides from the mobile card too", async () => {
