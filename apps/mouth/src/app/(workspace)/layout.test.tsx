@@ -599,3 +599,84 @@ describe("WorkspaceLayout gate probe ordering", () => {
     );
   });
 });
+
+// The auth check used to sit behind `setTimeout(checkAuth, 100)`, which held
+// the profile and the INTAKE gate probe back by 100 ms on every workspace
+// load. These tests freeze the clock and never advance it: the first one
+// would never see a request through a timer, and the StrictMode one pins the
+// exactly-once fetch that the timer's cleanup used to give for free.
+describe("WorkspaceLayout auth check runs at mount, once", () => {
+  const originalLocation = window.location;
+  const profile = {
+    name: "Test Admin",
+    email: "test-admin@example.test",
+    role: "admin",
+    team: "Testing",
+  };
+
+  async function flushPromises() {
+    // Microtasks only: real promises resolve, fake timers stay frozen.
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => {});
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mockPathname.current = "/dashboard";
+    delete (window as { location?: Location }).location;
+    (window as unknown as { location: Partial<Location> }).location = {
+      hostname: "kita.balizero.com",
+      pathname: "/dashboard",
+      href: "https://kita.balizero.com/dashboard",
+      replace: mockLocationReplace,
+    };
+    // No cached profile on the first read, so getProfile() is the request;
+    // the role read after it sees the stored profile.
+    mockGetUserProfile.mockReturnValueOnce(null).mockReturnValue(profile);
+    mockGetProfile.mockResolvedValue(profile);
+    mockGetGateStatus.mockResolvedValue({ blocked: false });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (window as { location?: Location }).location;
+    (window as unknown as { location: Location }).location = originalLocation;
+    vi.clearAllMocks();
+  });
+
+  it("requests the profile during mount and the gate right after it, without a timer", async () => {
+    render(
+      <WorkspaceLayout>
+        <div>Workspace content</div>
+      </WorkspaceLayout>,
+    );
+
+    // render() flushes effects: the profile request is already out.
+    expect(mockGetProfile).toHaveBeenCalledTimes(1);
+    expect(mockGetProfile).toHaveBeenCalledWith({
+      redirectOnUnauthorized: false,
+    });
+
+    await flushPromises();
+
+    expect(mockGetGateStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Workspace content")).toBeInTheDocument();
+  });
+
+  it("fetches the profile and the gate exactly once under StrictMode's double mount", async () => {
+    render(
+      <React.StrictMode>
+        <WorkspaceLayout>
+          <div>Workspace content</div>
+        </WorkspaceLayout>
+      </React.StrictMode>,
+    );
+
+    await flushPromises();
+
+    expect(mockGetProfile).toHaveBeenCalledTimes(1);
+    expect(mockGetGateStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Workspace content")).toBeInTheDocument();
+  });
+});
