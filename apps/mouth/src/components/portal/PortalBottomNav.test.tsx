@@ -183,6 +183,28 @@ describe("PortalBottomNav", () => {
     expect(badges.length).toBe(0);
   });
 
+  it("renders no stray 0 beside Messages when the unread count is 0", async () => {
+    // Audit 9 Oct: `0 && <badge/>` rendered the number 0, so the link read
+    // "0Messages" to screen readers and showed a bare 0 next to the icon.
+    mockGetMessages.mockResolvedValue({
+      messages: [],
+      total: 0,
+      unreadCount: 0,
+    });
+
+    render(<PortalBottomNav />);
+
+    await waitFor(() => {
+      expect(mockGetMessages).toHaveBeenCalledWith(1, 0);
+    });
+    // let the query settle so the badge branch sees the resolved 0
+    await act(async () => {});
+
+    const messages = screen.getByRole("link", { name: /messages/i });
+    expect(messages.textContent).toBe("Messages");
+    expect(messages.textContent).not.toContain("0");
+  });
+
   it("should poll for unread count every 30 seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mockGetMessages.mockResolvedValue({

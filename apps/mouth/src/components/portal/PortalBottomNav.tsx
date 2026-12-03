@@ -70,7 +70,7 @@ export function PortalBottomNav({ variant = "client" }: PortalBottomNavProps) {
           const isActive =
             pathname === tab.href ||
             (tab.href !== "/portal" && pathname?.startsWith(tab.href));
-          const showBadge = tab.badge && tab.badge > 0;
+          const showBadge = (tab.badge ?? 0) > 0;
           return (
             <Link
               key={tab.name}
