@@ -122,12 +122,17 @@ vi.mock("@/hooks/useDashboardData", () => ({
   removeDashboardQueries: vi.fn(),
 }));
 
-const { mockPrefetchClientDetail } = vi.hoisted(() => ({
+const { mockPrefetchClientDetail, mockPrefetchDashboard } = vi.hoisted(() => ({
   mockPrefetchClientDetail: vi.fn(),
+  mockPrefetchDashboard: vi.fn(),
 }));
 vi.mock("./clients/[id]/prefetch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./clients/[id]/prefetch")>()),
   prefetchClientDetail: mockPrefetchClientDetail,
+}));
+vi.mock("./dashboard/prefetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./dashboard/prefetch")>()),
+  prefetchDashboard: mockPrefetchDashboard,
 }));
 
 describe("WorkspaceLayout CELL decommission", () => {
@@ -421,10 +426,76 @@ describe("WorkspaceLayout early route data", () => {
 
     await waitFor(() => expect(mockLocationReplace).toHaveBeenCalled());
     expect(mockPrefetchClientDetail).not.toHaveBeenCalled();
+    expect(mockPrefetchDashboard).not.toHaveBeenCalled();
+  });
+
+  it("starts the dashboard's data while the gate probe is still pending", async () => {
+    setPath("/dashboard");
+    mockGetUserProfile.mockReturnValue({
+      name: "Zero",
+      email: " Zero@BaliZero.com ",
+      role: "admin",
+      team: "Management",
+    });
+    // The gate never answers: the dashboard's data must not wait for it.
+    mockGetGateStatus.mockReturnValue(new Promise(() => {}));
+
+    render(
+      <WorkspaceLayout>
+        <div>Dashboard content</div>
+      </WorkspaceLayout>,
+    );
+
+    await waitFor(() => {
+      expect(mockPrefetchDashboard).toHaveBeenCalledWith(
+        expect.anything(),
+        "zero@balizero.com",
+      );
+    });
+    expect(mockGetGateStatus).toHaveBeenCalled();
+    expect(mockPrefetchClientDetail).not.toHaveBeenCalled();
+    // ...and the gate still holds the page back until it answers.
+    expect(screen.queryByText("Dashboard content")).not.toBeInTheDocument();
+  });
+
+  it("does not start the dashboard's data on a client page", async () => {
+    setPath("/clients/12714");
+    mockGetGateStatus.mockResolvedValue({ blocked: false });
+
+    render(
+      <WorkspaceLayout>
+        <div>Client page</div>
+      </WorkspaceLayout>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("Client page")).toBeInTheDocument(),
+    );
+    expect(mockPrefetchDashboard).not.toHaveBeenCalled();
   });
 
   it("starts nothing on other routes", async () => {
+    setPath("/whatsapp");
+    mockGetGateStatus.mockResolvedValue({ blocked: false });
+
+    render(
+      <WorkspaceLayout>
+        <div>Other page</div>
+      </WorkspaceLayout>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("Other page")).toBeInTheDocument(),
+    );
+    expect(mockPrefetchClientDetail).not.toHaveBeenCalled();
+    expect(mockPrefetchDashboard).not.toHaveBeenCalled();
+  });
+
+  it("a failing head start never sends a signed-in user to login", async () => {
     setPath("/dashboard");
+    mockPrefetchDashboard.mockImplementationOnce(() => {
+      throw new Error("prefetch broke");
+    });
     mockGetGateStatus.mockResolvedValue({ blocked: false });
 
     render(
@@ -436,7 +507,11 @@ describe("WorkspaceLayout early route data", () => {
     await waitFor(() =>
       expect(screen.getByText("Dashboard content")).toBeInTheDocument(),
     );
-    expect(mockPrefetchClientDetail).not.toHaveBeenCalled();
+    expect(window.location.href).toBe("https://kita.balizero.com/dashboard");
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      "Early route data failed to start",
+      expect.objectContaining({ action: "startRouteData" }),
+    );
   });
 });
 
