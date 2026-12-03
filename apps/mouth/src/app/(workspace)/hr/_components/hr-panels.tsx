@@ -24,6 +24,14 @@ import {
   Wallet,
 } from "lucide-react";
 import { editorialCodeLabel } from "@/lib/hr/editorial-format";
+import { bonusMonthLabel } from "@/lib/hr/bonus-run-format";
+import {
+  bonusSource,
+  groupBonusMonths,
+  type BonusMonthState,
+  type BonusRow,
+  type BonusSource,
+} from "@/lib/hr/bonus-months";
 import type {
   HrOverviewAttendance,
   HrOverviewLeaveBalance,
@@ -449,6 +457,57 @@ export function Row({
 
 export type Viewer = "self" | "admin";
 
+const SOURCE_LABEL: Record<BonusSource, string> = {
+  delivery: "Deliveries",
+  editorial: "Editorial",
+  manual: "Manual",
+};
+const MONTH_STATE_LABEL: Record<BonusMonthState, string> = {
+  paid: "Paid",
+  waiting_payment: "Waiting for the bonus run",
+  pending_review: "Some still in review",
+};
+
+function BonusRows({
+  rows,
+  thisMonth,
+}: {
+  rows: BonusRow[];
+  thisMonth: string;
+}) {
+  return (
+    <div className="mt-2">
+      <List>
+        {rows.map((b) => {
+          const day = witaDay(new Date(b.awarded_at));
+          return (
+            <Row
+              key={b.id}
+              left={
+                editorialCodeLabel(b.practice_type_code) ??
+                (b.practice_type_code || "Practice")
+              }
+              sub={
+                day.startsWith(thisMonth)
+                  ? `This month · ${shortDay(day)}`
+                  : dayLabel(day)
+              }
+              right={
+                <>
+                  <span className={`text-[14px] font-semibold ${INK}`}>
+                    {IDR.format(b.amount_idr)}
+                  </span>
+                  <Pill status={b.status} />
+                </>
+              }
+            />
+          );
+        })}
+      </List>
+    </div>
+  );
+}
+
 export function PayDetail({
   me,
   viewer = "self",
@@ -464,6 +523,7 @@ export function PayDetail({
   const tone = TONE.pay;
   const thisMonth = todayIso().slice(0, 7);
   const ytd = me.bonus_totals.year_total_idr;
+  const months = groupBonusMonths(me.bonuses);
   return (
     <div
       className={`grid grid-cols-1 gap-10 ${you ? "lg:grid-cols-2" : "@3xl:grid-cols-2"}`}
@@ -544,38 +604,52 @@ export function PayDetail({
               : "No bonuses yet this year."}
           </p>
         ) : (
-          <List>
-            {me.bonuses.slice(0, 12).map((b) => {
-              const day = witaDay(new Date(b.awarded_at));
-              return (
-                <Row
-                  key={b.id}
-                  left={
-                    editorialCodeLabel(b.practice_type_code) ??
-                    (b.practice_type_code || "Practice")
-                  }
-                  sub={
-                    day.startsWith(thisMonth)
-                      ? `This month · ${shortDay(day)}`
-                      : dayLabel(day)
-                  }
-                  right={
-                    <>
-                      <span className={`text-[14px] font-semibold ${INK}`}>
-                        {IDR.format(b.amount_idr)}
-                      </span>
-                      <Pill status={b.status} />
-                    </>
-                  }
-                />
-              );
-            })}
-            {me.bonuses.length > 12 && (
-              <li className={`px-1 text-[12px] ${SOFT}`}>
-                and {me.bonuses.length - 12} more earlier this year
-              </li>
-            )}
-          </List>
+          <div className="flex flex-col gap-4">
+            {you &&
+              me.bonuses.some(
+                (b) => bonusSource(b.practice_type_code) === "editorial",
+              ) && (
+                <Link
+                  href="/hr/editorial"
+                  className={`text-[13px] underline ${SOFT}`}
+                >
+                  Your editorial entries
+                </Link>
+              )}
+            {months.map((m) => (
+              <div
+                key={m.monthIso}
+                className={`rounded-2xl border ${HAIR} p-4`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[14px] font-semibold ${INK}`}>
+                    {bonusMonthLabel(m.monthIso)} · {IDR.format(m.total_idr)} ·{" "}
+                    {m.count} {m.count === 1 ? "item" : "items"}
+                  </span>
+                  <Chip tone={tone}>{MONTH_STATE_LABEL[m.state]}</Chip>
+                </div>
+                <div className="mt-2 flex flex-col gap-2">
+                  {m.sources.map((g) => (
+                    <details key={g.source}>
+                      <summary className={`cursor-pointer text-[13px] ${INK}`}>
+                        {SOURCE_LABEL[g.source]} · {g.count} ·{" "}
+                        {IDR.format(g.total_idr)}
+                      </summary>
+                      <BonusRows rows={g.rows} thisMonth={thisMonth} />
+                    </details>
+                  ))}
+                  {m.excluded_count > 0 && (
+                    <details>
+                      <summary className={`cursor-pointer text-[12px] ${SOFT}`}>
+                        {m.excluded_count} not approved
+                      </summary>
+                      <BonusRows rows={m.excluded_rows} thisMonth={thisMonth} />
+                    </details>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </Section>
     </div>
@@ -902,6 +976,15 @@ export function PanelCards({
   const prev = me.payslips[1];
   const thisMonth = todayIso().slice(0, 7);
   const monthBon = me.bonus_totals;
+  const owed =
+    monthBon.month_total_idr === 0
+      ? groupBonusMonths(me.bonuses).find(
+          (m) =>
+            m.total_idr > 0 &&
+            m.state !== "paid" &&
+            m.monthIso.slice(0, 7) !== thisMonth,
+        )
+      : undefined;
   const att = me.attendance.find((a) => a.month === thisMonth) ?? null;
   const done = filled(c);
   const nextLeave = me.leave.requests
@@ -950,9 +1033,11 @@ export function PanelCards({
             )}
             <Chip tone={TONE.pay}>
               <PartyPopper className="h-3.5 w-3.5" aria-hidden />{" "}
-              {monthBon.month_count
-                ? `${IDR.format(monthBon.month_total_idr)} bonuses this month`
-                : "No bonus yet this month"}
+              {owed
+                ? `${IDR.format(owed.total_idr)} waiting · ${bonusMonthLabel(owed.monthIso).split(" ")[0]} bonuses`
+                : monthBon.month_count
+                  ? `${IDR.format(monthBon.month_total_idr)} bonuses this month`
+                  : "No bonus yet this month"}
             </Chip>
           </span>
         </PanelCard>

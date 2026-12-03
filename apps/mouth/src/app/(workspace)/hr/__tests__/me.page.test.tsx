@@ -542,4 +542,46 @@ describe("My HR page (/hr/me)", () => {
     ).toBeInTheDocument();
     expect(document.querySelector('a[href*="drive.google.com"]')).toBeNull();
   });
+  it("groups bonuses by month and source, and the Pay card shows the month still waiting", async () => {
+    const mk = (
+      id: number,
+      code: string,
+      at: string,
+      status: string,
+      amount: number,
+    ) => ({
+      id,
+      practice_type_code: code,
+      awarded_at: at,
+      status,
+      amount_idr: amount,
+    });
+    const body: MyHrOverview = {
+      ...overview("A"),
+      bonuses: [
+        mk(1, "editorial_article", "2020-11-10T01:00:00Z", "approved", 5000),
+        mk(2, "editorial_article", "2020-11-09T01:00:00Z", "approved", 5000),
+        mk(3, "VISA", "2020-11-08T01:00:00Z", "approved", 3000),
+        mk(4, "VISA", "2020-10-08T01:00:00Z", "paid", 700),
+        mk(5, "VISA", "2020-10-07T01:00:00Z", "rejected", 900),
+      ],
+      bonus_totals: {
+        month_total_idr: 0,
+        month_count: 0,
+        year_total_idr: 13700,
+      },
+    };
+    await loaded("A", body);
+    expect(screen.getByText(/November 2020/)).toBeInTheDocument();
+    expect(screen.getByText(/October 2020/)).toBeInTheDocument();
+    expect(screen.getByText(/Editorial · 2 · Rp\s10\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Deliveries · 1 · Rp\s3\.000/)).toBeInTheDocument();
+    expect(screen.getByText("1 not approved")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for the bonus run")).toBeInTheDocument();
+    expect(screen.queryByText(/earlier this year/)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Your editorial entries" }),
+    ).toHaveAttribute("href", "/hr/editorial");
+    expect(screen.getByText(/waiting · November bonuses/)).toBeInTheDocument();
+  });
 });
