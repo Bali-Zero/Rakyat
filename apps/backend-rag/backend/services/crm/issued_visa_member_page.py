@@ -16,7 +16,7 @@ class MemberPage(BaseModel):
     )
 
 
-def _digit(value, check):
+def _digit(value: str, check: str) -> bool:
     alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     total = sum(
         (0 if c == "<" else alphabet.index(c)) * (7, 3, 1)[i % 3] for i, c in enumerate(value)
@@ -24,7 +24,7 @@ def _digit(value, check):
     return str(total % 10) == check
 
 
-def matches_grant(page, grant):
+def matches_grant(page: MemberPage, grant: dict[str, str]) -> bool:
     line = page.numbers_line
     family, sep, given = page.names_line[5:].partition("<<")
     family = " ".join(family.replace("<", " ").split())
