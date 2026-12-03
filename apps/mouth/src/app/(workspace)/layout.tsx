@@ -218,8 +218,27 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
     if (clientId) prefetchClientDetail(queryClient, clientId);
   };
 
-  // Check authentication and load data
+  // Check authentication and load data — at mount, with no timer in front.
+  //
+  // This used to run behind `setTimeout(checkAuth, 100)` (Teman2 95030efd6e,
+  // 2025-12-23: "delay to ensure localStorage is ready" for an
+  // `api.getToken()` check that redirected to /login when no token was
+  // found). That check is gone — auth is the httpOnly cookie, probed by
+  // getProfile() and, on failure, hasSession() — and localStorage is
+  // synchronous anyway, so the delay only held back the profile and the gate
+  // probe by 100 ms on every workspace load.
+  //
+  // The timer also, as a side effect, absorbed StrictMode's dev-only
+  // mount → cleanup → mount: the cleanup cleared the first timer, so the
+  // profile and the gate were fetched once. `authCheckStarted` keeps that
+  // exactly-once guarantee: the ref survives StrictMode's simulated remount
+  // (same component instance), while a real remount gets a fresh ref and
+  // checks again.
+  const authCheckStarted = useRef(false);
   useEffect(() => {
+    if (authCheckStarted.current) return;
+    authCheckStarted.current = true;
+
     const checkAuth = () => {
       const loadData = async () => {
         setIsLoading(true);
@@ -322,8 +341,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
       loadData();
     };
 
-    const timeoutId = setTimeout(checkAuth, 100);
-    return () => clearTimeout(timeoutId);
+    checkAuth();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // ← Run only once on mount to avoid infinite loop
 
