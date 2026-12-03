@@ -94,6 +94,7 @@ def _is_kitap(t: str) -> bool:
 def _is_merp(t: str) -> bool:
     return (
         "merp" in t
+        or bool(re.search(r"\bimk\b",t.replace("_"," ")))
         or "re-entry" in t
         or "reentry" in t
         or "re entry" in t
