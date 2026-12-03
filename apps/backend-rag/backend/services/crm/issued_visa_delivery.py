@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import asynccontextmanager
 import csv
 import hashlib
 import hmac
@@ -12,6 +11,7 @@ import json
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from functools import cache
 from pathlib import Path
@@ -29,6 +29,7 @@ from backend.services.crm.drive_taxonomy import (
     physical_root_layout,
 )
 from backend.services.crm.issued_visa_fields import normalized, read_grant
+from backend.services.crm.issued_visa_member_page import MemberPage, matches_grant
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 MAX_BODY = 4 * ((final.MAX_BYTES + 2) // 3) + 4096
@@ -58,6 +59,7 @@ class Instruction(BaseModel):
     household_name_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prior_visa_file_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,160}$")
     prior_visa_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    registered_member_page: MemberPage | None = None
     vision_fields: dict[str, str] | None = None
     action: Literal["archive_only", "repair", "deliver"]
     file_content: str = Field(min_length=4, max_length=MAX_BODY)
@@ -410,6 +412,27 @@ async def verified_subject(conn, req, g, drive):
             competing_cards.discard(parent)
     if expiry_differs and not page_verified:
         raise Hold("registered_passport_evidence_differs")
+    if req.registered_member_page is not None:
+        page = req.registered_member_page
+        # The physical page establishes the missing birth evidence. Only Kita can
+        # establish the relationship, using the very same registered passport.
+        matching_numbers = {
+            (p["cid"], p["fid"])
+            for p in people
+            if g["passport"] in {norm_pp(p["passport"]), norm_pp(p["scan"])}
+        }
+        if (
+            not owner[1]
+            or normalized(target["name"]) != g["name"]
+            or norm_pp(target["passport"]) != g["passport"]
+            or target["dob"]
+            or target["dob2"]
+            or matching_numbers != {owner}
+            or competing_cards != {owner}
+            or not matches_grant(page, g)
+        ):
+            raise Hold("independent_member_passport_changed")
+        strong.add(owner)
     if (
         owner not in strong
         and req.prior_visa_file_id
@@ -1100,6 +1123,8 @@ class DatabaseEvidence:
 
 async def reconcile(pool, req, data, g, actor):
     sha = digest(data)
+    if getattr(req, "registered_member_page", None) and req.registered_member_page.sha256 == sha:
+        raise Hold("passport_source_is_current_grant")
     key = token(g, ("visa_number", "reference", "passport"))
     visa_key = token(g, ("visa_number",))
     binding = token(g, ("name", "birth_date", "visa_type", "issue_date"))
