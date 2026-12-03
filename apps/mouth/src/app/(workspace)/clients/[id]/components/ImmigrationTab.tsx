@@ -255,7 +255,7 @@ export function ImmigrationTab({
   // the latest by expiry among the client's own permits, ignoring removed and
   // archived ones. Only the current permit is alive, so only it gets a
   // countdown; everything older is history with its validity period.
-  const actualVisa = pickCurrentVisa(sortedDocs);
+  const actualVisa = pickCurrentVisa(sortedDocs, day);
 
   // Other files of the SAME permit as the current one (a re-upload, an
   // e-Visa of the same KITAS): shown under the current-permit panel, not as

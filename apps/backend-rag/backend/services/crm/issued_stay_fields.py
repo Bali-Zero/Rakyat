@@ -8,6 +8,7 @@ import unicodedata
 from datetime import date, datetime
 from io import BytesIO
 from threading import Lock
+from zoneinfo import ZoneInfo
 
 import pypdfium2
 from pypdf import PdfReader
@@ -81,7 +82,32 @@ def _date(raw: str) -> date:
 def parse_stay_pdf(data: bytes) -> dict[str, str] | None:
     if not data.startswith(b"%PDF-"):
         return None
+    try:
+        return _parse_pdf(data)
+    except UnverifiedPermit:
+        raise
+    except (
+        ValueError,
+        IndexError,
+        KeyError,
+        RuntimeError,
+        OSError,
+        OverflowError,
+        TypeError,
+    ) as exc:
+        raise UnverifiedPermit("unreadable_pdf") from exc
+    except Exception as exc:
+        from pypdf.errors import PyPdfError
+
+        if isinstance(exc, (PyPdfError, pypdfium2.PdfiumError)):
+            raise UnverifiedPermit("unreadable_pdf") from exc
+        raise
+
+
+def _parse_pdf(data: bytes) -> dict[str, str] | None:
     reader = PdfReader(BytesIO(data))
+    if reader.is_encrypted:
+        raise UnverifiedPermit("encrypted_pdf")
     if not reader.pages:
         raise UnverifiedPermit("empty_pdf")
     page = reader.pages[0]
@@ -143,7 +169,11 @@ def parse_stay_pdf(data: bytes) -> dict[str, str] | None:
         for line in lines
         if (m := re.fullmatch(r"(?:ISSUE DATE|DATE OF ISSUE)\s*:\s*(.+)", line))
     )
-    if len(set(dates)) != 1 or not birth < dates[0] <= expiry:
+    if (
+        len(set(dates)) != 1
+        or not birth < dates[0] <= expiry
+        or dates[0] > datetime.now(ZoneInfo("Asia/Makassar")).date()
+    ):
         raise UnverifiedPermit("issue_date_unverified")
     indexes = []
     for i, line in enumerate(lines):

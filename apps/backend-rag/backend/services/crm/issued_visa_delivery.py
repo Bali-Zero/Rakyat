@@ -85,6 +85,8 @@ async def signed_pdf(request: Request, model: type[BaseModel], group_env: str) -
     secret = os.getenv("ISSUED_EVISA_GRANT_KEY", "")
     if not re.fullmatch(r"[a-f0-9]{64}", group) or len(secret) < 32:
         raise HTTPException(503, "Issued visa workflow disabled")
+    if group_env != "ISSUED_EVISA_GROUP_SHA256" and group == os.getenv("ISSUED_EVISA_GROUP_SHA256"):
+        raise HTTPException(503, "Overlapping issued-document sources")
     stamp = request.headers.get("X-Issued-Evisa-Time", "")
     if not re.fullmatch(r"[0-9]{10}", stamp) or abs(time.time() - int(stamp)) > 120:
         raise HTTPException(403, "Invalid grant")
@@ -93,8 +95,9 @@ async def signed_pdf(request: Request, model: type[BaseModel], group_env: str) -
         if len(body) + len(chunk) > MAX_BODY:
             raise HTTPException(413, "Grant too large")
         body.extend(chunk)
+    audience = "POST /api/crm/internal/stay-permits/reconcile\n" if group_env == "ISSUED_STAY_PERMIT_GROUP_SHA256" else ""
     expected = hmac.new(
-        secret.encode(), (stamp + "." + digest(body)).encode(), hashlib.sha256
+        secret.encode(), (audience + stamp + "." + digest(body)).encode(), hashlib.sha256
     ).hexdigest()
     if not hmac.compare_digest(expected, request.headers.get("X-Issued-Evisa-Signature", "")):
         raise HTTPException(403, "Invalid grant")
@@ -851,7 +854,7 @@ async def write_slot(conn, p, document_id, g, sha, actor, *, key=SLOT):
         final.require_open(p)
     if await final.completed_company(conn, p, key, view, slot):
         raise Hold("company_bound_delivery")
-    issued = final.issue_date(view, slot, date.fromisoformat(g["issue_date"]))
+    issued = final.issue_date(view, slot, date.fromisoformat(g["issue_date"]) if key == SLOT else None)
     await final.check_fingerprint(conn, p, key, sha, record=True)
     wrote = await conn.fetchval(
         """INSERT INTO practice_delivery_slots(practice_id,service_code,slot_key,document_id,updated_by,issued_on)

@@ -1909,3 +1909,26 @@ it("keeps the preceding entry visa in Visa history after the visit permit arrive
   expect(current?.textContent).toContain("itk");
   expect(current?.textContent).toContain("2026-02-15");
 });
+
+it("uses the card day for a dossier-only stay after single and multiple entry visas", () => {
+  const visa = {
+    ...baseDoc,
+    id: 271,
+    document_type: "evisa",
+    issue_date: "2026-01-02",
+    expiry_date: "2027-02-02",
+    permit_code: "C1",
+  };
+  const stay = {
+    ...baseDoc,
+    id: 272,
+    document_type: "itk",
+    issue_date: "2026-02-03",
+    expiry_date: "2026-03-04",
+  };
+  expect(pickCurrentVisa([visa, stay], "2026-02-15")?.id).toBe(stay.id);
+  expect(pickCurrentVisa([visa, stay], "2026-06-01")?.id).toBe(stay.id);
+  expect(
+    pickCurrentVisa([{ ...visa, permit_code: "D1" }, stay], "2026-06-01")?.id,
+  ).toBe(visa.id);
+});

@@ -3,17 +3,36 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 from datetime import date
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.services.crm import issued_visa_delivery as visa
+from backend.services.crm.delivery_catalog import delivery_policy
 from backend.services.crm.issued_stay_fields import UnverifiedPermit, parse_stay_pdf
 from backend.services.crm.permit_label import code_shaped_tokens
+
+
+class PassportPage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    client_id: int = Field(gt=0)
+    family_member_id: int | None = Field(default=None, gt=0)
+    document_id: int = Field(gt=0)
+    md5: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+class Destination(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    client_id: int = Field(gt=0)
+    family_member_id: int | None = Field(default=None, gt=0)
+    practice_id: int | None = Field(default=None, gt=0)
+    action: Literal["dossier", "attach", "workflow"]
 
 
 class Instruction(BaseModel):
@@ -21,6 +40,8 @@ class Instruction(BaseModel):
     group_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     file_content: str = Field(min_length=4, max_length=visa.MAX_BODY)
     apply: bool = False
+    target: Destination | None = None
+    passport_page: PassportPage | None = None
 
 
 LIVE = """d.deleted_at IS NULL AND NOT coalesce(d.is_archived,false)
@@ -33,6 +54,7 @@ async def receipt_owners(conn: Any, g: dict[str, str]) -> set[tuple[int, int | N
     rows = await conn.fetch(
         f"""SELECT r.client_id,r.family_member_id,r.emission_key,r.holder_binding,
         d.issue_date,d.ocr_extracted_data->'raw_response' AS printed FROM issued_visa_receipts r
+        JOIN clients c ON c.id=r.client_id AND c.deleted_at IS NULL
         JOIN documents d ON d.id=r.document_id AND d.file_id=r.file_id AND d.client_id=r.client_id
         AND d.family_member_id IS NOT DISTINCT FROM r.family_member_id
         WHERE lower(d.document_type)='evisa' AND d.issue_date <= $1 AND {LIVE}
@@ -106,7 +128,9 @@ async def registry_owners(conn: Any, g: dict[str, str]) -> set[tuple[int, int | 
     return matched
 
 
-async def subject(conn: Any, g: dict[str, str]) -> tuple[int, int | None]:
+async def subject(
+    conn: Any, g: dict[str, str], page: PassportPage | None = None, drive: Any = None
+) -> tuple[int, int | None]:
     rows = await conn.fetch(
         f"""SELECT * FROM (
         SELECT c.id cid,NULL::bigint fid,c.full_name name,c.passport_number passport,
@@ -130,10 +154,19 @@ async def subject(conn: Any, g: dict[str, str]) -> tuple[int, int | None]:
         ):
             direct.add(owner)
     proven = await receipt_owners(conn, g) | await registry_owners(conn, g)
+    if page:
+        owner = (page.client_id, page.family_member_id)
+        # The signed local reader compared the checked MRZ and the printed
+        # full birth date on this exact personal passport original.
+        if not drive or not await visa.canonical_passport_page(
+            conn, drive, owner, page.document_id, page.md5
+        ):
+            raise visa.Hold("passport_source_changed")
+        proven.add(owner)
     candidates = direct | proven
     if len(candidates) == 1:
         owner = next(iter(candidates))
-        if len(card_owners) > 1 and owner not in proven:
+        if len(card_owners) > 1:
             raise visa.Hold("missing_or_ambiguous_passport")
         card = card_owners.get(owner)
         if not card:
@@ -154,6 +187,11 @@ async def subject(conn: Any, g: dict[str, str]) -> tuple[int, int | None]:
             if (
                 dates <= {g["birth_date"]}
                 and numbers <= {g["passport"]}
+                and (
+                    not page
+                    or owner != (page.client_id, page.family_member_id)
+                    or visa.normalized(card["name"]) == g["name"]
+                )
                 and (owner in card_owners or not card_owners)
             ):
                 return owner
@@ -191,28 +229,63 @@ async def case_for(
             ):
                 raise visa.Hold("existing_document_practice_conflict")
             return next(iter(cases))
-    # The official visa in a verified final slot binds the holder to a process.
-    # An archived-only permit may be promoted when Kita acquires this proof.
+    # Examine *all* the holder's processes, including renewals without an entry visa.
+    # A closed entry case cannot absorb an extension issued after its completion.
     rows = await conn.fetch(
-        f"""SELECT p.id, d.issue_date, d.ocr_extracted_data->'raw_response'->>'visa_type' idx
-        FROM documents d JOIN practices p ON d.practice_id=p.id
-        WHERE p.client_id=$1 AND p.family_member_id IS NOT DISTINCT FROM $2::bigint
-          AND d.client_id=p.client_id AND d.family_member_id IS NOT DISTINCT FROM p.family_member_id
-          AND (EXISTS(SELECT 1 FROM practice_delivery_slots s WHERE s.practice_id=p.id AND s.document_id=d.id
-                   AND s.slot_key='electronic_visa' AND s.waiver_reason IS NULL)
-               OR EXISTS(SELECT 1 FROM issued_visa_receipts r WHERE r.document_id=d.id
-                   AND r.client_id=d.client_id AND r.family_member_id IS NOT DISTINCT FROM d.family_member_id
-                   AND r.practice_id=p.id)) AND {LIVE}
-          AND lower(d.document_type)='evisa' AND d.issue_date <= $3
-          AND lower(coalesce(p.status,'')) NOT IN ('cancelled','canceled','rejected','void')""",
+        """SELECT p.id,t.code,p.status,
+        least(p.start_date,p.inquiry_date,(p.created_at AT TIME ZONE 'Asia/Makassar')::date) AS started,
+        least(p.completion_date,p.actual_completion_date,
+          (SELECT max((l.changed_at AT TIME ZONE 'Asia/Makassar')::date) FROM practice_status_log l
+           WHERE l.practice_id=p.id AND l.new_status='completed')) AS ended,
+        ARRAY(SELECT d.ocr_extracted_data->'raw_response'->>'visa_type' FROM documents d
+          JOIN practice_delivery_slots s ON s.document_id=d.id AND s.practice_id=p.id AND s.service_code=t.code
+          WHERE d.client_id=p.client_id AND d.family_member_id IS NOT DISTINCT FROM p.family_member_id
+          AND d.practice_id=p.id AND lower(d.document_type)='evisa' AND d.deleted_at IS NULL
+          AND NOT coalesce(d.is_archived,false) AND coalesce(d.status,'') NOT IN ('deleted','rejected')
+          AND s.slot_key='electronic_visa' AND s.waiver_reason IS NULL AND d.issue_date <= $3) AS indexes
+        FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
+        WHERE p.client_id=$1 AND p.family_member_id IS NOT DISTINCT FROM $2::bigint ORDER BY p.id""",
         *owner,
         date.fromisoformat(g["issue_date"]),
     )
-    candidates = {
-        row["id"] for row in rows if compatible_index(g["index"], (row["idx"] or "").upper())
-    }
-    # Without one typed, unique entry issuance we only attach to the dossier.
-    return next(iter(candidates)) if len(candidates) == 1 and all(r["idx"] for r in rows) else None
+    issue = date.fromisoformat(g["issue_date"])
+    plausible = []
+    for r in rows:
+        policy = delivery_policy(r["code"])
+        if not policy or not any(
+            visa.final.document_type(slot["key"], slot["label"]) == g["kind"]
+            for slot in policy["slots"]
+        ):
+            continue
+        state = visa.final.normalize_state(r["status"])
+        if state not in (
+            "inquiry",
+            "waiting_documents",
+            "sending_invoice",
+            "on_process",
+            "completed",
+        ):
+            continue
+        if (
+            not r["started"]
+            or issue < visa.calendar(r["started"])
+            or (r["ended"] and issue > visa.calendar(r["ended"]))
+        ):
+            continue
+        if state == "completed" and not r["ended"]:
+            # Undated completed processes remain possible competitors.
+            plausible.append((r["id"], False))
+            continue
+        service_codes = set(re.findall(r"(?:^|_)([a-e]\d{1,2}[a-z]?)(?=_|$)", r["code"], re.I))
+        known = {code.upper() for code in service_codes} | {
+            idx.upper() for idx in r["indexes"] if idx
+        }
+        if known and not any(compatible_index(g["index"], code) for code in known):
+            continue
+        plausible.append(
+            (r["id"], bool(known) and all(compatible_index(g["index"], code) for code in known))
+        )
+    return plausible[0][0] if len(plausible) == 1 and plausible[0][1] else None
 
 
 async def find_original(
@@ -265,7 +338,7 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
     rows = await conn.fetch(
         """SELECT id,file_id,client_id,family_member_id,practice_id,document_type,
         content_hash,issue_date,expiry_date,status,deleted_at,is_archived,intake_idempotency_key
-        FROM documents WHERE file_id=$1 OR content_hash=$2 OR intake_idempotency_key=$3 OR id=$4
+        FROM documents WHERE file_id=$1 OR content_hash=$2 OR content_hash=$7 OR intake_idempotency_key=$3 OR id=$4
         OR (lower(document_type)=ANY($5::text[]) AND
            upper(ocr_extracted_data->'raw_response'->>'visa_number')=$6) FOR UPDATE""",
         receipt["file_id"],
@@ -274,6 +347,7 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
         receipt["document_id"],
         ["imk", "merp"] if g["kind"] == "imk" else ["itk"],
         g["permit_number"],
+        md5,
     )
     if len(rows) > 1:
         raise visa.Hold("duplicate_document_binding")
@@ -281,6 +355,23 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
     expiry = date.fromisoformat(g["expiry_date"])
     if rows:
         row = rows[0]
+        generic = row["document_type"].lower() in ("visa", "immigration_document")
+        if generic:
+            slots = await conn.fetch(
+                """SELECT s.slot_key,t.code FROM practice_delivery_slots s
+                JOIN practices p ON p.id=s.practice_id JOIN practice_types t ON t.id=p.practice_type_id
+                WHERE s.document_id=$1 AND s.service_code=t.code""",
+                row["id"],
+            )
+            for linked in slots:
+                policy = delivery_policy(linked["code"])
+                allowed = policy and any(
+                    slot["key"] == linked["slot_key"]
+                    and visa.final.document_type(slot["key"], slot["label"]) == g["kind"]
+                    for slot in policy["slots"]
+                )
+                if not allowed:
+                    raise visa.Hold("existing_slot_type_conflict")
         if (row["client_id"], row["family_member_id"], row["file_id"]) != (
             req.client_id,
             req.family_member_id,
@@ -292,20 +383,25 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
             or row["deleted_at"]
             or row["is_archived"]
             or row["status"] in ("deleted", "rejected")
-            or row["document_type"].lower()
-            not in ({g["kind"], "merp"} if g["kind"] == "imk" else {"itk"})
+            or (
+                not generic
+                and row["document_type"].lower()
+                not in ({g["kind"], "merp"} if g["kind"] == "imk" else {"itk"})
+            )
             or row["issue_date"] not in (None, issued)
             or row["expiry_date"] not in (None, expiry)
         ):
             raise visa.Hold("existing_document_conflict")
         await conn.execute(
             """UPDATE documents SET practice_id=coalesce(practice_id,$2),
-            issue_date=coalesce(issue_date,$3),expiry_date=coalesce(expiry_date,$4)
-            WHERE id=$1 AND ((practice_id IS NULL AND $2::int IS NOT NULL) OR issue_date IS NULL OR expiry_date IS NULL)""",
+            issue_date=coalesce(issue_date,$3),expiry_date=coalesce(expiry_date,$4),document_type=CASE WHEN $5 THEN $6 ELSE document_type END
+            WHERE id=$1 AND ((practice_id IS NULL AND $2::int IS NOT NULL) OR issue_date IS NULL OR expiry_date IS NULL OR $5)""",
             row["id"],
             req.practice_id,
             issued,
             expiry,
+            generic,
+            g["kind"],
         )
         return row["id"]
     if receipt["document_id"]:
@@ -324,7 +420,7 @@ async def bind(conn: Any, receipt: dict, req: Any, g: dict, actor: str, md5: str
         g["kind"].upper() + " " + receipt["emission_key"][:16] + ".pdf",
         receipt["file_id"],
         url,
-        receipt["sha256"],
+        md5,
         actor,
         key,
         issued,
@@ -381,7 +477,18 @@ async def link_slot(
     return await visa.write_slot(conn, p, doc, fields, sha, actor, key=slot["key"])
 
 
-async def reconcile(pool: Any, apply: bool, data: bytes, g: dict[str, str], actor: str) -> dict:
+async def reconcile(
+    pool: Any,
+    apply: bool,
+    data: bytes,
+    g: dict[str, str],
+    actor: str,
+    *,
+    target: Destination | None = None,
+    page: PassportPage | None = None,
+) -> dict:
+    if page and hashlib.md5(data, usedforsecurity=False).hexdigest() == page.md5:
+        raise visa.Hold("passport_source_is_current_permit")
     key = visa.token(g, ("kind", "permit_number", "passport"))
     number = visa.token(g, ("kind", "permit_number"))
     binding = visa.token(
@@ -390,9 +497,10 @@ async def reconcile(pool: Any, apply: bool, data: bytes, g: dict[str, str], acto
     sha = visa.digest(data)
     drive = visa.ServiceAccountDriveService(validate_folders=False)
     async with pool.acquire() as conn, visa.issuance_lock(conn, number):
-        owner = await subject(conn, g)
+        evidence = visa.DatabaseEvidence(conn)
+        owner = await subject(evidence, g, page, drive)
         req = SimpleNamespace(client_id=owner[0], family_member_id=owner[1], practice_id=None)
-        folder = await visa.destination(conn, req, drive)
+        folder = await visa.destination(evidence, req, drive)
         saved = await conn.fetchrow(
             "SELECT file_id,sha256 FROM issued_visa_receipts WHERE emission_key=$1", key
         )
@@ -416,11 +524,31 @@ async def reconcile(pool: Any, apply: bool, data: bytes, g: dict[str, str], acto
             for d in recorded
         ):
             raise visa.Hold("existing_permit_conflict")
-        pid = await case_for(conn, owner, g, original_id)
+        pid = await case_for(evidence, owner, g, original_id)
         req.practice_id = pid
         prior = await visa.existing_receipt(conn, key, number, binding, req, folder)
+        action = "dossier"
+        if pid:
+            state = await evidence.fetchrow(
+                "SELECT status,payment_status FROM practices WHERE id=$1", pid
+            )
+            state_name = visa.final.normalize_state(state["status"])
+            action = (
+                "workflow"
+                if state_name == "completed"
+                or (state_name == "on_process" and state["payment_status"] == "paid")
+                else "attach"
+            )
+        resolved = Destination(
+            client_id=owner[0], family_member_id=owner[1], practice_id=pid, action=action
+        )
         if not apply:
-            return visa.response("preview", "verified_stay_destination", practice=pid)
+            return {
+                **visa.response("preview", "verified_stay_destination", practice=pid),
+                "target": resolved.model_dump(),
+            }
+        if target != resolved:
+            raise visa.Hold("destination_or_action_changed")
         if not prior:
             if original:
                 fid, stored_sha = original
@@ -435,12 +563,7 @@ async def reconcile(pool: Any, apply: bool, data: bytes, g: dict[str, str], acto
                 )
         meta = await visa.store_original(drive, prior, data, file_label=g["kind"].upper())
         async with conn.transaction(isolation="serializable"):
-            if (
-                await subject(conn, g) != owner
-                or await case_for(conn, owner, g, original_id) != pid
-                or await visa.destination(conn, req, drive) != folder
-            ):
-                raise visa.Hold("destination_changed")
+            await evidence.recheck()
             document = await bind(conn, prior, req, g, actor, meta.get("md5Checksum"))
             await conn.execute(
                 "UPDATE issued_visa_receipts SET document_id=$2,practice_id=$3 WHERE emission_key=$1",
@@ -450,6 +573,8 @@ async def reconcile(pool: Any, apply: bool, data: bytes, g: dict[str, str], acto
             )
             reason = "verified_personal_dossier"
             if pid:
+                reason = "case_document"
+            if action == "workflow":
                 try:
                     # Roll back only a declined workflow transition. The verified
                     # private document is still deliverable to this process.
@@ -461,4 +586,19 @@ async def reconcile(pool: Any, apply: bool, data: bytes, g: dict[str, str], acto
                     if exc.status_code not in (400, 409, 422):
                         raise
                     reason = "case_document_slot_unavailable"
-            return visa.response("linked" if pid else "archived", reason, document, pid)
+                except visa.Hold as exc:
+                    if str(exc) not in {
+                        "final_slot_occupied",
+                        "final_slot_changed",
+                        "missing_permit_repair_unavailable",
+                    }:
+                        raise
+                    reason = "case_document_slot_unavailable"
+            if reason == "completed":
+                await conn.execute(
+                    "UPDATE issued_visa_receipts SET silent_completion_at=coalesce(silent_completion_at,now()) WHERE emission_key=$1",
+                    key,
+                )
+        if pid:
+            await visa.final.invalidate_delivery_cache({"id": pid, "client_id": owner[0]})
+        return visa.response("linked" if pid else "archived", reason, document, pid)

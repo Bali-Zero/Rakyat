@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import secrets
 import time
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock
@@ -59,7 +60,7 @@ def layout(kind: str = "itk") -> list[str]:
         "STAY PERMIT INDEX: C12B14",
         "Place / Date of Birth: SYNTHETIC / 06-02-1980",
         "Passport Number: TEST12345",
-        "DATE OF ISSUE: 05/12/2026",
+        "DATE OF ISSUE: 05/11/2026",
     ]
 
 
@@ -71,7 +72,7 @@ def test_official_fields_and_title(kind: str) -> None:
         kind,
         "SAMPLE HOLDER",
         "1980-02-06",
-        "2026-12-05",
+        "2026-11-05",
         "2027-05-14",
     )
 
@@ -92,7 +93,7 @@ def test_other_document_and_conflicting_fields() -> None:
 async def test_foreign_group_cannot_use_even_a_valid_signed_pdf(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    secret = "synthetic-test-only-" * 3
+    secret = secrets.token_hex(32)
     monkeypatch.setenv("ISSUED_EVISA_GRANT_KEY", secret)
     monkeypatch.setenv("ISSUED_STAY_PERMIT_GROUP_SHA256", "b" * 64)
     raw = pdf(layout())
@@ -101,7 +102,14 @@ async def test_foreign_group_cannot_use_even_a_valid_signed_pdf(
     ).encode()
     ts = str(int(time.time()))
     sig = hmac.new(
-        secret.encode(), (ts + "." + hashlib.sha256(body).hexdigest()).encode(), hashlib.sha256
+        secret.encode(),
+        (
+            "POST /api/crm/internal/stay-permits/reconcile\n"
+            + ts
+            + "."
+            + hashlib.sha256(body).hexdigest()
+        ).encode(),
+        hashlib.sha256,
     ).hexdigest()
     req = Request(
         {
@@ -146,11 +154,19 @@ async def test_verified_holder_and_unique_case_only(monkeypatch: pytest.MonkeyPa
         with pytest.raises(visa.Hold):
             await stay.subject(conn, g)
     conn.fetch.side_effect = None
-    conn.fetch.return_value = [{"id": 12, "idx": "C1"}]
+    case = {
+        "id": 12,
+        "indexes": ["C1"],
+        "code": "visa_c1_tourism",
+        "status": "on_process",
+        "started": date(2026, 1, 1),
+        "ended": None,
+    }
+    conn.fetch.return_value = [case]
     assert await stay.case_for(conn, owner, g) == 12
-    conn.fetch.return_value.append({"id": 13, "idx": "C1"})
+    conn.fetch.return_value.append({**case, "id": 13, "code": "ext_c1_tourism", "indexes": []})
     assert await stay.case_for(conn, owner, g) is None
-    conn.fetch.return_value = [{"id": 12, "idx": "C12"}]
+    conn.fetch.return_value = [{**case, "status": "completed", "ended": date(2026, 2, 5)}]
     assert await stay.case_for(conn, owner, g) is None
 
 
@@ -223,3 +239,80 @@ async def test_saved_original_proves_one_practice_and_rejects_a_sibling() -> Non
         conn.fetch.return_value = other
         with pytest.raises(visa.Hold):
             await stay.case_for(conn, (9, 3), {}, "fixture-file")
+
+
+@pytest.mark.asyncio
+async def test_non_entry_slot_uses_its_own_workflow_issue_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The canonical helper rejects supplying an e-Visa issue date on an ITK slot.
+    final = visa.final
+    view = {
+        "slots": [
+            {
+                "key": "document_2",
+                "label": "ITK",
+                "document_id": None,
+                "waiver_reason": None,
+                "issued_on": None,
+            }
+        ],
+        "bonus_slot": "electronic_visa",
+    }
+    conn = AsyncMock()
+    conn.fetchval.return_value = 7
+    monkeypatch.setattr(final, "state", AsyncMock(return_value=view))
+    monkeypatch.setattr(final, "completed_company", AsyncMock(return_value=False))
+    for method in ("check_fingerprint", "apply_document_milestone", "audit", "lock_slot_documents"):
+        monkeypatch.setattr(final, method, AsyncMock())
+    monkeypatch.setattr(final, "proof_kind", lambda _: None)
+    outcome = await visa.write_slot(
+        conn,
+        {"id": 1, "code": "visa_c1_tourism", "status": "on_process", "payment_status": "paid"},
+        7,
+        {"issue_date": "2026-01-02"},
+        "f" * 64,
+        "fixture",
+        key="document_2",
+    )
+    assert outcome == "slot_verified"
+    assert conn.fetchval.await_args.args[-1] is None
+    final.apply_document_milestone.assert_awaited_once()
+
+
+def test_unreadable_pdf_is_a_stable_hold_and_imk_has_a_canonical_label() -> None:
+    from backend.services.crm.permit_label import resolve_permit_label
+
+    with pytest.raises(UnverifiedPermit):
+        parse_stay_pdf(b"%PDF-broken")
+    label = resolve_permit_label("imk", {"raw_response": {"visa_number": "TESTPERMIT"}})
+    assert label and label["permit_family"] == "merp"
+
+
+@pytest.mark.asyncio
+async def test_attested_page_requires_exact_card_name_and_current_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    grant = parse_stay_pdf(pdf(layout()))
+    assert grant
+    conn = AsyncMock()
+    conn.fetch.return_value = []
+    conn.fetchrow.return_value = {
+        "name": grant["name"],
+        "dob": None,
+        "dob2": None,
+        "passport": None,
+        "scan": None,
+    }
+    for name in ("receipt_owners", "registry_owners"):
+        monkeypatch.setattr(stay, name, AsyncMock(return_value=set()))
+    page = stay.PassportPage(client_id=7, document_id=8, md5="b" * 32)
+    verify = AsyncMock(return_value=True)
+    monkeypatch.setattr(visa, "canonical_passport_page", verify)
+    assert await stay.subject(conn, grant, page, object()) == (7, None)
+    conn.fetchrow.return_value = {**conn.fetchrow.return_value, "name": "DIFFERENT PERSON"}
+    with pytest.raises(visa.Hold):
+        await stay.subject(conn, grant, page, object())
+    verify.return_value = False
+    with pytest.raises(visa.Hold, match="passport_source_changed"):
+        await stay.subject(conn, grant, page, object())

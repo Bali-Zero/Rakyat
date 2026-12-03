@@ -176,8 +176,14 @@ async def reconcile_stay_permit(
         fields = await asyncio.to_thread(stay.parse_stay_pdf, data)
         if not fields:
             return visa.response("held", "unverified_stay_permit")
-        return await stay.reconcile(pool, instruction.apply, data, fields, actor)
+        return await stay.reconcile(pool, instruction.apply, data, fields, actor,target=instruction.target,page=instruction.passport_page)
     except (stay.UnverifiedPermit, visa.Hold) as exc:
         return visa.response("held", str(exc))
+    except visa.HttpError as exc:
+        if exc.resp.status == 404:
+            return visa.response("held","drive_file_unavailable")
+        if exc.resp.status == 403 and not visa.drive_rate_limited(exc):
+            return visa.response("held","drive_access_denied")
+        raise HTTPException(503,"Drive temporarily unavailable") from None
     except Exception:
         raise HTTPException(503, "Stay permit delivery could not be verified") from None
