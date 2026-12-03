@@ -190,7 +190,9 @@ async def test_a_client_with_two_companies_gets_no_company_write_and_ids_only_in
         "SELECT nib, company_name FROM companies WHERE id = $1", SECOND_COMPANY
     )
     assert (second["nib"], second["company_name"]) == (None, "PT Synthetic Second")
-    assert await pool.fetchval("SELECT count(*) FROM companies WHERE updated_at > '2020-01-01'") == 0
+    assert (
+        await pool.fetchval("SELECT count(*) FROM companies WHERE updated_at > '2020-01-01'") == 0
+    )
     skipped = [r for r in caplog.records if "NIB OCR not written to any company" in r.getMessage()]
     assert len(skipped) == 1
     assert skipped[0].levelno == logging.WARNING
