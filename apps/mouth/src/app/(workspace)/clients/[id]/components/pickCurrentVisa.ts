@@ -22,6 +22,14 @@ export const isReentryDocument = (
   doc.permit_family === "merp" ||
   /\b(?:merp|imk)\b/i.test((doc.document_type ?? "").replaceAll("_", " "));
 
+/** An ITK is a stay permit (visit stay), a history kind like the KITAS family. */
+export const isItkDocument = (
+  d: Pick<ClientDocument, "document_type" | "permit_family">,
+): boolean =>
+  /(^|[^a-z])itk([^a-z]|$)/i.test(
+    `${d.document_type ?? ""} ${d.permit_family ?? ""}`,
+  );
+
 export const isStayPermitType = (type?: string | null): boolean =>
   /\b(?:k?itas|k?itap|itk)\b/i.test((type ?? "").replaceAll("_", " "));
 
@@ -35,7 +43,7 @@ const isVisaDocument = (doc: ClientDocument): boolean =>
       doc.document_type?.toLowerCase().includes(marker),
     ));
 
-const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
+export const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
   /^e[ _-]?visa$/i.test(doc.document_type?.trim() ?? "");
 
 const typeOf = (doc: ClientDocument): string =>
@@ -104,7 +112,8 @@ const receivedOrIssued = (doc: ClientDocument): number =>
 // never sent to OCR (client 10247, 6 Oct).
 export const pickCurrentVisa = (
   documents: ClientDocument[],
-): ClientDocument | undefined => pickCurrentPermitFor(documents, null);
+  day?: string,
+): ClientDocument | undefined => pickCurrentPermitFor(documents, null, day);
 
 /**
  * The current permit of ONE holder: the client themselves (`null`) or a
@@ -114,6 +123,7 @@ export const pickCurrentVisa = (
 export const pickCurrentPermitFor = (
   documents: ClientDocument[],
   familyMemberId: number | null,
+  day?: string,
 ): ClientDocument | undefined => {
   const candidates = documents.filter(
     (doc) =>
@@ -148,14 +158,30 @@ export const pickCurrentPermitFor = (
   // Among documents of the same permit the stay-permit document is the permit;
   // an e-Visa (entry visa) is only a copy of it. Then the latest issue date,
   // upload date and id.
-  const today = workDayOf();
+  const today = day ?? workDayOf();
   const validMultiEntry =
     isElectronicEntryVisa(winner) &&
     /^D\d{1,2}[A-Z]?$/i.test(winner.permit_code?.trim() ?? "") &&
     Boolean(winner.expiry_date && winner.expiry_date.slice(0, 10) >= today);
   const stay = candidates
     .filter((d) => {
-      if (!isStayPermitDocument(d) || !isSamePermit(d, winner)) return false;
+      if (!isStayPermitDocument(d)) return false;
+      // An active visit permit can arrive before a process has been linked.
+      // Its official issue date establishes precedence for the same holder.
+      const currentVisit =
+        isElectronicEntryVisa(winner) &&
+        isItkDocument(d) &&
+        d.client_id === winner.client_id &&
+        (!d.practice_id ||
+          !winner.practice_id ||
+          d.practice_id === winner.practice_id) &&
+        d.issue_date &&
+        winner.issue_date &&
+        d.expiry_date &&
+        d.issue_date.slice(0, 10) >= winner.issue_date.slice(0, 10) &&
+        d.issue_date.slice(0, 10) <= today &&
+        (!validMultiEntry || d.expiry_date.slice(0, 10) >= today);
+      if (!currentVisit && !isSamePermit(d, winner)) return false;
       // A finished visit never displaces a still-valid multiple-entry visa.
       const visit = /\bitk\b/.test(typeOf(d).replaceAll("_", " "));
       return !(

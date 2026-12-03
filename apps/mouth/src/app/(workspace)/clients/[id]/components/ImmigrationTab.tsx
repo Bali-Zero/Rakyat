@@ -41,6 +41,7 @@ import {
   isStayPermitType,
   isReentryDocument as isMerpDocument,
   isStayPermitDocument,
+  isElectronicEntryVisa,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
 import {
@@ -254,16 +255,17 @@ export function ImmigrationTab({
   // the latest by expiry among the client's own permits, ignoring removed and
   // archived ones. Only the current permit is alive, so only it gets a
   // countdown; everything older is history with its validity period.
-  const actualVisa = pickCurrentVisa(sortedDocs);
+  const actualVisa = pickCurrentVisa(sortedDocs, day);
 
   // Other files of the SAME permit as the current one (a re-upload, an
   // e-Visa of the same KITAS): shown under the current-permit panel, not as
-  // history. Visa-family only; MERP and EPO have their own places.
+  // history. A visit permit retains its preceding entry visa in history.
   const sameFiles = actualVisa
     ? sortedDocs.filter(
         (d) =>
           (isVisaFamilyDocument(d) || isItkDocument(d)) &&
           !isMerpDocument(d) &&
+          !(isItkDocument(actualVisa) && isElectronicEntryVisa(d)) &&
           isSamePermit(d, actualVisa),
       )
     : [];
