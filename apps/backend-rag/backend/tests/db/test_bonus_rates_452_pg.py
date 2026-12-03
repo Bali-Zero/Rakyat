@@ -116,8 +116,8 @@ async def test_the_rollback_keeps_a_rate_while_a_receipt_exists_for_its_code(db_
 async def test_the_rollback_keeps_a_rate_while_a_ledger_row_exists_for_its_code(db_tx) -> None:
     await _free_of_foreign_keys(db_tx)
     await db_tx.execute(
-        "INSERT INTO hr_bonus_ledger(practice_id, employee_id, practice_type_code, amount_idr)"
-        " VALUES (990002, 990002, 'visa_c8_journalism', 100000)"
+        "INSERT INTO hr_bonus_ledger(practice_id, employee_id, practice_type_code, amount_idr, source, reason)"
+        " VALUES (NULL, 990002, 'visa_c8_journalism', 100000, 'manual', 'synthetic row for the 452 rollback test')"
     )
     await db_tx.execute(ROLLBACK)
     assert set(await _rows(db_tx)) == {"visa_c8_journalism"}
