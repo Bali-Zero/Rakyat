@@ -80,6 +80,10 @@ describe("BonusHero", () => {
       "Manual",
     ])
       expect(screen.getByText(label)).toBeInTheDocument();
+    // a grid amount drops "Rp" (the figure states it) and is never truncated
+    expect(
+      screen.getAllByText("1.850.000", { exact: false }).length,
+    ).toBeGreaterThan(0);
     // a zero amount reads as an em dash: In review, Paid, Editorial, Manual
     expect(screen.getAllByText("—")).toHaveLength(4);
     expect(screen.getByText(/Your .* bonus · live/)).toBeInTheDocument();
@@ -175,6 +179,25 @@ describe("BonusHero", () => {
     );
   });
 
+  it("keeps the ready plate through a transient failure and hides on a refusal", async () => {
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    const { container } = render(<BonusHero />);
+    await waitFor(() =>
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0),
+    );
+    const plate = container.querySelector("section");
+    for (const status of [503, 429]) {
+      reply = () => ({ status, body: { detail: "later" } });
+      await reload();
+      // the same node, the same figure: nothing re-mounted
+      expect(container.querySelector("section")).toBe(plate);
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0);
+    }
+    reply = () => ({ status: 401, body: { detail: "no" } });
+    await reload();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
   it("clears a visible increment tag when the next answer decreases", async () => {
     reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
     render(<BonusHero />);
@@ -205,17 +228,20 @@ describe("BonusHeroPlate digits", () => {
       <BonusHeroPlate summary={at(999)} />,
     );
     rerender(<BonusHeroPlate summary={at(1_000)} />);
-    // "1.000": the new leading 1 mounts at rest and keeps its roll transition;
-    // the three carried zeros swap with an exact "none" — a mutated value fails here.
+    // "1.000": the new leading 1 mounts at rest and keeps the stylesheet's roll (no inline
+    // transition, so prefers-reduced-motion wins even mid-roll); the three carried zeros swap
+    // with an exact "none" — a mutated value fails here.
     const strips = [
       ...container.querySelectorAll<HTMLElement>('[class*="digit"] > span'),
     ].map((e) => e.style.transition);
-    expect(strips).toEqual([
-      "transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)",
-      "none",
-      "none",
-      "none",
-    ]);
+    expect(strips).toEqual(["", "none", "none", "none"]);
+    const css = readFileSync(
+      join(process.cwd(), "src/components/hr/BonusHero.module.css"),
+      "utf8",
+    );
+    expect(css).toMatch(
+      /\.digit > span \{[^}]*transition: transform 0\.6s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/,
+    );
   });
 });
 

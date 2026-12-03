@@ -5,6 +5,7 @@
  * server answers (observeHrUpdates); nothing is optimistic. Read-only, no storage, no amounts logged.
  */
 import React, { useEffect, useRef, useState } from "react";
+import { ApiError } from "@/lib/api/error-handler";
 import { getMyHrOverview, getPersonOverview } from "@/lib/api/hr/hr";
 import {
   acceptResponse,
@@ -35,17 +36,13 @@ const DIP = tf(
   POSE,
 );
 const PRESS = tf("scale(1.08)", "none");
-const DRAW = ["inset(0 100% 0 0)", "inset(0)"].map((clipPath) => ({
-  clipPath,
-}));
+const DRAW = [1, 0].map((strokeDashoffset) => ({ strokeDashoffset }));
 const FADE = [0, 1].map((opacity) => ({ opacity }));
 const SWEEP = [
   { transform: "skewX(-20deg)", opacity: 0 },
   { opacity: 1, offset: 0.5 },
   { transform: "skewX(-20deg) translateX(700%)", opacity: 0 },
 ];
-/** The digit roll — the same value as the .digit rule in the stylesheet. */
-const ROLL = "transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 /** Each digit is a 0-9 strip keyed from the right, so an unchanged digit never moves. */
 function RollingAmount({ value, still }: { value: number; still: boolean }) {
@@ -66,7 +63,8 @@ function RollingAmount({ value, still }: { value: number; still: boolean }) {
             <span
               style={{
                 transform: `translateY(-${+ch * 10}%)`,
-                transition: jump.has(digits) ? "none" : ROLL,
+                // the ordinary roll lives in the stylesheet, so prefers-reduced-motion wins even mid-roll
+                transition: jump.has(digits) ? "none" : undefined,
               }}
             >
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
@@ -82,34 +80,38 @@ function RollingAmount({ value, still }: { value: number; still: boolean }) {
 
 const SUB = "text-[var(--tx-secondary)]";
 const B = "border border-[var(--bz-border)]";
-// One fixed height per breakpoint for the skeleton and the plate — a fixed box, not a
-// minimum, so no content can ever shift the layout. Every row below is a fixed row:
-// mobile 40 pad + 174 stage + 231 copy + 96 chart + 42 gaps/borders ≤ 586;
-// md 56 pad + max(227 copy, 215 stage) + 105 chart + 22 gap/border ≤ 412. overflow
-// hidden caps the plate at that box.
-const H = "h-[586px] md:h-[412px]";
+// The plate composes on its OWN width (a size container, see the stylesheet), never on the
+// viewport. Its height is one fixed rem box per layout, identical for plate and skeleton.
 const K = {
-  plate: `${css.plate} ${SUB} ${B} ${H} mb-5 grid gap-5 overflow-hidden rounded-lg p-5 text-[12px] md:grid-cols-[1fr_320px] md:items-center md:p-7`,
-  stage: `${css.stage} relative grid justify-items-center pb-[22px] pt-1.5 [perspective:1000px] md:col-start-2 md:row-start-1`,
-  card: `${css.card} relative z-[1] aspect-[1.586] w-[232px] overflow-hidden rounded-[14px] p-4 text-[9px] font-[650] tracking-[0.24em] md:w-[296px] md:p-5`,
+  plate: `${css.plate} ${SUB} ${B} rounded-lg text-[12px]`,
+  stage: `${css.stage} relative grid justify-items-center pt-1.5 [perspective:1000px]`,
+  card: `${css.card} relative z-[1] aspect-[1.586] overflow-hidden rounded-[14px] p-4 text-[9px] font-[650] tracking-[0.24em]`,
   sweep: `${css.sweep} pointer-events-none absolute inset-y-0 left-[-30%] w-1/4 opacity-0`,
   digit: `${css.digit} inline-block h-[1.1em] w-[1ch] overflow-hidden`,
-  tip: `${css.tip} absolute size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-[var(--bz-copper-text)] bg-[var(--tx-pure)]`,
-  mono: "absolute bottom-2 right-[18px] text-[76px] not-italic tracking-normal",
-  fig: "flex items-baseline gap-[0.12em] text-[clamp(2.25rem,6.5vw,4rem)] leading-[1.1] text-[var(--tx-pure)]",
-  skel: `${css.plate} ${B} ${H} mb-5 rounded-lg`,
+  mono: "absolute bottom-2 right-[18px] text-[4.75rem] not-italic tracking-normal",
+  fig: `${css.fig} flex items-baseline gap-[0.12em] whitespace-nowrap leading-[1.1] text-[var(--tx-pure)]`,
   seal: `ml-2 flex-none rounded-[2px] ${B} px-1.5 text-[9px] font-[650] tracking-[0.16em]`,
 };
+
+const bare = (n: number) => Math.round(n).toLocaleString("id-ID");
 
 /** A fixed 3-column statement strip: a caps micro-label over the amount, an em dash for zero. */
 function MicroGrid({ cells }: { cells: [string, number][] }) {
   return (
-    <div className="grid grid-cols-3 border-t border-[var(--bz-border)] pt-2">
+    <div className={`${css.cells} border-t border-[var(--bz-border)] pt-2`}>
       {cells.map(([label, v]) => (
-        <div key={label}>
+        <div key={label} className="min-w-0">
           <div className={`${MICRO_LABEL} truncate`}>{label}</div>
-          <div className="truncate text-[13px] font-[650] leading-[19px] text-[var(--tx-primary)]">
-            {v > 0 ? rp(v) : "—"}
+          {/* an amount never truncates: the eyebrow and the figure state the currency */}
+          <div className={`${css.amount} font-[650] text-[var(--tx-primary)]`}>
+            {v > 0 ? (
+              <>
+                <span className="sr-only">Rp </span>
+                {bare(v)}
+              </>
+            ) : (
+              "—"
+            )}
           </div>
         </div>
       ))}
@@ -149,7 +151,8 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
       go("card", DIP, { duration: 520 });
       go("sweep", SWEEP, { duration: 800 });
     }
-    go("chart", DRAW, { duration: 700 });
+    go("line", DRAW, { duration: 700 });
+    go("area", FADE, { duration: 700 });
   }, [s]);
 
   useEffect(() => {
@@ -178,75 +181,80 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
     ["delivery", "editorial", "manual"] as const
   ).map((k) => [SOURCE_LABEL[k], bySrc.get(k) ?? 0]);
   return (
-    <section ref={root} aria-label={`${s.month} bonus`} className={K.plate}>
-      <div aria-hidden className={K.stage}>
-        <div data-fx="card" className={K.card}>
-          <i data-fx="sweep" className={K.sweep} />
-          <b className="absolute left-4 top-4 md:left-5 md:top-5">BALI ZERO</b>
-          <em className={K.mono} style={SERIF}>
-            Rp
-          </em>
-          <span className="absolute bottom-4 left-4 uppercase md:bottom-5 md:left-5">
-            {s.month} {s.year}
-          </span>
-        </div>
-      </div>
-      <div className="grid gap-1 md:col-start-1 md:row-start-1">
-        <p className={`${EYEBROW} truncate`}>{eyebrow}</p>
-        <div aria-hidden className={K.fig} style={SERIF}>
-          <small className="text-[0.5em]">Rp</small>
-          <RollingAmount value={s.total} still={still} />
-        </div>
-        <p className="sr-only">{rp(s.total)}</p>
-        <div aria-live="polite" className="sr-only">
-          {s.month} bonus now {rp(s.total)}
-        </div>
-        {/* a reserved single-line slot: hidden, never absent, so a tag never moves the plate */}
-        <div
-          data-fx="tag"
-          className="h-5 overflow-hidden whitespace-nowrap font-[650] leading-5 text-[var(--bz-copper-text)]"
-          style={{ visibility: tag ? "visible" : "hidden" }}
-        >
-          {tag ? tag.text : "\u00a0"}
-        </div>
-        <MicroGrid cells={state} />
-        <MicroGrid cells={sources} />
-        {/* one reserved line for the previous month, seal included; a no-break space when absent */}
-        <p className="flex h-[18px] items-center overflow-hidden whitespace-nowrap">
-          <span className="min-w-0 truncate">
-            {s.previous?.line ?? "\u00a0"}
-          </span>
-          {paid && (
-            <span data-fx="seal" className={K.seal}>
-              PAID
+    <div className={css.box}>
+      <section ref={root} aria-label={`${s.month} bonus`} className={K.plate}>
+        <div aria-hidden className={K.stage}>
+          <div data-fx="card" className={K.card}>
+            <i data-fx="sweep" className={K.sweep} />
+            <b className="absolute left-4 top-4">BALI ZERO</b>
+            <em className={K.mono} style={SERIF}>
+              Rp
+            </em>
+            <span className="absolute bottom-4 left-4 uppercase">
+              {s.month} {s.year}
             </span>
-          )}
-        </p>
-      </div>
-      <div aria-hidden className="text-[9px] md:col-span-2">
-        <div data-fx="chart" className="relative h-[72px] md:h-20">
-          <svg
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="size-full"
+          </div>
+        </div>
+        <div className={`${css.copy} grid min-w-0 gap-1`}>
+          <p className={`${EYEBROW} truncate`}>{eyebrow}</p>
+          <div aria-hidden className={K.fig} style={SERIF}>
+            <small className="text-[0.5em]">Rp</small>
+            <RollingAmount value={s.total} still={still} />
+          </div>
+          <p className="sr-only">{rp(s.total)}</p>
+          <div aria-live="polite" className="sr-only">
+            {s.month} bonus now {rp(s.total)}
+          </div>
+          {/* a reserved single-line slot: hidden, never absent, so a tag never moves the plate */}
+          <div
+            data-fx="tag"
+            className="h-5 whitespace-nowrap font-[650] leading-5 text-[var(--bz-copper-text)]"
+            style={{ visibility: tag ? "visible" : "hidden" }}
           >
-            <path className={css.area} d={c.area} />
-            <path
-              className={css.line}
-              d={c.d}
-              vectorEffect="non-scaling-stroke"
+            {tag ? tag.text : "\u00a0"}
+          </div>
+          <MicroGrid cells={state} />
+          <MicroGrid cells={sources} />
+          {/* the previous month wraps (an amount is never cut); the seal stays on the first line */}
+          <p className="flex min-h-[1.125rem] items-start leading-[1.125rem]">
+            <span className="min-w-0">{s.previous?.line ?? "\u00a0"}</span>
+            {paid && (
+              <span data-fx="seal" className={K.seal}>
+                PAID
+              </span>
+            )}
+          </p>
+        </div>
+        <div aria-hidden className={`${css.chartRow} text-[9px]`}>
+          <div className={css.chart}>
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="size-full"
+            >
+              <path data-fx="area" className={css.area} d={c.area} />
+              <path
+                data-fx="line"
+                className={css.line}
+                d={c.d}
+                pathLength={1}
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            <i
+              className={css.tip}
+              style={{ "--x": c.x, "--y": c.y } as React.CSSProperties}
             />
-          </svg>
-          <i className={K.tip} style={{ left: `${c.x}%`, top: `${c.y}%` }} />
+          </div>
+          <div className="mt-1.5 flex justify-between border-t border-[var(--bz-border)] pt-1">
+            <span>1 {mon}</span>
+            <span>
+              {s.days} {mon}
+            </span>
+          </div>
         </div>
-        <div className="mt-1.5 flex justify-between border-t border-[var(--bz-border)] pt-1">
-          <span>1 {mon}</span>
-          <span>
-            {s.days} {mon}
-          </span>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -270,7 +278,7 @@ function HeroReader({ identity, member }: ReaderProps) {
   useEffect(() => {
     let live = true;
     const read = async () => {
-      let next: Slot = { kind: "hidden" }; // a refused, unbound or failed read hides the plate
+      let next: Slot | null = { kind: "hidden" }; // a refused or unbound read hides the plate
       try {
         const res = await (id ? getPersonOverview(id) : getMyHrOverview());
         const me = "person" in res.data ? res.data.person : res.data;
@@ -293,8 +301,18 @@ function HeroReader({ identity, member }: ReaderProps) {
             name: id ? (me.card.full_name ?? member?.name ?? null) : null,
           };
         }
-      } catch {}
-      if (live) setSlot(next);
+      } catch (err) {
+        // like hr/me: a transient failure keeps the last good plate, so nothing re-mounts or shifts
+        const transient =
+          !(err instanceof ApiError) ||
+          err.statusCode === 0 ||
+          err.statusCode === 429 ||
+          err.statusCode >= 500;
+        if (transient) next = null;
+      }
+      if (live && next) setSlot(next);
+      else if (live)
+        setSlot((p) => (p.kind === "ready" ? p : { kind: "hidden" }));
     };
     const stop = observeHrUpdates(read);
     return () => {
@@ -305,6 +323,11 @@ function HeroReader({ identity, member }: ReaderProps) {
   }, [identity, id]);
 
   if (slot.kind === "hidden") return null;
-  if (slot.kind === "loading") return <div aria-hidden className={K.skel} />;
+  if (slot.kind === "loading")
+    return (
+      <div className={css.box}>
+        <div aria-hidden className={`${css.plate} ${B} rounded-lg`} />
+      </div>
+    );
   return <BonusHeroPlate summary={slot.summary} name={slot.name} />;
 }

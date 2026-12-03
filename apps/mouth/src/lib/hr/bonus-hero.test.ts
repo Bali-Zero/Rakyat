@@ -126,6 +126,21 @@ describe("diffBonus", () => {
     expect(diffBonus(base, three)?.tag).toBe("+Rp 30.000 · 3 items");
   });
 
+  it("does not credit a source when a rejection netted into the same read", () => {
+    const mixed = next([
+      row(2, "2026-12-04T01:00:00Z", 80_000),
+      row(1, "2026-12-01T01:00:00Z", 50_000, "rejected"),
+    ]);
+    // +80.000 delivery and the 100.000 row gone/rejected: the net is honest, the source is not claimed
+    expect(diffBonus(base, mixed)?.tag).toBeNull();
+    const up = next([
+      row(1, "2026-12-01T01:00:00Z", 100_000),
+      row(2, "2026-12-04T01:00:00Z", 80_000),
+      row(3, "2026-12-02T01:00:00Z", 50_000, "rejected"),
+    ]);
+    expect(diffBonus(base, up)?.tag).toBe("+Rp 80.000 · Deliveries");
+  });
+
   it("keeps a small rise quiet and a decrease tagless", () => {
     const small = next([
       row(1, "2026-12-01T01:00:00Z", 100_000),

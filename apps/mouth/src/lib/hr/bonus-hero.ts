@@ -118,10 +118,14 @@ export function diffBonus(a: BonusSummary, b: BonusSummary) {
   if (delta === 0) return null;
   const known = new Set(a.rows.map((r) => r.id));
   const fresh = b.rows.filter((r) => !known.has(r.id));
+  const added = fresh.reduce((n, r) => n + r.amount, 0);
+  // the new rows name the change only when they account for all of it (else a rejection netted in)
   const what =
-    fresh.length > 1
-      ? `${fresh.length} items`
-      : fresh[0] && SOURCE_LABEL[fresh[0].source];
+    fresh.length && added !== delta
+      ? "net of changes"
+      : fresh.length > 1
+        ? `${fresh.length} items`
+        : fresh[0] && SOURCE_LABEL[fresh[0].source];
   const tag =
     delta > 0 ? `+${formatRp(delta)}${what ? ` · ${what}` : ""}` : null;
   return { delta, big: delta >= BIG_DELTA_IDR, tag };
