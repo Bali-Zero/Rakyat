@@ -126,6 +126,7 @@ async def test_historical_passports_are_rechecked_and_repeatable(historical_case
         "UPDATE crm_audit_log SET old_state=jsonb_set(old_state,'{passport_number}',to_jsonb('TEST00003'::text)) WHERE change_type='update'",
         "INSERT INTO clients(id,full_name) VALUES(8,' TEST  HOLDER ')",
         'INSERT INTO clients(id,full_name,passport_ocr_data) VALUES(8,\'OTHER\',\'{"raw_response":{"passport_number":"TEST10001"}}\')',
+        "INSERT INTO clients(id,full_name) VALUES(9,'OCR OTHER SPELLING')",
         "UPDATE practices SET status='on_process'",
         "UPDATE practices SET family_member_id=2",
         "INSERT INTO practices(id,client_id,status,created_at,completion_date,practice_type_id) VALUES(6,1,'completed','2024-01-01','2024-05-01',1)",

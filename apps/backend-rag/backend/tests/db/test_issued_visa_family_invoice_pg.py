@@ -154,6 +154,7 @@ async def test_writer_only_previews_the_dossier(family_dossier):
         "deliver",
         "repair",
         "duplicate_invoice",
+        "individual_case_now_exists",
     ],
 )
 async def test_writer_refuses_to_file_with_other_or_stale_evidence(family_dossier, change):
@@ -196,6 +197,9 @@ async def test_writer_refuses_to_file_with_other_or_stale_evidence(family_dossie
         await db.execute("UPDATE practices SET documents='{}'::jsonb")
     elif change == "later_invoice":
         await db.execute("UPDATE invoices SET generated_at='2024-12-01'")
+    elif change == "individual_case_now_exists":
+        await db.execute("""INSERT INTO practices(id,client_id,family_member_id,status,created_at,practice_type_id)
+                            SELECT 80,client_id,2,'on_process',created_at,practice_type_id FROM practices LIMIT 1""")
     elif change == "duplicate_invoice":
         await db.execute(
             "INSERT INTO invoices SELECT 8,invoice_number,drive_file_id,practice_id,client_id,generated_at FROM invoices"

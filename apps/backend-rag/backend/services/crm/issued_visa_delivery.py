@@ -362,6 +362,16 @@ async def historical_ocr_subject(conn, req, grant, target, people, possible, dri
     )
     if not ocr or not normalized(ocr["name"]) or normalized(ocr["name"]) == grant["name"]:
         raise Hold("historical_ocr_source_changed")
+    # A transcription is not the authority for the family member's name. Treat
+    # a transcription naming a third registered person as competing evidence.
+    if normalized(ocr["name"]) != member_name and await conn.fetchval(
+        f"""SELECT EXISTS (SELECT 1 FROM (
+             SELECT full_name AS name FROM clients WHERE deleted_at IS NULL
+             UNION ALL SELECT f.full_name FROM client_family_members f JOIN clients c
+             ON c.id=f.client_id WHERE c.deleted_at IS NULL) holders
+             WHERE {sql_normalized("name")}=$1)""", normalized(ocr["name"])
+    ):
+        raise Hold("historical_ocr_names_another_holder")
     foreign = norm_pp(ocr["passport"])
     current_births = {str(target[k]) for k in ("dob", "dob2") if target[k]}
     if (
@@ -846,6 +856,8 @@ async def checked_case(conn, req, g, owner, possible, contenders):
     ):
         raise Hold("visa_record_on_other_subject")
     if req.practice_id is None:
+        if getattr(req, "family_invoice", None) and candidates:
+            raise Hold("family_invoice_requires_case_proof")
         if (
             len(contenders) != 1
             or req.action != "archive_only"
