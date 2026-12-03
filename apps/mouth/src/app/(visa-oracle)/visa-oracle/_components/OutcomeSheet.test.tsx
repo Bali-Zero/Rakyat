@@ -494,11 +494,23 @@ describe("OutcomeSheet — general sponsor result copy", () => {
     (state, code) => {
       for (const language of ["en", "id"] as const) {
         const base = outcomeFor(state);
+        if (
+          base.state !== "NO_SUPPORTED_PATH" &&
+          base.state !== "HUMAN_REVIEW_REQUIRED"
+        ) {
+          throw new Error("unexpected fixture state");
+        }
         const message = GENERAL_SPONSOR_CONTEXT_COPY[code];
         const outcome: OutcomeViewModel =
-          state === "NO_SUPPORTED_PATH"
-            ? { ...base, noPathReasons: [{ code, message, sourceIds: [source.id] }] }
-            : { ...base, reviewReasons: [{ code, message, sourceIds: [source.id] }] };
+          base.state === "NO_SUPPORTED_PATH"
+            ? {
+                ...base,
+                noPathReasons: [{ code, message, sourceIds: [source.id] }],
+              }
+            : {
+                ...base,
+                reviewReasons: [{ code, message, sourceIds: [source.id] }],
+              };
         const { container, unmount } = renderSheet(state, language, {
           outcome,
           facts: { category: "other" },
