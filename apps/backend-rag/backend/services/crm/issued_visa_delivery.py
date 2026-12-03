@@ -35,6 +35,14 @@ MAX_BODY = 4 * ((final.MAX_BYTES + 2) // 3) + 4096
 SLOT = "electronic_visa"
 
 
+class GrantImage(BaseModel):
+    """A signed Pro observation of the same grant in a mirror-created OCR card."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    document_id: int = Field(gt=0)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Instruction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     group_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -43,6 +51,7 @@ class Instruction(BaseModel):
     practice_id: int | None = Field(default=None, gt=0)
     passport_document_id: int | None = Field(default=None, gt=0)
     passport_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    copied_grant_image: GrantImage | None = None
     full_passport_page: bool = False
     household_document_id: int | None = Field(default=None, gt=0)
     household_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
@@ -210,6 +219,78 @@ async def canonical_passport_page(conn, drive, owner, document_id, fingerprint, 
         if meta.get("trashed") is False and meta.get("md5Checksum") == fingerprint
         else None
     )
+
+
+async def copied_card(conn, req, grant, target, others, drive):
+    """Discount only a circular OCR observation, never a conflicting identity or a case."""
+    proof = req.copied_grant_image
+    owner = (req.client_id, req.family_member_id)
+    if not req.practice_id or owner[1] is not None or len(others) != 1:
+        raise Hold("copied_grant_scope_changed")
+    other, member = next(iter(others))
+    if member is not None or other == owner[0]:
+        raise Hold("copied_grant_scope_changed")
+    born = date.fromisoformat(grant["birth_date"])
+    if (
+        normalized(target["name"]) != grant["name"]
+        or norm_pp(target["passport"]) != grant["passport"]
+        or {calendar(target[k]) for k in ("dob", "dob2")} - {None} != {born}
+    ):
+        raise Hold("copied_grant_recipient_changed")
+
+    # The other card was made by the mirror, has no business of its own and its
+    # sole evidence file is the image from which its OCR fields were populated.
+    row = await conn.fetchrow(
+        """SELECT d.file_id, c.full_name, c.passport_number, c.passport_ocr_data->'raw_response'->>'full_name' scan_name,
+           c.passport_ocr_data->'raw_response'->>'passport_number' scan_passport,
+           c.passport_ocr_data->'raw_response'->>'date_of_birth' scan_birth
+           FROM clients c JOIN documents d ON d.client_id=c.id
+           WHERE c.id=$1 AND c.deleted_at IS NULL AND c.created_by='wa-mirror-crm-writer@balizero.com'
+           AND d.id=$2 AND d.family_member_id IS NULL AND d.practice_id IS NULL
+           AND d.document_type='passport' AND d.deleted_at IS NULL AND NOT coalesce(d.is_archived,false)
+           AND coalesce(d.status,'') NOT IN ('deleted','rejected') AND d.verified_at IS NULL
+           AND d.file_id=c.passport_ocr_data->>'file_id'
+           AND (c.date_of_birth=$8 OR c.birth_date=$8)
+           AND (c.date_of_birth IS NULL OR c.date_of_birth=$8) AND (c.birth_date IS NULL OR c.birth_date=$8)
+           AND NOT EXISTS(SELECT 1 FROM documents x WHERE x.client_id=c.id AND x.id<>d.id)
+           AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.client_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM client_family_members f WHERE f.client_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM related_subject_link_reviews l WHERE l.client_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM crm_audit_log a WHERE a.entity_type='client' AND a.entity_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM visa_records v WHERE v.client_id=c.id)
+           AND EXISTS(SELECT 1 FROM crm_audit_log a WHERE a.entity_type='client' AND a.entity_id=$3
+             AND a.change_type='create' AND a.timestamp<c.created_at AND (a.timestamp AT TIME ZONE 'Asia/Makassar')::date<$4
+             AND a.new_state->>'full_name'=$5 AND a.new_state->>'passport_number'=$6
+             AND a.new_state->>'date_of_birth'=$7)""",
+        other,
+        proof.document_id,
+        owner[0],
+        date.fromisoformat(grant["issue_date"]),
+        target["name"],
+        target["passport"],
+        grant["birth_date"],
+        born,
+    )
+    if (
+        not row
+        or not normalized(row["full_name"])
+        or normalized(row["full_name"]) == grant["name"]
+        or normalized(row["scan_name"]) != grant["name"]
+        or norm_pp(row["scan_passport"]) != grant["passport"]
+        or norm_pp(row["passport_number"]) != grant["passport"]
+        or row["scan_birth"] != grant["birth_date"]
+    ):
+        raise Hold("copied_grant_provenance_changed")
+    # The authenticated Vision reader compared the labelled fields of these
+    # exact image bytes with the grant; Drive must still attest the same bytes.
+    meta = await evidence_metadata(drive, row["file_id"])
+    if (
+        meta.get("trashed") is not False
+        or meta.get("mimeType") not in {"image/png", "image/jpeg"}
+        or meta.get("sha256Checksum") != proof.sha256
+    ):
+        raise Hold("copied_grant_image_changed")
+    return (other, None)
 
 
 async def verified_subject(conn, req, g, drive):
@@ -469,7 +550,12 @@ async def verified_subject(conn, req, g, drive):
                     strong.add(owner)
     if owner not in strong:
         raise Hold("passport_identity_not_verified")
-    return owner, possible, strong | competing_cards
+    contenders = strong | competing_cards
+    if req.copied_grant_image:
+        if strong != {owner}:
+            raise Hold("copied_grant_competing_identity")
+        contenders.remove(await copied_card(conn, req, g, target, contenders - {owner}, drive))
+    return owner, possible, contenders
 
 
 async def checked_case(conn, req, g, owner, possible, contenders):
