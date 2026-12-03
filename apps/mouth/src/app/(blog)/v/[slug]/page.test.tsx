@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { ZeroVideoPlayer } from "@/components/video/ZeroVideoPlayer";
+import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
 import {
   getAllVideoShorts,
   getVideoShortBySlug,
@@ -30,6 +31,10 @@ describe("Wave 0 video shorts manifest and /v/[slug] metadata", () => {
   it("exposes all 6 canonical Wave 0 slugs in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
+    for (const slug of EXPECTED_SLUGS) {
+      expect(classifyTwoSegmentPath(`/v/${slug}`)).toBe("pass");
+    }
+    expect(classifyTwoSegmentPath("/v/unknown-video-slug")).toBe("not-found");
   });
 
   it("keeps every title within 60 chars when composed with root template and avoids brand stutter", async () => {

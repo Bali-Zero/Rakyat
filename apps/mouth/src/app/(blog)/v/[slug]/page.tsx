@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { ZeroVideoPlayer } from "@/components/video/ZeroVideoPlayer";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { getAllVideoShorts, getVideoShortBySlug } from "@/lib/video-shorts";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
@@ -81,7 +82,7 @@ export default async function VideoShortPage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(videoJsonLd).replace(/</g, "\\u003c"),
+          __html: serializeJsonLd(videoJsonLd),
         }}
       />
 
