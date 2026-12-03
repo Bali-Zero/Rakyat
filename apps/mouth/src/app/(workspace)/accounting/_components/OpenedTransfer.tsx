@@ -365,7 +365,14 @@ export function OpenedTransfer({
     setManualQuestion(false);
     changeDraft(emptyClassification);
     setDifference(null);
+    setApprovedQuestion(null);
   }
+  // A handler rendered for an earlier state of the transfer does nothing in this one: every
+  // onClick and onChange of the panel, its children's included, asks this first.
+  const live = () => activeKey.current === stateKey;
+  const pickNow = (next: CandidatePick | null) => {
+    if (live()) onPick(next);
+  };
   const term = query.trim();
   const searching = term.length >= 2;
   const nothing = noProposals && !term;
@@ -452,10 +459,16 @@ export function OpenedTransfer({
     results?.filter((invoice) => invoice.other_company) ?? [];
   const searchBox =
     ownInvoices.length && otherInvoices.length ? PICK_BOX_PAIR : PICK_BOX;
-  const groupProps = { item, situation, pick: activePick, onPick, locked };
+  const groupProps = {
+    item,
+    situation,
+    pick: activePick,
+    onPick: pickNow,
+    locked,
+  };
 
   function submit() {
-    if (disabled || activeKey.current !== stateKey) return;
+    if (disabled || !live()) return;
     if (formOpen) {
       const current = classificationReason(draftRef.current, setAsideLabel);
       if (current && Array.from(current).length <= 200)
@@ -501,7 +514,9 @@ export function OpenedTransfer({
               type="button"
               className={CC_TEXT}
               aria-expanded={showBank}
-              onClick={() => setShowBank(!showBank)}
+              onClick={() => {
+                if (live()) setShowBank(!showBank);
+              }}
             >
               {showBank ? "Hide bank line" : "Show bank line"}
             </button>
@@ -529,6 +544,7 @@ export function OpenedTransfer({
               disabled={locked || !ready}
               className="h-10 w-full min-w-0 rounded-[10px] border border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3 text-sm"
               onChange={(event) => {
+                if (!live()) return;
                 const value = event.target.value;
                 if (value.trim() !== term) {
                   setAnswer(null);
@@ -548,7 +564,9 @@ export function OpenedTransfer({
                 type="button"
                 className={`${CC_SECONDARY} mt-2`}
                 disabled={locked}
-                onClick={onRetry}
+                onClick={() => {
+                  if (live()) onRetry();
+                }}
               >
                 Try again
               </button>
@@ -565,7 +583,9 @@ export function OpenedTransfer({
                 type="button"
                 className={CC_TEXT}
                 disabled={locked}
-                onClick={onChooseAnother}
+                onClick={() => {
+                  if (live()) onChooseAnother();
+                }}
               >
                 Choose a different invoice
               </button>
@@ -629,7 +649,9 @@ export function OpenedTransfer({
           <TransferClassification
             agent={setAsideLabel}
             draft={draft}
-            onChange={changeDraft}
+            onChange={(next) => {
+              if (live()) changeDraft(next);
+            }}
             locked={locked}
           />
           {!nothing && (
@@ -638,7 +660,7 @@ export function OpenedTransfer({
               className={CC_TEXT}
               disabled={locked}
               onClick={() => {
-                if (!isFree()) return;
+                if (!isFree() || !live()) return;
                 changeDraft(emptyClassification);
                 setManualQuestion(false);
               }}
@@ -654,8 +676,7 @@ export function OpenedTransfer({
               review={review}
               locked={locked}
               onAnswer={(answer) => {
-                // An input kept from an earlier state answers nothing in this one.
-                if (activeKey.current === stateKey) setDifference(answer);
+                if (live()) setDifference(answer);
               }}
             />
           )}
@@ -666,7 +687,7 @@ export function OpenedTransfer({
               approved={approved}
               locked={locked}
               onChange={(checked) => {
-                if (activeKey.current === stateKey)
+                if (live())
                   setApprovedQuestion(checked ? companyQuestion : null);
               }}
             />
@@ -699,7 +720,9 @@ export function OpenedTransfer({
             type="button"
             className={CC_TEXT}
             disabled={locked || rowsCount <= 1}
-            onClick={onSkip}
+            onClick={() => {
+              if (live()) onSkip();
+            }}
           >
             Not sure, skip
           </button>
@@ -709,7 +732,7 @@ export function OpenedTransfer({
               className={CC_TEXT}
               disabled={locked || !ready}
               onClick={() => {
-                if (!isFree()) return;
+                if (!isFree() || !live()) return;
                 dismissUndoToasts();
                 setManualQuestion(true);
               }}

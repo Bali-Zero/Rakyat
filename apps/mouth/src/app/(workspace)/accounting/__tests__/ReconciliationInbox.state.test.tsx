@@ -49,6 +49,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getAgentChannel: vi.fn(),
     linkRecorded: vi.fn(),
     undoConfirmation: vi.fn(),
+    ignoreTransaction: vi.fn(),
   },
 }));
 // The panel is replaced by a stand-in that keeps every set of props it is rendered with, so the
@@ -251,6 +252,46 @@ describe("the open transfer and the state its answer belongs to", () => {
     await act(async () => {});
     expect(last()).toMatchObject({ state: "yellow::0", loading: false, pick: null, candidates: [11, 12] });
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
+  });
+
+  it("does nothing for a skip, a classification or an another-invoice request kept from the earlier state", async () => {
+    const before = transfer({ light: "green", open_candidates: 1, suggestion: eleven });
+    const after = transfer({ light: "green", open_candidates: 1, suggestion: twelve });
+    const second = inboxItem({ txn_id: 2, amount_idr: 500000, light: "yellow", open_candidates: 1 });
+    let reloaded = false;
+    api.getReconciliationInbox.mockImplementation(async (_, period) => {
+      if (period !== OCTOBER_PERIOD) return [before, second];
+      reloaded = true;
+      return [after, second];
+    });
+    api.getMatchCandidates.mockImplementation(
+      async (id) => ({ ...answer(reloaded ? [twelve] : [eleven]), txn_id: id }) as never,
+    );
+    const tree = (period: AccountingPeriod) => (
+      <AccountingPeriodContext.Provider value={period}>
+        <ReconciliationInbox onConfirmed={vi.fn()} doneVersion={0} onOpenCashout={vi.fn()} onOpenOutgoings={vi.fn()} />
+      </AccountingPeriodContext.Provider>
+    );
+    const view = render(tree(SINCE_NOVEMBER));
+    await waitFor(() => expect(last()).toMatchObject({ state: stateOf(before), loading: false, pick: 11 }));
+    const earlier = last().props;
+    view.rerender(tree(OCTOBER_PERIOD));
+    await waitFor(() => expect(last()).toMatchObject({ state: stateOf(after), loading: false, pick: 12 }));
+    expect(last().props.pair).toBe(true);
+
+    act(() => earlier.onChooseAnother());
+    act(() => earlier.onSkip());
+    act(() => earlier.onClassify("Bank interest or other", false));
+    await act(async () => {});
+    expect(last().props.item.txn_id).toBe(1);
+    expect(last().props.pair).toBe(true);
+    expect(api.ignoreTransaction).not.toHaveBeenCalled();
+
+    // the same requests from the state on screen are taken
+    act(() => last().props.onChooseAnother());
+    expect(last().props.pair).toBe(false);
+    act(() => last().props.onSkip());
+    expect(last().props.item.txn_id).toBe(2);
   });
 
   it("does not carry a failed read into the new state", async () => {

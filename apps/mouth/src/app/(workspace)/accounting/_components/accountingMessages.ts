@@ -318,10 +318,12 @@ const BY_TEXT: Array<[RegExp, string]> = [
 const AS_WRITTEN =
   /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
 
-/** A confirmation refused because its invoice changed: by the code, else by today's text. */
+/**
+ * A confirmation refused because its invoice changed: exactly when the sentence for the failure
+ * is that refusal's, so the code and today's text are resolved in one place.
+ */
 export function isInvoiceChanged(err: unknown): boolean {
-  if ((err as { code?: unknown } | null)?.code === "invoice_changed") return true;
-  return err instanceof Error && INVOICE_CHANGED_TEXT.test(err.message);
+  return accountingMessage(err) === BY_CODE.invoice_changed;
 }
 
 /**

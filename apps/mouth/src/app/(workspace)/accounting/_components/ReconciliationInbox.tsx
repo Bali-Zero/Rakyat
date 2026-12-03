@@ -547,7 +547,10 @@ export function ReconciliationInbox({
             if (openedKey && openedKeyRef.current === openedKey)
               void loadCandidates(opened, openedKey);
           }}
-          onChooseAnother={() => setChooseAnotherTxn(opened.txn_id)}
+          onChooseAnother={() => {
+            if (openedKeyRef.current === openedKey)
+              setChooseAnotherTxn(opened.txn_id);
+          }}
           onPick={(next) => {
             if (openedKeyRef.current === openedKey && lock.isFree()) {
               setRowError(null);
@@ -570,12 +573,13 @@ export function ReconciliationInbox({
           }}
           onLink={link}
           onSkip={() => {
-            if (!lock.isFree()) return;
+            if (!lock.isFree() || openedKeyRef.current !== openedKey) return;
             setSelectedTxn(followingTransfer(rows, opened.txn_id));
           }}
-          onClassify={(reason, setAside) =>
-            sendClassification(opened.txn_id, reason, setAside)
-          }
+          onClassify={(reason, setAside) => {
+            if (openedKeyRef.current === openedKey)
+              sendClassification(opened.txn_id, reason, setAside);
+          }}
         />
       </div>
     ) : null;

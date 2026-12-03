@@ -119,6 +119,15 @@ describe("accountingMessage", () => {
     ).toBe(false);
     expect(isInvoiceChanged(null)).toBe(false);
     expect(isInvoiceChanged("invoice_changed")).toBe(false);
+    // another code decides before the text, as it does for the sentence
+    expect(
+      isInvoiceChanged(
+        withCode(
+          "not_unmatched",
+          "The invoice balance changed since you opened the list.",
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("the notice kept while the invoices are read again asks for no reload and promises no fresh list", () => {
