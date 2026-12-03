@@ -645,3 +645,71 @@ async def test_confirm_without_a_file_locks_the_slot_alone(db_tx, monkeypatch):
     conn = ChangesWhenTheSlotIsLocked(db_tx)
     await confirm_reuse(conn, target, KEY, source, None, None, WHO)
     assert conn.locks == ["SELECT id FROM practice_required_documents WHERE id = $1 FOR UPDATE"]
+
+
+async def slot_status(conn, practice):
+    return await conn.fetchval(
+        "SELECT status FROM practice_required_documents WHERE practice_id = $1", practice
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", ["confirm", "decline"])
+async def test_a_document_type_in_other_letter_case_is_not_the_slot(db_tx, monkeypatch, write):
+    target, source, doc, *_ = await world(db_tx, monkeypatch)
+    assert KEY.upper() != KEY
+    with pytest.raises(DocumentReuseRefused) as exc:
+        if write == "confirm":
+            await confirm_reuse(db_tx, target, KEY.upper(), source, doc, None, WHO)
+        else:
+            await decline_reuse(db_tx, target, KEY.upper(), source, None, WHO)
+    assert exc.value.code == "proposal_changed"
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_document_reuse_decisions") == 0
+    assert await slot_status(db_tx, target) == "pending"
+
+
+@pytest.mark.asyncio
+async def test_confirm_refuses_when_only_the_file_name_changed_before_its_locks(db_tx, monkeypatch):
+    target, source, doc, *_ = await world(db_tx, monkeypatch)
+    conn = ChangesWhenTheSlotIsLocked(
+        db_tx, "UPDATE documents SET file_name = 'zz_renamed.pdf' WHERE id = $1", (doc,)
+    )
+    with pytest.raises(DocumentReuseRefused) as exc:
+        await confirm_reuse(conn, target, KEY, source, doc, None, WHO)
+    assert exc.value.code == "proposal_changed"
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_document_reuse_decisions") == 0
+    assert await slot_status(db_tx, target) == "pending"
+
+
+@pytest.mark.asyncio
+async def test_of_two_sources_updated_at_the_same_instant_one_is_proposed_the_later_slot(
+    db_tx, monkeypatch
+):
+    target, source, _, client, typ, case = await world(db_tx, monkeypatch)
+    later = await db_tx.fetchval(
+        """INSERT INTO practices (client_id, practice_type_id, status, assigned_to)
+           VALUES ($1, $2, 'in_progress', $3) RETURNING id""",
+        client,
+        typ,
+        WHO,
+    )
+    await db_tx.execute(
+        "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
+        case,
+        later,
+        WHO,
+    )
+    await db_tx.execute(
+        """INSERT INTO practice_required_documents
+           (practice_id, document_type, document_label, status)
+           VALUES ($1, $2, 'Zz Passport', 'verified')""",
+        later,
+        KEY,
+    )
+    await db_tx.execute(
+        """UPDATE practice_required_documents SET updated_at = TIMESTAMP '2026-01-01 00:00:00'
+           WHERE practice_id = ANY($1::int[])""",
+        [source, later],
+    )
+    proposed = await proposals(db_tx, target)
+    assert [p["from_practice_id"] for p in proposed] == [later]

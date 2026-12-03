@@ -8,6 +8,9 @@ The source is a ``verified`` slot of the same ``document_type`` on another pract
 case, of the same client and the same person (``family_member_id``; NULL on both is the client in
 person), that the caller may see. Its file, when it has one, must be live and not expired. Only an
 untouched slot (pending, no file) whose card row says ``reuse = 'client_file'`` gets a proposal.
+
+The file is whatever the verified slot links: the statement trusts that link and does not compare
+the file's own ``client_id`` or ``practice_id`` with the source practice.
 """
 
 from __future__ import annotations
