@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException, Request
 from googleapiclient.errors import HttpError
@@ -80,8 +80,8 @@ def response(
     return {"outcome": outcome, "reason": reason, "document_id": doc, "practice_id": practice}
 
 
-async def authenticated_request(request: Request) -> tuple[Instruction, bytes, dict[str, str]]:
-    group = os.getenv("ISSUED_EVISA_GROUP_SHA256", "")
+async def signed_pdf(request: Request, model: type[BaseModel], group_env: str) -> tuple[Any, bytes]:
+    group = os.getenv(group_env, "")
     secret = os.getenv("ISSUED_EVISA_GRANT_KEY", "")
     if not re.fullmatch(r"[a-f0-9]{64}", group) or len(secret) < 32:
         raise HTTPException(503, "Issued visa workflow disabled")
@@ -99,7 +99,7 @@ async def authenticated_request(request: Request) -> tuple[Instruction, bytes, d
     if not hmac.compare_digest(expected, request.headers.get("X-Issued-Evisa-Signature", "")):
         raise HTTPException(403, "Invalid grant")
     try:
-        instruction = Instruction.model_validate_json(body)
+        instruction = model.model_validate_json(body)
         data = base64.b64decode(instruction.file_content, validate=True)
         if not data or len(data) > final.MAX_BYTES:
             raise ValueError()
@@ -107,6 +107,11 @@ async def authenticated_request(request: Request) -> tuple[Instruction, bytes, d
         raise HTTPException(422, "Invalid issued visa request") from None
     if not hmac.compare_digest(instruction.group_hash, group):
         raise HTTPException(403, "Group not granted")
+    return instruction, data
+
+
+async def authenticated_request(request: Request) -> tuple[Instruction, bytes, dict[str, str]]:
+    instruction, data = await signed_pdf(request, Instruction, "ISSUED_EVISA_GROUP_SHA256")
     try:
         grant = await asyncio.to_thread(read_grant, data, instruction.vision_fields)
     except ValueError:
@@ -804,7 +809,7 @@ async def reserved_file(conn, key, visa_key, binding, req, folder, sha, fid):
     return dict(created)
 
 
-async def store_original(drive, r, data):
+async def store_original(drive, r, data, *, file_label="Electronic Visa"):
     try:
         meta = await drive.get_file_metadata(r["file_id"], checksums=True)
     except HttpError as e:
@@ -816,7 +821,7 @@ async def store_original(drive, r, data):
             await drive.upload_file_to_folder(
                 r["folder_id"],
                 data,
-                "Electronic Visa " + r["emission_key"][:16] + ".pdf",
+                file_label + " " + r["emission_key"][:16] + ".pdf",
                 "application/pdf",
                 reserved_file_id=r["file_id"],
             )
@@ -834,8 +839,7 @@ async def store_original(drive, r, data):
     return meta
 
 
-async def write_slot(conn, p, document_id, g, sha, actor):
-    key = SLOT
+async def write_slot(conn, p, document_id, g, sha, actor, *, key=SLOT):
     view = await final.state(conn, p)
     slot = final.slot_for(view, key)
     if slot["document_id"] or slot["waiver_reason"]:
@@ -864,15 +868,17 @@ async def write_slot(conn, p, document_id, g, sha, actor):
     if repairing:
         if view["legacy_proof"]:
             await final.earn_legacy_proof(conn, p, view, key, issued)
-        await final.audit(conn, p["id"], actor, "Missing final permit repaired: electronic_visa")
+        await final.audit(conn, p["id"], actor, "Missing final permit repaired: " + key)
         return "repaired"
     await final.apply_document_milestone(
         conn, p, view, key, issued_on=issued, share_documents=False
     )
-    await final.audit(conn, p["id"], actor, "Final document uploaded: electronic_visa")
+    await final.audit(conn, p["id"], actor, "Final document uploaded: " + key)
     await final.lock_slot_documents(conn, p["id"])
     updated = await final.state(conn, p)
     if not final.proof_kind(updated):
+        if key != SLOT:
+            return "slot_verified"
         raise Hold("issued_visa_not_final_proof")
     await conn.execute("SELECT set_config('nuzantara.issued_visa_silent','on',true)")
     await final.finish(conn, p, updated, actor, share_documents=False)

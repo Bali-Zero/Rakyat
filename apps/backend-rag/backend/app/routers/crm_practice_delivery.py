@@ -160,3 +160,24 @@ async def reconcile_issued_visa(
     except Exception:
         # SQL/Drive messages can contain record values. The Pro worker retries an unconfirmed call.
         raise HTTPException(503, "Issued visa delivery could not be verified") from None
+
+
+@router.post("/api/crm/internal/stay-permits/reconcile", include_in_schema=False)
+async def reconcile_stay_permit(
+    request: Request, pool: Pool, actor: Annotated[str, Depends(verify_crm_write_key)]
+) -> dict[str, Any]:
+    import asyncio
+
+    from backend.services.crm import issued_stay_delivery as stay
+    from backend.services.crm import issued_visa_delivery as visa
+
+    instruction, data = await visa.signed_pdf(request, stay.Instruction, "ISSUED_STAY_PERMIT_GROUP_SHA256")
+    try:
+        fields = await asyncio.to_thread(stay.parse_stay_pdf, data)
+        if not fields:
+            return visa.response("held", "unverified_stay_permit")
+        return await stay.reconcile(pool, instruction.apply, data, fields, actor)
+    except (stay.UnverifiedPermit, visa.Hold) as exc:
+        return visa.response("held", str(exc))
+    except Exception:
+        raise HTTPException(503, "Stay permit delivery could not be verified") from None
