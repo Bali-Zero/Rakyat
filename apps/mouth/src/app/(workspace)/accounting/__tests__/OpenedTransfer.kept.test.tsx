@@ -2,8 +2,9 @@
  * A handler rendered for one state of the open transfer does nothing when it is called after
  * the state on screen changed. The panel's side of that rule, proved by enumeration: a scan of
  * the component's source (every handler it declares goes through the check), and six shapes of
- * the rendered panel in which every onClick and onChange is collected, the state changes and
- * each kept handler is called. All names and amounts are invented.
+ * the rendered panel in which every onClick and onChange is collected, the visit ends (the
+ * state changes, it changes and comes back, the panel leaves the screen) and each kept handler
+ * is called. All names and amounts are invented.
  */
 
 import { readFileSync } from "node:fs";
@@ -171,6 +172,18 @@ const shapes: [string, Shape][] = [
   ],
   ["another company's invoice, approved", approval],
   [
+    "the invoice table as it opens, nothing typed",
+    {
+      props: {
+        candidates: answer([open], [recorded]),
+        pair: false,
+        nothing: false,
+        pick: null,
+        situation: "choose",
+      },
+    },
+  ],
+  [
     "the invoice table with a search typed and answered",
     {
       props: {
@@ -229,8 +242,20 @@ const mount = (shape: Shape) => {
     />
   );
   const view = render(panel("yellow"));
-  return { calls, view, restart: () => view.rerender(panel("red")) };
+  return { calls, view, panel, restart: () => view.rerender(panel("red")) };
 };
+/** The ways a visit ends. Coming back shows the state the handlers were kept from, again. */
+const endings: [string, (mounted: ReturnType<typeof mount>) => void][] = [
+  ["the state changed", ({ view, panel }) => view.rerender(panel("red"))],
+  [
+    "the state changed and came back",
+    ({ view, panel }) => {
+      view.rerender(panel("red"));
+      view.rerender(panel("yellow"));
+    },
+  ],
+  ["the panel left the screen", ({ view }) => view.unmount()],
+];
 const quiet = (calls: ReturnType<typeof page>) => {
   Object.values(calls).forEach((spy) => spy.mockClear());
   vi.mocked(accountingApi.confirm).mockClear();
@@ -331,15 +356,20 @@ describe("the panel's source: every handler it declares goes through the state c
   });
 });
 
-describe("a handler kept from an earlier state of the open transfer", () => {
-  it.each(shapes)("does nothing once the state changed: %s", async (_, shape) => {
-    const { calls, view, restart } = mount(shape);
+describe("a handler kept from an earlier visit of the open transfer", () => {
+  it.each(
+    endings.flatMap(([ending, end]) =>
+      shapes.map(([name, shape]) => [ending, name, end, shape] as const),
+    ),
+  )("does nothing once %s: %s", async (_ending, _name, end, shape) => {
+    const mounted = mount(shape);
+    const { calls, view } = mounted;
     await shape.prepare?.();
     const kept = handlersOf(view.container);
     expect(kept.length).toBeGreaterThan(1);
     quiet(calls);
 
-    restart();
+    end(mounted);
     const started = view.container.innerHTML;
     for (const call of kept) await act(async () => call());
     await pastTheSearchDelay();

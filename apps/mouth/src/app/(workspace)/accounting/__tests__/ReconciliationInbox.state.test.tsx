@@ -397,6 +397,124 @@ describe("the open transfer and the state its answer belongs to", () => {
     },
   );
 
+  const settled = (state: string, pick: number, group: string) =>
+    waitFor(() => expect(last()).toMatchObject({ state, loading: false, pick, group }));
+  /** Every start `kept` holds, called now. */
+  const callAll = (kept: PanelProps, write: () => Promise<unknown>) => {
+    const starts = startsOf(kept, write);
+    return STARTS.map((name) => starts[name]());
+  };
+  const nothingStarted = (write: () => Promise<unknown>, readsOfTheTransfer: number) => {
+    expect(write).not.toHaveBeenCalled();
+    expect(api.linkRecorded).not.toHaveBeenCalled();
+    expect(api.ignoreTransaction).not.toHaveBeenCalled();
+    expect(api.getMatchCandidates.mock.calls.filter(([id]) => id === 1)).toHaveLength(
+      readsOfTheTransfer,
+    );
+  };
+
+  it.each(["open", "recorded"] as const)(
+    "a start kept from an earlier visit does nothing when the same state is shown again (%s pick)",
+    async (group) => {
+      const before = row(group, eleven);
+      const after = row(group, twelve);
+      let shown: "before" | "after" = "before";
+      api.getReconciliationInbox.mockImplementation(async (_, period) => {
+        shown = period === OCTOBER_PERIOD ? "after" : "before";
+        return [shown === "after" ? after : before, second()];
+      });
+      // every read answers with objects of its own, as the server does
+      api.getMatchCandidates.mockImplementation(
+        async (id) =>
+          ({ ...read(group, [shown === "after" ? { ...twelve } : { ...eleven }]), txn_id: id }) as never,
+      );
+      const write = vi.fn(async () => undefined);
+      const view = render(tree(SINCE_NOVEMBER));
+      await settled(stateOf(before), 11, group);
+      const kept = last().props;
+      view.rerender(tree(OCTOBER_PERIOD));
+      await settled(stateOf(after), 12, group);
+
+      const early: unknown[] = [];
+      seen.afterCommit = (props) => {
+        const panel = props as PanelProps;
+        if (early.length || stateOf(panel.item) !== stateOf(before)) return;
+        early.push(...callAll(kept, write));
+      };
+      view.rerender(tree(SINCE_NOVEMBER));
+      await settled(stateOf(before), 11, group);
+      expect(early).toHaveLength(STARTS.length);
+      const shownPick = last().props.pick;
+      const late = callAll(kept, write);
+      await act(async () => {
+        await Promise.all([...early, ...late]);
+      });
+
+      nothingStarted(write, 3);
+      expect(last()).toMatchObject({ state: stateOf(before), loading: false, pick: 11, group });
+      expect(last().props.item.txn_id).toBe(1);
+      expect(last().props.pair).toBe(true);
+      expect(last().props.pick).toBe(shownPick);
+    },
+  );
+
+  it.each(["open", "recorded"] as const)(
+    "a start kept from before Done today does nothing there, and nothing after she comes back (%s pick)",
+    async (group) => {
+      const item = row(group, eleven);
+      api.getReconciliationInbox.mockResolvedValue([item, second()]);
+      api.getMatchCandidates.mockImplementation(
+        async (id) => ({ ...read(group, [{ ...eleven }]), txn_id: id }) as never,
+      );
+      const write = vi.fn(async () => undefined);
+      render(tree(SINCE_NOVEMBER));
+      await settled(stateOf(item), 11, group);
+      const kept = last().props;
+
+      fireEvent.click(await screen.findByTestId("cc-tab-done"));
+      expect(screen.queryByTestId("cc-opened")).toBeNull();
+      const away = callAll(kept, write);
+      await act(async () => {
+        await Promise.all(away);
+      });
+      nothingStarted(write, 1);
+      expect(screen.queryByTestId("cc-opened")).toBeNull();
+
+      fireEvent.click(screen.getByTestId("cc-tab-todo"));
+      await settled(stateOf(item), 11, group);
+      const shownPick = last().props.pick;
+      const back = callAll(kept, write);
+      await act(async () => {
+        await Promise.all(back);
+      });
+      nothingStarted(write, 2);
+      expect(last().props.item.txn_id).toBe(1);
+      expect(last().props.pair).toBe(true);
+      expect(last().props.pick).toBe(shownPick);
+    },
+  );
+
+  it.each(["open", "recorded"] as const)(
+    "a start kept from a page that left the screen does nothing (%s pick)",
+    async (group) => {
+      const item = row(group, eleven);
+      api.getReconciliationInbox.mockResolvedValue([item, second()]);
+      api.getMatchCandidates.mockImplementation(
+        async (id) => ({ ...read(group, [eleven]), txn_id: id }) as never,
+      );
+      const write = vi.fn(async () => undefined);
+      const view = render(tree(SINCE_NOVEMBER));
+      await settled(stateOf(item), 11, group);
+      const kept = last().props;
+      view.unmount();
+      const gone = callAll(kept, write);
+      await act(async () => {
+        await Promise.all(gone);
+      });
+      nothingStarted(write, 1);
+    },
+  );
+
   it("control: each start asked from the state on screen is taken", async () => {
     api.getReconciliationInbox.mockResolvedValue([row("open", eleven), second()]);
     api.getMatchCandidates.mockImplementation(

@@ -46,6 +46,7 @@ import { TransferList } from "./TransferList";
 import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
 import { useWriteLock } from "./useWriteLock";
+import { useVisit } from "./useVisit";
 
 // The whole waiting list is loaded, not the newest page: counts per company must be complete.
 const INBOX_LIMIT = 1000;
@@ -122,8 +123,6 @@ export function ReconciliationInbox({
   const loadReq = useRef(0);
   // The list as last shown: a write that ends after a reload still finds the row that follows.
   const rowsRef = useRef<ReconciliationInboxItem[]>([]);
-  // The state now on screen: a handler kept from an earlier one does nothing.
-  const openedKeyRef = useRef<string | null>(null);
   const candReq = useRef(0);
   const {
     data: done,
@@ -254,12 +253,13 @@ export function ReconciliationInbox({
   const shownPick = fresh && pick?.txnId === openedId ? pick : null;
   useLayoutEffect(() => {
     rowsRef.current = rows;
-    openedKeyRef.current = openedKey;
   });
-  // Every callback the panel gets that STARTS something asks this first: called after the
-  // state on screen changed, it does nothing. What reports the end of a write (onConfirmed)
-  // and the toast's way back (onUndo) are not bound to the state, on purpose.
-  const onScreen = () => openedKeyRef.current === openedKey;
+  // Every callback the panel gets that STARTS something asks this first: called after its
+  // visit ended (another state, another transfer, another view, the page gone) it does nothing,
+  // and coming back to the same state does not revive it. The panel is on screen exactly when
+  // a transfer is open, so the open transfer's key is the visit's. What reports the end of a
+  // write (onConfirmed) and the toast's way back (onUndo) are not bound, on purpose.
+  const onScreen = useVisit(openedKey);
 
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem) => {

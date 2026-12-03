@@ -36,6 +36,7 @@ import {
   type Classification,
 } from "./TransferClassification";
 import { dismissUndoToasts } from "./useUndoToast";
+import { useVisit } from "./useVisit";
 
 const SELECTED = "bg-[var(--cc-sel)]";
 /** The state an answer belongs to: what decides the default answer and what is left to match.
@@ -347,9 +348,7 @@ export function OpenedTransfer({
   const stateKey = answerKey(item);
   const [answeredKey, setAnsweredKey] = useState(stateKey);
   const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
-  const activeKey = useRef(stateKey);
   if (answeredKey !== stateKey) {
-    activeKey.current = stateKey;
     setAnsweredKey(stateKey);
     setQuery("");
     setAnswer(null);
@@ -359,9 +358,9 @@ export function OpenedTransfer({
     setDifference(null);
     setApprovedQuestion(null);
   }
-  // A handler rendered for an earlier state of the transfer does nothing in this one: every
+  // A handler rendered in an earlier visit of the transfer does nothing in this one: every
   // onClick and onChange of the panel, its children's included, asks this first.
-  const live = () => activeKey.current === stateKey;
+  const live = useVisit(stateKey);
   const pickNow = (next: CandidatePick | null) => {
     if (live()) onPick(next);
   };
