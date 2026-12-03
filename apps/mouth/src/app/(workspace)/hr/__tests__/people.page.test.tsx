@@ -637,4 +637,42 @@ describe("People page (/hr)", () => {
     expect(screen.getByRole("status").textContent).toMatch(/No HR record/);
     expect(pending).toHaveLength(0);
   });
+
+  it("groups an admin's view of bonuses by month and offers no editorial link", async () => {
+    await open("A");
+    await waitFor(() =>
+      expect(call(`/api/hr/people/${ID_A}/overview`)).toHaveLength(1),
+    );
+    const body = person("A", ID_A, "Made Contoh");
+    body.person.bonuses = [
+      {
+        id: 1,
+        practice_type_code: "editorial_article",
+        awarded_at: "2020-11-10T01:00:00Z",
+        status: "approved",
+        amount_idr: 5000,
+      },
+      {
+        id: 2,
+        practice_type_code: "VISA",
+        awarded_at: "2020-10-10T01:00:00Z",
+        status: "paid",
+        amount_idr: 3000,
+      },
+    ];
+    body.person.bonus_totals = {
+      month_total_idr: 0,
+      month_count: 0,
+      year_total_idr: 8000,
+    };
+    await act(async () =>
+      call(`/api/hr/people/${ID_A}/overview`)[0].resolve(body),
+    );
+    expect(screen.getByText(/November 2020/)).toBeInTheDocument();
+    expect(screen.getByText(/October 2020/)).toBeInTheDocument();
+    expect(screen.getByText(/Editorial · 1 · Rp\s5\.000/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Your editorial entries" }),
+    ).toBeNull();
+  });
 });

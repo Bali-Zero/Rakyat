@@ -28,6 +28,7 @@ import { bonusMonthLabel } from "@/lib/hr/bonus-run-format";
 import {
   bonusSource,
   groupBonusMonths,
+  type BonusMonth,
   type BonusMonthState,
   type BonusRow,
   type BonusSource,
@@ -457,6 +458,15 @@ export function Row({
 
 export type Viewer = "self" | "admin";
 
+function owedText(m: BonusMonth) {
+  const month = `${monthOnly(m.monthIso)} bonuses`;
+  if (m.approved_unpaid_idr > 0)
+    return `${IDR.format(m.approved_unpaid_idr)} waiting · ${month}${
+      m.pending_idr > 0 ? ` (+${IDR.format(m.pending_idr)} in review)` : ""
+    }`;
+  return `${IDR.format(m.pending_idr)} in review · ${month}`;
+}
+
 const SOURCE_LABEL: Record<BonusSource, string> = {
   delivery: "Deliveries",
   editorial: "Editorial",
@@ -466,6 +476,7 @@ const MONTH_STATE_LABEL: Record<BonusMonthState, string> = {
   paid: "Paid",
   waiting_payment: "Waiting for the bonus run",
   pending_review: "Some still in review",
+  none: "",
 };
 
 function BonusRows({
@@ -626,7 +637,9 @@ export function PayDetail({
                     {bonusMonthLabel(m.monthIso)} · {IDR.format(m.total_idr)} ·{" "}
                     {m.count} {m.count === 1 ? "item" : "items"}
                   </span>
-                  <Chip tone={tone}>{MONTH_STATE_LABEL[m.state]}</Chip>
+                  {m.state !== "none" && (
+                    <Chip tone={tone}>{MONTH_STATE_LABEL[m.state]}</Chip>
+                  )}
                 </div>
                 <div className="mt-2 flex flex-col gap-2">
                   {m.sources.map((g) => (
@@ -980,8 +993,7 @@ export function PanelCards({
     monthBon.month_total_idr === 0
       ? groupBonusMonths(me.bonuses).find(
           (m) =>
-            m.total_idr > 0 &&
-            m.state !== "paid" &&
+            m.approved_unpaid_idr + m.pending_idr > 0 &&
             m.monthIso.slice(0, 7) !== thisMonth,
         )
       : undefined;
@@ -1034,7 +1046,7 @@ export function PanelCards({
             <Chip tone={TONE.pay}>
               <PartyPopper className="h-3.5 w-3.5" aria-hidden />{" "}
               {owed
-                ? `${IDR.format(owed.total_idr)} waiting · ${bonusMonthLabel(owed.monthIso).split(" ")[0]} bonuses`
+                ? `${owedText(owed)}`
                 : monthBon.month_count
                   ? `${IDR.format(monthBon.month_total_idr)} bonuses this month`
                   : "No bonus yet this month"}

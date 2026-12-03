@@ -75,4 +75,25 @@ describe("groupBonusMonths", () => {
       "2026-09-01",
     ]);
   });
+  it("exposes the unpaid figures of a partly paid month, never the paid rows", () => {
+    const at = "2026-10-10T01:00:00Z";
+    const [m] = groupBonusMonths([
+      row("VISA", at, "paid", 4000),
+      row("VISA", at, "approved", 500),
+      row("VISA", at, "pending", 200),
+    ]);
+    expect(m.total_idr).toBe(4700);
+    expect(m.approved_unpaid_idr).toBe(500);
+    expect(m.pending_idr).toBe(200);
+  });
+
+  it("gives a month with nothing counted the state none", () => {
+    const [m] = groupBonusMonths([
+      row("VISA", "2026-11-10T01:00:00Z", "rejected"),
+      row("VISA", "2026-11-10T01:00:00Z", "Reversed"),
+    ]);
+    expect(m.count).toBe(0);
+    expect(m.excluded_count).toBe(2);
+    expect(m.state).toBe("none");
+  });
 });

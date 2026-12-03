@@ -9,7 +9,8 @@ export interface BonusRow {
 }
 
 export type BonusSource = "delivery" | "editorial" | "manual";
-export type BonusMonthState = "paid" | "pending_review" | "waiting_payment";
+export type BonusMonthState =
+  "paid" | "pending_review" | "waiting_payment" | "none";
 
 export interface BonusSourceGroup {
   source: BonusSource;
@@ -22,6 +23,8 @@ export interface BonusMonth {
   monthIso: string; // "YYYY-MM-01"
   total_idr: number;
   count: number; // counted rows only
+  approved_unpaid_idr: number; // counted rows approved, not yet paid
+  pending_idr: number; // counted rows still in review
   excluded_count: number;
   excluded_rows: BonusRow[];
   sources: BonusSourceGroup[];
@@ -50,13 +53,20 @@ export function groupBonusMonths(bonuses: BonusRow[]): BonusMonth[] {
   for (const b of bonuses) {
     const m = bonusMonthIso(b.awarded_at);
     if (!m) continue;
-    byMonth.set(m, [...(byMonth.get(m) ?? []), b]);
+    const list = byMonth.get(m);
+    if (list) list.push(b);
+    else byMonth.set(m, [b]);
   }
   return [...byMonth.entries()]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([monthIso, rows]) => {
-      const counted = rows.filter((r) => !EXCLUDED.has(r.status));
-      const excluded_rows = rows.filter((r) => EXCLUDED.has(r.status));
+      const st = (r: BonusRow) => (r.status ?? "").toLowerCase();
+      const counted = rows.filter((r) => !EXCLUDED.has(st(r)));
+      const excluded_rows = rows.filter((r) => EXCLUDED.has(st(r)));
+      const sumOf = (status: string) =>
+        counted
+          .filter((r) => st(r) === status)
+          .reduce((s, r) => s + r.amount_idr, 0);
       const sources = SOURCE_ORDER.map((source) => {
         const srows = counted.filter(
           (r) => bonusSource(r.practice_type_code) === source,
@@ -68,15 +78,20 @@ export function groupBonusMonths(bonuses: BonusRow[]): BonusMonth[] {
           rows: srows,
         };
       }).filter((g) => g.count > 0);
-      const state: BonusMonthState = counted.some((r) => r.status === "pending")
-        ? "pending_review"
-        : counted.every((r) => r.status === "paid")
-          ? "paid"
-          : "waiting_payment";
+      const state: BonusMonthState =
+        counted.length === 0
+          ? "none"
+          : counted.some((r) => st(r) === "pending")
+            ? "pending_review"
+            : counted.every((r) => st(r) === "paid")
+              ? "paid"
+              : "waiting_payment";
       return {
         monthIso,
         total_idr: counted.reduce((s, r) => s + r.amount_idr, 0),
         count: counted.length,
+        approved_unpaid_idr: sumOf("approved"),
+        pending_idr: sumOf("pending"),
         excluded_count: excluded_rows.length,
         excluded_rows,
         sources,

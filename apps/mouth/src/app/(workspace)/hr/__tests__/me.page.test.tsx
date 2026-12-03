@@ -584,4 +584,37 @@ describe("My HR page (/hr/me)", () => {
     ).toHaveAttribute("href", "/hr/editorial");
     expect(screen.getByText(/waiting · November bonuses/)).toBeInTheDocument();
   });
+
+  it("shows only the unpaid part of a partly paid earlier month on the Pay card", async () => {
+    const mk = (id: number, at: string, status: string, amount: number) => ({
+      id,
+      practice_type_code: "VISA",
+      awarded_at: at,
+      status,
+      amount_idr: amount,
+    });
+    const body: MyHrOverview = {
+      ...overview("A"),
+      bonuses: [
+        mk(1, "2020-11-10T01:00:00Z", "approved", 5000),
+        mk(2, "2020-11-09T01:00:00Z", "pending", 2000),
+        mk(3, "2020-11-08T01:00:00Z", "paid", 90000),
+        mk(4, "2020-10-08T01:00:00Z", "rejected", 1000),
+      ],
+      bonus_totals: {
+        month_total_idr: 0,
+        month_count: 0,
+        year_total_idr: 97000,
+      },
+    };
+    await loaded("A", body);
+    expect(
+      screen.getByText(
+        /Rp\s5\.000 waiting · November bonuses \(\+Rp\s2\.000 in review\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Rp\s97\.000 waiting/)).toBeNull();
+    expect(screen.getByText(/October 2020/)).toBeInTheDocument();
+    expect(screen.getByText("1 not approved")).toBeInTheDocument();
+  });
 });
