@@ -3751,17 +3751,22 @@ describe("opening a link", () => {
     });
 
     it.each([
-      ["a 403", () => forbidden()],
-      ["a stale refusal", () => refusal("case_changed", "Zz says so.")],
+      ["a 403", () => forbidden(), FORBIDDEN_SENTENCE],
+      [
+        "a stale refusal",
+        () => refusal("case_changed", "Zz says so."),
+        "Zz says so.",
+      ],
     ])(
       "while the read again after %s is in flight every control of the block is disabled",
-      async (_name, error) => {
+      async (_name, error, sentence) => {
         const write = await held();
         const again = deferred<unknown>();
         apiMock.get.mockReturnValue(again.promise);
         await act(async () => write.reject(error()));
         await settled();
         expect(toastMock.error).toHaveBeenCalledTimes(1);
+        expect(toastMock.error).toHaveBeenCalledWith(sentence);
         expect(blockControls().length).toBeGreaterThan(0);
         for (const control of blockControls()) expect(control).toBeDisabled();
         await act(async () => again.resolve(OPEN_READ()));

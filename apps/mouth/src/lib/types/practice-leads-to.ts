@@ -71,7 +71,7 @@ export interface LeadsToLink {
 export interface PracticeLeadsTo {
   questions: LeadsToQuestion[];
   links: LeadsToLink[];
-  /** The practice is completed or cancelled. */
+  /** The practice is cancelled. A completed practice is not closed: it still leads. */
   closed: boolean;
   /** The caller may write a decision on a link. */
   can_act: boolean;
