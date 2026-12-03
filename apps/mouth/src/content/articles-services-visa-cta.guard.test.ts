@@ -28,17 +28,43 @@ const ARTICLES = [
   "immigration/indonesia-family-kitas-2026-what-spouses-and-dependents-must-know.mdx",
   "immigration/from-c12-to-e28a-indonesias-investor-kitas-pathway-for-pt-pma-shareholders.mdx",
 ];
-const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
+// Five evergreen visa and entry guides (3 Dec 2026). Not all of them mention
+// KITAS, so each carries a topic word the card itself does not contain as its
+// positive control. Their twins are not pinned to the English body by any test.
+const ENTRY_GUIDES: [file: string, topic: string][] = [
+  [
+    "immigration/apply-golden-visa-for-indonesia-long-term-stay-bali-visas.mdx",
+    "Golden Visa",
+  ],
+  ["immigration/au-pair-visa-indonesia.mdx", "nanny"],
+  [
+    "immigration/bali-immigration-law-what-expats-need-to-know-in-2026.mdx",
+    "Imigrasi",
+  ],
+  [
+    "immigration/bali-2026-the-rules-every-visitor-must-know-before-landing.mdx",
+    "deportation",
+  ],
+  ["immigration/airport-procedures.mdx", "Ngurah Rai"],
+];
+const CASES: [file: string, topic: string][] = [
+  ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
+  ...ENTRY_GUIDES,
+];
+// A self-closing <InfoCard ... /> (a summary card) is not a card body: the
+// opening tag must not end in "/>", or the match would run on into the next
+// card's closing tag.
+const CARD = /<InfoCard\b[^>]*(?<!\/)>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/visa)";
 
 const cardsWithLink = (src: string) =>
   [...src.matchAll(CARD)].map((m) => m[0]).filter((c) => c.includes(LINK));
 
-describe.each(ARTICLES)("%s links to /services/visa", (file) => {
+describe.each(CASES)("%s links to /services/visa", (file, topic) => {
   const src = readFileSync(join(__dirname, "articles", file), "utf8");
 
-  it("positive control: the article is read and talks about KITAS", () => {
-    expect(src).toContain("KITAS");
+  it(`positive control: the article is read and talks about ${topic}`, () => {
+    expect(src).toContain(topic);
   });
 
   it("has exactly one link, inside one InfoCard", () => {
