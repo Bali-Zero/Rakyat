@@ -35,7 +35,7 @@ export function VaultCard({
     if (!messagesOpen) return;
     const thread = document.getElementById("portal-messages");
     thread?.scrollIntoView({ block: "start", behavior: "smooth" });
-    thread?.querySelector("input")?.focus({ preventScroll: true });
+    thread?.querySelector("textarea")?.focus({ preventScroll: true });
   }, [messagesOpen]);
 
   return (

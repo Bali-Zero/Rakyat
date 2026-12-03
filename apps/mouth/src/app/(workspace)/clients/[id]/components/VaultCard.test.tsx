@@ -240,7 +240,7 @@ describe("VaultCard — my.balizero.com", () => {
     expect(columns?.className).not.toContain("lg:grid-cols-");
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        document.querySelector("#portal-messages input"),
+        document.querySelector("#portal-messages textarea"),
       ),
     );
 

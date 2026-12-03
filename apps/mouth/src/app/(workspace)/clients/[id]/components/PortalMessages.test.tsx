@@ -543,3 +543,87 @@ describe("PortalMessages absolute time", () => {
     expect(screen.getByText("01:00")).toBeInTheDocument();
   });
 });
+
+describe("PortalMessages WhatsApp-like thread (2026-12-03)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.crm.getPortalMessages).mockReset();
+    vi.mocked(api.crm.sendPortalMessage).mockReset();
+    vi.mocked(api.crm.markPortalMessageRead).mockResolvedValue(undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("puts the newest message at the bottom even though the API answers newest-first", async () => {
+    respondWith([
+      { ...makeMessage(3), created_at: "2026-08-14T03:00:00Z" },
+      { ...makeMessage(2), created_at: "2026-08-14T02:00:00Z" },
+      { ...makeMessage(1), created_at: "2026-08-14T01:00:00Z" },
+    ]);
+    renderComponent();
+    await advance(100);
+    expect(
+      screen.queryAllByText(/^Portal message \d+$/).map((p) => p.textContent),
+    ).toEqual(["Portal message 1", "Portal message 2", "Portal message 3"]);
+  });
+
+  it("shows ✓ for sent and ✓✓ for read team messages", async () => {
+    respondWith([
+      makeMessage(1),
+      { ...makeMessage(2), is_read: false, read_at: undefined },
+    ]);
+    renderComponent();
+    await advance(100);
+    expect(screen.getByRole("img", { name: "Read" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Sent" })).toBeInTheDocument();
+  });
+
+  it("renders an automatic notification as a centred event, not a bubble", async () => {
+    respondWith([{ ...makeMessage(1), is_system: true }]);
+    renderComponent();
+    await advance(100);
+    const event = screen.getByTestId("portal-system-event");
+    expect(event.textContent).toContain("Portal message 1");
+    expect(event.textContent).not.toContain("agent");
+  });
+
+  it("shows the reply at once with a clock, clears the box, no success toast", async () => {
+    respondWith(TWO_MESSAGES);
+    vi.mocked(api.crm.sendPortalMessage).mockReturnValue(new Promise(() => {}));
+    renderComponent();
+    await advance(100);
+    const box = screen.getByPlaceholderText(`Message ${CLIENT_NAME}...`);
+    expect(box.tagName).toBe("TEXTAREA");
+    fireEvent.change(box, { target: { value: "Reply from team" } });
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    expect(api.crm.sendPortalMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    await advance(10);
+    expect(screen.getByText("Reply from team")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Sending" })).toBeInTheDocument();
+    expect((box as HTMLTextAreaElement).value).toBe("");
+    const { toast } = await import("sonner");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed reply in the thread with Retry", async () => {
+    respondWith(TWO_MESSAGES);
+    vi.mocked(api.crm.sendPortalMessage).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    renderComponent();
+    await advance(100);
+    const box = screen.getByPlaceholderText(`Message ${CLIENT_NAME}...`);
+    fireEvent.change(box, { target: { value: "Reply from team" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await advance(100);
+    expect(screen.getByText("Reply from team")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Not sent" })).toBeInTheDocument();
+    vi.mocked(api.crm.sendPortalMessage).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(api.crm.sendPortalMessage).toHaveBeenCalledTimes(2);
+  });
+});
