@@ -301,7 +301,11 @@ def _client_row_state(row: dict[str, Any]) -> str:
 
 
 async def leads_to_for_client(
-    conn: asyncpg.Connection, client_id: int, *, can_act: Callable, viewer: Viewer
+    conn: asyncpg.Connection,
+    client_id: int,
+    *,
+    can_act: Callable[[str | None, str | None], bool] | None = None,
+    viewer: Viewer,
 ) -> dict[str, Any]:
     """Collect visible suggestions using each practice's own read.
 
@@ -320,7 +324,11 @@ async def leads_to_for_client(
     if not practices:
         return {"practices": [], "rows": []}
     type_ids = list({p["practice_type_id"] for p in practices if p["practice_type_id"] is not None})
+    if not type_ids:
+        return {"practices": [], "rows": []}
     candidates = {r["practice_type_id"] for r in await conn.fetch(_CLIENT_CANDIDATES_SQL, type_ids)}
+    if not candidates:
+        return {"practices": [], "rows": []}
     subjects = {
         r["practice_id"]: {"id": r["company_id"], "name": r["company_name"]}
         for r in await conn.fetch(_CLIENT_SUBJECTS_SQL, [p["id"] for p in practices])

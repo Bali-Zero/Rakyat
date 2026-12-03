@@ -256,10 +256,14 @@ async def answer_situation(
                 practice_id,
             )
 
-        without_file = {
-            r["document_type"]: r["document_label"]
-            for r in await conn.fetch(_UNTOUCHED_SLOTS_SQL, practice_id)
-        }
+        without_file = (
+            {
+                r["document_type"]: r["document_label"]
+                for r in await conn.fetch(_UNTOUCHED_SLOTS_SQL, practice_id)
+            }
+            if rows
+            else {}
+        )
         no_longer_applies = [
             {"document_type": row["document_type"], "label": without_file[row["document_type"]]}
             for row in rows.values()

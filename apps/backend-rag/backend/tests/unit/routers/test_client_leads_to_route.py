@@ -75,3 +75,13 @@ def test_the_client_id_must_fit_a_signed_32_bit_integer():
     service = AsyncMock()
     assert request(URL[:-1] + "2147483648", service).status_code == 422
     service.assert_not_awaited()
+
+
+@pytest.mark.parametrize("role", ["client", "partner"])
+def test_non_staff_roles_receive_404(role):
+    service = AsyncMock()
+    with patch.dict(USER, {"role": role}):
+        response = request(URL, service)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Practice not found"}
+    service.assert_not_awaited()
