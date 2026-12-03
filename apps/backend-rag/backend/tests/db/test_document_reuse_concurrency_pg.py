@@ -7,6 +7,10 @@ order (``lock_practices``, which the case writes use), which holds the source an
 target; and with a decision in the other direction, which holds the source and inserts a decision
 naming the target. The decision names its source by a plain id, so the insert waits for nobody.
 
+The decision does keep a foreign key on the file. Both writes lock the file before they read the
+proposal the second time, so a hard deletion of that file in the meantime is a changed proposal
+and not an error of the foreign key.
+
 These cases need committed rows and two sessions: a scratch schema is built, committed, and dropped
 when the case ends. The second session is shown blocked on the server (polled on
 ``pg_stat_activity`` after ``pg_stat_clear_snapshot()``) before the decision is taken, so no
@@ -25,7 +29,11 @@ import asyncpg
 import pytest
 
 from backend.app.core.config import settings
-from backend.services.crm.document_reuse import confirm_reuse, decline_reuse
+from backend.services.crm.document_reuse import (
+    DocumentReuseRefused,
+    confirm_reuse,
+    decline_reuse,
+)
 from backend.services.crm.practice_cases import lock_practices
 from backend.tests.db.test_document_reuse_pg import DDL, KEY, MIGRATIONS, WHO
 
@@ -189,6 +197,58 @@ async def test_a_decision_does_not_wait_for_a_session_that_holds_the_source_prac
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await locking
         for conn in (writer, other):
+            if conn is not None:
+                conn.terminate()
+        await setup.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
+        await setup.close()
+
+
+@pytest.mark.parametrize("write", ["confirm", "decline"])
+@pytest.mark.asyncio
+async def test_a_decision_beside_a_hard_deletion_of_its_file_is_a_changed_proposal(
+    write: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", "zz_reuse_type")
+    setup = await asyncpg.connect(_url())
+    writer = deleter = None
+    decision: asyncio.Task | None = None
+    try:
+        source, target, doc, _ = await _build(setup)
+        writer, deleter = await _connect(), await _connect()
+        # The deletion takes the file's row first and has not finished.
+        removal = deleter.transaction()
+        await removal.start()
+        await deleter.fetchval("SELECT id FROM documents WHERE id = $1 FOR UPDATE", doc)
+        held = writer.transaction()
+        await held.start()
+        await writer.fetchval(LOCK_PRACTICE, target)
+        if write == "confirm":
+            write_call = confirm_reuse(writer, target, KEY, source, doc, None, WHO)
+        else:
+            write_call = decline_reuse(writer, target, KEY, source, None, WHO)
+        decision = asyncio.create_task(write_call)
+        await _wait_blocked(setup, writer.get_server_pid(), decision)
+        # The deletion ends while the decision waits for the file: no deadlock either way.
+        await asyncio.wait_for(deleter.execute("DELETE FROM documents WHERE id = $1", doc), BOUND)
+        await removal.commit()
+        with pytest.raises(DocumentReuseRefused) as refused:
+            await asyncio.wait_for(decision, BOUND)
+        await held.rollback()
+        assert refused.value.code == "proposal_changed"
+        assert await setup.fetchval("SELECT count(*) FROM practice_document_reuse_decisions") == 0
+        slot = await setup.fetchrow(
+            "SELECT status, uploaded_file_id FROM practice_required_documents "
+            "WHERE practice_id = $1 AND document_type = $2",
+            target,
+            KEY,
+        )
+        assert tuple(slot) == ("pending", None)
+    finally:
+        if decision is not None and not decision.done():
+            decision.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await decision
+        for conn in (writer, deleter):
             if conn is not None:
                 conn.terminate()
         await setup.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")

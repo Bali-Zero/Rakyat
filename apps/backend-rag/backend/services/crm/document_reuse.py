@@ -180,11 +180,22 @@ async def decline_reuse(
     decided_by: str,
 ) -> dict:
     """Remember that this source is not to be proposed for this slot again. The slot is not
-    touched; the next source, when there is one, takes its place in the read."""
+    touched; the next source, when there is one, takes its place in the read.
+
+    The decision names the file the proposal names, through a foreign key. That file is locked
+    first and the proposal read again, as confirm does: a hard deletion of the file in the meantime
+    is then a changed proposal, and not an error of the foreign key.
+    """
     async with conn.transaction():
         proposal = await _proposal(conn, practice_id, document_type, owners)
         if not proposal or proposal["from_practice_id"] != from_practice_id:
             raise _changed()
+        if proposal["document_id"] is not None:
+            await conn.fetchrow(
+                "SELECT id FROM documents WHERE id = $1 FOR SHARE", proposal["document_id"]
+            )
+            if await _proposal(conn, practice_id, document_type, owners) != proposal:
+                raise _changed()
         await conn.execute(
             """INSERT INTO practice_document_reuse_decisions
                (practice_id, document_type, from_practice_id, document_id, state, decided_by)

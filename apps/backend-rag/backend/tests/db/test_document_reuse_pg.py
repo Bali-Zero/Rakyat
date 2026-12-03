@@ -587,14 +587,16 @@ async def test_decline_of_a_source_that_is_not_the_one_proposed_is_refused(db_tx
     assert len(await proposals(db_tx, target)) == 1
 
 
-class ChangesWhenTheSlotIsLocked:
-    """The connection, recording the locking statements. When the slot is locked it first runs
-    one statement, as a change committed between the first read and the lock would have done."""
+class ChangesWhenLocked:
+    """The connection, recording the locking statements. When it locks with ``on`` (the slot, by
+    default) it first runs one statement, as a change committed between the first read and that
+    lock would have done."""
 
-    def __init__(self, conn, then=None, args=()):
+    def __init__(self, conn, then=None, args=(), on="FOR UPDATE"):
         self._conn = conn
         self._then = then
         self._args = args
+        self._on = on
         self.locks = []
 
     def __getattr__(self, name):
@@ -603,7 +605,7 @@ class ChangesWhenTheSlotIsLocked:
     async def fetchrow(self, sql, *args):
         if "FOR SHARE" in sql or "FOR UPDATE" in sql:
             self.locks.append(" ".join(sql.split()))
-            if "FOR UPDATE" in sql and self._then:
+            if self._on in sql and self._then:
                 await self._conn.execute(self._then, *self._args)
         return await self._conn.fetchrow(sql, *args)
 
@@ -611,7 +613,7 @@ class ChangesWhenTheSlotIsLocked:
 @pytest.mark.asyncio
 async def test_confirm_refuses_a_proposal_that_changed_before_its_locks(db_tx, monkeypatch):
     target, source, doc, *_ = await world(db_tx, monkeypatch)
-    conn = ChangesWhenTheSlotIsLocked(
+    conn = ChangesWhenLocked(
         db_tx,
         "UPDATE practice_required_documents SET status = 'rejected' WHERE practice_id = $1",
         (source,),
@@ -631,7 +633,7 @@ async def test_confirm_refuses_a_proposal_that_changed_before_its_locks(db_tx, m
 @pytest.mark.asyncio
 async def test_confirm_locks_the_file_before_the_slot(db_tx, monkeypatch):
     target, source, doc, *_ = await world(db_tx, monkeypatch)
-    conn = ChangesWhenTheSlotIsLocked(db_tx)
+    conn = ChangesWhenLocked(db_tx)
     await confirm_reuse(conn, target, KEY, source, doc, None, WHO)
     assert conn.locks == [
         "SELECT id FROM documents WHERE id = $1 FOR SHARE",
@@ -646,7 +648,7 @@ async def test_confirm_without_a_file_locks_the_slot_alone(db_tx, monkeypatch):
         "UPDATE practice_required_documents SET uploaded_file_id = NULL WHERE practice_id = $1",
         source,
     )
-    conn = ChangesWhenTheSlotIsLocked(db_tx)
+    conn = ChangesWhenLocked(db_tx)
     await confirm_reuse(conn, target, KEY, source, None, None, WHO)
     assert conn.locks == ["SELECT id FROM practice_required_documents WHERE id = $1 FOR UPDATE"]
 
@@ -675,7 +677,7 @@ async def test_a_document_type_in_other_letter_case_is_not_the_slot(db_tx, monke
 @pytest.mark.asyncio
 async def test_confirm_refuses_when_only_the_file_name_changed_before_its_locks(db_tx, monkeypatch):
     target, source, doc, *_ = await world(db_tx, monkeypatch)
-    conn = ChangesWhenTheSlotIsLocked(
+    conn = ChangesWhenLocked(
         db_tx, "UPDATE documents SET file_name = 'zz_renamed.pdf' WHERE id = $1", (doc,)
     )
     with pytest.raises(DocumentReuseRefused) as exc:
@@ -849,3 +851,45 @@ async def test_a_source_with_no_update_time_comes_after_one_that_has_it(db_tx, m
         KEY,
     )
     assert [p["from_practice_id"] for p in await proposals(db_tx, target)] == [source]
+
+
+@pytest.mark.asyncio
+async def test_decline_locks_the_file_the_proposal_names(db_tx, monkeypatch):
+    target, source, *_ = await world(db_tx, monkeypatch)
+    conn = ChangesWhenLocked(db_tx)
+    await decline_reuse(conn, target, KEY, source, None, WHO)
+    assert conn.locks == ["SELECT id FROM documents WHERE id = $1 FOR SHARE"]
+
+
+@pytest.mark.asyncio
+async def test_decline_of_a_source_without_a_file_locks_nothing(db_tx, monkeypatch):
+    target, source, *_ = await world(db_tx, monkeypatch)
+    await db_tx.execute(
+        "UPDATE practice_required_documents SET uploaded_file_id = NULL WHERE practice_id = $1",
+        source,
+    )
+    conn = ChangesWhenLocked(db_tx)
+    await decline_reuse(conn, target, KEY, source, None, WHO)
+    assert conn.locks == []
+    assert (
+        await db_tx.fetchval(
+            "SELECT count(*) FROM practice_document_reuse_decisions WHERE state = 'declined'"
+        )
+        == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_decline_refuses_a_proposal_that_changed_when_its_file_was_locked(db_tx, monkeypatch):
+    target, source, doc, *_ = await world(db_tx, monkeypatch)
+    conn = ChangesWhenLocked(
+        db_tx,
+        "UPDATE documents SET file_name = 'zz_renamed.pdf' WHERE id = $1",
+        (doc,),
+        on="FOR SHARE",
+    )
+    with pytest.raises(DocumentReuseRefused) as exc:
+        await decline_reuse(conn, target, KEY, source, None, WHO)
+    assert exc.value.code == "proposal_changed"
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_document_reuse_decisions") == 0
+    assert await slot_status(db_tx, target) == "pending"
