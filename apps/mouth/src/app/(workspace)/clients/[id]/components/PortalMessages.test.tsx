@@ -58,6 +58,7 @@ import type { Mock } from "vitest";
 import { PortalMessages } from "./PortalMessages";
 import { api } from "@/lib/api";
 import type { PortalMessageThread } from "@/lib/api/crm/crm.types";
+import { CHAT_POLL_VISIBLE_MS } from "@/lib/chatPolling";
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -80,7 +81,7 @@ vi.mock("sonner", () => ({
 
 const CLIENT_ID = 42;
 const CLIENT_NAME = "Test Client";
-const POLL_INTERVAL_MS = 30000; // PortalMessages.tsx:51
+const POLL_INTERVAL_MS = CHAT_POLL_VISIBLE_MS; // PortalMessages.tsx useVisiblePolling
 
 // direction "team_to_client" keeps the mark-as-read branch (PortalMessages.tsx:38)
 // out of the picture entirely — it only fires for unread client_to_team rows.
@@ -625,5 +626,45 @@ describe("PortalMessages WhatsApp-like thread (2026-12-03)", () => {
     vi.mocked(api.crm.sendPortalMessage).mockReturnValue(new Promise(() => {}));
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(api.crm.sendPortalMessage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("PortalMessages adaptive poll (2026-12-03)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.crm.getPortalMessages).mockReset();
+    vi.mocked(api.crm.markPortalMessageRead).mockResolvedValue(undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("a client message reaches the open thread within CHAT_POLL_VISIBLE_MS", async () => {
+    respondWith(TWO_MESSAGES, THREE_MESSAGES);
+    renderComponent();
+    await advance(100);
+    expect(renderedMessageCount()).toBe(2);
+
+    await advance(CHAT_POLL_VISIBLE_MS);
+    expect(renderedMessageCount()).toBe(3);
+  });
+
+  it("does not poll while hidden and refetches once on return", async () => {
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    respondWith(TWO_MESSAGES);
+    renderComponent();
+    await advance(30_000);
+    expect(api.crm.getPortalMessages).toHaveBeenCalledTimes(1);
+
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(api.crm.getPortalMessages).toHaveBeenCalledTimes(2);
   });
 });

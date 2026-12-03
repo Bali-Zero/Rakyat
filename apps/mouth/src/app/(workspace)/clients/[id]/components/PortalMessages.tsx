@@ -21,6 +21,7 @@ import { teamPortalUnreadKey } from "@/hooks/usePortalUnreadMessages";
 import type { PortalMessageThread } from "@/lib/api/crm/crm.types";
 import { formatDate, formatDateTime } from "@/lib/format/date";
 import { WORK_DAY_TIME_ZONE, workDayOf } from "@/lib/format/work-day";
+import { CHAT_POLL_VISIBLE_MS, useVisiblePolling } from "@/lib/chatPolling";
 
 /**
  * The thread reads like the client's own portal chat (`portal/(authenticated)
@@ -37,6 +38,8 @@ import { WORK_DAY_TIME_ZONE, workDayOf } from "@/lib/format/work-day";
  *   ✓✓ in the info colour once the client has read it. A failed send stays
  *   in place as "Not sent · Retry"; no success toast.
  * - Composer is a growing textarea: Enter sends, Shift+Enter is a new line.
+ * - New client messages arrive within CHAT_POLL_VISIBLE_MS (5 s) while the
+ *   tab is visible; no polling while hidden, one refetch on return.
  * - Automatic notifications (`is_system`) are a centred event line, not a
  *   bubble signed by whoever triggered them (same rule as DAI-217 portal-side).
  */
@@ -153,9 +156,8 @@ export function PortalMessages({
 
   useEffect(() => {
     loadMessages();
-    const interval = setInterval(loadMessages, 30000); // Poll every 30s
-    return () => clearInterval(interval);
   }, [loadMessages]);
+  useVisiblePolling(loadMessages, CHAT_POLL_VISIBLE_MS);
 
   useEffect(() => {
     if (!isLoading && window.location.hash === "#portal-messages") {
