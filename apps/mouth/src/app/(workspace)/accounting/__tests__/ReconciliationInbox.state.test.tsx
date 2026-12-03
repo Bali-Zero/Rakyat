@@ -28,6 +28,7 @@ type Seen = {
 const seen = vi.hoisted(() => ({
   renders: [] as unknown[],
   duringRender: null as null | ((props: unknown) => void),
+  afterCommit: null as null | ((props: unknown) => void),
 }));
 const renders = () => seen.renders as Seen[];
 const last = () => renders()[renders().length - 1];
@@ -46,15 +47,22 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getSetAsideLabel: vi.fn(),
     getAgentChannel: vi.fn(),
     linkRecorded: vi.fn(),
+    ignoreTransaction: vi.fn(),
   },
 }));
 // The panel is replaced by a stand-in that keeps every set of props it is rendered with, so the
 // render that comes before the page's effects is checked like any other.
 vi.mock("../_components/OpenedTransfer", async (original) => {
   const real = await original<typeof import("../_components/OpenedTransfer")>();
+  const { useEffect } = await import("react");
   return {
     ...real,
     OpenedTransfer: (props: PanelProps) => {
+      // A child's effect runs after the page's layout effect and before the page's own effects:
+      // the first moment a handler kept from the earlier state could be called in the new one.
+      useEffect(() => {
+        seen.afterCommit?.(props);
+      });
       seen.renders.push({
         state: `${props.item.light}:${props.item.suggestion?.invoice_id ?? ""}:${props.item.applied_idr ?? 0}`,
         pick: props.pick?.candidate.invoice_id ?? null,
@@ -90,6 +98,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   seen.renders.length = 0;
   seen.duringRender = null;
+  seen.afterCommit = null;
   api.getBankTransactions.mockResolvedValue([]);
   api.getDoneToday.mockResolvedValue({
     day: "2026-12-02",
@@ -286,6 +295,171 @@ describe("the open transfer and the state its answer belongs to", () => {
     expect(renders()[from]).toMatchObject({ loading: true, pick: null, candidates: null });
     await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11, candidates: [11] }));
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
+  });
+
+  // What the page hands the panel. A function it starts something with is bound to the state
+  // it was rendered for; the rest is declared here with its reason.
+  const STARTS = [
+    "exclusive",
+    "onChooseAnother",
+    "onClassify",
+    "onLink",
+    "onPick",
+    "onRetry",
+    "onSkip",
+  ] as const;
+  const NOT_BOUND = [
+    "isFree", // reads the write lock, starts nothing
+    "onConfirmed", // reports the end of a write that started in its own state
+    "onUndo", // the toast's way back: it outlives the panel's state by design
+  ];
+  const second = () =>
+    inboxItem({ txn_id: 2, amount_idr: 500000, light: "yellow", open_candidates: 1 });
+  const startsOf = (panel: PanelProps, write: () => Promise<unknown>) => ({
+    exclusive: () => panel.exclusive(write),
+    onChooseAnother: () => panel.onChooseAnother(),
+    onClassify: () => panel.onClassify("Bank interest or other", false),
+    onLink: () => panel.onLink(),
+    onPick: () => panel.onPick({ txnId: 1, group: "open", candidate: eleven }),
+    onRetry: () => panel.onRetry(),
+    onSkip: () => panel.onSkip(),
+  });
+  const tree = (period: AccountingPeriod) => (
+    <AccountingPeriodContext.Provider value={period}>
+      <ReconciliationInbox onConfirmed={vi.fn()} doneVersion={0} onOpenCashout={vi.fn()} onOpenOutgoings={vi.fn()} />
+    </AccountingPeriodContext.Provider>
+  );
+  const row = (group: "open" | "recorded", suggestion: MatchCandidate) =>
+    group === "open"
+      ? transfer({ light: "green", open_candidates: 1, suggestion })
+      : transfer({ light: "recorded", recorded_candidates: 1, suggestion });
+  const read = (group: "open" | "recorded", rows: MatchCandidate[]) =>
+    group === "open" ? answer(rows) : answer([], rows);
+
+  it("every function the page hands the panel is a start bound to its state or a declared exception", async () => {
+    api.getReconciliationInbox.mockResolvedValue([row("open", eleven)]);
+    api.getMatchCandidates.mockResolvedValue(answer([eleven]) as never);
+    render(tree(SINCE_NOVEMBER));
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
+    const functions = Object.entries(last().props)
+      .filter(([, value]) => typeof value === "function")
+      .map(([name]) => name)
+      .sort();
+    expect(functions).toEqual([...STARTS, ...NOT_BOUND].sort());
+  });
+
+  it.each(["open", "recorded"] as const)(
+    "a start kept from the earlier state does nothing, in the commit of the new state and after it (%s pick)",
+    async (group) => {
+      const before = row(group, eleven);
+      const after = row(group, twelve);
+      let reloaded = false;
+      api.getReconciliationInbox.mockImplementation(async (_, period) => {
+        if (period !== OCTOBER_PERIOD) return [before, second()];
+        reloaded = true;
+        return [after, second()];
+      });
+      api.getMatchCandidates.mockImplementation(
+        async (id) => ({ ...read(group, reloaded ? [twelve] : [eleven]), txn_id: id }) as never,
+      );
+      const write = vi.fn(async () => undefined);
+      let kept: PanelProps | null = null;
+      const early: unknown[] = [];
+      seen.afterCommit = (props) => {
+        const panel = props as PanelProps;
+        if (!kept || early.length || stateOf(panel.item) !== stateOf(after)) return;
+        const starts = startsOf(kept, write);
+        for (const name of STARTS) early.push(starts[name]());
+      };
+      const view = render(tree(SINCE_NOVEMBER));
+      await waitFor(() =>
+        expect(last()).toMatchObject({ state: stateOf(before), loading: false, pick: 11, group }),
+      );
+      kept = last().props;
+      view.rerender(tree(OCTOBER_PERIOD));
+      await waitFor(() =>
+        expect(last()).toMatchObject({ state: stateOf(after), loading: false, pick: 12, group }),
+      );
+      expect(early).toHaveLength(STARTS.length);
+      const starts = startsOf(kept, write);
+      const late = STARTS.map((name) => starts[name]());
+      await act(async () => {
+        await Promise.all([...early, ...late]);
+      });
+
+      expect(write).not.toHaveBeenCalled();
+      expect(api.linkRecorded).not.toHaveBeenCalled();
+      expect(api.ignoreTransaction).not.toHaveBeenCalled();
+      expect(api.getMatchCandidates.mock.calls.filter(([id]) => id === 1)).toHaveLength(2);
+      expect(last()).toMatchObject({ state: stateOf(after), loading: false, pick: 12, group });
+      expect(last().props.item.txn_id).toBe(1);
+      expect(last().props.pair).toBe(true);
+    },
+  );
+
+  it("control: each start asked from the state on screen is taken", async () => {
+    api.getReconciliationInbox.mockResolvedValue([row("open", eleven), second()]);
+    api.getMatchCandidates.mockImplementation(
+      async (id) => ({ ...answer([eleven, twelve]), txn_id: id }) as never,
+    );
+    api.ignoreTransaction.mockResolvedValue({} as never);
+    render(tree(SINCE_NOVEMBER));
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
+
+    const write = vi.fn(async () => undefined);
+    await act(async () => {
+      await last().props.exclusive(write);
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+
+    act(() => last().props.onPick({ txnId: 1, group: "open", candidate: twelve }));
+    expect(last()).toMatchObject({ pick: 12 });
+
+    act(() => last().props.onRetry());
+    await waitFor(() =>
+      expect(api.getMatchCandidates.mock.calls.filter(([id]) => id === 1)).toHaveLength(2),
+    );
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
+
+    expect(last().props.pair).toBe(true);
+    act(() => last().props.onChooseAnother());
+    expect(last().props.pair).toBe(false);
+
+    act(() => last().props.onSkip());
+    expect(last().props.item.txn_id).toBe(2);
+    await waitFor(() => expect(last()).toMatchObject({ loading: false }));
+
+    await act(async () => {
+      last().props.onClassify("Bank interest or other", false);
+    });
+    await waitFor(() =>
+      expect(api.ignoreTransaction).toHaveBeenCalledWith({
+        bank_txn_id: 2,
+        reason: "Bank interest or other",
+      }),
+    );
+  });
+
+  it("control: a link asked from the state on screen is taken", async () => {
+    api.getReconciliationInbox.mockResolvedValue([row("recorded", eleven), second()]);
+    api.getMatchCandidates.mockImplementation(
+      async (id) => ({ ...answer([], [eleven]), txn_id: id }) as never,
+    );
+    api.linkRecorded.mockResolvedValue({} as never);
+    render(tree(SINCE_NOVEMBER));
+    await waitFor(() =>
+      expect(last()).toMatchObject({ loading: false, pick: 11, group: "recorded" }),
+    );
+    await act(async () => {
+      last().props.onLink();
+    });
+    await waitFor(() =>
+      expect(api.linkRecorded).toHaveBeenCalledWith({
+        bank_txn_id: 1,
+        practice_id: eleven.practice_id,
+        invoice_id: 11,
+      }),
+    );
   });
 
   it("refuses a confirmation started from the render that still holds the earlier pick", async () => {

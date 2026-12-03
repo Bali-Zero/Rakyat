@@ -256,6 +256,10 @@ export function ReconciliationInbox({
     rowsRef.current = rows;
     openedKeyRef.current = openedKey;
   });
+  // Every callback the panel gets that STARTS something asks this first: called after the
+  // state on screen changed, it does nothing. What reports the end of a write (onConfirmed)
+  // and the toast's way back (onUndo) are not bound to the state, on purpose.
+  const onScreen = () => openedKeyRef.current === openedKey;
 
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem) => {
@@ -351,6 +355,7 @@ export function ReconciliationInbox({
   const link = () => {
     const current = pickRef.current;
     if (
+      !onScreen() ||
       !opened ||
       !fresh ||
       !current ||
@@ -525,11 +530,13 @@ export function ReconciliationInbox({
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
           onRetry={() => {
-            if (openedKeyRef.current === openedKey) void loadCandidates(opened);
+            if (onScreen()) void loadCandidates(opened);
           }}
-          onChooseAnother={() => setChooseAnotherTxn(opened.txn_id)}
+          onChooseAnother={() => {
+            if (onScreen()) setChooseAnotherTxn(opened.txn_id);
+          }}
           onPick={(next) => {
-            if (openedKeyRef.current === openedKey && lock.isFree()) {
+            if (onScreen() && lock.isFree()) {
               setRowError(null);
               setPick(next);
             }
@@ -538,6 +545,7 @@ export function ReconciliationInbox({
           onUndo={() => undoConfirmation(opened.txn_id)}
           exclusive={async (write) => {
             if (
+              !onScreen() ||
               !fresh ||
               pickRef.current !== pick ||
               pick?.group !== "open" ||
@@ -548,12 +556,12 @@ export function ReconciliationInbox({
           }}
           onLink={link}
           onSkip={() => {
-            if (!lock.isFree()) return;
+            if (!lock.isFree() || !onScreen()) return;
             setSelectedTxn(followingTransfer(rows, opened.txn_id));
           }}
-          onClassify={(reason, setAside) =>
-            sendClassification(opened.txn_id, reason, setAside)
-          }
+          onClassify={(reason, setAside) => {
+            if (onScreen()) sendClassification(opened.txn_id, reason, setAside);
+          }}
         />
       </div>
     ) : null;
