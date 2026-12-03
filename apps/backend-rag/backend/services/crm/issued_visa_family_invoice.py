@@ -8,6 +8,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.services.crm.issued_visa_fields import normalized as normalize
+from backend.services.crm.related_registry_read import identified_household_passport
 
 
 class FamilyInvoice(BaseModel):
@@ -18,7 +19,7 @@ class FamilyInvoice(BaseModel):
     page_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-def names_on_invoice(data, number, principal, member, visa_type):
+def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa_type: str) -> bool:
     """Both complete names must be separate beneficiaries of the same typed service."""
     from io import BytesIO
 
@@ -63,7 +64,7 @@ def names_on_invoice(data, number, principal, member, visa_type):
     return len(names) == 2 and set(names) == {principal, member}
 
 
-async def verified_family_invoice(conn, drive, req, grant, target, people, possible):
+async def verified_family_invoice(conn, drive, req, grant, target, people, possible) -> bool:
     from backend.services.crm.issued_visa_delivery import calendar, compatible, evidence_metadata
 
     claim = req.family_invoice
@@ -90,18 +91,8 @@ async def verified_family_invoice(conn, drive, req, grant, target, people, possi
     principal = next((p for p in people if (p["cid"], p["fid"]) == (owner[0], None)), None)
     if not principal:
         return False
-    subs = await conn.fetch(
-        """SELECT s.id,s.display_name,s.date_of_birth,
-                EXISTS (SELECT 1 FROM related_subject_documents d WHERE d.subject_id=s.id
-                            AND d.doc_type='passport' AND d.sha256=$3) AS matches_original,
-                EXISTS(SELECT 1 FROM related_subject_link_reviews r WHERE r.subject_id=s.id
-                          AND (r.client_id<>$1 OR r.decision NOT IN ('confirmed'))) AS disputed,
-                EXISTS(SELECT 1 FROM related_subject_links l WHERE l.subject_id=s.id AND l.client_id<>$1) AS another_household
-                FROM related_subject_identifiers i JOIN related_subjects s ON s.id=i.subject_id
-                WHERE i.id_type='passport' AND i.id_norm=$2 AND s.kind='person' AND s.merged_into IS NULL""",
-        req.client_id,
-        grant["passport"],
-        claim.page_sha256,
+    subs = await identified_household_passport(
+        conn, req.client_id, grant["passport"], claim.page_sha256
     )
     if (
         len(subs) != 1

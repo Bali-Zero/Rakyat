@@ -519,3 +519,25 @@ async def get_subject(conn: asyncpg.Connection, subject_id: int) -> dict[str, An
         "detached_into": detached_into,
         "detached_from": detached_from,
     }
+
+
+_IDENTIFIED_PASSPORT_SQL = """SELECT s.id,s.display_name,s.date_of_birth,
+                EXISTS (SELECT 1 FROM related_subject_documents d WHERE d.subject_id=s.id
+                            AND d.doc_type='passport' AND d.sha256=$3) AS matches_original,
+                EXISTS(SELECT 1 FROM related_subject_link_reviews r WHERE r.subject_id=s.id
+                          AND (r.client_id<>$1 OR r.decision NOT IN ('confirmed'))) AS disputed,
+                EXISTS(SELECT 1 FROM related_subject_links l WHERE l.subject_id=s.id AND l.client_id<>$1) AS another_household
+                FROM related_subject_identifiers i JOIN related_subjects s ON s.id=i.subject_id
+                WHERE i.id_type='passport' AND i.id_norm=$2 AND s.kind='person' AND s.merged_into IS NULL"""
+
+
+async def identified_household_passport(
+    conn: asyncpg.Connection, client_id: int, passport: str, page_sha256: str
+) -> list[asyncpg.Record]:
+    """Verify the registry identity and its original without creating a household relationship."""
+    return await conn.fetch(
+        _IDENTIFIED_PASSPORT_SQL,
+        client_id,
+        passport,
+        page_sha256,
+    )
