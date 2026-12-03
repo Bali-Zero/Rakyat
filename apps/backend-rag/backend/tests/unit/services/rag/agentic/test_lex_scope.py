@@ -171,11 +171,16 @@ def legal(text, score, **meta):
     return {"text": text, "metadata": {"title": "Peraturan", **meta}, "score": score}
 
 
-def lex_hit(norm, text, score):
+def lex_hit(norm, text, score, **meta):
     return {
         "id": "p-" + norm,
         "text": text,
-        "metadata": {"document_id": norm, "title": "Norma lex", "url": "https://example.test/x"},
+        "metadata": {
+            "document_id": norm,
+            "title": "Norma lex",
+            "url": "https://example.test/x",
+            **meta,
+        },
         "score": score,
         "score_kind": "hybrid_rrf_formatted",
         "score_raw": 0.02,
@@ -1047,6 +1052,45 @@ async def test_two_lex_hits_of_one_header_take_one_slot(monkeypatch, lex_on):
     off, got = await share_run(monkeypatch, share_world(), hits)
     want = sources(off)
     want[2], want[6] = (header + "Pasal 7", "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    assert sources(got) == want
+
+
+def annex_hit(row, text, score):
+    return lex_hit("PP-28-2099-LAMPIRAN-" + row, text, score, domain=lex_scope.ANNEX_DOMAIN)
+
+
+async def test_a_second_annex_row_gives_its_slot_to_the_next_lex_hit(monkeypatch, lex_on):
+    hits = [
+        annex_hit("IA", "annex row one", 0.51),
+        annex_hit("II", "annex row two", 0.509),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = ("annex row one", "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    assert sources(got) == want
+
+
+async def test_an_annex_row_after_a_norm_still_takes_the_second_slot(monkeypatch, lex_on):
+    hits = [
+        lex_hit("UU-3-2099", "lex two", 0.51),
+        annex_hit("IA", "annex row one", 0.509),
+        annex_hit("II", "annex row two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = ("lex two", "legal_lex_v1"), ("annex row one", "legal_lex_v1")
+    assert sources(got) == want
+
+
+async def test_annex_rows_alone_leave_the_next_slot_to_a_legal_chunk(monkeypatch, lex_on):
+    # The cap reads lex hits only: a legal_unified chunk with the annex domain still fills.
+    world = share_world()
+    world["legal_unified"][0]["metadata"]["domain"] = lex_scope.ANNEX_DOMAIN
+    hits = [annex_hit("IA", "annex row one", 0.51), annex_hit("II", "annex row two", 0.509)]
+    off, got = await share_run(monkeypatch, world, hits)
+    want = sources(off)
+    want[2], want[6] = ("annex row one", "legal_lex_v1"), ("legal L1", "legal_unified")
     assert sources(got) == want
 
 

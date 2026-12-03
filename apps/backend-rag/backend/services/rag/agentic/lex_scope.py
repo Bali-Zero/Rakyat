@@ -24,6 +24,10 @@ SERVE_TIMEOUT_SECONDS = 6.0
 # The `share` rule receives the whole reranked pool, so it must equal `lex_served.RERANK_POOL`
 # (lex_served is imported lazily here, so it is not imported at module level to compare).
 SHARE_LIMIT = 100
+# A PP 28/2025 annex row (one chunk per KBLI row and scale band) carries this payload domain.
+# Two of them in the share positions pushed the norms' articles out (release 5, 2026-12-03).
+ANNEX_DOMAIN = "kbli"
+ANNEX_CAP = 1
 
 _allowed: ContextVar[bool] = ContextVar("legal_lex_v1_allowed", default=False)
 _bad_mode_logged = False
@@ -215,13 +219,22 @@ def _is_legal_unified(chunk: object) -> bool:
     )
 
 
+def _is_annex_row(chunk: object) -> bool:
+    return (
+        isinstance(chunk, dict)
+        and chunk.get("_source_collection") == "legal_lex_v1"
+        and (chunk.get("metadata") or {}).get("domain") == ANNEX_DOMAIN
+    )
+
+
 def share_positions(
     base: list, top_k: int, lex_hits: list[dict], old: frozenset[str]
 ) -> tuple[list, int, int]:
     """The `share` rule: the `legal_unified` positions of `base[:top_k]` go to the lex hits.
 
     `base` is the mode-off list (deduped, score-sorted, no lex, nothing dropped). Every other
-    position keeps its chunk; a position left when nothing can fill it is removed.
+    position keeps its chunk; a position left when nothing can fill it is removed. At most
+    `ANNEX_CAP` lex annex rows fill a position; any further one is skipped for the next candidate.
     Returns (chunks, slots, dropped).
     """
     top = base[:top_k]
@@ -231,16 +244,21 @@ def share_positions(
         return list(top), 0, dropped
     at_slot = set(slots)
     seen = {_text_head(chunk) for i, chunk in enumerate(top) if i not in at_slot}
-    fill = []
+    fill, annex = [], 0
     candidates = [
         *lex_hits,
         *(c for c in base if _is_legal_unified(c) and not is_old_copy(c, old)),
     ]
     for item in candidates:
         head = _text_head(item)
-        if head not in seen:
-            seen.add(head)
-            fill.append(item)
+        if head in seen:
+            continue
+        if _is_annex_row(item):
+            if annex >= ANNEX_CAP:
+                continue
+            annex += 1
+        seen.add(head)
+        fill.append(item)
     chunks, taken = [], 0
     for i, chunk in enumerate(top):
         if i not in at_slot:
