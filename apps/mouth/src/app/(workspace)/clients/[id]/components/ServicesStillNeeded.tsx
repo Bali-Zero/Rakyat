@@ -65,10 +65,11 @@ export function ServicesStillNeeded({
   const unanswered = read.practices.filter(
     (practice) => practice.unanswered > 0,
   );
+  // A finger gets the 44px of an r19 row; a pointer keeps the sentence tight.
   const button = (id: number, label: string) => (
     <button
       type="button"
-      className={`${FOCUS} underline underline-offset-4 hover:text-[var(--tx-pure)]`}
+      className={`${FOCUS} underline underline-offset-4 hover:text-[var(--tx-pure)] [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center`}
       onClick={() => router.push(`/process/${id}`)}
       aria-label={`Go to ${label}`}
     >

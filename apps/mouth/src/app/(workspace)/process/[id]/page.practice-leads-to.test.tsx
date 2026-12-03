@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   getInvoiceCompanySuggestion: vi.fn(),
   deletePractice: vi.fn(),
   invalidateClient: vi.fn(),
+  wrongRefresh: vi.fn(),
   useInvalidateClient: vi.fn(),
   card: vi.fn(),
   metrics: vi.fn(),
@@ -234,7 +235,12 @@ beforeEach(() => {
     companies: [],
   });
   mocks.invalidateClient.mockResolvedValue(undefined);
-  mocks.useInvalidateClient.mockReturnValue(mocks.invalidateClient);
+  mocks.wrongRefresh.mockResolvedValue(undefined);
+  // Only the practice's client gets the refresh these tests count: a listener
+  // bound to the refresh from before the practice loaded calls the other one.
+  mocks.useInvalidateClient.mockImplementation((id?: number) =>
+    id === 7 ? mocks.invalidateClient : mocks.wrongRefresh,
+  );
   mocks.get.mockImplementation(async (url: string) => {
     if (url === GROUP_URL) return { case: group, proposal: null };
     if (url === SUBJECT_URL) return subjectRead;
@@ -263,6 +269,15 @@ describe("the block What this leads to on the page", () => {
       const before = mocks.invalidateClient.mock.calls.length;
       act(() => listener());
       expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1);
+      expect(mocks.wrongRefresh).not.toHaveBeenCalled();
+      // The card's other writes refresh the practice, never the client.
+      const changed = mocks.card.mock.lastCall?.[0].onDocumentsChanged;
+      expect(changed).not.toBe(listener);
+      await act(async () => {
+        changed?.();
+      });
+      expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1);
+      expect(mocks.wrongRefresh).not.toHaveBeenCalled();
       view.rerender(<CaseDetailPage />);
       expect(mocks.card.mock.lastCall?.[0].onSituationAnswered).toBe(listener);
     },
