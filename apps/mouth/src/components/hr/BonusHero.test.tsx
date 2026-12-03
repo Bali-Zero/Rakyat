@@ -61,18 +61,27 @@ const reload = async () => {
 };
 
 describe("BonusHero", () => {
-  it("shows the month's figure, the honest state and the live region", async () => {
+  it("shows the month's figure, the fixed state and source grids and the live region", async () => {
     reply = () => ({
       status: 200,
       body: overview("m1", [bonus(1, 1_850_000)]),
     });
     render(<BonusHero />);
     await waitFor(() =>
-      expect(screen.getByText("Rp 1.850.000")).toBeInTheDocument(),
+      expect(screen.getAllByText("Rp 1.850.000").length).toBeGreaterThan(0),
     );
-    expect(
-      screen.getByText(/Rp 1\.850\.000 approved · Rp 0 in review/),
-    ).toBeInTheDocument();
+    // the two micro-grids are always rendered, whatever the numbers say
+    for (const label of [
+      "Approved",
+      "In review",
+      "Paid",
+      "Deliveries",
+      "Editorial",
+      "Manual",
+    ])
+      expect(screen.getByText(label)).toBeInTheDocument();
+    // a zero amount reads as an em dash: In review, Paid, Editorial, Manual
+    expect(screen.getAllByText("—")).toHaveLength(4);
     expect(screen.getByText(/Your .* bonus · live/)).toBeInTheDocument();
   });
 
@@ -144,10 +153,13 @@ describe("BonusHero", () => {
 
   it("tags and announces a new row found by a second read", async () => {
     reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
-    render(<BonusHero />);
+    const { container } = render(<BonusHero />);
     await waitFor(() =>
-      expect(screen.getByText("Rp 500.000")).toBeInTheDocument(),
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0),
     );
+    // the tag slot is reserved: present in the DOM, hidden while there is no tag
+    const slot = () => container.querySelector<HTMLElement>('[data-fx="tag"]');
+    expect(slot()?.style.visibility).toBe("hidden");
     reply = () => ({
       status: 200,
       body: overview("m1", [bonus(1, 500_000), bonus(2, 100_000)]),
@@ -156,6 +168,7 @@ describe("BonusHero", () => {
     await waitFor(() =>
       expect(screen.getByText("+Rp 100.000 · Deliveries")).toBeInTheDocument(),
     );
+    expect(slot()?.style.visibility).toBe("visible");
     expect(screen.getByText(/bonus now Rp 600\.000/)).toHaveAttribute(
       "aria-live",
       "polite",
@@ -166,7 +179,7 @@ describe("BonusHero", () => {
     reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
     render(<BonusHero />);
     await waitFor(() =>
-      expect(screen.getByText("Rp 500.000")).toBeInTheDocument(),
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0),
     );
     reply = () => ({
       status: 200,
@@ -179,7 +192,7 @@ describe("BonusHero", () => {
     reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
     await reload();
     await waitFor(() =>
-      expect(screen.getByText("Rp 500.000")).toBeInTheDocument(),
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0),
     );
     expect(screen.queryByText(/\+Rp/)).toBeNull();
   });
@@ -192,12 +205,17 @@ describe("BonusHeroPlate digits", () => {
       <BonusHeroPlate summary={at(999)} />,
     );
     rerender(<BonusHeroPlate summary={at(1_000)} />);
-    const strips = [...container.querySelectorAll('[class*="digit"] > span')];
-    const instant = strips.filter((e) =>
-      /transition/.test(e.getAttribute("style") ?? ""),
-    );
-    expect(strips).toHaveLength(4); // "1.000": the new leading 1 mounts at rest, the three carried zeros swap
-    expect(instant).toHaveLength(3);
+    // "1.000": the new leading 1 mounts at rest and keeps its roll transition;
+    // the three carried zeros swap with an exact "none" — a mutated value fails here.
+    const strips = [
+      ...container.querySelectorAll<HTMLElement>('[class*="digit"] > span'),
+    ].map((e) => e.style.transition);
+    expect(strips).toEqual([
+      "transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "none",
+      "none",
+      "none",
+    ]);
   });
 });
 

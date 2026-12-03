@@ -84,11 +84,14 @@ describe("summarizeBonuses", () => {
     const line = (rows: BonusRow[]) =>
       summarizeBonuses(rows, NOW).previous?.line;
     expect(line([row(1, at, 200_000)])).toBe(
-      "November · Rp 200.000 approved, waiting for the bonus run",
+      "November · Rp 200.000 · awaiting the bonus run",
     );
-    expect(
-      line([row(1, at, 200_000), row(2, at, 50_000, "pending")]),
-    ).toContain("(+Rp 50.000 in review)");
+    expect(line([row(1, at, 200_000), row(2, at, 50_000, "pending")])).toBe(
+      "November · Rp 250.000 · awaiting the run, Rp 50.000 in review",
+    );
+    expect(line([row(2, at, 50_000, "pending")])).toBe(
+      "November · Rp 50.000 · in review",
+    );
     const paid = summarizeBonuses([row(1, at, 200_000, "paid")], NOW);
     expect(paid.previous).toEqual({
       paid: true,
