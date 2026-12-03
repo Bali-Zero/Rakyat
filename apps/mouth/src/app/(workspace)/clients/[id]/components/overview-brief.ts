@@ -144,7 +144,8 @@ export function permitFact(
   activePractices: Practice[],
   now: number,
 ): PermitFact {
-  const doc = pickCurrentVisa(documents);
+  const day = witaDateKey(now);
+  const doc = pickCurrentVisa(documents, day);
   const openVisaPractice = activePractices.find(isVisaPractice) ?? null;
   if (!doc)
     return {
@@ -155,7 +156,7 @@ export function permitFact(
       openVisaPractice,
     };
   const label = doc.permit_label || humanize(doc.document_type);
-  const days = daysUntil(doc.expiry_date, witaDateKey(now));
+  const days = daysUntil(doc.expiry_date, day);
   if (days === null)
     return {
       kind: "undated",

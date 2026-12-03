@@ -31,8 +31,11 @@ export function roleLine(
  * resolved it, cleaned of "(Standard)"-style qualifiers (permitDisplay), falling
  * back to the family label and finally to the raw document type.
  */
-export function permitLine(documents: ClientDocument[]): string | null {
-  const doc = pickCurrentVisa(documents);
+export function permitLine(
+  documents: ClientDocument[],
+  day?: string,
+): string | null {
+  const doc = pickCurrentVisa(documents, day);
   if (!doc) return null;
   return (
     permitDisplay(
