@@ -1455,7 +1455,11 @@ async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_
     await _park_trigger(conn, "practices", 7)
     async with _Conns(conn, dbname) as c:
         a, b = await _crossing(
-            c, 7, lambda x: _confirm(x, t_confirm, pid, iid), lambda x: _link(x, t_link, pid, iid)
+            c,
+            7,
+            lambda x: _confirm(x, t_confirm, pid, iid),
+            lambda x: _link(x, t_link, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, asyncpg.DeadlockDetectedError) and not isinstance(
         b, asyncpg.DeadlockDetectedError
@@ -1488,7 +1492,11 @@ async def test_a5_a_link_holding_the_practice_and_a_confirm_on_the_same_invoice_
     await _park_trigger(conn, "bank_transactions", 8, "WHEN (NEW.reconciled_status = 'manual')")
     async with _Conns(conn, dbname) as c:
         a, b = await _crossing(
-            c, 8, lambda x: _link(x, t_link, pid, iid), lambda x: _confirm(x, t_confirm, pid, iid)
+            c,
+            8,
+            lambda x: _link(x, t_link, pid, iid),
+            lambda x: _confirm(x, t_confirm, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, BaseException), a
     both = invoice_idr == 8_000_000
@@ -1536,6 +1544,84 @@ async def test_a5_two_confirms_crossing_on_one_invoice_pay_it_once(db) -> None:
     assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
     assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 1
     assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid) == 4_000_000
+
+
+def _seen(tx, pid, iid, amount, status, seen):
+    """A confirmation that names the balance the accountant saw."""
+    return lambda x: confirm_payment(
+        x,
+        bank_txn_id=tx,
+        practice_id=pid,
+        invoice_id=iid,
+        amount_applied_idr=amount,
+        new_status=status,
+        confirmed_by=WHO,
+        movement_date=date(2026, 6, 25),
+        seen_balance_idr=seen,
+    )
+
+
+async def test_a5_a_confirmation_queued_behind_a_part_payment_is_refused_for_the_changed_balance(
+    db,
+) -> None:
+    """Both confirmations name 8,000,000, the balance both lists showed. The part payment is
+    parked after it took the practice lock; the full one queues behind it, computes the balance
+    once it holds the lock, finds 4,000,000 and is refused with the code the page refreshes on."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid", amount=8_000_000)
+    t_part = await _bank(conn)
+    t_full = await _bank(conn, amount=8_000_000)
+    await _park_trigger(conn, "practices", 7)
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c,
+            7,
+            _seen(t_part, pid, iid, 4_000_000, "partial", 8_000_000),
+            _seen(t_full, pid, iid, 8_000_000, "paid", 8_000_000),
+            queued=True,
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and b.code == "invoice_changed", b
+    rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
+    assert [(r["id"], r["reconciled_status"]) for r in rows] == [
+        (t_part, "matched"),
+        (t_full, "unmatched"),
+    ]
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
+    case = await conn.fetchrow(
+        "SELECT payment_status, paid_amount FROM practices WHERE id = $1", pid
+    )
+    assert (case["payment_status"], case["paid_amount"]) == ("partial", 4_000_000)
+
+
+async def test_a5_a_confirmation_waits_for_a_correction_of_its_invoice_and_judges_the_new_amount(
+    db,
+) -> None:
+    """A correction of the invoice's amount is open in another transaction and holds the invoice
+    row. The confirmation takes the practice, then waits on the invoice (FOR SHARE OF i) instead
+    of reading an amount about to change; when the correction commits it sees 9,000,000, not the
+    8,000,000 the accountant saw, and is refused."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid", amount=8_000_000)
+    txid = await _bank(conn, amount=8_000_000)
+
+    async def correction(x):
+        async with x.transaction():
+            await x.execute("UPDATE invoices SET amount_idr = 9000000 WHERE id = $1", iid)
+            await x.execute("SELECT pg_advisory_xact_lock(12)")
+
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c, 12, correction, _seen(txid, pid, iid, 8_000_000, "paid", 8_000_000), queued=True
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and b.code == "invoice_changed", b
+    assert (
+        await conn.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id = $1", txid)
+        == "unmatched"
+    )
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 0
+    assert await conn.fetchval("SELECT payment_status FROM practices WHERE id = $1", pid) == "unpaid"
 
 
 PAIRS = 200
