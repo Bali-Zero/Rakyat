@@ -31,6 +31,25 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/digital-vat-platforms-bali-business-invoice-compliance-checks.mdx",
     "PMSE",
   ],
+  // Five more tax-legal guides (3 Dec 2026). No twin of these is pinned by
+  // source_sha256 either.
+  [
+    "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
+    "landlord",
+  ],
+  ["tax-legal/bali-pt-pma-tax-consultant-licence-scope-2026.mdx", "consultant"],
+  [
+    "tax-legal/coretax-phantom-underpayment-tax-return-reconciliation.mdx",
+    "Coretax",
+  ],
+  [
+    "tax-legal/bali-creators-platform-withholding-annual-tax-records.mdx",
+    "creator",
+  ],
+  [
+    "tax-legal/djp-five-year-end-tax-priorities-bali-businesses-2026.mdx",
+    "DJP",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
