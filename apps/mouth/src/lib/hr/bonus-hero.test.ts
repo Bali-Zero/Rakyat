@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { diffBonus, formatRp, stepPath, summarizeBonuses } from "./bonus-hero";
+import {
+  diffBonus,
+  formatRp,
+  instantDigits,
+  stepPath,
+  summarizeBonuses,
+} from "./bonus-hero";
 import type { BonusRow } from "./bonus-months";
 
 // Thursday 4 Dec 2026, 11:00 WITA. Synthetic rows only.
@@ -51,6 +57,26 @@ describe("summarizeBonuses", () => {
     expect(s.days).toBe(31);
     expect(stepPath(s, 320, 48).d.startsWith("M")).toBe(true);
     expect([s.approved, s.pending]).toEqual([100_000, 5_000]);
+  });
+
+  it("counts a future-dated award from today so the series ends at the total", () => {
+    const s = summarizeBonuses(
+      [
+        row(1, "2026-12-01T01:00:00Z", 100_000),
+        row(2, "2026-12-10T01:00:00Z", 50_000),
+      ],
+      NOW,
+    );
+    expect(s.total).toBe(150_000);
+    expect(s.series[s.series.length - 1]).toBe(150_000);
+  });
+
+  it("names the digits that would roll against the change", () => {
+    expect([...instantDigits(999, 1_000)].sort()).toEqual([0, 1, 2]);
+    expect([...instantDigits(1_000, 999)].sort()).toEqual([0, 1, 2]);
+    expect([...instantDigits(100, 200)]).toEqual([]);
+    expect([...instantDigits(190, 200)]).toEqual([1]);
+    expect([...instantDigits(5, 5)]).toEqual([]);
   });
 
   it("states the previous month: waiting, in review, paid, none", () => {

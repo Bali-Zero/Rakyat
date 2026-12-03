@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,7 +95,13 @@ describe("BonusHero", () => {
   it("reads a viewed member through the person overview and refuses another member's answer", async () => {
     reply = (path) =>
       path.endsWith("/people/m2/overview")
-        ? { status: 200, body: { person: overview("m2", [bonus(1, 700_000)]) } }
+        ? {
+            status: 200,
+            body: {
+              viewer_team_member_id: "m1",
+              person: overview("m2", [bonus(1, 700_000)]),
+            },
+          }
         : { status: 404, body: {} };
     const member = { id: "m2", name: "Made Contoh" };
     const view = render(<BonusHero member={member} />);
@@ -104,13 +112,34 @@ describe("BonusHero", () => {
     view.unmount();
     reply = () => ({
       status: 200,
-      body: { person: overview("m3", [bonus(1, 700_000)]) },
+      body: {
+        viewer_team_member_id: "m1",
+        person: overview("m3", [bonus(1, 700_000)]),
+      },
     });
     const other = render(<BonusHero member={member} />);
     await settle();
     await waitFor(() => expect(paths.length).toBeGreaterThan(1));
     await settle();
     expect(other.container).toBeEmptyDOMElement();
+  });
+
+  it("refuses a viewed member's answer read for another viewer", async () => {
+    reply = () => ({
+      status: 200,
+      body: {
+        viewer_team_member_id: "viewer-b",
+        person: overview("m2", [bonus(1, 700_000)]),
+      },
+    });
+    const { container } = render(
+      <BonusHero member={{ id: "m2", name: "Made Contoh" }} />,
+    );
+    await settle();
+    await waitFor(() => expect(paths.length).toBeGreaterThan(0));
+    await settle();
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText(/700\.000/)).toBeNull();
   });
 
   it("tags and announces a new row found by a second read", async () => {
@@ -132,9 +161,56 @@ describe("BonusHero", () => {
       "polite",
     );
   });
+
+  it("clears a visible increment tag when the next answer decreases", async () => {
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    render(<BonusHero />);
+    await waitFor(() =>
+      expect(screen.getByText("Rp 500.000")).toBeInTheDocument(),
+    );
+    reply = () => ({
+      status: 200,
+      body: overview("m1", [bonus(1, 500_000), bonus(2, 100_000)]),
+    });
+    await reload();
+    await waitFor(() =>
+      expect(screen.getByText(/^\+Rp 100\.000/)).toBeInTheDocument(),
+    );
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    await reload();
+    await waitFor(() =>
+      expect(screen.getByText("Rp 500.000")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/\+Rp/)).toBeNull();
+  });
+});
+
+describe("BonusHeroPlate digits", () => {
+  it("swaps a carry digit instantly and lets the others roll", () => {
+    const at = (n: number) => summarizeBonuses([bonus(1, n)], Date.now());
+    const { container, rerender } = render(
+      <BonusHeroPlate summary={at(999)} />,
+    );
+    rerender(<BonusHeroPlate summary={at(1_000)} />);
+    const strips = [...container.querySelectorAll('[class*="digit"] > span')];
+    const instant = strips.filter((e) =>
+      /transition/.test(e.getAttribute("style") ?? ""),
+    );
+    expect(strips).toHaveLength(4); // "1.000": the new leading 1 mounts at rest, the three carried zeros swap
+    expect(instant).toHaveLength(3);
+  });
 });
 
 describe("BonusHeroPlate with reduced motion", () => {
+  it("flattens the card in the stylesheet (jsdom cannot evaluate the media query)", () => {
+    const css = readFileSync(
+      join(process.cwd(), "src/components/hr/BonusHero.module.css"),
+      "utf8",
+    );
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion"));
+    expect(reduced).toMatch(/\.card\s*\{\s*transform:\s*none;/);
+  });
+
   it("renders no transform style anywhere", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({
       matches: q.includes("reduce"),

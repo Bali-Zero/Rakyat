@@ -104,4 +104,7 @@
   .tip {
     transition: none;
   }
+  .card {
+    transform: none;
+  }
 }
