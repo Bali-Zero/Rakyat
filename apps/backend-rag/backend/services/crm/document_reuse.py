@@ -1,0 +1,196 @@
+"""A paper already verified in the case is proposed for a slot, and a person confirms it (D4a).
+
+A proposal is computed at every read and never stored: slots are seeded before a practice joins
+its case, so anything written at seed time would miss most cases. Only what a person decides is
+stored (``practice_document_reuse_decisions``).
+
+The source is a ``verified`` slot of the same ``document_type`` on another practice of the same
+case, of the same client and the same person (``family_member_id``; NULL on both is the client in
+person), that the caller may see. Its file, when it has one, must be live and not expired. Only an
+untouched slot (pending, no file) whose card row says ``reuse = 'client_file'`` gets a proposal.
+"""
+
+from __future__ import annotations
+
+import asyncpg
+
+from backend.app.deps.process_access import assignment_clause
+from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
+from backend.services.crm.card_documents import _is_closed, practice_card_state
+
+
+class DocumentReuseRefused(Exception):
+    """The decision cannot be taken; ``code`` is what the API client switches on."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _changed() -> DocumentReuseRefused:
+    return DocumentReuseRefused(
+        "proposal_changed", "The proposal for this document has changed. Read the list again."
+    )
+
+
+async def reuse_proposals_for_practice(
+    conn: asyncpg.Connection, practice_id: int, owners: list[str] | None
+) -> dict | None:
+    """One proposal at most per open slot, in slot order: the source most recently updated.
+
+    None when the practice does not exist. ``available`` is false (and the list empty) when the
+    practice is closed, its type has no usable card or it is in no case. ``owners`` is the caller's
+    assignees as the visibility check used them: a source practice outside them is not a source.
+    """
+    practice, usable = await practice_card_state(conn, practice_id)
+    if practice is None:
+        return None
+    if not usable or not await conn.fetchval(
+        "SELECT 1 FROM practice_case_members WHERE practice_id = $1", practice_id
+    ):
+        return {"available": False, "proposals": []}
+    params = [practice_id]
+    scope = assignment_clause(owners, params, "q.assigned_to")
+    live = admin_document_not_deleted_clause("d")
+    rows = await conn.fetch(
+        f"""
+        SELECT r.id AS slot_id, r.document_type, r.document_label,
+               source.from_practice_id, source.from_service, source.document_id, source.file_name
+        FROM practices p
+        JOIN practice_case_members member ON member.practice_id = p.id
+        JOIN practice_required_documents r ON r.practice_id = p.id
+        JOIN service_card_documents card ON card.practice_type_id = p.practice_type_id
+            AND card.document_type = r.document_type AND card.active
+            AND card.reuse = 'client_file'
+        JOIN LATERAL (
+            SELECT q.id AS from_practice_id, qt.name AS from_service,
+                   s.uploaded_file_id AS document_id, d.file_name
+            FROM practice_case_members other
+            JOIN practices q ON q.id = other.practice_id
+            LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
+            JOIN practice_required_documents s ON s.practice_id = q.id
+            LEFT JOIN documents d ON d.id = s.uploaded_file_id
+            WHERE other.case_id = member.case_id AND q.id <> p.id
+              AND q.client_id = p.client_id
+              AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
+              AND s.document_type = r.document_type AND s.status = 'verified'
+              AND (s.uploaded_file_id IS NULL OR
+                   (d.id IS NOT NULL AND {live}
+                    AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)))
+              AND NOT EXISTS (
+                  SELECT 1 FROM practice_document_reuse_decisions decision
+                  WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
+                    AND decision.from_practice_id = q.id AND decision.state = 'declined'
+              ){scope}
+            ORDER BY s.updated_at DESC, s.id DESC
+            LIMIT 1
+        ) source ON true
+        WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
+        ORDER BY r.id
+        """,
+        *params,
+    )
+    return {"available": True, "proposals": [dict(row) for row in rows]}
+
+
+async def _proposal(
+    conn: asyncpg.Connection, practice_id: int, document_type: str, owners: list[str] | None
+) -> dict | None:
+    """The current proposal for one slot, or None. Refuses a missing or closed practice and one
+    whose type has no usable card."""
+    practice, usable = await practice_card_state(conn, practice_id)
+    if practice is None:
+        raise DocumentReuseRefused("practice_not_found", "Practice not found")
+    if _is_closed(practice["status"]):
+        raise DocumentReuseRefused(
+            "practice_closed", "This practice is closed: no document can be added to it."
+        )
+    if not usable:
+        raise DocumentReuseRefused("no_card", "This service has no card in use.")
+    result = await reuse_proposals_for_practice(conn, practice_id, owners)
+    return next((p for p in result["proposals"] if p["document_type"] == document_type), None)
+
+
+async def confirm_reuse(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    document_type: str,
+    from_practice_id: int,
+    document_id: int | None,
+    owners: list[str] | None,
+    decided_by: str,
+) -> dict:
+    """Make the slot verified with the proposed file and log the confirmation.
+
+    The caller holds the practice row locked. The proposal must name the source and the file the
+    person saw, before and after the file and the slot are locked (the file first, as
+    ``services/portal/required_slots.py`` explains). The source slot is not locked, and neither it
+    nor its file is written.
+    """
+    async with conn.transaction():
+        proposal = await _proposal(conn, practice_id, document_type, owners)
+        if not proposal or (proposal["from_practice_id"], proposal["document_id"]) != (
+            from_practice_id,
+            document_id,
+        ):
+            raise _changed()
+        if document_id is not None:
+            await conn.fetchrow("SELECT id FROM documents WHERE id = $1 FOR SHARE", document_id)
+        await conn.fetchrow(
+            "SELECT id FROM practice_required_documents WHERE id = $1 FOR UPDATE",
+            proposal["slot_id"],
+        )
+        if await _proposal(conn, practice_id, document_type, owners) != proposal:
+            raise _changed()
+        row = await conn.fetchrow(
+            """UPDATE practice_required_documents
+               SET status = 'verified', uploaded_file_id = $2,
+                   uploaded_at = CASE WHEN $2::integer IS NOT NULL THEN NOW() ELSE uploaded_at END,
+                   updated_at = NOW()
+               WHERE id = $1 AND status = 'pending' AND uploaded_file_id IS NULL RETURNING id""",
+            proposal["slot_id"],
+            document_id,
+        )
+        if row is None:
+            raise _changed()
+        await conn.execute(
+            """INSERT INTO practice_document_reuse_decisions
+               (practice_id, document_type, from_practice_id, document_id, state, decided_by)
+               VALUES ($1, $2, $3, $4, 'confirmed', $5)""",
+            practice_id,
+            document_type,
+            from_practice_id,
+            document_id,
+            decided_by,
+        )
+        return await reuse_proposals_for_practice(conn, practice_id, owners)
+
+
+async def decline_reuse(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    document_type: str,
+    from_practice_id: int,
+    owners: list[str] | None,
+    decided_by: str,
+) -> dict:
+    """Remember that this source is not to be proposed for this slot again. The slot is not
+    touched; the next source, when there is one, takes its place in the read."""
+    async with conn.transaction():
+        proposal = await _proposal(conn, practice_id, document_type, owners)
+        if not proposal or proposal["from_practice_id"] != from_practice_id:
+            raise _changed()
+        await conn.execute(
+            """INSERT INTO practice_document_reuse_decisions
+               (practice_id, document_type, from_practice_id, document_id, state, decided_by)
+               VALUES ($1, $2, $3, $4, 'declined', $5)
+               ON CONFLICT (practice_id, document_type, from_practice_id)
+               WHERE state = 'declined' DO NOTHING""",
+            practice_id,
+            document_type,
+            from_practice_id,
+            proposal["document_id"],
+            decided_by,
+        )
+        return await reuse_proposals_for_practice(conn, practice_id, owners)
