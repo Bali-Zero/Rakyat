@@ -43,6 +43,27 @@ const deferred = <T,>() => {
 beforeEach(() => vi.clearAllMocks());
 
 describe("LinkedIgnoredSection", () => {
+  it("the row's button is named Undo, never Reopen", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "manual" ? [txn(1, "ROW ONE")] : []) as never,
+    );
+    render(
+      <LinkedIgnoredSection
+        version={0}
+        locked={false}
+        exclusive={vi.fn()}
+        onReopened={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const row = (await screen.findByText("ROW ONE")).closest(
+      "div.rounded-md",
+    ) as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  });
+
   it("G3: an older refresh answering after a newer one never replaces the list", async () => {
     const calls: Array<ReturnType<typeof deferred<unknown[]>>> = [];
     api.getBankTransactions.mockImplementation(() => {
@@ -99,7 +120,7 @@ describe("LinkedIgnoredSection", () => {
     const rowOne = screen
       .getByText("ROW ONE")
       .closest("div.rounded-md") as HTMLElement;
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Reopen" }));
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.queryByText("ROW ONE")).toBeNull());
     expect(screen.getByText("ROW TWO")).toBeInTheDocument();
 
@@ -147,7 +168,7 @@ describe("LinkedIgnoredSection", () => {
     const rowOne = screen
       .getByText("ROW ONE")
       .closest("div.rounded-md") as HTMLElement;
-    fireEvent.click(within(rowOne).getByRole("button", { name: "Reopen" }));
+    fireEvent.click(within(rowOne).getByRole("button", { name: "Undo" }));
 
     await act(async () => {
       reopenHeld.resolve({});
@@ -203,7 +224,7 @@ describe("LinkedIgnoredSection", () => {
       return view;
     };
     const reopenLast = () =>
-      fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     it("last row reopened, refresh held: loading line; then empty / failure by the result", async () => {
       await lastRow();
@@ -398,7 +419,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     );
     fireEvent.click(
       within(screen.getByTestId("linked-row-9")).getByRole("button", {
-        name: "Reopen",
+        name: "Undo",
       }),
     );
     await waitFor(() =>

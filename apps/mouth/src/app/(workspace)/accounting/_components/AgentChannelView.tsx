@@ -2,7 +2,7 @@
 
 /**
  * The agent's own tab: what the agent's channel invoiced and was paid, and the transfers set aside
- * for the agent, each with Put back. The set-aside rows are loaded here, for the page's period.
+ * for the agent, each with Undo. The set-aside rows are loaded here, for the page's period.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -160,7 +160,7 @@ export function AgentChannelView({
       } catch (err) {
         const detail = accountingMessage(err);
         setRowError({ id, message: detail });
-        error("Put back failed", detail);
+        error("Undo failed", detail);
         logger.error(`accounting put back failed txn=${id}`, {}, err as Error);
       }
     });
@@ -265,7 +265,7 @@ export function AgentChannelView({
                     disabled={locked}
                     onClick={() => putBack(r.id)}
                   >
-                    Put back
+                    Undo
                   </Button>
                 </div>
                 {rowError?.id === r.id && (
