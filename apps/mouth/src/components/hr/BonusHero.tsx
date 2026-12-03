@@ -122,7 +122,12 @@ function MicroGrid({ cells }: { cells: [string, number][] }) {
 type Props = { summary: BonusSummary; name?: string | null };
 
 export function BonusHeroPlate({ summary: s, name }: Props) {
-  const still = !!globalThis.matchMedia?.(MOTION).matches;
+  const [still, setStill] = useState(
+    () => !!globalThis.matchMedia?.(MOTION).matches,
+  );
+  const stillNow = useRef(still);
+  const anims = useRef<Animation[]>([]);
+  const [said, setSaid] = useState("");
   const root = useRef<HTMLElement>(null);
   const before = useRef<BonusSummary | null>(null);
   const [tag, setTag] = useState<{ text: string; n: number } | null>(null);
@@ -130,11 +135,37 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
   const wasPaid = useRef(paid);
   const go = (fx: string, frames: Keyframe[], o: KeyframeAnimationOptions) => {
     const el = root.current?.querySelector<HTMLElement>(`[data-fx=${fx}]`);
-    if (!still)
-      el?.animate?.(frames, { easing: "cubic-bezier(.2,.8,.2,1)", ...o });
+    if (stillNow.current) return;
+    const a = el?.animate?.(frames, {
+      easing: "cubic-bezier(.2,.8,.2,1)",
+      ...o,
+    });
+    if (a) anims.current.push(a);
+  };
+  const stopAll = () => {
+    for (const a of anims.current) a.cancel?.();
+    anims.current = [];
   };
 
-  /* eslint-disable react-hooks/exhaustive-deps -- `go` only reads the root and `still` */
+  useEffect(() => {
+    // the OS setting can turn on while the page is open: stop what runs and re-render static
+    const mq = globalThis.matchMedia?.(MOTION);
+    const onChange = () => {
+      stillNow.current = !!mq?.matches;
+      if (mq?.matches) stopAll();
+      setStill(!!mq?.matches);
+    };
+    mq?.addEventListener?.("change", onChange);
+    return () => {
+      mq?.removeEventListener?.("change", onChange);
+      stopAll();
+    };
+  }, []);
+
+  useEffect(() => {
+    stillNow.current = still;
+  }, [still]);
+
   useEffect(() => {
     go("card", SETTLE, { duration: 1000 });
     go("sweep", SWEEP, { duration: 800, delay: 900 });
@@ -145,6 +176,7 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
     before.current = s;
     const d = was && diffBonus(was, s);
     if (!d) return;
+    setSaid(`${s.month} bonus now ${rp(s.total)}`); // announced only once a change has settled
     const text = d.tag; // a settled change that is not an increment drops the tag at once
     setTag((t) => (text ? { text, n: (t?.n ?? 0) + 1 } : null));
     if (d.delta > 0 && d.big) {
@@ -166,7 +198,6 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
     const t = setTimeout(() => setTag(null), 4000);
     return () => clearTimeout(t);
   }, [tag]);
-  /* eslint-enable react-hooks/exhaustive-deps */
 
   const c = stepPath(s, 100, 100);
   const mon = s.month.slice(0, 3);
@@ -182,7 +213,12 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
   ).map((k) => [SOURCE_LABEL[k], bySrc.get(k) ?? 0]);
   return (
     <div className={css.box}>
-      <section ref={root} aria-label={`${s.month} bonus`} className={K.plate}>
+      <section
+        ref={root}
+        aria-label={`${s.month} bonus`}
+        className={`sentry-block ${K.plate}`}
+        data-sentry-block=""
+      >
         <div aria-hidden className={K.stage}>
           <div data-fx="card" className={K.card}>
             <i data-fx="sweep" className={K.sweep} />
@@ -203,7 +239,7 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
           </div>
           <p className="sr-only">{rp(s.total)}</p>
           <div aria-live="polite" className="sr-only">
-            {s.month} bonus now {rp(s.total)}
+            {said}
           </div>
           {/* a reserved single-line slot: hidden, never absent, so a tag never moves the plate */}
           <div
@@ -287,7 +323,13 @@ function HeroReader({ identity, member }: ReaderProps) {
           "person" in res.data
             ? res.data.viewer_team_member_id
             : me.team_member_id;
-        const bound = acceptResponse(res, identity, owner);
+        // the answer must have the shape that was asked for, and name its owner
+        const shaped = "person" in res.data === Boolean(id);
+        const bound =
+          shaped &&
+          typeof owner === "string" &&
+          owner !== "" &&
+          acceptResponse(res, identity, owner);
         if (
           bound &&
           me.team_member_id === (id ?? me.team_member_id) &&
@@ -298,7 +340,11 @@ function HeroReader({ identity, member }: ReaderProps) {
           next = {
             kind: "ready",
             summary,
-            name: id ? (me.card.full_name ?? member?.name ?? null) : null,
+            name: id
+              ? me.card.full_name?.trim() ||
+                member?.name?.trim() ||
+                "Unnamed member"
+              : null,
           };
         }
       } catch (err) {
@@ -326,7 +372,11 @@ function HeroReader({ identity, member }: ReaderProps) {
   if (slot.kind === "loading")
     return (
       <div className={css.box}>
-        <div aria-hidden className={`${css.plate} ${B} rounded-lg`} />
+        <div
+          aria-hidden
+          className={`sentry-block ${css.plate} ${B} rounded-lg`}
+          data-sentry-block=""
+        />
       </div>
     );
   return <BonusHeroPlate summary={slot.summary} name={slot.name} />;

@@ -21,10 +21,15 @@ const bonus = (id: number, amount_idr: number, code = "VISA"): Bonus => ({
   status: "approved",
   amount_idr,
 });
-function overview(owner: string, bonuses: Bonus[], on_payroll = true) {
+function overview(
+  owner: string,
+  bonuses: Bonus[],
+  on_payroll = true,
+  full_name = "Made Contoh",
+) {
   return {
     team_member_id: owner,
-    card: { full_name: "Made Contoh", is_active: true, on_payroll },
+    card: { full_name, is_active: true, on_payroll },
     bonuses,
   } as unknown as MyHrOverview;
 }
@@ -179,6 +184,133 @@ describe("BonusHero", () => {
     );
   });
 
+  it("keeps the live region empty on mount and fills it only after a settled change", async () => {
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    const { container } = render(<BonusHero />);
+    await waitFor(() =>
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0),
+    );
+    const live = container.querySelector('[aria-live="polite"]');
+    expect(live).toHaveTextContent("");
+    expect(screen.queryByText(/bonus now/)).toBeNull();
+    reply = () => ({
+      status: 200,
+      body: overview("m1", [bonus(1, 500_000), bonus(2, 100_000)]),
+    });
+    await reload();
+    await waitFor(() =>
+      expect(screen.getByText(/bonus now Rp 600\.000/)).toBeInTheDocument(),
+    );
+  });
+
+  it("marks the plate and its skeleton as protected HR regions", async () => {
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    const { container } = render(<BonusHero />);
+    const mark = '.sentry-block[data-sentry-block=""]';
+    expect(container.querySelector(mark)).not.toBeNull(); // the skeleton
+    await waitFor(() =>
+      expect(container.querySelector("section")).not.toBeNull(),
+    );
+    expect(container.querySelector(`section${mark}`)).not.toBeNull();
+  });
+
+  it("never says Your over another member's plate when the name is blank", async () => {
+    reply = () => ({
+      status: 200,
+      body: {
+        viewer_team_member_id: "m1",
+        person: overview("m2", [bonus(1, 700_000)], true, ""),
+      },
+    });
+    render(<BonusHero member={{ id: "m2", name: "Made Pilih" }} />);
+    await waitFor(() =>
+      expect(screen.getByText(/Made Pilih's .* bonus/)).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/^Your /)).toBeNull();
+  });
+
+  it("hides when a 200 omits the owner or has the wrong shape", async () => {
+    reply = () => ({
+      status: 200,
+      body: { person: overview("m2", [bonus(1, 700_000)]) },
+    });
+    const a = render(<BonusHero member={{ id: "m2", name: "Made Contoh" }} />);
+    await settle();
+    await waitFor(() => expect(paths.length).toBeGreaterThan(0));
+    await settle();
+    expect(a.container).toBeEmptyDOMElement();
+    a.unmount();
+    // self view whose payload carries no team_member_id
+    reply = () => ({
+      status: 200,
+      body: { card: { on_payroll: true }, bonuses: [bonus(1, 700_000)] },
+    });
+    const b = render(<BonusHero />);
+    await settle();
+    await waitFor(() => expect(paths.length).toBeGreaterThan(1));
+    await settle();
+    expect(b.container).toBeEmptyDOMElement();
+    // a person-shaped answer to a self read
+    reply = () => ({
+      status: 200,
+      body: { viewer_team_member_id: "m1", person: overview("m1", []) },
+    });
+    b.unmount();
+    const c = render(<BonusHero />);
+    await settle();
+    await waitFor(() => expect(paths.length).toBeGreaterThan(2));
+    await settle();
+    expect(c.container).toBeEmptyDOMElement();
+  });
+
+  it("rejects a foreign team_member_id in the self view", async () => {
+    reply = () => ({ status: 200, body: overview("m9", [bonus(1, 700_000)]) });
+    const { container } = render(<BonusHero />);
+    await settle();
+    await waitFor(() => expect(paths.length).toBeGreaterThan(0));
+    await settle();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("clears a ready plate when the identity changes", async () => {
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    const { container } = render(<BonusHero />);
+    await waitFor(() =>
+      expect(screen.getAllByText("Rp 500.000").length).toBeGreaterThan(0),
+    );
+    reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
+    localStorage.setItem("auth_token", tokenFor("m4"));
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await settle();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(screen.queryByText("Rp 500.000")).toBeNull();
+  });
+
+  it("does not keep the previous member's plate after a switch and a 503", async () => {
+    reply = (path) =>
+      path.endsWith("/people/m2/overview")
+        ? {
+            status: 200,
+            body: {
+              viewer_team_member_id: "m1",
+              person: overview("m2", [bonus(1, 700_000)]),
+            },
+          }
+        : { status: 503, body: { detail: "later" } };
+    const view = render(<BonusHero member={{ id: "m2", name: "Made Dua" }} />);
+    await waitFor(() =>
+      expect(screen.getAllByText("Rp 700.000").length).toBeGreaterThan(0),
+    );
+    view.rerender(<BonusHero member={{ id: "m3", name: "Made Tiga" }} />);
+    await settle();
+    await waitFor(() =>
+      expect(paths.some((p) => p.endsWith("/m3/overview"))).toBe(true),
+    );
+    await settle();
+    expect(screen.queryByText("Rp 700.000")).toBeNull();
+    expect(screen.queryByText(/Made Dua/)).toBeNull();
+  });
+
   it("keeps the ready plate through a transient failure and hides on a refusal", async () => {
     reply = () => ({ status: 200, body: overview("m1", [bonus(1, 500_000)]) });
     const { container } = render(<BonusHero />);
@@ -242,6 +374,47 @@ describe("BonusHeroPlate digits", () => {
     expect(css).toMatch(
       /\.digit > span \{[^}]*transition: transform 0\.6s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/,
     );
+  });
+});
+
+describe("BonusHeroPlate animations", () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  afterEach(() => {
+    delete proto.animate;
+    vi.unstubAllGlobals();
+  });
+
+  it("cancels every running animation on unmount", () => {
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    proto.animate = animate;
+    const s = summarizeBonuses([bonus(1, 1_850_000)], Date.now());
+    const { unmount } = render(<BonusHeroPlate summary={s} />);
+    expect(animate).toHaveBeenCalled();
+    const started = animate.mock.calls.length;
+    unmount();
+    expect(cancel).toHaveBeenCalledTimes(started);
+  });
+
+  it("cancels running animations when reduced motion turns on", () => {
+    const cancel = vi.fn();
+    proto.animate = vi.fn(() => ({ cancel }));
+    let fire: () => void = () => {};
+    const mq = {
+      matches: false,
+      addEventListener: (_: string, f: () => void) => (fire = f),
+      removeEventListener: vi.fn(),
+    };
+    vi.stubGlobal("matchMedia", () => mq);
+    const s = summarizeBonuses([bonus(1, 1_850_000)], Date.now());
+    const { container, unmount } = render(<BonusHeroPlate summary={s} />);
+    expect(cancel).not.toHaveBeenCalled();
+    mq.matches = true;
+    act(() => fire());
+    expect(cancel).toHaveBeenCalled();
+    expect(container.querySelectorAll('[style*="transform"]')).toHaveLength(0);
+    unmount();
+    expect(mq.removeEventListener).toHaveBeenCalled();
   });
 });
 

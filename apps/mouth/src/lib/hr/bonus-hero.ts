@@ -76,7 +76,7 @@ export function summarizeBonuses(
     approved: cur?.approved_unpaid_idr ?? 0,
     pending: cur?.pending_idr ?? 0,
     paid: rows
-      .filter((r) => r.status.toLowerCase() === "paid")
+      .filter((r) => (r.status ?? "").toLowerCase() === "paid")
       .reduce((s, r) => s + r.amount_idr, 0),
     sources: (cur?.sources ?? []).map((g) => ({
       source: g.source,
@@ -114,6 +114,7 @@ export function instantDigits(from: number, to: number) {
 
 /** What changed between two server answers; null when the total did not move. */
 export function diffBonus(a: BonusSummary, b: BonusSummary) {
+  if (a.month !== b.month || a.year !== b.year) return null; // a rollover is not a change
   const delta = b.total - a.total;
   if (delta === 0) return null;
   const known = new Set(a.rows.map((r) => r.id));

@@ -38,6 +38,7 @@ describe("summarizeBonuses", () => {
         row(1, "2026-12-02T01:00:00Z", 100_000),
         row(2, "2026-12-02T01:00:00Z", 70_000, "rejected"),
         row(3, "2026-12-02T01:00:00Z", 30_000, "cancelled"),
+        row(4, "2026-12-02T01:00:00Z", 20_000, "reversed"),
       ],
       NOW,
     );
@@ -139,6 +140,19 @@ describe("diffBonus", () => {
       row(3, "2026-12-02T01:00:00Z", 50_000, "rejected"),
     ]);
     expect(diffBonus(base, up)?.tag).toBe("+Rp 80.000 · Deliveries");
+    // a positive net that the new row alone does not explain: 180.000 added, 100.000 rejected
+    const net = next([
+      row(1, "2026-12-01T01:00:00Z", 100_000, "rejected"),
+      row(2, "2026-12-04T01:00:00Z", 180_000),
+    ]);
+    expect(diffBonus(base, net)?.tag).toBe("+Rp 80.000 · net of changes");
+  });
+
+  it("does not diff across a month rollover", () => {
+    const jan = summarizeBonuses([], Date.UTC(2027, 0, 5));
+    expect(diffBonus(base, jan)).toBeNull();
+    const nextYearSameMonth = { ...base, year: base.year + 1, total: 1 };
+    expect(diffBonus(base, nextYearSameMonth)).toBeNull();
   });
 
   it("keeps a small rise quiet and a decrease tagless", () => {
