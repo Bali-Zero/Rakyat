@@ -312,6 +312,42 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     expect(screen.getByText("ROW IGNORED 5")).toBeInTheDocument();
   });
 
+  it("the chevron shows closed, turns on one tap and back on the next", () => {
+    held();
+    render(<LinkedIgnoredSection {...props} />);
+    const chevron = () => within(header()).getByTestId("linked-ignored-chevron");
+    expect(chevron()).toHaveAttribute("aria-hidden", "true");
+    expect(chevron()).not.toHaveClass("rotate-180");
+    fireEvent.click(header());
+    expect(chevron()).toHaveClass("rotate-180");
+    fireEvent.click(header());
+    expect(chevron()).not.toHaveClass("rotate-180");
+  });
+
+  it("the chevron adds nothing to the header's name or description", async () => {
+    const calls = held();
+    render(<LinkedIgnoredSection {...props} />);
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([ignoredRow(5, "bank fee")]);
+    });
+    expect(header()).toHaveAccessibleName("Linked and ignored");
+    expect(header()).toHaveAccessibleDescription("1 ignored");
+  });
+
+  it("with no ignored row the name is the same and there is no description", async () => {
+    const calls = held();
+    render(<LinkedIgnoredSection {...props} />);
+    await waitFor(() => expect(calls.length).toBe(2));
+    await act(async () => {
+      calls[0].resolve([]);
+      calls[1].resolve([]);
+    });
+    expect(header()).toHaveAccessibleName("Linked and ignored");
+    expect(header()).not.toHaveAccessibleDescription();
+  });
+
   it("an open list stays open when a refresh brings no ignored row, and a closed one stays closed when a refresh brings one", async () => {
     const calls = held();
     const { rerender } = render(<LinkedIgnoredSection {...props} />);
