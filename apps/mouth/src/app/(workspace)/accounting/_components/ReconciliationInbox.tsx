@@ -22,7 +22,12 @@ import { AgentChannelView } from "./AgentChannelView";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
 import { useAgentChannel } from "./useAgentChannel";
 import { useSetAsideLabel } from "./useSetAsideLabel";
-import { accountingMessage, HISTORICAL_LABEL } from "./accountingMessages";
+import {
+  accountingMessage,
+  HISTORICAL_LABEL,
+  TRANSFER_REOPENED,
+  UNDO_FAILED,
+} from "./accountingMessages";
 import { useUndoToast } from "./useUndoToast";
 import {
   answerKey,
@@ -195,13 +200,13 @@ export function ReconciliationInbox({
     lock.runWrite(async () => {
       try {
         await accountingApi.reopenTransaction(txnId);
-        success("Transfer put back");
+        success(TRANSFER_REOPENED);
         setVersion((v) => v + 1);
         // Only a link attached money to an invoice: reopening it gives the invoice room again.
         if (linked) candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
-        error("Could not put it back", accountingMessage(err));
+        error(UNDO_FAILED, accountingMessage(err));
         logger.error(
           `accounting put back failed txn=${txnId}`,
           {},
@@ -496,7 +501,7 @@ export function ReconciliationInbox({
       } catch (err) {
         const detail = accountingMessage(err);
         setUndoError({ txnId, message: detail });
-        error("Undo failed", detail);
+        error(UNDO_FAILED, detail);
         logger.error(`accounting undo failed txn=${txnId}`, {}, err as Error);
       }
     });

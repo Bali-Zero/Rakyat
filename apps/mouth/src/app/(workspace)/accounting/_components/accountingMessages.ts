@@ -4,13 +4,18 @@
  */
 
 export const IGNORE_NOTE =
-  "Moves no money and marks no invoice. It leaves your to-do list with this label. You can put it back from Done today › Linked and ignored.";
+  "Moves no money and marks no invoice. It leaves your to-do list with this label. You can undo it from Done today › Linked and ignored.";
 
-export const SET_ASIDE_NOTE =
-  "For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can put it back from Done today › Linked and ignored.";
+/** A set-aside transfer is listed in the agent's own tab and nowhere else: the tab is named by its label. */
+export const setAsideNote = (label: string) =>
+  `For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can undo it from the ${label} tab.`;
 
 export const LINK_NOTE =
-  "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can reopen it later.";
+  "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can undo the link from Done today › Linked and ignored; a case that has started stays started.";
+
+/** A linked or ignored transfer taken back to the inbox: the same two sentences wherever its Undo is pressed. */
+export const TRANSFER_REOPENED = "Transfer reopened";
+export const UNDO_FAILED = "Undo failed";
 
 export const CONFIRM_EMAIL_NOTE =
   "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
@@ -120,7 +125,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
   ],
   [
     /has confirmations: undo its confirmations first/i,
-    "Payments were confirmed on this transfer. Undo those first (Done today), then reopen it.",
+    "Payments were confirmed on this transfer. Undo those first (Done today), then try again.",
   ],
   // confirm / link
   [

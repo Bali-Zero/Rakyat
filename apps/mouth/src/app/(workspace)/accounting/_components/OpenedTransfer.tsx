@@ -18,7 +18,7 @@ import {
   accountingMessage,
   IGNORE_NOTE,
   LINK_NOTE,
-  SET_ASIDE_NOTE,
+  setAsideNote,
 } from "./accountingMessages";
 import { plainTransferReason } from "./plainTransferReason";
 import {
@@ -761,8 +761,8 @@ export function OpenedTransfer({
           className="text-sm text-[var(--cc-tx-2)] md:text-right"
         >
           {formOpen ? (
-            setAside ? (
-              SET_ASIDE_NOTE
+            setAside && setAsideLabel ? (
+              setAsideNote(setAsideLabel)
             ) : (
               IGNORE_NOTE
             )

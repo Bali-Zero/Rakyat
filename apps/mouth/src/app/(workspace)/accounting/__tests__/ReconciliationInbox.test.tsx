@@ -197,6 +197,11 @@ const openTransfer = async (situation: string, text: string) => {
   fireEvent.click(button);
   await waitFor(() => expect(button).toHaveAttribute("aria-current", "true"));
 };
+/** The Undo buttons of the rows of Linked and ignored, never Done today's own Undo. */
+const linkedUndos = async () =>
+  (await screen.findAllByTestId(/^linked-row-/)).map((row) =>
+    within(row).getByRole("button", { name: "Undo" }),
+  );
 const chooseTable = async () => {
   await screen.findByRole("button", { name: "Choose a different invoice" });
   fireEvent.click(screen.getByRole("button", { name: "Choose a different invoice" }));
@@ -582,12 +587,29 @@ describe("ported reconciliation contract", () => {
               ]
             : [],
     );
+    // A payment confirmed today has its own Undo, earlier on the tab than the rows below.
+    api.getDoneToday.mockResolvedValue({
+      ...done,
+      items: [
+        {
+          txn_id: 5,
+          action: "confirmed" as const,
+          done_at: "2026-01-05T10:00:00+08:00",
+          txn_date: "2026-01-05",
+          amount_idr: 4000000,
+          description: "TRF CONTOH DUA",
+          invoice_number: "INV-000000-00002",
+          client_name: "PT CONTOH DUA",
+        },
+      ],
+    } as never);
     const onConfirmed = renderInbox();
     await ready();
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     await screen.findAllByText("ROW IGNORED");
-    const [reopen] = await screen.findAllByRole("button", { name: "Undo" });
+    const [reopen] = await linkedUndos();
+    expect(screen.getAllByRole("button", { name: "Undo" })[0]).not.toBe(reopen);
     expect(api.reopenTransaction).not.toHaveBeenCalled();
     const before = api.getBankTransactions.mock.calls.length;
     fireEvent.click(reopen);
@@ -633,7 +655,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     await screen.findAllByText("ROW LINKED");
-    const reopen = await screen.findAllByRole("button", { name: "Undo" });
+    const reopen = await linkedUndos();
     fireEvent.click(reopen[0]);
     fireEvent.click(reopen[0]);
     expect(api.reopenTransaction).toHaveBeenCalledTimes(1);
@@ -956,9 +978,7 @@ describe("ported reconciliation contract", () => {
     expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
-    const reopen = (
-      await screen.findAllByRole("button", { name: "Undo" })
-    )[0];
+    const reopen = (await linkedUndos())[0];
     expect(reopen).toBeDisabled();
     fireEvent.click(reopen);
     expect(api.reopenTransaction).not.toHaveBeenCalled();
@@ -982,9 +1002,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(await linkButton());
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
-    const reopen = (
-      await screen.findAllByRole("button", { name: "Undo" })
-    )[0];
+    const reopen = (await linkedUndos())[0];
     expect(reopen).toBeDisabled();
     fireEvent.click(reopen);
     expect(api.reopenTransaction).not.toHaveBeenCalled();
@@ -1005,9 +1023,7 @@ describe("ported reconciliation contract", () => {
     await openTransfer("link", "ROW RECORDED");
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
-    fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Undo" }))[0],
-    );
+    fireEvent.click((await linkedUndos())[0]);
     fireEvent.click(tab("todo"));
     const link = await screen.findByRole("button", {
       name: "Link payment",
@@ -1176,9 +1192,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(ignore);
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
-    const reopen = (
-      await screen.findAllByRole("button", { name: "Undo" })
-    )[0];
+    const reopen = (await linkedUndos())[0];
     expect(reopen).toBeDisabled();
     fireEvent.click(reopen);
     expect(api.confirm).not.toHaveBeenCalled();
@@ -2955,6 +2969,7 @@ describe("plain words before and after every action", () => {
     expect(lastSlip()).toMatchObject({ title: "Linked", action: { label: "Undo" } });
     await act(async () => lastSlip().action.onClick());
     expect(api.reopenTransaction).toHaveBeenCalledWith(2);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Transfer reopened"));
   });
 
   it("after an ignore the toast offers Undo and it calls reopen-transaction", async () => {
@@ -2966,6 +2981,26 @@ describe("plain words before and after every action", () => {
     expect(lastSlip()).toMatchObject({ title: "Ignored", action: { label: "Undo" } });
     await act(async () => lastSlip().action.onClick());
     expect(api.reopenTransaction).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Transfer reopened"));
+  });
+
+  it("an Undo from the toast that is refused says so in the words of the row's Undo", async () => {
+    api.reopenTransaction.mockRejectedValueOnce(
+      new Error("bank transaction 1 has confirmations: undo its confirmations first"),
+    );
+    renderInbox();
+    await ready();
+    fireEvent.change(await openIgnore(), { target: { value: "bank interest" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(toast.toast).toHaveBeenCalled());
+    await act(async () => lastSlip().action.onClick());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Undo failed",
+        "Payments were confirmed on this transfer. Undo those first (Done today), then try again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalledWith("Transfer reopened");
   });
 
   it("a link refused with money already on the invoice says how much, an older backend keeps today's sentence", async () => {
@@ -3138,6 +3173,17 @@ describe("set aside for the agent", () => {
     const form = screen.getByTestId("cc-ignore-form");
     expect(within(form).getByRole("radio", { name: "Money of AGENT's clients" })).toBe(instead);
     expect(screen.getByRole("button",{name:"Save"})).toBeDisabled();
+  });
+
+  it("the set-aside form says where its Undo is: the agent's tab, named by its label", async () => {
+    withLabel();
+    renderInbox();
+    await ready();
+    fireEvent.click(await setAsideButton());
+    const note = screen.getByTestId("cc-note");
+    expect(note).toHaveTextContent("You can undo it from the AGENT tab.");
+    expect(note).not.toHaveTextContent("Linked and ignored");
+    expect(screen.getByRole("tab", { name: /AGENT/ })).toBeInTheDocument();
   });
 
   it("sends the fixed agent reason for the opened transfer", async () => {
