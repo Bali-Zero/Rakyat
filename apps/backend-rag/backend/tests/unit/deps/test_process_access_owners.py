@@ -65,3 +65,13 @@ async def test_given_owners_do_not_bypass_id_bound(practice_id: int) -> None:
         assert exc.value.detail == "Practice not found"
         read.assert_not_awaited()
     conn.fetchval.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_owners_cannot_be_given_positionally() -> None:
+    conn = Conn()
+    with patch.object(process_access, "process_assignees", new_callable=AsyncMock) as read:
+        with pytest.raises(TypeError):
+            await process_access.require_visible_process(conn, 7, USER, None)
+        read.assert_not_awaited()
+    conn.fetchval.assert_not_awaited()

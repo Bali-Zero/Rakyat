@@ -337,3 +337,166 @@ def test_a_reason_with_a_nul_character_is_422_and_nothing_runs(world: World, rea
     response = world.call("put", {"state": "later", "reason": reason})
     assert response.status_code == 422
     assert not world.services_called
+
+
+@pytest.fixture
+def no_global_admins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.utils import crm_utils
+
+    monkeypatch.setattr(crm_utils, "_settings_admin_emails", lambda: frozenset())
+
+
+@pytest.mark.asyncio
+async def test_locked_with_owners_reads_once_and_yields_the_checked_scope(no_global_admins) -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = _user("zz-caller@example.test")
+    row = {"id": 7, "created_by": caller["email"], "assigned_to": None}
+    conn.fetchrow = AsyncMock(return_value=row)
+    reader = AsyncMock(side_effect=[["zz-first@example.test"], ["zz-second@example.test"]])
+    check = AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(crm_practices, "require_visible_process", check),
+    ):
+        async with crm_practices._practice_locked_with_owners(
+            conn, 7, caller, caller, DENIAL
+        ) as got:
+            assert got == (row, ["zz-first@example.test"])
+    reader.assert_awaited_once_with(conn, caller)
+    check.assert_awaited_once_with(conn, 7, caller, owners=["zz-first@example.test"])
+
+
+@pytest.mark.asyncio
+async def test_locked_with_owners_missing_before_reads() -> None:
+    from fastapi import HTTPException
+
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    conn.exists = False
+    user = _user("zz-caller@example.test")
+    reader, check = AsyncMock(), AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(crm_practices, "require_visible_process", check),
+        pytest.raises(HTTPException) as exc,
+    ):
+        async with crm_practices._practice_locked_with_owners(conn, 7, user, user, DENIAL):
+            pytest.fail("missing practice entered block")
+    assert exc.value.status_code == 404
+    reader.assert_not_awaited()
+    check.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_locked_with_owners_uses_session_for_visibility_caller_for_ownership(
+    no_global_admins,
+) -> None:
+    from fastapi import HTTPException
+
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = _user("zz-caller@example.test")
+    session = _user("zz-session@example.test")
+    row = {"id": 7, "created_by": caller["email"], "assigned_to": None}
+    conn.fetchrow = AsyncMock(return_value=row)
+    reader = AsyncMock(return_value=["zz-first@example.test"])
+    check = AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(crm_practices, "require_visible_process", check),
+    ):
+        async with crm_practices._practice_locked_with_owners(conn, 7, caller, session, DENIAL):
+            pass
+        reader.assert_awaited_once_with(conn, session)
+        check.assert_awaited_once_with(conn, 7, session, owners=["zz-first@example.test"])
+        with pytest.raises(HTTPException) as exc:
+            async with crm_practices._practice_locked_with_owners(conn, 7, session, caller, DENIAL):
+                pytest.fail("non-owner entered block")
+        assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_locked_for_write_yields_row_and_reads_once(no_global_admins) -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = _user("zz-caller@example.test")
+    row = {"id": 7, "created_by": caller["email"], "assigned_to": None}
+    conn.fetchrow = AsyncMock(return_value=row)
+    reader = AsyncMock(return_value=None)
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(crm_practices, "require_visible_process", AsyncMock()),
+    ):
+        async with crm_practices._practice_locked_for_write(conn, 7, caller, caller, DENIAL) as got:
+            assert got is row
+    reader.assert_awaited_once_with(conn, caller)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", METHODS)
+async def test_decision_reads_assignees_once_for_viewer(method, no_global_admins) -> None:
+    from backend.app.deps import process_access
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = _user("zz-caller@example.test")
+    conn.fetchrow = AsyncMock(
+        return_value={"id": 7, "created_by": caller["email"], "assigned_to": None}
+    )
+    reader = AsyncMock(side_effect=[["zz-first@example.test"], ["zz-second@example.test"]])
+    service = AsyncMock(return_value=READ)
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(process_access, "process_assignees", reader),
+        patch.object(crm_practices, "decide_link", AsyncMock()),
+        patch.object(crm_practices, "clear_decision", AsyncMock()),
+        patch.object(crm_practices, "leads_to_for_practice", service),
+    ):
+        if method == "put":
+            await crm_practices.put_practice_link_decision(
+                7, 3, crm_practices.LinkDecision(state="later"), caller, caller, FakePool(conn)
+            )
+        else:
+            await crm_practices.delete_practice_link_decision(7, 3, caller, caller, FakePool(conn))
+    reader.assert_awaited_once_with(conn, caller)
+    assert service.await_args.kwargs["viewer"].owners == ["zz-first@example.test"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", METHODS)
+async def test_decision_reads_as_session_but_acts_as_caller(method, no_global_admins) -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = _user("zz-caller@example.test")
+    session = _user("zz-session@example.test")
+    conn.fetchrow = AsyncMock(
+        return_value={"id": 7, "created_by": caller["email"], "assigned_to": None}
+    )
+    reader = AsyncMock(return_value=[session["email"]])
+    service = AsyncMock(return_value=READ)
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(crm_practices, "require_visible_process", AsyncMock()),
+        patch.object(crm_practices, "decide_link", AsyncMock()),
+        patch.object(crm_practices, "clear_decision", AsyncMock()),
+        patch.object(crm_practices, "leads_to_for_practice", service),
+    ):
+        if method == "put":
+            await crm_practices.put_practice_link_decision(
+                7, 3, crm_practices.LinkDecision(state="later"), caller, session, FakePool(conn)
+            )
+        else:
+            await crm_practices.delete_practice_link_decision(7, 3, caller, session, FakePool(conn))
+    reader.assert_awaited_once_with(conn, session)
+    viewer = service.await_args.kwargs["viewer"]
+    can_act = service.await_args.kwargs["can_act"]
+    assert viewer.can_change(caller["email"], None) is True
+    assert viewer.can_change(session["email"], None) is False
+    assert can_act(caller["email"], None) is True
+    assert can_act(session["email"], None) is False

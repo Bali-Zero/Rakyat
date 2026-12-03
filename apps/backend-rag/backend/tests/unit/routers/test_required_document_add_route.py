@@ -223,7 +223,7 @@ def test_the_visibility_is_asked_again_on_the_same_connection_with_the_session_u
 ) -> None:
     seen: list[tuple[Any, int, dict]] = []
 
-    async def spy(conn: Any, practice_id: int, user: dict) -> None:
+    async def spy(conn: Any, practice_id: int, user: dict, *, owners: Any) -> None:
         seen.append((conn, practice_id, user))
         world.conn.events.append("recheck")
 
@@ -239,7 +239,7 @@ def test_the_visibility_is_asked_again_on_the_same_connection_with_the_session_u
 
 
 def test_a_404_from_the_recheck_under_the_lock_stops_before_any_write(world: World) -> None:
-    async def gone(conn: Any, practice_id: int, user: dict) -> None:
+    async def gone(conn: Any, practice_id: int, user: dict, *, owners: Any) -> None:
         world.conn.events.append("recheck")
         raise HTTPException(404, "Practice not found")
 

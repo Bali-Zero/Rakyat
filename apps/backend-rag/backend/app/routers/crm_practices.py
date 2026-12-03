@@ -329,18 +329,20 @@ def _deny_practice_mutation(practice_id: int, current_user: dict[str, Any], deta
 
 
 @asynccontextmanager
-async def _practice_locked_for_write(
+async def _practice_locked_with_owners(
     conn: asyncpg.Connection,
     practice_id: int,
     current_user: dict[str, Any],
     session_user: dict[str, Any],
     denial_message: str,
-) -> AsyncIterator[asyncpg.Record]:
+) -> AsyncIterator[tuple[asyncpg.Record, list[str] | None]]:
     """One transaction in which the practice is locked BEFORE access is decided.
 
     Visibility and ownership are read on the locked row, so a reassignment committed while the
     request waited for the lock is seen. Yields the locked row; leaving the block commits, an
     exception inside rolls back. Anything that is not a database write belongs after the block.
+    Also yields the caller's assignees as used by the visibility check, for a caller building a
+    viewer in the same transaction.
     """
     async with conn.transaction():
         practice = await conn.fetchrow(
@@ -350,13 +352,29 @@ async def _practice_locked_for_write(
         if not practice:
             raise HTTPException(status_code=404, detail="Practice not found")
 
-        await require_visible_process(conn, practice_id, session_user)
+        owners = await process_assignees(conn, session_user)
+        await require_visible_process(conn, practice_id, session_user, owners=owners)
 
         user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
             current_user, practice.get("created_by"), practice.get("assigned_to")
         )
         if not user_is_admin and not (created_by_match or assigned_to_match):
             _deny_practice_mutation(practice_id, current_user, denial_message)
+        yield practice, owners
+
+
+@asynccontextmanager
+async def _practice_locked_for_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    denial_message: str,
+) -> AsyncIterator[asyncpg.Record]:
+    """The same block for a caller that needs only the locked row."""
+    async with _practice_locked_with_owners(
+        conn, practice_id, current_user, session_user, denial_message
+    ) as (practice, _owners):
         yield practice
 
 
@@ -4023,9 +4041,9 @@ async def put_practice_link_decision(
     read, computed in the same transaction."""
     try:
         async with db_pool.acquire() as conn:
-            async with _practice_locked_for_write(
+            async with _practice_locked_with_owners(
                 conn, practice_id, current_user, session_user, DECISION_DENIAL
-            ):
+            ) as (_practice, owners):
                 try:
                     await decide_link(
                         conn,
@@ -4048,7 +4066,7 @@ async def put_practice_link_decision(
                     conn,
                     practice_id,
                     can_act=_may_decide_on(current_user),
-                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                    viewer=_case_viewer(owners, current_user),
                 )
     except HTTPException:
         raise
@@ -4071,15 +4089,15 @@ async def delete_practice_link_decision(
     or for a link that is no longer listed. Answers with the read."""
     try:
         async with db_pool.acquire() as conn:
-            async with _practice_locked_for_write(
+            async with _practice_locked_with_owners(
                 conn, practice_id, current_user, session_user, DECISION_DENIAL
-            ):
+            ) as (_practice, owners):
                 await clear_decision(conn, practice_id, link_id)
                 return await leads_to_for_practice(
                     conn,
                     practice_id,
                     can_act=_may_decide_on(current_user),
-                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                    viewer=_case_viewer(owners, current_user),
                 )
     except HTTPException:
         raise
