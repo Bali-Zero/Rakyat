@@ -23,6 +23,11 @@ import {
   clientIdFromPath,
   prefetchClientDetail,
 } from "./clients/[id]/prefetch";
+import {
+  dashboardIdentity,
+  isDashboardPath,
+  prefetchDashboard,
+} from "./dashboard/prefetch";
 
 /**
  * R19 typefaces for the whole kita workspace. The faces are declared once in
@@ -212,10 +217,26 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   }, []);
 
   // Route data that does not depend on the gate's answer, started once auth
-  // is known (see clients/[id]/prefetch.ts). A no-op on every other route.
+  // is known (see clients/[id]/prefetch.ts, dashboard/prefetch.ts). A no-op on
+  // every other route. It is only a head start: a failure here must never be
+  // mistaken for an auth failure (the caller's catch sends to login), so it is
+  // logged and the page's own queries fetch as they always did.
   const startRouteData = () => {
-    const clientId = clientIdFromPath(window.location.pathname);
-    if (clientId) prefetchClientDetail(queryClient, clientId);
+    try {
+      const pathname = window.location.pathname;
+      const clientId = clientIdFromPath(pathname);
+      if (clientId) {
+        prefetchClientDetail(queryClient, clientId);
+      } else if (isDashboardPath(pathname)) {
+        prefetchDashboard(queryClient, dashboardIdentity(api.getUserProfile()));
+      }
+    } catch (error) {
+      logger.warn("Early route data failed to start", {
+        component: "WorkspaceLayout",
+        action: "startRouteData",
+        metadata: { error: String(error) },
+      });
+    }
   };
 
   // Check authentication and load data — at mount, with no timer in front.

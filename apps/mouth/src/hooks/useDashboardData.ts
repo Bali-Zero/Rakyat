@@ -32,15 +32,16 @@ export function removeDashboardQueries(queryClient: QueryClient): void {
   });
 }
 
-export function useDashboardData(identity: string) {
-  const {
-    data,
-    isLoading: loading,
-    error,
-    refetch,
-  } = useQuery<DashboardData>({
+/**
+ * The summary query as one value, read by both `useDashboardData` and the
+ * workspace layout's early start (`dashboard/prefetch.ts`). Sharing it is what
+ * makes the early request and the page's own useQuery the SAME cache entry:
+ * a second copy of the key or the fetcher would silently fetch twice.
+ */
+export function dashboardQueryOptions(identity: string) {
+  return {
     queryKey: dashboardQueryKey(identity),
-    queryFn: async () => {
+    queryFn: async (): Promise<DashboardData> => {
       try {
         const result = await dashboardApi.getDashboardSummary();
         return result;
@@ -112,8 +113,19 @@ export function useDashboardData(identity: string) {
       }
     },
     staleTime: 30_000, // Cache for 30 seconds
-    refetchInterval: 60_000, // Auto-refresh every minute
     retry: 2, // Retry failed requests 2 times
+  };
+}
+
+export function useDashboardData(identity: string) {
+  const {
+    data,
+    isLoading: loading,
+    error,
+    refetch,
+  } = useQuery<DashboardData>({
+    ...dashboardQueryOptions(identity),
+    refetchInterval: 60_000, // Auto-refresh every minute
     enabled: Boolean(identity),
   });
 
