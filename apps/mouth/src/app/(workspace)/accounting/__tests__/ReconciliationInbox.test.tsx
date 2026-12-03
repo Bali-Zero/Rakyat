@@ -2985,9 +2985,8 @@ describe("plain words before and after every action", () => {
   });
 
   it("an Undo from the toast that is refused says so in the words of the row's Undo", async () => {
-    api.reopenTransaction.mockRejectedValueOnce(
-      new Error("bank transaction 1 has confirmations: undo its confirmations first"),
-    );
+    // The refusal reopen can give: another tab already took the transfer back.
+    api.reopenTransaction.mockRejectedValueOnce(new Error("bank transaction 1 is not manual or ignored"));
     renderInbox();
     await ready();
     fireEvent.change(await openIgnore(), { target: { value: "bank interest" } });
@@ -2997,7 +2996,7 @@ describe("plain words before and after every action", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Undo failed",
-        "Payments were confirmed on this transfer. Undo those first (Done today), then try again.",
+        "This transfer is already back in the inbox. Reload the page to see it.",
       ),
     );
     expect(toast.success).not.toHaveBeenCalledWith("Transfer reopened");

@@ -310,8 +310,14 @@ describe("the way back is named as the page names it", () => {
 
   it("a transfer with confirmations says to undo those first, then try again", () => {
     expect(accountingMessage(new Error(HAS_CONFIRMATIONS))).toBe(
-      "Payments were confirmed on this transfer. Undo those first (Done today), then try again.",
+      "Payments were confirmed on this transfer. Undo those first, then try again: today's are in Done today; an earlier day's can't be undone here. Ask Zero.",
     );
+  });
+
+  it("an earlier day's confirmation is not sent to Done today, which lists today only", () => {
+    const sentence = accountingMessage(new Error(HAS_CONFIRMATIONS));
+    expect(sentence).not.toMatch(/Undo those first \(Done today\)/);
+    expect(sentence).toContain("an earlier day's can't be undone here");
   });
 
   it("no sentence asks for a control the page no longer has", () => {

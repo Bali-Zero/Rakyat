@@ -13,7 +13,7 @@ export const setAsideNote = (label: string) =>
 export const LINK_NOTE =
   "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can undo the link from Done today › Linked and ignored; a case that has started stays started.";
 
-/** A linked or ignored transfer taken back to the inbox: the same two sentences wherever its Undo is pressed. */
+/** After an Undo: a linked, ignored or set-aside transfer taken back to the inbox says TRANSFER_REOPENED; any refused Undo, a confirmation's included, is titled UNDO_FAILED. */
 export const TRANSFER_REOPENED = "Transfer reopened";
 export const UNDO_FAILED = "Undo failed";
 
@@ -125,7 +125,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
   ],
   [
     /has confirmations: undo its confirmations first/i,
-    "Payments were confirmed on this transfer. Undo those first (Done today), then try again.",
+    `Payments were confirmed on this transfer. Undo those first, then try again: today's are in Done today; an earlier day's can't be undone here. ${ASK_ZERO}`,
   ],
   // confirm / link
   [
