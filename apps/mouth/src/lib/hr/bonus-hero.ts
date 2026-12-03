@@ -59,7 +59,7 @@ export function summarizeBonuses(
   const perDay = new Array<number>(today).fill(0);
   for (const r of rows) {
     const day = new Date(Date.parse(r.awarded_at) + WITA_MS).getUTCDate();
-    if (day <= today) perDay[day - 1] += r.amount_idr;
+    perDay[Math.min(day, today) - 1] += r.amount_idr; // a future-dated award counts from today
   }
   let run = 0;
   const done = old?.state === "paid";
@@ -97,6 +97,17 @@ export function summarizeBonuses(
           }
         : null,
   };
+}
+
+/** Places from the right whose digit would roll against the change (carry up, borrow down): they swap. */
+export function instantDigits(from: number, to: number) {
+  const [a, b] = [from, to].map((n) => String(Math.round(Math.abs(n))));
+  const out = new Set<number>();
+  for (let p = 0; p < Math.min(a.length, b.length); p++) {
+    const [x, y] = [+a[a.length - 1 - p], +b[b.length - 1 - p]];
+    if (to > from ? y < x : to < from && y > x) out.add(p);
+  }
+  return out;
 }
 
 /** What changed between two server answers; null when the total did not move. */
