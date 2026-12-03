@@ -163,3 +163,49 @@ async def test_a_name_without_a_nib_still_updates_the_name_only(pool: asyncpg.Po
 async def test_a_numeric_nib_from_the_ocr_is_stored_as_text(pool: asyncpg.Pool) -> None:
     assert (await _run(pool, None, {"nib_number": int(OCR_NIB)}))["success"] is True
     assert await _company(pool) == (OCR_NIB, "PT Synthetic Before")
+
+
+SECOND_COMPANY = 2
+
+
+async def _link_second_company(pool: asyncpg.Pool, nib: str | None = None) -> None:
+    await pool.execute(
+        "INSERT INTO companies (id, company_name, nib) VALUES ($1, 'PT Synthetic Second', $2)",
+        SECOND_COMPANY,
+        nib,
+    )
+    await pool.execute("INSERT INTO client_company_links VALUES ($1, $2)", CLIENT, SECOND_COMPANY)
+
+
+@pytest.mark.asyncio
+async def test_a_client_with_two_companies_gets_no_company_write_and_ids_only_in_the_log(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture
+) -> None:
+    # DAI-236: the NIB cannot be tied to one of two companies, so neither is written.
+    await _link_second_company(pool)
+    with caplog.at_level(logging.DEBUG):
+        assert (await _run(pool, None, dict(OCR)))["success"] is True
+    assert await _company(pool) == (None, "PT Synthetic Before")
+    second = await pool.fetchrow(
+        "SELECT nib, company_name FROM companies WHERE id = $1", SECOND_COMPANY
+    )
+    assert (second["nib"], second["company_name"]) == (None, "PT Synthetic Second")
+    assert (
+        await pool.fetchval("SELECT count(*) FROM companies WHERE updated_at > '2020-01-01'") == 0
+    )
+    skipped = [r for r in caplog.records if "NIB OCR not written to any company" in r.getMessage()]
+    assert len(skipped) == 1
+    assert skipped[0].levelno == logging.WARNING
+    assert skipped[0].args == (CLIENT, 2, DOC)
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert OCR_NIB not in logged
+    assert "PT Synthetic After" not in logged
+    # the document still keeps its OCR
+    assert await pool.fetchval("SELECT ocr_status FROM documents WHERE id = $1", DOC) == "completed"
+
+
+@pytest.mark.asyncio
+async def test_the_same_company_linked_twice_is_still_one_company(pool: asyncpg.Pool) -> None:
+    await pool.execute("INSERT INTO client_company_links VALUES ($1, $2)", CLIENT, COMPANY)
+    assert (await _run(pool, None, dict(OCR)))["success"] is True
+    assert await _company(pool) == (OCR_NIB, "PT Synthetic After")
