@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { parseClientLeadsTo } from "@/lib/types/client-leads-to";
 import type {
   Client,
   ClientCompanyLink,
@@ -129,6 +130,22 @@ export function useClientBusinessStory(
     staleTime: 2 * 60 * 1000,
     refetchOnWindowFocus: false,
     enabled: !!clientId && Number(clientId) > 0 && searchTerms.length > 0,
+  });
+}
+
+export function useClientLeadsTo(clientId: string | number) {
+  return useQuery({
+    queryKey: ["client", String(clientId), "leads-to"],
+    queryFn: async () =>
+      parseClientLeadsTo(
+        await api.get<unknown>(
+          `/api/crm/practices/leads-to/by-client/${clientId}`,
+        ),
+      ),
+    staleTime: 2 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    enabled: Number(clientId) > 0,
   });
 }
 
