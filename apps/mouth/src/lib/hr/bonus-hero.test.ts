@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { diffBonus, formatRp, stepPath, summarizeBonuses } from "./bonus-hero";
+import type { BonusRow } from "./bonus-months";
+
+// Thursday 4 Dec 2026, 11:00 WITA. Synthetic rows only.
+const NOW = Date.UTC(2026, 11, 4, 3, 0);
+const row = (
+  id: number,
+  awarded_at: string,
+  amount_idr: number,
+  status = "approved",
+  practice_type_code = "VISA",
+): BonusRow => ({ id, awarded_at, amount_idr, status, practice_type_code });
+
+describe("summarizeBonuses", () => {
+  it("cuts the month on the WITA day, not the UTC one", () => {
+    const s = summarizeBonuses(
+      [
+        row(1, "2026-11-30T23:30:00Z", 100_000), // 1 Dec 07:30 WITA
+        row(2, "2026-11-30T15:30:00Z", 40_000), // 30 Nov 23:30 WITA
+      ],
+      NOW,
+    );
+    expect(s.total).toBe(100_000);
+    expect(s.month).toBe("December");
+    expect(s.previous?.line).toContain("November");
+  });
+
+  it("never counts rejected, reversed or cancelled rows", () => {
+    const s = summarizeBonuses(
+      [
+        row(1, "2026-12-02T01:00:00Z", 100_000),
+        row(2, "2026-12-02T01:00:00Z", 70_000, "rejected"),
+        row(3, "2026-12-02T01:00:00Z", 30_000, "cancelled"),
+      ],
+      NOW,
+    );
+    expect([s.total, s.rows.length]).toEqual([100_000, 1]);
+  });
+
+  it("builds a monotone cumulative series that ends at the total", () => {
+    const s = summarizeBonuses(
+      [
+        row(1, "2026-12-01T01:00:00Z", 100_000),
+        row(2, "2026-12-03T01:00:00Z", 5_000, "pending", "editorial_x"),
+      ],
+      NOW,
+    );
+    expect(s.series).toEqual([100_000, 100_000, 105_000, 105_000]);
+    expect(s.series[s.series.length - 1]).toBe(s.total);
+    expect(s.days).toBe(31);
+    expect(stepPath(s, 320, 48).d.startsWith("M")).toBe(true);
+    expect([s.approved, s.pending]).toEqual([100_000, 5_000]);
+  });
+
+  it("states the previous month: waiting, in review, paid, none", () => {
+    const at = "2026-11-10T01:00:00Z";
+    const line = (rows: BonusRow[]) =>
+      summarizeBonuses(rows, NOW).previous?.line;
+    expect(line([row(1, at, 200_000)])).toBe(
+      "November · Rp 200.000 approved, waiting for the bonus run",
+    );
+    expect(
+      line([row(1, at, 200_000), row(2, at, 50_000, "pending")]),
+    ).toContain("(+Rp 50.000 in review)");
+    const paid = summarizeBonuses([row(1, at, 200_000, "paid")], NOW);
+    expect(paid.previous).toEqual({
+      paid: true,
+      line: "November · Rp 200.000",
+    });
+    expect(line([])).toBeUndefined();
+    // January: the previous year is not in the overview, the line is simply absent
+    expect(summarizeBonuses([], Date.UTC(2027, 0, 5)).previous).toBeNull();
+  });
+});
+
+describe("diffBonus", () => {
+  const base = summarizeBonuses([row(1, "2026-12-01T01:00:00Z", 100_000)], NOW);
+  const next = (rows: BonusRow[]) => summarizeBonuses(rows, NOW);
+
+  it("names the source of one new row, counts several", () => {
+    const one = next([
+      row(1, "2026-12-01T01:00:00Z", 100_000),
+      row(2, "2026-12-04T01:00:00Z", 100_000),
+    ]);
+    expect(diffBonus(base, one)).toEqual({
+      delta: 100_000,
+      big: true,
+      tag: "+Rp 100.000 · Deliveries",
+    });
+    const three = next([
+      row(1, "2026-12-01T01:00:00Z", 100_000),
+      row(2, "2026-12-04T01:00:00Z", 10_000),
+      row(3, "2026-12-04T01:00:00Z", 10_000),
+      row(4, "2026-12-04T01:00:00Z", 10_000),
+    ]);
+    expect(diffBonus(base, three)?.tag).toBe("+Rp 30.000 · 3 items");
+  });
+
+  it("keeps a small rise quiet and a decrease tagless", () => {
+    const small = next([
+      row(1, "2026-12-01T01:00:00Z", 100_000),
+      row(2, "2026-12-04T01:00:00Z", 5_000, "pending", "editorial_x"),
+    ]);
+    expect(diffBonus(base, small)).toMatchObject({
+      big: false,
+      tag: "+Rp 5.000 · Editorial",
+    });
+    expect(diffBonus(small, base)).toMatchObject({ delta: -5_000, tag: null });
+    expect(diffBonus(base, base)).toBeNull();
+  });
+});
+
+describe("formatRp", () => {
+  it("is whole rupiah with dots, never compact", () => {
+    expect(formatRp(1_850_000)).toBe("Rp 1.850.000");
+    expect(formatRp(1_300_000)).not.toMatch(/jt|,/);
+  });
+});

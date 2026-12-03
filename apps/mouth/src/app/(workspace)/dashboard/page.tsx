@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { BonusHero } from "@/components/hr/BonusHero";
 import { DeliveryBonusDesk } from "@/components/hr/DeliveryBonusDesk";
 import { MemberDeskPicker, useMemberDeskView } from "./MemberDeskPicker";
 import { RefreshCw } from "lucide-react";
@@ -125,6 +126,8 @@ export default function DashboardPage() {
         {canViewDesks && (
           <MemberDeskPicker selected={viewedMember} onSelect={setDeskMember} />
         )}
+
+        <BonusHero member={viewedMember ?? undefined} />
 
         <DeliveryBonusDesk member={viewedMember ?? undefined} />
 
