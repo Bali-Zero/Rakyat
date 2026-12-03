@@ -518,7 +518,7 @@ describe("ported reconciliation contract", () => {
     );
   });
 
-  it("15: linked and ignored loads with the Done view and opens by itself when it holds ignored rows", async () => {
+  it("15: linked and ignored loads with the Done view and one tap shows its rows", async () => {
     api.getBankTransactions.mockImplementation(async (options) =>
       options?.limit === 1
         ? [bank]
@@ -545,6 +545,7 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     fireEvent.click(tab("done"));
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     expect(await screen.findByText("ROW IGNORED")).toBeInTheDocument();
     await screen.findAllByText("ROW LINKED");
     await waitFor(() =>

@@ -341,7 +341,11 @@ describe("client detail cache transitions", () => {
   });
 
   it("invalidates the profile and timeline without touching other client caches", async () => {
-    const queryClient = new QueryClient();
+    // The seeded reads have no query function: with the default retries their
+    // refetch keeps the refresh pending for seven seconds.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     const profileKey = clientDetailQueryKey(7);
     const timelineKey = clientTimelineQueryKey(7);

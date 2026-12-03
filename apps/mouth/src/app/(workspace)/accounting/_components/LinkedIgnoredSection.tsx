@@ -7,7 +7,7 @@
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -39,8 +39,9 @@ export function LinkedIgnoredSection({
   onReopened: () => void;
 }) {
   const { error, success } = useToast();
-  // null: the person has not touched it yet, so it opens by itself when it holds ignored rows.
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  // Closed until the person taps it, and only a tap changes it: when it opened by itself as the
+  // rows arrived, a tap aimed at the closed header landed on an open one and closed it.
+  const [open, setOpen] = useState(false);
   const period = useAccountingPeriod();
   const [rows, setRows] = useState<BankTransaction[]>([]);
   // Status of the LATEST STARTED refresh; with no rows it picks loading / empty / failure.
@@ -86,8 +87,13 @@ export function LinkedIgnoredSection({
     void load();
   }, [version, load]);
 
-  const open =
-    userOpen ?? rows.some((row) => row.reconciled_status === "ignored");
+  // The header says how many rows are ignored, open or closed: an ignored transfer is never
+  // out of sight. The number is not part of the button's name; it is its description.
+  const ignoredCount = rows.filter(
+    (row) => row.reconciled_status === "ignored",
+  ).length;
+  const titleId = useId();
+  const countId = useId();
 
   const reopen = (id: number) =>
     exclusive(async () => {
@@ -196,10 +202,21 @@ export function LinkedIgnoredSection({
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setUserOpen(!open)}
-        className="w-full p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
+        aria-labelledby={titleId}
+        aria-describedby={ignoredCount > 0 ? countId : undefined}
+        onClick={() => setOpen((cur) => !cur)}
+        className="flex w-full flex-wrap items-baseline justify-between gap-x-3 p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
       >
-        Linked and ignored
+        <span id={titleId}>Linked and ignored</span>
+        {ignoredCount > 0 && (
+          <span
+            id={countId}
+            data-testid="ignored-count"
+            className="font-normal tabular-nums text-[var(--bz-text-2)]"
+          >
+            {`${ignoredCount} ignored`}
+          </span>
+        )}
       </button>
       {movedTo !== null && (
         <p

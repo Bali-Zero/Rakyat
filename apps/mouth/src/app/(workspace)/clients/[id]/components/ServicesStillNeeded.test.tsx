@@ -151,6 +151,46 @@ describe("ServicesStillNeeded", () => {
         (element.getAttribute("class") ?? "").replace(FOCUS, ""),
       ).not.toContain("copper");
   });
+  it("gives every button a 44px height where there is no hover", () => {
+    const data = read([
+      {
+        ...row,
+        from: [
+          { practice_id: 1, type_name: "Zz type", link_id: 2 },
+          { practice_id: 5, type_name: "Zz other", link_id: 2 },
+        ],
+        has: [
+          {
+            practice_id: 3,
+            type_name: "Zz existing",
+            completed: false,
+            company_id: null,
+            created_at: "2026-11-12",
+          },
+        ],
+      },
+    ]);
+    data.practices.push({
+      id: 9,
+      type: { code: null, name: "Zz pending" },
+      completed: false,
+      company: null,
+      unanswered: 1,
+      suggested: 0,
+    });
+    render(<ServicesStillNeeded n={1} read={data} />);
+    // Already has, two Suggested by, and the practice with a question.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(4);
+    for (const button of buttons) {
+      const classes = button.className.split(/\s+/);
+      for (const token of ["inline-flex", "min-h-11", "items-center"]) {
+        expect(classes).toContain(`[@media(hover:none)]:${token}`);
+        // The height is a finger's: with a pointer the sentence stays tight.
+        expect(classes).not.toContain(token);
+      }
+    }
+  });
   it("says the sentences of To check on no other row", () => {
     render(
       <ServicesStillNeeded
