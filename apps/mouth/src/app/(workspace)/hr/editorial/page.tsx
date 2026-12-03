@@ -10,6 +10,7 @@ import {
   editorialErrorMessage,
   getEditorialQueue,
   listEditorialEntries,
+  reopenEditorialEntry,
   reviewEditorialEntry,
   type EditorialEntry,
   type EditorialEntryList,
@@ -31,6 +32,7 @@ import { witaToday } from "../bonuses/_components/manual-bonus-form";
 import { BulkPasteDrawer, type DrawerTab } from "./_components/BulkPasteDrawer";
 import {
   EntryDecision,
+  EntryReopen,
   type EntryDecisionBody,
 } from "./_components/entry-decision";
 import { EntryDialog } from "./_components/entry-dialog";
@@ -181,6 +183,31 @@ export default function EditorialPage() {
     if (!decided) sentDecisions.mark(key, false);
   };
 
+  const reopen = async (entry: EditorialEntry) => {
+    const key = `${entry.id}:${entry.version}`;
+    setSaving((prev) => new Set(prev).add(key));
+    try {
+      const updated = await reopenEditorialEntry(entry.id, entry.version);
+      setData(
+        (prev) =>
+          prev && {
+            ...prev,
+            items: prev.items.map((i) => (i.id === updated.id ? updated : i)),
+          },
+      );
+      toast.success("Entry reopened: decide it again");
+    } catch (err) {
+      toast.error(editorialErrorMessage(err));
+    }
+    setSaving((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    await load(selectedMonth.current);
+    if (canReview) void loadQueue(selectedMonth.current);
+  };
+
   const showMonth = (publishedOn: string) => {
     const target = publishedOn.slice(0, 7);
     if (target === selectedMonth.current || !months.includes(target)) refresh();
@@ -239,6 +266,16 @@ export default function EditorialPage() {
       entry.status === "pending" &&
       entry.team_member_id !== memberId &&
       (isSaving || !sentDecisions.sent.has(key));
+    const changeable =
+      canReview &&
+      memberId !== null &&
+      entry.team_member_id !== memberId &&
+      current?.run.closed === false &&
+      (entry.status === "approved" ||
+        (entry.status === "rejected" && entry.decision === "rejected"));
+    if (changeable) {
+      return <EntryReopen entry={entry} saving={isSaving} onReopen={reopen} />;
+    }
     return decidable ? (
       <EntryDecision
         entry={entry}
