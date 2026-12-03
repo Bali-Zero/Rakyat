@@ -83,6 +83,12 @@ from backend.services.crm.document_requests import (
     notify_reviewers_after_commit,
     reopen_request,
 )
+from backend.services.crm.document_reuse import (
+    DocumentReuseRefused,
+    confirm_reuse,
+    decline_reuse,
+    reuse_proposals_for_practice,
+)
 from backend.services.crm.entity_search import (
     build_practice_search,
     escape_like,
@@ -4393,6 +4399,131 @@ async def add_document_from_card(
         raise
     except Exception as e:
         logger.error("Failed to add a card document: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+REUSE_DENIAL = "You don't have permission to change documents on this practice"
+
+
+class ReuseDecline(BaseModel):
+    """The source practice whose paper the person does not want for this slot."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_practice_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+
+
+class ReuseConfirm(ReuseDecline):
+    """The source practice and the file the person saw proposed (null when the source has none)."""
+
+    document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None
+
+
+def _reuse_http_error(refused: DocumentReuseRefused) -> HTTPException:
+    return HTTPException(
+        status_code=404 if refused.code == "practice_not_found" else 409,
+        detail={"code": refused.code, "message": refused.message},
+    )
+
+
+@router.get("/{practice_id}/reuse-proposals", dependencies=[Depends(visible_process_target)])
+async def get_reuse_proposals(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The papers already verified in the practice's case that could fill its open slots (staff).
+    A source practice the caller may not see is not a source."""
+    try:
+        async with db_pool.acquire() as conn:
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            result = await reuse_proposals_for_practice(conn, practice_id, owners)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to read document reuse proposals: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/reuse-proposals/{document_type}/confirm",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_confirm_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: ReuseConfirm = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person confirms a proposed reuse: the slot becomes verified with the same file.
+
+    The practice is locked first and the proposal is read again under the lock: one that no longer
+    names the source and the file the person saw is a 409 ``proposal_changed``. Answers with the
+    proposals read again."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await confirm_reuse(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.from_practice_id,
+                        payload.document_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to confirm document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/reuse-proposals/{document_type}/decline",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_decline_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: ReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person declines a proposed reuse: that source is not proposed for that slot again. The
+    slot is not touched. Answers with the proposals read again."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await decline_reuse(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.from_practice_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decline document reuse: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
