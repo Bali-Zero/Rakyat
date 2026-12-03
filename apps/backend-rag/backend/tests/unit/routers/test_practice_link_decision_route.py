@@ -341,9 +341,11 @@ def test_a_reason_with_a_nul_character_is_422_and_nothing_runs(world: World, rea
 
 @pytest.fixture
 def no_global_admins(monkeypatch: pytest.MonkeyPatch) -> None:
-    from backend.app.utils import crm_utils
+    from backend.app.utils import client_pools, crm_utils
 
     monkeypatch.setattr(crm_utils, "_settings_admin_emails", lambda: frozenset())
+    # No client pool either: one validated by an earlier test would make its members owners.
+    monkeypatch.setattr(client_pools, "_VALIDATED", None)
 
 
 @pytest.mark.asyncio
@@ -435,6 +437,35 @@ async def test_locked_for_write_yields_row_and_reads_once(no_global_admins) -> N
         async with crm_practices._practice_locked_for_write(conn, 7, caller, caller, DENIAL) as got:
             assert got is row
     reader.assert_awaited_once_with(conn, caller)
+
+
+@pytest.mark.asyncio
+async def test_locked_for_write_decides_ownership_by_the_caller(no_global_admins) -> None:
+    from fastapi import HTTPException
+
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = _user("zz-caller@example.test")
+    session = _user("zz-session@example.test")
+    row = {"id": 7, "created_by": caller["email"], "assigned_to": None}
+    conn.fetchrow = AsyncMock(return_value=row)
+    reader = AsyncMock(return_value=["zz-first@example.test"])
+    check = AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", reader),
+        patch.object(crm_practices, "require_visible_process", check),
+    ):
+        async with crm_practices._practice_locked_for_write(
+            conn, 7, caller, session, DENIAL
+        ) as got:
+            assert got is row
+        reader.assert_awaited_once_with(conn, session)
+        check.assert_awaited_once_with(conn, 7, session, owners=["zz-first@example.test"])
+        with pytest.raises(HTTPException) as exc:
+            async with crm_practices._practice_locked_for_write(conn, 7, session, caller, DENIAL):
+                pytest.fail("non-owner entered block")
+        assert exc.value.status_code == 403
 
 
 @pytest.mark.asyncio

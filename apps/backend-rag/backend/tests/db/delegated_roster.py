@@ -37,6 +37,8 @@ class RosterChangesAfterItsFirstRead(CountingConnection):
     async def fetch(self, sql, *args, **kwargs):
         rows = await super().fetch(sql, *args, **kwargs)
         if "team_members" in sql.lower():
+            # On the raw connection on purpose: through the counter this would be a second
+            # statement naming the roster, and the one-roster-query assertions would count it.
             await self.conn.execute(
                 "UPDATE team_members SET active = false WHERE email = $1", COLLEAGUE
             )
