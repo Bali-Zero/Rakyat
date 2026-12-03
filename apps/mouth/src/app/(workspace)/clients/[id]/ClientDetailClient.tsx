@@ -693,7 +693,7 @@ export function ClientDetailClient({
   // the client's role in it.
   const clientRefEyebrow = `CLIENT · #${String(client.id).padStart(4, "0")}`;
   const headerRole = roleLine(company_links);
-  const headerPermit = permitLine(documents);
+  const headerPermit = permitLine(documents, profileDay ?? undefined);
   const headerSub =
     headerRole || headerPermit || clientMastheadSubtitle ? (
       <>

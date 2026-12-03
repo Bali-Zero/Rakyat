@@ -90,7 +90,7 @@ export function VisaCard({
   const expiryDays = validity?.daysLeft ?? null;
   const share = elapsedShare(latestVisa?.issue_date, visaExpiryDate, day);
   const voidPermits = countVoidPermitsFor(documents, null);
-  const permitName = latestVisa ? permitLine(documents) : null;
+  const permitName = latestVisa ? permitLine(documents, day) : null;
   const address = client.address?.trim();
   const ocrBusy = ocrPolling || isExtracting;
 

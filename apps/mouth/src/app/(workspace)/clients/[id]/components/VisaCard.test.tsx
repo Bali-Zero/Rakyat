@@ -24,6 +24,49 @@ describe("VisaCard upload contract", () => {
     vi.mocked(api.post).mockResolvedValue({ success: true });
   });
 
+  it("uses the returned card day for the permit title and dates across WITA midnight", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-03-05T00:05:00+08:00"));
+      const entry = {
+        id: 1,
+        client_id: 42,
+        document_category: "immigration",
+        document_type: "evisa",
+        permit_code: "D1",
+        permit_label: "Entry visa",
+        issue_date: "2026-01-01",
+        expiry_date: "2027-01-01",
+      } as ClientDocument;
+      const stay = {
+        ...entry,
+        id: 2,
+        document_type: "itk",
+        permit_code: "ITK",
+        permit_label: "Visit stay",
+        issue_date: "2026-03-01",
+        expiry_date: "2026-03-04",
+      };
+      const props = {
+        client: { id: 42 } as ClientProfile["client"],
+        clientId: 42,
+        documents: [entry, stay],
+        activePractices: [],
+        formatDate: (value: string) => value,
+        formatCurrency: String,
+        onRefresh: vi.fn(),
+      };
+      const { rerender } = render(<VisaCard {...props} day="2026-03-04" />);
+      expect(screen.getByText("ITK · Visit stay")).toBeInTheDocument();
+      expect(screen.getByText("2026-03-04")).toBeInTheDocument();
+      rerender(<VisaCard {...props} day="2026-03-05" />);
+      expect(screen.getByText("D1 · Entry visa")).toBeInTheDocument();
+      expect(screen.getByText("2027-01-01")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the Actual Visa routing value when the visible heading says Visa", async () => {
     render(
       <VisaCard

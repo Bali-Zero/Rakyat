@@ -237,10 +237,11 @@ function visaRowFromDocument(
   documents: ClientDocument[],
   now: number,
 ): LedgerRow | null {
-  const doc = pickCurrentVisa(documents);
-  const line = permitLine(documents);
+  const day = witaDateKey(now);
+  const doc = pickCurrentVisa(documents, day);
+  const line = permitLine(documents, day);
   if (!doc || !line) return null;
-  const validity = documentValidity(doc, witaDateKey(now));
+  const validity = documentValidity(doc, day);
   const days = validity.daysLeft;
   const until = shortDate(validity.expiry, now);
   if (days === null || !until) {
