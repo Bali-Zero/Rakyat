@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountingApi,
@@ -24,6 +24,8 @@ type Seen = {
   candidates: number[] | null;
   loading: boolean;
   failed: boolean;
+  epoch: number;
+  notice: string | null;
   props: PanelProps;
 };
 const seen = vi.hoisted(() => ({
@@ -48,6 +50,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getSetAsideLabel: vi.fn(),
     getAgentChannel: vi.fn(),
     linkRecorded: vi.fn(),
+    undoConfirmation: vi.fn(),
     ignoreTransaction: vi.fn(),
   },
 }));
@@ -75,6 +78,8 @@ vi.mock("../_components/OpenedTransfer", async (original) => {
           : null,
         loading: props.loading,
         failed: props.failed,
+        epoch: props.epoch ?? 0,
+        notice: props.rowError,
         props,
       });
       seen.duringRender?.(props);
@@ -213,6 +218,8 @@ describe("the open transfer and the state its answer belongs to", () => {
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
     for (const row of since())
       expect(row).toMatchObject({ loading: false, candidates: [11, 12], pick: null });
+    // a reload that is no undo of this tab moves no epoch
+    expect(new Set(renders().map((row) => row.epoch))).toEqual(new Set([0]));
     const panel = last().props;
     act(() => panel.onPick({ txnId: 1, group: "open", candidate: twelve }));
     expect(last()).toMatchObject({ pick: 12, group: "open" });
@@ -320,6 +327,7 @@ describe("the open transfer and the state its answer belongs to", () => {
   const NOT_BOUND = [
     "isFree", // reads the write lock, starts nothing
     "onConfirmed", // reports the end of a write that started in its own state
+    "onInvoiceChanged", // reports its refusal: the page refreshes whatever state is on screen
     "onUndo", // the toast's way back: it outlives the panel's state by design
   ];
   const second = () =>
@@ -584,6 +592,7 @@ describe("the open transfer and the state its answer belongs to", () => {
       expect(last().props.pair).toBe(false);
       act(() => last().props.onSkip());
       expect(last().props.item.txn_id).toBe(2);
+      await waitFor(() => expect(last()).toMatchObject({ loading: false }));
     },
   );
 
@@ -650,6 +659,60 @@ describe("the open transfer and the state its answer belongs to", () => {
         invoice_id: 11,
       }),
     );
+  });
+
+  const page = () => (
+    <AccountingPeriodContext.Provider value={SINCE_NOVEMBER}>
+      <ReconciliationInbox onConfirmed={vi.fn()} doneVersion={0} onOpenCashout={vi.fn()} onOpenOutgoings={vi.fn()} />
+    </AccountingPeriodContext.Provider>
+  );
+
+  it("starts the open transfer again after an Undo in this tab: no candidates and no pick in its first render, and a write kept from before is refused", async () => {
+    api.getReconciliationInbox.mockResolvedValue([transfer({ light: "yellow", open_candidates: 2 })]);
+    api.getMatchCandidates
+      .mockResolvedValueOnce(answer([eleven]) as never)
+      .mockResolvedValue(answer([eleven, twelve]) as never);
+    api.undoConfirmation.mockResolvedValue({} as never);
+    render(page());
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, candidates: [11] }));
+    act(() => last().props.onPick({ txnId: 1, group: "open", candidate: eleven }));
+    expect(last()).toMatchObject({ pick: 11, epoch: 0 });
+    const earlier = last().props;
+    await act(async () => {
+      await earlier.onUndo?.();
+    });
+    expect(api.undoConfirmation).toHaveBeenCalledWith(1);
+    const after = renders().filter((row) => row.epoch !== 0);
+    expect(after[0]).toMatchObject({ state: "yellow::0", loading: true, candidates: null, pick: null });
+    await waitFor(() =>
+      expect(last()).toMatchObject({ loading: false, candidates: [11, 12], pick: null }),
+    );
+    expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
+    const write = vi.fn(async () => undefined);
+    expect(await earlier.exclusive(write)).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("after a refusal that says the invoice changed: the list and the candidates are read again, the notice and her settings stay", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      transfer({ light: "green", open_candidates: 1, suggestion: eleven }),
+    ]);
+    api.getMatchCandidates
+      .mockResolvedValueOnce(answer([eleven]) as never)
+      .mockResolvedValue(answer([eleven, twelve]) as never);
+    render(page());
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
+    fireEvent.click(within(screen.getByTestId("historical-mode")).getByRole("checkbox"));
+    expect(last().props.historical).toBe(true);
+    act(() => last().props.onInvoiceChanged?.("The notice."));
+    const after = renders().filter((row) => row.epoch !== 0);
+    expect(after[0]).toMatchObject({ loading: true, candidates: null, pick: null, notice: "The notice." });
+    await waitFor(() =>
+      expect(last()).toMatchObject({ loading: false, candidates: [11, 12], pick: 11, notice: "The notice." }),
+    );
+    expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
+    expect(api.getReconciliationInbox).toHaveBeenCalledTimes(2);
+    expect(last().props.historical).toBe(true);
   });
 
   it("refuses a confirmation started from the render that still holds the earlier pick", async () => {

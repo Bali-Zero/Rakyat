@@ -9,6 +9,8 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import {
   accountingMessage,
+  isInvoiceChanged,
+  INVOICE_CHANGED_NOTICE,
   CONFIRM_EMAIL_NOTE,
   PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
@@ -126,6 +128,7 @@ export function useConfirmPayment(approvedQuestion: string | null) {
     exclusive: (write: () => Promise<unknown>) => Promise<unknown>,
     onConfirmed: () => void,
     onUndo?: () => unknown,
+    onInvoiceChanged?: (message: string) => void,
   ) {
     const { txn, candidate, applied, newStatus, kind, delta, question } =
       review;
@@ -157,8 +160,15 @@ export function useConfirmPayment(approvedQuestion: string | null) {
           else success("Payment confirmed", what);
           onConfirmed();
         } catch (err) {
-          const sentence = accountingMessage(err);
-          setFailure({ question, message: sentence });
+          // The invoice changed since its candidates were read: the page reads them again and
+          // keeps the notice on the transfer; a line tied to the old question would vanish.
+          // With no page to read them again, the sentence is the one that asks for a reload.
+          const refresh = isInvoiceChanged(err) ? onInvoiceChanged : undefined;
+          const sentence = refresh
+            ? INVOICE_CHANGED_NOTICE
+            : accountingMessage(err);
+          if (refresh) refresh(sentence);
+          else setFailure({ question, message: sentence });
           error("Confirm failed", sentence);
           logger.error(
             `accounting confirm failed txn=${txn.id} inv=${candidate.invoice_id}`,

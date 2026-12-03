@@ -120,6 +120,12 @@ export function ReconciliationInbox({
     message: string;
   } | null>(null);
   const [version, setVersion] = useState(0);
+  // The refresh epoch, part of the open transfer's state: it moves when an undo of a confirmation
+  // or a reopen of a link in this tab, or a refusal that says the invoice changed, made the
+  // candidates on screen untrue. An import, a reload, or an ignored transfer put back does not
+  // move it: they change no invoice.
+  const [candEpoch, setCandEpoch] = useState(0);
+  const candidatesUntrue = () => setCandEpoch((e) => e + 1);
   const loadReq = useRef(0);
   // The list as last shown: a write that ends after a reload still finds the row that follows.
   const rowsRef = useRef<ReconciliationInboxItem[]>([]);
@@ -177,12 +183,14 @@ export function ReconciliationInbox({
 
   const undoToast = useUndoToast();
   // A linked or ignored transfer put back to the inbox: the way back the toast offers.
-  const putBack = (txnId: number) =>
+  const putBack = (txnId: number, linked: boolean) =>
     lock.runWrite(async () => {
       try {
         await accountingApi.reopenTransaction(txnId);
         success("Transfer put back");
         setVersion((v) => v + 1);
+        // Only a link attached money to an invoice: reopening it gives the invoice room again.
+        if (linked) candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
         error("Could not put it back", accountingMessage(err));
@@ -201,12 +209,14 @@ export function ReconciliationInbox({
     undoLabel: string,
     // what the log names: never the agent's label, which the title can carry
     logTag: string = title,
+    // the action attached the transfer to an invoice (a link)
+    linked: boolean = false,
   ) =>
     lock.runWrite(async () => {
       setRowError(null);
       try {
         await run();
-        undoToast(title, undoLabel, () => putBack(txnId));
+        undoToast(title, undoLabel, () => putBack(txnId, linked));
         afterWrite(txnId);
       } catch (err) {
         const detail = accountingMessage(err);
@@ -245,7 +255,7 @@ export function ReconciliationInbox({
       : null;
   const activeSituation = opened ? situationForLight(opened.light) : null;
   const openedId = opened?.txn_id ?? null;
-  const openedKey = opened ? answerKey(opened) : null;
+  const openedKey = opened ? answerKey(opened, candEpoch) : null;
   // A reload can change the open transfer's state under the panel. Until the candidates of the
   // state now shown are read, the panel gets none, no pick, and no write goes out.
   const fresh = openedKey !== null && candKey === openedKey;
@@ -262,9 +272,9 @@ export function ReconciliationInbox({
   const onScreen = useVisit(openedKey);
 
   const loadCandidates = useCallback(
-    async (item: ReconciliationInboxItem) => {
+    async (item: ReconciliationInboxItem, key: string) => {
       const token = ++candReq.current;
-      setCandKey(answerKey(item));
+      setCandKey(key);
       setPick(null);
       setChooseAnotherTxn(null);
       setCandidates(null);
@@ -315,7 +325,7 @@ export function ReconciliationInbox({
 
   // The candidates are read for one state of the open transfer, and again when it changes.
   useEffect(() => {
-    if (opened) void loadCandidates(opened);
+    if (opened && openedKey) void loadCandidates(opened, openedKey);
     else {
       candReq.current += 1;
       setCandKey(null);
@@ -374,6 +384,8 @@ export function ReconciliationInbox({
           invoice_id: current.candidate.invoice_id,
         }),
       "Reopen",
+      "Linked",
+      true,
     );
   };
 
@@ -463,6 +475,7 @@ export function ReconciliationInbox({
       try {
         await accountingApi.undoConfirmation(txnId);
         success("Confirmation undone");
+        candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
         const detail = accountingMessage(err);
@@ -529,8 +542,14 @@ export function ReconciliationInbox({
           locked={lock.locked || settling}
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
+          epoch={candEpoch}
+          onInvoiceChanged={(message) => {
+            setRowError({ txnId: opened.txn_id, message });
+            candidatesUntrue();
+            void load();
+          }}
           onRetry={() => {
-            if (onScreen()) void loadCandidates(opened);
+            if (openedKey && onScreen()) void loadCandidates(opened, openedKey);
           }}
           onChooseAnother={() => {
             if (onScreen()) setChooseAnotherTxn(opened.txn_id);
@@ -552,6 +571,8 @@ export function ReconciliationInbox({
               pick.txnId !== opened.txn_id
             )
               return false;
+            // A notice kept from an earlier attempt does not stay next to this one's answer.
+            setRowError(null);
             return lock.runWrite(write);
           }}
           onLink={link}
