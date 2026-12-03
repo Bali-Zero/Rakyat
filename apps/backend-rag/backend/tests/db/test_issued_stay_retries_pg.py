@@ -64,6 +64,44 @@ async def test_private_delivery_recovers_lost_ack_and_preserves_entry(
             "index": "C12B14",
             "permit_number": "TESTSTAY",
         }
+        # A concurrently filed entry visa for another passport must not
+        # invalidate this permit's pre-upload evidence snapshot.
+        async with pool.acquire() as proof_conn:
+            tx = proof_conn.transaction()
+            await tx.start()
+            try:
+                evidence = stay.visa.DatabaseEvidence(proof_conn)
+                assert not await stay.receipt_owners(evidence, fields)
+                await proof_conn.execute("""INSERT INTO documents(id,client_id,document_type,file_id,issue_date,ocr_extracted_data)
+                  VALUES(550,7,'evisa','unrelated-file','2026-02-10','{"raw_response":{"visa_type":"C1","visa_number":"SYNTHETICNUM","application_reference":"SYNTHETICREF"}}')""")
+
+                def keys(passport):
+                    grant = {
+                        **fields,
+                        "visa_number": "SYNTHETICNUM",
+                        "reference": "SYNTHETICREF",
+                        "passport": passport,
+                        "visa_type": "C1",
+                        "issue_date": "2026-02-10",
+                    }
+                    return stay.visa.token(
+                        grant, ("visa_number", "reference", "passport")
+                    ), stay.visa.token(grant, ("name", "birth_date", "visa_type", "issue_date"))
+
+                await proof_conn.execute(
+                    """INSERT INTO issued_visa_receipts(emission_key,holder_binding,client_id,file_id,document_id)
+                  VALUES($1,$2,7,'unrelated-file',550)""",
+                    *keys("OTHERPASSPORT"),
+                )
+                await evidence.recheck()
+                await proof_conn.execute(
+                    "UPDATE issued_visa_receipts SET emission_key=$1", keys(fields["passport"])[0]
+                )
+                assert await stay.receipt_owners(proof_conn, fields) == {(7, None)}
+                with pytest.raises(stay.visa.Hold):
+                    await evidence.recheck()
+            finally:
+                await tx.rollback()
         drive = MagicMock()
         drive.service.files.return_value.list.return_value.execute.return_value = {"files": []}
         drive.service.files.return_value.generateIds.return_value.execute.return_value = {

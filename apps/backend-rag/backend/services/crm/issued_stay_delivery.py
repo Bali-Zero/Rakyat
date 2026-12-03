@@ -58,8 +58,13 @@ async def receipt_owners(conn: Any, g: dict[str, str]) -> set[tuple[int, int | N
         JOIN documents d ON d.id=r.document_id AND d.file_id=r.file_id AND d.client_id=r.client_id
         AND d.family_member_id IS NOT DISTINCT FROM r.family_member_id
         WHERE lower(d.document_type)='evisa' AND d.issue_date <= $1 AND {LIVE}
-        AND d.ocr_extracted_data->'raw_response' ? 'application_reference'""",
+        AND r.emission_key=encode(sha256(convert_to(
+            '[' || to_json(d.ocr_extracted_data->'raw_response'->>'visa_number')::text || ',' ||
+            to_json(d.ocr_extracted_data->'raw_response'->>'application_reference')::text || ',' ||
+            to_json($2::text)::text || ']', 'UTF8')),'hex')
+        ORDER BY r.emission_key,d.id""",
         date.fromisoformat(g["issue_date"]),
+        g["passport"],
     )
     matched = set()
     for row in rows:
@@ -95,7 +100,7 @@ async def registry_owners(conn: Any, g: dict[str, str]) -> set[tuple[int, int | 
         """SELECT DISTINCT l.client_id FROM related_subject_identifiers i
         JOIN related_subject_link_reviews l ON i.subject_id=l.subject_id
         JOIN clients c ON c.id=l.client_id WHERE i.id_type='passport' AND i.id_norm=$1
-        AND c.deleted_at IS NULL""",
+        AND c.deleted_at IS NULL ORDER BY l.client_id""",
         g["passport"],
     )
     matched = set()
@@ -110,7 +115,7 @@ async def registry_owners(conn: Any, g: dict[str, str]) -> set[tuple[int, int | 
                 matched.add((cid, None))
             elif relation["relation"] in ("child", "spouse"):
                 members = await conn.fetch(
-                    "SELECT id,full_name,date_of_birth,passport_number FROM client_family_members WHERE client_id=$1",
+                    "SELECT id,full_name,date_of_birth,passport_number FROM client_family_members WHERE client_id=$1 ORDER BY id",
                     cid,
                 )
                 targets = [
@@ -139,7 +144,7 @@ async def subject(
         UNION ALL SELECT f.client_id,f.id,f.full_name,f.passport_number,NULL,f.date_of_birth,NULL
         FROM client_family_members f JOIN clients c ON c.id=f.client_id WHERE c.deleted_at IS NULL
         ) p WHERE {visa.sql_normalized("passport", remove_spaces=True)}=$1
-               OR {visa.sql_normalized("scan", remove_spaces=True)}=$1""",
+               OR {visa.sql_normalized("scan", remove_spaces=True)}=$1 ORDER BY cid,fid NULLS FIRST""",
         g["passport"],
     )
     card_owners = {(row["cid"], row["fid"]): row for row in rows}
@@ -216,7 +221,7 @@ async def case_for(
             f"""SELECT d.practice_id,d.client_id,d.family_member_id,p.client_id case_client,
                    p.family_member_id case_member,p.status
             FROM documents d JOIN practices p ON p.id=d.practice_id
-            WHERE d.file_id=$1 AND {LIVE}""",
+            WHERE d.file_id=$1 AND {LIVE} ORDER BY d.id""",
             original,
         )
         if rows:
@@ -242,7 +247,7 @@ async def case_for(
           WHERE d.client_id=p.client_id AND d.family_member_id IS NOT DISTINCT FROM p.family_member_id
           AND d.practice_id=p.id AND lower(d.document_type)='evisa' AND d.deleted_at IS NULL
           AND NOT coalesce(d.is_archived,false) AND coalesce(d.status,'') NOT IN ('deleted','rejected')
-          AND s.slot_key='electronic_visa' AND s.waiver_reason IS NULL AND d.issue_date <= $3) AS indexes
+          AND s.slot_key='electronic_visa' AND s.waiver_reason IS NULL AND d.issue_date <= $3 ORDER BY d.id) AS indexes
         FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
         WHERE p.client_id=$1 AND p.family_member_id IS NOT DISTINCT FROM $2::bigint ORDER BY p.id""",
         *owner,
