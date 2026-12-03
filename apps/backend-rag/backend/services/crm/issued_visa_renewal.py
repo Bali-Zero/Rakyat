@@ -97,6 +97,23 @@ async def verified_renewal(conn, drive, req, g, target, people) -> bool:
     )
     if {(p["cid"], p["fid"]) for p in old_owners} != {owner}:
         return False
+    history = await conn.fetch(
+        """SELECT state->>'full_name' name, state->>'passport_number' passport,
+           state->>'date_of_birth' dob, state->>'birth_date' dob2
+           FROM crm_audit_log a CROSS JOIN LATERAL
+           (VALUES(a.old_state),(a.new_state)) snapshots(state)
+           WHERE entity_type='client' AND entity_id=$1 AND
+           state ?| ARRAY['full_name','passport_number','date_of_birth','birth_date']
+           ORDER BY a.id,name,passport,dob,dob2""",
+        req.client_id,
+    )
+    for row in history:
+        if (
+            (row["name"] and normalized(row["name"]) != g["name"])
+            or (row["passport"] and norm_pp(row["passport"]) not in {old, g["passport"]})
+            or any(v != g["birth_date"] for v in (row["dob"], row["dob2"]) if v)
+        ):
+            return False
     opening = await conn.fetchval(
         """SELECT (created_at AT TIME ZONE 'Asia/Makassar')::date FROM practices
            WHERE id=$1 AND client_id=$2 AND family_member_id IS NULL""",

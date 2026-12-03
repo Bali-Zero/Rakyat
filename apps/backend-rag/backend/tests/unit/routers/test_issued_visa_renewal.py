@@ -16,6 +16,9 @@ from backend.tests.unit.routers.test_issued_visa_member_page import fixture
     [
         "valid",
         "shared_phone",
+        "unexplained_audit_name",
+        "unexplained_audit_passport",
+        "unexplained_audit_birth",
         "reassigned_phone",
         "other_name_owner",
         "other_old_passport_owner",
@@ -84,7 +87,14 @@ async def test_renewal_requires_live_unique_ownership_and_signed_sources(monkeyp
     if condition == "other_old_passport_owner":
         old_owners.append({"cid": 2, "fid": None})
     phone_owners = [{"id": 1}, {"id": 2}] if condition == "shared_phone" else [{"id": 1}]
-    db.fetch.side_effect = [old_owners, phone_owners]
+    record = {"name": g["name"], "passport": old, "dob": g["birth_date"], "dob2": None}
+    if condition == "unexplained_audit_name":
+        record["name"] = "OTHER HOLDER"
+    if condition == "unexplained_audit_passport":
+        record["passport"] = "TEST00099"
+    if condition == "unexplained_audit_birth":
+        record["dob2"] = "1989-01-07"
+    db.fetch.side_effect = [old_owners, [record], phone_owners]
     db.fetchval.return_value = date(2025, 1, 10 if condition == "wrong_case_date" else 15)
     db.fetchrow.return_value = {
         "phone": phone if condition != "reassigned_phone" else "15550100999",
