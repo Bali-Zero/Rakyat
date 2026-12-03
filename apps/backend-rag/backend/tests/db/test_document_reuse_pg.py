@@ -2,7 +2,7 @@
 
 The practices, their types, the family members, the documents and the slots are scratch tables
 with only the columns the service reads, in a scratch schema first on the search path; migrations
-396, 424 and 453 are executed forward in it. Everything lives in the rolled-back transaction and
+396, 424 and 454 are executed forward in it. Everything lives in the rolled-back transaction and
 nothing here touches the public tables. Invented names only.
 """
 
@@ -70,7 +70,7 @@ async def world(conn, monkeypatch):
     for migration in (
         "396_service_cards.sql",
         "424_practice_cases.sql",
-        "453_practice_document_reuse_decisions.sql",
+        "454_practice_document_reuse_decisions.sql",
     ):
         sql = (MIGRATIONS / migration).read_text(encoding="utf-8").split("-- === ROLLBACK ===")[0]
         await conn.execute(sql)

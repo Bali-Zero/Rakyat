@@ -1,4 +1,4 @@
-"""Migration 453 in an isolated schema on PostgreSQL."""
+"""Migration 454 in an isolated schema on PostgreSQL."""
 
 from pathlib import Path
 
@@ -7,14 +7,14 @@ import pytest
 
 MIGRATION = (
     Path(__file__).resolve().parents[2]
-    / "db/migrations_v2/453_practice_document_reuse_decisions.sql"
+    / "db/migrations_v2/454_practice_document_reuse_decisions.sql"
 ).read_text(encoding="utf-8")
 FORWARD, ROLLBACK = MIGRATION.split("-- === ROLLBACK ===")
 
 
 async def setup(conn):
-    await conn.execute("CREATE SCHEMA zz_reuse_453")
-    await conn.execute("SET LOCAL search_path TO zz_reuse_453, public")
+    await conn.execute("CREATE SCHEMA zz_reuse_454")
+    await conn.execute("SET LOCAL search_path TO zz_reuse_454, public")
     await conn.execute("CREATE TABLE practices (id serial PRIMARY KEY)")
     await conn.execute("CREATE TABLE documents (id serial PRIMARY KEY)")
     await conn.execute(FORWARD)
@@ -38,7 +38,7 @@ async def test_forward_and_rollback(db_tx):
     assert await db_tx.fetchval("SELECT count(*) FROM practice_document_reuse_decisions") == 0
     await db_tx.execute(ROLLBACK)
     assert (
-        await db_tx.fetchval("SELECT to_regclass('zz_reuse_453.practice_document_reuse_decisions')")
+        await db_tx.fetchval("SELECT to_regclass('zz_reuse_454.practice_document_reuse_decisions')")
         is None
     )
 
