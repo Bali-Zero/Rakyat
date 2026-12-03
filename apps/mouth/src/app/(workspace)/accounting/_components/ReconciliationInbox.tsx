@@ -268,7 +268,8 @@ export function ReconciliationInbox({
   // visit ended (another state, another transfer, another view, the page gone) it does nothing,
   // and coming back to the same state does not revive it. The panel is on screen exactly when
   // a transfer is open, so the open transfer's key is the visit's. What reports the end of a
-  // write (onConfirmed) and the toast's way back (onUndo) are not bound, on purpose.
+  // write (onConfirmed, onInvoiceChanged) and the toast's way back (onUndo) are not bound, on
+  // purpose.
   const onScreen = useVisit(openedKey);
 
   const loadCandidates = useCallback(
@@ -544,6 +545,8 @@ export function ReconciliationInbox({
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
           epoch={candEpoch}
           onInvoiceChanged={(message) => {
+            // The list read again can sort this transfer elsewhere: it stays the open one.
+            setSelectedTxn(opened.txn_id);
             setRowError({ txnId: opened.txn_id, message });
             candidatesUntrue();
             void load();
@@ -571,9 +574,12 @@ export function ReconciliationInbox({
               pick.txnId !== opened.txn_id
             )
               return false;
-            // A notice kept from an earlier attempt does not stay next to this one's answer.
-            setRowError(null);
-            return lock.runWrite(write);
+            // A notice kept from an earlier attempt does not stay next to this one's answer;
+            // an attempt the write lock refuses is no attempt and clears nothing.
+            return lock.runWrite(() => {
+              setRowError(null);
+              return write();
+            });
           }}
           onLink={link}
           onSkip={() => {

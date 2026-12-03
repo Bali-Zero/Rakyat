@@ -2675,6 +2675,93 @@ describe("plain words before and after every action", () => {
     });
   });
 
+  it("after the refusal the same transfer stays open with its notice, wherever the list read again sorts it", async () => {
+    let refused = false;
+    api.confirm.mockImplementationOnce(async () => {
+      refused = true;
+      throw invoiceChanged();
+    });
+    // read again, the refused transfer has two invoices to choose from: it sorts after the
+    // recorded one, which becomes the first row
+    api.getReconciliationInbox.mockImplementation(async () =>
+      refused
+        ? [
+            { ...four()[0], light: "yellow" as const, open_candidates: 2, suggestion: null },
+            ...four().slice(1),
+          ]
+        : four(),
+    );
+    api.getMatchCandidates.mockImplementation(async (id) =>
+      id === 1 && refused
+        ? { ...candidatesFor(1), candidates: [openOne, openTwo] }
+        : candidatesFor(id),
+    );
+    renderInbox();
+    await ready();
+    // opened by its place in the list, not by a click of hers
+    expect(row(1)).toHaveAttribute("aria-current", "true");
+    fireEvent.click(await confirmButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
+    await waitFor(() => expect(row(1)).toHaveClass("cc-s-choose"));
+    const order = within(screen.getByRole("list", { name: "Transfers" }))
+      .getAllByTestId(/^inbox-row-/)
+      .map((element) => element.getAttribute("data-testid"));
+    expect(order[0]).toBe("inbox-row-2");
+    expect(row(1)).toHaveAttribute("aria-current", "true");
+    expect(row(2)).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
+    expect(screen.queryByRole("button", { name: "Link payment" })).toBeNull();
+  });
+
+  it("when the refused transfer is not in the list read again, the first one opens and carries no notice", async () => {
+    let refused = false;
+    api.confirm.mockImplementationOnce(async () => {
+      refused = true;
+      throw invoiceChanged();
+    });
+    api.getReconciliationInbox.mockImplementation(async () =>
+      refused ? four().slice(1) : four(),
+    );
+    renderInbox();
+    await ready();
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(screen.queryByTestId("inbox-row-1")).toBeNull());
+    await waitFor(() => expect(row(2)).toHaveAttribute("aria-current", "true"));
+    expect(screen.queryByText(CHANGED_SENTENCE)).toBeNull();
+    expect(
+      await screen.findByRole("button", { name: "Link payment" }),
+    ).toBeEnabled();
+  });
+
+  it("a refusal that arrives after she moved to Done today still refreshes, and the notice waits on the transfer", async () => {
+    let refuse!: () => void;
+    api.confirm.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = () => reject(invoiceChanged());
+        }),
+    );
+    renderInbox();
+    await ready();
+    const first = await confirmButton();
+    const lists = api.getReconciliationInbox.mock.calls.length;
+    fireEvent.click(first);
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    fireEvent.click(tab("done"));
+    await waitFor(() => expect(screen.queryByTestId("cc-opened")).toBeNull());
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(api.getReconciliationInbox.mock.calls.length).toBe(lists + 1),
+    );
+    expect(toast.error).toHaveBeenCalledWith("Confirm failed", CHANGED_SENTENCE);
+
+    fireEvent.click(tab("todo"));
+    expect(await screen.findByText(CHANGED_SENTENCE)).toBeInTheDocument();
+    expect(row(1)).toHaveAttribute("aria-current", "true");
+    expect(await confirmButton()).toBeEnabled();
+  });
+
   it("a notice from an earlier attempt does not stay next to the next attempt's answer", async () => {
     api.confirm
       .mockRejectedValueOnce(invoiceChanged())
@@ -2747,6 +2834,7 @@ describe("plain words before and after every action", () => {
       async () => {
         fireEvent.click(await confirmButton());
       },
+      null,
     ],
     [
       "Reopen of a link",
@@ -2756,6 +2844,7 @@ describe("plain words before and after every action", () => {
         await openTransfer("link", "ROW RECORDED");
         fireEvent.click(await linkButton());
       },
+      null,
     ],
     [
       "Put back of an ignored transfer (it touched no invoice)",
@@ -2765,10 +2854,25 @@ describe("plain words before and after every action", () => {
         fireEvent.change(await openIgnore(), { target: { value: "bank interest" } });
         fireEvent.click(screen.getByRole("button", { name: "Save" }));
       },
+      null,
+    ],
+    [
+      "Undo of a transfer set aside (it touched no invoice)",
+      0,
+      1,
+      async () => {
+        fireEvent.click(await classifyButton());
+        fireEvent.click(
+          await screen.findByRole("radio", { name: "Money of AGENT's clients" }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Set aside for AGENT" }));
+      },
+      "AGENT",
     ],
   ] as const)(
     "after %s from the toast, the transfer open by then reads its candidates %i more time(s)",
-    async (_, more, acted, write) => {
+    async (_, more, acted, write, label) => {
+      api.getSetAsideLabel.mockResolvedValue(label);
       api.undoConfirmation.mockResolvedValue(ack);
       renderInbox();
       await ready();

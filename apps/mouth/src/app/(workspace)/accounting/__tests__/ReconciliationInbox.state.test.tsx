@@ -715,6 +715,32 @@ describe("the open transfer and the state its answer belongs to", () => {
     expect(last().props.historical).toBe(true);
   });
 
+  it("an attempt the write lock refuses does not clear the notice an earlier one left", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      transfer({ light: "green", open_candidates: 1, suggestion: eleven }),
+    ]);
+    api.getMatchCandidates.mockResolvedValue(answer([eleven]) as never);
+    // another write of this tab holds the lock: an undo that has not answered yet
+    api.undoConfirmation.mockImplementation(() => new Promise(() => {}));
+    render(page());
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
+    act(() => last().props.onInvoiceChanged?.("The notice."));
+    await waitFor(() =>
+      expect(last()).toMatchObject({ loading: false, pick: 11, notice: "The notice." }),
+    );
+    const panel = last().props;
+    const write = vi.fn(async () => undefined);
+    let taken: unknown;
+    await act(async () => {
+      void panel.onUndo?.();
+      taken = await panel.exclusive(write);
+    });
+    expect(api.undoConfirmation).toHaveBeenCalledWith(1);
+    expect(taken).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    expect(last()).toMatchObject({ notice: "The notice." });
+  });
+
   it("refuses a confirmation started from the render that still holds the earlier pick", async () => {
     const write = vi.fn(async () => undefined);
     const results: Promise<unknown>[] = [];
