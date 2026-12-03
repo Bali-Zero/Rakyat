@@ -79,6 +79,8 @@ interface Props {
   practiceId: number;
   canEdit: boolean;
   cockpit: boolean;
+  /** Called once each time the backend accepted a write of the block. */
+  onChanged?: () => void;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -179,7 +181,12 @@ interface View {
   note: string;
 }
 
-export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
+export function PracticeLeadsTo({
+  practiceId,
+  canEdit,
+  cockpit,
+  onChanged,
+}: Props) {
   const url = `/api/crm/practices/${practiceId}/leads-to`;
   const idBase = useId();
   const titleId = `${idBase}-title`;
@@ -273,6 +280,13 @@ export function PracticeLeadsTo({ practiceId, canEdit, cockpit }: Props) {
     newest.current += 1;
     try {
       const body = await spec.send();
+      // The write happened, whatever becomes of the block: the page is told first. A listener
+      // that throws must not make an accepted write read as a refused one.
+      try {
+        onChanged?.();
+      } catch {
+        // The block's own re-read below still runs.
+      }
       if (!mounted.current || gen !== generation.current) return;
       await spec.saved(body);
     } catch (err) {

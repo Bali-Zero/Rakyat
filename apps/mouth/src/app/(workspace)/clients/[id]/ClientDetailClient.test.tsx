@@ -448,6 +448,111 @@ describe("ClientDetailClient", () => {
     },
   );
 
+  it("places services after Overview content and before the business story", async () => {
+    mockUseClientLeadsTo.mockReturnValue({
+      data: {
+        practices: [],
+        rows: [
+          {
+            company: null,
+            to: { key: "zz", label: "Zz service" },
+            reason: null,
+            earliest: null,
+            one_per: "case",
+            period: null,
+            state: "missing",
+            from: [],
+            has: [],
+          },
+        ],
+      },
+      error: null,
+      isLoading: false,
+    });
+    mockUseBusinessStory.mockReturnValue({
+      data: [{}],
+      error: null,
+      isLoading: false,
+    });
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+    const overview = screen.getByTestId("OverviewTab");
+    const services = screen.getByRole("heading", {
+      name: "Services this client may still need",
+    });
+    const story = screen.getByTestId("BusinessStoryPanel");
+    expect(
+      overview.compareDocumentPosition(services) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      services.compareDocumentPosition(story) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("shows services only on Overview across the other tabs", async () => {
+    mockUseClientLeadsTo.mockReturnValue({
+      data: {
+        practices: [],
+        rows: [
+          {
+            company: null,
+            to: { key: "zz", label: "Zz service" },
+            reason: null,
+            earliest: null,
+            one_per: "case",
+            period: null,
+            state: "missing",
+            from: [],
+            has: [],
+          },
+        ],
+      },
+      error: null,
+      isLoading: false,
+    });
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+    expect(screen.getByText("Zz service")).toBeInTheDocument();
+    for (const name of [
+      /^Practices/,
+      /^Immigration/,
+      /^Company$/,
+      /^Tax$/,
+      /^Family/,
+      /^Documents/,
+    ]) {
+      await userEvent.click(screen.getByRole("button", { name }));
+      expect(
+        screen.queryByRole("heading", {
+          name: "Services this client may still need",
+        }),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it("logs a stable services error once across fresh hook results and rerenders", async () => {
+    const failure = new Error("Zz failure");
+    mockUseClientLeadsTo.mockImplementation(() => ({
+      data: undefined,
+      error: failure,
+      isLoading: false,
+    }));
+    const { logger } = await import("@/lib/logger");
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    const view = render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+    view.rerender(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+    view.rerender(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+    expect(
+      vi
+        .mocked(logger.error)
+        .mock.calls.filter(
+          ([message]) => message === "Failed to load client services",
+        ),
+    ).toEqual([["Failed to load client services", {}, failure]]);
+  });
+
   it("selects a status with the mouse and patches the authoritative client", async () => {
     const user = userEvent.setup();
     const { ClientDetailClient } = await import("./ClientDetailClient");

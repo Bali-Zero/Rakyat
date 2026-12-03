@@ -20,6 +20,9 @@ export const clientDetailQueryKey = (clientId: string | number) =>
 export const clientTimelineQueryKey = (clientId: string | number) =>
   ["client", String(clientId), "timeline"] as const;
 
+export const clientLeadsToQueryKey = (clientId: string | number) =>
+  ["client", String(clientId), "leads-to"] as const;
+
 export function buildBusinessStorySearchTerms(
   clientName: string,
   companyLinks: ClientCompanyLink[] | undefined,
@@ -135,7 +138,7 @@ export function useClientBusinessStory(
 
 export function useClientLeadsTo(clientId: string | number) {
   return useQuery({
-    queryKey: ["client", String(clientId), "leads-to"],
+    queryKey: clientLeadsToQueryKey(clientId),
     queryFn: async () =>
       parseClientLeadsTo(
         await api.get<unknown>(
@@ -150,7 +153,7 @@ export function useClientLeadsTo(clientId: string | number) {
 }
 
 /**
- * Returns a function that invalidates the client profile and timeline queries,
+ * Returns a function that invalidates the client profile, timeline and services queries,
  * refetching them even when they are currently inactive.
  */
 export function useInvalidateClient(clientId?: string | number | null) {
@@ -167,6 +170,11 @@ export function useInvalidateClient(clientId?: string | number | null) {
       }),
       queryClient.invalidateQueries({
         queryKey: clientTimelineQueryKey(clientId),
+        exact: true,
+        refetchType: "all",
+      }),
+      queryClient.invalidateQueries({
+        queryKey: clientLeadsToQueryKey(clientId),
         exact: true,
         refetchType: "all",
       }),

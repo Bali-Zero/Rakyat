@@ -142,7 +142,12 @@ const answerButton = (name: string) =>
   screen.getByRole("button", { name }) as HTMLButtonElement;
 
 function mount(
-  props: { canEdit?: boolean; cockpit?: boolean; strict?: boolean } = {},
+  props: {
+    canEdit?: boolean;
+    cockpit?: boolean;
+    strict?: boolean;
+    onChanged?: () => void;
+  } = {},
 ) {
   const element = (
     <>
@@ -150,6 +155,7 @@ function mount(
         practiceId={10}
         canEdit={props.canEdit ?? true}
         cockpit={props.cockpit ?? false}
+        onChanged={props.onChanged}
       />
       <button type="button">Elsewhere</button>
     </>
@@ -4091,5 +4097,98 @@ describe("a 403 on a decision", () => {
     await userEvent.click(answerButton("Yes"));
     expect(toastMock.error).toHaveBeenCalledWith(NOT_SAVED);
     expect(getsOf()).toBe(1);
+  });
+});
+
+describe("accepted write notifications", () => {
+  beforeEach(() => {
+    apiMock.post.mockReset();
+    apiMock.delete.mockReset();
+  });
+  it("notifies once after an answer and not on either read", async () => {
+    const changed = vi.fn();
+    const reread = deferred<unknown>();
+    apiMock.put.mockResolvedValue({});
+    await shown(SIMPLE, { onChanged: changed });
+    expect(changed).not.toHaveBeenCalled();
+    apiMock.get.mockReturnValue(reread.promise);
+    await userEvent.click(answerButton("Yes"));
+    expect(changed).toHaveBeenCalledTimes(1);
+    await act(async () => reread.resolve(SIMPLE));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("notifies once after Later", async () => {
+    const changed = vi.fn();
+    apiMock.put.mockResolvedValue(firstLater());
+    await shown(ACT(), { onChanged: changed });
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("notifies once after Not needed with a reason", async () => {
+    const changed = vi.fn();
+    apiMock.put.mockResolvedValue(firstLater());
+    await shown(ACT(), { onChanged: changed });
+    await userEvent.click(inRow("Zz first", "Not needed"));
+    await userEvent.type(
+      screen.getByLabelText("Why is it not needed?"),
+      "Zz reason",
+    );
+    await userEvent.click(inRow("Zz first", "Save"));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("notifies once after taking a decision back", async () => {
+    const changed = vi.fn();
+    apiMock.delete.mockResolvedValue(ACT());
+    await shown(firstLater(), { onChanged: changed });
+    await userEvent.click(inRow("Zz first", "Bring back"));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["created", CREATED],
+    ["already", ALREADY],
+  ])("notifies once after Open: %s", async (_kind, body) => {
+    const changed = vi.fn();
+    apiMock.post.mockResolvedValue(body);
+    await shown(OPEN_READ(), { onChanged: changed });
+    apiMock.get.mockResolvedValue(OPENED_READ());
+    await userEvent.click(inRow("Zz first", "Open"));
+    await userEvent.click(openIt());
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("does not notify after a refused decision", async () => {
+    const changed = vi.fn();
+    apiMock.put.mockRejectedValue(new Error("Zz failure"));
+    await shown(ACT(), { onChanged: changed });
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(changed).not.toHaveBeenCalled();
+  });
+  it("does not notify after a refused opening", async () => {
+    const changed = vi.fn();
+    apiMock.post.mockRejectedValue(new Error("Zz failure"));
+    await shown(OPEN_READ(), { onChanged: changed });
+    await userEvent.click(inRow("Zz first", "Open"));
+    await userEvent.click(openIt());
+    expect(changed).not.toHaveBeenCalled();
+  });
+  it("notifies once when an accepted write finishes after unmount", async () => {
+    const changed = vi.fn();
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    const view = await shown(SIMPLE, { onChanged: changed });
+    await userEvent.click(answerButton("Yes"));
+    view.unmount();
+    await act(async () => write.resolve({}));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("keeps an accepted write accepted when the listener throws", async () => {
+    const changed = vi.fn(() => {
+      throw new Error("Zz listener");
+    });
+    apiMock.put.mockResolvedValue(firstLater());
+    await shown(ACT(), { onChanged: changed });
+    await userEvent.click(inRow("Zz first", "Later"));
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(inRow("Zz first", "Bring back")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
