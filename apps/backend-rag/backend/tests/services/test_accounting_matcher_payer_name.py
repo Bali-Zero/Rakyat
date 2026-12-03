@@ -242,3 +242,18 @@ def test_a_payer_with_only_a_first_name_does_not_reach_the_floor_on_a_first_name
     line = "ATM Prima TRF FR MARIO 9999999999979803 BANK PERMATA TRANSFER RINTIS"
     assert extract_payer_name(line) == "MARIO"
     assert _name_score(line, "Mario") < NAME_HINT_FLOOR
+
+
+def test_atm_transfer_for_billed_company_is_a_suggestion_until_reconciled():
+    memo = "ATM Prima TRF FR EXAMPLE HOLDINGS 000000000 BANK DEMO"
+    inv = replace(_inv(1, "Individual Holder"), bill_to_company="PT Example Holdings")
+    assert "payer matches the company on the invoice" in _classify(memo, inv).suggestion.reasons
+    assert _classify(memo, replace(inv, generated_at=date(2026, 11, 5))).suggestion is None
+    ambiguous = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=memo,
+        open_invoices=[],
+        recorded_invoices=[inv, replace(inv, invoice_id=2, practice_id=20)],
+    )
+    assert ambiguous.suggestion is None

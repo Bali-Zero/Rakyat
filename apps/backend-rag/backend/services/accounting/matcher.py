@@ -71,7 +71,7 @@ def matches_net_of_withholding(
 
 
 def _fx_reason(delta: int) -> str:
-    """"FX difference +1.459" / "FX difference −12.000": Indonesian thousand dots, sign shown."""
+    """ "FX difference +1.459" / "FX difference −12.000": Indonesian thousand dots, sign shown."""
     sign = "+" if delta >= 0 else "\u2212"
     return f"FX difference {sign}{abs(delta):,}".replace(",", ".")
 
@@ -124,6 +124,8 @@ class MatchCandidate:
     service_name: str | None = None
     paid_idr: int = 0
     balance_idr: int = 0  # what is still owed: invoice amount - paid_idr
+
+    company_match: bool = False
 
     @property
     def fx_tolerance_idr(self) -> int:
@@ -243,13 +245,43 @@ def payer_memory_key(description: str) -> str:
     return payer if sum(word not in {"pt", "cv"} for word in _words(payer)) >= 2 else ""
 
 
-def _company_name_tokens(name: str) -> tuple[str, list[str]]:
-    words = re.findall(r"[a-z0-9]+", name.lower())
+def company_name_tokens(name: str) -> tuple[str, list[str]]:
+    words = re.findall(r"[^\W_]+", name.casefold())
     if words and words[0] in {"pt", "cv"}:
         return words[0], words[1:]
     if words and words[-1] in {"pt", "cv"}:
         return words[-1], words[:-1]
     return "", words
+
+
+def statement_sender(memo: str) -> str:
+    """Read only the bank's leading sender field, never a second name in the free memo."""
+    line = (memo or "")[:PAYER_LINE_CHARS]
+    if re.match(r"^ATM Prima\s+TRF FR\s+", line, re.I):
+        line = re.sub(r"^ATM Prima\s+", "", line, count=1, flags=re.I)
+    elif not re.match(
+        r"^(?:TRF DARI |TRF INCOMING BIFAST DARI |PB DARI |INCOMING (?:SKN|SWIFT) |\d{8}[A-Z]{4}ID)",
+        line,
+        re.I,
+    ):
+        return ""
+    for pattern in _PAYER_PATTERNS:
+        found = pattern.match(line)
+        if found:
+            return " ".join(found.group(1).split())
+    return ""
+
+
+def confirmed_company(sender: str, candidates: list[str]) -> bool:
+    designator, words = company_name_tokens(sender)
+    if len(words) < 2 and not designator:
+        return False
+    matches = set()
+    for name in candidates:
+        prefix, other = company_name_tokens(name or "")
+        if prefix and words and other == words and (not designator or prefix == designator):
+            matches.add(prefix)
+    return len(matches) == 1
 
 
 def is_permata_transfer(memo: str) -> bool:
@@ -305,8 +337,9 @@ def rank_candidates(
     remembered_client = None
     if payer_memory and (key := payer_memory_key(payer_memo)):
         remembered_client = payer_memory.get(key)
-    payer_prefix, company_words = _company_name_tokens(payer)
+    payer_prefix, company_words = company_name_tokens(payer)
     permata = is_permata_transfer(payer_memo)
+    sender = statement_sender(payer_memo)
 
     for inv in open_invoices:
         amount_score, reasons, delta, withheld, relation = _amount_signals(transfer_amount_idr, inv)
@@ -315,19 +348,25 @@ def rank_candidates(
             continue  # Only a manual search can pick a balance without an amount signal.
 
         name = _name_score(payer_memo, inv.client_name)
-        bill_prefix, bill_words = _company_name_tokens(inv.bill_to_company or "")
+        bill_prefix, bill_words = company_name_tokens(inv.bill_to_company or "")
         company_match = (
             permata
             and len(company_words) >= 2
             and company_words == bill_words
             and (not payer_prefix or not bill_prefix or payer_prefix == bill_prefix)
         )
+        # Without a separate bill-to company, the inbox already ranks the client's own
+        # name. The process reports a third-party payer only after reconciliation.
+        statement_company = bool(inv.bill_to_company) and confirmed_company(
+            sender, [inv.bill_to_company]
+        )
+        company_match = company_match or statement_company
         number_hit = bool(inv.invoice_number) and inv.invoice_number in _INVOICE_NUMBER.findall(
             payer_memo or ""
         )
         in_window = _date_in_window(transfer_date, inv)
         later_invoice = (
-            permata
+            (permata or statement_company)
             and not number_hit
             and inv.generated_at is not None
             and transfer_date < inv.generated_at
@@ -367,6 +406,7 @@ def rank_candidates(
                 invoice_amount_idr=inv.amount_idr,
                 confidence=confidence,
                 reasons=reasons,
+                company_match=company_match,
                 amount_delta_idr=delta,
                 likely_withheld=withheld,
                 amount_relation=relation,

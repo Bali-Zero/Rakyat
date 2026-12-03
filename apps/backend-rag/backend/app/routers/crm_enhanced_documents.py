@@ -138,7 +138,7 @@ async def get_client_documents(
         await verify_client_access(client_id, current_user, conn, allow_assigned=True)
         query = """
             SELECT
-                d.id, d.document_type, d.document_category,
+                d.id, d.client_id, d.document_type, d.document_category,
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
                 d.status, d.expiry_date, d.notes, d.is_archived,
                 crm_passport_ocr_staff_status(d) AS ocr_status,

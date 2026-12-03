@@ -64,7 +64,9 @@ from backend.app.utils.service_accounts import (
     normalize_role,
 )
 from backend.core.cache import cached, invalidate_cache
+from backend.services.accounting.practice_payer import corporate_payments
 from backend.services.common.background import spawn
+from backend.services.crm import practice_supporting_documents as supporting
 from backend.services.crm.card_documents import (
     CardDocumentRefused,
     add_card_document,
@@ -1858,6 +1860,13 @@ async def get_practice(
 
             practice = dict(row)
             practice["status_history"] = await _status_history(conn, practice_id)
+            if is_crm_admin(current_user) and await supporting.available(conn):
+                docs = await supporting.personal_documents(conn, practice_id)
+                practice["beneficiary_documents"] = docs
+                practice["confirmed_company_payments"] = await corporate_payments(
+                    conn, practice, {doc["client_id"] for doc in docs}
+                )
+                practice["can_link_beneficiary_document"] = True
             await _attach_invoice_company_name(conn, practice)
             practice["can_edit_process"] = any(
                 _practice_ownership_flags(
@@ -2707,6 +2716,49 @@ async def delete_practice(
         raise
     except Exception as e:
         raise handle_database_error(e)
+
+
+class BeneficiaryDocumentLink(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    client_id: int = Field(gt=0, le=MAX_PRACTICE_ID)
+    document_id: int = Field(gt=0, le=MAX_PRACTICE_ID)
+
+
+@router.post("/{practice_id}/beneficiary-documents", dependencies=[Depends(visible_process_target)])
+async def link_beneficiary_document(
+    body: BeneficiaryDocumentLink,
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict:
+    """Attest a supporting document without changing the holder, billing or delivery."""
+    if not is_crm_admin(current_user):
+        raise HTTPException(status_code=403, detail="Admin review required")
+    async with db_pool.acquire() as conn:
+        await verify_client_access(body.client_id, current_user, conn, write=True)
+        if not await supporting.available(conn):
+            raise HTTPException(status_code=503, detail="Beneficiary linking is not ready")
+        await supporting.link_personal_document(
+            conn, practice_id, body.client_id, body.document_id, current_user["email"]
+        )
+    return {"document_id": body.document_id, "client_id": body.client_id, "practice_id": practice_id}
+
+
+@router.post("/{practice_id}/beneficiary-documents/{document_id}/withdraw", dependencies=[Depends(visible_process_target)])
+async def withdraw_beneficiary_document(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict:
+    """Withdraw this case's attestation while preserving the original personal file."""
+    if not is_crm_admin(current_user):
+        raise HTTPException(status_code=403, detail="Admin review required")
+    async with db_pool.acquire() as conn:
+        if not await supporting.available(conn):
+            raise HTTPException(status_code=503, detail="Beneficiary linking is not ready")
+        await supporting.withdraw_link(conn, practice_id, document_id, current_user["email"])
+    return {"practice_id": practice_id, "document_id": document_id}
 
 
 @router.post("/{practice_id}/documents/add", dependencies=[Depends(visible_process_target)])
