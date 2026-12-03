@@ -152,7 +152,8 @@ function WeekCard({
         </span>
         <span className="min-w-0 break-words text-sm text-[var(--bz-text-2)]">
           {week.totals.count} {week.totals.count === 1 ? "client" : "clients"} ·
-          margin <Money value={week.totals.margin_idr} />
+          margin{" "}
+          <Money value={week.totals.margin_idr} className="whitespace-nowrap" />
           {week.received_idr !== undefined && (
             <>
               {" "}
@@ -334,8 +335,14 @@ function AgentMarginInner() {
                 sub={
                   <>
                     Sheet says paid <Money value={totals.total_income_idr} /> ·
-                    difference {difference > 0 ? "+" : ""}
-                    <Money value={difference} />
+                    difference{" "}
+                    <span
+                      className="whitespace-nowrap"
+                      data-testid="agent-received-difference"
+                    >
+                      {difference > 0 ? "+" : ""}
+                      <Money value={difference} />
+                    </span>
                   </>
                 }
               />

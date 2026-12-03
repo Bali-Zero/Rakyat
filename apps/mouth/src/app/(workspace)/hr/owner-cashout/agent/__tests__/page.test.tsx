@@ -324,6 +324,9 @@ describe("the agent margin page", () => {
     const card = (await screen.findByText("Received on the bank"))
       .parentElement!;
     expect(card).toHaveTextContent(/difference -Rp.*5\.000\.000/);
+    const diff = within(card).getByTestId("agent-received-difference");
+    expect(diff).toHaveClass("whitespace-nowrap");
+    expect(diff).toHaveTextContent(/^-Rp.*5\.000\.000$/);
   });
 
   it("says which bank days and how many movements the received figure covers", async () => {
@@ -395,6 +398,25 @@ describe("the agent margin page", () => {
       within(weeks[0]).getByTestId("agent-week-received"),
     ).toHaveTextContent(/^Received Rp.*4\.000\.000$/);
     expect(within(weeks[1]).queryByTestId("agent-week-received")).toBeNull();
+  });
+
+  it("keeps a negative margin whole in the week header: no break after its minus", async () => {
+    getAgentMargin.mockResolvedValue(
+      data({
+        weeks: [
+          {
+            week_start: "2026-02-23",
+            rows: [row()],
+            totals: totals({ margin_idr: -1_000_000 }),
+          },
+        ],
+      }),
+    );
+    render(<AgentMarginPage />);
+    const [week] = await screen.findAllByTestId("agent-week");
+    expect(
+      within(week.querySelector("button")!).getByText(/^-Rp.*1\.000\.000$/),
+    ).toHaveClass("whitespace-nowrap");
   });
 
   it("an old response without the bank fields renders as before", async () => {
