@@ -63,6 +63,23 @@ export interface CardDocumentOffer {
   provider: "client" | "us" | "sponsor";
 }
 
+/** A verified paper offered for a pending slot from another practice. */
+export interface ReuseProposal {
+  slot_id: number;
+  document_type: string;
+  document_label: string;
+  from_practice_id: number;
+  from_service: string | null;
+  document_id: number | null;
+  file_name: string | null;
+}
+
+/** Availability and current reusable papers for a practice. */
+export interface ReuseProposalsResult {
+  available: boolean;
+  proposals: ReuseProposal[];
+}
+
 export interface CardDocumentsResult {
   available: boolean;
   documents: CardDocumentOffer[];

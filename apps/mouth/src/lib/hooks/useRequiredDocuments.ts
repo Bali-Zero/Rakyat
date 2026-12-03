@@ -20,6 +20,8 @@ import {
   DocumentRequestTextCorrection,
   CardDocumentOffer,
   CardDocumentsResult,
+  ReuseProposal,
+  ReuseProposalsResult,
   SituationAnswerResult,
   SituationQuestion,
   SituationResult,
@@ -53,6 +55,35 @@ function parseCardOffers(result: CardDocumentsResult | undefined) {
   const keys = new Set(result.documents.map((d) => d.document_type));
   return keys.size === result.documents.length ? result.documents : [];
 }
+
+function isReuseProposal(entry: unknown): entry is ReuseProposal {
+  if (!isPlainObject(entry)) return false;
+  const positiveInteger = (value: unknown) =>
+    typeof value === "number" && Number.isInteger(value) && value > 0;
+  return (
+    positiveInteger(entry.slot_id) &&
+    positiveInteger(entry.from_practice_id) &&
+    isNonEmptyString(entry.document_type) &&
+    isNonEmptyString(entry.document_label) &&
+    (entry.from_service === null || typeof entry.from_service === "string") &&
+    (entry.file_name === null || typeof entry.file_name === "string") &&
+    (entry.document_id === null || positiveInteger(entry.document_id))
+  );
+}
+
+/** The proposals of a body, or none if any entry is invalid. */
+function parseReuseProposals(
+  result: ReuseProposalsResult | undefined,
+): ReuseProposal[] {
+  if (result?.available !== true || !Array.isArray(result.proposals)) return [];
+  if (!result.proposals.every(isReuseProposal)) return [];
+  return new Set(result.proposals.map((p) => p.slot_id)).size ===
+    result.proposals.length
+    ? result.proposals
+    : [];
+}
+
+const NO_PROPOSALS: ReuseProposal[] = [];
 
 /** What a writer says when it is called after the hook moved to another practice. */
 const PRACTICE_CHANGED = "The practice changed";
@@ -167,17 +198,27 @@ export function useRequiredDocuments(
     situation !== null && situation.practiceId === practiceId
       ? situation.questions
       : NO_QUESTIONS;
+  const [reuse, setReuse] = useState<{
+    practiceId: number;
+    proposals: ReuseProposal[];
+  } | null>(null);
+  const reuseProposals =
+    reuse !== null && reuse.practiceId === practiceId
+      ? reuse.proposals
+      : NO_PROPOSALS;
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Only the newest read of the offers may set them; a change of practice and the
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
+  const proposalsGeneration = useRef(0);
   const situationGeneration = useRef(0);
   const practiceEpoch = useRef(0);
   useEffect(
     () => () => {
       offersGeneration.current += 1;
+      proposalsGeneration.current += 1;
       situationGeneration.current += 1;
       practiceEpoch.current += 1;
     },
@@ -229,6 +270,26 @@ export function useRequiredDocuments(
     if (generation === offersGeneration.current) setCardOffers(offers);
   }, [practiceId]);
 
+  // The papers already verified in the case that could fill an open slot. Same rules as
+  // the offers: only the newest read sets them, and any failure or malformed body gives
+  // none and says nothing.
+  const fetchReuseProposals = useCallback(async () => {
+    if (!practiceId || livePractice.current !== practiceId) return;
+    const generation = ++proposalsGeneration.current;
+    let proposals: ReuseProposal[] = [];
+    try {
+      proposals = parseReuseProposals(
+        await api.get<ReuseProposalsResult>(
+          `/api/crm/practices/${practiceId}/reuse-proposals`,
+        ),
+      );
+    } catch {
+      // A failed read leaves the documents visible.
+    }
+    if (generation === proposalsGeneration.current)
+      setReuse({ practiceId, proposals });
+  }, [practiceId]);
+
   // The closed questions of the case. Same rules as the offers: only the newest read
   // sets them, and any failure or malformed body gives no questions and says nothing.
   const fetchSituation = useCallback(async () => {
@@ -270,10 +331,13 @@ export function useRequiredDocuments(
         void fetchRequestStates();
         const offersRead = fetchCardOffers();
         const situationRead = fetchSituation();
-        if (settleOffers) await Promise.all([offersRead, situationRead]);
+        const proposalsRead = fetchReuseProposals();
+        if (settleOffers)
+          await Promise.all([offersRead, situationRead, proposalsRead]);
         else {
           void offersRead;
           void situationRead;
+          void proposalsRead;
         }
       } catch (err) {
         if (epoch !== practiceEpoch.current) return;
@@ -281,12 +345,22 @@ export function useRequiredDocuments(
           err instanceof Error ? err.message : "Failed to load documents",
         );
         if (settleOffers)
-          await Promise.all([fetchCardOffers(), fetchSituation()]);
+          await Promise.all([
+            fetchCardOffers(),
+            fetchSituation(),
+            fetchReuseProposals(),
+          ]);
       } finally {
         if (!quiet) setIsLoading(false);
       }
     },
-    [practiceId, fetchRequestStates, fetchCardOffers, fetchSituation],
+    [
+      practiceId,
+      fetchRequestStates,
+      fetchCardOffers,
+      fetchSituation,
+      fetchReuseProposals,
+    ],
   );
 
   // The same read without a spinner, which also re-reads the offers; the caller may ask
@@ -304,8 +378,9 @@ export function useRequiredDocuments(
       if (epoch !== practiceEpoch.current) return;
       void fetchCardOffers();
       void fetchSituation();
+      void fetchReuseProposals();
     },
-    [fetchCardOffers, fetchSituation],
+    [fetchCardOffers, fetchSituation, fetchReuseProposals],
   );
 
   // Fetch required documents for a practice (CRM view)
@@ -531,6 +606,52 @@ export function useRequiredDocuments(
     [practiceId, loadPracticeDocuments, onDocumentsChanged],
   );
 
+  // Fill a slot with the paper the proposal names. The body is exactly what was read
+  // (`document_id: null` included); the slots, the offers, the questions and the
+  // proposals are read again; a failure is rethrown for the card to word.
+  const confirmReuse = useCallback(
+    async (proposal: ReuseProposal) => {
+      if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
+      const epoch = practiceEpoch.current;
+      const result = await api.post<ReuseProposalsResult>(
+        `/api/crm/practices/${practiceId}/reuse-proposals/${encodeURIComponent(proposal.document_type)}/confirm`,
+        {
+          from_practice_id: proposal.from_practice_id,
+          document_id: proposal.document_id,
+        },
+      );
+      if (epoch !== practiceEpoch.current) return result;
+      await loadPracticeDocuments(true, true);
+      if (epoch !== practiceEpoch.current) return result;
+      onDocumentsChanged?.();
+      return result;
+    },
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
+  );
+
+  // Say this source is not wanted for the slot. No slot changes: the proposals are set
+  // from the answer of the write, which is the read again, and nothing else is read.
+  const declineReuse = useCallback(
+    async (proposal: ReuseProposal) => {
+      if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
+      const epoch = practiceEpoch.current;
+      const result = await api.post<ReuseProposalsResult>(
+        `/api/crm/practices/${practiceId}/reuse-proposals/${encodeURIComponent(proposal.document_type)}/decline`,
+        { from_practice_id: proposal.from_practice_id },
+      );
+      if (epoch !== practiceEpoch.current) return result;
+      // An older read still in flight must not overwrite this answer
+      proposalsGeneration.current += 1;
+      setReuse({ practiceId, proposals: parseReuseProposals(result) });
+      return result;
+    },
+    [practiceId],
+  );
+
   // Confirm one answer about the case. The slots it added, the offers and the questions
   // are read again; a failure is rethrown for the card to word.
   const answerSituation = useCallback(
@@ -621,6 +742,9 @@ export function useRequiredDocuments(
     requestsBySlot,
     cardOffers,
     addCardDocument,
+    reuseProposals,
+    confirmReuse,
+    declineReuse,
     situationQuestions,
     answerSituation,
     refreshQuietly,

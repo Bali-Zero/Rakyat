@@ -45,6 +45,7 @@ import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
 import styles from "./RequiredDocumentsCard.module.css";
 import {
   CardDocumentOffer,
+  ReuseProposal,
   RequiredDocument,
   DocumentRequestCreate,
   DocumentRequestState,
@@ -297,6 +298,81 @@ function offerErrorMessage(err: unknown): string {
   return "The document was not added. Try again.";
 }
 
+function reuseErrorMessage(err: unknown): string {
+  const code = offerErrorCode(err);
+  if (code === "proposal_changed") return "This proposal changed. Look again.";
+  if (code === "practice_closed")
+    return "This practice is closed: no document can be added.";
+  if (code === "no_card")
+    return "The card of this service changed. The list is being refreshed.";
+  if (err instanceof ApiError && err.status === 403)
+    return "You cannot change documents on this practice.";
+  if (err instanceof ApiError && err.status === 404)
+    return "This practice is no longer available.";
+  return "Could not save. Try again.";
+}
+
+/** A paper already verified in the case, proposed on the row of the slot it would fill. */
+function ReuseProposalLine({
+  proposal,
+  cockpit,
+  canDecide,
+  decidingSlot,
+  decision,
+  onDecision,
+}: {
+  proposal: ReuseProposal;
+  cockpit: boolean;
+  canDecide: boolean;
+  decidingSlot: number | null;
+  decision: "confirm" | "decline" | null;
+  onDecision: (
+    proposal: ReuseProposal,
+    decision: "confirm" | "decline",
+  ) => void;
+}) {
+  const active = decidingSlot === proposal.slot_id;
+  const cx = (quiet: string, utility: string) => (cockpit ? quiet : utility);
+  return (
+    <div
+      className={cx(
+        styles.reuse,
+        "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]",
+      )}
+      data-testid="reuse-proposal"
+    >
+      <span>{`Proposed by Kita · from ${proposal.from_service ?? "another practice of this case"}${proposal.file_name !== null ? ` · ${proposal.file_name}` : ""}`}</span>
+      {canDecide && (
+        <div className={cx(styles.reuseActions, "flex flex-wrap gap-2 mt-2")}>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="reuse-confirm"
+            disabled={decidingSlot !== null}
+            aria-busy={active && decision === "confirm" ? true : undefined}
+            aria-label={`${active && decision === "confirm" ? "Using" : "Use"} the proposed ${proposal.document_label}`}
+            onClick={() => onDecision(proposal, "confirm")}
+          >
+            {active && decision === "confirm" ? "Using…" : "Use it"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="reuse-decline"
+            disabled={decidingSlot !== null}
+            aria-busy={active && decision === "decline" ? true : undefined}
+            aria-label={`${active && decision === "decline" ? "Declining" : "Decline"} the proposed ${proposal.document_label}`}
+            onClick={() => onDecision(proposal, "decline")}
+          >
+            {active && decision === "decline" ? "Declining…" : "Not this one"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const NO_REUSE_PROPOSALS: ReuseProposal[] = [];
 const NO_OFFERS: CardDocumentOffer[] = [];
 const NO_QUESTIONS: SituationQuestion[] = [];
 
@@ -694,6 +770,9 @@ export function RequiredDocumentsCard({
     correctRequestText: correctRequestTextOrAbsent,
     cardOffers: cardOffersOrAbsent,
     addCardDocument: addCardDocumentOrAbsent,
+    reuseProposals: reuseProposalsOrAbsent,
+    confirmReuse: confirmReuseOrAbsent,
+    declineReuse: declineReuseOrAbsent,
     situationQuestions: situationQuestionsOrAbsent,
     answerSituation: answerSituationOrAbsent,
     refetch,
@@ -715,6 +794,58 @@ export function RequiredDocumentsCard({
   const situationQuestions = situationQuestionsOrAbsent ?? NO_QUESTIONS;
   const answerSituation = answerSituationOrAbsent as
     typeof answerSituationOrAbsent | undefined;
+  const reuseProposals = reuseProposalsOrAbsent ?? NO_REUSE_PROPOSALS;
+  const confirmReuse = confirmReuseOrAbsent as
+    typeof confirmReuseOrAbsent | undefined;
+  const declineReuse = declineReuseOrAbsent as
+    typeof declineReuseOrAbsent | undefined;
+  const [decidingSlot, setDecidingSlot] = useState<number | null>(null);
+  const [decision, setDecision] = useState<"confirm" | "decline" | null>(null);
+  const reuseBusy = useRef(false);
+  // One decision at a time. Every 409 means the line is stale: the rows and the
+  // proposals are read again. Nothing is retried by itself.
+  const decideReuse = async (
+    proposal: ReuseProposal,
+    choice: "confirm" | "decline",
+  ) => {
+    if (reuseBusy.current || !confirmReuse || !declineReuse) return;
+    reuseBusy.current = true;
+    setDecidingSlot(proposal.slot_id);
+    setDecision(choice);
+    try {
+      if (choice === "confirm") {
+        await confirmReuse(proposal);
+        toast.success(
+          `${proposal.document_label}: verified with the paper already on file`,
+        );
+      } else await declineReuse(proposal);
+    } catch (err) {
+      toast.error(reuseErrorMessage(err));
+      if (err instanceof ApiError && err.status === 409)
+        await refreshQuietly?.();
+    } finally {
+      reuseBusy.current = false;
+      setDecidingSlot(null);
+      setDecision(null);
+    }
+  };
+  // A proposal is drawn on the row of its slot, and only while that row is pending.
+  const reuseLine = (doc: RequiredDocument) => {
+    const proposal =
+      doc.status === "pending"
+        ? reuseProposals.find((p) => p.slot_id === doc.id)
+        : undefined;
+    return proposal ? (
+      <ReuseProposalLine
+        proposal={proposal}
+        cockpit={cockpit}
+        canDecide={!readOnly && !!confirmReuse && !!declineReuse}
+        decidingSlot={decidingSlot}
+        decision={decision}
+        onDecision={decideReuse}
+      />
+    ) : null;
+  };
   const offerButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusPlan = useRef<FocusPlan | null>(null);
   const [addingOffer, setAddingOffer] = useState<string | null>(null);
@@ -980,6 +1111,7 @@ export function RequiredDocumentsCard({
                       </div>
                     )}
                   </div>
+                  {reuseLine(doc)}
                 </div>
               );
             })}
@@ -1256,6 +1388,7 @@ export function RequiredDocumentsCard({
                     </div>
                   )}
                 </div>
+                {reuseLine(doc)}
               </div>
             );
           })
