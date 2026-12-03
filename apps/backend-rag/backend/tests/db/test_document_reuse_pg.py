@@ -211,6 +211,10 @@ async def test_same_case_and_visibility_are_required(db_tx, monkeypatch):
     )
     assert await proposals(db_tx, target, [WHO]) == []
     assert len(await proposals(db_tx, target, None)) == 1
+    # A source with no assignee is outside every list of assignees, though the target is in it.
+    await db_tx.execute("UPDATE practices SET assigned_to = NULL WHERE id = $1", source)
+    assert await proposals(db_tx, target, [WHO]) == []
+    assert len(await proposals(db_tx, target, None)) == 1
     await db_tx.execute("DELETE FROM practice_case_members WHERE practice_id = $1", source)
     assert await proposals(db_tx, target, None) == []
 
@@ -713,3 +717,135 @@ async def test_of_two_sources_updated_at_the_same_instant_one_is_proposed_the_la
     )
     proposed = await proposals(db_tx, target)
     assert [p["from_practice_id"] for p in proposed] == [later]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_list_of_assignees_sees_no_source_and_a_list_of_two_sees_its_second(
+    db_tx, monkeypatch
+):
+    target, *_ = await world(db_tx, monkeypatch)
+    assert await proposals(db_tx, target, []) == []
+    assert len(await proposals(db_tx, target, ["other@example.test", WHO])) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_closed_source_practice_is_still_a_source(db_tx, monkeypatch):
+    target, source, *_ = await world(db_tx, monkeypatch)
+    await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", source)
+    assert [p["from_practice_id"] for p in await proposals(db_tx, target)] == [source]
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_expires_later_is_proposed(db_tx, monkeypatch):
+    target, _, doc, *_ = await world(db_tx, monkeypatch)
+    await db_tx.execute("UPDATE documents SET expiry_date = current_date + 30 WHERE id = $1", doc)
+    assert [p["document_id"] for p in await proposals(db_tx, target)] == [doc]
+
+
+@pytest.mark.asyncio
+async def test_a_target_for_a_family_member_is_not_the_person_of_a_source_without_one(
+    db_tx, monkeypatch
+):
+    target, source, _, client, *_ = await world(db_tx, monkeypatch)
+    member = await db_tx.fetchval(
+        "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, 'Zz Member') "
+        "RETURNING id",
+        client,
+    )
+    await db_tx.execute("UPDATE practices SET family_member_id = $1 WHERE id = $2", member, target)
+    assert await proposals(db_tx, target) == []
+    await db_tx.execute("UPDATE practices SET family_member_id = $1 WHERE id = $2", member, source)
+    assert len(await proposals(db_tx, target)) == 1
+
+
+async def second_type(conn, monkeypatch, reuse):
+    """Another armed service type with its own card, whose row for the same paper says ``reuse``."""
+    monkeypatch.setattr(settings, "service_cards_seeding_codes", "zz_reuse_type, zz_reuse_other")
+    other = await conn.fetchval(
+        "INSERT INTO practice_types (code, name) VALUES ('zz_reuse_other', 'Zz Other Service') "
+        "RETURNING id"
+    )
+    await conn.execute(
+        "INSERT INTO service_cards (practice_type_id, block, active) VALUES ($1, 'visa', true)",
+        other,
+    )
+    await conn.execute(
+        """INSERT INTO service_card_documents
+           (practice_type_id, document_type, label, client_text, provider, reuse, source, sort_order)
+           VALUES ($1, $2, 'Zz Passport', 'Zz text', 'client', $3, 'house', 1)""",
+        other,
+        KEY,
+        reuse,
+    )
+    return other
+
+
+@pytest.mark.asyncio
+async def test_the_card_row_that_decides_is_the_one_of_the_targets_own_type(db_tx, monkeypatch):
+    target, _, _, _, typ, _ = await world(db_tx, monkeypatch)
+    other = await second_type(db_tx, monkeypatch, "fresh")
+    await db_tx.execute("UPDATE practices SET practice_type_id = $1 WHERE id = $2", other, target)
+    # The source's type says the paper is reusable; the target's own card says it is not.
+    assert await proposals(db_tx, target) == []
+    await db_tx.execute(
+        "UPDATE service_card_documents SET reuse = 'client_file' WHERE practice_type_id = $1", other
+    )
+    # Both cards now say reusable: still one proposal for the one slot.
+    assert len(await proposals(db_tx, target)) == 1
+    await db_tx.execute(
+        "UPDATE service_card_documents SET reuse = 'fresh' WHERE practice_type_id = $1", typ
+    )
+    # The source's own card does not matter.
+    assert len(await proposals(db_tx, target)) == 1
+
+
+async def another_source(conn, client, typ, case):
+    """One more practice of the same client and person in the case, with no slot yet."""
+    practice = await conn.fetchval(
+        """INSERT INTO practices (client_id, practice_type_id, status, assigned_to)
+           VALUES ($1, $2, 'in_progress', $3) RETURNING id""",
+        client,
+        typ,
+        WHO,
+    )
+    await conn.execute(
+        "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
+        case,
+        practice,
+        WHO,
+    )
+    return practice
+
+
+@pytest.mark.asyncio
+async def test_at_the_same_instant_the_later_slot_wins_even_on_the_earlier_practice(
+    db_tx, monkeypatch
+):
+    target, source, _, client, typ, case = await world(db_tx, monkeypatch)
+    later_practice = await another_source(db_tx, client, typ, case)
+    # The earlier practice gets the later slot: its slot is removed and written again last.
+    await db_tx.execute("DELETE FROM practice_required_documents WHERE practice_id = $1", source)
+    for practice in (later_practice, source):
+        await db_tx.execute(
+            """INSERT INTO practice_required_documents
+               (practice_id, document_type, document_label, status, updated_at)
+               VALUES ($1, $2, 'Zz Passport', 'verified', TIMESTAMP '2026-01-01 00:00:00')""",
+            practice,
+            KEY,
+        )
+    assert source < later_practice
+    assert [p["from_practice_id"] for p in await proposals(db_tx, target)] == [source]
+
+
+@pytest.mark.asyncio
+async def test_a_source_with_no_update_time_comes_after_one_that_has_it(db_tx, monkeypatch):
+    target, source, _, client, typ, case = await world(db_tx, monkeypatch)
+    undated = await another_source(db_tx, client, typ, case)
+    await db_tx.execute(
+        """INSERT INTO practice_required_documents
+           (practice_id, document_type, document_label, status, updated_at)
+           VALUES ($1, $2, 'Zz Passport', 'verified', NULL)""",
+        undated,
+        KEY,
+    )
+    assert [p["from_practice_id"] for p in await proposals(db_tx, target)] == [source]

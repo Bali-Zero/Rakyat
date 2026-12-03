@@ -86,7 +86,7 @@ async def reuse_proposals_for_practice(
                   WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
                     AND decision.from_practice_id = q.id AND decision.state = 'declined'
               ){scope}
-            ORDER BY s.updated_at DESC, s.id DESC
+            ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
             LIMIT 1
         ) source ON true
         WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
@@ -129,7 +129,8 @@ async def confirm_reuse(
     The caller holds the practice row locked. The proposal must name the source and the file the
     person saw, before and after the file and the slot are locked (the file first, as
     ``services/portal/required_slots.py`` explains). The source slot is not locked, and neither it
-    nor its file is written.
+    nor its file is written. No row of the source practice is locked either: the decision names it
+    by a plain id (see the migration), so the only practice row this holds is the caller's.
     """
     async with conn.transaction():
         proposal = await _proposal(conn, practice_id, document_type, owners)
