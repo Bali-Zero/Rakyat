@@ -4117,6 +4117,36 @@ describe("accepted write notifications", () => {
     await act(async () => reread.resolve(SIMPLE));
     expect(changed).toHaveBeenCalledTimes(1);
   });
+  it("notifies only after a pending decision and ignores a second press", async () => {
+    const changed = vi.fn();
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT(), { onChanged: changed });
+    const button = inRow("Zz first", "Later");
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => write.resolve(firstLater()));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify for a press that the busy guard stops", async () => {
+    const changed = vi.fn();
+    const write = deferred<unknown>();
+    apiMock.put.mockReturnValue(write.promise);
+    await shown(ACT(), { onChanged: changed });
+    const button = inRow("Zz first", "Later");
+    // Two presses in one tick: the second arrives before the block has drawn itself busy.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => write.resolve(firstLater()));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
   it("notifies once after Later", async () => {
     const changed = vi.fn();
     apiMock.put.mockResolvedValue(firstLater());

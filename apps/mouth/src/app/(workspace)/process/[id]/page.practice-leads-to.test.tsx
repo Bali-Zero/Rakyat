@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   getInvoiceCompanySuggestion: vi.fn(),
   deletePractice: vi.fn(),
   invalidateClient: vi.fn(),
+  useInvalidateClient: vi.fn(),
+  card: vi.fn(),
   metrics: vi.fn(),
   team: vi.fn(),
   catalog: vi.fn(),
@@ -76,11 +78,14 @@ vi.mock("@/hooks/useTeamMembers", () => ({
   useTeamMemberOptions: () => ({ options: mocks.team() }),
 }));
 vi.mock("@/hooks/useClientDetail", () => ({
-  useInvalidateClient: () => mocks.invalidateClient,
+  useInvalidateClient: mocks.useInvalidateClient,
 }));
 vi.mock("./FinalDeliveryCard", () => ({ FinalDeliveryCard: () => null }));
 vi.mock("./RequiredDocumentsCard", () => ({
-  RequiredDocumentsCard: () => <div data-testid="documents-card" />,
+  RequiredDocumentsCard: (props: { onSituationAnswered?: () => void }) => {
+    mocks.card(props);
+    return <div data-testid="documents-card" />;
+  },
 }));
 
 import CaseDetailPage from "./page";
@@ -229,6 +234,7 @@ beforeEach(() => {
     companies: [],
   });
   mocks.invalidateClient.mockResolvedValue(undefined);
+  mocks.useInvalidateClient.mockReturnValue(mocks.invalidateClient);
   mocks.get.mockImplementation(async (url: string) => {
     if (url === GROUP_URL) return { case: group, proposal: null };
     if (url === SUBJECT_URL) return subjectRead;
@@ -243,6 +249,35 @@ afterEach(() => {
 });
 
 describe("the block What this leads to on the page", () => {
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])(
+    "refreshes the client with a stable document listener in %s",
+    async (_look, cockpit) => {
+      if (cockpit) showCockpit();
+      const view = render(<CaseDetailPage />);
+      await screen.findByTestId("documents-card");
+      const listener = mocks.card.mock.lastCall?.[0].onSituationAnswered;
+      expect(typeof listener).toBe("function");
+      const before = mocks.invalidateClient.mock.calls.length;
+      act(() => listener());
+      expect(mocks.invalidateClient).toHaveBeenCalledTimes(before + 1);
+      view.rerender(<CaseDetailPage />);
+      expect(mocks.card.mock.lastCall?.[0].onSituationAnswered).toBe(listener);
+    },
+  );
+
+  it("asks to invalidate the practice client, including before loading", async () => {
+    render(<CaseDetailPage />);
+    await screen.findByTestId("documents-card");
+    const ids = mocks.useInvalidateClient.mock.calls.map(([id]) => id);
+    expect(ids).toContain(undefined);
+    expect(ids).toContain(7);
+    expect(ids.every((id) => id === undefined || id === 7)).toBe(true);
+    expect(ids).not.toContain(42);
+  });
+
   it.each([
     ["cockpit", true],
     ["legacy", false],
