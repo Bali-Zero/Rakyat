@@ -289,9 +289,18 @@ export function enumerateScenarios(): Scenario[] {
     };
     if (category === "invest") {
       for (const vehicle of INVESTMENT_VEHICLES) {
+        // These pre-existing walks reached the newly surfaced role question
+        // with no historic role information. Keep that information unknown
+        // rather than silently accepting the choice driver's first option.
+        const preservesUnknownRole =
+          vehicle === "family" || vehicle === "merit" || vehicle === "undecided";
         scenarios.push({
           label: `offshore/${category}/${vehicle}`,
-          overrides: { ...base, investment_vehicle: vehicle },
+          overrides: {
+            ...base,
+            investment_vehicle: vehicle,
+            ...(preservesUnknownRole ? { investment_role: "unsure" } : {}),
+          },
         });
       }
     } else if (category === "retirement") {
@@ -730,6 +739,7 @@ export function enumerateScenarios(): Scenario[] {
       category: "invest",
       investment_vehicle: "merit",
       investment_currency: "usd",
+      investment_role: "unsure",
     },
   });
   scenarios.push({
@@ -739,6 +749,7 @@ export function enumerateScenarios(): Scenario[] {
       category: "invest",
       investment_vehicle: "undecided",
       investment_currency: "still_unsure",
+      investment_role: "unsure",
     },
   });
 

@@ -15,6 +15,7 @@
     "investment_foreign_branch",
     "investment_ikn_subsidiary",
     "investment_meets_threshold",
+    "investment_role",
     "family_sponsor_confirmed",
     "wants_onshore_conversion",
     "stay_days",
@@ -93,7 +94,7 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
-    "investment.proposed_role": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
+    "investment.proposed_role": { "status": "UNKNOWN", "reason": "UNVERIFIED" },
     "investment.investment_amount_usd": {
       "status": "KNOWN",
       "value": 1000000000
@@ -200,5 +201,5 @@
     },
     "commercial.wants_quote": { "status": "UNKNOWN", "reason": "NOT_ASKED" }
   },
-  "disclosed_review_flags": ["ACTIVITY_BOUNDARY"]
+  "disclosed_review_flags": ["ACTIVITY_BOUNDARY", "NOT_CERTAIN"]
 }

@@ -18,6 +18,7 @@ from backend.scripts.visa_engine.gold_replay_driver import (
     _repository_trust_store,
     build_persona_request,
 )
+from backend.scripts.visa_engine.gold_coverage_eval import _evaluate
 from backend.scripts.visa_engine.reachability_report import build_report
 from backend.services.visa_engine import compiler, evaluator
 from backend.services.visa_engine.bundle import canonicalize_json, verify_rule_pack
@@ -49,6 +50,24 @@ def test_signed_payload_is_exactly_the_reviewed_source(signed):
         json.loads(SOURCE.read_bytes())
     )
     assert signed["payload_sha256"] == PAYLOAD_SHA256
+
+
+def test_determinate_foreign_branch_role_is_not_coerced_to_director(signed):
+    """A stated role decides E28D/E28F; an unknown role must not default there."""
+    spec = json.loads(
+        (WALKS_DIR / "offshore_invest_capital_market.json").read_text(encoding="utf-8")
+    )
+    as_of = datetime.fromisoformat(signed["protected"]["signed_at"].replace("Z", "+00:00"))
+    director = _evaluate(spec["overrides"], spec["label"], as_of=as_of)["actual"]
+    assert director["candidates"] == ["C2", "E28B", "E28D", "E28F"]
+
+    employee_overrides = copy.deepcopy(spec["overrides"])
+    employee_overrides["investment.proposed_role"] = {
+        "status": "KNOWN",
+        "value": "EMPLOYEE",
+    }
+    employee = _evaluate(employee_overrides, spec["label"], as_of=as_of)["actual"]
+    assert employee["candidates"] == ["C2", "E28B"]
 
 
 def test_signature_verifies_and_compiles_under_the_repository_public_key(signed):

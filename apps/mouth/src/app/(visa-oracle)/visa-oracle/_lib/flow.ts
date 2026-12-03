@@ -803,9 +803,16 @@ function employmentSponsorQualificationIds(
  * an applicant answering "no" everywhere ended NEEDS_INPUT on
  * `investment.ikn_subsidiary` + `investment.meets_published_threshold`,
  * measured on the seq-21 candidate. After a company "yes" the threshold
- * question is always asked; after a "no" the capital-market route is.
+ * question is always asked; after a "no" the capital-market route is. The
+ * signed E28D/E28F rules additionally read the proposed company role when a
+ * foreign branch or subsidiary is selected. The PT PMA vehicle always asks for
+ * that role. Some other routes ask it after a PT PMA commitment. Preserve the
+ * first question in its original position when either route already asks it.
  */
-function investmentRouteQuestionIds(facts: OracleFacts): readonly string[] {
+function investmentRouteQuestionIds(
+  facts: OracleFacts,
+  precedingQuestions: readonly string[],
+): readonly string[] {
   const routes = [
     "investment_establishes_company",
     "investment_foreign_branch",
@@ -816,7 +823,14 @@ function investmentRouteQuestionIds(facts: OracleFacts): readonly string[] {
         : []),
   ];
   const anyRouteYes = routes.some((id) => facts[id] === "yes");
-  return anyRouteYes ? [...routes, "investment_meets_threshold"] : routes;
+  return [
+    ...routes,
+    ...(anyRouteYes ? ["investment_meets_threshold"] : []),
+    ...(facts.investment_foreign_branch === "yes" &&
+    !precedingQuestions.includes("investment_role")
+      ? ["investment_role"]
+      : []),
+  ];
 }
 
 /** Once both E28A figures qualify, ask about that company's commitment to sponsor. */
@@ -911,6 +925,7 @@ function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
   const staysBeyondD12 =
     facts.stay_days !== undefined &&
     Number(facts.stay_days) > D12_MAX_STAY_DAYS;
+  const commitmentQuestions = ptPmaCommitmentQuestionIds(facts);
   const investorFacts =
     facts.wants_onshore_conversion === "yes" || staysBeyondD12
       ? [
@@ -918,8 +933,8 @@ function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
           ...(facts.sponsor_category === "GOVERNMENT"
             ? ["sponsor_world_figure_invitation"]
             : []),
-          ...ptPmaCommitmentQuestionIds(facts),
-          ...investmentRouteQuestionIds(facts),
+          ...commitmentQuestions,
+          ...investmentRouteQuestionIds(facts, commitmentQuestions),
         ]
       : [];
   return [
@@ -1077,7 +1092,9 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
         ? ["sponsor_world_figure_invitation"]
         : []),
       ...branchQuestions,
-      ...(isSecondHomeRoute ? [] : investmentRouteQuestionIds(facts)),
+      ...(isSecondHomeRoute
+        ? []
+        : investmentRouteQuestionIds(facts, branchQuestions)),
       ...(isSecondHomeRoute
         ? []
         : [
