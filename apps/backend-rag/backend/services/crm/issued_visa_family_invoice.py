@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
+from googleapiclient.errors import HttpError
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.services.crm.issued_visa_fields import normalized as normalize
@@ -62,6 +64,30 @@ def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa
             break
         names.append(s[2:])
     return len(names) == 2 and set(names) == {principal, member}
+
+
+async def original_revision(drive, fid, meta, data, issued):
+    revision_id = meta.get("headRevisionId") or ""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", revision_id):
+        return False
+    try:
+        revision = await drive.get_file_revision(fid, revision_id)
+    except HttpError as exc:
+        from backend.services.crm.issued_visa_delivery import drive_rate_limited
+
+        if exc.resp.status == 404 or (exc.resp.status == 403 and not drive_rate_limited(exc)):
+            return False
+        raise
+    try:
+        when = datetime.fromisoformat(revision["modifiedTime"].replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return (
+        revision.get("id") == revision_id
+        and when.tzinfo is not None
+        and when.astimezone(ZoneInfo("Asia/Makassar")).date() < issued
+        and revision.get("md5Checksum") == hashlib.md5(data, usedforsecurity=False).hexdigest()
+    )
 
 
 async def verified_family_invoice(conn, drive, req, grant, target, people, possible) -> bool:
@@ -155,7 +181,9 @@ async def verified_family_invoice(conn, drive, req, grant, target, people, possi
             ):
                 return False
         data = await drive.download_file_content(fid)
-        if len(data) != int(meta["size"]):
+        if len(data) != int(meta["size"]) or not await original_revision(
+            drive, fid, meta, data, date.fromisoformat(grant["issue_date"])
+        ):
             return False
         principal_name = normalize(principal["name"])
         if await asyncio.to_thread(

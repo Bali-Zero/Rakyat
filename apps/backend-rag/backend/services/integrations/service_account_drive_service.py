@@ -285,11 +285,18 @@ class ServiceAccountDriveService:
         """
         fields = "id, name, mimeType, parents, trashed, size, modifiedTime, webViewLink"
         if checksums:
-            fields += ", md5Checksum, sha256Checksum, owners(emailAddress)"
+            fields += ", md5Checksum, sha256Checksum, headRevisionId, owners(emailAddress)"
         request = self.service.files().get(
             fileId=file_id,
             fields=fields,
             supportsAllDrives=True,
+        )
+        return await asyncio.to_thread(request.execute)
+
+    async def get_file_revision(self, file_id: str, revision_id: str) -> dict[str, Any]:
+        """Read Drive's persisted revision date and content digest for a binary file."""
+        request = self.service.revisions().get(
+            fileId=file_id, revisionId=revision_id, fields="id,modifiedTime,md5Checksum"
         )
         return await asyncio.to_thread(request.execute)
 

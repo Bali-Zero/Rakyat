@@ -1,5 +1,6 @@
 """Reconcile a synthetic named family invoice through the writer without live CRM or Drive."""
 
+import hashlib
 import os
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -85,6 +86,12 @@ async def family_dossier(monkeypatch):
             {"id": "fixture-immigration"} if name == "02_Immigration" else None
         )
         drive.download_file_content.return_value = pdf
+        files["fixture-invoice"]["headRevisionId"] = "revision-one"
+        drive.get_file_revision.return_value = {
+            "id": "revision-one",
+            "modifiedTime": "2024-02-02T00:00:00Z",
+            "md5Checksum": hashlib.md5(pdf, usedforsecurity=False).hexdigest(),
+        }
         monkeypatch.setattr(svc, "ServiceAccountDriveService", lambda **kwargs: drive)
         monkeypatch.setattr(svc.settings, "gdrive_individuals_folder_id", "individuals")
         monkeypatch.setattr(svc.settings, "gdrive_companies_folder_id", "companies")
@@ -139,6 +146,9 @@ async def test_writer_only_previews_the_dossier(family_dossier):
         "same_name",
         "wrong_service",
         "mixed_claims",
+        "replaced_revision",
+        "future_revision",
+        "missing_revision",
         "invalid_file_id",
         "wrong_person",
         "wrong_case",
@@ -181,6 +191,12 @@ async def test_writer_refuses_to_file_with_other_or_stale_evidence(family_dossie
         await db.execute("UPDATE related_subject_documents SET subject_id=9")
     elif change == "passport_record_type":
         await db.execute("UPDATE related_subject_documents SET doc_type='visa'")
+    elif change == "replaced_revision":
+        drive.get_file_revision.return_value["md5Checksum"] = "1" * 32
+    elif change == "future_revision":
+        drive.get_file_revision.return_value["modifiedTime"] = "2025-01-01T00:00:00Z"
+    elif change == "missing_revision":
+        files["fixture-invoice"].pop("headRevisionId")
     elif change == "mixed_claims":
         req.full_passport_page = True
     elif change == "invalid_file_id":
