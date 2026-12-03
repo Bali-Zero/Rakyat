@@ -50,16 +50,14 @@ class UnverifiedPermit(ValueError):
 
 
 def _kind(data: bytes, headings: list[str]) -> str | None:
-    official = any(
-        h
-        in {
-            "DIRECTORATE GENERAL OF IMMIGRATION",
-            "DIREKTORAT JENDERAL IMIGRASI",
-            "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA",
-        }
+    directorate = any(
+        h in {"DIRECTORATE GENERAL OF IMMIGRATION", "DIREKTORAT JENDERAL IMIGRASI"}
         for h in headings
     )
-    kinds = {_TITLES[h] for h in headings if h in _TITLES} if official else set()
+    kinds = {_TITLES[h] for h in headings if h in _TITLES}
+    legacy_itas = "itas" in kinds and "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA" in headings
+    if not (directorate or legacy_itas):
+        kinds.clear()
     with _RENDER_LOCK, pypdfium2.PdfDocument(data) as pdf:
         page = pdf[0]
         width, height = page.get_size()
@@ -191,12 +189,13 @@ def _parse_pdf(data: bytes) -> dict[str, str] | None:
             "embedded_reentry": "multiple",
             "reentry_expiry_date": reentry_expiry.isoformat(),
         }
+    issue_format = r"\d{1,2}\s+[A-Z]+\s+\d{4}"
+    if kind == "itas":
+        issue_format += r"|\d{2}-\d{2}-\d{4}"
     dates = [
         _date(m[1])
         for line in lines
-        if (
-            m := re.fullmatch(r"[^,\d]{2,55},\s*(\d{1,2}\s+[A-Z]+\s+\d{4}|\d{2}-\d{2}-\d{4})", line)
-        )
+        if (m := re.fullmatch(r"[^,\d]{2,55},\s*(" + issue_format + ")", line))
     ]
     dates.extend(
         _date(m[1])

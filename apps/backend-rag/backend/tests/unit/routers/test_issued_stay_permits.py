@@ -77,6 +77,30 @@ def test_official_fields_and_title(kind: str) -> None:
     )
 
 
+@pytest.mark.parametrize("kind", ["itk", "imk"])
+def test_legacy_ministry_header_and_numeric_city_date_are_itas_only(kind: str) -> None:
+    lines = layout(kind)
+    grant = parse_stay_pdf(pdf(lines + ["EXAMPLE CITY, 01-02-2025"]))
+    assert grant and grant["issue_date"] == "2026-11-05"
+    lines[0] = "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA"
+    with pytest.raises(UnverifiedPermit, match="permit_title_unverified"):
+        parse_stay_pdf(pdf(lines))
+    lines.insert(1, "LIMITED STAY PERMIT")
+    with pytest.raises(UnverifiedPermit, match="conflicting_titles"):
+        parse_stay_pdf(pdf(lines))
+
+
+def test_combined_itas_legacy_ministry_format() -> None:
+    lines = layout()
+    lines[0:2] = ["KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA", "LIMITED STAY PERMIT"]
+    lines[4] = "STAY/MULTIPLE ENTRIES PERMIT EXPIRY: 14/05/2027"
+    lines[-1] = "EXAMPLE CITY, 05-11-2026"
+    grant = parse_stay_pdf(pdf(lines))
+    assert grant and grant["kind"] == "itas" and grant["issue_date"] == "2026-11-05"
+    with pytest.raises(UnverifiedPermit, match="issue_date_unverified"):
+        parse_stay_pdf(pdf(lines + ["DATE OF ISSUE: 01/02/2025"]))
+
+
 def test_other_document_and_conflicting_fields() -> None:
     assert (
         parse_stay_pdf(pdf(["ORDINARY CORRESPONDENCE", "Please upload your stay permit."])) is None
