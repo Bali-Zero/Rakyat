@@ -587,7 +587,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     await screen.findAllByText("ROW IGNORED");
-    const [reopen] = await screen.findAllByRole("button", { name: "Reopen" });
+    const [reopen] = await screen.findAllByRole("button", { name: "Undo" });
     expect(api.reopenTransaction).not.toHaveBeenCalled();
     const before = api.getBankTransactions.mock.calls.length;
     fireEvent.click(reopen);
@@ -633,7 +633,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     await screen.findAllByText("ROW LINKED");
-    const reopen = await screen.findAllByRole("button", { name: "Reopen" });
+    const reopen = await screen.findAllByRole("button", { name: "Undo" });
     fireEvent.click(reopen[0]);
     fireEvent.click(reopen[0]);
     expect(api.reopenTransaction).toHaveBeenCalledTimes(1);
@@ -644,7 +644,7 @@ describe("ported reconciliation contract", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent(GENERIC_ERROR);
     expect(onConfirmed).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("button", { name: "Reopen" })[0]).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: "Undo" })[0]).toBeEnabled();
   });
 
   it("18: Confirm payment writes the reviewed request directly", async () => {
@@ -957,7 +957,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     const reopen = (
-      await screen.findAllByRole("button", { name: "Reopen" })
+      await screen.findAllByRole("button", { name: "Undo" })
     )[0];
     expect(reopen).toBeDisabled();
     fireEvent.click(reopen);
@@ -983,7 +983,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     const reopen = (
-      await screen.findAllByRole("button", { name: "Reopen" })
+      await screen.findAllByRole("button", { name: "Undo" })
     )[0];
     expect(reopen).toBeDisabled();
     fireEvent.click(reopen);
@@ -1006,7 +1006,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Reopen" }))[0],
+      (await screen.findAllByRole("button", { name: "Undo" }))[0],
     );
     fireEvent.click(tab("todo"));
     const link = await screen.findByRole("button", {
@@ -1177,7 +1177,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(tab("done"));
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     const reopen = (
-      await screen.findAllByRole("button", { name: "Reopen" })
+      await screen.findAllByRole("button", { name: "Undo" })
     )[0];
     expect(reopen).toBeDisabled();
     fireEvent.click(reopen);
@@ -2902,24 +2902,24 @@ describe("plain words before and after every action", () => {
     },
   );
 
-  it("after a link the toast offers Reopen and it calls reopen-transaction", async () => {
+  it("after a link the toast offers Undo and it calls reopen-transaction", async () => {
     renderInbox();
     await ready();
     await openTransfer("link", "ROW RECORDED");
     fireEvent.click(await linkButton());
     await waitFor(() => expect(toast.toast).toHaveBeenCalled());
-    expect(lastSlip()).toMatchObject({ title: "Linked", action: { label: "Reopen" } });
+    expect(lastSlip()).toMatchObject({ title: "Linked", action: { label: "Undo" } });
     await act(async () => lastSlip().action.onClick());
     expect(api.reopenTransaction).toHaveBeenCalledWith(2);
   });
 
-  it("after an ignore the toast offers Put back and it calls reopen-transaction", async () => {
+  it("after an ignore the toast offers Undo and it calls reopen-transaction", async () => {
     renderInbox();
     await ready();
     fireEvent.change(await openIgnore(), { target: { value: "bank interest" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toast.toast).toHaveBeenCalled());
-    expect(lastSlip()).toMatchObject({ title: "Ignored", action: { label: "Put back" } });
+    expect(lastSlip()).toMatchObject({ title: "Ignored", action: { label: "Undo" } });
     await act(async () => lastSlip().action.onClick());
     expect(api.reopenTransaction).toHaveBeenCalledWith(1);
   });

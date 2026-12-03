@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Collapsed list of transfers linked or ignored, each with a Reopen button. The set-aside
+ * Collapsed list of transfers linked or ignored, each with an Undo button. The set-aside
  * transfers live in the agent's tab. An ignored row can move there in one tap with the reason
- * "Client of <label>" (no form: Reopen is one tap too); the row then leaves and a line says so.
+ * "Client of <label>" (no form: Undo is one tap too); the row then leaves and a line says so.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -111,7 +111,7 @@ export function LinkedIgnoredSection({
       } catch (err) {
         const detail = accountingMessage(err);
         setRowError({ id, message: detail });
-        error("Reopen failed", detail);
+        error("Undo failed", detail);
         logger.error(`accounting reopen failed txn=${id}`, {}, err as Error);
       }
     });
@@ -184,7 +184,7 @@ export function LinkedIgnoredSection({
               disabled={locked}
               onClick={() => reopen(r.id)}
             >
-              Reopen
+              Undo
             </Button>
           </div>
         </div>

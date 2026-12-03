@@ -114,6 +114,13 @@ beforeEach(() => {
 });
 
 describe("AgentChannelView", () => {
+  it("the row's button is named Undo, never Put back", async () => {
+    show();
+    const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Put back" })).toBeNull();
+  });
+
   it("shows the heading, the sentence and the three figures", async () => {
     show();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("AGENT");
@@ -171,7 +178,7 @@ describe("AgentChannelView", () => {
     const props = show();
     const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
     api.getBankTransactions.mockResolvedValue([aside(5, "ROW ASIDE TWO")]);
-    fireEvent.click(within(row).getByRole("button", { name: "Put back" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
     await waitFor(() => expect(screen.queryByText("ROW ASIDE ONE")).toBeNull());
     expect(screen.getByText("ROW ASIDE TWO")).toBeInTheDocument();
@@ -183,7 +190,7 @@ describe("AgentChannelView", () => {
     const props = show();
     api.reopenTransaction.mockRejectedValue(new Error("nope"));
     const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: "Put back" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
     expect(await within(row).findByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("ROW ASIDE ONE")).toBeInTheDocument();
     expect(props.onChanged).not.toHaveBeenCalled();
@@ -308,7 +315,7 @@ describe("AgentChannelView", () => {
     const { rerender } = render(<AgentChannelView {...props} onChanged={onChanged} version={0} />);
     const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
     api.getBankTransactions.mockResolvedValue([aside(5, "ROW ASIDE TWO")]);
-    fireEvent.click(within(row).getByRole("button", { name: "Put back" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.getBankTransactions).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 20));

@@ -359,7 +359,7 @@ export function ReconciliationInbox({
       "Ignored",
       () =>
         accountingApi.ignoreTransaction({ bank_txn_id: txnId, reason: text }),
-      "Put back",
+      "Undo",
     );
   };
 
@@ -384,7 +384,7 @@ export function ReconciliationInbox({
           practice_id: current.candidate.practice_id,
           invoice_id: current.candidate.invoice_id,
         }),
-      "Reopen",
+      "Undo",
       "Linked",
       true,
     );

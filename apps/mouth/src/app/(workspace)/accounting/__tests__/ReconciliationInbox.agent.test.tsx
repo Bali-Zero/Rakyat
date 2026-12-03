@@ -437,7 +437,7 @@ describe("the agent's tab on the accounting page", () => {
     await screen.findByText("ROW ASIDE");
     const before = api.getAgentChannel.mock.calls.length;
     api.getBankTransactions.mockResolvedValue([]);
-    fireEvent.click(screen.getByRole("button", { name: "Put back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText("ROW ASIDE")).toBeNull());
@@ -495,7 +495,7 @@ describe("the agent's tab on the accounting page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Linked and ignored" }));
     await screen.findByText("ROW LINKED");
     const before = api.getAgentChannel.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(8));
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
   });
