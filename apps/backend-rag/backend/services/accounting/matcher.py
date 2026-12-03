@@ -99,6 +99,7 @@ class OpenInvoice:
     # The stored issuer; NULL on invoices made before issuer routing (the default company's).
     issuer_entity_key: str | None = None
     bill_to_company: str | None = None
+    client_id: int | None = None
 
 
 @dataclass
@@ -116,7 +117,7 @@ class MatchCandidate:
     # Structured copies of the three rules above, read by the lights classifier so it
     # cannot drift from them. Defaults keep every existing constructor call valid.
     amount_relation: str = "none"  # exact | net | partial | over | none
-    name_score: float = 0.0  # 0-100, the raw fuzzy score (also below the hint floor)
+    name_score: float = 0.0  # 100 for explicit evidence, otherwise the fuzzy score
     in_window: bool = True
     invoice_number: str | None = None
     invoice_issued_at: str | None = None
@@ -213,6 +214,8 @@ _PAYER_PATTERNS = (
     ),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
+# Limit bank-pattern backtracking for inbox display and payer history.
+PAYER_LINE_CHARS = 256
 # Score of a payer whose every word matches a client word, with at least two matched.
 _FULL_NAME_SCORE = 97.0
 
@@ -230,6 +233,14 @@ def extract_payer_name(description: str) -> str:
 
 def _words(text: str) -> list[str]:
     return re.findall(r"[a-z]+", text.lower())
+
+
+def payer_memory_key(description: str) -> str:
+    """Return a name suitable for payer history from the visible part of the bank line."""
+    payer = extract_payer_name((description or "")[:PAYER_LINE_CHARS]).casefold()
+    if re.search(r"\d{4,}", payer) or re.match(r"inv[ -]?\d", payer):
+        return ""
+    return payer if sum(word not in {"pt", "cv"} for word in _words(payer)) >= 2 else ""
 
 
 def _company_name_tokens(name: str) -> tuple[str, list[str]]:
@@ -281,6 +292,7 @@ def rank_candidates(
     open_invoices: list[OpenInvoice],
     limit: int = CANDIDATE_LIMIT,
     manual_search: bool = False,
+    payer_memory: dict[str, int] | None = None,
 ) -> list[MatchCandidate]:
     """Rank open invoices as candidate matches for one incoming transfer.
 
@@ -290,6 +302,9 @@ def rank_candidates(
     """
     candidates: list[MatchCandidate] = []
     payer = extract_payer_name(payer_memo)
+    remembered_client = None
+    if payer_memory and (key := payer_memory_key(payer_memo)):
+        remembered_client = payer_memory.get(key)
     payer_prefix, company_words = _company_name_tokens(payer)
     permata = is_permata_transfer(payer_memo)
 
@@ -307,13 +322,9 @@ def rank_candidates(
             and company_words == bill_words
             and (not payer_prefix or not bill_prefix or payer_prefix == bill_prefix)
         )
-        if company_match:
-            name = 100.0
         number_hit = bool(inv.invoice_number) and inv.invoice_number in _INVOICE_NUMBER.findall(
             payer_memo or ""
         )
-        if number_hit:
-            name = 100.0  # our own invoice number in the memo is stronger than any name
         in_window = _date_in_window(transfer_date, inv)
         later_invoice = (
             permata
@@ -325,14 +336,20 @@ def rank_candidates(
         # Blend: amount is primary (up to 0.7), name adds up to 0.25, date gates.
         confidence = amount_score
         if number_hit:
+            name = 100.0
             confidence += 0.25
             reasons.append("invoice number in bank memo")
         elif company_match:
+            name = 100.0
             confidence += 0.25
             reasons.append("payer matches the company on the invoice")
         elif name >= NAME_HINT_FLOOR:
             confidence += (name / 100.0) * 0.25
             reasons.append(f"payer name ~ client ({name:.0f}%)")
+        elif remembered_client is not None and inv.client_id == remembered_client:
+            name = 95.0
+            confidence += 0.95 * 0.25
+            reasons.append("payer paid for this client before")
         if later_invoice:
             in_window = False
             confidence *= 0.5
