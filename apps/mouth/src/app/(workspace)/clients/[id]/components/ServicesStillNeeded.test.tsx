@@ -189,10 +189,16 @@ describe("ServicesStillNeeded", () => {
         // The height is a finger's: with a pointer the sentence stays tight.
         expect(classes).not.toContain(token);
       }
-      // No height and no display of its own outside the variant, under any name.
+      // Outside the touch variant, under any other variant or none, no class is one
+      // of these heights or displays. A utility outside the two lists is not checked.
+      const outside = classes
+        .filter((c) => !c.startsWith("[@media(hover:none)]:"))
+        .map((c) => c.slice(c.lastIndexOf(":") + 1));
       expect(
-        classes.filter((c) =>
-          /^(min-h-|h-|py-|pt-|pb-)|^(inline-flex|flex|block|grid)$/.test(c),
+        outside.filter((c) =>
+          /^(min-h-|h-|size-|py-|pt-|pb-|p-|leading-)|^(inline-flex|flex|inline-block|block|inline-grid|grid|table|contents)$/.test(
+            c,
+          ),
         ),
       ).toEqual([]);
       // The underline is what says the name can be pressed.
