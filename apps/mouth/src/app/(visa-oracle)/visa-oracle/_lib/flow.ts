@@ -803,7 +803,10 @@ function employmentSponsorQualificationIds(
  * an applicant answering "no" everywhere ended NEEDS_INPUT on
  * `investment.ikn_subsidiary` + `investment.meets_published_threshold`,
  * measured on the seq-21 candidate. After a company "yes" the threshold
- * question is always asked; after a "no" the capital-market route is.
+ * question is always asked; after a "no" the capital-market route is. The
+ * signed E28D/E28F rules additionally read the proposed company role when a
+ * foreign branch or subsidiary is selected. PT PMA already asks that shared
+ * fact for E28A, so the route adds it only for the other vehicles.
  */
 function investmentRouteQuestionIds(facts: OracleFacts): readonly string[] {
   const routes = [
@@ -816,7 +819,14 @@ function investmentRouteQuestionIds(facts: OracleFacts): readonly string[] {
         : []),
   ];
   const anyRouteYes = routes.some((id) => facts[id] === "yes");
-  return anyRouteYes ? [...routes, "investment_meets_threshold"] : routes;
+  return [
+    ...routes,
+    ...(anyRouteYes ? ["investment_meets_threshold"] : []),
+    ...(facts.investment_foreign_branch === "yes" &&
+    facts.investment_pt_pma !== "yes"
+      ? ["investment_role"]
+      : []),
+  ];
 }
 
 /** Once both E28A figures qualify, ask about that company's commitment to sponsor. */

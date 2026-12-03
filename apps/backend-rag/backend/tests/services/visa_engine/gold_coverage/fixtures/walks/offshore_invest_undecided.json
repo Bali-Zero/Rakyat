@@ -15,6 +15,7 @@
     "investment_foreign_branch",
     "investment_ikn_subsidiary",
     "investment_meets_threshold",
+    "investment_role",
     "family_sponsor_confirmed",
     "wants_onshore_conversion",
     "stay_days",
@@ -93,7 +94,10 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
-    "investment.proposed_role": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
+    "investment.proposed_role": {
+      "status": "KNOWN",
+      "value": "SHAREHOLDER_DIRECTOR"
+    },
     "investment.investment_amount_usd": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"

@@ -2285,6 +2285,44 @@ describe("business explorer — the D12 sequence", () => {
     );
   });
 
+  it("asks the E28D/E28F company role for a foreign branch outside PT PMA, without duplicating PT PMA's role", () => {
+    const capitalMarketForeignBranch: OracleFacts = {
+      category: "invest",
+      sponsor_category: "NONE",
+      investment_vehicle: "capital_market",
+      investment_pt_pma: "no",
+      investment_establishes_company: "yes",
+      investment_foreign_branch: "yes",
+      investment_ikn_subsidiary: "yes",
+      investment_meets_threshold: "yes",
+    };
+    expect(getCategoryQuestionIds(capitalMarketForeignBranch)).toEqual(
+      expect.arrayContaining(["investment_role"]),
+    );
+
+    const ptPmaForeignBranch = getCategoryQuestionIds({
+      ...capitalMarketForeignBranch,
+      investment_vehicle: "pt_pma",
+      investment_pt_pma: "yes",
+    });
+    expect(
+      ptPmaForeignBranch.filter((id) => id === "investment_role"),
+    ).toEqual(["investment_role"]);
+
+    expect(
+      getCategoryQuestionIds({
+        ...capitalMarketForeignBranch,
+        investment_foreign_branch: "no",
+      }),
+    ).not.toContain("investment_role");
+    expect(
+      getCategoryQuestionIds({
+        ...capitalMarketForeignBranch,
+        investment_foreign_branch: "unsure",
+      }),
+    ).not.toContain("investment_role");
+  });
+
   it("guilt: every other business answer keeps the meetings sequence", () => {
     for (const { key } of QUESTIONS.business_activity.options) {
       if (key === "exploring") continue;
