@@ -89,6 +89,14 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   const [gateBypassed, setGateBypassed] = useState(false);
   const latestGateProbe = useRef(0);
 
+  // Rail intent prefetch (AppSidebar): a rail item is prefetched when the
+  // pointer rests on it, never on sight. The rail only exists once the gate
+  // has been checked and cleared, and this is handed to it only then.
+  const prefetchRoute = useCallback(
+    (href: string) => router.prefetch(href),
+    [router],
+  );
+
   // Product persona is independent from theme. On the production hostname it
   // is set before paint; this fallback keeps direct/local workspace routes in
   // the same day-first contract without overriding a stored dark preference.
@@ -506,6 +514,11 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
     );
   }
 
+  // /review stays reachable behind a blocking gate; its rail still navigates
+  // but prefetches nothing until the gate clears.
+  const railPrefetch =
+    gateStatus?.blocked && !gateBypassed ? undefined : prefetchRoute;
+
   return (
     <I18nProvider>
       <ToastProvider>
@@ -525,6 +538,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
               onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
               isZantaraOpen={isZantaraOpen}
               ariaLabel="Primary"
+              prefetchRoute={railPrefetch}
             />
           </div>
 
@@ -552,6 +566,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                   onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
                   isZantaraOpen={isZantaraOpen}
                   ariaLabel="Primary (mobile)"
+                  prefetchRoute={railPrefetch}
                 />
               </div>
             </>
