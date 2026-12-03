@@ -128,7 +128,7 @@ export function useConfirmPayment(approvedQuestion: string | null) {
     exclusive: (write: () => Promise<unknown>) => Promise<unknown>,
     onConfirmed: () => void,
     onUndo?: () => unknown,
-    onInvoiceChanged?: (message: string) => void,
+    onInvoiceChanged?: (message: string, invoiceId: number) => void,
   ) {
     const { txn, candidate, applied, newStatus, kind, delta, question } =
       review;
@@ -167,7 +167,7 @@ export function useConfirmPayment(approvedQuestion: string | null) {
           const sentence = refresh
             ? INVOICE_CHANGED_NOTICE
             : accountingMessage(err);
-          if (refresh) refresh(sentence);
+          if (refresh) refresh(sentence, candidate.invoice_id);
           else setFailure({ question, message: sentence });
           error("Confirm failed", sentence);
           logger.error(

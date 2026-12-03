@@ -21,7 +21,7 @@ export function PaymentPanelFixture({
   candidate: MatchCandidate;
   historical?: boolean;
   exclusive?: (write: () => Promise<unknown>) => Promise<unknown>;
-  onInvoiceChanged?: (message: string) => void;
+  onInvoiceChanged?: (message: string, invoiceId: number) => void;
   epoch?: number;
 }) {
   const noop = vi.fn();

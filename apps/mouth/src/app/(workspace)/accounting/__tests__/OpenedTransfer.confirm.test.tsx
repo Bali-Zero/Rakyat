@@ -499,7 +499,7 @@ describe("A confirmation refused because the invoice changed", () => {
     description: "TRF CONTOH",
     txn_date: "2026-01-15",
   };
-  const panel = (onInvoiceChanged?: (message: string) => void) =>
+  const panel = (onInvoiceChanged?: (message: string, invoiceId: number) => void) =>
     render(
       <PaymentPanelFixture
         txn={txn}
@@ -523,7 +523,10 @@ describe("A confirmation refused because the invoice changed", () => {
       panel(onInvoiceChanged);
       fireEvent.click(await confirmButton());
       await waitFor(() =>
-        expect(onInvoiceChanged).toHaveBeenCalledWith(INVOICE_CHANGED_NOTICE),
+        expect(onInvoiceChanged).toHaveBeenCalledWith(
+          INVOICE_CHANGED_NOTICE,
+          candidate().invoice_id,
+        ),
       );
       expect(onInvoiceChanged).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole("alert")).toBeNull();

@@ -96,6 +96,13 @@ export function ReconciliationInbox({
   const [candKey, setCandKey] = useState<string | null>(null);
   const [candFailed, setCandFailed] = useState(false);
   const [chooseAnotherTxn, setChooseAnotherTxn] = useState<number | null>(null);
+  // For each transfer, the invoice its last refused confirmation was for ("the invoice changed").
+  // When the candidates of that transfer are read again, an invoice is picked for her only if it
+  // is that same one and the row still suggests it to confirm: a suggestion never takes the place
+  // of the invoice she chose, whether she had chosen another one or the row now suggests another.
+  // With no pick the panel shows the invoices and has nothing to confirm. The entry ends when a
+  // write on the transfer goes through.
+  const refused = useRef(new Map<number, number>());
   const pickRef = useRef<CandidatePick | null>(null);
   const [pick, setPickState] = useState<CandidatePick | null>(null);
   const setPick = (value: CandidatePick | null) => {
@@ -174,6 +181,7 @@ export function ReconciliationInbox({
   };
 
   const afterWrite = (txnId: number) => {
+    refused.current.delete(txnId);
     setSettling(true);
     setSelectedTxn(followingTransfer(rowsRef.current, txnId));
     setItems((cur) => cur.filter((it) => it.txn_id !== txnId));
@@ -275,6 +283,7 @@ export function ReconciliationInbox({
   const loadCandidates = useCallback(
     async (item: ReconciliationInboxItem, key: string) => {
       const token = ++candReq.current;
+      const refusedInvoice = refused.current.get(item.txn_id);
       setCandKey(key);
       setPick(null);
       setChooseAnotherTxn(null);
@@ -299,8 +308,14 @@ export function ReconciliationInbox({
                     candidate.invoice_id === item.suggestion?.invoice_id,
                 )
               : undefined;
+        const offered =
+          defaultCandidate !== undefined &&
+          (refusedInvoice === undefined ||
+            (light === "green" && defaultCandidate.invoice_id === refusedInvoice));
+        // Withheld: the invoices stay on screen whichever she picks, the suggestion included.
+        if (defaultCandidate && !offered) setChooseAnotherTxn(item.txn_id);
         setPick(
-          defaultCandidate
+          defaultCandidate && offered
             ? {
                 txnId: item.txn_id,
                 group: light === "recorded" ? "recorded" : "open",
@@ -544,9 +559,10 @@ export function ReconciliationInbox({
           isFree={lock.isFree}
           rowError={rowError?.txnId === opened.txn_id ? rowError.message : null}
           epoch={candEpoch}
-          onInvoiceChanged={(message) => {
+          onInvoiceChanged={(message, invoiceId) => {
             // The list read again can sort this transfer elsewhere: it stays the open one.
             setSelectedTxn(opened.txn_id);
+            refused.current.set(opened.txn_id, invoiceId);
             setRowError({ txnId: opened.txn_id, message });
             candidatesUntrue();
             void load();

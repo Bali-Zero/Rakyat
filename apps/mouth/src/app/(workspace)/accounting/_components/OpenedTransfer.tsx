@@ -297,8 +297,9 @@ type Props = {
   rowError: string | null;
   /** The page's refresh epoch: part of the state the panel's answer belongs to. */
   epoch?: number;
-  /** A confirmation refused because the invoice changed since the candidates were read. */
-  onInvoiceChanged?: (message: string) => void;
+  /** A confirmation refused because the invoice changed since the candidates were read:
+      the notice to keep, and the invoice the refused confirmation was for. */
+  onInvoiceChanged?: (message: string, invoiceId: number) => void;
   onRetry: () => void;
   onChooseAnother: () => void;
   onPick: (pick: CandidatePick | null) => void;
