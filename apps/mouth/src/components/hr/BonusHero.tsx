@@ -21,7 +21,7 @@ import {
   summarizeBonuses,
   type BonusSummary,
 } from "@/lib/hr/bonus-hero";
-import { EYEBROW, SERIF } from "@/components/workspace/r19/tokens";
+import { EYEBROW, MICRO_LABEL, SERIF } from "@/components/workspace/r19/tokens";
 import type { DeskMember } from "./DeliveryBonusDesk";
 import css from "./BonusHero.module.css";
 
@@ -44,6 +44,8 @@ const SWEEP = [
   { opacity: 1, offset: 0.5 },
   { transform: "skewX(-20deg) translateX(700%)", opacity: 0 },
 ];
+/** The digit roll — the same value as the .digit rule in the stylesheet. */
+const ROLL = "transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 /** Each digit is a 0-9 strip keyed from the right, so an unchanged digit never moves. */
 function RollingAmount({ value, still }: { value: number; still: boolean }) {
@@ -64,7 +66,7 @@ function RollingAmount({ value, still }: { value: number; still: boolean }) {
             <span
               style={{
                 transform: `translateY(-${+ch * 10}%)`,
-                ...(jump.has(digits) ? { transition: "none" } : null),
+                transition: jump.has(digits) ? "none" : ROLL,
               }}
             >
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
@@ -80,20 +82,40 @@ function RollingAmount({ value, still }: { value: number; still: boolean }) {
 
 const SUB = "text-[var(--tx-secondary)]";
 const B = "border border-[var(--bz-border)]";
-// One reserved height for the skeleton and the plate (measured with the previous-month line: 540px / 397px)
-const H = "min-h-[33.75rem] md:min-h-[24.75rem]";
+// One fixed height per breakpoint for the skeleton and the plate — a fixed box, not a
+// minimum, so no content can ever shift the layout. Every row below is a fixed row:
+// mobile 40 pad + 174 stage + 231 copy + 96 chart + 42 gaps/borders ≤ 586;
+// md 56 pad + max(227 copy, 215 stage) + 105 chart + 22 gap/border ≤ 412. overflow
+// hidden caps the plate at that box.
+const H = "h-[586px] md:h-[412px]";
 const K = {
-  plate: `${css.plate} ${SUB} ${B} ${H} mb-5 grid gap-5 rounded-lg p-5 text-[12px] md:grid-cols-[1fr_320px] md:items-center md:p-7`,
+  plate: `${css.plate} ${SUB} ${B} ${H} mb-5 grid gap-5 overflow-hidden rounded-lg p-5 text-[12px] md:grid-cols-[1fr_320px] md:items-center md:p-7`,
   stage: `${css.stage} relative grid justify-items-center pb-[22px] pt-1.5 [perspective:1000px] md:col-start-2 md:row-start-1`,
   card: `${css.card} relative z-[1] aspect-[1.586] w-[232px] overflow-hidden rounded-[14px] p-4 text-[9px] font-[650] tracking-[0.24em] md:w-[296px] md:p-5`,
   sweep: `${css.sweep} pointer-events-none absolute inset-y-0 left-[-30%] w-1/4 opacity-0`,
   digit: `${css.digit} inline-block h-[1.1em] w-[1ch] overflow-hidden`,
   tip: `${css.tip} absolute size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-[var(--bz-copper-text)] bg-[var(--tx-pure)]`,
   mono: "absolute bottom-2 right-[18px] text-[76px] not-italic tracking-normal",
-  fig: "flex items-baseline gap-[0.12em] text-[clamp(2.5rem,11vw,4rem)] leading-[1.1] text-[var(--tx-pure)]",
+  fig: "flex items-baseline gap-[0.12em] text-[clamp(2.25rem,6.5vw,4rem)] leading-[1.1] text-[var(--tx-pure)]",
   skel: `${css.plate} ${B} ${H} mb-5 rounded-lg`,
-  seal: `ml-2 rounded-[2px] ${B} px-1.5 text-[9px] font-[650] tracking-[0.16em]`,
+  seal: `ml-2 flex-none rounded-[2px] ${B} px-1.5 text-[9px] font-[650] tracking-[0.16em]`,
 };
+
+/** A fixed 3-column statement strip: a caps micro-label over the amount, an em dash for zero. */
+function MicroGrid({ cells }: { cells: [string, number][] }) {
+  return (
+    <div className="grid grid-cols-3 border-t border-[var(--bz-border)] pt-2">
+      {cells.map(([label, v]) => (
+        <div key={label}>
+          <div className={`${MICRO_LABEL} truncate`}>{label}</div>
+          <div className="truncate text-[13px] font-[650] leading-[19px] text-[var(--tx-primary)]">
+            {v > 0 ? rp(v) : "—"}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 type Props = { summary: BonusSummary; name?: string | null };
 
@@ -146,10 +168,15 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
   const c = stepPath(s, 100, 100);
   const mon = s.month.slice(0, 3);
   const eyebrow = `${name ? `${name}'s` : "Your"} ${s.month} bonus · live`;
-  const state = `${rp(s.approved)} approved · ${rp(s.pending)} in review${s.paid > 0 ? ` · ${rp(s.paid)} paid` : ""}`;
-  const split = s.sources.map(
-    (x) => `${SOURCE_LABEL[x.source]} ${rp(x.total)}`,
-  );
+  const bySrc = new Map(s.sources.map((x) => [x.source, x.total]));
+  const state: [string, number][] = [
+    ["Approved", s.approved],
+    ["In review", s.pending],
+    ["Paid", s.paid],
+  ];
+  const sources: [string, number][] = (
+    ["delivery", "editorial", "manual"] as const
+  ).map((k) => [SOURCE_LABEL[k], bySrc.get(k) ?? 0]);
   return (
     <section ref={root} aria-label={`${s.month} bonus`} className={K.plate}>
       <div aria-hidden className={K.stage}>
@@ -165,7 +192,7 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
         </div>
       </div>
       <div className="grid gap-1 md:col-start-1 md:row-start-1">
-        <p className={EYEBROW}>{eyebrow}</p>
+        <p className={`${EYEBROW} truncate`}>{eyebrow}</p>
         <div aria-hidden className={K.fig} style={SERIF}>
           <small className="text-[0.5em]">Rp</small>
           <RollingAmount value={s.total} still={still} />
@@ -174,25 +201,27 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
         <div aria-live="polite" className="sr-only">
           {s.month} bonus now {rp(s.total)}
         </div>
-        <div className="min-h-5 font-[650] text-[var(--bz-copper-text)]">
-          {tag && (
-            <div data-fx="tag" key={tag.n}>
-              {tag.text}
-            </div>
-          )}
+        {/* a reserved single-line slot: hidden, never absent, so a tag never moves the plate */}
+        <div
+          data-fx="tag"
+          className="h-5 overflow-hidden whitespace-nowrap font-[650] leading-5 text-[var(--bz-copper-text)]"
+          style={{ visibility: tag ? "visible" : "hidden" }}
+        >
+          {tag ? tag.text : "\u00a0"}
         </div>
-        <p className="text-[13px] text-[var(--tx-primary)]">{state}</p>
-        <p>{split.join(" · ")}</p>
-        {s.previous && (
-          <p className="mt-3">
-            {s.previous.line}
-            {paid && (
-              <span data-fx="seal" className={K.seal}>
-                PAID
-              </span>
-            )}
-          </p>
-        )}
+        <MicroGrid cells={state} />
+        <MicroGrid cells={sources} />
+        {/* one reserved line for the previous month, seal included; a no-break space when absent */}
+        <p className="flex h-[18px] items-center overflow-hidden whitespace-nowrap">
+          <span className="min-w-0 truncate">
+            {s.previous?.line ?? "\u00a0"}
+          </span>
+          {paid && (
+            <span data-fx="seal" className={K.seal}>
+              PAID
+            </span>
+          )}
+        </p>
       </div>
       <div aria-hidden className="text-[9px] md:col-span-2">
         <div data-fx="chart" className="relative h-[72px] md:h-20">

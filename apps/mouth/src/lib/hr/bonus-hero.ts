@@ -63,10 +63,12 @@ export function summarizeBonuses(
   }
   let run = 0;
   const done = old?.state === "paid";
-  const wait = old && formatRp(old.approved_unpaid_idr);
-  const review = old?.pending_idr
-    ? ` (+${formatRp(old.pending_idr)} in review)`
-    : "";
+  const open = old ? old.approved_unpaid_idr + old.pending_idr : 0;
+  const waitText = !old?.pending_idr
+    ? "awaiting the bonus run"
+    : old.approved_unpaid_idr
+      ? `awaiting the run, ${formatRp(old.pending_idr)} in review`
+      : "in review";
   return {
     month: name(y, m),
     year: y,
@@ -93,7 +95,7 @@ export function summarizeBonuses(
             paid: done,
             line: done
               ? `${name(py, pm)} · ${formatRp(old.total_idr)}`
-              : `${name(py, pm)} · ${wait} approved, waiting for the bonus run${review}`,
+              : `${name(py, pm)} · ${formatRp(open)} · ${waitText}`,
           }
         : null,
   };
