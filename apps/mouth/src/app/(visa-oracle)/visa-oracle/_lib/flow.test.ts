@@ -2337,6 +2337,28 @@ describe("business explorer — the D12 sequence", () => {
         },
       ),
     ).toEqual({ kind: "question", questionId: "family_sponsor_confirmed" });
+
+    for (const investment_pt_pma of ["no", "unsure"]) {
+      expect(
+        getCategoryQuestionIds({
+          ...capitalMarketForeignBranch,
+          investment_vehicle: "pt_pma",
+          investment_pt_pma,
+        }).filter((id) => id === "investment_role"),
+      ).toEqual(["investment_role"]);
+    }
+
+    for (const investment_pt_pma of ["yes", "no", "unsure"]) {
+      const ids = getCategoryQuestionIds({
+        ...explorer,
+        wants_onshore_conversion: "yes",
+        investment_pt_pma,
+        investment_foreign_branch: "yes",
+      });
+      expect(ids.filter((id) => id === "investment_role")).toEqual([
+        "investment_role",
+      ]);
+    }
   });
 
   it("guilt: every other business answer keeps the meetings sequence", () => {

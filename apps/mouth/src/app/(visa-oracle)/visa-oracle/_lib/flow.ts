@@ -805,10 +805,14 @@ function employmentSponsorQualificationIds(
  * measured on the seq-21 candidate. After a company "yes" the threshold
  * question is always asked; after a "no" the capital-market route is. The
  * signed E28D/E28F rules additionally read the proposed company role when a
- * foreign branch or subsidiary is selected. PT PMA already asks that shared
- * fact for E28A, so the route adds it only for the other vehicles.
+ * foreign branch or subsidiary is selected. The PT PMA vehicle always asks for
+ * that role. Some other routes ask it after a PT PMA commitment. Preserve the
+ * first question in its original position when either route already asks it.
  */
-function investmentRouteQuestionIds(facts: OracleFacts): readonly string[] {
+function investmentRouteQuestionIds(
+  facts: OracleFacts,
+  precedingQuestions: readonly string[],
+): readonly string[] {
   const routes = [
     "investment_establishes_company",
     "investment_foreign_branch",
@@ -823,7 +827,7 @@ function investmentRouteQuestionIds(facts: OracleFacts): readonly string[] {
     ...routes,
     ...(anyRouteYes ? ["investment_meets_threshold"] : []),
     ...(facts.investment_foreign_branch === "yes" &&
-    facts.investment_pt_pma !== "yes"
+    !precedingQuestions.includes("investment_role")
       ? ["investment_role"]
       : []),
   ];
@@ -921,6 +925,7 @@ function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
   const staysBeyondD12 =
     facts.stay_days !== undefined &&
     Number(facts.stay_days) > D12_MAX_STAY_DAYS;
+  const commitmentQuestions = ptPmaCommitmentQuestionIds(facts);
   const investorFacts =
     facts.wants_onshore_conversion === "yes" || staysBeyondD12
       ? [
@@ -928,8 +933,8 @@ function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
           ...(facts.sponsor_category === "GOVERNMENT"
             ? ["sponsor_world_figure_invitation"]
             : []),
-          ...ptPmaCommitmentQuestionIds(facts),
-          ...investmentRouteQuestionIds(facts),
+          ...commitmentQuestions,
+          ...investmentRouteQuestionIds(facts, commitmentQuestions),
         ]
       : [];
   return [
@@ -1076,7 +1081,7 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
                 branch === "capital_market"
                 ? ptPmaCommitmentQuestionIds(facts)
                 : [];
-    return Array.from(new Set([
+    return [
       "sponsor_category",
       "investment_vehicle",
       // W-VO-Q: `el.e33c.world-figure-invitation` covers INVESTMENT only, so
@@ -1087,7 +1092,9 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
         ? ["sponsor_world_figure_invitation"]
         : []),
       ...branchQuestions,
-      ...(isSecondHomeRoute ? [] : investmentRouteQuestionIds(facts)),
+      ...(isSecondHomeRoute
+        ? []
+        : investmentRouteQuestionIds(facts, branchQuestions)),
       ...(isSecondHomeRoute
         ? []
         : [
@@ -1122,7 +1129,7 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
               : []),
           ]),
       "stay_days",
-    ]));
+    ];
   }
 
   // Second Home (owner ruling 3, 2026-09-06; comment corrected PR-D4d —
