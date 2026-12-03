@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from backend.app.dependencies import get_current_user, get_database_pool
@@ -195,3 +195,65 @@ def test_the_route_is_a_staff_route_only() -> None:
         ("DELETE", base + "/{link_id}/decision"),
         ("POST", base + "/{link_id}/open"),
     }
+
+
+@pytest.mark.asyncio
+async def test_leads_to_uses_one_assignee_read_for_visibility_and_viewer() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    user = {"email": "zz-caller@example.test", "role": "team"}
+    owners = AsyncMock(side_effect=[["zz-first@example.test"], ["zz-second@example.test"]])
+    visible = AsyncMock()
+    service = AsyncMock(return_value=BODY)
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        patch.object(crm_practices, "leads_to_for_practice", service),
+    ):
+        await crm_practices.get_practice_leads_to(7, user, user, FakePool(conn))
+    owners.assert_awaited_once_with(conn, user)
+    visible.assert_awaited_once_with(conn, 7, user, owners=["zz-first@example.test"])
+    assert service.await_args.kwargs["viewer"].owners == ["zz-first@example.test"]
+
+
+@pytest.mark.asyncio
+async def test_leads_to_answers_404_above_the_bound_without_a_query() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    user = {"email": "zz-caller@example.test", "role": "team"}
+    service = AsyncMock(return_value=BODY)
+    with (
+        patch.object(crm_practices, "process_assignees", AsyncMock(return_value=None)),
+        patch.object(crm_practices, "leads_to_for_practice", service),
+        pytest.raises(HTTPException) as exc,
+    ):
+        await crm_practices.get_practice_leads_to(2**31, user, user, FakePool(conn))
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Practice not found"
+    assert conn.queries == []
+    service.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_leads_to_reads_and_checks_as_the_session_and_its_viewer_is_the_callers() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn()
+    caller = {"email": "zz-caller@example.test", "role": "team"}
+    session = {"email": "zz-session@example.test", "role": "team"}
+    owners = AsyncMock(return_value=["zz-session@example.test"])
+    visible = AsyncMock()
+    service = AsyncMock(return_value=BODY)
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        patch.object(crm_practices, "leads_to_for_practice", service),
+    ):
+        await crm_practices.get_practice_leads_to(7, session, caller, FakePool(conn))
+    owners.assert_awaited_once_with(conn, session)
+    visible.assert_awaited_once_with(conn, 7, session, owners=["zz-session@example.test"])
+    viewer = service.await_args.kwargs["viewer"]
+    assert viewer.can_change("zz-caller@example.test", None) is True
+    assert viewer.can_change("zz-session@example.test", None) is False

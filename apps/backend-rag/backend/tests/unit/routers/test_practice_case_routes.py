@@ -197,7 +197,7 @@ def test_get_answers_the_read_and_asks_for_it_with_the_viewer(world: World) -> N
 def test_get_asks_visibility_again_on_its_own_connection_before_the_read(world: World) -> None:
     seen: list[tuple[Any, int, dict]] = []
 
-    async def spy(conn: Any, practice_id: int, user: dict) -> None:
+    async def spy(conn: Any, practice_id: int, user: dict, *, owners: Any) -> None:
         seen.append((conn, practice_id, user))
         world.events.append("recheck")
 
@@ -210,7 +210,7 @@ def test_get_asks_visibility_again_on_its_own_connection_before_the_read(world: 
 
 
 def test_get_answers_the_same_404_when_the_second_visibility_check_fails(world: World) -> None:
-    async def gone(conn: Any, practice_id: int, user: dict) -> None:
+    async def gone(conn: Any, practice_id: int, user: dict, *, owners: Any) -> None:
         world.events.append("recheck")
         raise HTTPException(404, "Practice not found")
 
@@ -446,7 +446,7 @@ def test_the_visibility_is_asked_again_on_the_same_connection_with_the_session_u
 ) -> None:
     seen: list[tuple[Any, int, dict]] = []
 
-    async def spy(conn: Any, practice_id: int, user: dict) -> None:
+    async def spy(conn: Any, practice_id: int, user: dict, *, owners: Any) -> None:
         seen.append((conn, practice_id, user))
         world.events.append("recheck")
 
@@ -462,7 +462,7 @@ def test_the_visibility_is_asked_again_on_the_same_connection_with_the_session_u
 
 
 def test_a_404_from_the_recheck_under_the_lock_stops_before_the_service(world: World) -> None:
-    async def gone(conn: Any, practice_id: int, user: dict) -> None:
+    async def gone(conn: Any, practice_id: int, user: dict, *, owners: Any) -> None:
         world.events.append("recheck")
         raise HTTPException(404, "Practice not found")
 
@@ -513,3 +513,105 @@ def test_the_stats_cache_is_never_touched(world: World) -> None:
     for method, url, body, _name in WRITES:
         assert world.send(method, url, body).status_code == 200
     world.cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_case_write_uses_one_assignee_read_for_visibility_and_viewer() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn([])
+    user = _user(CREATOR)
+    owners = AsyncMock(side_effect=[["zz-first@example.test"], ["zz-second@example.test"]])
+    visible = AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+    ):
+        viewer = await crm_practices._lock_for_case_write(conn, 7, [7], user, user)
+    owners.assert_awaited_once_with(conn, user)
+    visible.assert_awaited_once_with(conn, 7, user, owners=["zz-first@example.test"])
+    assert viewer.owners == ["zz-first@example.test"]
+
+
+@pytest.mark.asyncio
+async def test_case_write_reads_no_assignee_for_a_practice_that_is_gone() -> None:
+    from backend.app.routers import crm_practices
+
+    user = _user(CREATOR)
+    owners = AsyncMock(return_value=None)
+    visible = AsyncMock()
+    with (
+        patch.object(crm_practices, "lock_practices", AsyncMock(return_value={})),
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        pytest.raises(HTTPException) as exc,
+    ):
+        await crm_practices._lock_for_case_write(FakeConn([]), 7, [7], user, user)
+    assert exc.value.status_code == 404
+    owners.assert_not_awaited()
+    visible.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_case_read_uses_one_assignee_read_for_visibility_and_viewer() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn([])
+    user = _user(CREATOR)
+    owners = AsyncMock(side_effect=[["zz-first@example.test"], ["zz-second@example.test"]])
+    visible = AsyncMock()
+    service = AsyncMock(return_value=READ)
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        patch.object(crm_practices, "case_of_practice", service),
+    ):
+        await crm_practices.get_practice_case(7, user, user, FakePool(conn))
+    owners.assert_awaited_once_with(conn, user)
+    visible.assert_awaited_once_with(conn, 7, user, owners=["zz-first@example.test"])
+    assert service.await_args.args[2].owners == ["zz-first@example.test"]
+
+
+SESSION = "zz-session@example.test"
+
+
+@pytest.mark.asyncio
+async def test_case_write_reads_and_checks_as_the_session_and_decides_as_the_caller() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn([])
+    caller, session = _user(CREATOR), _user(SESSION)
+    owners = AsyncMock(return_value=[SESSION])
+    visible = AsyncMock()
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+    ):
+        viewer = await crm_practices._lock_for_case_write(conn, 7, [7], caller, session)
+    owners.assert_awaited_once_with(conn, session)
+    visible.assert_awaited_once_with(conn, 7, session, owners=[SESSION])
+    # The locked practice was created by the caller: a 403 here means the session decided.
+    assert viewer.can_change(CREATOR, None) is True
+    assert viewer.can_change(SESSION, None) is False
+
+
+@pytest.mark.asyncio
+async def test_case_read_reads_and_checks_as_the_session_and_its_viewer_is_the_callers() -> None:
+    from backend.app.routers import crm_practices
+
+    conn = FakeConn([])
+    caller, session = _user(CREATOR), _user(SESSION)
+    owners = AsyncMock(return_value=[SESSION])
+    visible = AsyncMock()
+    service = AsyncMock(return_value=READ)
+    with (
+        patch.object(crm_practices, "process_assignees", owners),
+        patch.object(crm_practices, "require_visible_process", visible),
+        patch.object(crm_practices, "case_of_practice", service),
+    ):
+        await crm_practices.get_practice_case(7, caller, session, FakePool(conn))
+    owners.assert_awaited_once_with(conn, session)
+    visible.assert_awaited_once_with(conn, 7, session, owners=[SESSION])
+    viewer = service.await_args.args[2]
+    assert viewer.can_change(CREATOR, None) is True
+    assert viewer.can_change(SESSION, None) is False
