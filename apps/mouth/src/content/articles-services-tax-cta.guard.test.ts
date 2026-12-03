@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
  * follow through the automatic translation flow. Exception: tax/vat-ppn-guide
  * has .id/.it twins pinned to the English body by source_sha256
  * (tax-accounting-prices.truth.test.ts), so its card was added to the twins in
- * the same change and their hashes were updated.
+ * the same change and their hashes were updated. Same for
+ * tax/corporate-income-tax, pinned by the same test.
  */
 const ARTICLES: [file: string, topic: string][] = [
   ["tax/double-tax-agreement-claiming-benefits.mdx", "SKD"],
@@ -23,6 +24,13 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/tax-compliance-checklist-pt-pma.mdx", "e-Faktur"],
   ["tax/pph-21-expat-guide.mdx", "PTKP"],
   ["tax/annual-tax-return-guide.mdx", "SPT"],
+  // Five core tax guides (3 Dec 2026). Their topic word is one the card itself
+  // does not contain.
+  ["tax/pph-23-withholding-tax-guide.mdx", "Bukti Potong"],
+  ["tax/tax-residency-indonesia.mdx", "tax resident"],
+  ["tax/corporate-income-tax.mdx", "PPh Badan"],
+  ["tax/tax-planning-expats.mdx", "residency"],
+  ["tax/rental-income-tax-indonesia.mdx", "PPh Final"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
