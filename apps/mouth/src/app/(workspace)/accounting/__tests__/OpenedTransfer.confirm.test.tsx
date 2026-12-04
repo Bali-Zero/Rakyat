@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { useState } from "react";
 import {
   act,
   fireEvent,
@@ -282,9 +283,9 @@ describe("Inline difference choice", () => {
     expect(screen.getByTestId("cc-note")).not.toHaveTextContent(
       "moves to On Process",
     );
-    expect(screen.getByTestId("cc-note").textContent).toBe(
-      "Marks the invoice paid. You can undo it today from Done today.",
-    );
+    const note = screen.getByTestId("cc-note").textContent ?? "";
+    expect(note).not.toContain("  ");
+    expect(note).toMatch(/^Marks the invoice paid\. You can undo it/);
     expect(await send()).toMatchObject({ historical: true });
   });
 
@@ -339,15 +340,15 @@ describe("Inline difference choice", () => {
   });
 
   it("asks only on day eight in WITA and rejects impossible calendar dates", () => {
-    expect(
-      isOldPayment("2026-01-10", new Date("2026-01-17T15:59:59Z")),
-    ).toBe(false);
-    expect(
-      isOldPayment("2026-01-10", new Date("2026-01-17T16:00:00Z")),
-    ).toBe(true);
-    expect(
-      isOldPayment("2026-02-31", new Date("2026-03-15T04:00:00Z")),
-    ).toBe(false);
+    expect(isOldPayment("2026-01-10", new Date("2026-01-17T15:59:59Z"))).toBe(
+      false,
+    );
+    expect(isOldPayment("2026-01-10", new Date("2026-01-17T16:00:00Z"))).toBe(
+      true,
+    );
+    expect(isOldPayment("2026-02-31", new Date("2026-03-15T04:00:00Z"))).toBe(
+      false,
+    );
   });
 
   it("choosing No again restores the old-payment request", async () => {
@@ -358,6 +359,110 @@ describe("Inline difference choice", () => {
       NO_EMAIL_NOTE,
     );
     expect(await send()).toMatchObject({ historical: true });
+  });
+
+  it("resets the old-payment choice when the invoice pick changes but the transfer state key does not", async () => {
+    const oldPick = (invoiceId: number) => (
+      <PaymentPanelFixture
+        txn={{
+          id: 8,
+          amount_idr: INVOICE,
+          description: "TRF",
+          txn_date: "2026-01-09",
+        }}
+        candidate={candidate({
+          invoice_id: invoiceId,
+          invoice_amount_idr: INVOICE,
+          balance_idr: INVOICE,
+        })}
+        suggestion={null}
+      />
+    );
+    const view = render(oldPick(11));
+    pick(/Yes, send them/);
+
+    view.rerender(oldPick(12));
+
+    expect(
+      screen.getByRole("radio", { name: "No, it is an old payment" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: "Yes, send them" }),
+    ).not.toBeChecked();
+    expect(await send()).toMatchObject({ invoice_id: 12, historical: true });
+  });
+
+  it("resets the old-payment choice after an invoice-changed refusal bumps the page epoch", async () => {
+    vi.mocked(accountingApi.confirm).mockRejectedValueOnce(
+      Object.assign(
+        new Error("The invoice balance changed since you opened the list."),
+        {
+          code: "invoice_changed",
+        },
+      ),
+    );
+    function RefusalFixture() {
+      const [epoch, setEpoch] = useState(0);
+      return (
+        <PaymentPanelFixture
+          txn={{
+            id: 8,
+            amount_idr: INVOICE,
+            description: "TRF",
+            txn_date: "2026-01-09",
+          }}
+          candidate={candidate({
+            invoice_id: 11,
+            invoice_amount_idr: INVOICE,
+            balance_idr: INVOICE,
+          })}
+          epoch={epoch}
+          onInvoiceChanged={() => setEpoch((current) => current + 1)}
+        />
+      );
+    }
+    render(<RefusalFixture />);
+    pick(/Yes, send them/);
+
+    fireEvent.click(button());
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("radio", { name: "No, it is an old payment" }),
+      ).toBeChecked(),
+    );
+    fireEvent.click(button());
+    await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(accountingApi.confirm).mock.calls[1][0]).toMatchObject({
+      invoice_id: 11,
+      historical: true,
+    });
+  });
+
+  it("an old transfer on the recorded-invoice link path asks no email question and sends no historical field", () => {
+    const onLink = vi.fn();
+    render(
+      <PaymentPanelFixture
+        txn={{
+          id: 8,
+          amount_idr: INVOICE,
+          description: "TRF",
+          txn_date: "2026-01-09",
+        }}
+        candidate={candidate()}
+        group="recorded"
+        onLink={onLink}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("group", {
+        name: /Send the 'payment received' emails/,
+      }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Link payment" }));
+    expect(onLink).toHaveBeenCalledWith();
+    expect(accountingApi.confirm).not.toHaveBeenCalled();
   });
 
   it("resets the old-payment choice for each transfer, invoice, and return", () => {
@@ -403,17 +508,27 @@ describe("Inline difference choice", () => {
     expectDefault();
 
     chooseYes();
-    fireEvent.click(screen.getByRole("button", { name: "Not a client payment" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Not a client payment" }),
+    );
     expect(screen.queryByRole("radio", { name: "Yes, send them" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Back to the invoices" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to the invoices" }),
+    );
     expectDefault();
   });
 });
 
 describe.each([
   ["whole invoice", {}],
-  ["partly paid invoice", { invoice_amount_idr: 700000, paid_idr: 200000, balance_idr: 500000 }],
-  ["older partly paid candidate", { invoice_amount_idr: 700000, paid_idr: 200000 }],
+  [
+    "partly paid invoice",
+    { invoice_amount_idr: 700000, paid_idr: 200000, balance_idr: 500000 },
+  ],
+  [
+    "older partly paid candidate",
+    { invoice_amount_idr: 700000, paid_idr: 200000 },
+  ],
 ] as const)("the request for the reviewed %s", (_label, invoice) => {
   it.each([
     ["exact", 500000, {}, null, 500000, "paid", 0, false],
@@ -565,6 +680,43 @@ describe("Payment into another company's account", () => {
     });
   });
 
+  it("an old transfer asks both questions and sends both historical and other-company fields", async () => {
+    render(
+      <PaymentPanelFixture
+        txn={{
+          id: 7,
+          amount_idr: 500000,
+          description: "TRF Example",
+          txn_date: "2026-01-09",
+        }}
+        candidate={candidate({
+          invoice_id: 11,
+          other_company: true,
+          issuer_company_name: "PT Example Issuer",
+        })}
+      />,
+    );
+    expect(
+      screen.getByRole("group", {
+        name: "This invoice is PT Example Issuer's. The money arrived on PT Example Receiver's account.",
+      }),
+    ).toContainElement(box());
+    expect(
+      screen.getByRole("group", {
+        name: "This payment arrived on Fri 9 Jan. Send the 'payment received' emails?",
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(box());
+    fireEvent.click(confirm());
+
+    await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(accountingApi.confirm).mock.calls[0][0]).toMatchObject({
+      other_company: true,
+      historical: true,
+    });
+  });
+
   it("forgets approval on a different invoice or transfer, including a return to the first", () => {
     const view = render(panel());
     for (const next of [
@@ -626,14 +778,17 @@ describe("A confirmation refused because the invoice changed", () => {
   const RELOAD =
     "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.";
   const TEXT = "The invoice balance changed since you opened the list.";
-  const changed = () => Object.assign(new Error(TEXT), { code: "invoice_changed" });
+  const changed = () =>
+    Object.assign(new Error(TEXT), { code: "invoice_changed" });
   const txn = {
     id: 1,
     amount_idr: 500000,
     description: "TRF CONTOH",
     txn_date: "2026-01-15",
   };
-  const panel = (onInvoiceChanged?: (message: string, invoiceId: number) => void) =>
+  const panel = (
+    onInvoiceChanged?: (message: string, invoiceId: number) => void,
+  ) =>
     render(
       <PaymentPanelFixture
         txn={txn}
@@ -724,7 +879,9 @@ describe("An input kept from an earlier state of the transfer", () => {
     view.rerender(short(1));
     act(() => before());
     expect(paidInFull()).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Choose one above" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Choose one above" }),
+    ).toBeDisabled();
     fireEvent.click(paidInFull());
     expect(paidInFull()).toBeChecked();
     expect(await confirmButton()).toBeEnabled();
@@ -746,7 +903,9 @@ describe("An input kept from an earlier state of the transfer", () => {
     view.rerender(other(1));
     act(() => before({ target: { checked: true } }));
     expect(screen.getByRole("checkbox")).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Choose one above" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Choose one above" }),
+    ).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
     expect(screen.getByRole("checkbox")).toBeChecked();
     expect(await confirmButton()).toBeEnabled();

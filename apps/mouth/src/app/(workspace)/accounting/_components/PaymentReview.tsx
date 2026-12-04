@@ -266,10 +266,6 @@ export function OldPaymentEmailQuestion({
   onChange: (send: boolean) => void;
 }) {
   const question = oldPaymentEmailQuestion(ccDayDate(movementDate));
-  const emailNote =
-    review.newStatus === "partial"
-      ? PART_PAYMENT_EMAIL_NOTE
-      : CONFIRM_EMAIL_NOTE;
   const name = `old-payment-emails-${review.txn.id}`;
   return (
     <fieldset
@@ -300,7 +296,7 @@ export function OldPaymentEmailQuestion({
         </label>
       </div>
       <p data-testid="confirm-email-note" className="text-[var(--cc-tx-2)]">
-        {sendEmails ? emailNote : NO_EMAIL_NOTE}
+        {sendEmails ? CONFIRM_EMAIL_NOTE : NO_EMAIL_NOTE}
       </p>
     </fieldset>
   );
