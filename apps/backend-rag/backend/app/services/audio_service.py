@@ -24,13 +24,24 @@ logger = logging.getLogger(__name__)
 POLLINATIONS_TTS_URL = "https://text.pollinations.ai"
 POLLINATIONS_STT_URL = "https://text.pollinations.ai/openai"
 
+# OpenAI shuts whisper-1 down on 2027-02-26 (its deprecations page, read
+# 2026-12-04) and names gpt-transcribe as the replacement on the same
+# /v1/audio/transcriptions endpoint.
+OPENAI_STT_MODEL = "gpt-transcribe"
+
+# Vocabulary hint. Without it gpt-transcribe wrote "keytoss" and "PTPMA" for
+# KITAS and PT PMA on English test audio; with it the terms came back exact,
+# and silence, noise and unrelated speech were returned as without it
+# (measured 2026-12-04).
+OPENAI_STT_PROMPT = "KITAS, KITAP, VOA, PT PMA, NPWP, KBLI, OSS, NIB, Denpasar."
+
 
 class AudioService:
     """
     Hybrid Audio Service: Pollinations (free) with OpenAI fallback.
 
     TTS: Pollinations GET endpoint -> OpenAI fallback (5s timeout for fast response)
-    STT: OpenAI Whisper (more reliable for transcription)
+    STT: OpenAI (more reliable for transcription)
     """
 
     def __init__(self) -> None:
@@ -52,13 +63,13 @@ class AudioService:
     async def transcribe_audio(
         self,
         file_path_or_buffer,
-        model: str = "whisper-1",
+        model: str = OPENAI_STT_MODEL,
         language: str | None = None,
     ) -> str:
         """
         Transcribe audio to text.
 
-        Uses OpenAI Whisper for reliability (STT is critical for user experience).
+        Uses OpenAI for reliability (STT is critical for user experience).
         """
         if not self.openai_client:
             raise ValueError("STT requires OpenAI API key")
@@ -77,6 +88,7 @@ class AudioService:
                     model=model,
                     file=file_path_or_buffer,
                     language=language,
+                    prompt=OPENAI_STT_PROMPT,
                 )
                 return transcript.text
 
@@ -190,7 +202,7 @@ class AudioService:
         )
         return response.content
 
-    @llm_cost_tracked(provider="openai_audio", static_model="whisper-1")
+    @llm_cost_tracked(provider="openai_audio", static_model=OPENAI_STT_MODEL)
     async def _openai_stt(
         self,
         *,
@@ -199,18 +211,19 @@ class AudioService:
         language: str | None = None,
     ) -> str:
         """
-        Transcribe audio using OpenAI Whisper from a file path (cost-tracked).
+        Transcribe audio using OpenAI from a file path (cost-tracked).
 
-        Pricing unit: $0.006 / 60 s (input_tokens = int(duration_seconds)).
+        Pricing unit: $0.0045 / 60 s (input_tokens = int(duration_seconds)).
         When duration_seconds is unknown, pass 0 — cost is recorded as $0
         rather than blocking the call.
         """
         set_usage(input_tokens=int(duration_seconds), output_tokens=0)
         with open(file_path, "rb") as f:
             resp = await self.openai_client.audio.transcriptions.create(
-                model="whisper-1",
+                model=OPENAI_STT_MODEL,
                 file=f,
                 language=language,
+                prompt=OPENAI_STT_PROMPT,
             )
         text = resp.text
         # Update output_tokens now that we know the transcription length.

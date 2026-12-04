@@ -3,7 +3,7 @@ Unit tests for LLM cost tracking in AudioService.
 
 Tests verify that @llm_cost_tracked is applied to the OpenAI paths only:
 - _openai_tts  → provider=openai_audio, model=tts-1, input_tokens=len(text)
-- _openai_stt  → provider=openai_audio, model=whisper-1, input_tokens=duration_seconds
+- _openai_stt  → provider=openai_audio, model=gpt-transcribe, input_tokens=duration_seconds
 
 Pollinations path is NOT tested here (it is free and intentionally untracked).
 """
@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.app.services.audio_service import AudioService
+from backend.app.services.audio_service import OPENAI_STT_MODEL, OPENAI_STT_PROMPT, AudioService
 
 
 @pytest.mark.asyncio
@@ -70,8 +70,12 @@ async def test_openai_stt_records_cost():
     mock_rec.assert_awaited_once()
     kwargs = mock_rec.await_args.kwargs
     assert kwargs["provider"] == "openai_audio"
-    assert kwargs["model"] == "whisper-1"
+    assert kwargs["model"] == "gpt-transcribe"
     assert kwargs["input_tokens"] == 12  # seconds passed verbatim
+    svc.openai_client.audio.transcriptions.create.assert_awaited_once()
+    sent = svc.openai_client.audio.transcriptions.create.await_args.kwargs
+    assert sent["model"] == "gpt-transcribe"
+    assert sent["prompt"] == OPENAI_STT_PROMPT
     assert kwargs["output_tokens"] == len("hello world") // 4
     assert kwargs["success"] is True
 
@@ -172,3 +176,33 @@ async def test_pollinations_path_not_tracked(monkeypatch):
 
     assert result == b"fake-audio"
     mock_rec.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_transcribe_audio_buffer_sends_the_current_stt_model():
+    """The upload path of the router hands a buffer over: it must ask for the model that stays."""
+    svc = AudioService.__new__(AudioService)
+    svc.openai_client = MagicMock()
+    svc.openai_client.audio.transcriptions.create = AsyncMock(
+        return_value=MagicMock(text="selamat pagi"),
+    )
+    buffer = MagicMock()
+
+    result = await svc.transcribe_audio(buffer, language="id")
+
+    assert result == "selamat pagi"
+    kwargs = svc.openai_client.audio.transcriptions.create.await_args.kwargs
+    assert kwargs["model"] == OPENAI_STT_MODEL == "gpt-transcribe"
+    assert kwargs["file"] is buffer
+    assert kwargs["language"] == "id"
+    assert kwargs["prompt"] == OPENAI_STT_PROMPT
+
+
+def test_the_tracked_stt_model_has_a_price():
+    """An unpriced model is recorded at $0 with only a warning: the tracked slug must be in the table."""
+    from backend.services.llm_clients import pricing
+
+    one_minute = pricing.compute_cost(
+        provider="openai_audio", model=OPENAI_STT_MODEL, input_tokens=60, output_tokens=0
+    )
+    assert one_minute == pytest.approx(0.0045)
