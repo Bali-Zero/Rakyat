@@ -20,8 +20,7 @@ export const UNDO_FAILED = "Undo failed";
 export const CONFIRM_EMAIL_NOTE =
   "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
 
-export const NO_EMAIL_NOTE =
-  "No email will be sent, and the case will not be started.";
+export const NO_EMAIL_NOTE = "No email will be sent.";
 
 export const oldPaymentEmailQuestion = (day: string) =>
   `This payment arrived on ${day}. Send the 'payment received' emails?`;

@@ -2561,7 +2561,7 @@ describe("email question for old transfers", () => {
     expect(api.confirm).toHaveBeenCalledWith(ORDINARY);
   });
 
-  it("an old part payment says no email yet when Yes is chosen", async () => {
+  it("an old part payment asks no email question, keeps its note, and omits historical", async () => {
     api.getMatchCandidates.mockResolvedValue({
       txn_id: 1,
       transfer_amount_idr: 500000,
@@ -2572,13 +2572,24 @@ describe("email question for old transfers", () => {
     expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
     await reviewInvoice();
     fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
-    fireEvent.click(screen.getByRole("radio", { name: "Yes, send them" }));
+    expect(
+      screen.queryByRole("group", {
+        name: /Send the 'payment received' emails/,
+      }),
+    ).toBeNull();
     expect(
       screen.getByRole("button", { name: "Confirm payment" }),
     ).toBeInTheDocument();
     const note = screen.getByTestId("confirm-email-note");
     expect(note).toHaveTextContent(PART_PAYMENT_EMAIL_NOTE);
     expect(note).not.toHaveTextContent(CONFIRM_EMAIL_NOTE);
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.confirm).toHaveBeenCalledWith({
+      ...ORDINARY,
+      seen_balance_idr: 900000,
+      new_status: "partial",
+    });
   });
 
   it("a 2-day-old transfer asks nothing and sends no historical field", async () => {

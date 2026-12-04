@@ -357,6 +357,9 @@ export function OpenedTransfer({
   const stateKey = answerKey(item, epoch);
   const [answeredKey, setAnsweredKey] = useState(stateKey);
   const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
+  const [answeredEmailQuestion, setAnsweredEmailQuestion] = useState<
+    string | null
+  >(null);
   const [sendOldPaymentEmails, setSendOldPaymentEmails] = useState(false);
   if (answeredKey !== stateKey) {
     setAnsweredKey(stateKey);
@@ -367,7 +370,6 @@ export function OpenedTransfer({
     changeDraft(emptyClassification);
     setDifference(null);
     setApprovedQuestion(null);
-    setSendOldPaymentEmails(false);
   }
   // A handler rendered in an earlier visit of the transfer does nothing in this one: every
   // onClick and onChange of the panel, its children's included, asks this first.
@@ -414,7 +416,18 @@ export function OpenedTransfer({
     approvedQuestion === companyQuestion;
   const companyPending = companyQuestion !== null && !approved;
   const asksOldPaymentEmails =
-    review !== null && !review.pending && isOldPayment(item.txn_date);
+    review !== null &&
+    !review.pending &&
+    review.newStatus === "paid" &&
+    isOldPayment(item.txn_date);
+  const emailQuestionKey =
+    asksOldPaymentEmails && !formOpen
+      ? `${stateKey}|${review.candidate.invoice_id}`
+      : null;
+  if (answeredEmailQuestion !== emailQuestionKey) {
+    setAnsweredEmailQuestion(emailQuestionKey);
+    setSendOldPaymentEmails(false);
+  }
   const historical = asksOldPaymentEmails && !sendOldPaymentEmails;
   const payment = useConfirmPayment(
     approved && !formOpen ? companyQuestion : null,

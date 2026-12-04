@@ -124,8 +124,13 @@ export function isOldPayment(
   const transferDay = /^(\d{4}-\d{2}-\d{2})/.exec(movementDate ?? "")?.[1];
   if (!transferDay) return false;
   const transfer = Date.parse(`${transferDay}T00:00:00Z`);
+  if (
+    !Number.isFinite(transfer) ||
+    new Date(transfer).toISOString().slice(0, 10) !== transferDay
+  )
+    return false;
   const today = Date.parse(`${WITA_DAY.format(now)}T00:00:00Z`);
-  return Number.isFinite(transfer) && today - transfer > 7 * DAY_MS;
+  return today - transfer > 7 * DAY_MS;
 }
 
 export function useConfirmPayment(approvedQuestion: string | null) {
@@ -229,15 +234,18 @@ export function PaymentNote({
             ? "A part payment leaves the invoice open for the rest."
             : historical
               ? "Marks the invoice paid."
-              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}{" "}
+              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}
       {showEmailNote && (historical || !undecided) && (
-        <span data-testid="confirm-email-note">
-          {historical
-            ? NO_EMAIL_NOTE
-            : part
-              ? PART_PAYMENT_EMAIL_NOTE
-              : CONFIRM_EMAIL_NOTE}
-        </span>
+        <>
+          {" "}
+          <span data-testid="confirm-email-note">
+            {historical
+              ? NO_EMAIL_NOTE
+              : part
+                ? PART_PAYMENT_EMAIL_NOTE
+                : CONFIRM_EMAIL_NOTE}
+          </span>
+        </>
       )}
       {!undecided && " You can undo it today from Done today."}
     </>
