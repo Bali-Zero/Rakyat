@@ -411,3 +411,40 @@ async def test_the_inbox_reads_the_open_period_and_the_single_month(db) -> None:
     assert await shown(since=date(2026, 11, 1)) == {"nov", "dec"}
     assert await shown(month=date(2026, 11, 1)) == {"nov"}
     assert await shown() == {"oct", "nov", "dec"}
+
+
+async def _two_parts_on(db, when):
+    (p0, p1, _), (i0, i1, _), txid = await _world(db)
+    first = await _apply(db, txid, p0, i0, 10 * M)
+    second = await _apply(db, txid, p1, i1, 10 * M)
+    await db.execute("UPDATE reconciliation_log SET confirmed_at = $1", when)
+    return txid, first.reconciliation_log_id, second.reconciliation_log_id
+
+
+async def test_undoing_the_newest_part_leaves_the_other_part_on_its_day_with_its_own_log_id(db) -> None:
+    txid, first, second = await _two_parts_on(db, IN_WINDOW)
+    (item,) = (await load_done_today(db, NOW))["items"]
+    assert (item["invoice_number"], item["log_id"]) == ("INV-1", second)
+
+    await undo_confirmation(db, log_id=item["log_id"], undone_by=WHO)  # writes a reversal row now
+
+    done = await load_done_today(db, NOW)  # the same earlier day, read after the undo
+    (item,) = done["items"]
+    assert (item["txn_id"], item["invoice_number"], item["log_id"]) == (txid, "INV-0", first)
+    assert item["done_at"] == "2026-11-18T11:00:00+08:00"
+    # and it did not move onto the day of the undo
+    today = await load_done_today(db, datetime.now(ZoneInfo("Asia/Makassar")))
+    assert today["items"] == [] or today["items"][0]["txn_id"] != txid
+
+    await undo_confirmation(db, log_id=item["log_id"], undone_by=WHO)  # the remaining part undoes
+    assert (await _bank(db, txid))["applied"] == 0
+    assert (await load_done_today(db, NOW))["items"] == []
+
+
+async def test_the_same_on_the_day_of_the_undo_keeps_the_standing_log_id(db) -> None:
+    now = datetime.now(ZoneInfo("Asia/Makassar"))
+    txid, first, second = await _two_parts_on(db, now)
+    await undo_confirmation(db, log_id=second, undone_by=WHO)
+    (item,) = (await load_done_today(db, now))["items"]
+    assert (item["invoice_number"], item["log_id"]) == ("INV-0", first)
+    await undo_confirmation(db, log_id=item["log_id"], undone_by=WHO)

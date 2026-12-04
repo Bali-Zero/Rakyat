@@ -729,9 +729,22 @@ export function ReconciliationInbox({
         work={work}
         bankDate={bankDate}
         done={earlierShown ? earlierDone.data : done}
-        doneStatus={earlierShown ? earlierDone.status : doneStatus}
+        doneStatus={
+          earlierShown
+            ? earlierDone.unavailable
+              ? "failed"
+              : earlierDone.status
+            : doneStatus
+        }
         doneUnavailable={unavailable}
-        dayNav={dayNav}
+        dayNav={{
+          ...dayNav,
+          locked: lock.locked,
+          onChange: (d) => {
+            setUndoError(null);
+            setDoneDay(d);
+          },
+        }}
         linkedIgnored={linkedIgnored}
         agent={agentView}
         onRetryInbox={() => void load()}

@@ -6,7 +6,12 @@
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import AccountingPage from "../page";
-import { dayInWords, shiftDay } from "../_components/DoneTodaySection";
+import {
+  DAY_UNSUPPORTED,
+  DoneTodayList,
+  dayInWords,
+  shiftDay,
+} from "../_components/DoneTodaySection";
 import {
   accountingApi,
   type DoneTodayCash,
@@ -281,5 +286,114 @@ describe("Done today: Undo on any day", () => {
     const alert = await screen.findByRole("alert");
     expect(screen.getByTestId("done-today-cash-77")).toContainElement(alert);
     expect(within(screen.getByTestId("done-today-item-5")).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Done today: a day the server does not answer, a revisit, a running write", () => {
+  it("an answer for another day than the one asked is never shown as that day's list", async () => {
+    await openDone();
+    // an older backend ignores ?day= and answers today
+    api.getDoneToday.mockImplementation(async () => byDay[TODAY]);
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    expect(await screen.findByText(DAY_UNSUPPORTED)).toBeInTheDocument();
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Tue 17 Nov");
+    expect(screen.queryByTestId("done-today-item-9")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    expect(api.undoConfirmation).not.toHaveBeenCalled();
+  });
+
+  it("revisiting an earlier day after Today shows no old rows while it reloads, and shows a failed reload", async () => {
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-day-next"));
+    await screen.findByTestId("done-today-item-9");
+    api.getDoneToday.mockImplementation(async (_p, d) => {
+      if (d === EARLIER) throw new Error("boom");
+      return byDay[TODAY];
+    });
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    expect(await screen.findByText("Could not load what was done on this day.")).toBeInTheDocument();
+    expect(screen.queryByTestId("done-today-item-5")).toBeNull();
+    expect(screen.queryByTestId("done-today-cash-77")).toBeNull();
+  });
+
+  it("an earlier day the server does not know (404) says so and does not load forever", async () => {
+    await openDone();
+    api.getDoneToday.mockImplementation(async (_p, d) => {
+      if (d) throw Object.assign(new Error("Not Found"), { statusCode: 404 });
+      return byDay[TODAY];
+    });
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    expect(await screen.findByText("Could not load what was done on this day.")).toBeInTheDocument();
+    expect(screen.queryByText(/Loading/)).toBeNull();
+  });
+
+  it("the day cannot be changed while an undo runs", async () => {
+    let finish!: (v: never) => void;
+    api.undoConfirmation.mockImplementation(() => new Promise((res) => (finish = res as never)));
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-5"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
+    await waitFor(() => expect(screen.getByTestId("done-day-previous")).toBeDisabled());
+    expect(screen.getByTestId("done-day-next")).toBeDisabled();
+    finish({} as never);
+    await waitFor(() => expect(screen.getByTestId("done-day-previous")).toBeEnabled());
+    expect(screen.getByTestId("done-day-next")).toBeEnabled();
+  });
+
+  it("a refusal shown under a row is gone once the day is changed", async () => {
+    api.undoConfirmation.mockRejectedValue(Object.assign(new Error("refused"), { code: "started_case" }));
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-5"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByTestId("done-day-next"));
+    await screen.findByTestId("done-today-item-9");
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    await screen.findByTestId("done-today-item-5");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("an empty earlier day under a chosen period says the period may hide transfers", async () => {
+    byDay["2026-11-16"] = day("2026-11-16");
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    expect(await screen.findByText("Nothing was done on this day.")).toBeInTheDocument();
+    expect(screen.getByTestId("done-day-period-note")).toHaveTextContent(
+      "The period chosen above may hide some transfers.",
+    );
+  });
+
+  it("with every date chosen there is no period note", () => {
+    render(
+      <DoneTodayList
+        data={day("2026-11-16")}
+        status="ok"
+        onRetry={vi.fn()}
+        dayNav={{ day: "2026-11-16", today: TODAY, onChange: vi.fn() }}
+      />,
+    );
+    expect(screen.getByText("Nothing was done on this day.")).toBeInTheDocument();
+    expect(screen.queryByTestId("done-day-period-note")).toBeNull();
+  });
+});
+
+describe("DoneTodayList never renders rows under a day they are not of", () => {
+  it("data of today under an earlier day's heading shows no rows and no Undo", () => {
+    render(
+      <DoneTodayList
+        data={day(TODAY, [item({ txn_id: 9, log_id: 90 })])}
+        status="ok"
+        onRetry={vi.fn()}
+        undo={{ onUndo: vi.fn(), locked: false, error: null }}
+        dayNav={{ day: EARLIER, today: TODAY, onChange: vi.fn() }}
+      />,
+    );
+    expect(screen.queryByTestId("done-today-item-9")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Tue 17 Nov");
   });
 });

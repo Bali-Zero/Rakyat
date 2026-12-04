@@ -20,7 +20,12 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { NO_INVOICE_NUMBER } from "./CandidateIdentity";
 
-export type DoneTodayStatus = "loading" | "ok" | "failed";
+/** "unsupported": the server answered another day than the one asked (an older backend). */
+export type DoneTodayStatus = "loading" | "ok" | "failed" | "unsupported";
+
+/** What the screen says when the answer is not the day asked for. */
+export const DAY_UNSUPPORTED =
+  "This day can't be shown yet. Reload the page in a minute.";
 
 const isDoneToday = (body: unknown): body is DoneTodayResponse => {
   const b = body as Partial<DoneTodayResponse> | null | undefined;
@@ -103,6 +108,12 @@ export function useDoneToday(
         : await accountingApi.getDoneToday(period);
       if (!isDoneToday(res)) throw new Error("done-today body malformed");
       if (loadReq.current !== token) return;
+      if (day && res.day !== day) {
+        // An older backend ignores ?day= and answers today: never show that under this day.
+        setData(null);
+        setStatus("unsupported");
+        return;
+      }
       setData(res);
       setStatus("ok");
     } catch (err) {
@@ -120,6 +131,16 @@ export function useDoneToday(
   useEffect(() => {
     if (enabled && !unavailableRef.current) void load();
   }, [version, load, enabled]);
+
+  // Switched off (the day control is back on today): forget the day, so coming back to it reads
+  // afresh and shows neither its old rows nor a hidden failure.
+  useEffect(() => {
+    if (enabled) return;
+    loadReq.current += 1;
+    loadedDay.current = undefined;
+    setData(null);
+    setStatus("loading");
+  }, [enabled]);
 
   return { data, status, unavailable, retry: load };
 }
@@ -161,6 +182,8 @@ export interface DoneDayNav {
   day: string | null;
   today: string;
   onChange: (day: string | null) => void;
+  /** A write is running: the day does not change under it. */
+  locked?: boolean;
 }
 
 const NAV_BUTTON =
@@ -176,6 +199,7 @@ function DayControl({ nav }: { nav: DoneDayNav }) {
       <button
         type="button"
         data-testid="done-day-previous"
+        disabled={nav.locked}
         className={NAV_BUTTON}
         onClick={() => nav.onChange(shiftDay(shown, -1))}
       >
@@ -191,7 +215,7 @@ function DayControl({ nav }: { nav: DoneDayNav }) {
       <button
         type="button"
         data-testid="done-day-next"
-        disabled={nav.day === null}
+        disabled={nav.day === null || nav.locked}
         className={NAV_BUTTON}
         onClick={() => {
           const next = shiftDay(shown, 1);
@@ -383,8 +407,21 @@ export function DoneTodayList({
   undo?: DoneTodayUndo;
   dayNav?: DoneDayNav;
 }) {
+  const period = useAccountingPeriod();
   const earlier = dayNav !== undefined && dayNav.day !== null;
   const control = dayNav && <DayControl nav={dayNav} />;
+  // Rows are never shown under a day they are not of.
+  if (data !== null && earlier && data.day !== dayNav?.day) data = null;
+  if (data === null && status === "unsupported") {
+    return (
+      <div className="space-y-2">
+        {control}
+        <p role="alert" className="text-center text-sm text-[var(--bz-text-2)]">
+          {DAY_UNSUPPORTED}
+        </p>
+      </div>
+    );
+  }
   if (data === null && status === "failed") {
     return (
       <div className="space-y-2">
@@ -427,6 +464,11 @@ export function DoneTodayList({
       {entries.length === 0 ? (
         <p className="text-center text-sm text-[var(--bz-text-2)]">
           {earlier ? "Nothing was done on this day." : "Nothing done yet today."}
+          {earlier && period !== undefined && (
+            <span data-testid="done-day-period-note" className="block text-xs">
+              The period chosen above may hide some transfers.
+            </span>
+          )}
         </p>
       ) : (
         <ul className="space-y-2">

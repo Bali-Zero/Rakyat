@@ -1,8 +1,11 @@
-"""Done today: the transfers the accountant handled in the current WITA day. Read-only.
+"""Done today: what the accountant handled on one WITA day (today unless a day is asked for). Read-only.
 
-One SELECT over reconciliation_log. A transfer counts once, under its newest log row, and
+Two SELECTs over reconciliation_log: the transfers, then the cash receipts recorded that day.
+A transfer counts once, under its newest log row, and
 only while its current status is matched, manual, ignored or set_aside, or unmatched with a standing
-confirmation (a partly applied transfer); a reopened transfer is back in the inbox, so it is not "done". The reason typed for an ignore is stored but never returned.
+confirmation (a partly applied transfer); a reopened transfer is back in the inbox, so it is not "done". A confirmed transfer is placed
+(day, time, log id) by its newest STANDING confirmation, never by a reversal row, so undoing the newest
+part of a transfer applied in parts leaves the other parts on their own day with their own log id. The reason typed for an ignore is stored but never returned.
 """
 
 from __future__ import annotations
@@ -36,27 +39,33 @@ _ACTION_OF_STATUS = {
 # closed transfer reads the same row; a linked one (no confirmation) falls back to the bank row.
 DONE_TODAY_SQL = f"""
 SELECT bt.id AS txn_id, bt.txn_date, bt.amount_idr, bt.description,
-       bt.reconciled_status, l.confirmed_at, l.id AS log_id,
+       bt.reconciled_status, a.at AS confirmed_at, a.id AS log_id,
        bs.account_number, i.id AS invoice_id, i.issuer_entity_key, i.invoice_number, c.full_name AS client_name
 FROM reconciliation_log l
 JOIN bank_transactions bt ON bt.id = l.bank_txn_id
 LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
 LEFT JOIN LATERAL (
-    SELECT r.practice_id, r.invoice_ids FROM reconciliation_log r
+    SELECT r.id, r.confirmed_at, r.practice_id, r.invoice_ids FROM reconciliation_log r
     WHERE r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
     ORDER BY r.id DESC LIMIT 1
 ) s ON true
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN bt.reconciled_status IN ('matched', 'unmatched') AND s.id IS NOT NULL
+                THEN s.id ELSE l.id END AS id,
+           CASE WHEN bt.reconciled_status IN ('matched', 'unmatched') AND s.id IS NOT NULL
+                THEN s.confirmed_at ELSE l.confirmed_at END AS at
+) a
 LEFT JOIN invoices i ON i.id = COALESCE((s.invoice_ids->>0)::bigint, bt.matched_invoice_id)
 LEFT JOIN practices p ON p.id = COALESCE(s.practice_id, bt.matched_practice_id)
 LEFT JOIN clients c ON c.id = p.client_id
-WHERE l.confirmed_at >= $1 AND l.confirmed_at < $2
+WHERE a.at >= $1 AND a.at < $2
   AND bt.direction = 'credit'{{period}}
   AND (bt.reconciled_status IN ('matched', 'manual', 'ignored', 'set_aside')
        OR (bt.reconciled_status = 'unmatched' AND s.practice_id IS NOT NULL))
   AND NOT EXISTS (
       SELECT 1 FROM reconciliation_log later
       WHERE later.bank_txn_id = l.bank_txn_id AND later.id > l.id)
-ORDER BY l.confirmed_at DESC, bt.id DESC
+ORDER BY a.at DESC, bt.id DESC
 """
 
 # The cash receipts recorded in the window: a standing confirmation with no transfer, whose
