@@ -5,7 +5,7 @@ import type {
   DoneTodayStatus,
   DoneTodayUndo,
 } from "./DoneTodaySection";
-import { DoneTodayList } from "./DoneTodaySection";
+import { DoneTodayList, dayInWords } from "./DoneTodaySection";
 import { CalmArt, DayOneArt } from "./CcArt";
 import { CcGlyph, CC_PRIMARY, CC_SECONDARY } from "./CcGlyph";
 import { ccDayDate } from "./ccFormat";
@@ -136,7 +136,11 @@ export function ReconciliationBody({
         data-testid="cc-done"
         className="cc-done mt-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] px-7 py-[26px] text-[var(--cc-tx)]"
       >
-        <h2 className="text-xl font-semibold">Done today</h2>
+        <h2 className="text-xl font-semibold">
+          {dayNav && dayNav.day !== null
+            ? `Done on ${dayInWords(dayNav.day)}`
+            : "Done today"}
+        </h2>
         <DoneTodayList
           data={done}
           status={doneStatus}

@@ -343,28 +343,50 @@ function DoneTodayEntry({
     entry.kind === "cash"
       ? `done-today-cash-${entry.item.log_id}`
       : `done-today-item-${entry.item.txn_id}`;
+  const invoice = filled(item.invoice_number) ? item.invoice_number : null;
+  const headline = !shows
+    ? item.description
+      ? item.description
+      : "(no memo)"
+    : filled(item.client_name)
+      ? invoice
+        ? `${item.client_name} · ${invoice}`
+        : item.client_name
+      : (invoice ?? NO_INVOICE_NUMBER);
+  const date = dayInWords(item.txn_date);
   return (
     <li data-testid={testId} className="rounded-md border p-2">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">
-            {item.description ? item.description : "(no memo)"}
+          <p
+            data-testid="done-headline"
+            className={
+              shows
+                ? "break-words text-sm font-medium"
+                : "truncate text-sm font-medium"
+            }
+          >
+            {headline}
           </p>
           <p className="text-xs text-[var(--bz-text-2)] tabular-nums">
             {time !== null && <span>{time} · </span>}
-            <span className={label.tone}>{label.text}</span> · {item.txn_date}
+            <span className={label.tone}>{label.text}</span> ·{" "}
+            <span className="whitespace-nowrap">
+              {entry.kind === "cash" ? date : `bank date ${date}`}
+            </span>
           </p>
-          {shows && (
+          {shows && filled(item.description) && (
+            <p
+              data-testid="done-bank-line"
+              title={item.description}
+              className="truncate text-xs text-[var(--bz-text-2)]"
+            >
+              {item.description}
+            </p>
+          )}
+          {other && (
             <p className="text-xs text-[var(--bz-text-2)]">
-              {filled(item.invoice_number)
-                ? item.invoice_number
-                : NO_INVOICE_NUMBER}
-              {filled(item.client_name) && <> · {item.client_name}</>}
-              {other && (
-                <span className="block">
-                  Paid on {other.receiver}&apos;s account
-                </span>
-              )}
+              Paid on {other.receiver}&apos;s account
             </p>
           )}
         </div>
