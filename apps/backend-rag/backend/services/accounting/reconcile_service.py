@@ -709,6 +709,21 @@ _ATTACHED_SQL = f"""
     ), 0)
 """
 
+# What the standing links of one invoice discarded: a link is credited at most what was left, so
+# its transfer can be larger than its cash-out row. _ATTACHED_SQL counts the transfers (what is
+# consumed); the cap and the "already covered" refusal read what was CREDITED, which is the
+# attached sum less this. $1 invoice id, $2 its practice id. A reopened link has no standing row.
+_DISCARDED_SQL = """
+    SELECT COALESCE(SUM(GREATEST(bt.amount_idr - c.amount_idr, 0)), 0)
+    FROM bank_transactions bt
+    JOIN weekly_cashout c ON c.linked_bank_txn_id = bt.id AND c.linked_invoice_id = $1
+     AND c.direction = 'in' AND c.type = 'invoice_payment' AND c.payment_method = 'bank_transfer'
+     AND c.reversed_by_id IS NULL
+    WHERE bt.reconciled_status = 'manual'
+      AND (bt.matched_invoice_id = $1
+           OR (bt.matched_invoice_id IS NULL AND bt.matched_practice_id = $2))
+"""
+
 # The recorded withholding of an invoice; the column is read by name so a database without it
 # (an older schema) reads 0.
 _PPH_EXPECTED_SQL = (
@@ -740,6 +755,8 @@ async def link_position(
     transfer_idr: Decimal,
 ) -> LinkPosition:
     attached = Decimal(await conn.fetchval(_ATTACHED_SQL, invoice_id, practice_id))
+    # What was credited, not what was received: the part a link discarded is not credited again.
+    attached -= Decimal(await conn.fetchval(_DISCARDED_SQL, invoice_id, practice_id))
     cash = await conn.fetchval(_CASH_APPLIED, practice_id)
     total = Decimal(transfer_idr) + attached
     # Non-cash: the exchange rate and bank charges are accepted, more or less, within the FX
@@ -750,9 +767,14 @@ async def link_position(
     if cash:
         # A bank link accounts for previously recorded non-cash money only.
         ceiling = Decimal(invoice_amount) - pph - cash
-    elif attached >= Decimal(invoice_amount):
-        # Already covered (a case already paid): the room above the invoice is closed, the FX
-        # band included. Below it the band stays, and the link is credited at most what is left.
+    elif (
+        await conn.fetchval("SELECT payment_status FROM practices WHERE id = $1", practice_id)
+        == "paid"
+        and (Decimal(invoice_amount) - attached).to_integral_value(rounding=ROUND_FLOOR) < 1
+    ):
+        # Already covered (a case already paid): less than one whole rupiah is left to credit, so
+        # the room above the invoice is closed, the FX band included. With a whole rupiah or more
+        # left the band stays, and the link is credited at most what is left.
         ceiling = attached
     if total > ceiling:
         return LinkPosition(
@@ -863,7 +885,7 @@ async def link_recorded(
         # rupiah above it are the FX difference; the transfer closes (manual) all the same.
         left = max(Decimal(invoice_amount) - pos.attached_idr - pos.cash_idr, Decimal(0))
         credited = int(min(Decimal(bank["amount_idr"]), left.to_integral_value(rounding=ROUND_FLOOR)))
-        if not pos.allowed:
+        if not pos.allowed or credited < 1:
             raise ReconcileError(
                 f"bank transaction {bank_txn_id} would exceed the amount of invoice {invoice_id}"
             )

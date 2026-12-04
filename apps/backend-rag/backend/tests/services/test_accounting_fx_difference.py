@@ -234,6 +234,51 @@ async def test_link_short_of_the_invoice_is_credited_whole(db):
     assert await _cashouts(db) == [INVOICE - 12_000]
 
 
+@pytest.mark.parametrize("reopen_first", [True, False])
+async def test_reopening_a_part_does_not_deduct_the_discarded_fx_twice(db, reopen_first):
+    """A (1,000,000) and B (1,301,459, credited 1,300,000). Reopening either and linking it again
+    gives back exactly what was written: the standing credits come back to the invoice amount."""
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    a, b = await _bank(db, amount=1_000_000), await _bank(db, amount=1_301_459)
+    await _link(db, a, pid, iid)
+    await _link(db, b, pid, iid)
+    assert sum(await _cashouts(db)) == INVOICE
+    first, second = (a, b) if reopen_first else (b, a)
+    await reopen_transaction(db, bank_txn_id=first, reopened_by=WHO)
+    await _link(db, first, pid, iid)
+    assert sum(await _cashouts(db)) == INVOICE
+    # still covered: one more rupiah is refused
+    out = await _outcome(db, pid, iid, 1)
+    assert out.allowed is False
+    await reopen_transaction(db, bank_txn_id=second, reopened_by=WHO)
+    await _link(db, second, pid, iid)
+    assert sum(await _cashouts(db)) == INVOICE
+
+
+async def test_a_fractional_balance_left_under_one_rupiah_is_covered_not_a_zero_credit(db):
+    """Invoice 4,000,000.99 with 4,000,000 credited: 0.99 is left, which rounds down to nothing.
+    A positive transfer is refused as covered, never closed with a zero credit."""
+    await db.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15, 2)")
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await db.execute("UPDATE invoices SET amount_idr = 4000000.99 WHERE id = $1", iid)
+    await _link(db, await _bank(db, amount=4_000_000), pid, iid)
+    out = await _outcome(db, pid, iid, 1_459)
+    assert (out.allowed, out.excess_idr) == (False, 1_459)
+    tx = await _bank(db, amount=1_459)
+    with pytest.raises(ReconcileError, match="would exceed"):
+        await _link(db, tx, pid, iid)
+    assert await _cashouts(db) == [4_000_000]
+    assert await db.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id=$1", tx) == "unmatched"
+
+
+async def test_a_fractional_invoice_first_link_over_face_credits_the_whole_rupiahs(db):
+    await db.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC(15, 2)")
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await db.execute("UPDATE invoices SET amount_idr = 4000000.99 WHERE id = $1", iid)
+    await _link(db, await _bank(db, amount=4_001_459), pid, iid)
+    assert await _cashouts(db) == [4_000_000]
+
+
 @pytest.mark.parametrize("more", [1, 1_459, 80_000])
 async def test_a_covered_invoice_takes_no_second_link_even_inside_the_band(db, more):
     pid, iid = await _practice(db, "paid", amount=INVOICE)
