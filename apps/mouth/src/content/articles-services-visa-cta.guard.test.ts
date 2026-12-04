@@ -46,6 +46,28 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "deportation",
   ],
   ["immigration/airport-procedures.mdx", "Ngurah Rai"],
+  // Five KITAS and e-Visa guides (Ahrefs gap, 4 Dec 2026), same rule: a topic
+  // word the card itself does not contain. No twin is pinned by a test.
+  [
+    "immigration/indonesia-investor-kitas-the-complete-immigration-playbook-for-2025.mdx",
+    "PT PMA",
+  ],
+  [
+    "immigration/indonesias-e-visa-overhaul-what-every-foreign-national-must-know-in-2026.mdx",
+    "e-VOA",
+  ],
+  [
+    "immigration/kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life.mdx",
+    "KITAP",
+  ],
+  [
+    "immigration/indonesias-kitas-work-visa-what-foreign-workers-must-know-in-2026.mdx",
+    "RPTKA",
+  ],
+  [
+    "immigration/indonesia-kills-online-only-visa-extensions-what-the-june-2025-shift-means.mdx",
+    "Circular Letter",
+  ],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
