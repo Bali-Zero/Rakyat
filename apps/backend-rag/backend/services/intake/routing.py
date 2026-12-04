@@ -454,7 +454,7 @@ async def _match_person_strong(
         if norm:
             rows = await conn.fetch(
                 """
-                SELECT id, full_name,
+                SELECT id, uuid, full_name,
                        coalesce(
                            (custom_fields#>>'{identity_backfill,passport_number,verified}')::boolean,
                            true
@@ -470,6 +470,7 @@ async def _match_person_strong(
                     "table": "clients", "id": r["id"], "name": r["full_name"],
                     "method": "passport_number", "score": CONF_STRONG_EXACT,
                     "matched_value": norm, "id_verified": r["id_verified"],
+                    "client_uuid": str(r.get("uuid") or ""),
                 })
 
     kitas = (
@@ -1198,6 +1199,31 @@ async def resolve_entity(
         decision, candidates, reason = _classify_decision(
             strong, fuzzy, phone, subject_name=subject_name
         )
+        if dt in {"kitas", "itas", "kitas_card"} and _field_value(extracted_fields, "passport_no"):
+            from backend.services.intake import crm_push, kitas_holder
+
+            holder_name = str(_field_value(extracted_fields, "name") or "")
+            number = _normalize_passport(_field_value(extracted_fields, "passport_no"))
+            canonical = await crm_push.lookup_kitas_holder(holder_name, number or "")
+            passport_hits = [c for c in strong if c["method"] == "passport_number"]
+            compatible = (
+                canonical["state"] == "exact"
+                and len(passport_hits) == 1
+                and len({(c["table"], c["id"]) for c in strong}) == 1
+                and passport_hits[0]["client_uuid"] == canonical["uuid"]
+                and kitas_holder.name_key(passport_hits[0]["name"] or "")
+                == kitas_holder.name_key(holder_name)
+            )
+            if not compatible:
+                # A confirmed Fly id belongs to the remote CRM namespace. It can
+                # inform review, but must never be handed to the local writer.
+                if canonical["state"] == "exact":
+                    decision, candidates = DECISION_LINK_CANDIDATE, []
+                    reason = {"reason": "exact Kita holder; local identity needs reconciliation"}
+                else:
+                    decision = DECISION_AMBIGUOUS if candidates else DECISION_NO_MATCH
+                    reason = {"reason": "Kita holder pair not uniquely confirmed"}
+            reason = {**reason, "kita_holder": canonical}
         if sender_is_internal:
             reason = {**reason, "sender_phone": SENDER_PHONE_INTERNAL_IGNORED}
         return {
@@ -1227,7 +1253,7 @@ async def _resolve_routing_target(
     * company doc → the company's PRIMARY linked client via client_company_links.
     Then look up the most recent open practice for that client as a routing hint.
     """
-    if entity["decision"] not in (DECISION_AUTO_ATTACH, DECISION_LINK_CANDIDATE):
+    if not entity["candidates"] or entity["decision"] not in (DECISION_AUTO_ATTACH, DECISION_LINK_CANDIDATE):
         return {"client_id": None, "company_id": None, "practice_id": None,
                 "practice_hint": None}
 

@@ -178,6 +178,30 @@ def crm_write_key_from_env() -> str | None:
     return None
 
 
+async def lookup_kitas_holder(name: str, passport: str) -> dict:
+    """Resolve in canonical Kita without a phone upsert. Fail closed on an old/unreachable server."""
+    key = crm_write_key_from_env()
+    if key:
+        try:
+            resp = await _get_client().post(
+                f"{_push_base_url()}/api/crm/clients/resolve-kitas-holder",
+                headers={"X-CRM-Write-Key": key},
+                json={"name": name, "passport_no": passport},
+                timeout=5,
+            )
+            resp.raise_for_status()
+            row = resp.json()
+            if isinstance(row, dict):
+                state = row.get("state")
+                if state == "exact" and type(row.get("id")) is int and row["id"] > 0:
+                    return {"state": "exact", "id": row["id"], "uuid": str(UUID(row["uuid"]))}
+                if state in ("not_found", "ambiguous", "name_conflict", "unverified", "invalid"):
+                    return {"state": state}
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+    return {"state": "unavailable"}
+
+
 def _parse_drive_file_id(file_url: str | None) -> str | None:
     if not file_url:
         return None
@@ -309,6 +333,7 @@ async def push_committed_document(
     bearer_token: str | None,
     crm_write_key: str | None = None,
     client_id: int,
+    confirmed_kita_client_id: int | None = None,
     file_name: str,
     document_type: str,
     blob_path: str,
@@ -445,32 +470,37 @@ async def push_committed_document(
                 "address Fly by the LOCAL pk"
             ),
         )
-    resolution_key = crm_write_key or crm_write_key_from_env()
-    if not resolution_key:
-        return CrmPushResult(
-            ok=False,
-            status="identity_unresolved",
-            detail=(
-                "no CRM service key available to resolve the Fly identity — "
-                "refusing to address Fly by the LOCAL pk"
-            ),
+    if confirmed_kita_client_id is not None:
+        # Independently re-resolved by passport/name in crm_delivery. The upload
+        # endpoint still verifies expected_phone_core for this exact target.
+        fly_cid = confirmed_kita_client_id
+    else:
+        resolution_key = crm_write_key or crm_write_key_from_env()
+        if not resolution_key:
+            return CrmPushResult(
+                ok=False,
+                status="identity_unresolved",
+                detail=(
+                    "no CRM service key available to resolve the Fly identity — "
+                    "refusing to address Fly by the LOCAL pk"
+                ),
+            )
+        resolution_failure: list[CrmPushResult] = []
+        fly_cid = await _ensure_client_on_fly(
+            crm_write_key=resolution_key,
+            sender_phone=sender_phone,
+            full_name=client_full_name,
+            base_url=base,
+            failure=resolution_failure,
         )
-    resolution_failure: list[CrmPushResult] = []
-    fly_cid = await _ensure_client_on_fly(
-        crm_write_key=resolution_key,
-        sender_phone=sender_phone,
-        full_name=client_full_name,
-        base_url=base,
-        failure=resolution_failure,
-    )
-    if fly_cid is None:
-        if resolution_failure:
-            return resolution_failure[0]
-        return CrmPushResult(
-            ok=False,
-            status="identity_unresolved",
-            detail="phone-upsert could not resolve an UNAMBIGUOUS Fly client id",
-        )
+        if fly_cid is None:
+            if resolution_failure:
+                return resolution_failure[0]
+            return CrmPushResult(
+                ok=False,
+                status="identity_unresolved",
+                detail="phone-upsert could not resolve an UNAMBIGUOUS Fly client id",
+            )
     target_client_id = fly_cid
 
     _expected_core = phone_core(sender_phone)

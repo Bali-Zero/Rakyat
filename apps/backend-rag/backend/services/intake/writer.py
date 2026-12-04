@@ -482,6 +482,9 @@ async def plan_commit(
         company_id = original_company_id
 
     payload = _document_payload(routing, stage_output, source_ref)
+    holder = _as_dict(entity_resolution.get("reason")).get("kita_holder")
+    if isinstance(holder, dict) and holder.get("state") == "exact":
+        payload["kita_holder"] = holder
     original_fields = payload.get("extracted_fields")
     if not isinstance(original_fields, dict):
         original_fields = {}
