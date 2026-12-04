@@ -246,6 +246,8 @@ const CATEGORY_CASES: ReadonlyArray<{
       ["study_level", "POSTGRADUATE"],
       ["study_admission_confirmed", "yes"],
       ["study_sponsor_confirmed", "yes"],
+      ["study_kek_campus", "no"],
+      ["study_formal_exchange", "no"],
       ["stay_days", "365"],
     ],
   },
@@ -279,6 +281,57 @@ const CATEGORY_CASES: ReadonlyArray<{
 ];
 
 describe("the eleven behavioral interview branches", () => {
+  it.each(["yes", "no", "unknown"])(
+    "resumes study after a %s answer about the campus and still asks about exchange",
+    (campus) => {
+      let state = startOffshore("study");
+      state = answer(state, "trip_scope", "single");
+      for (const [id, value] of CATEGORY_CASES.find(
+        (item) => item.category === "study",
+      )!.branch) {
+        if (id === "study_kek_campus") break;
+        state = answer(state, id, value);
+      }
+      state = answer(state, "study_kek_campus", campus);
+      const restored = restoreInterviewSnapshot(
+        createInterviewSnapshot(state),
+        "id",
+      );
+      expect(restored?.facts.study_kek_campus).toBe(campus);
+      for (const exchange of ["yes", "no", "unknown"]) {
+        const next = answer(restored!, "study_formal_exchange", exchange);
+        expect(next.facts.study_formal_exchange).toBe(exchange);
+        expectQuestion(next, "stay_days");
+      }
+    },
+  );
+
+  it("resumes an older study interview at the first missing programme question", () => {
+    let state = answer(startOffshore("study"), "trip_scope", "single");
+    for (const [id, value] of CATEGORY_CASES.find(
+      (item) => item.category === "study",
+    )!.branch) {
+      state = answer(state, id, value);
+    }
+    const old = createInterviewSnapshot(state);
+    const newIds = ["study_kek_campus", "study_formal_exchange"];
+    const resumed = restoreInterviewSnapshot({
+      ...old,
+      history: old.history.filter(
+        (node) => node.kind !== "question" || !newIds.includes(node.questionId),
+      ),
+      facts: Object.fromEntries(
+        Object.entries(old.facts).filter(([id]) => !newIds.includes(id)),
+      ),
+    })!;
+    expectQuestion(resumed, "study_kek_campus");
+    expect(resumed.facts).toMatchObject({
+      study_level: "POSTGRADUATE",
+      study_admission_confirmed: "yes",
+      study_sponsor_confirmed: "yes",
+    });
+  });
+
   it.each(CATEGORY_CASES)(
     "$category reaches review and confirmation without a dead end",
     ({ category, branch }) => {

@@ -640,6 +640,31 @@ const en = {
     "Sponsor confirmation is recorded separately from admission.",
 
   "q.diaspora_connection": "What is your connection to Indonesia?",
+  "q.study_context.unknown": "I don’t know yet",
+  "q.study_kek_campus":
+    "Is the campus where you will study inside a designated education Special Economic Zone (KEK Pendidikan)?",
+  "q.study_kek_campus.hint":
+    "Check the address of the campus you will attend. A university can have campuses both inside and outside the zone.",
+  "q.study_formal_exchange":
+    "Has your host school or university confirmed that you will study on an official student exchange programme?",
+  "q.study_formal_exchange.hint":
+    "Check your admission or nomination letter. An ordinary degree abroad or a short course does not by itself establish an exchange.",
+  "education.review": "Your study programme needs a document check",
+  "education.intro":
+    "Ask the host institution to verify the details below before choosing a visa for this programme.",
+  "education.e30e.title": "E30E · Study in an education Special Economic Zone",
+  "education.e30e.unknown":
+    "Ask the institution whether your specific campus is in a designated KEK Pendidikan.",
+  "education.e30e.documents":
+    "Check the campus address, the admission letter and guarantee from the education provider in that zone, and the recommendation from the KEK administrator.",
+  "education.e30f.title": "E30F · Official student exchange",
+  "education.e30f.unknown":
+    "Ask the host whether it has admitted you as an exchange student.",
+  "education.e30f.documents":
+    "Ask for host admission naming the exchange programme, level and dates. Bring any nomination letter and confirm who provides the guarantee: the host education provider or an Indonesian citizen.",
+  "education.classification": "Visa classification decree",
+  "education.kek_rule": "Education KEK requirements, article 23",
+  "education.study_rule": "Study visa requirements, article 42",
   "q.diaspora_connection.hint":
     "Choose the closest match. Your nationality is asked separately.",
   "q.diaspora_connection.opt.former_wni": "I am a former Indonesian citizen",
@@ -1757,6 +1782,31 @@ const id: Record<Keys, string> = {
     "Konfirmasi sponsor dicatat terpisah dari penerimaan.",
 
   "q.diaspora_connection": "Apa hubungan Anda dengan Indonesia?",
+  "q.study_context.unknown": "Saya belum tahu",
+  "q.study_kek_campus":
+    "Apakah kampus tempat Anda akan belajar berada di Kawasan Ekonomi Khusus (KEK) Pendidikan yang telah ditetapkan?",
+  "q.study_kek_campus.hint":
+    "Periksa alamat kampus tempat Anda akan belajar. Satu perguruan tinggi dapat memiliki kampus di dalam dan di luar kawasan tersebut.",
+  "q.study_formal_exchange":
+    "Apakah sekolah atau perguruan tinggi penerima sudah mengonfirmasi bahwa Anda akan mengikuti program pertukaran pelajar resmi?",
+  "q.study_formal_exchange.hint":
+    "Periksa surat penerimaan atau nominasi Anda. Kuliah reguler di luar negeri atau kursus singkat saja belum menunjukkan adanya pertukaran pelajar.",
+  "education.review": "Dokumen program studi Anda perlu diperiksa",
+  "education.intro":
+    "Mintalah lembaga pendidikan penerima memeriksa rincian berikut sebelum Anda memilih visa untuk program ini.",
+  "education.e30e.title": "E30E · Pendidikan di Kawasan Ekonomi Khusus",
+  "education.e30e.unknown":
+    "Tanyakan kepada lembaga pendidikan apakah kampus tempat Anda akan belajar berada di KEK Pendidikan yang telah ditetapkan.",
+  "education.e30e.documents":
+    "Periksa alamat kampus, surat penerimaan dan jaminan dari lembaga pendidikan di kawasan tersebut, serta surat rekomendasi dari administrator KEK.",
+  "education.e30f.title": "E30F · Pertukaran pelajar resmi",
+  "education.e30f.unknown":
+    "Tanyakan kepada lembaga penerima apakah Anda diterima sebagai peserta pertukaran pelajar.",
+  "education.e30f.documents":
+    "Mintalah surat penerimaan yang mencantumkan nama program pertukaran, jenjang, dan masa studi. Siapkan surat nominasi jika ada dan pastikan siapa penjaminnya: lembaga pendidikan penerima atau warga negara Indonesia.",
+  "education.classification": "Keputusan Menteri tentang Klasifikasi Visa",
+  "education.kek_rule": "Persyaratan KEK Pendidikan, Pasal 23",
+  "education.study_rule": "Persyaratan visa pendidikan, Pasal 42",
   "q.diaspora_connection.hint":
     "Pilih yang paling sesuai. Kewarganegaraan Anda ditanyakan secara terpisah.",
   "q.diaspora_connection.opt.former_wni": "Saya mantan warga negara Indonesia",

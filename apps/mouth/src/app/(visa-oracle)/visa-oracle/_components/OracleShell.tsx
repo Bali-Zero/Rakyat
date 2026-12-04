@@ -82,6 +82,7 @@ import { QuestionScreen } from "./QuestionScreen";
 import { ConfirmationCard } from "./ConfirmationCard";
 import { VerdictReveal } from "./VerdictReveal";
 import { OutcomeSheet } from "./OutcomeSheet";
+import { getStudyPresentation } from "./EducationDocumentReview";
 import { ConsentHandoff, type ConsentHandoffProps } from "./ConsentHandoff";
 import { ThemeToggle, type OracleTheme } from "./ThemeToggle";
 import { LanguageToggle } from "./LanguageToggle";
@@ -921,6 +922,9 @@ function OracleShellRuntime({
 
   const lane = useMemo(() => getLane(state.facts), [state.facts]);
   // Leaving a verdict or starting/retrying evaluation clears outcome before contact renders.
+  const studyPresentation = outcome
+    ? getStudyPresentation(outcome, state.facts)
+    : null;
   const outcomeAssessmentReference =
     outcome?.provenance === "ENGINE" ? outcome.assessment.publicId : undefined;
   const guardianConsentRequired = isMinorForHandoff(
@@ -1233,14 +1237,18 @@ function OracleShellRuntime({
                   </div>
                 ) : (
                   <>
-                    <VerdictReveal
-                      language={language}
-                      state={outcome.state}
-                      provenance={outcome.provenance}
-                      legalStatus={outcome.candidates[0]?.legal.status}
-                      isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
-                      isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
-                    />
+                    {!studyPresentation?.primary && (
+                      <VerdictReveal
+                        language={language}
+                        state={outcome.state}
+                        provenance={outcome.provenance}
+                        legalStatus={
+                          studyPresentation?.candidates[0]?.legal.status
+                        }
+                        isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
+                        isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
+                      />
+                    )}
                     <OutcomeSheet
                       language={language}
                       outcome={outcome}

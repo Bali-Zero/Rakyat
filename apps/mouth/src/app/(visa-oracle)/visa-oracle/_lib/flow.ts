@@ -991,6 +991,8 @@ const FIXED_CATEGORY_QUESTIONS: Record<CategoryKey, readonly string[]> = {
     "study_level",
     "study_admission_confirmed",
     "study_sponsor_confirmed",
+    "study_kek_campus",
+    "study_formal_exchange",
     "stay_days",
   ],
   diaspora: [],

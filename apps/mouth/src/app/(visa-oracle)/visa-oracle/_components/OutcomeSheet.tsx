@@ -38,6 +38,10 @@ import {
 } from "../_lib/outcome-view-model";
 import { translate, type I18nKey } from "../_lib/i18n";
 import {
+  EducationDocumentReview,
+  getStudyPresentation,
+} from "./EducationDocumentReview";
+import {
   ACTIVITY_BOUNDARY_DECIDABLE_ANSWERS,
   depositBasisDecisivelyNotChosen,
   resolveConservativeAnswers,
@@ -182,6 +186,7 @@ export function candidateDisplayName(code: string, name: string): string {
 function buildShareSummary(
   language: Language,
   outcome: OutcomeViewModel,
+  study: ReturnType<typeof getStudyPresentation>,
 ): string {
   // D23 "OPTION B-STUDIO": the share text must never carry the generic
   // "needs a human, not an algorithm" headline for a Studio-only hold.
@@ -194,7 +199,7 @@ function buildShareSummary(
       : (`verdict.headline.${outcome.state}` as I18nKey);
   const lines = [
     translate(language, "outcome.share_title" as I18nKey),
-    translate(language, headlineKey),
+    translate(language, study.primary ? "education.review" : headlineKey),
   ];
   if (outcome.assessment?.publicId) {
     lines.push(
@@ -203,8 +208,14 @@ function buildShareSummary(
       }),
     );
   }
+  for (const item of study.items) {
+    lines.push(translate(language, item.title));
+    if (item.needsClarification)
+      lines.push(translate(language, item.clarification));
+    lines.push(translate(language, item.documents));
+  }
   if (outcome.state === "SUPPORTED_CANDIDATES") {
-    for (const candidate of outcome.candidates) {
+    for (const candidate of study.candidates) {
       const name = `${candidate.code} — ${candidateDisplayName(
         candidate.code,
         localized(candidate.name, language),
@@ -972,7 +983,8 @@ export function OutcomeSheet({
   const [shareState, setShareState] = useState<
     "idle" | "copied" | "shared" | "failed"
   >("idle");
-  const summary = buildShareSummary(language, outcome);
+  const study = getStudyPresentation(outcome, facts);
+  const summary = buildShareSummary(language, outcome, study);
 
   const copySummary = async () => {
     try {
@@ -1331,7 +1343,9 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {outcome.state === "SUPPORTED_CANDIDATES" && (
+      <EducationDocumentReview language={language} presentation={study} />
+
+      {outcome.state === "SUPPORTED_CANDIDATES" && !study.primary && (
         <section aria-labelledby="oracle-supported-paths-title">
           <h2
             id="oracle-supported-paths-title"
@@ -1340,13 +1354,13 @@ export function OutcomeSheet({
             {translate(language, "outcome.supported_paths" as I18nKey)}
           </h2>
           <div className="oracle-candidate-list">
-            {outcome.candidates.map((candidate, index) => (
+            {study.candidates.map((candidate, index) => (
               <CandidateCard
                 key={candidate.id}
                 language={language}
                 candidate={candidate}
                 index={index}
-                total={outcome.candidates.length}
+                total={study.candidates.length}
                 checkedDocs={checkedDocs}
                 onToggleDoc={toggleDoc}
                 facts={facts}
@@ -1357,24 +1371,26 @@ export function OutcomeSheet({
         </section>
       )}
 
-      <section>
-        <h2 className="oracle-outcome__section-title">
-          {translate(language, "outcome.next_steps_title")}
-        </h2>
-        <ol className="oracle-next-steps">
-          {outcome.nextSteps.map((step, index) => (
-            <li key={step.id}>
-              <span className="oracle-next-steps__index oracle-tabular-nums">
-                {index + 1}
-              </span>
-              <span>
-                <strong>{localized(step.title, language)}</strong>
-                {step.body && <small>{localized(step.body, language)}</small>}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      {!study.primary && (
+        <section>
+          <h2 className="oracle-outcome__section-title">
+            {translate(language, "outcome.next_steps_title")}
+          </h2>
+          <ol className="oracle-next-steps">
+            {outcome.nextSteps.map((step, index) => (
+              <li key={step.id}>
+                <span className="oracle-next-steps__index oracle-tabular-nums">
+                  {index + 1}
+                </span>
+                <span>
+                  <strong>{localized(step.title, language)}</strong>
+                  {step.body && <small>{localized(step.body, language)}</small>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       {handoffSlot && (
         <div className="oracle-handoff-slot oracle-no-print">{handoffSlot}</div>
