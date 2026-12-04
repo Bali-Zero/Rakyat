@@ -23,6 +23,8 @@ import {
   INVOICE_CHANGED_NOTICE,
   PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
+  CASE_STARTS_NOTE,
+  CASE_STAYS_NOTE,
 } from "../_components/accountingMessages";
 import { isOldPayment } from "../_components/PaymentReview";
 
@@ -280,12 +282,11 @@ describe("Inline difference choice", () => {
     expect(
       within(question).getByTestId("confirm-email-note"),
     ).toHaveTextContent(NO_EMAIL_NOTE);
-    expect(screen.getByTestId("cc-note")).not.toHaveTextContent(
-      "moves to On Process",
-    );
     const note = screen.getByTestId("cc-note").textContent ?? "";
-    expect(note).not.toContain("  ");
-    expect(note).toMatch(/^Marks the invoice paid\. You can undo it/);
+    expect(note).toBe(
+      `Marks the invoice paid. ${CASE_STAYS_NOTE} You can undo it from Done today.`,
+    );
+    expect(note).not.toContain(CASE_STARTS_NOTE);
     expect(await send()).toMatchObject({ historical: true });
   });
 
@@ -294,6 +295,10 @@ describe("Inline difference choice", () => {
     pick(/Yes, send them/);
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
       CONFIRM_EMAIL_NOTE,
+    );
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(CASE_STARTS_NOTE);
+    expect(screen.getByTestId("cc-note")).not.toHaveTextContent(
+      CASE_STAYS_NOTE,
     );
     const request = await send();
     expect(request).not.toHaveProperty("historical");

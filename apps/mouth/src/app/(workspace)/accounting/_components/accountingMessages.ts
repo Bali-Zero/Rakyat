@@ -22,6 +22,16 @@ export const CONFIRM_EMAIL_NOTE =
 
 export const NO_EMAIL_NOTE = "No email will be sent.";
 
+/**
+ * What a confirmation paid in full does to a case waiting for the payment, said for both answers
+ * to the old-payment question: only a live confirmation starts the case; an old payment moves no
+ * case (reconcile_service `starts`), so the way on is said with it.
+ */
+export const CASE_STARTS_NOTE =
+  "A case waiting for this payment moves to On Process.";
+export const CASE_STAYS_NOTE =
+  "A case waiting for this payment stays waiting: move it to On Process by hand.";
+
 export const oldPaymentEmailQuestion = (day: string) =>
   `This payment arrived on ${day}. Send the 'payment received' emails?`;
 
