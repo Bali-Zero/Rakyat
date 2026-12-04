@@ -16,6 +16,7 @@ handled at the service layer — NOT guessed here.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
@@ -288,28 +289,43 @@ def is_permata_transfer(memo: str) -> bool:
     return any(pattern.match(memo or "") for pattern in _PERMATA_PATTERNS)
 
 
-def payer_line_names_client(description: str, client_name: str) -> bool:
-    """True when the bank line's payer names this client, word for word (the same name).
+# Words that are not part of a person's or company's name for the same-name rule: legal forms,
+# honorifics and titles. A word of one character is dropped too (initials, "I" of a Balinese name).
+_LEGAL_FORMS = frozenset(
+    {"pt", "cv", "tbk", "ud", "pd", "fa", "persero", "ltd", "llc", "inc", "co", "corp"}
+)
+_HONORIFICS = frozenset(
+    {
+        "mr", "mrs", "ms", "miss", "mister", "madam", "bpk", "bapak", "pak", "ibu", "bu", "sdr",
+        "sdri", "saudara", "saudari", "tn", "tuan", "ny", "nyonya", "nn", "nona", "dr", "drs",
+        "ir", "h", "hj", "haji", "hajjah",
+    }
+)  # fmt: skip
 
-    Every word of the client's name (two at least) is a whole word of the payer line; only the
-    payer line's LAST word may be cut short (a prefix of at least 3 letters), as the bank
-    truncates it. No fuzzy score, no payer memory, no invoice number: they propose, not prove.
+
+def name_words(text: str) -> list[str]:
+    """The words of a name, for the same-name rule: accents and case folded, punctuation gone,
+    DIGITS KEPT, legal forms, honorifics and one-character words dropped."""
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch)
+    ).casefold()
+    words = re.sub(r"[^\w]|_", " ", folded).split()
+    return [w for w in words if len(w) > 1 and w not in _LEGAL_FORMS and w not in _HONORIFICS]
+
+
+def payer_line_names_client(description: str, client_name: str) -> bool:
+    """True when the bank line's payer is this client's name, word for word and nothing else.
+
+    Both names go through name_words; the client needs two words at least, and the payer's words
+    must EQUAL the client's: same words, same order, same count. No extra or missing word, no cut
+    word, no reordering, no fuzzy score, payer memory or invoice number. A miss only leaves the
+    invoice to the search.
     """
-    payer_words = _words(extract_payer_name((description or "")[:PAYER_LINE_CHARS]))
-    client_words = _words(client_name or "")
-    if len(client_words) < 2 or not payer_words:
+    client_words = name_words(client_name)
+    if len(client_words) < 2:
         return False
-    free = list(payer_words)
-    cut = payer_words[-1] if len(payer_words[-1]) >= 3 else None
-    for word in client_words:
-        if word in free:
-            free.remove(word)
-        elif cut is not None and cut in free and word.startswith(cut) and len(cut) < len(word):
-            free.remove(cut)
-            cut = None
-        else:
-            return False
-    return True
+    payer = extract_payer_name((description or "")[:PAYER_LINE_CHARS])
+    return bool(payer) and name_words(payer) == client_words
 
 
 def _name_score(payer_memo: str, client_name: str) -> float:

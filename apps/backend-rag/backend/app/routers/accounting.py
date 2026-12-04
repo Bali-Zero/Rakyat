@@ -496,6 +496,7 @@ def _other_company_candidates(
         if (
             c.amount_relation not in ("exact", "net")
             or not c.in_window
+            or inv.generated_at is None
             or not payer_line_names_client(tx["description"] or "", inv.client_name)
         ):
             continue

@@ -14,6 +14,8 @@ from backend.services.accounting.matcher import (
     OpenInvoice,
     _name_score,
     extract_payer_name,
+    name_words,
+    payer_line_names_client,
     rank_candidates,
 )
 
@@ -257,3 +259,54 @@ def test_atm_transfer_for_billed_company_is_a_suggestion_until_reconciled():
         recorded_invoices=[inv, replace(inv, invoice_id=2, practice_id=20)],
     )
     assert ambiguous.suggestion is None
+
+
+def _line(name: str) -> str:
+    return f"TRF FR {name} 12345678901"
+
+
+def _permata(name: str) -> str:
+    return f"PB DARI {name} NEW PEB 11:04:03"
+
+
+def test_name_words_keep_digits_and_drop_forms_titles_and_single_letters() -> None:
+    assert name_words("PT. Contoh-Klien, Tbk") == ["contoh", "klien"]
+    assert name_words("Bpk. Dr. I Wayan Contoh 12") == ["wayan", "contoh", "12"]
+    assert name_words("Zoë Contoh") == ["zoe", "contoh"]
+
+
+@pytest.mark.parametrize(
+    ("line", "client"),
+    [
+        (_line("CONTOH KLIEN"), "Contoh Klien"),
+        (_line("Contoh-Klien"), "CONTOH KLIEN"),
+        (_permata("PT CONTOH MAJU"), "Contoh Maju"),
+        (_permata("CONTOH MAJU"), "PT Contoh Maju"),
+        (_line("BPK CONTOH KLIEN"), "Contoh Klien"),
+        (_permata("CONTOH KLIEN 13"), "Contoh Klien 13"),
+    ],
+)
+def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> None:
+    assert payer_line_names_client(line, client) is True
+
+
+@pytest.mark.parametrize(
+    ("line", "client"),
+    [
+        (_line("CONTOH KLIEN WIJAYA"), "Contoh Klien"),  # an extra payer word
+        (_line("CONTOH"), "Contoh Klien"),  # a missing word
+        (_line("KLIEN CONTOH"), "Contoh Klien"),  # reordered
+        (_line("CONTOH KLI"), "Contoh Klien"),  # a cut last word
+        (_permata("CONTOH KLIEN 13"), "Contoh Klien 12"),  # digits differ
+        (_line("CONTOH"), "Contoh"),  # a one-word client
+        (_line("A B CONTOH"), "A Contoh"),  # initials leave one word
+        (_line("ALINA EXAMPLE"), "Alice Example"),  # a near name
+        (_line("I WAYAN SURYA"), "I Wayan"),  # a particle does not count
+        (_line("MR JOHN SMITH"), "Mr John"),  # an honorific does not count
+        (_permata("PT BALI SURYA MANDIRI"), "PT Bali"),  # a legal form does not count
+        ("INCOMING NOTHING NAMED HERE", "Contoh Klien"),  # no payer extracted
+        ("", "Contoh Klien"),
+    ],
+)
+def test_any_other_payer_is_not_the_same_name(line, client) -> None:
+    assert payer_line_names_client(line, client) is False

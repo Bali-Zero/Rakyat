@@ -239,16 +239,25 @@ def _ids(rows: list[dict]) -> list[int]:
     return [c["invoice_id"] for c in rows]
 
 
-def test_the_exact_name_and_a_cut_last_word_are_promoted(mock_db_pool) -> None:
+def test_the_exact_name_is_promoted(mock_db_pool) -> None:
     assert _ids(_candidates(mock_db_pool, [_alice(13, OTHER)], description=ALICE_LINE)) == [13]
-    cut = "TRF FR Alice Exa 12345678901"
-    assert _ids(_candidates(mock_db_pool, [_alice(13, OTHER)], description=cut)) == [13]
+
+
+def test_an_undated_invoice_of_the_other_company_is_not_promoted(mock_db_pool) -> None:
+    undated = _alice(13, OTHER, generated_at=None)
+    assert _ids(_candidates(mock_db_pool, [_alice(12, DEFAULT), undated], description=ALICE_LINE)) == [12]
 
 
 @pytest.mark.parametrize(
-    "line", ["TRF FR Alice Ex 12345678901", "TRF FR Alice 12345678901", "TRF FR Exa Alice 12345678901"]
+    "line",
+    [
+        "TRF FR Alice Exa 12345678901",
+        "TRF FR Alice 12345678901",
+        "TRF FR Exa Alice 12345678901",
+        "TRF FR Alice Example Wijaya 12345678901",
+    ],
 )
-def test_a_cut_first_word_or_a_too_short_cut_is_not_promoted(mock_db_pool, line) -> None:
+def test_a_cut_missing_extra_or_reordered_word_is_not_promoted(mock_db_pool, line) -> None:
     assert _candidates(mock_db_pool, [_alice(13, OTHER)], description=line) == []
 
 
