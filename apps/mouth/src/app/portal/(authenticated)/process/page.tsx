@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import type { ClientRequiredDocument } from "@/lib/types/required-documents";
 import { dayMonth } from "@/lib/document-request-format";
+import { isAskedOfClient, isOnFile } from "./documentAsk";
 
 // Lazy: FileUploadField only renders when user clicks upload (not first paint)
 const FileUploadField = dynamic(
@@ -160,8 +161,16 @@ interface ProcessGroup {
 
 // Status Badge Component
 const StatusBadge = memo(
-  ({ status }: { status: keyof typeof STATUS_CONFIG }) => {
-    const config = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
+  ({
+    status,
+    onFile,
+  }: {
+    status: keyof typeof STATUS_CONFIG;
+    onFile: boolean;
+  }) => {
+    const config = onFile
+      ? STATUS_CONFIG.uploaded
+      : STATUS_CONFIG[status] || STATUS_CONFIG.pending;
     return (
       <Badge
         variant="secondary"
@@ -169,7 +178,7 @@ const StatusBadge = memo(
         style={chipStyle(config.fg)}
       >
         {config.icon}
-        {config.label}
+        {onFile ? "On file" : config.label}
       </Badge>
     );
   },
@@ -348,8 +357,13 @@ function ProcessCard({
     usePortalProcessTimeline(showTimeline ? process.practiceId : null);
 
   const pendingCount = process.documents.filter(
-    (d) => d.status === "pending",
+    (d) => d.status === "pending" && isAskedOfClient(d),
   ).length;
+  const firstAsked = process.documents.find(isAskedOfClient);
+  const checkingOnFile =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(isOnFile);
   const uploadedCount = process.documents.filter(
     (d) => d.status === "uploaded",
   ).length;
@@ -402,6 +416,7 @@ function ProcessCard({
               The single signal that tells the client whether THEY must act. */}
           <PracticeBaton
             status={process.processStatus}
+            baton={checkingOnFile ? "our_turn" : undefined}
             compact
             className="hidden sm:flex"
           />
@@ -481,15 +496,17 @@ function ProcessCard({
         >
           {/* Your Turn / Our Turn full banner — the hard dependency made explicit.
               When it's the client's turn, surface the concrete next action
-              (the first pending document) so they know exactly what to do. */}
+              (the first document asked of the client) so they know exactly what to do.
+              A practice waiting only on papers we already have is ours to check. */}
           {(() => {
-            const baton = statusToBaton(process.processStatus);
-            const firstPending = process.documents.find(
-              (d) => d.status === "pending" || d.status === "rejected",
-            );
-            const statusLabel =
-              PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
-              process.processStatus;
+            const baton = checkingOnFile
+              ? "our_turn"
+              : statusToBaton(process.processStatus);
+            const firstPending = firstAsked;
+            const statusLabel = checkingOnFile
+              ? "We are checking papers we already have"
+              : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
+                process.processStatus;
             return (
               <div
                 className="p-4"
@@ -497,6 +514,7 @@ function ProcessCard({
               >
                 <PracticeBaton
                   status={process.processStatus}
+                  baton={checkingOnFile ? "our_turn" : undefined}
                   statusLabel={statusLabel}
                   nextActionLabel={
                     baton === "your_turn"
@@ -573,17 +591,41 @@ function ProcessCard({
                         : ""}
                     </p>
                   )}
+                  {isOnFile(doc) && (
+                    <p
+                      data-testid="on-file-line"
+                      className="text-xs mt-1"
+                      style={{ color: "var(--bz-text-2)" }}
+                    >
+                      We already have this from{" "}
+                      {doc.on_file?.from_service?.trim()
+                        ? `your ${doc.on_file.from_service.trim()}`
+                        : "another of your services"}
+                      . We are checking it.
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 mt-2">
                     <StatusBadge
                       status={doc.status as keyof typeof STATUS_CONFIG}
+                      onFile={isOnFile(doc)}
                     />
                   </div>
                 </div>
 
-                {doc.status === "pending" && (
+                {doc.status === "pending" && isAskedOfClient(doc) && (
                   <Button size="sm" onClick={() => onUploadClick(doc)}>
                     <Upload className="w-4 h-4 mr-1" />
                     Upload
+                  </Button>
+                )}
+                {isOnFile(doc) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Send a newer one: ${doc.document_label}`}
+                    onClick={() => onUploadClick(doc)}
+                  >
+                    Send a newer one
                   </Button>
                 )}
                 {doc.status === "uploaded" && (
@@ -684,9 +726,7 @@ export default function PortalProcessPage() {
     loadData();
   }, [loadData]);
 
-  const pendingUploadDocuments = documents.filter(
-    (doc) => doc.status === "pending" || doc.status === "rejected",
-  );
+  const pendingUploadDocuments = documents.filter(isAskedOfClient);
 
   const openSingleDocumentUpload = (doc: ClientRequiredDocument) => {
     setUploadFlow(null);
@@ -794,7 +834,9 @@ export default function PortalProcessPage() {
 
   // Stats
   const totalDocs = documents.length;
-  const pendingDocs = documents.filter((d) => d.status === "pending").length;
+  const pendingDocs = documents.filter(
+    (d) => d.status === "pending" && isAskedOfClient(d),
+  ).length;
   const verifiedDocs = documents.filter((d) => d.status === "verified").length;
   const completionRate =
     totalDocs > 0 ? Math.round((verifiedDocs / totalDocs) * 100) : 0;
