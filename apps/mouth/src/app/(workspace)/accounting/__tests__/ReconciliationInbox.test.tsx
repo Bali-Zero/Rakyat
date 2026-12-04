@@ -3480,6 +3480,21 @@ describe("a list cut at twenty says so", () => {
     expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(20);
   });
 
+  it("the cut line's search sentence takes her to the search field", async () => {
+    await mount(20, 0);
+    await expand();
+    const link = await screen.findByTestId("cc-cut-search");
+    expect(link.tagName).toBe("BUTTON");
+    expect(link).toHaveTextContent("Search by name for the others.");
+    const field = screen.getByRole("searchbox", {
+      name: "Search a client, a company or an invoice number",
+    });
+    expect(field).not.toHaveFocus();
+    fireEvent.click(link);
+    expect(field).toHaveFocus();
+    expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
+  });
+
   it("20 open rows with only five shown: no line yet", async () => {
     await mount(20, 0);
     expect(await screen.findByTestId("cc-more-open")).toHaveTextContent(
