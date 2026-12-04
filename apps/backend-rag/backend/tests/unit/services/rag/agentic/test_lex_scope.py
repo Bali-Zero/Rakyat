@@ -1094,6 +1094,35 @@ async def test_annex_rows_alone_leave_the_next_slot_to_a_legal_chunk(monkeypatch
     assert sources(got) == want
 
 
+def band(code, risk):
+    return f"[PP 28/2099 Lampiran I.L · KBLI {code} · Kecil · {risk} · Hotel]\nJudul KBLI: Hotel"
+
+
+async def test_a_second_band_of_the_same_annex_row_takes_the_second_slot(monkeypatch, lex_on):
+    hits = [
+        annex_hit("IJ", band("55110", "Menengah Tinggi"), 0.51),
+        annex_hit("IJ", band("55110", "Menengah Rendah"), 0.509),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = (hits[0]["text"], "legal_lex_v1"), (hits[1]["text"], "legal_lex_v1")
+    assert sources(got) == want
+
+
+async def test_a_row_of_another_code_or_another_annex_is_still_capped(monkeypatch, lex_on):
+    hits = [
+        annex_hit("IJ", band("55110", "Menengah Tinggi"), 0.51),
+        annex_hit("IJ", band("55120", "Menengah Tinggi"), 0.509),
+        annex_hit("IG", band("55110", "Menengah Rendah"), 0.508),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = (hits[0]["text"], "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    assert sources(got) == want
+
+
 async def test_a_slot_nothing_can_fill_is_removed_and_the_rest_keeps_its_order(
     monkeypatch, lex_on, caplog
 ):
@@ -1176,6 +1205,29 @@ def test_share_positions_rules_on_plain_lists():
     all_old = frozenset({"UU_1_2099_X", "PP_9_2099", "PP_8_2099"})
     got, slots, dropped = lex_scope.share_positions(base, 4, twins, all_old)
     assert (heads(got), slots, dropped) == (["a", "x", "b"], 2, 3)
+
+
+def annex_chunk(text, doc):
+    item = chunk(text, "legal_lex_v1", doc)
+    item["metadata"]["domain"] = lex_scope.ANNEX_DOMAIN
+    return item
+
+
+def test_share_positions_counts_annex_rows_not_chunks():
+    base = [
+        chunk("a", "visa_oracle"),
+        chunk("L1", "legal_unified", "PP_9_2099"),
+        chunk("L2", "legal_unified", "PP_8_2099"),
+    ]
+    lex = [chunk("x", "legal_lex_v1", "UU-1-2099")]
+    # Two chunks whose heads name no code are two rows, even in one annex document.
+    no_code = [annex_chunk("Lampiran II part one", "QD-II"), annex_chunk("Lampiran II part two", "QD-II")]
+    got, _, _ = lex_scope.share_positions(base, 3, no_code + lex, frozenset())
+    assert heads(got) == ["a", "Lampiran II part one", "x"]
+    # A head already served elsewhere is skipped before the cap counts it.
+    seen_twice = [annex_chunk("a", "QD-II"), annex_chunk(band("55110", "Tinggi"), "IJ")]
+    got, _, _ = lex_scope.share_positions(base, 3, seen_twice + lex, frozenset())
+    assert heads(got) == ["a", band("55110", "Tinggi"), "x"]
 
 
 def test_share_positions_keeps_a_non_dict_chunk_where_it_was():
