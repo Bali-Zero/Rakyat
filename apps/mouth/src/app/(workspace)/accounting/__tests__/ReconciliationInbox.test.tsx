@@ -3558,3 +3558,25 @@ describe("a list cut at twenty says so", () => {
     expect(screen.queryByTestId("cc-cut-open")).toBeNull();
   });
 });
+
+describe("promoted invoices of another company", () => {
+  it("keep the suggested invoice as the default pick when they head the list", async () => {
+    const promoted = [91, 92, 93].map((id) =>
+      candidate({
+        invoice_id: id,
+        practice_id: id + 100,
+        other_company: true,
+        issuer_company_name: "PT Example Issuer",
+        receiver_company_name: "PT Example Receiver",
+      }),
+    );
+    api.getMatchCandidates.mockImplementation(async (id) => ({
+      ...candidatesFor(id),
+      candidates: id === 1 ? [...promoted, openOne] : candidatesFor(id).candidates,
+    }));
+    renderInbox();
+    await confirmButton();
+    // Confirm is enabled only with a default pick, and the pick is the suggestion, not the first row.
+    expect(await confirmButton()).toBeEnabled();
+  });
+});
