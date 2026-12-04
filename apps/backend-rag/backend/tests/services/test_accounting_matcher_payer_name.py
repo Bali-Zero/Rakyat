@@ -265,6 +265,18 @@ def _line(name: str) -> str:
     return f"TRF FR {name} 12345678901"
 
 
+def _cimb(name: str) -> str:
+    return f"20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN {name}"
+
+
+def _permata_atm(name: str) -> str:
+    return f"TRF DARI {name} BANK EXAMPLE ATM 12345"
+
+
+def _bifast(name: str) -> str:
+    return f"TRF INCOMING BIFAST DARI {name} 123456789 BANK EXAMPLE"
+
+
 def _permata(name: str) -> str:
     return f"PB DARI {name} NEW PEB 11:04:03"
 
@@ -286,6 +298,11 @@ def test_name_tokens_keep_every_token_and_fold_accents_case_and_punctuation() ->
         (_permata("PT CONTOH MAJU TBK"), "PT Contoh Maju"),
         (_line("BPK CONTOH KLIEN"), "Contoh Klien"),
         (_line("JOHN A SMITH"), "John A Smith"),
+        (_line("HJ KUSUMA WIJAYA"), "Kusuma Wijaya"),
+        (_cimb("ANA DA SILVA"), "Ana Da Silva"),  # 12 characters: under the cut
+        (_permata_atm("SARI PUTRI ANA"), "Sari Putri Ana"),  # 14: under the cut
+        (_line("AGUS SETIAWAN BUDI"), "Agus Setiawan Budi"),  # 18: under the cut
+        (_bifast("MARIA ELENA RODRIGUEZ PAZ"), "Maria Elena Rodriguez Paz"),  # no width
         (_permata("PT INVENTED OUTLET 3"), "PT Invented Outlet 3"),
     ],
 )
@@ -311,6 +328,14 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         (_line("CONTOH BPK KLIEN"), "Contoh Klien"),  # an honorific in the middle is a name token
         (_line("CONTOH"), "Contoh"),  # a one-word client
         (_line("A B"), "A B"),  # initials only
+        (_line("H KUSUMA WIJAYA"), "Kusuma Wijaya"),  # "h" may be an initial
+        (_permata("CONTOH MAJU CO LTD"), "Contoh Maju Co Inc"),  # neither set holds the other
+        (_permata("CV CONTOH MAJU TBK"), "PT Contoh Maju Tbk"),
+        (_cimb("I MADE SUDARMA"), "I Made Sudarma"),  # 14: the bank may have cut it
+        (_cimb("JOAO DA SILVA"), "Joao Da Silva"),  # 13: a cut on a word boundary
+        (_permata_atm("SARI PUTRI WIDYA"), "Sari Putri Widya"),  # 16: the bank may have cut it
+        (_line("AGUS SETIAWAN PUTRA"), "Agus Setiawan Putra"),  # 19: the bank may have cut it
+        (_line("CONTOH KLIEN") + " X" * 150, "Contoh Klien"),  # longer than the window read
         (_line("ALINA EXAMPLE"), "Alice Example"),  # a near name
         ("INCOMING NOTHING NAMED HERE", "Contoh Klien"),  # no payer extracted
         ("", "Contoh Klien"),

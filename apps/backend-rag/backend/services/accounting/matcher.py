@@ -193,17 +193,26 @@ _PERMATA_NAME = r"([A-Za-z0-9][A-Za-z0-9 .&'/-]*?)"
 # A Bank Mandiri name ends on a non-space character, so the spaces after it are consumed by one
 # quantifier only (a name that could end in spaces made long runs of spaces quadratic).
 _MANDIRI_PERSON = r"([A-Za-z](?:[A-Za-z .'-]*[A-Za-z.'-])?)"
+_PERMATA_ATM = re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I)
 _PERMATA_PATTERNS = (
-    re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I),
+    _PERMATA_ATM,
     re.compile(r"^TRF INCOMING BIFAST DARI\s+" + _PERMATA_NAME + r"\s+\d{6,}\s+BANK\b", re.I),
     re.compile(
         r"^PB DARI\s+" + _PERMATA_NAME + r"\s+(?:NEW PEB|PERMATA\s*ME)\s*\d{2}:\d{2}:\d{2}\b", re.I
     ),
 )
+_CIMB_UN = re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$")
+_ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
+# The shapes whose bank cuts the name field at a fixed width. Measured 2026-12-04 on 467 incoming
+# production lines (read-only, no names kept): CIMB BI-FAST "UN <name>" 292 payers, longest 14,
+# 228 of them at 14 (41 at 13); Permata "TRF DARI <name> BANK .. ATM" 18 payers, longest 16, 14 at
+# 16; ATM Prima "TRF FR <name> <digits>" 49 payers, longest 21, 17 at 20. The other shapes showed
+# no pile-up at a length and have no width here.
+_CUT_WIDTHS = {_CIMB_UN: 14, _PERMATA_ATM: 16, _ATM_PRIMA: 20}
 _PAYER_PATTERNS = (
     *_PERMATA_PATTERNS,
-    re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$"),
-    re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b"),
+    _CIMB_UN,
+    _ATM_PRIMA,
     re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
     re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
     # Bank Mandiri, from another bank: "<date><bank code>010O<ref> <bank code>/<NAME> <digits>".
@@ -223,15 +232,23 @@ PAYER_LINE_CHARS = 256
 _FULL_NAME_SCORE = 97.0
 
 
-def extract_payer_name(description: str) -> str:
-    """The payer name inside a bank description line, or "" when it carries none."""
+def payer_and_cut_width(description: str) -> tuple[str, int | None]:
+    """The payer name of a bank line and the width at which its shape's bank cuts names.
+
+    The shape that wins is the one extract_payer_name has always used; the width is None for a
+    shape with no fixed cut. ("", None) when the line carries no payer."""
     for pattern in _PAYER_PATTERNS:
         found = pattern.search(description or "")
         if found:
             name = " ".join(found.group(1).split())
             if re.search(r"[A-Za-z]{2}", name):
-                return name
-    return ""
+                return name, _CUT_WIDTHS.get(pattern)
+    return "", None
+
+
+def extract_payer_name(description: str) -> str:
+    """The payer name inside a bank description line, or "" when it carries none."""
+    return payer_and_cut_width(description)[0]
 
 
 def _words(text: str) -> list[str]:
@@ -296,7 +313,7 @@ HONORIFICS = frozenset(
     {
         "mr", "mrs", "ms", "miss", "mister", "madam", "bpk", "bapak", "pak", "ibu", "bu", "sdr",
         "sdri", "saudara", "saudari", "tn", "tuan", "ny", "nyonya", "nn", "nona", "dr", "drs",
-        "ir", "h", "hj", "haji", "hajjah",
+        "ir", "hj", "haji", "hajjah",
     }
 )  # fmt: skip
 LEGAL_FORMS = frozenset(
@@ -334,17 +351,25 @@ def payer_line_names_client(description: str, client_name: str) -> bool:
     """True when the bank line's payer IS this client's name; any doubt is a miss.
 
     Both names are tokenized with name_tokens; leading honorifics go; the legal forms at the two
-    ends are collected as sets and two non-empty sets with nothing in common refuse (PT is not
-    CV); an empty set does not count. What is left (the core) must be EQUAL: same tokens, same
-    order, same count, digits and initials included, with two tokens of two characters or more.
-    No fuzzy score, payer memory or invoice number. A miss leaves the invoice to the search.
+    ends are collected as sets and, when both are non-empty, one must contain the other (PT is
+    not CV, Ltd is not Inc, Tbk may be added); an empty set does not count. What is left (the
+    core) must be EQUAL: same tokens, same order, same count, digits and initials included, with
+    two tokens of two characters or more. A payer the bank may have cut (width - 1 characters or
+    more on a shape with a fixed cut) and a line longer than PAYER_LINE_CHARS are misses. No fuzzy
+    score, payer memory or invoice number. A miss leaves the invoice to the search.
     """
-    payer = extract_payer_name((description or "")[:PAYER_LINE_CHARS])
-    if not payer:
+    if len(description or "") > PAYER_LINE_CHARS:
+        return False
+    payer, width = payer_and_cut_width(description)
+    if not payer or (width is not None and len(payer) >= width - 1):
         return False
     client_core, client_forms = _core_and_forms(name_tokens(client_name))
     payer_core, payer_forms = _core_and_forms(name_tokens(payer))
-    if client_forms and payer_forms and client_forms.isdisjoint(payer_forms):
+    if (
+        client_forms
+        and payer_forms
+        and not (client_forms <= payer_forms or payer_forms <= client_forms)
+    ):
         return False
     return client_core == payer_core and sum(len(t) >= 2 for t in client_core) >= 2
 

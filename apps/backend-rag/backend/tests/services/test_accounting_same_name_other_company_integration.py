@@ -44,8 +44,10 @@ async def db():
         await _drop_db(conn, dbname, user)
 
 
-async def _invoice(conn, *, issuer: str | None, number: str) -> tuple[int, int]:
-    cid = await conn.fetchval("INSERT INTO clients (full_name) VALUES ('Example Client') RETURNING id")
+async def _invoice(
+    conn, *, issuer: str | None, number: str, client: str = "Example Client"
+) -> tuple[int, int]:
+    cid = await conn.fetchval("INSERT INTO clients (full_name) VALUES ($1) RETURNING id", client)
     pid = await conn.fetchval(
         "INSERT INTO practices (client_id, payment_status) VALUES ($1, 'unpaid') RETURNING id", cid
     )
@@ -112,3 +114,29 @@ async def test_the_other_companys_invoice_of_the_payer_comes_first_and_needs_the
     )
     assert await db.fetchval("SELECT payment_status FROM practices WHERE id=$1", other_pid) == "paid"
     assert await db.fetchval("SELECT payment_status FROM practices WHERE id=$1", own_pid) == "unpaid"
+
+
+async def test_a_payer_the_bank_cut_is_not_taken_for_another_clients_whole_name(db) -> None:
+    # CIMB cuts the name at 14 characters: "I MADE SUDARMA" may be "I Made Sudarmawan".
+    own_pid, own_iid = await _invoice(db, issuer=None, number="INV-000000-00020")
+    _, other_iid = await _invoice(
+        db, issuer=OTHER_KEY, number="INV-000000-00021", client="I Made Sudarma"
+    )
+    sid = await db.fetchval(
+        "INSERT INTO bank_statements (source_format, account_number) VALUES ('csv', $1) RETURNING id",
+        ENTITIES[DEFAULT_ENTITY_KEY].bank_account_number,
+    )
+    txid = await db.fetchval(
+        "INSERT INTO bank_transactions (statement_id, txn_date, description, amount_idr, direction)"
+        " VALUES ($1, $2, $3, 4000000, 'credit') RETURNING id",
+        sid,
+        date(2026, 11, 17),
+        "20261104CENAIDJA010O0000000001 BFS FR CENAIDJA UN I MADE SUDARMA",
+    )
+    with patch.object(accounting_module, "_require_accounting_access"):
+        body = await accounting_module.match_candidates(
+            txid, db_pool=_Pool(db), current_user={"id": "acct-admin"}
+        )
+    assert [c["invoice_id"] for c in body["candidates"]] == [own_iid]
+    assert not any(c.get("other_company") for c in body["candidates"])
+    assert other_iid not in [c["invoice_id"] for c in body["candidates"]]
