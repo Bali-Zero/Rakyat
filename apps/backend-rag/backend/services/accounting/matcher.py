@@ -289,43 +289,64 @@ def is_permata_transfer(memo: str) -> bool:
     return any(pattern.match(memo or "") for pattern in _PERMATA_PATTERNS)
 
 
-# Words that are not part of a person's or company's name for the same-name rule: legal forms,
-# honorifics and titles. A word of one character is dropped too (initials, "I" of a Balinese name).
-_LEGAL_FORMS = frozenset(
-    {"pt", "cv", "tbk", "ud", "pd", "fa", "persero", "ltd", "llc", "inc", "co", "corp"}
-)
-_HONORIFICS = frozenset(
+# Titles that may open a name; dropped from the FRONT of a name only, so "BPK" in the middle of a
+# name stays a name token. Legal forms are collected from the two ends of a name and compared as
+# sets (see payer_line_names_client): PT and CV are different entities.
+HONORIFICS = frozenset(
     {
         "mr", "mrs", "ms", "miss", "mister", "madam", "bpk", "bapak", "pak", "ibu", "bu", "sdr",
         "sdri", "saudara", "saudari", "tn", "tuan", "ny", "nyonya", "nn", "nona", "dr", "drs",
         "ir", "h", "hj", "haji", "hajjah",
     }
 )  # fmt: skip
+LEGAL_FORMS = frozenset(
+    {"pt", "cv", "tbk", "ud", "pd", "fa", "persero", "ltd", "llc", "inc", "corp", "co"}
+)
 
 
-def name_words(text: str) -> list[str]:
-    """The words of a name, for the same-name rule: accents and case folded, punctuation gone,
-    DIGITS KEPT, legal forms, honorifics and one-character words dropped."""
+def name_tokens(text: str) -> list[str]:
+    """The tokens of a name: accents and case folded, every non-letter, non-digit a separator.
+
+    EVERY token is kept (single letters and single digits too): "Outlet 3" is not "Outlet 2"."""
     folded = "".join(
         ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch)
     ).casefold()
-    words = re.sub(r"[^\w]|_", " ", folded).split()
-    return [w for w in words if len(w) > 1 and w not in _LEGAL_FORMS and w not in _HONORIFICS]
+    return re.sub(r"[^\w]|_", " ", folded).split()
+
+
+def _core_and_forms(tokens: list[str]) -> tuple[list[str], set[str]]:
+    """A name without its leading honorifics and the legal forms at its two ends (collected)."""
+    start, end = 0, len(tokens)
+    while start < end and tokens[start] in HONORIFICS:
+        start += 1
+    forms: set[str] = set()
+    while start < end and (tokens[start] in LEGAL_FORMS or tokens[end - 1] in LEGAL_FORMS):
+        if tokens[start] in LEGAL_FORMS:
+            forms.add(tokens[start])
+            start += 1
+        else:
+            forms.add(tokens[end - 1])
+            end -= 1
+    return tokens[start:end], forms
 
 
 def payer_line_names_client(description: str, client_name: str) -> bool:
-    """True when the bank line's payer is this client's name, word for word and nothing else.
+    """True when the bank line's payer IS this client's name; any doubt is a miss.
 
-    Both names go through name_words; the client needs two words at least, and the payer's words
-    must EQUAL the client's: same words, same order, same count. No extra or missing word, no cut
-    word, no reordering, no fuzzy score, payer memory or invoice number. A miss only leaves the
-    invoice to the search.
+    Both names are tokenized with name_tokens; leading honorifics go; the legal forms at the two
+    ends are collected as sets and two non-empty sets with nothing in common refuse (PT is not
+    CV); an empty set does not count. What is left (the core) must be EQUAL: same tokens, same
+    order, same count, digits and initials included, with two tokens of two characters or more.
+    No fuzzy score, payer memory or invoice number. A miss leaves the invoice to the search.
     """
-    client_words = name_words(client_name)
-    if len(client_words) < 2:
-        return False
     payer = extract_payer_name((description or "")[:PAYER_LINE_CHARS])
-    return bool(payer) and name_words(payer) == client_words
+    if not payer:
+        return False
+    client_core, client_forms = _core_and_forms(name_tokens(client_name))
+    payer_core, payer_forms = _core_and_forms(name_tokens(payer))
+    if client_forms and payer_forms and client_forms.isdisjoint(payer_forms):
+        return False
+    return client_core == payer_core and sum(len(t) >= 2 for t in client_core) >= 2
 
 
 def _name_score(payer_memo: str, client_name: str) -> float:

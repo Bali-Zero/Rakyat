@@ -14,7 +14,7 @@ from backend.services.accounting.matcher import (
     OpenInvoice,
     _name_score,
     extract_payer_name,
-    name_words,
+    name_tokens,
     payer_line_names_client,
     rank_candidates,
 )
@@ -269,10 +269,11 @@ def _permata(name: str) -> str:
     return f"PB DARI {name} NEW PEB 11:04:03"
 
 
-def test_name_words_keep_digits_and_drop_forms_titles_and_single_letters() -> None:
-    assert name_words("PT. Contoh-Klien, Tbk") == ["contoh", "klien"]
-    assert name_words("Bpk. Dr. I Wayan Contoh 12") == ["wayan", "contoh", "12"]
-    assert name_words("Zoë Contoh") == ["zoe", "contoh"]
+def test_name_tokens_keep_every_token_and_fold_accents_case_and_punctuation() -> None:
+    assert name_tokens("PT. Contoh-Klien, Tbk") == ["pt", "contoh", "klien", "tbk"]
+    assert name_tokens("Bpk. I Wayan Contoh 3") == ["bpk", "i", "wayan", "contoh", "3"]
+    assert name_tokens("Zoë Contoh") == ["zoe", "contoh"]
+    assert name_tokens(None) == []  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -282,8 +283,10 @@ def test_name_words_keep_digits_and_drop_forms_titles_and_single_letters() -> No
         (_line("Contoh-Klien"), "CONTOH KLIEN"),
         (_permata("PT CONTOH MAJU"), "Contoh Maju"),
         (_permata("CONTOH MAJU"), "PT Contoh Maju"),
+        (_permata("PT CONTOH MAJU TBK"), "PT Contoh Maju"),
         (_line("BPK CONTOH KLIEN"), "Contoh Klien"),
-        (_permata("CONTOH KLIEN 13"), "Contoh Klien 13"),
+        (_line("JOHN A SMITH"), "John A Smith"),
+        (_permata("PT INVENTED OUTLET 3"), "PT Invented Outlet 3"),
     ],
 )
 def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> None:
@@ -297,13 +300,18 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         (_line("CONTOH"), "Contoh Klien"),  # a missing word
         (_line("KLIEN CONTOH"), "Contoh Klien"),  # reordered
         (_line("CONTOH KLI"), "Contoh Klien"),  # a cut last word
-        (_permata("CONTOH KLIEN 13"), "Contoh Klien 12"),  # digits differ
+        (_permata("CONTOH KLIEN 1"), "Contoh Klien 2"),  # digits differ
+        (_permata("PT INVENTED OUTLET 3"), "PT Invented Outlet 2"),  # a single digit differs
+        (_permata("PT BALI SURYA 1"), "PT Bali Surya"),  # an extra digit
+        (_permata("CV CONTOH MAJU"), "PT Contoh Maju"),  # another legal form
+        (_permata("UD CONTOH MAJU"), "PT Contoh Maju"),
+        (_line("JOHN A SMITH"), "John B Smith"),  # another initial
+        (_permata("PT BALI GROUP A"), "PT Bali Group B"),
+        (_line("D SILVA"), "Silva Contoh"),
+        (_line("CONTOH BPK KLIEN"), "Contoh Klien"),  # an honorific in the middle is a name token
         (_line("CONTOH"), "Contoh"),  # a one-word client
-        (_line("A B CONTOH"), "A Contoh"),  # initials leave one word
+        (_line("A B"), "A B"),  # initials only
         (_line("ALINA EXAMPLE"), "Alice Example"),  # a near name
-        (_line("I WAYAN SURYA"), "I Wayan"),  # a particle does not count
-        (_line("MR JOHN SMITH"), "Mr John"),  # an honorific does not count
-        (_permata("PT BALI SURYA MANDIRI"), "PT Bali"),  # a legal form does not count
         ("INCOMING NOTHING NAMED HERE", "Contoh Klien"),  # no payer extracted
         ("", "Contoh Klien"),
     ],
