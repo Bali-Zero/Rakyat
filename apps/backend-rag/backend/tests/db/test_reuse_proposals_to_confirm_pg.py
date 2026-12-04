@@ -305,3 +305,45 @@ async def test_only_an_active_reusable_card_row_is_proposed(db_tx, monkeypatch, 
     practice = next(p for p in result["practices"] if p["practice_id"] == targets[2])
     assert [p["document_type"] for p in practice["proposals"]] == ["zz_paper"]
     assert result["total_proposals"] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_source_of_another_service_with_a_live_file(db_tx, monkeypatch):
+    clients, types, _, sources, cases = await world(db_tx, monkeypatch)
+    doc = await db_tx.fetchval(
+        """INSERT INTO documents (client_id, practice_id, document_type, file_name, status)
+           VALUES ($1, $2, 'zz_paper', 'zz_file.pdf', 'active') RETURNING id""",
+        clients[0],
+        sources[0],
+    )
+    await db_tx.execute(
+        "UPDATE practice_required_documents SET uploaded_file_id = $1 WHERE practice_id = $2",
+        doc,
+        sources[0],
+    )
+    other = await db_tx.fetchval(
+        """INSERT INTO practices (client_id, practice_type_id, assigned_to)
+           VALUES ($1, $2, 'one@example.test') RETURNING id""",
+        clients[0],
+        types[1],
+    )
+    await db_tx.execute(
+        """INSERT INTO practice_case_members (case_id, practice_id, added_by)
+           VALUES ($1, $2, 'one@example.test')""",
+        cases[0],
+        other,
+    )
+    await db_tx.execute(
+        """INSERT INTO practice_required_documents (practice_id, document_type, document_label, status)
+           VALUES ($1, 'zz_paper', 'Zz Paper', 'pending')""",
+        other,
+    )
+    practice = next(p for p in (await inbox(db_tx))["practices"] if p["practice_id"] == other)
+    assert practice["service"] == "Zz Service zz_two"
+    keys = ("slot_id", "from_practice_id", "from_service")
+    listed = [tuple(p[k] for k in keys) for p in practice["proposals"]]
+    expected = (await reuse_proposals_for_practice(db_tx, other, None))["proposals"]
+    assert listed == [tuple(p[k] for k in keys) for p in expected]
+    assert [(p["from_practice_id"], p["from_service"]) for p in practice["proposals"]] == [
+        (sources[0], "Zz Service zz_one")
+    ]
