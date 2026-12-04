@@ -71,6 +71,27 @@ export interface ClientUploadsToCheck {
   total_slots: number;
 }
 
+export interface ReuseProposalToConfirm {
+  slot_id: number;
+  document_type: string;
+  label: string;
+  from_practice_id: number;
+  from_service: string | null;
+}
+
+export interface ReuseProposalPractice {
+  practice_id: number;
+  client_id: number;
+  client_name: string;
+  service: string | null;
+  proposals: ReuseProposalToConfirm[];
+}
+
+export interface ReuseProposalsToConfirm {
+  practices: ReuseProposalPractice[];
+  total_proposals: number;
+}
+
 /**
  * Revenue growth statistics response
  */
@@ -1504,6 +1525,14 @@ export class CrmApi {
   async getClientUploadsToCheck(limit = 10): Promise<ClientUploadsToCheck> {
     return this.client.request<ClientUploadsToCheck>(
       `/api/crm/notifications/client-uploads?limit=${limit}`,
+    );
+  }
+
+  async getReuseProposalsToConfirm(
+    limit = 10,
+  ): Promise<ReuseProposalsToConfirm> {
+    return this.client.request<ReuseProposalsToConfirm>(
+      `/api/crm/notifications/reuse-proposals?limit=${limit}`,
     );
   }
 
