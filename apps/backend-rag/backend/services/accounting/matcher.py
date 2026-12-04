@@ -16,6 +16,7 @@ handled at the service layer — NOT guessed here.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
@@ -192,17 +193,27 @@ _PERMATA_NAME = r"([A-Za-z0-9][A-Za-z0-9 .&'/-]*?)"
 # A Bank Mandiri name ends on a non-space character, so the spaces after it are consumed by one
 # quantifier only (a name that could end in spaces made long runs of spaces quadratic).
 _MANDIRI_PERSON = r"([A-Za-z](?:[A-Za-z .'-]*[A-Za-z.'-])?)"
+_PERMATA_ATM = re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I)
 _PERMATA_PATTERNS = (
-    re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I),
+    _PERMATA_ATM,
     re.compile(r"^TRF INCOMING BIFAST DARI\s+" + _PERMATA_NAME + r"\s+\d{6,}\s+BANK\b", re.I),
     re.compile(
         r"^PB DARI\s+" + _PERMATA_NAME + r"\s+(?:NEW PEB|PERMATA\s*ME)\s*\d{2}:\d{2}:\d{2}\b", re.I
     ),
 )
+_CIMB_UN = re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$")
+_ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
+# Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The
+# widths measured 2026-12-04 on production incoming lines (read-only, counts only): CIMB BI-FAST
+# 14, Permata "TRF DARI .. ATM" 16, ATM Prima 20, Bank Mandiri interbank 31; the other shapes
+# showed no cut. The narrowest is 14, and a field cut at 14 or more holds 13 characters or more
+# once a cut on a word boundary drops its last space: a payer whose raw field holds more than
+# MAX_WHOLE_NAME_CHARS never counts as a whole name, on any shape.
+MAX_WHOLE_NAME_CHARS = 12
 _PAYER_PATTERNS = (
     *_PERMATA_PATTERNS,
-    re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$"),
-    re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b"),
+    _CIMB_UN,
+    _ATM_PRIMA,
     re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
     re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
     # Bank Mandiri, from another bank: "<date><bank code>010O<ref> <bank code>/<NAME> <digits>".
@@ -222,15 +233,27 @@ PAYER_LINE_CHARS = 256
 _FULL_NAME_SCORE = 97.0
 
 
-def extract_payer_name(description: str) -> str:
-    """The payer name inside a bank description line, or "" when it carries none."""
+def payer_and_raw_length(description: str) -> tuple[str, int]:
+    """The payer name of a bank line and the length of the bank's RAW name field.
+
+    The shape that wins is the one extract_payer_name has always used. The raw length counts the
+    internal spaces as they are and the extra leading spaces the separator swallowed (a bank pads
+    its field, then cuts it): ("", 0) when the line carries no payer."""
+    text = description or ""
     for pattern in _PAYER_PATTERNS:
-        found = pattern.search(description or "")
+        found = pattern.search(text)
         if found:
             name = " ".join(found.group(1).split())
             if re.search(r"[A-Za-z]{2}", name):
-                return name
-    return ""
+                before = text[: found.start(1)]
+                padding = len(before) - len(before.rstrip())
+                return name, len(found.group(1).rstrip()) + max(0, padding - 1)
+    return "", 0
+
+
+def extract_payer_name(description: str) -> str:
+    """The payer name inside a bank description line, or "" when it carries none."""
+    return payer_and_raw_length(description)[0]
 
 
 def _words(text: str) -> list[str]:
@@ -286,6 +309,74 @@ def confirmed_company(sender: str, candidates: list[str]) -> bool:
 
 def is_permata_transfer(memo: str) -> bool:
     return any(pattern.match(memo or "") for pattern in _PERMATA_PATTERNS)
+
+
+# Titles that may open a name; dropped from the FRONT of a name only, so "BPK" in the middle of a
+# name stays a name token. Legal forms are collected from the two ends of a name and compared as
+# sets (see payer_line_names_client): PT and CV are different entities.
+HONORIFICS = frozenset(
+    {
+        "mr", "mrs", "ms", "miss", "mister", "madam", "bpk", "bapak", "pak", "ibu", "bu", "sdr",
+        "sdri", "saudara", "saudari", "tn", "tuan", "ny", "nyonya", "nn", "nona", "dr", "drs",
+        "ir", "hj", "haji", "hajjah",
+    }
+)  # fmt: skip
+LEGAL_FORMS = frozenset(
+    {"pt", "cv", "tbk", "ud", "pd", "fa", "persero", "ltd", "llc", "inc", "corp", "co"}
+)
+
+
+def name_tokens(text: str) -> list[str]:
+    """The tokens of a name: accents and case folded, every non-letter, non-digit a separator.
+
+    EVERY token is kept (single letters and single digits too): "Outlet 3" is not "Outlet 2"."""
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch)
+    ).casefold()
+    return re.sub(r"[^\w]|_", " ", folded).split()
+
+
+def _core_and_forms(tokens: list[str]) -> tuple[list[str], set[str]]:
+    """A name without its leading honorifics and the legal forms at its two ends (collected)."""
+    start, end = 0, len(tokens)
+    while start < end and tokens[start] in HONORIFICS:
+        start += 1
+    forms: set[str] = set()
+    while start < end and (tokens[start] in LEGAL_FORMS or tokens[end - 1] in LEGAL_FORMS):
+        if tokens[start] in LEGAL_FORMS:
+            forms.add(tokens[start])
+            start += 1
+        else:
+            forms.add(tokens[end - 1])
+            end -= 1
+    return tokens[start:end], forms
+
+
+def payer_line_names_client(description: str, client_name: str) -> bool:
+    """True when the bank line's payer IS this client's name; any doubt is a miss.
+
+    Both names are tokenized with name_tokens; leading honorifics go; the legal forms at the two
+    ends are collected as sets and, when both are non-empty, one must contain the other (PT is
+    not CV, Ltd is not Inc, Tbk may be added); an empty set does not count. What is left (the
+    core) must be EQUAL: same tokens, same order, same count, digits and initials included, with
+    two tokens of two characters or more. A payer whose raw field holds more than
+    MAX_WHOLE_NAME_CHARS (the bank may have cut it) and a line longer than PAYER_LINE_CHARS are
+    misses. No fuzzy score, payer memory or invoice number. A miss leaves the invoice to the search.
+    """
+    if len(description or "") > PAYER_LINE_CHARS:
+        return False
+    payer, raw_length = payer_and_raw_length(description)
+    if not payer or raw_length > MAX_WHOLE_NAME_CHARS:
+        return False
+    client_core, client_forms = _core_and_forms(name_tokens(client_name))
+    payer_core, payer_forms = _core_and_forms(name_tokens(payer))
+    if (
+        client_forms
+        and payer_forms
+        and not (client_forms <= payer_forms or payer_forms <= client_forms)
+    ):
+        return False
+    return client_core == payer_core and sum(len(t) >= 2 for t in client_core) >= 2
 
 
 def _name_score(payer_memo: str, client_name: str) -> float:

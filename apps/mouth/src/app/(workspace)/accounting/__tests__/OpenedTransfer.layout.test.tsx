@@ -177,6 +177,49 @@ describe("opened transfer payment panel", () => {
     expect(document.querySelector("[data-testid='cc-band']")).toBeNull();
   });
 
+  const issuedElsewhere = candidate({
+    invoice_id: 13,
+    client_name: "Example Client",
+    other_company: true,
+    issuer_company_name: "PT Example Issuer",
+    receiver_company_name: "PT Example Receiver",
+  });
+  const receiverCompany = {
+    key: "contoh",
+    company_name: "PT Example Receiver",
+    bank_name: "Bank Contoh",
+    account_number: "1234",
+    data_through: null,
+    statements: 1,
+    to_reconcile: 1,
+  };
+
+  it("says whose invoice it is and where the money arrived, only under the other company's row", () => {
+    renderPanel({ candidates: [issuedElsewhere, candidate({ invoice_id: 12 })] });
+    expect(screen.getByTestId("cc-cand-13")).toHaveTextContent(
+      "Invoice of PT Example Issuer — the money arrived at PT Example Receiver",
+    );
+    expect(screen.getByTestId("cc-cand-12")).not.toHaveTextContent("Invoice of");
+  });
+
+  it("asks the other-company question when that row is picked", () => {
+    renderPanel({
+      candidates: [issuedElsewhere],
+      pick: { txnId: 1, candidate: issuedElsewhere, group: "open" },
+      company: receiverCompany,
+    });
+    expect(
+      screen.getByRole("group", {
+        name: "This invoice is PT Example Issuer's. The money arrived on PT Example Receiver's account.",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Record the payment anyway. The money stays on PT Example Receiver's account.",
+      }),
+    ).not.toBeChecked();
+  });
+
   const many = (first: number, length: number) =>
     Array.from({ length }, (_, index) =>
       candidate({

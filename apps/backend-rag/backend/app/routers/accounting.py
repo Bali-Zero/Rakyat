@@ -60,6 +60,7 @@ from backend.services.accounting.matcher import (
     MatchCandidate,
     OpenInvoice,
     extract_payer_name,
+    payer_line_names_client,
     rank_candidates,
 )
 from backend.services.accounting.outgoing_justify import (
@@ -455,6 +456,67 @@ def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[O
     return [i for i in invoices if company_key_for_issuer(i.issuer_entity_key) == company_key]
 
 
+# Other companies' invoices promoted to the top of one transfer's list, at most.
+MAX_PROMOTED = 3
+
+
+def _other_company_candidates(
+    invoices: list[OpenInvoice],
+    company_key: str | None,
+    *,
+    remaining: int,
+    tx: asyncpg.Record,
+) -> list[dict[str, Any]]:
+    """Open invoices of the OTHER companies that this transfer plainly pays (the top of the panel).
+
+    Added only when the matcher reads the amount as exact (or net of PPh23), the invoice is inside
+    the matcher's date window, AND the bank line's payer is the client's name word for word
+    (payer_line_names_client: no fuzzy score, payer memory or invoice number). At most
+    MAX_PROMOTED. Never the light's input and never the suggestion: those are read from the
+    receiving company's own invoices alone. Confirm still asks the other-company question.
+    """
+    if company_key is None:
+        return []
+    others = {
+        i.invoice_id: i
+        for i in invoices
+        if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
+        and issuer != company_key
+    }
+    ranked = rank_candidates(
+        transfer_amount_idr=remaining,
+        transfer_date=tx["txn_date"],
+        payer_memo=tx["description"] or "",
+        # Newest first, so equal rank keeps a fixed order whatever the database returned.
+        open_invoices=sorted(
+            others.values(), key=lambda i: (i.generated_at or date.min, i.invoice_id), reverse=True
+        ),
+        limit=len(others),
+    )
+    items = []
+    for c in ranked:
+        inv = others[c.invoice_id]
+        if (
+            c.amount_relation not in ("exact", "net")
+            or not c.in_window
+            or inv.generated_at is None
+            or not payer_line_names_client(tx["description"] or "", inv.client_name)
+        ):
+            continue
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        items.append(
+            {
+                **_candidate_json(c),
+                "bill_to_company": inv.bill_to_company,
+                "issuer_company_name": ENTITIES[issuer].company_name,
+                "issuer_company_key": issuer,
+                "receiver_company_name": ENTITIES[company_key].company_name,
+                "other_company": True,
+            }
+        )
+    return items[:MAX_PROMOTED]
+
+
 def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
     return {
         "invoice_id": c.invoice_id,
@@ -508,7 +570,8 @@ async def match_candidates(
     async with db_pool.acquire() as conn:
         tx = await _matching_transfer(conn, txn_id)
         company_key = company_key_for_account(tx["account_number"])
-        open_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=False), company_key)
+        open_pool = await _fetch_invoice_pool(conn, recorded=False)
+        open_invoices = _own_company(open_pool, company_key)
         recorded_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=True), company_key)
         payer_memory = await load_payer_memory(conn)
         # What is left of the transfer: a partly applied one is matched on its remainder.
@@ -519,6 +582,9 @@ async def match_candidates(
             payer_memo=tx["description"] or "",
             open_invoices=open_invoices,
             payer_memory=payer_memory,
+        )
+        other_company_first = _other_company_candidates(
+            open_pool, company_key, remaining=remaining, tx=tx
         )
         recorded_candidates = rank_candidates(
             transfer_amount_idr=remaining,
@@ -546,7 +612,11 @@ async def match_candidates(
         return {
             "txn_id": txn_id,
             "transfer_amount_idr": remaining,
-            "candidates": [_candidate_json(c) for c in candidates],
+            # The receiving company's own candidates keep CANDIDATE_LIMIT minus the promoted ones.
+            "candidates": [
+                *other_company_first,
+                *(_candidate_json(c) for c in candidates[: CANDIDATE_LIMIT - len(other_company_first)]),
+            ],
             "recorded_candidates": recorded_json,
         }
 
