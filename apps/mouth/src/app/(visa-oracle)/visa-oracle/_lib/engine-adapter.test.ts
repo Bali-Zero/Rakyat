@@ -433,6 +433,18 @@ describe("Visa Oracle authoritative outcome adapter", () => {
       en: "The Remote Worker visa (E33G) needs a salary or income of at least USD 60,000 a year; the yearly figure you gave is below it.",
       id: "Visa Rumah Kedua Pekerja Jarak Jauh (E33G) memerlukan gaji atau penghasilan minimal USD 60.000 per tahun; angka tahunan yang Anda berikan berada di bawah batas tersebut.",
     });
+    expect(
+      SUPPORT_REASON_COPY.E33G_FOREIGN_EMPLOYMENT_AGREEMENT_REQUIRED,
+    ).toEqual({
+      en: "The Remote Worker visa (E33G) requires an employment agreement with a company established outside Indonesia.",
+      id: "Visa Pekerja Jarak Jauh (E33G) memerlukan perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia.",
+    });
+    expect(SUPPORT_REASON_COPY.ORDINARY_FAMILY_GOLDEN_SPONSOR_EXCLUDED).toEqual(
+      {
+        en: "This ordinary family route is not available when the sponsor holds a Golden Visa.",
+        id: "Jalur keluarga biasa ini tidak tersedia apabila sponsor memegang Golden Visa.",
+      },
+    );
   });
 
   it("states the E28A own-shareholding threshold in both languages and reframes the paid-up capital reason as a company rule", () => {
@@ -832,6 +844,16 @@ describe("Visa Oracle authoritative outcome adapter", () => {
 
   it.each([
     ["work.indonesia_source_compensation", "remote_compensation"],
+    ["work.employer_country_code", "remote_employer_country"],
+    ["work.employer_is_indonesian_entity", "work_payer"],
+    [
+      "work.foreign_employment_agreement_confirmed",
+      "remote_foreign_employment_agreement_confirmed",
+    ],
+    [
+      "family.sponsor_golden_visa_confirmed",
+      "family_sponsor_golden_visa_confirmed",
+    ],
     ["work.indonesia_source_compensation", "work_indonesia_compensation"],
     ["investment.pt_pma_committed", "investment_pt_pma"],
     ["investment.pt_pma_committed", "remote_pt_pma"],
@@ -3228,7 +3250,9 @@ describe("review reasons cover every code the current pack can emit", () => {
     return codes;
   }
 
-  const EXPECTED_21 = [
+  const EXPECTED_REVIEW_CODES = [
+    "ELIGIBILITY_CHECKS_UNAVAILABLE",
+    "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
     "CONFLICTING_IMMIGRATION_STATUS_REVIEW",
     "DECISIVE_PRIMARY_SOURCE_NOT_APPLICABLE",
     "DECISIVE_SOURCE_FRESHNESS_UNKNOWN",
@@ -3255,7 +3279,24 @@ describe("review reasons cover every code the current pack can emit", () => {
     "DISCLOSED_BLACKLIST_ENTRY_REVIEW",
     "DISCLOSED_IMMIGRATION_INVESTIGATION_REVIEW",
   ];
+  const evaluatorSource = fs.readFileSync(
+    path.join(path.dirname(EVALUATE_PATH), "evaluator.py"),
+    "utf-8",
+  );
+  const familyConflictCode = evaluatorSource.match(
+    /code="(FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT)"/,
+  )?.[1];
+  if (!familyConflictCode)
+    throw new Error("Missing family sponsor conflict reason in evaluator");
+  const unavailableEligibilityCode = evaluatePathText.match(
+    /_ELIGIBILITY_CAPABILITY_GUARD_CODE = "(ELIGIBILITY_CHECKS_UNAVAILABLE)"/,
+  )?.[1];
+  if (!unavailableEligibilityCode)
+    throw new Error("Missing eligibility check reason in public policy adapter");
+
   const PACK_INDEPENDENT_REVIEW_REASON_CODES = [
+    unavailableEligibilityCode,
+    familyConflictCode,
     ...disclosedReviewReasonCodes(),
     ...minorPrivacyReviewCodes(),
     ...sourceGateReviewCodes(),
@@ -3298,7 +3339,7 @@ describe("review reasons cover every code the current pack can emit", () => {
 
   it("derives and pins every backend-independent review reason by name", () => {
     expect(PACK_INDEPENDENT_REVIEW_REASON_CODES.slice().sort()).toEqual(
-      EXPECTED_21.slice().sort(),
+      EXPECTED_REVIEW_CODES.slice().sort(),
     );
   });
 
@@ -3891,9 +3932,12 @@ describe("notices render as named conditions (slice A2)", () => {
     },
   );
 
-  it("has all eleven codes N1 names, and no other code, EN and ID both non-empty (NC-03: thirteen -> eleven, BLACKLIST_ENTRY and IMMIGRATION_INVESTIGATION moved to REVIEW_REASON_COPY)", () => {
+  it("has localized copy for every configured applicant notice", () => {
     const EXPECTED_CODES = [
+      "ELIGIBILITY_CHECKS_UNAVAILABLE",
       "OBSOLETE_PRODUCT_CODE",
+      "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
+      "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED",
       "DISCLOSED_HEALTH_CONCERN_CONDITION",
       "DISCLOSED_PRIOR_VISA_REFUSAL_CONDITION",
       "DISCLOSED_UNCERTAINTY_CONDITION",
@@ -3924,6 +3968,9 @@ describe("notices render as named conditions (slice A2)", () => {
   // named and justified — never silently absent. Ground truth verified
   // against the backend source on this base:
   const BACKEND_EMITTED_NOTICE_CODES = [
+    "ELIGIBILITY_CHECKS_UNAVAILABLE", // the active pack cannot assess a requested route
+    "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT", // evaluator, conflicting sponsor documents
+    "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED", // evaluator, partially resolved family interview
     "OBSOLETE_PRODUCT_CODE", // evaluator.py:1000
     "DISCLOSED_HEALTH_CONCERN_CONDITION", // evaluate_path.py:1163
     "DISCLOSED_PRIOR_VISA_REFUSAL_CONDITION", // evaluate_path.py:1164
@@ -4441,9 +4488,9 @@ describe("notices render as named conditions (slice A2)", () => {
     "assumption.generic",
   ].sort();
 
-  it("pins the scan's own iteration: exactly the title, intro, generic fallback, eleven codes, guardian consent, one sourceless dead-end code and sixteen assumption keys, and the sponsor variant in both languages", () => {
+  it("scans each pinned condition, notice and interview explanation in both languages", () => {
     const entries = conditionsBlockEntries();
-    expect(entries).toHaveLength(72);
+    expect(entries).toHaveLength(78);
     expect(Array.from(new Set(entries.map((e) => e.key))).sort()).toEqual(
       EXPECTED_CONDITIONS_BLOCK_KEYS,
     );

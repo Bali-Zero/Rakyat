@@ -201,6 +201,7 @@ const CATEGORY_CASES: ReadonlyArray<{
       ["remote_compensation", "no"],
       ["work_payer", "no"],
       ["remote_employer_country", "US"],
+      ["remote_foreign_employment_agreement_confirmed", "yes"],
       ["remote_annual_income_usd", "60000"],
       ["remote_pt_pma", "no"],
       ["stay_days", "365"],
@@ -1563,8 +1564,11 @@ describe("seq-28 Step B · annual foreign income reaches only the remote branch"
       1,
     );
     expect(ids[ids.indexOf("remote_employer_country") + 1]).toBe(
-      "remote_annual_income_usd",
+      "remote_foreign_employment_agreement_confirmed",
     );
+    expect(
+      ids[ids.indexOf("remote_foreign_employment_agreement_confirmed") + 1],
+    ).toBe("remote_annual_income_usd");
     expect(ids[ids.indexOf("remote_annual_income_usd") + 1]).toBe(
       "remote_pt_pma",
     );
@@ -1822,6 +1826,24 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
     const before = atVerdict();
     expect(
       reduce(before, { type: "ASK_FOLLOW_UP", questionId: "not-a-question" }),
+    ).toBe(before);
+  });
+
+  it("refuses a forced Golden follow-up when the sponsor permit claim conflicts with E23", () => {
+    const baseline = atVerdict();
+    const before = {
+      ...baseline,
+      facts: {
+        ...baseline.facts,
+        family_sponsor_permit_basis: "FAMILY_REUNIFICATION",
+        family_sponsor_status_code: "E23",
+      },
+    };
+    expect(
+      reduce(before, {
+        type: "ASK_FOLLOW_UP",
+        questionId: "family_sponsor_golden_visa_confirmed",
+      }),
     ).toBe(before);
   });
 

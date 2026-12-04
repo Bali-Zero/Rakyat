@@ -86,8 +86,8 @@ const TRUTH: readonly (readonly [string, string, string])[] = [
   ],
   [
     "why.remote_employer_country",
-    "We record the country code exactly as you enter it and do not interpret it.",
-    "Kami mencatat kode negara persis seperti yang Anda masukkan dan tidak menafsirkannya.",
+    "For E33G, your employment agreement must be with a company established outside Indonesia. You can check the company details on your contract.",
+    "Untuk E33G, Anda harus memiliki perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia. Anda dapat memeriksa informasi perusahaan dalam kontrak kerja Anda.",
   ],
   [
     "why.investment_own_shareholding_idr",

@@ -217,6 +217,7 @@ from backend.services.visa_engine.enums import (
     RuleScope,
     RuleStage,
     TruthValue,
+    UnknownReason,
     VisaProductStatus,
 )
 from backend.services.visa_engine.errors import PlaceholderIdentityNotAllowedError
@@ -1329,6 +1330,42 @@ def _fallback_no_path_reason(
 # ---------------------------------------------------------------------------
 
 
+def _conflicting_family_sponsor(
+    proofs: Sequence[ProductProof],
+    snapshot: FactSnapshot,
+    compiled_pack: CompiledRulePack,
+    effective_at: datetime,
+) -> tuple[ProductProof, Reason] | None:
+    """A disputed permit basis needs documents only for a viable ordinary family stay."""
+    basis = snapshot.values.get(FactPath.FAMILY_SPONSOR_PERMIT_BASIS)
+    if basis != UnknownFact(UnknownReason.CONFLICTING):
+        return None
+    relation = snapshot.values.get(FactPath.FAMILY_RELATION_TO_SPONSOR)
+    if not isinstance(relation, ast_module.KnownFact):
+        return None
+    code = {"CHILD": "E31H", "PARENT": "E31E"}.get(str(relation.value))
+    if code is None:
+        return None
+    for proof in proofs:
+        if proof.product.product_code != code:
+            continue
+        if proof.status is not ProductProofStatus.SUPPORTED and not (
+            proof.status is ProductProofStatus.BLOCKED_UNKNOWN
+            and FactPath.FAMILY_SPONSOR_GOLDEN_VISA_CONFIRMED in proof.missing_facts
+        ):
+            continue
+        for rule in compiled_pack.rules_for(proof.product, effective_at=effective_at):
+            if rule.rule_id == f"hf.{code.lower()}.family-reunification-sponsor":
+                # The exclusion itself was not proven. Cite its sources and
+                # tell the applicant which documents a reviewer must reconcile.
+                return proof, Reason(
+                    code="FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
+                    rule_ids=(),
+                    source_refs=_sorted_uuids(rule.source_refs),
+                )
+    return None
+
+
 def evaluate_with_trace(
     facts: ApplicantFacts,
     compiled_pack: CompiledRulePack,
@@ -1520,7 +1557,37 @@ def evaluate_with_trace(
         return assemble(state=DecisionState.HUMAN_REVIEW_REQUIRED, review_reasons=review_reasons)
 
     supported = [proof for proof in proofs if proof.status is ProductProofStatus.SUPPORTED]
+    conflict = _conflicting_family_sponsor(proofs, snapshot, compiled_pack, effective_at)
+    if conflict is not None:
+        family_proof, reason = conflict
+        supported = [proof for proof in supported if proof is not family_proof]
+        if not supported:
+            return assemble(state=DecisionState.HUMAN_REVIEW_REQUIRED, review_reasons=(reason,))
+        notices += (reason,)
     if supported:
+        # A short visit may be supported while a family stay permit still
+        # awaits the sponsor's Golden status. Surface the outstanding fact
+        # from the actual product proof without changing decision precedence.
+        pending_family = [
+            proof
+            for proof in proofs
+            if proof.status is ProductProofStatus.BLOCKED_UNKNOWN
+            and FactPath.FAMILY_SPONSOR_GOLDEN_VISA_CONFIRMED in proof.missing_facts
+        ]
+        if pending_family and conflict is None:
+            notices += (
+                Reason(
+                    code="FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED",
+                    rule_ids=(),
+                    source_refs=_sorted_uuids(
+                        {
+                            ref
+                            for proof in pending_family
+                            for ref in proof.product.product.source_refs
+                        }
+                    ),
+                ),
+            )
         candidates = _rank_supported(
             supported,
             snapshot,

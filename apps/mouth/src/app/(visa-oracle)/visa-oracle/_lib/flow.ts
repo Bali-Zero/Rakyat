@@ -14,6 +14,7 @@ import {
   QUESTIONS,
   REVIEW_GATE_ITEMS,
   daysRemaining,
+  hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
   type CategoryKey,
   type OracleFacts,
@@ -283,7 +284,12 @@ function isOracleNode(value: unknown): value is OracleNode {
 function isValidFactValue(questionId: string, value: string): boolean {
   const question = QUESTIONS[questionId];
   if (!question || value.length === 0 || value.length > 256) return false;
-  if (value === "unsure") return question.notSure !== undefined;
+  if (value === "unsure") {
+    return (
+      question.notSure !== undefined ||
+      question.options.some((option) => option.key === value)
+    );
+  }
   if (question.kind === "date") return parseIsoDateUtc(value) !== null;
   if (question.kind === "country-codes") {
     const codes = value.split(",");
@@ -978,6 +984,7 @@ const FIXED_CATEGORY_QUESTIONS: Record<CategoryKey, readonly string[]> = {
     // branch of a foreign group is both.
     "work_payer",
     "remote_employer_country",
+    "remote_foreign_employment_agreement_confirmed",
     "remote_annual_income_usd",
     "remote_pt_pma",
     "stay_days",
@@ -1335,7 +1342,46 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
     ];
   }
 
+  if (
+    category === "remote" &&
+    (facts.work_payer === "yes" || facts.remote_employer_country === "ID")
+  ) {
+    return FIXED_CATEGORY_QUESTIONS[category].filter(
+      (question) =>
+        question !== "remote_foreign_employment_agreement_confirmed",
+    );
+  }
   return FIXED_CATEGORY_QUESTIONS[category];
+}
+
+// These sponsor permits already settle the ordinary family route. The signed
+// engine decides eligibility even for callers that submit a contradictory answer.
+const ORDINARY_FAMILY_EXCLUDED_PERMITS = new Set([
+  "E28B",
+  "E28C",
+  "E28D",
+  "E28F",
+  "E33",
+  "E33A",
+  "E33B",
+  "E33C",
+  "E33E",
+  "E31A",
+  "E31B",
+  "E31C",
+  "E31D",
+  "E31E",
+  "E31F",
+  "E31G",
+  "E31H",
+  "E31J",
+]);
+
+export function excludesOrdinaryFamilyPermit(code: string): boolean {
+  return ORDINARY_FAMILY_EXCLUDED_PERMITS.has(code);
+}
+export function isFamilyReunificationBasis(basis: string): boolean {
+  return basis === "FAMILY_REUNIFICATION";
 }
 
 /** The FAMILY branch sequence, shared verbatim by the `family` and
@@ -1390,6 +1436,13 @@ function familyQuestionIds(facts: OracleFacts): readonly string[] {
     facts.guardian_consent !== undefined ||
     facts.birth_date === "unsure"
       ? ["family_sponsor_confirmed"]
+      : []),
+    ...(needsPermitCode &&
+    (facts.family_relation === "PARENT" || facts.family_relation === "CHILD") &&
+    facts.family_sponsor_confirmed === "yes" &&
+    !isFamilyReunificationBasis(facts.family_sponsor_permit_basis) &&
+    !excludesOrdinaryFamilyPermit(facts.family_sponsor_status_code)
+      ? ["family_sponsor_golden_visa_confirmed"]
       : []),
     ...(indonesianSpouse
       ? ["family_spouse_application_support_confirmed"]
@@ -1629,6 +1682,16 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       // here would append a duplicate node for a question the user can
       // already see on the confirmation card.
       if (!question) return state;
+      // A claimed family-reunification permit basis paired with a concrete
+      // non-family sponsor code is documentary conflict, not an unanswered
+      // Golden-Visa question.  Do not let a forged follow-up action turn a
+      // document-review path into a self-attested Golden answer.
+      if (
+        action.questionId === "family_sponsor_golden_visa_confirmed" &&
+        hasFamilySponsorPermitConflict(state.facts)
+      ) {
+        return state;
+      }
       const target: OracleNode = {
         kind: "question",
         questionId: action.questionId,

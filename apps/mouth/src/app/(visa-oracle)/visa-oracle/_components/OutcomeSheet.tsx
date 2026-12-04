@@ -893,6 +893,31 @@ function CandidateCard({
         </section>
       </div>
 
+      {candidate.documents.length === 0 &&
+        (candidate.code === "E31E" || candidate.code === "E31H") && (
+          <section>
+            <h3 className="oracle-outcome__section-title">
+              {translate(language, "outcome.checklist_title")}
+            </h3>
+            <p>
+              {translate(language, "outcome.family_filing_statement")}{" "}
+              {translate(
+                language,
+                candidate.code === "E31E"
+                  ? "outcome.family_filing_child"
+                  : "outcome.family_filing_parent",
+              )}
+            </p>
+            <a
+              href={`https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${candidate.code}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {translate(language, "outcome.family_filing_source")}
+            </a>
+          </section>
+        )}
+
       {candidate.documents.length > 0 && (
         <section>
           <h3 className="oracle-outcome__section-title">
@@ -980,6 +1005,15 @@ export function OutcomeSheet({
           return true;
         })
       : [];
+  function evidenceHint(
+    questionId: string | undefined | null,
+  ): I18nKey | undefined {
+    if (!questionId || facts[questionId] !== "unsure") return;
+    if (questionId === "remote_foreign_employment_agreement_confirmed")
+      return "outcome.check_foreign_agreement";
+    if (questionId === "family_sponsor_golden_visa_confirmed")
+      return "outcome.check_golden_permit";
+  }
   const reviewReasons =
     outcome.state === "HUMAN_REVIEW_REQUIRED" ? outcome.reviewReasons : [];
   const systemReviewReasons = reviewReasons.filter((reason) =>
@@ -1166,35 +1200,48 @@ export function OutcomeSheet({
         <section>
           <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
           <ul className="oracle-action-list">
-            {visibleMissingInputs.map((input) => (
-              <li key={input.code}>
-                <span>{localized(input.message, language)}</span>
-                {/* A never-asked question is ANSWERED, not edited: the
+            {visibleMissingInputs.map((input) => {
+              const hint = evidenceHint(input.questionId);
+              return (
+                <li key={input.code}>
+                  <span>
+                    {hint
+                      ? translate(language, hint)
+                      : localized(input.message, language)}
+                  </span>
+                  {/* A never-asked question is ANSWERED, not edited: the
                     interview appends it and keeps everything already
                     given. An already-asked one keeps the pre-existing
                     Edit, which truncates back to it. Never both. */}
-                {input.questionId &&
-                  (input.followUp
-                    ? onAskMissingInput && (
-                        <button
-                          type="button"
-                          className="oracle-confirmation__edit"
-                          onClick={() => onAskMissingInput(input.questionId!)}
-                        >
-                          {translate(language, "outcome.answer_missing_input")}
-                        </button>
-                      )
-                    : onEditMissingInput && (
-                        <button
-                          type="button"
-                          className="oracle-confirmation__edit"
-                          onClick={() => onEditMissingInput(input.questionId!)}
-                        >
-                          {translate(language, "confirmation.edit")}
-                        </button>
-                      ))}
-              </li>
-            ))}
+                  {input.questionId &&
+                    !hint &&
+                    (input.followUp
+                      ? onAskMissingInput && (
+                          <button
+                            type="button"
+                            className="oracle-confirmation__edit"
+                            onClick={() => onAskMissingInput(input.questionId!)}
+                          >
+                            {translate(
+                              language,
+                              "outcome.answer_missing_input",
+                            )}
+                          </button>
+                        )
+                      : onEditMissingInput && (
+                          <button
+                            type="button"
+                            className="oracle-confirmation__edit"
+                            onClick={() =>
+                              onEditMissingInput(input.questionId!)
+                            }
+                          >
+                            {translate(language, "confirmation.edit")}
+                          </button>
+                        ))}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

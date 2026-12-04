@@ -1,8 +1,12 @@
 {
   "expected_candidates": ["E31E"],
   "expected_state": "SUPPORTED_CANDIDATES",
-  "label": "12-year-old Dutch girl, single, joining her father who holds an E23 work KITAS in Jakarta; guardian consent confirmed, applying offshore for a 1-year dependent stay permit",
+  "label": "12-year-old Dutch girl, single, joining her father who holds an E23 work KITAS under the ordinary dependent route in Jakarta; guardian consent confirmed, applying offshore for a 1-year dependent stay permit",
   "overrides": {
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "KNOWN",
+      "value": false
+    },
     "intent.desired_entry_date": {
       "status": "KNOWN",
       "value": "2026-11-01"

@@ -100,6 +100,68 @@ describe.each<Language>(["en", "id"])("%s sponsor requirements", (language) => {
       expect(summary).not.toContain(outcome.conditions[0].message[language]);
     },
   );
+  it.each([
+    [
+      "work.foreign_employment_agreement_confirmed",
+      "remote_foreign_employment_agreement_confirmed",
+      /employment agreement|perjanjian kerja/i,
+    ],
+    [
+      "family.sponsor_golden_visa_confirmed",
+      "family_sponsor_golden_visa_confirmed",
+      /Golden Visa/i,
+    ],
+  ] as const)(
+    "gives evidence guidance when %s is still unverified",
+    (path, questionId, hint) => {
+      const response = makeVisaOracleResponse("NEEDS_INPUT");
+      response.decision.missing_facts = [path];
+      const facts = { [questionId]: "unsure" };
+      const outcome = buildEngineOutcome(response, {
+        facts,
+        editableQuestionIds: [questionId],
+      });
+      const { container } = render(
+        <OutcomeSheet
+          language={language}
+          outcome={outcome}
+          facts={facts}
+          onEditMissingInput={vi.fn()}
+          onAskMissingInput={vi.fn()}
+        />,
+      );
+      expect(
+        container.querySelector(".oracle-action-list li"),
+      ).toHaveTextContent(hint);
+      expect(
+        container.querySelector(".oracle-action-list li button"),
+      ).toBeNull();
+    },
+  );
+  it.each(["E31E", "E31H"])(
+    "shows the filing evidence and official document source for %s",
+    (code) => {
+      const outcome = result(code, {});
+      if (outcome.state !== "SUPPORTED_CANDIDATES")
+        throw new Error("Expected a candidate");
+      const candidate = { ...outcome.candidates[0], documents: [] };
+      render(
+        <OutcomeSheet
+          language={language}
+          outcome={{ ...outcome, candidates: [candidate] }}
+          facts={{}}
+        />,
+      );
+      expect(screen.getByText(/USD 2[,.]000/)).toBeInTheDocument();
+      const source = screen.getByRole("link", {
+        name: /Immigration website|situs Imigrasi/i,
+      });
+      expect(source).toHaveAttribute(
+        "href",
+        "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/" + code,
+      );
+    },
+  );
   it.each(cases)(
     "preserves the %s sponsor requirement when copying the result",
     async (code, facts, reasonCode) => {

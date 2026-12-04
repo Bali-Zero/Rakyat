@@ -14,6 +14,7 @@
         "process.application_channel": "OFFSHORE",
         "work.annual_foreign_income_usd": 60000,
         "work.employer_country_code": "FR",
+        "work.foreign_employment_agreement_confirmed": true,
         "work.indonesia_source_compensation": false
       },
       "expectations": {

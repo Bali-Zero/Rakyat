@@ -178,6 +178,7 @@ describe("REPRESENTATIVE_VALUES is complete (GATE-B1-REPORT-6842.md Check 2, MED
       [
         "birth_date",
         "family_sponsor_nationalities",
+        "remote_employer_country",
         "investment_paid_up_capital_idr",
         "investment_own_shareholding_idr",
         "permit_expiry",
@@ -411,6 +412,11 @@ describe("Y3 — every covering walk reaches a verdict through flowReducer AND t
       );
     }
     const reached = results.filter((result) => result.restoredVerdict).length;
+    expect(
+      results
+        .filter((result) => !result.restoredVerdict)
+        .map((result) => result.label),
+    ).toEqual([]);
     expect(reached).toBe(walks.length);
   });
 });
@@ -791,7 +797,7 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
   // A6-bis (mouth slice, PLAN-ratified, not yet merged) adds two more "Not sure" defaults and may
   // move this pinned literal — do not re-pin speculatively; re-measure and re-pin only when
   // A6-bis lands, by command (MANDATE-vo.md, row 4 "enumeration memo-space").
-  it("covers every campus, exchange, social activity and transitional permit option", () => {
+  it("covers every education, social activity, transitional permit, remote employment and family sponsor option", () => {
     // Slice A7-M (2026-09-22): `birth_date` joins `BRANCH_RELEVANT_FACT_KEYS`
     // with two representative values (adult, minor) — 252 → 254.
     // PR-M (2026-09-27): the retirement branch asks the E33F penjamin sibling
@@ -838,7 +844,10 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
         "unsure",
       ]),
     );
-    expect(RENDERED.length).toBe(309);
+    for (const id of ["remote_foreign_employment_agreement_confirmed", "family_sponsor_golden_visa_confirmed"]) {
+      expect(new Set(REAL_SUBSET.walks.filter((walk) => walk.asked.includes(id)).map((walk) => walk.facts[id]))).toEqual(new Set(["no", "yes", "unsure"]));
+    }
+    expect(RENDERED.length).toBe(314);
   });
 
   it("guilt+innocence: every rendered walk's assessment_id is a valid v5 UUID", () => {

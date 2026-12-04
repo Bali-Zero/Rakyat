@@ -206,6 +206,13 @@ export function answerFor(
   overrides: Record<string, string>,
   facts: Record<string, string> = {},
 ): string {
+  // Ordinary family fixtures must not silently inherit the question's first
+  // option (yes). An explicit scenario override still wins.
+  if (
+    id === "family_sponsor_golden_visa_confirmed" &&
+    overrides[id] === undefined
+  )
+    return "no";
   const ordinary = ordinaryAnswerFor(id, overrides);
   if (!conflictingQuestionId(id, ordinary, facts)) return ordinary;
   // An explicit conflicting override cannot represent a completed interview.
@@ -293,7 +300,9 @@ export function enumerateScenarios(): Scenario[] {
         // with no historic role information. Keep that information unknown
         // rather than silently accepting the choice driver's first option.
         const preservesUnknownRole =
-          vehicle === "family" || vehicle === "merit" || vehicle === "undecided";
+          vehicle === "family" ||
+          vehicle === "merit" ||
+          vehicle === "undecided";
         scenarios.push({
           label: `offshore/${category}/${vehicle}`,
           overrides: {

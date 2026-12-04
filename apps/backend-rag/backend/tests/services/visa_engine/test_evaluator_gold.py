@@ -187,7 +187,7 @@ PERSONAS: tuple[Persona, ...] = (
     ),
     Persona(
         id=11,
-        label="clean remote worker, no local footprint -> E33G",
+        label="remote employee with a foreign contract and no local footprint -> E33G",
         # `work.employer_country_code` is deliberately NOT wired into any
         # rule (gate round 1 audit, 2026-07-19, see _gold_fixtures.py's
         # module docstring) — it stays here as case-narrative context only;
@@ -195,6 +195,7 @@ PERSONAS: tuple[Persona, ...] = (
         overrides={
             "intent.purposes": gf.known(["REMOTE_WORK"]),
             "work.employer_country_code": gf.known("FR"),
+            "work.foreign_employment_agreement_confirmed": gf.known(True),
             "work.employer_is_indonesian_entity": gf.known(False),
             "work.serves_indonesian_clients": gf.known(False),
             "work.indonesia_source_compensation": gf.known(False),
@@ -217,9 +218,10 @@ PERSONAS: tuple[Persona, ...] = (
     ),
     Persona(
         id=13,
-        label="remote worker, local-clients fact unprovided -> needs input",
+        label="remote employee with a foreign contract, local clients unknown -> needs input",
         overrides={
             "intent.purposes": gf.known(["REMOTE_WORK"]),
+            "work.foreign_employment_agreement_confirmed": gf.known(True),
             "work.employer_is_indonesian_entity": gf.known(False),
             "work.serves_indonesian_clients": gf.unknown("NOT_PROVIDED"),
             "work.indonesia_source_compensation": gf.known(False),
@@ -230,9 +232,10 @@ PERSONAS: tuple[Persona, ...] = (
     ),
     Persona(
         id=14,
-        label="tourism + remote-work purposes -> E33G only, never C1",
+        label="tourism and remote employment under a foreign contract -> E33G only",
         overrides={
             "intent.purposes": gf.known(["TOURISM", "REMOTE_WORK"]),
+            "work.foreign_employment_agreement_confirmed": gf.known(True),
             "work.employer_is_indonesian_entity": gf.known(False),
             "work.serves_indonesian_clients": gf.known(False),
             "work.indonesia_source_compensation": gf.known(False),

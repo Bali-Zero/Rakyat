@@ -147,7 +147,7 @@ describe("no-path doors — the evidence behind every named alternative", () => 
     ).toBe(replay.walk_corpus_fingerprint);
   });
 
-  it("covers the 29 dead ends, 4 held walks and 4 missing-input walks the current census reports", () => {
+  it("covers the 29 dead ends, 4 held walks and 5 missing-input walks the current census reports", () => {
     // D19 (2026-09-16): the corpus regeneration this pin depends on surfaced
     // one walk the previous evidence had omitted —
     // `offshore_business_exploring_sponsor_no_no_route.json`, D12_NOT_CONVERTIBLE —
@@ -240,8 +240,14 @@ describe("no-path doors — the evidence behind every named alternative", () => 
     expect(
       states.filter((state) => state === "HUMAN_REVIEW_REQUIRED"),
     ).toHaveLength(4);
-    expect(states.filter((state) => state === "NEEDS_INPUT")).toHaveLength(4);
-    expect(replay.pack.file).toBe("rulepack-prod-034.signed.json");
+    expect(states.filter((state) => state === "NEEDS_INPUT")).toHaveLength(5);
+    expect(
+      replay.walks.find((walk) => walk.label === "offshore/other/volunteer"),
+    ).toMatchObject({
+      state: "NEEDS_INPUT",
+      missing_facts: ["family.sponsor_confirmed"],
+    });
+    expect(replay.pack.file).toBe("rulepack-prod-035.signed.json");
   });
 
   for (const walk of replay.walks.filter(
