@@ -1221,7 +1221,10 @@ def test_share_positions_counts_annex_rows_not_chunks():
     ]
     lex = [chunk("x", "legal_lex_v1", "UU-1-2099")]
     # Two chunks whose heads name no code are two rows, even in one annex document.
-    no_code = [annex_chunk("Lampiran II part one", "QD-II"), annex_chunk("Lampiran II part two", "QD-II")]
+    no_code = [
+        annex_chunk("Lampiran II part one", "QD-II"),
+        annex_chunk("Lampiran II part two", "QD-II"),
+    ]
     got, _, _ = lex_scope.share_positions(base, 3, no_code + lex, frozenset())
     assert heads(got) == ["a", "Lampiran II part one", "x"]
     # A head already served elsewhere is skipped before the cap counts it.
