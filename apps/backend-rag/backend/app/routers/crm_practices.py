@@ -72,6 +72,7 @@ from backend.services.crm.card_documents import (
     add_card_document,
     card_documents_for_practice,
 )
+from backend.services.crm.client_upload_notice import notify_consultant_of_client_upload
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
     DocumentRequestRefused,
@@ -5015,6 +5016,18 @@ async def upload_client_document(
         # Champion Round 2 scores uploaded_source='client': only a portal client
         # session uploading for its own practice earns it, never a staff session.
         is_client_upload = owns_client and normalize_role(current_user.get("role")) in CLIENT_ROLES
+
+        # Queued before the upload helper adds its OCR task: a response runs its
+        # tasks in order and stops at the first that raises, so the consultant's
+        # email must not wait behind OCR. Tasks run only once the answer is sent,
+        # and the notice reads the slot again when it runs.
+        if is_client_upload:
+            background_tasks.add_task(
+                notify_consultant_of_client_upload,
+                db_pool,
+                practice_id=practice_id,
+                slot_id=request.required_doc_id,
+            )
 
         upload_result = await upload_document_base64(
             client_id=req_doc["client_id"],
