@@ -385,6 +385,16 @@ describe("OutgoingsView", () => {
     ).toBeInTheDocument();
   });
 
+  it("tells in the Justify dialog that it can be undone, with no day in it", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByTestId("justify-1"));
+    const note = await screen.findByText(/It does not touch the cash-out\./);
+    expect(note.textContent).toMatch(/cash-out\. You can undo it\.$/);
+    expect(note.textContent).not.toMatch(/today/i);
+  });
+
   it("preselects the category from the reading and sends exactly the body", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     api.justifyOutgoing.mockResolvedValue({
@@ -603,7 +613,7 @@ describe("OutgoingsView", () => {
     expect(api.getOutgoings).toHaveBeenCalledTimes(1);
   });
 
-  it("offers Undo only for a justification made today and not on a followed fee", async () => {
+  it("offers Undo for a justification of any day, not on a followed fee", async () => {
     api.getOutgoings.mockResolvedValue(JUSTIFIED);
     api.undoOutgoingJustification.mockResolvedValue({
       txn_id: 6,
@@ -615,25 +625,26 @@ describe("OutgoingsView", () => {
     await screen.findByTestId("outgoing-6");
     expect(screen.getByTestId("undo-6")).toBeInTheDocument();
     expect(screen.queryByTestId("undo-7")).toBeNull(); // fee follows its transfer
-    expect(screen.queryByTestId("undo-5")).toBeNull(); // justified on an earlier day
-    fireEvent.click(screen.getByTestId("undo-6"));
+    expect(screen.getByTestId("undo-5")).toBeInTheDocument(); // justified on an earlier day
+    fireEvent.click(screen.getByTestId("undo-5"));
     await waitFor(() =>
-      expect(api.undoOutgoingJustification).toHaveBeenCalledWith(6),
+      expect(api.undoOutgoingJustification).toHaveBeenCalledWith(5),
     );
+    expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalled();
   });
 
   it("shows a plain sentence when undo is refused", async () => {
     api.getOutgoings.mockResolvedValue(JUSTIFIED);
     api.undoOutgoingJustification.mockRejectedValue(
-      new Error("justified before today: it cannot be undone"),
+      new Error("this debit has no justification to undo"),
     );
     render(<OutgoingsView />);
     fireEvent.click(await screen.findByRole("button", { name: /^Justified/ }));
     await screen.findByTestId("undo-6");
     fireEvent.click(screen.getByTestId("undo-6"));
     expect(await within(row(6)).findByRole("alert")).toHaveTextContent(
-      "This was done on an earlier day, so it can't be undone here. Ask Zero.",
+      "There is nothing to undo here. Reload the page to see where it stands.",
     );
     expect(toast.error).toHaveBeenCalled();
   });
@@ -852,8 +863,7 @@ describe("OutgoingsView", () => {
       ).toBeTruthy();
     });
 
-    it("drops the Undo of a set once the Bali day is over", async () => {
-      // Gate r1 on #616: a set made at 23:59 WITA still offered Undo at 00:01.
+    it("keeps the Undo of a set after the Bali day is over", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         vi.setSystemTime(new Date("2026-11-22T15:59:00Z")); // 23:59 WITA
@@ -863,6 +873,11 @@ describe("OutgoingsView", () => {
           n: 2,
           total_idr: 26000000,
           state: "justified",
+        });
+        api.undoOutgoingBatch.mockResolvedValue({
+          batch_id: "b-1",
+          n: 2,
+          state: "to_justify",
         });
         render(<OutgoingsView />);
         await screen.findByTestId("outgoing-14");
@@ -877,43 +892,26 @@ describe("OutgoingsView", () => {
         fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
         fireEvent.click(screen.getByRole("button", { name: /^To justify/ }));
         await screen.findByTestId("outgoing-14");
-        expect(screen.queryByRole("status")).toBeNull();
+        const status = screen.getByRole("status");
+        fireEvent.click(within(status).getByRole("button", { name: "Undo" }));
+        await waitFor(() =>
+          expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-1"),
+        );
       } finally {
         vi.useRealTimers();
       }
     });
 
-    it("drops every Undo of yesterday at Bali midnight on a screen left open", async () => {
-      // Gate r2 on #616: the screen stayed open from 23:59 to 00:01 WITA and kept the Undo.
-      vi.useFakeTimers({
-        shouldAdvanceTime: true,
-        toFake: ["Date", "setTimeout", "clearTimeout"],
-      });
-      try {
-        vi.setSystemTime(new Date("2026-11-22T15:59:00Z")); // 23:59 WITA
-        api.getOutgoings.mockResolvedValue(LIST);
-        api.justifyPnbpBatch.mockResolvedValue({
-          batch_id: "b-1",
-          n: 2,
-          total_idr: 26000000,
-          state: "justified",
-        });
-        render(<OutgoingsView />);
-        await screen.findByTestId("outgoing-14");
-        fireEvent.click(
-          within(bar()).getByRole("button", { name: /Justify all PNBP/ }),
-        );
-        fireEvent.click(
-          within(bar()).getByRole("button", { name: "Yes, justify all" }),
-        );
-        await within(bar()).findByRole("status");
-        await act(async () => {
-          vi.advanceTimersByTime(2 * 60_000); // 00:01 WITA, nothing clicked
-        });
-        expect(screen.queryByRole("status")).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
+    it("says the batch can be undone, without the word today", async () => {
+      api.getOutgoings.mockResolvedValue(LIST);
+      render(<OutgoingsView />);
+      await screen.findByTestId("outgoing-14");
+      fireEvent.click(
+        within(bar()).getByRole("button", { name: /Justify all PNBP/ }),
+      );
+      const ask = within(bar()).getByText(/Mark the 2 PNBP payments/);
+      expect(ask.textContent).toMatch(/ · You can undo it\.$/);
+      expect(ask.textContent).not.toMatch(/today/i);
     });
 
     it("Cancel sends nothing", async () => {
@@ -958,46 +956,7 @@ describe("OutgoingsView", () => {
       expect(screen.queryByTestId("pnbp-batch")).toBeNull();
     });
 
-    it("drops the Undo of a set on Justified at Bali midnight", async () => {
-      vi.useFakeTimers({
-        shouldAdvanceTime: true,
-        toFake: ["Date", "setTimeout", "clearTimeout"],
-      });
-      try {
-        vi.setSystemTime(new Date("2026-11-22T15:59:00Z")); // 23:59 WITA
-        const at = new Date().toISOString();
-        const set = {
-          ...pnbp(1, 19, "820261119000001", 1),
-          state: "justified" as const,
-          justification: {
-            category: "pnbp_case" as const,
-            practice_id: null,
-            recipient: null,
-            note: null,
-            lines: [],
-            by: "staff@example.test",
-            at,
-            batch_id: "b-late",
-          },
-        };
-        api.getOutgoings.mockImplementation(async (opts) =>
-          opts?.state === "justified" ? { ...JUSTIFIED, items: [set] } : DATA,
-        );
-        render(<OutgoingsView />);
-        await screen.findByTestId("outgoing-1");
-        fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
-        await screen.findByTestId("batch-b-late");
-        await act(async () => {
-          vi.advanceTimersByTime(2 * 60_000);
-        });
-        expect(screen.queryByTestId("batch-b-late")).toBeNull();
-        expect(screen.queryByTestId("undo-1")).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("offers Undo on Justified only for a batch made today", async () => {
+    it("offers Undo on Justified for every batch, whatever its day", async () => {
       const done = (id: number, batch: string, at: string, size = 2) => ({
         ...pnbp(id, 19, `82026111900000${id}`, 1),
         state: "justified" as const,
@@ -1021,7 +980,7 @@ describe("OutgoingsView", () => {
                 done(1, "b-today", todayIso()),
                 done(2, "b-today", todayIso()),
                 done(4, "b-partial", todayIso(), 3),
-                done(3, "b-old", "2026-11-02T03:00:00+00:00"),
+                done(3, "b-old", "2026-11-02T03:00:00+00:00", 1),
               ],
             }
           : DATA,
@@ -1035,8 +994,10 @@ describe("OutgoingsView", () => {
       await screen.findByTestId("outgoing-1");
       fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
       const today = await screen.findByTestId("batch-b-today");
-      expect(today.textContent).toMatch(/^2 PNBP justified together today ·/);
-      expect(screen.queryByTestId("batch-b-old")).toBeNull();
+      expect(today.textContent).toMatch(/^2 PNBP justified together ·/);
+      expect(today.textContent).not.toMatch(/today/i);
+      const old = screen.getByTestId("batch-b-old");
+      expect(within(old).getByRole("button", { name: "Undo" })).toBeTruthy();
       const partial = screen.getByTestId("batch-b-partial");
       expect(
         within(partial).queryByRole("button", { name: "Undo" }),
@@ -1048,6 +1009,10 @@ describe("OutgoingsView", () => {
       fireEvent.click(within(today).getByRole("button", { name: "Undo" }));
       await waitFor(() =>
         expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-today"),
+      );
+      fireEvent.click(within(old).getByRole("button", { name: "Undo" }));
+      await waitFor(() =>
+        expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-old"),
       );
     });
   });
