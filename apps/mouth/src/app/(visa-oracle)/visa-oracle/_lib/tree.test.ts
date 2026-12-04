@@ -387,6 +387,8 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
         "social_payment_source",
         "retirement_age_notice",
         "remote_annual_income_usd",
+        "remote_foreign_employment_agreement_confirmed",
+        "family_sponsor_golden_visa_confirmed",
         "investment_own_shareholding_idr",
         "investment_sponsoring_company_confirmed",
         "retirement_undecided_basis",
@@ -405,7 +407,7 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
     );
     expect(
       Object.entries(QUESTIONS).filter(([, q]) => q.notSure === undefined),
-    ).toHaveLength(25);
+    ).toHaveLength(27);
   });
 });
 

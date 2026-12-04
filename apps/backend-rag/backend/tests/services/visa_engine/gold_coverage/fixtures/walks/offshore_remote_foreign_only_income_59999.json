@@ -12,6 +12,7 @@
     "remote_compensation",
     "work_payer",
     "remote_employer_country",
+    "remote_foreign_employment_agreement_confirmed",
     "remote_annual_income_usd",
     "remote_pt_pma",
     "stay_days",
@@ -47,6 +48,14 @@
       "reason": "NOT_ASKED"
     },
     "work.employer_country_code": { "status": "KNOWN", "value": "IT" },
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "KNOWN",
+      "value": true
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "work.employer_is_indonesian_entity": { "status": "KNOWN", "value": false },
     "work.serves_indonesian_clients": { "status": "KNOWN", "value": false },
     "work.indonesia_source_compensation": { "status": "KNOWN", "value": false },

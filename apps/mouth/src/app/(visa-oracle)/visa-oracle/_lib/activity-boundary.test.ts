@@ -136,6 +136,7 @@ const WALKS: readonly WalkCase[] = [
       // remote worker gives; it is a FACT question, so it adds no flag.
       ["work_payer", "no"],
       ["remote_employer_country", "US"],
+      ["remote_foreign_employment_agreement_confirmed", "yes"],
       ["remote_annual_income_usd", "60000"],
       ["remote_pt_pma", "no"],
       ["stay_days", "365"],

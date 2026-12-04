@@ -47,6 +47,7 @@ import { livingAsset } from "@/lib/living/manifest";
 import { buildPreviewOutcome } from "../_lib/preview-adapter";
 import {
   buildClientGuardOutcome,
+  pendingEligibilityPolicy,
   buildDegradedHumanReviewOutcome,
   buildNetworkFailureOutcome,
   buildShadowOutcome,
@@ -798,6 +799,15 @@ function OracleShellRuntime({
                 });
               }
 
+              const update = pendingEligibilityPolicy(
+                response,
+                assumptions,
+                state.facts,
+              );
+              if (update) {
+                telemetryForFallback(update, telemetryCorrelationHash);
+                return update;
+              }
               const engineOutcome = buildEngineOutcome(response, {
                 assumptions,
                 facts: state.facts,

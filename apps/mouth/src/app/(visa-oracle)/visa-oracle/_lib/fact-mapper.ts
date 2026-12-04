@@ -6,6 +6,7 @@
 import { canonicalCountryCodes } from "./countries";
 import {
   transitionalPermitCheck,
+  hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
   QUESTIONS,
   STAY_PERMIT_CODES,
@@ -870,6 +871,9 @@ function mapFamilySponsorPermitBasis(
   }
   const value = facts.family_sponsor_permit_basis;
   if (value === undefined) return unknownFact(NOT_ASKED);
+  if (hasFamilySponsorPermitConflict(facts)) {
+    return unknownFact(CONFLICTING);
+  }
   return unknownFact(UNVERIFIED);
 }
 
@@ -1079,6 +1083,12 @@ export function mapOracleFactsToApplicantFacts(
     ),
     "work.employer_country_code": countryCodeFact(
       facts.remote_employer_country,
+    ),
+    "work.foreign_employment_agreement_confirmed": booleanFact(
+      facts.remote_foreign_employment_agreement_confirmed,
+    ),
+    "family.sponsor_golden_visa_confirmed": booleanFact(
+      facts.family_sponsor_golden_visa_confirmed,
     ),
     "work.employer_is_indonesian_entity": mapEmployerIsIndonesianEntity(facts),
     "work.serves_indonesian_clients": remoteClients.servesIndonesianClients,

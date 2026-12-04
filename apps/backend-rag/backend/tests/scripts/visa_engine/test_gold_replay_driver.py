@@ -510,6 +510,11 @@ def test_public_policy_helper_preserves_endpoint_adapter_order(
         calls.append("_apply_minor_privacy_hold")
         return current
 
+    def capability(current, current_compiled):
+        assert current_compiled is compiled
+        calls.append("_apply_eligibility_capability_guard")
+        return current
+
     def decisive(current, current_compiled):
         assert current_compiled is compiled
         calls.append("_apply_decisive_source_authority_hold")
@@ -526,6 +531,7 @@ def test_public_policy_helper_preserves_endpoint_adapter_order(
         return current
 
     monkeypatch.setattr(driver.evaluate_path, "_apply_minor_privacy_hold", minor)
+    monkeypatch.setattr(driver.evaluate_path, "_apply_eligibility_capability_guard", capability)
     monkeypatch.setattr(driver.evaluate_path, "_apply_decisive_source_authority_hold", decisive)
     monkeypatch.setattr(driver.evaluate_path, "_apply_safety_critical_source_hold", safety)
     monkeypatch.setattr(driver.evaluate_path, "_apply_disclosed_review_flags", disclosed)

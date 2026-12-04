@@ -709,6 +709,22 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "This route requires an invitation from a central government body.",
     "Jalur ini memerlukan undangan dari instansi pemerintah pusat.",
   ),
+  E33G_FOREIGN_EMPLOYMENT_AGREEMENT_REQUIRED: text(
+    "The Remote Worker visa (E33G) requires an employment agreement with a company established outside Indonesia.",
+    "Visa Pekerja Jarak Jauh (E33G) memerlukan perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia.",
+  ),
+  FAMILY_REUNIFICATION_SPONSOR_EXCLUDED: text(
+    "This family stay permit requires a sponsor who holds their own qualifying stay permit. Your sponsor holds a family reunification permit.",
+    "Izin tinggal keluarga ini memerlukan sponsor dengan izin tinggal yang memenuhi syarat atas dasar lain. Sponsor Anda memegang izin tinggal penyatuan keluarga.",
+  ),
+  FAMILY_SPONSOR_SUPPORT_REQUIRED: text(
+    "Your family sponsor needs to confirm their support for this application.",
+    "Anggota keluarga yang menjadi sponsor perlu mengonfirmasi dukungannya untuk permohonan ini.",
+  ),
+  ORDINARY_FAMILY_GOLDEN_SPONSOR_EXCLUDED: text(
+    "This ordinary family route is not available when the sponsor holds a Golden Visa.",
+    "Jalur keluarga biasa ini tidak tersedia apabila sponsor memegang Golden Visa.",
+  ),
   GUARANTEE_VALUE_MUST_BE_MAINTAINED: text(
     "The deposit or property value behind this permit must be maintained for as long as you hold it.",
     "Nilai deposito atau properti yang mendasari izin ini harus dipertahankan selama izin berlaku.",
@@ -1762,7 +1778,19 @@ function reason(
 // KNOWN_UNMAPPED_REVIEW_REASON_CODES there for the ones this map doesn't
 // cover yet), and every code the current pack can emit is accounted for,
 // either here or in that known-gap list.
+const familySponsorPermitConflict = text(
+  "The sponsor’s permit code and the stated reason it was issued do not agree. A Bali Zero advisor can check the sponsor’s permit and the document giving the basis for its issue to see whether it can support an ordinary family stay.",
+  "Kode izin tinggal sponsor dan dasar penerbitan yang Anda sebutkan berbeda. Konsultan Bali Zero dapat memeriksa izin tinggal sponsor beserta dokumen yang menyebutkan dasar penerbitannya untuk menilai apakah izin tersebut dapat digunakan untuk penyatuan keluarga biasa.",
+);
+
+const unavailableEligibilityCheck = text(
+  "The service could not verify the requirements for one of your routes. A Bali Zero advisor can check the employment contract or sponsor permit relevant to your application.",
+  "Layanan ini belum dapat memverifikasi persyaratan salah satu jalur Anda. Konsultan Bali Zero dapat memeriksa kontrak kerja atau izin tinggal sponsor yang terkait dengan permohonan Anda.",
+);
+
 export const REVIEW_REASON_COPY: Record<string, LocalizedText> = {
+  ELIGIBILITY_CHECKS_UNAVAILABLE: unavailableEligibilityCheck,
+  FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT: familySponsorPermitConflict,
   STATUS_BRIDGING_REVIEW: text(
     "The bridging route you requested from your current stay needs an immigration adviser to review the available status change.",
     "Jalur bridging yang Anda minta dari izin tinggal saat ini memerlukan peninjauan penasihat keimigrasian atas perubahan status yang tersedia.",
@@ -2139,6 +2167,12 @@ function reviewReason(
 // `6c6941e15b`) will emit once R-SEQ clears it to merge — this table ships
 // first so the channel is never dark on the day that PR opens.
 export const NOTICE_CONDITION_COPY: Record<string, LocalizedText> = {
+  ELIGIBILITY_CHECKS_UNAVAILABLE: unavailableEligibilityCheck,
+  FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT: familySponsorPermitConflict,
+  FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED: text(
+    "The visit option shown here does not settle your eligibility for a family stay permit. Check whether your sponsor holds a Golden Visa to assess the family permit.",
+    "Pilihan kunjungan ini belum menentukan kelayakan Anda untuk izin tinggal keluarga. Periksa apakah sponsor Anda memegang Golden Visa agar izin tinggal keluarga dapat dinilai.",
+  ),
   OBSOLETE_PRODUCT_CODE: text(
     "The visa code you referenced has been retired and reclassified. Your result reflects the current, equivalent product in our catalogue.",
     "Kode visa yang Anda referensikan sudah tidak berlaku dan telah diklasifikasikan ulang. Hasil Anda mencerminkan produk setara yang berlaku saat ini dalam katalog kami.",

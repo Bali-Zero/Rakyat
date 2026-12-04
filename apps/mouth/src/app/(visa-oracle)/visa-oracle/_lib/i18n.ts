@@ -197,6 +197,19 @@ const en = {
 
   "q.boolean.yes": "Yes",
   "q.boolean.no": "No",
+  "q.boolean.check_evidence": "I need to check",
+  "outcome.family_filing_statement":
+    "Before applying, prepare three months of bank statements showing at least USD 2,000 in your name or your sponsor’s.",
+  "outcome.family_filing_child":
+    "Immigration also requests the parents’ marriage certificate or marriage book.",
+  "outcome.family_filing_parent":
+    "Immigration also requests a birth certificate showing the relationship to your child.",
+  "outcome.family_filing_source":
+    "Read the document requirements on the Immigration website",
+  "outcome.check_foreign_agreement":
+    "Check the employment agreement for the name of the employer and its country of registration. You can update your answer after checking it.",
+  "outcome.check_golden_permit":
+    "Ask your family member to check the permit or its approval letter for Golden Visa status. You can update your answer after checking it.",
   "q.boolean.not_applicable": "Not applicable",
   "q.trip_scope": "Is this your only purpose for the trip?",
   "q.trip_scope.hint":
@@ -318,13 +331,20 @@ const en = {
     "This asks where payment originates, not how much you earn.",
   "why.remote_compensation":
     "We only use whether any of your pay comes from an Indonesian source, not how much.",
-  "q.remote_employer_country":
-    "Where is your remote employer or main client registered?",
+  "q.remote_employer_country": "In which country is your employer registered?",
   "q.remote_employer_country.hint":
     "Enter one two-letter ISO country code, for example IT.",
   "q.remote_employer_country.label": "Employer country code",
   "why.remote_employer_country":
-    "We record the country code exactly as you enter it and do not interpret it.",
+    "For E33G, your employment agreement must be with a company established outside Indonesia. You can check the company details on your contract.",
+  "q.remote_foreign_employment_agreement_confirmed":
+    "Do you have an employment agreement with a company established outside Indonesia?",
+  "why.remote_foreign_employment_agreement_confirmed":
+    "This distinguishes an employment agreement from freelance client work.",
+  "q.family_sponsor_golden_visa_confirmed":
+    "Does your sponsor hold a Golden Visa?",
+  "why.family_sponsor_golden_visa_confirmed":
+    "Family eligibility differs for Golden Visa sponsors.",
   "q.remote_annual_income_usd":
     "What is your yearly salary or income, in US dollars?",
   "q.remote_annual_income_usd.hint":
@@ -1402,6 +1422,18 @@ const id: Record<Keys, string> = {
 
   "q.boolean.yes": "Ya",
   "q.boolean.no": "Tidak",
+  "q.boolean.check_evidence": "Saya perlu memeriksa",
+  "outcome.family_filing_statement":
+    "Sebelum mengajukan permohonan, siapkan rekening koran tiga bulan terakhir atas nama Anda atau sponsor dengan saldo minimal USD 2.000.",
+  "outcome.family_filing_child":
+    "Imigrasi juga meminta surat keterangan nikah atau buku nikah orang tua.",
+  "outcome.family_filing_parent":
+    "Imigrasi juga meminta akta kelahiran yang menunjukkan hubungan dengan anak Anda.",
+  "outcome.family_filing_source": "Lihat persyaratan dokumen di situs Imigrasi",
+  "outcome.check_foreign_agreement":
+    "Periksa nama perusahaan dan negara tempat perusahaan terdaftar dalam perjanjian kerja. Anda dapat memperbarui jawaban setelah memeriksanya.",
+  "outcome.check_golden_permit":
+    "Mintalah anggota keluarga Anda memeriksa status Golden Visa pada izin tinggal atau surat persetujuannya. Anda dapat memperbarui jawaban setelah memeriksanya.",
   "q.boolean.not_applicable": "Tidak berlaku",
   "q.trip_scope": "Apakah ini satu-satunya tujuan perjalanan Anda?",
   "q.trip_scope.hint":
@@ -1521,12 +1553,16 @@ const id: Record<Keys, string> = {
   "why.remote_compensation":
     "Kami hanya memakai apakah ada bagian gaji Anda yang berasal dari sumber di Indonesia, bukan jumlahnya.",
   "q.remote_employer_country":
-    "Di negara mana pemberi kerja atau klien utama Anda terdaftar?",
+    "Di negara mana perusahaan pemberi kerja Anda terdaftar?",
   "q.remote_employer_country.hint":
     "Masukkan satu kode negara ISO dua huruf, misalnya IT.",
   "q.remote_employer_country.label": "Kode negara pemberi kerja",
   "why.remote_employer_country":
-    "Kami mencatat kode negara persis seperti yang Anda masukkan dan tidak menafsirkannya.",
+    "Untuk E33G, Anda harus memiliki perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia. Anda dapat memeriksa informasi perusahaan dalam kontrak kerja Anda.",
+  "q.remote_foreign_employment_agreement_confirmed":
+    "Apakah Anda memiliki perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia?",
+  "why.remote_foreign_employment_agreement_confirmed":
+    "Ini membedakan perjanjian kerja dari pekerjaan lepas untuk klien.",
   "q.remote_annual_income_usd":
     "Berapa gaji atau penghasilan tahunan Anda, dalam dolar AS?",
   "q.remote_annual_income_usd.hint":
@@ -1700,6 +1736,10 @@ const id: Record<Keys, string> = {
     "Pilih opsi yang tertera di kartu KITAS/KITAP sponsor Anda — ini menanyakan izin sponsor Anda, bukan status Anda sendiri. Pilih “Saya tidak yakin” jika tidak dapat memastikannya.",
   "why.family_sponsor_status_code":
     "Memastikan sponsor Anda sudah memiliki izin tinggal yang memenuhi syarat sebelum kami menyebutkan produk visa keluarga untuk Anda.",
+  "q.family_sponsor_golden_visa_confirmed":
+    "Apakah sponsor Anda memegang Golden Visa?",
+  "why.family_sponsor_golden_visa_confirmed":
+    "Kelayakan keluarga berbeda untuk sponsor Golden Visa.",
   "q.family_sponsor_permit_basis":
     "Apa dasar izin tinggal sponsor Anda sendiri?",
   "q.family_sponsor_permit_basis.hint":

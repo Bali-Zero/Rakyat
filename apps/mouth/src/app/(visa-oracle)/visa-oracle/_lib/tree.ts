@@ -207,6 +207,17 @@ export const STAY_PERMIT_CODES = [
   "E33G",
 ] as const;
 
+/** A concrete nonfamily permit contradicts a claimed family-reunification basis. */
+export function hasFamilySponsorPermitConflict(facts: OracleFacts): boolean {
+  return (
+    facts.family_sponsor_permit_basis === "FAMILY_REUNIFICATION" &&
+    STAY_PERMIT_CODES.some(
+      (code) =>
+        code === facts.family_sponsor_status_code && !code.startsWith("E31"),
+    )
+  );
+}
+
 /**
  * W-VO-Q (mission SAETTA-VO3): one yes/no question carrying exactly ONE of
  * the ten seq-21 qualification facts (`rulepack-prod-021.source.json`; the
@@ -807,7 +818,7 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
       multiple: false,
     },
     whyWeAsk: { i18nKey: "why.remote_employer_country" },
-    notSure: { mode: "human-review", because: "unknown-is-inert" },
+    notSure: { mode: "human-review", because: "money-payer-clients" },
   },
   remote_annual_income_usd: {
     id: "remote_annual_income_usd",
@@ -831,6 +842,23 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     // NEEDS_INPUT; notSure deliberately omitted -- same idiom as the
     // qualification questions above: an unknown answer would only make the
     // engine ask this same question again.
+  },
+  remote_foreign_employment_agreement_confirmed: {
+    id: "remote_foreign_employment_agreement_confirmed",
+    i18nKey: "q.remote_foreign_employment_agreement_confirmed",
+    kind: "branch",
+    group: "details",
+    decisionMapping: {
+      kind: "FACT",
+      unknownValues: ["unsure"],
+      factPaths: ["work.foreign_employment_agreement_confirmed"],
+    },
+    options: [
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "no", labelI18nKey: "q.boolean.no" },
+      { key: "unsure", labelI18nKey: "q.boolean.check_evidence" },
+    ],
+    whyWeAsk: { i18nKey: "why.remote_foreign_employment_agreement_confirmed" },
   },
   remote_pt_pma: {
     id: "remote_pt_pma",
@@ -1217,6 +1245,23 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     })),
     whyWeAsk: { i18nKey: "why.family_sponsor_status_code" },
     notSure: { mode: "human-review", because: "unknown-is-inert" },
+  },
+  family_sponsor_golden_visa_confirmed: {
+    id: "family_sponsor_golden_visa_confirmed",
+    i18nKey: "q.family_sponsor_golden_visa_confirmed",
+    kind: "branch",
+    group: "details",
+    decisionMapping: {
+      kind: "FACT",
+      unknownValues: ["unsure"],
+      factPaths: ["family.sponsor_golden_visa_confirmed"],
+    },
+    options: [
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "no", labelI18nKey: "q.boolean.no" },
+      { key: "unsure", labelI18nKey: "q.boolean.check_evidence" },
+    ],
+    whyWeAsk: { i18nKey: "why.family_sponsor_golden_visa_confirmed" },
   },
   family_marriage_registered: {
     id: "family_marriage_registered",

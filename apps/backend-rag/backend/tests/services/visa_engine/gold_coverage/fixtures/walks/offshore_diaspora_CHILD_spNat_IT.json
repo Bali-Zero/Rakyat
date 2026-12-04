@@ -16,6 +16,7 @@
     "family_sponsor_status_code",
     "family_sponsor_permit_basis",
     "family_sponsor_confirmed",
+    "family_sponsor_golden_visa_confirmed",
     "stay_days",
     "review_gate"
   ],
@@ -51,6 +52,14 @@
     "work.employer_country_code": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
+    },
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "KNOWN",
+      "value": false
     },
     "work.employer_is_indonesian_entity": {
       "status": "UNKNOWN",

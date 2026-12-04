@@ -119,26 +119,52 @@ function representativeAnswer(question: OracleQuestion): string {
   return answer.key;
 }
 
+describe("eligibility confirmations", () => {
+  it.each([
+    [
+      "remote_foreign_employment_agreement_confirmed",
+      "work.foreign_employment_agreement_confirmed",
+    ],
+    [
+      "family_sponsor_golden_visa_confirmed",
+      "family.sponsor_golden_visa_confirmed",
+    ],
+  ] as const)("preserves all four states of %s", (question, path) => {
+    expect(mapFacts({}).facts[path]).toEqual({
+      status: "UNKNOWN",
+      reason: "NOT_ASKED",
+    });
+    expect(mapFacts({ [question]: "unsure" }).facts[path]).toEqual({
+      status: "UNKNOWN",
+      reason: "UNVERIFIED",
+    });
+    expect(mapFacts({ [question]: "no" }).facts[path]).toEqual({
+      status: "KNOWN",
+      value: false,
+    });
+    expect(mapFacts({ [question]: "yes" }).facts[path]).toEqual({
+      status: "KNOWN",
+      value: true,
+    });
+  });
+});
+
 describe("mapOracleFactsToApplicantFacts — full contract (acceptance test 1)", () => {
   const backendPaths = extractApplicantFactPathsFromModelsPy();
   const expectedPaths = requiredFrontendFactPaths();
 
-  it("defers only the two optional eligibility facts until the interview rollout", () => {
+  it("sanity: the ordered-rollout exception is empty", () => {
     expect(backendPaths.length).toBe(APPLICANT_FACT_COUNT);
     expect(backendPaths.length).toBe(63);
-    const deferred = [
-      "family.sponsor_golden_visa_confirmed",
-      "work.foreign_employment_agreement_confirmed",
-    ];
-    expect([...ORDERED_ROLLOUT_OPTIONAL_PATHS].sort()).toEqual(deferred);
+    expect([...ORDERED_ROLLOUT_OPTIONAL_PATHS]).toEqual([]);
     expect(
-      backendPaths.filter((factPath) => !expectedPaths.includes(factPath)).sort(),
-    ).toEqual(deferred);
-    expect(expectedPaths.length).toBe(61);
+      backendPaths.filter((factPath) => !expectedPaths.includes(factPath)),
+    ).toEqual([]);
+    expect(expectedPaths.length).toBe(63);
     expect(expectedPaths.length).toBe(FRONTEND_EMITTED_FACT_COUNT);
   });
 
-  it("emits the 61 facts supported by the deployed interview", () => {
+  it("emits all 61 backend fact-path keys", () => {
     const result = mapFacts({});
     const actualKeys = Object.keys(result.facts).sort();
     expect(actualKeys).toEqual([...expectedPaths].sort());
@@ -566,6 +592,8 @@ describe("AMBIGUOUS_SPONSOR — narrowed to unsure or a sponsor-dependent relati
 
     const NON_AMBIGUOUS_SPONSOR_FACTS = new Set([
       "family.sponsor_nationalities",
+      // The applicant answers this independently of the general sponsor confirmation.
+      "family.sponsor_golden_visa_confirmed",
     ]);
 
     function factsAndRelations(when: unknown): {
@@ -594,7 +622,23 @@ describe("AMBIGUOUS_SPONSOR — narrowed to unsure or a sponsor-dependent relati
         for (const value of Object.values(record)) walk(value);
       };
       walk(when);
-      return { facts, relations };
+      // An explicit "known" conjunct makes the rule false, rather than
+      // unknown, when that fact is absent (including in a nested predicate).
+      const root = when as {
+        op?: string;
+        args?: { op?: string; fact?: string }[];
+      };
+      const requiredKnown = new Set(
+        root.op === "all"
+          ? root.args
+              ?.filter((arg) => arg.op === "known")
+              .map((arg) => arg.fact)
+          : [],
+      );
+      return {
+        facts: facts.filter(({ fact }) => !requiredKnown.has(fact)),
+        relations,
+      };
     }
 
     const pack = JSON.parse(
@@ -622,7 +666,9 @@ describe("AMBIGUOUS_SPONSOR — narrowed to unsure or a sponsor-dependent relati
       }
     }
 
-    expect(dependentRelations).toEqual(new Set(["STEPCHILD"]));
+    expect(dependentRelations).toEqual(
+      new Set(["STEPCHILD", "PARENT", "CHILD"]),
+    );
   });
 });
 
@@ -1902,6 +1948,30 @@ describe("family sponsor status — closed catalogue, trusted only when confirme
     expect(result.disclosed_review_flags).not.toContain("AMBIGUOUS_SPONSOR");
   });
 
+  it("marks a family-reunification claim conflicting when its declared sponsor code is E23", () => {
+    const result = mapFacts({
+      family_sponsor_confirmed: "yes",
+      family_sponsor_status_code: "E23",
+      family_sponsor_permit_basis: "FAMILY_REUNIFICATION",
+    });
+    expect(result.facts["family.sponsor_permit_basis"]).toEqual({
+      status: "UNKNOWN",
+      reason: "CONFLICTING",
+    });
+  });
+
+  it("does not manufacture a conflict for a declared E31 family permit", () => {
+    const result = mapFacts({
+      family_sponsor_confirmed: "yes",
+      family_sponsor_status_code: "E31E",
+      family_sponsor_permit_basis: "FAMILY_REUNIFICATION",
+    });
+    expect(result.facts["family.sponsor_permit_basis"]).toEqual({
+      status: "UNKNOWN",
+      reason: "UNVERIFIED",
+    });
+  });
+
   it("resolves NOT_APPLICABLE for both sponsor facts when no sponsor is confirmed", () => {
     const result = mapFacts({
       family_sponsor_confirmed: "no",
@@ -1945,7 +2015,7 @@ describe("sponsor status code catalogue — derived pin against the signed pack 
    * SPONSOR relation proxy tracks the signed pack" above and
    * `engine-adapter.test.ts`'s `latestProductionPackFile`.
    */
-  it("STAY_PERMIT_CODES matches every family.sponsor_status_code rule's op:in set, exactly", () => {
+  it("STAY_PERMIT_CODES matches every eligibility allowlist and contains all exclusion codes", () => {
     const PACKS_DIR = path.resolve(
       REPO_ROOT,
       "apps/backend-rag/backend/services/visa_engine/contracts/packs",
@@ -1996,12 +2066,19 @@ describe("sponsor status code catalogue — derived pin against the signed pack 
 
     const pack = JSON.parse(
       fs.readFileSync(latestProductionPackFile(), "utf-8"),
-    ) as { rules?: Array<{ when?: unknown }> };
+    ) as { rules?: Array<{ when?: unknown; stage?: string }> };
     expect(pack.rules?.length ?? 0).toBeGreaterThan(0);
 
     const sets: string[][] = [];
+    const excluded: string[][] = [];
     for (const rule of pack.rules ?? []) {
-      collectSponsorStatusInSets(rule.when, sets);
+      collectSponsorStatusInSets(
+        rule.when,
+        rule.stage === "HARD_FILTER" ? excluded : sets,
+      );
+    }
+    for (const code of excluded.flat()) {
+      expect([...STAY_PERMIT_CODES]).toContain(code);
     }
 
     // Guilt on absence: if the pack ever stops naming this fact via
@@ -2470,18 +2547,18 @@ describe("mapRequestedProductCode (seq-33 reachability)", () => {
   const PATH = "intent.requested_product_code";
 
   it("maps explicit requested_product_code overrides through the closed seq-33 catalogue", () => {
-    expect(
-      mapRequestedProductCode({ requested_product_code: "E28A" }),
-    ).toEqual({ status: "KNOWN", value: "E28A" });
+    expect(mapRequestedProductCode({ requested_product_code: "E28A" })).toEqual(
+      { status: "KNOWN", value: "E28A" },
+    );
     expect(
       mapRequestedProductCode({ requested_product_code: "BRIDGING" }),
     ).toEqual({ status: "KNOWN", value: "BRIDGING" });
     expect(
       mapRequestedProductCode({ requested_product_code: "unsure" }),
     ).toEqual({ status: "UNKNOWN", reason: "UNVERIFIED" });
-    expect(
-      mapRequestedProductCode({ requested_product_code: "ZZ99" }),
-    ).toEqual({ status: "UNKNOWN", reason: "NOT_PROVIDED" });
+    expect(mapRequestedProductCode({ requested_product_code: "ZZ99" })).toEqual(
+      { status: "UNKNOWN", reason: "NOT_PROVIDED" },
+    );
   });
 
   it.each(["ONSHORE_CONVERSION", "STATUS_BRIDGING"] as const)(
@@ -2512,8 +2589,13 @@ describe("mapRequestedProductCode (seq-33 reachability)", () => {
       status: "KNOWN",
       value: "E23",
     });
-    expect(wire.facts[PATH]).toEqual({ status: "UNKNOWN", reason: "NOT_ASKED" });
-    expect(mapFacts({ ...facts, requested_product_code: "E28A" }).facts[PATH]).toEqual({
+    expect(wire.facts[PATH]).toEqual({
+      status: "UNKNOWN",
+      reason: "NOT_ASKED",
+    });
+    expect(
+      mapFacts({ ...facts, requested_product_code: "E28A" }).facts[PATH],
+    ).toEqual({
       status: "KNOWN",
       value: "E28A",
     });

@@ -111,6 +111,8 @@ import {
 } from "../../src/app/(visa-oracle)/visa-oracle/_lib/tree";
 import {
   conflictingQuestionId,
+  excludesOrdinaryFamilyPermit,
+  isFamilyReunificationBasis,
   computeNextNode,
   type OracleNode,
 } from "../../src/app/(visa-oracle)/visa-oracle/_lib/flow";
@@ -158,6 +160,7 @@ export const REPRESENTATIVE_VALUES: Readonly<
 > = {
   // Gates `birth_date` — `flow.ts` asks guardian consent below 18.
   birth_date: ["1990-01-01", "2015-01-01"],
+  remote_employer_country: ["US", "ID"],
   investment_paid_up_capital_idr: ["2500000000", "2499999999"],
   investment_own_shareholding_idr: ["10000000000", "9999999999"],
   // Gates `renewal_paid` — `flow.ts`'s `shouldAskRenewalPaid`:
@@ -235,6 +238,11 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "category",
   "family_relation",
   "family_sponsor_nationalities",
+  "family_sponsor_confirmed",
+  "family_sponsor_permit_basis",
+  "family_sponsor_status_code",
+  "remote_employer_country",
+  "work_payer",
   "guardian_consent",
   "holds_stay_permit",
   "in_indonesia",
@@ -394,7 +402,21 @@ export function countExactWalks(
   function memoKey(node: OracleNode, facts: OracleFacts): string {
     const kindPart =
       node.kind === "question" ? `q:${node.questionId}` : node.kind;
-    const relevant = projection.map((k) => facts[k] ?? "").join("|");
+    // Every permit and basis keeps its own answer edge. Once answered, two
+    // values on the same side of the only navigation predicate share a suffix.
+    const relevant = projection
+      .map((key) => {
+        const value = facts[key];
+        if (!value) return "";
+        if (computeNext === computeNextNode) {
+          if (key === "family_sponsor_status_code")
+            return String(excludesOrdinaryFamilyPermit(value));
+          if (key === "family_sponsor_permit_basis")
+            return String(isFamilyReunificationBasis(value));
+        }
+        return value;
+      })
+      .join("|");
     return `${kindPart}#${relevant}`;
   }
 
