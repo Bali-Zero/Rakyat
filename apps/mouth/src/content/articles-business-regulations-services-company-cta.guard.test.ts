@@ -32,6 +32,28 @@ const ARTICLES: [file: string, topic: string][] = [
     "business_regulations/indonesias-2026-oss-portal-makes-nib-registration-fully-digital.mdx",
     "OSS",
   ],
+  // Five PT PMA guides (Ahrefs gap, 4 Dec 2026). Their topic word is one the
+  // card itself does not contain. No twin is pinned by a test.
+  [
+    "business_regulations/pt-pma-in-bali-what-foreign-investors-must-know-in-2026.mdx",
+    "nominee",
+  ],
+  [
+    "business_regulations/pt-pma-compliance-in-indonesia-what-foreign-investors-must-track.mdx",
+    "LKPM",
+  ],
+  [
+    "business_regulations/pt-pma-in-bali-the-legal-vehicle-hospitality-investors-must-understand.mdx",
+    "hospitality",
+  ],
+  [
+    "business_regulations/bali-market-entry-2026-the-regulatory-maze-foreign-investors-must-navigate.mdx",
+    "zoning",
+  ],
+  [
+    "business_regulations/virtual-offices-for-pt-pma-what-indonesias-address-rules-actually-require.mdx",
+    "virtual office",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
