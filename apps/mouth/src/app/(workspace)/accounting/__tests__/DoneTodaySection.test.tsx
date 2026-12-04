@@ -195,10 +195,11 @@ describe("DoneTodaySection", () => {
     expect(first.getByText("Confirmed")).toBeInTheDocument();
     expect(entries[0].textContent).toContain("23:45 · Confirmed");
     expect(first.getByText("TRF PT CONTOH SATU")).toBeInTheDocument();
-    expect(first.getByText(/2026-11-17/)).toBeInTheDocument();
+    expect(first.getByText(/bank date Tue 17 Nov/)).toBeInTheDocument();
     expect(first.getByText(/4\.000\.000|4,000,000/)).toBeInTheDocument();
-    expect(first.getByText(/INV-000000-00001/)).toBeInTheDocument();
-    expect(first.getByText(/PT KLIEN DUA$/)).toBeInTheDocument();
+    expect(
+      first.getByText("PT KLIEN DUA · INV-000000-00001"),
+    ).toBeInTheDocument();
     const second = within(entries[1]);
     expect(second.getByText("Linked")).toBeInTheDocument();
     expect(second.getByText("No invoice number")).toBeInTheDocument();
@@ -234,7 +235,9 @@ describe("DoneTodaySection", () => {
       open();
       const entry = screen.getByTestId("done-today-item-5");
       expect(within(entry).getByText("Done")).toBeInTheDocument();
-      expect(entry.textContent).toContain("11:15 · Done · 2026-11-17");
+      expect(entry.textContent).toContain(
+        "11:15 · Done · bank date Tue 17 Nov",
+      );
       expect(entry.textContent).not.toContain("INV-000000-00001");
       expect(entry.textContent).not.toContain("No invoice number");
       expect(entry.textContent).not.toContain("PT CONTOH SATU");
@@ -260,7 +263,10 @@ describe("DoneTodaySection", () => {
     await loaded(1);
     open();
     const entry = screen.getByTestId("done-today-item-5");
-    expect(within(entry).getByText("(no memo)")).toBeInTheDocument();
+    expect(within(entry).getByTestId("done-headline")).toHaveTextContent(
+      "PT CONTOH SATU · INV-000000-00001",
+    );
+    expect(entry.textContent).not.toContain("(no memo)");
     expect(entry.textContent).not.toContain(":");
   });
 
@@ -287,11 +293,11 @@ describe("DoneTodaySection", () => {
     await loaded(2);
     open();
     const linked = screen.getByTestId("done-today-item-2");
-    expect(linked.textContent).toContain("INV-000000-00042 · PT KLIEN TIGA");
+    expect(linked.textContent).toContain("PT KLIEN TIGA · INV-000000-00042");
     expect(linked.textContent).not.toContain("No invoice number");
     const confirmed = screen.getByTestId("done-today-item-1");
     expect(confirmed.textContent).toContain(
-      "INV-000000-00007 · PT KLIEN EMPAT",
+      "PT KLIEN EMPAT · INV-000000-00007",
     );
   });
 
@@ -689,5 +695,83 @@ describe("DoneTodayList undo (owner rule b)", () => {
     expect(within(entry).queryByText("Done")).toBeNull();
     expect(screen.queryByTestId("done-today-undo-8")).toBeNull();
   });
+});
 
+describe("DoneTodayList entry headline", () => {
+  const cash = (over: Record<string, unknown> = {}) => ({
+    log_id: 31,
+    action: "cash_received" as const,
+    done_at: "2026-11-18T10:05:00+08:00",
+    txn_date: "2026-12-01",
+    amount_idr: 1500000,
+    description: "",
+    invoice_number: "INV-000000-00002",
+    client_name: "PT CONTOH DUA",
+    ...over,
+  });
+  const show = (
+    items: DoneTodayItem[],
+    cashRows: ReturnType<typeof cash>[] = [],
+  ) =>
+    render(
+      <DoneTodayList
+        data={body(items, { cash_receipts: cashRows })}
+        status="ok"
+        onRetry={vi.fn()}
+      />,
+    );
+
+  it("a confirmed row says client and invoice, with the bank line under the status line", () => {
+    show([
+      item({ txn_id: 1, description: "20261202BFS FR SAMPLE LONG BANK TEXT" }),
+    ]);
+    const row = screen.getByTestId("done-today-item-1");
+    expect(within(row).getByTestId("done-headline")).toHaveTextContent(
+      /^PT CONTOH SATU · INV-000000-00001$/,
+    );
+    const bank = within(row).getByTestId("done-bank-line");
+    expect(bank).toHaveTextContent("20261202BFS FR SAMPLE LONG BANK TEXT");
+    expect(bank).toHaveAttribute(
+      "title",
+      "20261202BFS FR SAMPLE LONG BANK TEXT",
+    );
+    expect(bank.className).toContain("truncate");
+  });
+
+  it("a confirmed row with no client name has the invoice number as its headline", () => {
+    show([item({ txn_id: 1, client_name: null })]);
+    expect(screen.getByTestId("done-headline")).toHaveTextContent(
+      /^INV-000000-00001$/,
+    );
+  });
+
+  it("a cash receipt with an empty description has no (no memo) and no bank line", () => {
+    show([], [cash()]);
+    const row = screen.getByTestId("done-today-cash-31");
+    expect(row.textContent).not.toContain("(no memo)");
+    expect(within(row).getByTestId("done-headline")).toHaveTextContent(
+      /^PT CONTOH DUA · INV-000000-00002$/,
+    );
+    expect(within(row).queryByTestId("done-bank-line")).toBeNull();
+  });
+
+  it("an ignored row keeps the description as headline and has no bank line", () => {
+    show([item({ txn_id: 4, action: "ignored", description: "TRF IGNORE" })]);
+    const row = screen.getByTestId("done-today-item-4");
+    expect(within(row).getByTestId("done-headline")).toHaveTextContent(
+      /^TRF IGNORE$/,
+    );
+    expect(within(row).queryByTestId("done-bank-line")).toBeNull();
+  });
+
+  it("a transfer shows its bank date in words and a cash receipt shows the day alone", () => {
+    show([item({ txn_id: 1, txn_date: "2026-12-01" })], [cash()]);
+    const row = screen.getByTestId("done-today-item-1");
+    expect(row.textContent).toContain("bank date Tue 1 Dec");
+    expect(row.textContent).not.toContain("2026-12-01");
+    const receipt = screen.getByTestId("done-today-cash-31");
+    expect(receipt.textContent).toContain("Cash received · Tue 1 Dec");
+    expect(receipt.textContent).not.toContain("bank date");
+    expect(receipt.textContent).not.toContain("2026-12-01");
+  });
 });
