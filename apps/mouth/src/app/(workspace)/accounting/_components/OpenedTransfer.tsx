@@ -34,6 +34,8 @@ import {
 import {
   classificationReason,
   emptyClassification,
+  PRESELECTION_NOTE,
+  preselectedClassification,
   TransferClassification,
   type Classification,
 } from "./TransferClassification";
@@ -409,6 +411,12 @@ export function OpenedTransfer({
     draftRef.current = value;
     setDraft(value);
   }
+  // The preselection this visit applied: the very object, so any change of hers (even back to
+  // the same tile) is a different draft and ends it.
+  const [seeded, setSeeded] = useState<{
+    key: string;
+    draft: Classification;
+  } | null>(null);
   const [difference, setDifference] = useState<DifferenceAnswer | null>(null);
   const stateKey = answerKey(item, epoch);
   const [answeredKey, setAnsweredKey] = useState(stateKey);
@@ -455,6 +463,18 @@ export function OpenedTransfer({
 
   const ready = !failed && !loading && candidates?.txn_id === item.txn_id;
   const formOpen = ready && (nothing || manualQuestion);
+  if (
+    formOpen &&
+    nothing &&
+    seeded?.key !== stateKey &&
+    answeredKey === stateKey &&
+    draft === emptyClassification
+  ) {
+    const start = preselectedClassification(item, true);
+    setSeeded({ key: stateKey, draft: start });
+    if (start !== emptyClassification) changeDraft(start);
+  }
+  const preselected = seeded?.key === stateKey && seeded.draft === draft;
   const sure = ready && pair && activePick && !term;
   const review =
     ready && activePick?.group === "open"
@@ -733,6 +753,9 @@ export function OpenedTransfer({
             }}
             locked={locked}
           />
+          {preselected && draft !== emptyClassification && (
+            <p className="text-sm text-[var(--cc-tx-2)]">{PRESELECTION_NOTE}</p>
+          )}
           {!nothing && (
             <button
               type="button"

@@ -28,6 +28,29 @@ const tiles = [
 export type Classification = { tile: string; detail: string };
 export const emptyClassification: Classification = { tile: "", detail: "" };
 
+export const PRESELECTION_NOTE =
+  "Picked for you: the amount is not a whole thousand rupiah.";
+
+const BANK_INTEREST = /\b(?:bunga|interest|jasa\s+giro)\b/i;
+
+/**
+ * What the form starts with for a transfer nothing can be proposed for. An amount that is not a
+ * whole thousand rupiah is most likely the client's tax money (of 1272 invoices of 2026 only 6
+ * are not a whole thousand; many unmatched transfers are 98% of a round price, net of PPh23,
+ * which are invoices, so "not a multiple of 100,000" would be wrong), unless the bank line names
+ * bank interest. Nothing is recorded until she presses the button.
+ */
+export function preselectedClassification(
+  item: { amount_idr: number; applied_idr?: number; description: string },
+  nothingProposed: boolean,
+): Classification {
+  if (!nothingProposed) return emptyClassification;
+  const left = item.amount_idr - (item.applied_idr ?? 0);
+  if (left % 1000 === 0) return emptyClassification;
+  if (BANK_INTEREST.test(item.description)) return emptyClassification;
+  return { tile: tiles[0].reason, detail: "" };
+}
+
 export function classificationReason(
   { tile, detail }: Classification,
   agent: string | null,
