@@ -10,12 +10,14 @@
  * Nothing here is logged, cached or persisted.
  */
 import { DeliveryBonusDesk } from "@/components/hr/DeliveryBonusDesk";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarHeart, Sparkles } from "lucide-react";
 import { DESK_SERIF } from "@balizero/core";
 import { ChampionPortrait } from "@/components/workspace/ChampionPortrait";
 import { ApiError } from "@/lib/api/error-handler";
 import { observeHrUpdates } from "@/lib/hr/observe-hr-updates";
+import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
 import { getMyHrOverview, type MyHrOverview } from "@/lib/api/hr/hr";
 import {
   acceptResponse,
@@ -42,6 +44,7 @@ import {
   TONE,
   type Panel,
 } from "../_components/hr-panels";
+import { PeopleConsole } from "../_components/people-console";
 
 type Me = MyHrOverview;
 
@@ -63,7 +66,7 @@ function Neutral({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function MyHrPage() {
+function OwnHr() {
   const identity = useSessionIdentity();
   // Every result is stored with the identity it was fetched for, and shown only
   // while that is still the identity of this render: on a switch, the render
@@ -237,5 +240,52 @@ export default function MyHrPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+function MyHrContent() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const { capabilities, loaded, failed } = useHrCapabilities();
+
+  if (!loaded) return <div className="h-64" />;
+  if (failed || !capabilities.people_scope) return <OwnHr />;
+  if (!capabilities.has_employee_record)
+    return <PeopleConsole capabilities={capabilities} />;
+
+  const peopleActive =
+    params.get("view") === "people" || params.get("person") !== null;
+  const peopleLabel =
+    capabilities.people_scope === "all" ? "Everyone" : "My team";
+
+  const option = (label: string, active: boolean, href: string) => (
+    <button
+      type="button"
+      aria-current={active ? "page" : undefined}
+      aria-pressed={active}
+      onClick={() => router.replace(href, { scroll: false })}
+      className={`rounded-full border px-4 py-2 text-[13px] font-semibold transition-colors ${HAIR} ${active ? "" : SOFT}`}
+      style={active ? { background: TONE.me, color: CARD } : undefined}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <>
+      <div className="mb-6 flex max-w-[1320px] gap-2">
+        {option("Me", !peopleActive, "/hr/me")}
+        {option(peopleLabel, peopleActive, "/hr/me?view=people")}
+      </div>
+      {peopleActive ? <PeopleConsole capabilities={capabilities} /> : <OwnHr />}
+    </>
+  );
+}
+
+export default function MyHrPage() {
+  return (
+    <Suspense fallback={<div className="h-64" />}>
+      <MyHrContent />
+    </Suspense>
   );
 }

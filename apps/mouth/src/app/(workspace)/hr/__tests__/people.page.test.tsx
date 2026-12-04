@@ -46,7 +46,7 @@ import type {
   PersonOverview,
 } from "@/lib/api/hr/hr";
 import { tokenFor } from "@/lib/auth/session-test-utils";
-import PeoplePage from "../page";
+import { PeopleConsole as PeoplePage } from "../_components/people-console";
 
 interface Pending {
   url: string;
@@ -253,7 +253,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("People page (/hr)", () => {
+describe("People side of My HR", () => {
   it("shows the portrait of a person who has one and initials for one who has none", async () => {
     localStorage.setItem("auth_token", tokenFor("A"));
     render(<PeoplePage />);
@@ -285,9 +285,7 @@ describe("People page (/hr)", () => {
     expect(call("/api/hr/people")[0].auth).toBe(`Bearer ${token}`);
     await act(async () => call("/api/hr/people")[0].resolve(roster("A")));
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "People",
-    );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("My HR");
     // the unit on the card wins over the team department; a person without a unit
     // falls back to the department, in the unit's spelling, and the units keep their order
     const headers = screen
@@ -435,7 +433,7 @@ describe("People page (/hr)", () => {
       ),
     );
     fireEvent.click(screen.getAllByRole("button", { name: /Wayan Dua/ })[0]);
-    expect(nav.replace).toHaveBeenCalledWith(`/hr?person=${ID_B}`, {
+    expect(nav.replace).toHaveBeenCalledWith(`/hr/me?person=${ID_B}`, {
       scroll: false,
     });
     await waitFor(() =>
@@ -598,44 +596,6 @@ describe("People page (/hr)", () => {
     const rail = within(document.querySelector("aside") as HTMLElement);
     expect(rail.queryByText("Ketut Tanpa")).toBeNull();
     expect(rail.getAllByText("Wayan Dua").length).toBeGreaterThan(0);
-  });
-
-  it("redirects a plain member with a record to /hr/me and fetches nothing", async () => {
-    capsState.value = {
-      capabilities: {
-        hr_admin: false,
-        accounting_admin: false,
-        has_employee_record: true,
-        people_scope: null,
-        hr_edit: false,
-      },
-      loaded: true,
-      failed: false,
-    };
-    localStorage.setItem("auth_token", tokenFor("M"));
-    render(<PeoplePage />);
-    await settle();
-    expect(nav.replace).toHaveBeenCalledWith("/hr/me");
-    expect(pending).toHaveLength(0);
-  });
-
-  it("tells a member without a record so, and fetches nothing", async () => {
-    capsState.value = {
-      capabilities: {
-        hr_admin: false,
-        accounting_admin: false,
-        has_employee_record: false,
-        people_scope: null,
-        hr_edit: false,
-      },
-      loaded: true,
-      failed: false,
-    };
-    localStorage.setItem("auth_token", tokenFor("M"));
-    render(<PeoplePage />);
-    await settle();
-    expect(screen.getByRole("status").textContent).toMatch(/No HR record/);
-    expect(pending).toHaveLength(0);
   });
 
   it("groups an admin's view of bonuses by month and offers no editorial link", async () => {

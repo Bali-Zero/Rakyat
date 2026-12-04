@@ -289,7 +289,8 @@ narrowed 2026-11-13: global admin alone no longer suffices.
   Everyone else gets 403 before any lookup. `GET /api/hr/me/capabilities` reports it as
   `hr_card_write`.
 - *Which person.* The path id must be a UUID and a visible person by the People predicate
-  (`VISIBLE_PERSON_PREDICATE`): a client, monitoring, partner, inactive or unknown account is 404.
+  (`VISIBLE_PERSON_PREDICATE`): a client, monitoring, partner, owner (`deps/owner.OWNER_EMAILS`: a
+  viewer, never staff), inactive or unknown account is 404.
   The member row is then locked `FOR SHARE OF tm` in the write's own transaction, and that SAME
   statement re-checks the full `VISIBLE_PERSON_PREDICATE` (imported, not copied) and the exact stored
   email, under the same 5 s `lock_timeout`: a member deactivated, or turned monitoring / partner /
@@ -354,7 +355,8 @@ takes a person off payroll; the read side (`member_card`) and the SQL predicate
   `clear` key; clearing means back to the default, true), and the C10 import can set it because it
   shares the strict model (the operator door; it cannot clear). Nothing else writes it.
 - *The payroll set.* `hr_service.payroll_set_sql()`: card active, login (`team_members.active`) active, role
-  not client/monitoring/partner (`VISIBLE_PERSON_PREDICATE`), and the card not off payroll. Calculate,
+  not client/monitoring/partner and not an owner account (`VISIBLE_PERSON_PREDICATE`), and the card
+  not off payroll. Calculate,
   the approve drift check, the manual bonus and the employees flag all use it.
 - *Bonuses.* `approve_bonus` refuses a person outside the payroll set (409 `off_payroll`) under the
   bonus row lock. The practice-completion hooks that insert a pending bonus are left alone: a pending

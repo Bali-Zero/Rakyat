@@ -12,7 +12,6 @@ import {
   Receipt,
   Settings,
   LayoutDashboard,
-  Users,
   Newspaper,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -23,27 +22,17 @@ import { SubNav, type SubNavItem } from "@balizero/core";
 
 type NavItem = SubNavItem & {
   adminOnly: boolean;
-  /** Anyone with a People scope: full HR admins and the scoped read-only viewer. */
-  peopleOnly?: boolean;
   accountingOnly?: boolean;
   ownerOnly?: boolean;
   /** Enabled editorial contributors and reviewers. */
   editorialOnly?: boolean;
 };
 
-// "My HR" is the personal page for everyone. "People" is the HR console: everyone's Pay,
-// Time and Me, for HR admins and for the scoped read-only viewer. The rest is an HR admin's
-// tool: a member reaches the leave request form and a payslip from "My HR" (those routes
-// stay open to them), not from the navigation. "Add employee" lives inside People.
+// "My HR" is the one personal and People page. The rest is an HR admin's tool: a member
+// reaches the leave request form and a payslip from "My HR" (those routes stay open to them),
+// not from the navigation. "Add employee" lives inside the people side of My HR.
 const allNavItems: NavItem[] = [
   { href: "/hr/me", label: "My HR", icon: LayoutDashboard, adminOnly: false },
-  {
-    href: "/hr",
-    label: "People",
-    icon: Users,
-    adminOnly: false,
-    peopleOnly: true,
-  },
   { href: "/hr/bonuses", label: "Bonuses", icon: Gift, adminOnly: true },
   {
     href: "/hr/editorial",
@@ -96,7 +85,6 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
   // Until the server answers, every member sees the member view and nothing more.
   const navItems = allNavItems.filter((item) => {
     if (item.adminOnly && !capabilities.hr_admin) return false;
-    if (item.peopleOnly && !capabilities.people_scope) return false;
     if (item.accountingOnly && !capabilities.accounting_admin) return false;
     if (item.ownerOnly && !isOwnerUser) return false;
     if (item.editorialOnly && !showEditorial) return false;
