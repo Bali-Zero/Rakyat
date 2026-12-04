@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientUploadsToCheck } from "@/lib/api/crm/crm.api";
 import { ClientUploadAlerts } from "./ClientUploadAlerts";
@@ -184,7 +186,7 @@ describe("client upload alerts", () => {
       "Uploads may be out of date.",
     );
   });
-  it("rides the count on the icon below xl and keeps the words for readers", () => {
+  it("rides the count on the icon below xl and shows the words from xl", () => {
     state.data = { ...answer, total_slots: 120 };
     render(<ClientUploadAlerts />);
     const trigger = screen.getByRole("button", {
@@ -193,12 +195,19 @@ describe("client upload alerts", () => {
     expect(trigger).toHaveClass("relative", "px-1.5", "xl:px-3");
     expect(trigger.parentElement).toHaveClass("relative", "shrink-0");
     expect(trigger.parentElement).not.toHaveClass("hidden");
-    const badge = trigger.querySelector('[aria-hidden="true"]:not(svg)');
+    const badge = trigger.querySelector('span.absolute[aria-hidden="true"]');
     expect(badge).toHaveTextContent(/^99\+$/);
     expect(badge).toHaveClass("absolute", "xl:hidden");
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/^120 to check$/);
-    expect(status).toHaveClass("sr-only", "xl:not-sr-only");
+    expect(status).toHaveClass("sr-only");
+    expect(status.className).not.toContain("not-sr-only");
+    const words = within(trigger)
+      .getAllByText(/^120 to check$/)
+      .filter((node) => node !== status);
+    expect(words).toHaveLength(1);
+    expect(words[0]).toHaveAttribute("aria-hidden", "true");
+    expect(words[0]).toHaveClass("hidden", "xl:inline");
     expect(screen.getByText("client papers")).toHaveClass(
       "hidden",
       "2xl:inline",
@@ -213,7 +222,7 @@ describe("client upload alerts", () => {
     render(<ClientUploadAlerts />);
     const trigger = screen.getByRole("button", { name: /to check$/ });
     expect(
-      trigger.querySelector('[aria-hidden="true"]:not(svg)'),
+      trigger.querySelector('span.absolute[aria-hidden="true"]'),
     ).toHaveTextContent(new RegExp(`^${badge.replace("+", "\\+")}$`));
     expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
   });
@@ -224,11 +233,32 @@ describe("client upload alerts", () => {
       name: "Client uploads unavailable",
     });
     expect(trigger.parentElement).toHaveClass("hidden", "xl:block");
-    expect(trigger.querySelector('[aria-hidden="true"]:not(svg)')).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      /^Uploads unavailable$/,
-    );
+    expect(trigger.querySelector("span.absolute")).toBeNull();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Uploads unavailable$/);
+    expect(status).toHaveClass("sr-only");
+    const words = within(trigger)
+      .getAllByText(/^Uploads unavailable$/)
+      .filter((node) => node !== status);
+    expect(words).toHaveLength(1);
+    expect(words[0]).toHaveAttribute("aria-hidden", "true");
+    expect(words[0]).toHaveClass("hidden", "xl:inline");
     expect(screen.queryByText("client papers")).toBeNull();
+  });
+  it("never undoes sr-only with a utility, which the app's !important rule would beat", () => {
+    const css = readFileSync(
+      join(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
+    const rule = css.slice(css.indexOf(".sr-only {"));
+    expect(rule.slice(0, rule.indexOf("}"))).toMatch(
+      /position:\s*absolute\s*!important/,
+    );
+    const source = readFileSync(
+      join(__dirname, "ClientUploadAlerts.tsx"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/not-sr-only/);
   });
   it("cannot check when the earlier answer had no paper", () => {
     state.data = { practices: [], total_slots: 0 };
