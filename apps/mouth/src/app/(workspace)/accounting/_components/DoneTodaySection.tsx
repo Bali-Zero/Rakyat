@@ -351,7 +351,7 @@ function DoneTodayEntry({
     : filled(item.client_name)
       ? invoice
         ? `${item.client_name} · ${invoice}`
-        : item.client_name
+        : `${item.client_name} · ${NO_INVOICE_NUMBER}`
       : (invoice ?? NO_INVOICE_NUMBER);
   const date = dayInWords(item.txn_date);
   return (
@@ -371,9 +371,14 @@ function DoneTodayEntry({
           <p className="text-xs text-[var(--bz-text-2)] tabular-nums">
             {time !== null && <span>{time} · </span>}
             <span className={label.tone}>{label.text}</span> ·{" "}
-            <span className="whitespace-nowrap">
-              {entry.kind === "cash" ? date : `bank date ${date}`}
-            </span>
+            {entry.kind === "cash" ? (
+              <span className="whitespace-nowrap">{date}</span>
+            ) : (
+              <>
+                <span className="whitespace-nowrap">bank date</span>{" "}
+                <span className="whitespace-nowrap">{date}</span>
+              </>
+            )}
           </p>
           {shows && filled(item.description) && (
             <p
