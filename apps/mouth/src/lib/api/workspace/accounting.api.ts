@@ -86,6 +86,9 @@ export interface CashbookSummary {
 
 export interface MatchCandidate {
   issuer_company_name?: string;
+  issuer_company_key?: string;
+  /** Set with other_company on the open transfer's own list: the company whose account got the money. */
+  receiver_company_name?: string;
   other_company?: boolean;
   bill_to_company?: string | null;
   invoice_id: number;

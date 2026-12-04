@@ -31,24 +31,29 @@ def _account(key: str) -> str:
     return ENTITIES[key].bank_account_number
 
 
-def _inv(invoice_id: int, issuer: str | None) -> dict:
+def _inv(invoice_id: int, issuer: str | None, client: str = "Contoh Klien") -> dict:
     return {
         "invoice_id": invoice_id,
         "practice_id": invoice_id * 10,
         "amount_idr": 4_000_000,
         "generated_at": datetime(2026, 6, 20),
         "pph_expected_idr": 0,
-        "client_name": "Contoh Klien",
+        "client_name": client,
         "issuer_entity_key": issuer,
     }
 
 
 # One pool for every case: no issuer (the default company's), the default company, another one.
-OPEN_POOL = [_inv(11, None), _inv(12, DEFAULT), _inv(13, OTHER)]
+# A client the bank text does not name: another company's invoice is then never added at the top.
+STRANGER = "Orang Asing"
+OPEN_POOL = [_inv(11, None, STRANGER), _inv(12, DEFAULT, STRANGER), _inv(13, OTHER, STRANGER)]
 RECORDED_POOL = [_inv(21, None), _inv(22, DEFAULT), _inv(23, OTHER)]
 
 
-def _txn(account: str | None) -> dict:
+BANK_LINE = "TRF FR Contoh Klien 12345678901"
+
+
+def _txn(account: str | None, description: str = BANK_LINE) -> dict:
     return {
         "id": 3,
         "txn_date": date(2026, 6, 25),
@@ -56,7 +61,7 @@ def _txn(account: str | None) -> dict:
         "direction": "credit",
         "reconciled_status": "unmatched",
         "account_number": account,
-        "description": "TRF Contoh Klien",
+        "description": description,
     }
 
 
@@ -165,3 +170,138 @@ def test_a_recorded_invoice_is_matched_on_its_whole_amount_not_on_a_zero_balance
     (cand,) = body["recorded_candidates"]
     assert (cand["paid_idr"], cand["balance_idr"], cand["amount_delta_idr"]) == (0, 4_000_000, 0)
     assert cand["reasons"][0] == "exact amount match"
+
+
+def _candidates(
+    mock_db_pool, pool, *, account=None, description=BANK_LINE, memory_rows=()
+) -> list[dict]:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(account or _account(DEFAULT), description))
+    conn.fetch = AsyncMock(side_effect=[pool, [], list(memory_rows)])
+    resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    return resp.json()["candidates"]
+
+
+def test_the_other_companys_exact_invoice_of_the_payer_comes_first_and_flagged(mock_db_pool) -> None:
+    rows = _candidates(mock_db_pool, [_inv(12, DEFAULT), _inv(13, OTHER)])
+    assert [c["invoice_id"] for c in rows] == [13, 12]
+    first, own = rows
+    assert first["other_company"] is True
+    assert first["issuer_company_key"] == OTHER
+    assert first["issuer_company_name"] == ENTITIES[OTHER].company_name
+    assert first["receiver_company_name"] == ENTITIES[DEFAULT].company_name
+    assert "other_company" not in own  # the receiving company's own row keeps its old shape
+
+
+def test_the_other_companys_invoice_net_of_pph23_is_added(mock_db_pool) -> None:
+    net = {**_inv(13, OTHER), "amount_idr": 4_081_633, "pph_expected_idr": 81_633}
+    rows = _candidates(mock_db_pool, [net])
+    assert [(c["invoice_id"], c["other_company"]) for c in rows] == [(13, True)]
+
+
+def test_the_other_companys_invoice_of_the_same_amount_but_another_client_is_not_added(
+    mock_db_pool,
+) -> None:
+    stranger = {**_inv(13, OTHER), "client_name": "Orang Lain Sekali"}
+    assert [c["invoice_id"] for c in _candidates(mock_db_pool, [_inv(12, DEFAULT), stranger])] == [12]
+
+
+def test_the_other_companys_invoice_of_the_same_client_but_another_amount_is_not_added(
+    mock_db_pool,
+) -> None:
+    near = {**_inv(13, OTHER), "amount_idr": 3_900_000}
+    assert [c["invoice_id"] for c in _candidates(mock_db_pool, [_inv(12, DEFAULT), near])] == [12]
+
+
+def test_a_transfer_of_an_account_no_company_owns_gets_no_other_company_invoice(mock_db_pool) -> None:
+    assert _candidates(mock_db_pool, [_inv(13, OTHER)], account=NOBODY_ACCOUNT) == []
+
+
+def test_the_other_companys_invoice_never_changes_the_light_nor_the_suggestion(mock_db_pool) -> None:
+    rows = [{**_txn(_account(DEFAULT)), "id": 3}]
+    _pool, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[rows, [_inv(13, OTHER)], [], []])
+    resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert resp.status_code == 200
+    (item,) = resp.json()
+    assert (item["light"], item["open_candidates"], item["suggestion"]) == ("red", 0, None)
+
+
+ALICE_LINE = "TRF FR Alice Example 12345678901"
+
+
+def _alice(invoice_id: int, issuer: str, client: str = "Alice Example", **over) -> dict:
+    return {**_inv(invoice_id, issuer, client), **over}
+
+
+def _ids(rows: list[dict]) -> list[int]:
+    return [c["invoice_id"] for c in rows]
+
+
+def test_the_exact_name_is_promoted(mock_db_pool) -> None:
+    assert _ids(_candidates(mock_db_pool, [_alice(13, OTHER)], description=ALICE_LINE)) == [13]
+
+
+def test_an_undated_invoice_of_the_other_company_is_not_promoted(mock_db_pool) -> None:
+    undated = _alice(13, OTHER, generated_at=None)
+    assert _ids(_candidates(mock_db_pool, [_alice(12, DEFAULT), undated], description=ALICE_LINE)) == [12]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "TRF FR Alice Exa 12345678901",
+        "TRF FR Alice 12345678901",
+        "TRF FR Exa Alice 12345678901",
+        "TRF FR Alice Example Wijaya 12345678901",
+    ],
+)
+def test_a_cut_missing_extra_or_reordered_word_is_not_promoted(mock_db_pool, line) -> None:
+    assert _candidates(mock_db_pool, [_alice(13, OTHER)], description=line) == []
+
+
+def test_a_near_name_is_not_promoted(mock_db_pool) -> None:
+    near = _alice(13, OTHER, "Alina Example")
+    assert _ids(_candidates(mock_db_pool, [_alice(12, DEFAULT), near], description=ALICE_LINE)) == [12]
+
+
+def test_payer_memory_pointing_to_another_client_is_not_promoted(mock_db_pool) -> None:
+    clara = _alice(13, OTHER, "Clara Sample", client_id=77)
+    memory = [
+        {"bank_txn_id": n, "description": ALICE_LINE, "client_id": 77} for n in (1, 2)
+    ]
+    rows = _candidates(
+        mock_db_pool, [_alice(12, DEFAULT), clara], description=ALICE_LINE, memory_rows=memory
+    )
+    assert _ids(rows) == [12]
+
+
+def test_an_invoice_number_of_another_client_in_the_memo_is_not_promoted(mock_db_pool) -> None:
+    clara = _alice(13, OTHER, "Clara Sample", invoice_number="INV-202606-00013")
+    line = ALICE_LINE + " INV-202606-00013"
+    assert _ids(_candidates(mock_db_pool, [_alice(12, DEFAULT), clara], description=line)) == [12]
+
+
+@pytest.mark.parametrize(("generated", "promoted"), [(datetime(2026, 4, 26), True), (datetime(2026, 4, 25), False)])
+def test_only_an_invoice_inside_the_sixty_day_window_is_promoted(
+    mock_db_pool, generated, promoted
+) -> None:
+    # The transfer is dated 2026-06-25: 60 days back is in, 61 days back is out.
+    old = _alice(13, OTHER, generated_at=generated)
+    rows = _candidates(mock_db_pool, [_alice(12, DEFAULT), old], description=ALICE_LINE)
+    assert _ids(rows) == ([13, 12] if promoted else [12])
+
+
+def test_at_most_three_are_promoted_and_the_own_strong_exact_stays(mock_db_pool) -> None:
+    others = [_alice(100 + n, OTHER) for n in range(20)]
+    rows = _candidates(mock_db_pool, [_alice(12, DEFAULT), *others], description=ALICE_LINE)
+    assert len(rows) == 4
+    assert [c.get("other_company", False) for c in rows] == [True, True, True, False]
+    assert rows[-1]["invoice_id"] == 12
+
+
+def test_the_own_list_gives_up_only_the_places_the_promoted_took(mock_db_pool) -> None:
+    own = [_alice(200 + n, DEFAULT, f"Own Client{n}", amount_idr=4_000_000) for n in range(25)]
+    rows = _candidates(mock_db_pool, [*own, _alice(13, OTHER)], description=ALICE_LINE)
+    assert len(rows) == 20 and rows[0]["invoice_id"] == 13
