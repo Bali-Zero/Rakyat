@@ -8,8 +8,10 @@
     "category",
     "trip_scope",
     "other_purpose",
+    "social_activity",
     "other_paid_activity",
-    "family_sponsor_confirmed",
+    "social_filing_sponsor",
+    "social_activity_letter",
     "stay_days",
     "entry_pattern",
     "review_gate"
@@ -124,7 +126,7 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
-    "family.sponsor_confirmed": { "status": "KNOWN", "value": true },
+    "family.sponsor_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.level": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.admission_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.sponsor_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },

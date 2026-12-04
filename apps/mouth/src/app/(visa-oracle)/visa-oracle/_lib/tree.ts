@@ -250,6 +250,26 @@ function studyContextQuestion(id: string): OracleQuestion {
   };
 }
 
+function socialContextQuestion(
+  id: string,
+  options: OracleOption[],
+): OracleQuestion {
+  return {
+    id,
+    i18nKey: `q.${id}`,
+    kind: "choice",
+    group: "details",
+    decisionMapping: { kind: "HUMAN_CONTEXT" },
+    options,
+  };
+}
+
+const socialDocumentOptions: OracleOption[] = [
+  { key: "no", labelI18nKey: "q.boolean.no" },
+  { key: "yes", labelI18nKey: "q.boolean.yes" },
+  { key: "unknown", labelI18nKey: "q.social.unknown" },
+];
+
 export const QUESTIONS: Record<string, OracleQuestion> = {
   in_indonesia: {
     id: "in_indonesia",
@@ -1793,6 +1813,25 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     whyWeAsk: { i18nKey: "why.other_purpose" },
     notSure: { mode: "human-review", because: "no-fact-path" },
   },
+  social_activity: socialContextQuestion("social_activity", [
+    { key: "aid", labelI18nKey: "q.social_activity.opt.aid" },
+    { key: "programme", labelI18nKey: "q.social_activity.opt.programme" },
+    { key: "different", labelI18nKey: "q.social_activity.opt.different" },
+    { key: "unknown", labelI18nKey: "q.social.unknown" },
+  ]),
+  social_filing_sponsor: socialContextQuestion(
+    "social_filing_sponsor",
+    socialDocumentOptions,
+  ),
+  social_activity_letter: socialContextQuestion(
+    "social_activity_letter",
+    socialDocumentOptions,
+  ),
+  social_payment_source: socialContextQuestion("social_payment_source", [
+    { key: "indonesia", labelI18nKey: "q.social_payment_source.opt.indonesia" },
+    { key: "overseas", labelI18nKey: "q.social_payment_source.opt.overseas" },
+    { key: "unknown", labelI18nKey: "q.social.unknown" },
+  ]),
   other_paid_activity: {
     id: "other_paid_activity",
     i18nKey: "q.other_paid_activity",
