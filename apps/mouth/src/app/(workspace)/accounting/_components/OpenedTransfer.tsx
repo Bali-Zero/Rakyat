@@ -191,6 +191,8 @@ function CandidateGroup({
                 {candidate.other_company && (
                   <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
                     Invoice of {candidate.issuer_company_name}
+                    {candidate.receiver_company_name &&
+                      ` — the money arrived at ${candidate.receiver_company_name}`}
                   </span>
                 )}
                 {candidate.reasons.length > 0 && (

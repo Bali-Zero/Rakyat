@@ -31,20 +31,22 @@ def _account(key: str) -> str:
     return ENTITIES[key].bank_account_number
 
 
-def _inv(invoice_id: int, issuer: str | None) -> dict:
+def _inv(invoice_id: int, issuer: str | None, client: str = "Contoh Klien") -> dict:
     return {
         "invoice_id": invoice_id,
         "practice_id": invoice_id * 10,
         "amount_idr": 4_000_000,
         "generated_at": datetime(2026, 6, 20),
         "pph_expected_idr": 0,
-        "client_name": "Contoh Klien",
+        "client_name": client,
         "issuer_entity_key": issuer,
     }
 
 
 # One pool for every case: no issuer (the default company's), the default company, another one.
-OPEN_POOL = [_inv(11, None), _inv(12, DEFAULT), _inv(13, OTHER)]
+# A client the bank text does not name: another company's invoice is then never added at the top.
+STRANGER = "Orang Asing"
+OPEN_POOL = [_inv(11, None, STRANGER), _inv(12, DEFAULT, STRANGER), _inv(13, OTHER, STRANGER)]
 RECORDED_POOL = [_inv(21, None), _inv(22, DEFAULT), _inv(23, OTHER)]
 
 
@@ -165,3 +167,57 @@ def test_a_recorded_invoice_is_matched_on_its_whole_amount_not_on_a_zero_balance
     (cand,) = body["recorded_candidates"]
     assert (cand["paid_idr"], cand["balance_idr"], cand["amount_delta_idr"]) == (0, 4_000_000, 0)
     assert cand["reasons"][0] == "exact amount match"
+
+
+def _candidates(mock_db_pool, pool, *, account=None, txn=None) -> list[dict]:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=txn or _txn(account or _account(DEFAULT)))
+    conn.fetch = AsyncMock(side_effect=[pool, [], []])
+    resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    return resp.json()["candidates"]
+
+
+def test_the_other_companys_exact_invoice_of_the_payer_comes_first_and_flagged(mock_db_pool) -> None:
+    rows = _candidates(mock_db_pool, [_inv(12, DEFAULT), _inv(13, OTHER)])
+    assert [c["invoice_id"] for c in rows] == [13, 12]
+    first, own = rows
+    assert first["other_company"] is True
+    assert first["issuer_company_key"] == OTHER
+    assert first["issuer_company_name"] == ENTITIES[OTHER].company_name
+    assert first["receiver_company_name"] == ENTITIES[DEFAULT].company_name
+    assert "other_company" not in own  # the receiving company's own row keeps its old shape
+
+
+def test_the_other_companys_invoice_net_of_pph23_is_added(mock_db_pool) -> None:
+    net = {**_inv(13, OTHER), "amount_idr": 4_081_633, "pph_expected_idr": 81_633}
+    rows = _candidates(mock_db_pool, [net])
+    assert [(c["invoice_id"], c["other_company"]) for c in rows] == [(13, True)]
+
+
+def test_the_other_companys_invoice_of_the_same_amount_but_another_client_is_not_added(
+    mock_db_pool,
+) -> None:
+    stranger = {**_inv(13, OTHER), "client_name": "Orang Lain Sekali"}
+    assert [c["invoice_id"] for c in _candidates(mock_db_pool, [_inv(12, DEFAULT), stranger])] == [12]
+
+
+def test_the_other_companys_invoice_of_the_same_client_but_another_amount_is_not_added(
+    mock_db_pool,
+) -> None:
+    near = {**_inv(13, OTHER), "amount_idr": 3_900_000}
+    assert [c["invoice_id"] for c in _candidates(mock_db_pool, [_inv(12, DEFAULT), near])] == [12]
+
+
+def test_a_transfer_of_an_account_no_company_owns_gets_no_other_company_invoice(mock_db_pool) -> None:
+    assert _candidates(mock_db_pool, [_inv(13, OTHER)], account=NOBODY_ACCOUNT) == []
+
+
+def test_the_other_companys_invoice_never_changes_the_light_nor_the_suggestion(mock_db_pool) -> None:
+    rows = [{**_txn(_account(DEFAULT)), "id": 3}]
+    _pool, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[rows, [_inv(13, OTHER)], [], []])
+    resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert resp.status_code == 200
+    (item,) = resp.json()
+    assert (item["light"], item["open_candidates"], item["suggestion"]) == ("red", 0, None)
