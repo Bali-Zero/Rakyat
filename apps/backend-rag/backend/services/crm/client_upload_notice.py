@@ -2,6 +2,7 @@
 
 import html
 import logging
+from datetime import datetime, timezone
 
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.automation import _send_with_brevo_fallback
@@ -9,6 +10,15 @@ from backend.services.notifications.email_branding import team_email_html
 
 _logger = logging.getLogger(__name__)
 _LIVE_DOCUMENT = admin_document_not_deleted_clause("d")
+
+
+def _utc_iso(value: datetime | None) -> str | None:
+    """ISO 8601 with its offset: `uploaded_at` is a `timestamp` column the database writes in UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
 
 
 async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> str:
@@ -57,7 +67,7 @@ async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> s
         label = row["label"] or "Document"
         service = row["service"] or "Service"
 
-        def clean(value):
+        def clean(value: str) -> str:
             return value.translate(
                 str.maketrans({"\r": " ", "\n": " ", "\u2028": " ", "\u2029": " "})
             )
@@ -147,7 +157,7 @@ async def list_client_uploads_to_check(
                 "client_name": row["client_name"],
                 "service": row["service"],
                 "slots": [],
-                "latest_uploaded_at": latest.isoformat() if latest else None,
+                "latest_uploaded_at": _utc_iso(latest),
             }
             by_id[practice_id] = practice
             practices.append(practice)
@@ -156,7 +166,7 @@ async def list_client_uploads_to_check(
             {
                 "slot_id": row["slot_id"],
                 "label": row["label"],
-                "uploaded_at": uploaded_at.isoformat() if uploaded_at else None,
+                "uploaded_at": _utc_iso(uploaded_at),
             }
         )
     return {"practices": practices, "total_slots": rows[0]["total_slots"] if rows else 0}

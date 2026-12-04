@@ -1,5 +1,6 @@
 """Client upload reads and throttling against scratch PostgreSQL tables."""
 
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,12 +14,13 @@ async def world(db_tx):
     conn = db_tx
     await conn.execute("CREATE SCHEMA zz_upload_notice")
     await conn.execute("SET LOCAL search_path TO zz_upload_notice")
+    await conn.execute("SET LOCAL TimeZone TO 'UTC'")
     await conn.execute("""
         CREATE TABLE clients (id int PRIMARY KEY, full_name text, assigned_to text, deleted_at timestamptz);
         CREATE TABLE practice_types (id int PRIMARY KEY, name text);
         CREATE TABLE practices (id int PRIMARY KEY, client_id int, assigned_to text, status text, practice_type_id int);
         CREATE TABLE documents (id int PRIMARY KEY, uploaded_source text, status text, deleted_at timestamptz);
-        CREATE TABLE practice_required_documents (id int PRIMARY KEY, practice_id int, document_type text, document_label text, status text, uploaded_file_id int, uploaded_at timestamptz);
+        CREATE TABLE practice_required_documents (id int PRIMARY KEY, practice_id int, document_type text, document_label text, status text, uploaded_file_id int, uploaded_at timestamp);
         CREATE TABLE email_send_log (email_type text, practice_id int, status text, created_at timestamptz);
         INSERT INTO clients VALUES (1, 'Zz Client', 'client-owner@example.test', NULL);
         INSERT INTO practice_types VALUES (1, 'Zz Service');
@@ -162,3 +164,37 @@ async def test_an_attempt_still_sending_throttles(world, monkeypatch):
         == "throttled"
     )
     send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("logged_practice,expected", [(2, "throttled"), (1, "sent")])
+async def test_the_window_belongs_to_the_practice_of_the_paper(
+    world, monkeypatch, logged_practice, expected
+):
+    await world.execute(
+        "INSERT INTO email_send_log VALUES ('client_upload_team', $1, 'sent', now())",
+        logged_practice,
+    )
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    assert (
+        await notice.notify_consultant_of_client_upload(Pool(world), practice_id=2, slot_id=7)
+        == expected
+    )
+    assert send.await_count == int(expected == "sent")
+    if expected == "sent":
+        assert send.await_args.args[2] == "[TEAM] 📄 Zz Client sent Zz New — Zz Service"
+        assert send.await_args.kwargs["practice_id"] == 2
+
+
+@pytest.mark.asyncio
+async def test_times_carry_their_utc_offset(world):
+    result = await notice.list_client_uploads_to_check(world, owner_filter=None)
+    now = datetime.now(timezone.utc)
+    times = [p["latest_uploaded_at"] for p in result["practices"]] + [
+        s["uploaded_at"] for p in result["practices"] for s in p["slots"]
+    ]
+    assert len(times) == 5
+    for text in times:
+        assert text.endswith("+00:00")
+        assert abs(now - datetime.fromisoformat(text)) < timedelta(minutes=5)
