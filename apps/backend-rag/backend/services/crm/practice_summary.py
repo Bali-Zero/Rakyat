@@ -8,11 +8,18 @@ of that card (``visa_facts``), plus the house's English reading of what its hold
 do, when the text stored on the visa row is bound to the card that row holds. The first statement
 reads that text through the row as JSON, never by naming the column, so it also runs on a database
 where the column is not there yet.
+
+A slot that a paper already verified in the practice's case could fill (D4a's proposals) is ours to
+check, not the client's to send. The caller reads those proposals with
+``reuse_proposals_for_practice`` in its own scope and passes their slot ids: the summary stays two
+statements filtered on the practice id, and the proposals need the caller's assignees (a source the
+caller may not see is not a source).
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 STAGE_KEYS = {
@@ -54,20 +61,21 @@ PRACTICE_SQL = """
     WHERE p.id = $1
 """
 
-COUNTS_SQL = """
+_COUNTS_TEMPLATE = """
     SELECT
         COUNT(*) FILTER (WHERE is_req) AS total,
         COUNT(*) FILTER (WHERE is_req AND status IN ('uploaded', 'verified')) AS ready,
-        COUNT(*) FILTER (WHERE status = 'uploaded') AS to_check,
-        COUNT(*) FILTER (WHERE is_req AND is_open AND client_own) AS to_send,
+        COUNT(*) FILTER (WHERE status = 'uploaded' OR proposed) AS to_check,
+        COUNT(*) FILTER (WHERE is_req AND is_open AND client_own AND NOT proposed) AS to_send,
         COUNT(*) FILTER (
-            WHERE is_req AND is_open AND client_own AND (asked OR status = 'rejected')
+            WHERE is_req AND is_open AND client_own AND NOT proposed AND (asked OR status = 'rejected')
         ) AS to_send_live,
         COUNT(*) FILTER (
-            WHERE is_req AND is_open AND NOT asked AND provider IN ('us', 'sponsor')
+            WHERE is_req AND is_open AND NOT proposed AND NOT asked AND provider IN ('us', 'sponsor')
         ) AS to_prepare
     FROM (
         SELECT prd.status,
+               {proposed} AS proposed,
                COALESCE(prd.is_required, FALSE) AS is_req,
                COALESCE(prd.status IN ('pending', 'rejected'), FALSE) AS is_open,
                scd.provider,
@@ -91,6 +99,9 @@ COUNTS_SQL = """
     ) slots
 """
 
+
+COUNTS_SQL = _COUNTS_TEMPLATE.format(proposed="FALSE")
+COUNTS_WITH_PROPOSALS_SQL = _COUNTS_TEMPLATE.format(proposed="prd.id = ANY($2::int[])")
 
 _UNITS = {"DAY": "day", "MONTH": "month", "YEAR": "year"}
 _ENTRY = {"SINGLE": "single", "MULTIPLE": "multiple"}
@@ -223,13 +234,18 @@ def turn_of(status: str | None, counts: dict[str, int], view: str) -> dict[str, 
     return {"who": "ours", "label": "Our turn", "detail": None}
 
 
-async def practice_summary(conn: Any, practice_id: int, view: str) -> dict[str, Any] | None:
+async def practice_summary(
+    conn: Any, practice_id: int, view: str, *, proposed_slot_ids: Sequence[int] = ()
+) -> dict[str, Any] | None:
     """The summary of one practice, or None when the practice row is not there."""
     row = await conn.fetchrow(PRACTICE_SQL, practice_id)
     if row is None:
         return None
     status = row["status"]
-    agg = await conn.fetchrow(COUNTS_SQL, practice_id)
+    if proposed_slot_ids:
+        agg = await conn.fetchrow(COUNTS_WITH_PROPOSALS_SQL, practice_id, list(proposed_slot_ids))
+    else:
+        agg = await conn.fetchrow(COUNTS_SQL, practice_id)
     counts = {k: int(agg[k] or 0) for k in (*ANSWER_COUNTS, "to_send_live")}
     key = STAGE_KEYS.get(status) if isinstance(status, str) else None
     since = row["since"] if key is not None else None

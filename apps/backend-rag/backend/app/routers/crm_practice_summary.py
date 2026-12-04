@@ -7,8 +7,13 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from backend.app.dependencies import get_database_pool
-from backend.app.deps.process_access import process_session, require_visible_process
+from backend.app.deps.process_access import (
+    process_assignees,
+    process_session,
+    require_visible_process,
+)
 from backend.app.utils.error_handlers import handle_database_error
+from backend.services.crm.document_reuse import reuse_proposals_for_practice
 from backend.services.crm.practice_summary import practice_summary
 
 logger = logging.getLogger(__name__)
@@ -24,8 +29,11 @@ async def get_practice_summary(
     """Whose turn the practice is, for a practice the caller may see."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, current_user)
-            summary = await practice_summary(conn, practice_id, "staff")
+            owners = await process_assignees(conn, current_user)
+            await require_visible_process(conn, practice_id, current_user, owners=owners)
+            found = await reuse_proposals_for_practice(conn, practice_id, owners)
+            ids = [proposal["slot_id"] for proposal in found["proposals"]] if found else []
+            summary = await practice_summary(conn, practice_id, "staff", proposed_slot_ids=ids)
     except HTTPException:
         raise
     except Exception as e:

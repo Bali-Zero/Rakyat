@@ -32,6 +32,11 @@ def world(monkeypatch):
     pool.acquire.return_value.__aenter__.return_value = conn
     summary = AsyncMock(return_value=dict(SUMMARY))
     monkeypatch.setattr(module, "practice_summary", summary)
+    monkeypatch.setattr(
+        module,
+        "reuse_proposals_for_practice",
+        AsyncMock(return_value={"available": False, "proposals": []}),
+    )
     app = FastAPI()
     app.include_router(module.router)
     app.dependency_overrides[process_session] = lambda: dict(STAFF)
@@ -102,3 +107,37 @@ def test_a_database_error_goes_through_handle_database_error(world, monkeypatch)
     assert response.status_code == 500
     assert response.json()["detail"] == "handled"
     assert isinstance(seen[0], RuntimeError)
+
+
+def test_the_callers_owners_reach_the_check_and_the_proposals_and_the_slots_reach_the_summary(
+    world, monkeypatch
+):
+    client, conn, summary = world
+    owners = ["zz.consultant@example.test"]
+    monkeypatch.setattr(module, "process_assignees", AsyncMock(return_value=owners))
+    module.reuse_proposals_for_practice.return_value = {
+        "available": True,
+        "proposals": [{"slot_id": 31}, {"slot_id": 12}],
+    }
+    response = client.get("/api/crm/practices/7/summary")
+    assert response.status_code == 200
+    module.process_assignees.assert_awaited_once()
+    assert owners in conn.fetchval.await_args.args
+    assert module.reuse_proposals_for_practice.await_args.args[1:] == (7, owners)
+    assert summary.await_args.args[1:] == (7, "staff")
+    assert summary.await_args.kwargs == {"proposed_slot_ids": [31, 12]}
+
+
+def test_no_proposals_pass_no_slots(world):
+    client, _conn, summary = world
+    module.reuse_proposals_for_practice.return_value = None
+    assert client.get("/api/crm/practices/7/summary").status_code == 200
+    assert summary.await_args.kwargs == {"proposed_slot_ids": []}
+
+
+def test_a_hidden_practice_reads_no_proposals(world):
+    client, conn, summary = world
+    conn.fetchval.return_value = None
+    assert client.get("/api/crm/practices/7/summary").status_code == 404
+    module.reuse_proposals_for_practice.assert_not_awaited()
+    summary.assert_not_awaited()

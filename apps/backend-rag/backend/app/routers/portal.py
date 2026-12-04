@@ -32,6 +32,7 @@ from backend.app.core.config import settings
 from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger, sanitize_for_log
 from backend.core.cache import invalidate_cache
+from backend.services.crm.document_reuse import reuse_proposals_for_practice
 from backend.services.portal.upload_validation import (
     PORTAL_UPLOAD_MIME_TYPES,
     DuplicateDocumentError,
@@ -1213,6 +1214,39 @@ REQUIRED_DOCUMENTS_SQL = """
 """
 
 
+# The statement that finds which of a client's practices are in a case, so the proposals are read
+# only for those: a client with no practice in a case costs this one statement and nothing more.
+PRACTICES_IN_A_CASE_SQL = """
+    SELECT array_agg(practice_id ORDER BY practice_id)
+    FROM practice_case_members
+    WHERE practice_id = ANY($1::int[])
+"""
+
+
+async def _slots_on_file(conn: asyncpg.Connection, practice_ids: set[int]) -> dict[int, str | None]:
+    """Slot id -> the service the paper comes from, for every slot of these practices that a paper
+    already verified in the same case could fill (D4a's proposals, the client's own practices only:
+    no assignee scope). The list of documents never fails because of this: a failed read leaves the
+    slots of that practice, or of every practice, without the mark, and logs the exception's type."""
+    on_file: dict[int, str | None] = {}
+    if not practice_ids:
+        return on_file
+    try:
+        in_a_case = await conn.fetchval(PRACTICES_IN_A_CASE_SQL, sorted(practice_ids)) or []
+    except Exception as e:
+        logger.warning("Portal documents: case members not read: %s", type(e).__name__)
+        return on_file
+    for practice_id in in_a_case:
+        try:
+            found = await reuse_proposals_for_practice(conn, practice_id, None)
+        except Exception as e:
+            logger.warning("Portal documents: reuse proposals not read: %s", type(e).__name__)
+            continue
+        for proposal in found["proposals"] if found else []:
+            on_file[proposal["slot_id"]] = proposal["from_service"]
+    return on_file
+
+
 @router.get("/process/required-documents")
 async def get_required_documents(
     client: dict = Depends(get_current_client),
@@ -1230,6 +1264,7 @@ async def get_required_documents(
     try:
         async with db_pool.acquire() as conn:
             rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, client_id)
+            on_file = await _slots_on_file(conn, {row["practice_id"] for row in rows})
         items = []
         for row in rows:
             item = {
@@ -1245,6 +1280,8 @@ async def get_required_documents(
                 "status": row["status"],
                 "client_notes": row["client_notes"],
             }
+            if row["id"] in on_file:
+                item["on_file"] = {"from_service": on_file[row["id"]]}
             asked_at = row.get("case_requested_at")
             if asked_at is not None:
                 # Only the member's house name travels, never an address.
