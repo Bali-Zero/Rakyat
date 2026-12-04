@@ -64,6 +64,65 @@ describe("LinkedIgnoredSection", () => {
     expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
   });
 
+  it("an Undo tells the page whether a link was undone: true for a linked row, false for an ignored one", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "manual"
+          ? [txn(1, "ROW LINKED")]
+          : [{ ...(txn(2, "ROW IGNORED") as object), reconciled_status: "ignored" }]) as never,
+    );
+    api.reopenTransaction.mockResolvedValue({} as never);
+    const onReopened = vi.fn();
+    render(
+      <LinkedIgnoredSection
+        version={0}
+        locked={false}
+        exclusive={async (fn) => fn()}
+        onReopened={onReopened}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    fireEvent.click(
+      within(await screen.findByTestId("linked-row-1")).getByRole("button", { name: "Undo" }),
+    );
+    await waitFor(() => expect(onReopened).toHaveBeenCalledTimes(1));
+    expect(api.reopenTransaction).toHaveBeenLastCalledWith(1);
+    expect(onReopened).toHaveBeenLastCalledWith(true);
+    expect(toast.success).toHaveBeenLastCalledWith("Transfer reopened");
+    fireEvent.click(
+      within(await screen.findByTestId("linked-row-2")).getByRole("button", { name: "Undo" }),
+    );
+    await waitFor(() => expect(onReopened).toHaveBeenCalledTimes(2));
+    expect(api.reopenTransaction).toHaveBeenLastCalledWith(2);
+    expect(onReopened).toHaveBeenLastCalledWith(false);
+  });
+
+  it("a refused Undo is titled Undo failed with its reason, the reason is under the row, the row stays and the page is told nothing", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "manual" ? [txn(1, "ROW ONE")] : []) as never,
+    );
+    api.reopenTransaction.mockRejectedValue(new Error("nope"));
+    const onReopened = vi.fn();
+    render(
+      <LinkedIgnoredSection
+        version={0}
+        locked={false}
+        exclusive={async (fn) => fn()}
+        onReopened={onReopened}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const row = await screen.findByTestId("linked-row-1");
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    const reason = (await within(row).findByRole("alert")).textContent;
+    expect(reason).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledWith("Undo failed", reason);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByText("ROW ONE")).toBeInTheDocument();
+    expect(onReopened).not.toHaveBeenCalled();
+  });
+
   it("G3: an older refresh answering after a newer one never replaces the list", async () => {
     const calls: Array<ReturnType<typeof deferred<unknown[]>>> = [];
     api.getBankTransactions.mockImplementation(() => {
@@ -496,6 +555,8 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       expect(screen.queryByText("ROW IGNORED")).toBeNull();
       await waitFor(() => expect(props.onReopened).toHaveBeenCalled());
       expect(props.onReopened).toHaveBeenCalledTimes(1);
+      // a set-aside undoes no link
+      expect(props.onReopened).toHaveBeenCalledWith(false);
     });
 
     it("a move that succeeds leaves the row out even when the refresh then fails", async () => {

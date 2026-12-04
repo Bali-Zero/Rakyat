@@ -191,7 +191,9 @@ describe("AgentChannelView", () => {
     api.reopenTransaction.mockRejectedValue(new Error("nope"));
     const row = (await screen.findByText("ROW ASIDE ONE")).closest("div.rounded-md") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
-    expect(await within(row).findByRole("alert")).toBeInTheDocument();
+    const reason = (await within(row).findByRole("alert")).textContent;
+    expect(reason).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledWith("Undo failed", reason);
     expect(screen.getByText("ROW ASIDE ONE")).toBeInTheDocument();
     expect(props.onChanged).not.toHaveBeenCalled();
   });
