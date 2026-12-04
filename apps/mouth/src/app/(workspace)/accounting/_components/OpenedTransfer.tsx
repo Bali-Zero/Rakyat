@@ -231,6 +231,11 @@ function CandidateGroup({
 /** How many invoices a transfer shows before the accountant asks for more. */
 const TOP_INVOICES = 5;
 
+/** The most invoices one list can hold: the backend's CANDIDATE_LIMIT (routers/accounting.py) cuts match-candidates there. */
+const LIST_LIMIT = 20;
+
+const CUT_NOTE = "mt-2 text-xs text-[var(--cc-tx-2)]";
+
 /** A text button whose label wraps on a narrow phone instead of running off the screen. */
 export const MORE_LINK =
   "mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
@@ -290,6 +295,9 @@ function TableGroups({
   const showPaid = paidOpen || pick?.group === "recorded";
   const shownOpen = allOpen ? open : open.slice(0, TOP_INVOICES);
   const hidden = open.length - shownOpen.length;
+  // A list that arrived full may have been cut by the server, and the page says so.
+  const openCut = open.length === LIST_LIMIT && hidden === 0;
+  const paidCut = recorded.length === LIST_LIMIT && showPaid;
   const shared = {
     item,
     situation,
@@ -308,6 +316,12 @@ function TableGroups({
         group="open"
         {...shared}
       />
+      {openCut && (
+        <p data-testid="cc-cut-open" className={CUT_NOTE}>
+          Only the 20 likeliest invoices are listed. Search by name for the
+          others.
+        </p>
+      )}
       {hidden > 0 && (
         <MoreLink
           testId="cc-more-open"
@@ -319,13 +333,20 @@ function TableGroups({
       )}
       {(recorded.length > 0 || item.recorded_candidates > 0) &&
         (showPaid || recorded.length === 0 ? (
-          <CandidateGroup
-            title="Already marked paid"
-            rows={recorded}
-            count={item.recorded_candidates}
-            group="recorded"
-            {...shared}
-          />
+          <>
+            <CandidateGroup
+              title="Already marked paid"
+              rows={recorded}
+              count={item.recorded_candidates}
+              group="recorded"
+              {...shared}
+            />
+            {paidCut && (
+              <p data-testid="cc-cut-paid" className={CUT_NOTE}>
+                Only the 20 likeliest are listed.
+              </p>
+            )}
+          </>
         ) : (
           <MoreLink
             testId="cc-show-paid"

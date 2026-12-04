@@ -864,7 +864,7 @@ describe("ported reconciliation contract", () => {
     await openTransfer("choose", "ROW YELLOW");
   });
 
-  it("24: a truncated candidate group states both counts", async () => {
+  it("24: a full list of twenty opens five rows, offers the other 15 and the paid list behind links that carry their counts", async () => {
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({
         ...four()[2],
@@ -3436,6 +3436,126 @@ describe("manual invoice search", () => {
     type("elm");
     await screen.findByText(GENERIC_ERROR);
     expect(opened()).not.toHaveTextContent("database stack details");
+  });
+});
+
+describe("a list cut at twenty says so", () => {
+  const CUT_OPEN =
+    "Only the 20 likeliest invoices are listed. Search by name for the others.";
+  const CUT_PAID = "Only the 20 likeliest are listed.";
+  const invoices = (count: number, from: number) =>
+    Array.from({ length: count }, (_, i) =>
+      candidate({
+        invoice_id: from + i,
+        practice_id: from + i + 500,
+        client_name: "PT CONTOH SATU",
+      }),
+    );
+  const mount = async (open: number, paid: number) => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        ...four()[2],
+        open_candidates: open,
+        recorded_candidates: paid,
+      }),
+    ]);
+    api.getMatchCandidates.mockResolvedValue({
+      ...candidatesFor(3),
+      candidates: invoices(open, 1),
+      recorded_candidates: invoices(paid, 100),
+    });
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+  };
+  const expand = async () =>
+    fireEvent.click(await screen.findByTestId("cc-more-open"));
+
+  it("20 open rows, all shown after Show more: one muted line says the list may be cut", async () => {
+    await mount(20, 0);
+    await expand();
+    const note = await screen.findByTestId("cc-cut-open");
+    expect(note).toHaveTextContent(CUT_OPEN);
+    expect(note.textContent).toBe(CUT_OPEN);
+    expect(screen.queryByTestId("cc-more-open")).toBeNull();
+    expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(20);
+  });
+
+  it("20 open rows with only five shown: no line yet", async () => {
+    await mount(20, 0);
+    expect(await screen.findByTestId("cc-more-open")).toHaveTextContent(
+      "Show 15 more invoices",
+    );
+    expect(screen.queryByTestId("cc-cut-open")).toBeNull();
+  });
+
+  it("19 open rows never carry the line, collapsed or shown", async () => {
+    await mount(19, 0);
+    expect(screen.queryByTestId("cc-cut-open")).toBeNull();
+    await expand();
+    await screen.findByTestId("cc-cand-19");
+    expect(screen.queryByTestId("cc-cut-open")).toBeNull();
+  });
+
+  it("20 paid rows shown: the line says so and does not send her to the search", async () => {
+    await mount(1, 20);
+    expect(screen.queryByTestId("cc-cut-paid")).toBeNull();
+    await showPaid();
+    const note = await screen.findByTestId("cc-cut-paid");
+    expect(note.textContent).toBe(CUT_PAID);
+    expect(note).not.toHaveTextContent(/search/i);
+    expect(screen.queryByTestId("cc-cut-open")).toBeNull();
+  });
+
+  it("19 paid rows never carry the line", async () => {
+    await mount(1, 19);
+    await showPaid();
+    await screen.findByTestId("cc-cand-118");
+    expect(screen.queryByTestId("cc-cut-paid")).toBeNull();
+  });
+
+  it("the search box is labelled with the word the sentence uses", async () => {
+    await mount(20, 0);
+    expect(
+      screen.getByRole("searchbox", {
+        name: /^Search a client, a company or an invoice number$/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("a pick on the sixth row opens the whole list, a pick on the fifth does not", async () => {
+    const full = invoices(20, 1);
+    const mountPicked = async (at: number) => {
+      api.getReconciliationInbox.mockResolvedValue([
+        inboxItem({
+          txn_id: 1,
+          light: "green",
+          description: "ROW GREEN",
+          open_candidates: 20,
+          suggestion: full[at],
+        }),
+      ]);
+      api.getMatchCandidates.mockResolvedValue({
+        ...candidatesFor(1),
+        candidates: full,
+        recorded_candidates: [],
+      });
+      renderInbox();
+      await ready();
+      await chooseTable();
+    };
+    await mountPicked(5);
+    expect(await screen.findByTestId("cc-cand-20")).toBeInTheDocument();
+    expect(screen.queryByTestId("cc-more-open")).toBeNull();
+    expect(screen.getByTestId("cc-cut-open")).toHaveTextContent(CUT_OPEN);
+    cleanup();
+    vi.clearAllMocks();
+    await mountPicked(4);
+    await screen.findByTestId("cc-cand-5");
+    expect(screen.queryByTestId("cc-cand-6")).toBeNull();
+    expect(screen.getByTestId("cc-more-open")).toHaveTextContent(
+      "Show 15 more invoices",
+    );
+    expect(screen.queryByTestId("cc-cut-open")).toBeNull();
   });
 });
 
