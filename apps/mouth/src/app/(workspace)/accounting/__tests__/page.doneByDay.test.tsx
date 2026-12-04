@@ -1,0 +1,285 @@
+/**
+ * Done today on any day: the day control, an earlier day's confirmation and a cash receipt undone
+ * by their log id, and the service's refusals in plain words. Data is invented.
+ */
+
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { vi, describe, it, expect, beforeEach } from "vitest";
+import AccountingPage from "../page";
+import { dayInWords, shiftDay } from "../_components/DoneTodaySection";
+import {
+  accountingApi,
+  type DoneTodayCash,
+  type DoneTodayItem,
+  type DoneTodayResponse,
+} from "@/lib/api/workspace/accounting.api";
+import { inboxItem } from "./fixtures";
+
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
+vi.mock("@/lib/logger");
+vi.mock("@/lib/api/workspace/accounting.api", () => ({
+  accountingApi: {
+    getSummary: vi.fn(),
+    getCashout: vi.fn(),
+    getBankTransactions: vi.fn(),
+    getReconciliationInbox: vi.fn(),
+    getDoneToday: vi.fn(),
+    linkRecorded: vi.fn(),
+    ignoreTransaction: vi.fn(),
+    reopenTransaction: vi.fn(),
+    undoConfirmation: vi.fn(),
+    getMatchCandidates: vi.fn(),
+    confirm: vi.fn(),
+    exportSheet: vi.fn(),
+    importCashout: vi.fn(),
+    previewBankStatement: vi.fn(),
+    importBankStatement: vi.fn(),
+  },
+}));
+
+const api = vi.mocked(accountingApi);
+const TODAY = "2026-11-18";
+const EARLIER = "2026-11-17";
+
+const item = (over: Partial<DoneTodayItem> = {}): DoneTodayItem => ({
+  txn_id: 5,
+  log_id: 41,
+  action: "confirmed",
+  done_at: `${EARLIER}T10:00:00+08:00`,
+  txn_date: "2026-11-16",
+  amount_idr: 4000000,
+  description: "TRF CONTOH DUA",
+  invoice_number: "INV-000000-00002",
+  client_name: "PT CONTOH DUA",
+  ...over,
+});
+const cash = (over: Partial<DoneTodayCash> = {}): DoneTodayCash => ({
+  log_id: 77,
+  action: "cash_received",
+  done_at: `${EARLIER}T15:30:00+08:00`,
+  txn_date: EARLIER,
+  amount_idr: 1500000,
+  description: "Cash slip",
+  invoice_number: "INV-000000-00003",
+  client_name: "PT CONTOH TIGA",
+  ...over,
+});
+const day = (
+  date: string,
+  items: DoneTodayItem[] = [],
+  cash_receipts: DoneTodayCash[] = [],
+): DoneTodayResponse => ({
+  day: date,
+  timezone: "Asia/Makassar",
+  counts: { confirmed: items.length, linked: 0, ignored: 0, total: items.length },
+  items,
+  truncated: false,
+  cash_receipts,
+});
+
+let byDay: Record<string, DoneTodayResponse>;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  byDay = {
+    [TODAY]: day(TODAY, [item({ txn_id: 9, log_id: 90, done_at: `${TODAY}T09:00:00+08:00`, description: "TRF TODAY" })]),
+    [EARLIER]: day(EARLIER, [item()], [cash()]),
+  };
+  api.getSummary.mockResolvedValue({
+    income_idr: 0,
+    outgoing_idr: 0,
+    net_idr: 0,
+    margin_total_idr: 0,
+    by_type: [],
+  } as never);
+  api.getCashout.mockResolvedValue([]);
+  api.getReconciliationInbox.mockResolvedValue([inboxItem({ txn_id: 7, description: "CONTOH TRANSFER" })]);
+  api.getBankTransactions.mockResolvedValue([{ id: 1, txn_date: "2026-11-16" } as never]);
+  api.getMatchCandidates.mockImplementation(async (id) => ({
+    txn_id: id,
+    transfer_amount_idr: 500000,
+    candidates: [],
+    recorded_candidates: [],
+  }));
+  api.getDoneToday.mockImplementation(async (_period, d) => byDay[d ?? TODAY]);
+});
+
+const openDone = async () => {
+  render(<AccountingPage />);
+  await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+  fireEvent.click(await screen.findByTestId("cc-tab-done"));
+  await screen.findByTestId("done-day-nav");
+};
+const previous = async () => {
+  fireEvent.click(screen.getByTestId("done-day-previous"));
+  await screen.findByTestId("done-today-cash-77");
+};
+const lastDayAsked = () => api.getDoneToday.mock.calls.slice(-1)[0]?.[1];
+
+describe("the day helpers", () => {
+  it("move one day across a month and a year, and name the day in words", () => {
+    expect(shiftDay("2026-03-01", -1)).toBe("2026-02-28");
+    expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01");
+    expect(shiftDay("2028-03-01", -1)).toBe("2028-02-29");
+    expect(dayInWords("2026-11-18")).toBe("Wed 18 Nov");
+    expect(dayInWords("2026-12-03")).toBe("Thu 3 Dec");
+  });
+});
+
+describe("Done today: the day control", () => {
+  it("opens on today, named in words, with Next day disabled and no earlier day asked for", async () => {
+    await openDone();
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Today · Wed 18 Nov");
+    expect(screen.getByTestId("done-day-next")).toBeDisabled();
+    expect(screen.getByTestId("done-day-previous")).toBeEnabled();
+    expect(screen.getByText("‹ Previous day")).toBeInTheDocument();
+    expect(screen.getByText("Next day ›")).toBeInTheDocument();
+    expect(screen.getByTestId("done-today-item-9")).toBeInTheDocument();
+    expect(api.getDoneToday).toHaveBeenCalledTimes(1);
+    expect(lastDayAsked()).toBeUndefined();
+  });
+
+  it("Previous day asks for the day before and shows its rows and cash receipts under its name", async () => {
+    await openDone();
+    await previous();
+    expect(lastDayAsked()).toBe(EARLIER);
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Tue 17 Nov");
+    expect(screen.getByTestId("done-day-name")).not.toHaveTextContent("Today");
+    expect(screen.getByTestId("done-day-next")).toBeEnabled();
+    expect(screen.queryByTestId("done-today-item-9")).toBeNull();
+    const row = screen.getByTestId("done-today-item-5");
+    expect(row).toHaveTextContent("Confirmed");
+    const receipt = screen.getByTestId("done-today-cash-77");
+    expect(receipt).toHaveTextContent("Cash received");
+    expect(receipt).toHaveTextContent("INV-000000-00003");
+    expect(receipt).toHaveTextContent("PT CONTOH TIGA");
+    expect(receipt).toHaveTextContent("Cash slip");
+    expect(receipt).toHaveTextContent("15:30");
+    // newest first, the two kinds in one list
+    const order = screen.getAllByTestId(/^done-today-(item|cash)-/).map((e) => e.dataset.testid);
+    expect(order).toEqual(["done-today-cash-77", "done-today-item-5"]);
+    expect(screen.getByTestId("cc-count-done")).toHaveTextContent("1");
+  });
+
+  it("Next day comes back to today, and two days back asks for that day", async () => {
+    byDay["2026-11-16"] = day("2026-11-16");
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    await waitFor(() => expect(lastDayAsked()).toBe("2026-11-16"));
+    expect(await screen.findByText("Nothing was done on this day.")).toBeInTheDocument();
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Mon 16 Nov");
+    fireEvent.click(screen.getByTestId("done-day-next"));
+    await screen.findByTestId("done-today-cash-77");
+    fireEvent.click(screen.getByTestId("done-day-next"));
+    await screen.findByTestId("done-today-item-9");
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Today · Wed 18 Nov");
+    expect(screen.getByTestId("done-day-next")).toBeDisabled();
+  });
+
+  it("never shows the rows of the old day under the name of the new one while it loads", async () => {
+    byDay["2026-11-16"] = day("2026-11-16", [item({ txn_id: 6, log_id: 42 })]);
+    await openDone();
+    await previous();
+    let release!: (v: DoneTodayResponse) => void;
+    api.getDoneToday.mockImplementationOnce(
+      () => new Promise<DoneTodayResponse>((res) => (release = res)),
+    );
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    expect(await screen.findByText(/Loading/)).toBeInTheDocument();
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Mon 16 Nov");
+    // the rows of Tue 17 Nov (an Undo on them would name the wrong day) are gone
+    expect(screen.queryByTestId("done-today-item-5")).toBeNull();
+    expect(screen.queryByTestId("done-today-cash-77")).toBeNull();
+    expect(screen.queryByTestId("done-today-item-9")).toBeNull();
+    release(byDay["2026-11-16"]);
+    await screen.findByTestId("done-today-item-6");
+  });
+});
+
+describe("Done today: Undo on any day", () => {
+  it("a row of today sends its log id", async () => {
+    api.undoConfirmation.mockResolvedValue({} as never);
+    await openDone();
+    fireEvent.click(screen.getByTestId("done-today-undo-9"));
+    expect(screen.getByRole("group", { name: "Undo this confirmation" })).toHaveTextContent(
+      "A case this payment started goes back to waiting for payment.",
+    );
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-9"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Confirmation undone"));
+    expect(api.undoConfirmation).toHaveBeenCalledTimes(1);
+    expect(api.undoConfirmation).toHaveBeenCalledWith({ logId: 90 });
+  });
+
+  it("an earlier day's confirmation is undone by its log id, says the case is left alone, and reloads that day", async () => {
+    api.undoConfirmation.mockResolvedValue({} as never);
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-5"));
+    const ask = screen.getByRole("group", { name: "Undo this confirmation" });
+    expect(ask).toHaveTextContent("The case itself is left as it is.");
+    expect(ask).not.toHaveTextContent("goes back to waiting for payment");
+    byDay[EARLIER] = day(EARLIER, [], [cash()]); // what that day reads after the undo
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Confirmation undone"));
+    expect(api.undoConfirmation).toHaveBeenCalledTimes(1);
+    expect(api.undoConfirmation).toHaveBeenCalledWith({ logId: 41 });
+    await waitFor(() => expect(api.getDoneToday.mock.calls.filter((c) => c[1] === EARLIER).length).toBe(2));
+    await waitFor(() => expect(screen.queryByTestId("done-today-item-5")).toBeNull());
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Tue 17 Nov");
+  });
+
+  it("a cash receipt is undone by its log id and says what goes back", async () => {
+    api.undoConfirmation.mockResolvedValue({} as never);
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-cash-77"));
+    const ask = screen.getByRole("group", { name: "Undo this cash receipt" });
+    expect(ask).toHaveTextContent("cash-out row is cancelled");
+    expect(ask).toHaveTextContent("that email is not taken back");
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-cash-77"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Cash receipt undone"));
+    expect(api.undoConfirmation).toHaveBeenCalledTimes(1);
+    expect(api.undoConfirmation).toHaveBeenCalledWith({ logId: 77 });
+  });
+
+  it("a row of an older backend (no log id) still undoes by its transfer", async () => {
+    byDay[TODAY] = day(TODAY, [item({ txn_id: 9, log_id: undefined, done_at: `${TODAY}T09:00:00+08:00` })]);
+    api.undoConfirmation.mockResolvedValue({} as never);
+    await openDone();
+    fireEvent.click(screen.getByTestId("done-today-undo-9"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-9"));
+    await waitFor(() => expect(api.undoConfirmation).toHaveBeenCalledWith(9));
+  });
+
+  it.each([
+    ["started_case", "This payment started the case and the team is working on it, so it can't be undone here. Ask Zero."],
+    ["newer_entry_first", "A newer change was recorded on this case after this payment. Undo the newer change first, then this one."],
+    ["link_reopened_since", "A linked transfer on this case was reopened after this payment, so it can no longer be undone here. Ask Zero."],
+    ["undo_not_recordable", "This payment was confirmed before undo was available, so it can't be undone here. Ask Zero."],
+  ])("the refusal %s of an earlier day's confirmation is shown under its own row", async (code, words) => {
+    api.undoConfirmation.mockRejectedValue(Object.assign(new Error("refused"), { code }));
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-5"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(words);
+    expect(screen.getByTestId("done-today-item-5")).toContainElement(alert);
+    expect(within(screen.getByTestId("done-today-cash-77")).queryByRole("alert")).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith("Undo failed", words);
+    expect(api.getDoneToday.mock.calls.filter((c) => c[1] === EARLIER)).toHaveLength(1);
+  });
+
+  it("the refusal of a cash receipt is shown under the cash row only", async () => {
+    api.undoConfirmation.mockRejectedValue(Object.assign(new Error("refused"), { code: "newer_entry_first" }));
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-cash-77"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-cash-77"));
+    const alert = await screen.findByRole("alert");
+    expect(screen.getByTestId("done-today-cash-77")).toContainElement(alert);
+    expect(within(screen.getByTestId("done-today-item-5")).queryByRole("alert")).toBeNull();
+  });
+});

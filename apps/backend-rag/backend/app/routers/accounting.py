@@ -1060,19 +1060,36 @@ def _wita_now() -> dt.datetime:
     return dt.datetime.now(BUSINESS_TZ)
 
 
+def _done_day(day: str | None, now: dt.datetime) -> date | None:
+    """The WITA day asked for: YYYY-MM-DD, today or earlier. A bad or future day is a plain 400."""
+    if day is None:
+        return None
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise HTTPException(status_code=400, detail="Choose a day as YYYY-MM-DD.")
+    try:
+        chosen = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Choose a day as YYYY-MM-DD.") from None
+    if chosen > now.astimezone(BUSINESS_TZ).date():
+        raise HTTPException(status_code=400, detail="Choose today or an earlier day.")
+    return chosen
+
+
 @router.get("/done-today")
 async def done_today(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
     since: date | None = None,
+    day: str | None = None,
 ) -> dict[str, Any]:
-    """Transfers handled today (WITA): counts by action and the latest items. Read-only."""
+    """Transfers and cash receipts handled on a WITA day (today unless `day`). Read-only."""
     _require_accounting_access(current_user)
     _one_period(month, since)
     now = _wita_now()
+    chosen = _done_day(day, now)
     async with db_pool.acquire() as conn:
-        return await load_done_today(conn, now, month=month, since=since)
+        return await load_done_today(conn, now, month=month, since=since, day=chosen)
 
 
 @router.get("/agent-channel")

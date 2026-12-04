@@ -310,14 +310,37 @@ describe("the way back is named as the page names it", () => {
 
   it("a transfer with confirmations says to undo those first, then try again", () => {
     expect(accountingMessage(new Error(HAS_CONFIRMATIONS))).toBe(
-      "Payments were confirmed on this transfer. Undo those first, then try again: today's are in Done today; an earlier day's can't be undone here. Ask Zero.",
+      "Payments were confirmed on this transfer. Undo those first, then try again. They are in Done today: today's under Today, an earlier day's under its day.",
     );
   });
 
-  it("an earlier day's confirmation is not sent to Done today, which lists today only", () => {
+  it("an earlier day's confirmation is sent to Done today, under its day", () => {
     const sentence = accountingMessage(new Error(HAS_CONFIRMATIONS));
-    expect(sentence).not.toMatch(/Undo those first \(Done today\)/);
-    expect(sentence).toContain("an earlier day's can't be undone here");
+    expect(sentence).toContain("an earlier day's under its day");
+    expect(sentence).not.toContain("can't be undone here");
+    expect(sentence).not.toContain("Ask Zero");
+  });
+
+  // Every refusal the service's undo_confirmation can give, by code (reconcile_service.py):
+  // each reads as its own plain sentence, never the generic one, and shows no id or code.
+  it.each([
+    "not_found",
+    "not_confirmed",
+    "nothing_to_undo",
+    "newer_entry_first",
+    "link_reopened_since",
+    "started_case",
+    "started_case_moved_on",
+    "undo_not_recordable",
+    "not_undoable_here",
+    "practice_not_found",
+    "bad_request",
+    "nested_transaction",
+  ])("the undo refusal %s has its own plain sentence", (code) => {
+    const sentence = accountingMessage(Object.assign(new Error("x"), { code }));
+    expect(sentence).not.toBe(GENERIC_ERROR);
+    expect(sentence).not.toContain(code);
+    expect(sentence).not.toMatch(/\d{3,}/);
   });
 
   it("no sentence asks for a control the page no longer has", () => {

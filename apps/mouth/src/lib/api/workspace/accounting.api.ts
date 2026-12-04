@@ -139,15 +139,33 @@ export type DoneTodayAction =
   | "ignored"
   | "set_aside";
 
-/** One transfer handled today (GET /done-today). */
+/** One transfer handled on the day asked for (GET /done-today). */
 export interface DoneTodayItem {
   other_company?: { receiver: string; issuer: string } | null;
+  /** The log row of this entry, what an Undo names. Absent from an older backend. */
+  log_id?: number;
   txn_id: number;
   action: DoneTodayAction;
   /** WITA local time, ISO with a +08:00 offset. */
   done_at: string;
   txn_date: string;
   amount_idr: number;
+  description: string;
+  invoice_number: string | null;
+  client_name: string | null;
+}
+
+/** One cash receipt recorded on the day (GET /done-today, `cash_receipts`). It has no transfer. */
+export interface DoneTodayCash {
+  /** The confirmation to undo it by. */
+  log_id: number;
+  action: "cash_received";
+  /** WITA local time, ISO with a +08:00 offset. */
+  done_at: string;
+  /** The date of the receipt. */
+  txn_date: string;
+  amount_idr: number;
+  /** The reference typed with the receipt, else "". */
   description: string;
   invoice_number: string | null;
   client_name: string | null;
@@ -196,6 +214,8 @@ export interface DoneTodayResponse {
   };
   items: DoneTodayItem[];
   truncated: boolean;
+  /** Cash receipts of the day, newest first. Absent from an older backend. */
+  cash_receipts?: DoneTodayCash[];
 }
 
 /** One issuing company with its bank account and imported-statement coverage (GET /companies). */
@@ -563,10 +583,13 @@ export const accountingApi = {
     );
   },
 
-  /** What was confirmed, linked or ignored today (WITA); read-only. */
-  async getDoneToday(period?: AccountingPeriod): Promise<DoneTodayResponse> {
+  /** What was confirmed, linked, ignored or received in cash on a WITA day (today unless `day`, YYYY-MM-DD); read-only. */
+  async getDoneToday(
+    period?: AccountingPeriod,
+    day?: string,
+  ): Promise<DoneTodayResponse> {
     return api.get<DoneTodayResponse>(
-      `/api/crm/accounting/done-today${qs(periodQs(period))}`,
+      `/api/crm/accounting/done-today${qs({ ...periodQs(period), day })}`,
     );
   },
 
@@ -711,13 +734,18 @@ export const accountingApi = {
     );
   },
 
-  /** Take back a payment confirmed today (WITA): everything it recorded goes back. Sends no email. */
+  /**
+   * Take back a payment confirmed on any day: a transfer's newest confirmation (its bank
+   * transaction id) or one confirmation by its log id, a cash receipt's included. Sends no email.
+   */
   async undoConfirmation(
-    bankTxnId: number,
+    target: number | { logId: number },
   ): Promise<ReconciliationActionResponse> {
     return api.post<ReconciliationActionResponse>(
       "/api/crm/accounting/undo-confirmation",
-      { bank_txn_id: bankTxnId },
+      typeof target === "number"
+        ? { bank_txn_id: target }
+        : { log_id: target.logId },
     );
   },
 

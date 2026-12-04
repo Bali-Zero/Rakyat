@@ -36,7 +36,7 @@ _ACTION_OF_STATUS = {
 # closed transfer reads the same row; a linked one (no confirmation) falls back to the bank row.
 DONE_TODAY_SQL = f"""
 SELECT bt.id AS txn_id, bt.txn_date, bt.amount_idr, bt.description,
-       bt.reconciled_status, l.confirmed_at,
+       bt.reconciled_status, l.confirmed_at, l.id AS log_id,
        bs.account_number, i.id AS invoice_id, i.issuer_entity_key, i.invoice_number, c.full_name AS client_name
 FROM reconciliation_log l
 JOIN bank_transactions bt ON bt.id = l.bank_txn_id
@@ -59,10 +59,27 @@ WHERE l.confirmed_at >= $1 AND l.confirmed_at < $2
 ORDER BY l.confirmed_at DESC, bt.id DESC
 """
 
+# The cash receipts recorded in the window: a standing confirmation with no transfer, whose
+# cash-out row is a cash one. Client and invoice are read as the transfers' rows read them.
+CASH_RECEIPTS_SQL = f"""
+SELECT r.id AS log_id, r.confirmed_at, r.amount_applied_idr, wc.movement_date,
+       wc.description AS reference, i.invoice_number, c.full_name AS client_name
+FROM reconciliation_log r
+JOIN weekly_cashout wc ON wc.id = r.cashout_id AND wc.payment_method = 'cash'
+LEFT JOIN invoices i ON i.id = (r.invoice_ids->>0)::bigint
+LEFT JOIN practices p ON p.id = r.practice_id
+LEFT JOIN clients c ON c.id = p.client_id
+WHERE r.bank_txn_id IS NULL AND r.confirmed_at >= $1 AND r.confirmed_at < $2{{period}}
+  AND {STANDING_CONFIRMATION_SQL}
+ORDER BY r.confirmed_at DESC, r.id DESC
+LIMIT {CAP}
+"""
 
-def window_bounds(now: datetime) -> tuple[datetime, datetime]:
-    """[00:00, next 00:00) of NOW's WITA calendar date, as timezone-aware datetimes."""
-    day = now.astimezone(BUSINESS_TZ).date()
+
+def window_bounds(now: datetime, day: date | None = None) -> tuple[datetime, datetime]:
+    """[00:00, next 00:00) of the WITA calendar date DAY, else NOW's, as timezone-aware datetimes."""
+    if day is None:
+        day = now.astimezone(BUSINESS_TZ).date()
     start = datetime.combine(day, time.min, tzinfo=BUSINESS_TZ)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=BUSINESS_TZ)
     return start, end
@@ -81,6 +98,7 @@ def _item(row: Any, action: str) -> dict[str, Any]:
             }
     return {
         "other_company": other_company,
+        "log_id": int(row["log_id"]),
         "txn_id": int(row["txn_id"]),
         "action": action,
         "done_at": row["confirmed_at"].astimezone(BUSINESS_TZ).isoformat(timespec="seconds"),
@@ -92,13 +110,34 @@ def _item(row: Any, action: str) -> dict[str, Any]:
     }
 
 
+def _cash_item(row: Any) -> dict[str, Any]:
+    return {
+        "log_id": int(row["log_id"]),
+        "action": "cash_received",
+        "done_at": row["confirmed_at"].astimezone(BUSINESS_TZ).isoformat(timespec="seconds"),
+        "txn_date": str(row["movement_date"]),
+        "amount_idr": int(row["amount_applied_idr"]),
+        "description": row["reference"] or "",
+        "invoice_number": row["invoice_number"],
+        "client_name": row["client_name"],
+    }
+
+
 async def load_done_today(
-    conn: asyncpg.Connection, now: datetime, *, month: date | None = None, since: date | None = None
+    conn: asyncpg.Connection,
+    now: datetime,
+    *,
+    month: date | None = None,
+    since: date | None = None,
+    day: date | None = None,
 ) -> dict[str, Any]:
-    start, end = window_bounds(now)
+    start, end = window_bounds(now, day)
     params = [start, end]
     period = month_condition("bt.txn_date", month, params, since)
     rows = await conn.fetch(DONE_TODAY_SQL.format(period=period), *params)
+    cash_params = [start, end]
+    cash_period = month_condition("wc.movement_date", month, cash_params, since)
+    cash_rows = await conn.fetch(CASH_RECEIPTS_SQL.format(period=cash_period), *cash_params)
     counts = {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0}
     items = []
     for row in rows:
@@ -114,4 +153,5 @@ async def load_done_today(
         "counts": {**counts, "total": total},
         "items": items,
         "truncated": total > len(items),
+        "cash_receipts": [_cash_item(row) for row in cash_rows],
     }

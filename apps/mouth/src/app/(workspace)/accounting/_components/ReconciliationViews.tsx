@@ -1,6 +1,10 @@
 import { Loader2 } from "lucide-react";
 import type { DoneTodayResponse } from "@/lib/api/workspace/accounting.api";
-import type { DoneTodayStatus, DoneTodayUndo } from "./DoneTodaySection";
+import type {
+  DoneDayNav,
+  DoneTodayStatus,
+  DoneTodayUndo,
+} from "./DoneTodaySection";
 import { DoneTodayList } from "./DoneTodaySection";
 import { CalmArt, DayOneArt } from "./CcArt";
 import { CcGlyph, CC_PRIMARY, CC_SECONDARY } from "./CcGlyph";
@@ -27,6 +31,7 @@ export function ReconciliationBody({
   onShowDone,
   onUpload,
   undo,
+  dayNav,
 }: {
   view: CentreView;
   work: React.ReactNode;
@@ -42,6 +47,8 @@ export function ReconciliationBody({
   onShowDone: () => void;
   onUpload: () => void;
   undo?: DoneTodayUndo;
+  /** The day control of the Done tab; its list shows `done` for the day it names. */
+  dayNav?: DoneDayNav;
 }) {
   if (view === "work") return work;
   if (view === "agent") return agent;
@@ -135,6 +142,7 @@ export function ReconciliationBody({
           status={doneStatus}
           onRetry={onRetryDone}
           undo={undo}
+          dayNav={dayNav}
         />
         <div className="mt-6 border-t border-[var(--cc-hair)] pt-6">
           {linkedIgnored}

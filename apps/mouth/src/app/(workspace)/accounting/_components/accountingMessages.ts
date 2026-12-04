@@ -103,6 +103,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "Choose one payment to undo, not two. Reload the page and try again.",
   ],
   [/send month or since, not both/i, BY_CODE.bad_request],
+  [
+    /^Choose a day as YYYY-MM-DD\.$|^Choose today or an earlier day\.$/,
+    "That day can't be shown. Pick today or an earlier day.",
+  ],
   [/had a link reopened after this confirmation/i, BY_CODE.link_reopened_since],
   [/has moved on since this confirmation/i, BY_CODE.case_moved_on],
   [/before its undo could be recorded/i, BY_CODE.undo_not_recordable],
@@ -125,7 +129,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
   ],
   [
     /has confirmations: undo its confirmations first/i,
-    `Payments were confirmed on this transfer. Undo those first, then try again: today's are in Done today; an earlier day's can't be undone here. ${ASK_ZERO}`,
+    `Payments were confirmed on this transfer. Undo those first, then try again. They are in Done today: today's under Today, an earlier day's under its day.`,
   ],
   // confirm / link
   [

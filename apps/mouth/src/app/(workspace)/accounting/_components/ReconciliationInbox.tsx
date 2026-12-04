@@ -17,7 +17,12 @@ import {
 } from "@/lib/api/workspace/accounting.api";
 import { BankStatementUpload, BANK_FILE_INPUT_ID } from "./BankStatementUpload";
 import { CompanyStrip, useCompanies } from "./CompanyStrip";
-import { useDoneToday } from "./DoneTodaySection";
+import {
+  useDoneToday,
+  witaToday,
+  type DoneDayNav,
+  type DoneUndoRef,
+} from "./DoneTodaySection";
 import { AgentChannelView } from "./AgentChannelView";
 import { LinkedIgnoredSection } from "./LinkedIgnoredSection";
 import { useAgentChannel } from "./useAgentChannel";
@@ -148,6 +153,18 @@ export function ReconciliationInbox({
     unavailable,
     retry: retryDone,
   } = useDoneToday(doneVersion);
+  // The day the Done tab shows: null is today. An earlier day loads on its own, so the count on
+  // the tab and the calm screen keep reading today.
+  const [doneDay, setDoneDay] = useState<string | null>(null);
+  const earlierDone = useDoneToday(doneVersion, {
+    day: doneDay ?? undefined,
+    enabled: doneDay !== null,
+  });
+  const dayNav: DoneDayNav = {
+    day: doneDay,
+    today: done?.day ?? witaToday(),
+    onChange: setDoneDay,
+  };
   const bankDate = useBankDate();
   const companies = useCompanies();
   // The company whose transfers the page shows; null shows every company.
@@ -485,27 +502,35 @@ export function ReconciliationInbox({
     </p>
   );
 
-  // Owner rule (b): a confirmation of today taken back. Same lock and refresh as a reopen.
+  // A confirmation or a cash receipt of any day taken back (owner decision 2026-12-01): the
+  // service decides, the screen shows its refusal. Same lock and refresh as a reopen.
   const [undoError, setUndoError] = useState<{
-    txnId: number;
+    key: string;
     message: string;
   } | null>(null);
-  const undoConfirmation = (txnId: number) =>
+  const undoConfirmation = (ref: DoneUndoRef) =>
     lock.runWrite(async () => {
       setUndoError(null);
       try {
-        await accountingApi.undoConfirmation(txnId);
-        success("Confirmation undone");
+        await accountingApi.undoConfirmation(
+          ref.logId !== undefined ? { logId: ref.logId } : (ref.txnId as number),
+        );
+        success(
+          ref.key.startsWith("cash-")
+            ? "Cash receipt undone"
+            : "Confirmation undone",
+        );
         candidatesUntrue();
         refreshAfterWrite();
       } catch (err) {
         const detail = accountingMessage(err);
-        setUndoError({ txnId, message: detail });
+        setUndoError({ key: ref.key, message: detail });
         error(UNDO_FAILED, detail);
-        logger.error(`accounting undo failed txn=${txnId}`, {}, err as Error);
+        logger.error(`accounting undo failed ${ref.key}`, {}, err as Error);
       }
     });
 
+  const earlierShown = doneDay !== null && activeTab === "done";
   const linkedIgnored = (
     <LinkedIgnoredSection
       version={version}
@@ -585,7 +610,12 @@ export function ReconciliationInbox({
             }
           }}
           onConfirmed={() => afterWrite(opened.txn_id)}
-          onUndo={() => undoConfirmation(opened.txn_id)}
+          onUndo={() =>
+            undoConfirmation({
+              key: `txn-${opened.txn_id}`,
+              txnId: opened.txn_id,
+            })
+          }
           exclusive={async (write) => {
             if (
               !onScreen() ||
@@ -698,17 +728,20 @@ export function ReconciliationInbox({
         view={view}
         work={work}
         bankDate={bankDate}
-        done={done}
-        doneStatus={doneStatus}
+        done={earlierShown ? earlierDone.data : done}
+        doneStatus={earlierShown ? earlierDone.status : doneStatus}
         doneUnavailable={unavailable}
+        dayNav={dayNav}
         linkedIgnored={linkedIgnored}
         agent={agentView}
         onRetryInbox={() => void load()}
-        onRetryDone={() => void retryDone()}
+        onRetryDone={() =>
+          void (earlierShown ? earlierDone.retry() : retryDone())
+        }
         onShowDone={() => setSelectedTab("done")}
         onUpload={() => document.getElementById(BANK_FILE_INPUT_ID)?.click()}
         undo={{
-          onUndo: (id) => void undoConfirmation(id),
+          onUndo: (ref) => void undoConfirmation(ref),
           locked: lock.locked,
           error: undoError,
         }}

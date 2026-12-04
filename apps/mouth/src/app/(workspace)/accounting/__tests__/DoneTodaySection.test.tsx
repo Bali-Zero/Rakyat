@@ -638,7 +638,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     fireEvent.click(screen.getByTestId("done-today-undo-1"));
     fireEvent.click(screen.getByTestId("done-today-undo-confirm-1"));
     expect(u.onUndo).toHaveBeenCalledTimes(1);
-    expect(u.onUndo).toHaveBeenCalledWith(1);
+    expect(u.onUndo).toHaveBeenCalledWith({ key: "txn-1", txnId: 1 });
     expect(screen.queryByRole("group")).toBeNull();
   });
 
@@ -664,7 +664,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
         data={body([...items, item({ txn_id: 4, action: "confirmed" })])}
         status="ok"
         onRetry={vi.fn()}
-        undo={undo({ error: { txnId: 4, message: "confirmed before today" } })}
+        undo={undo({ error: { key: "txn-4", message: "confirmed before today" } })}
       />,
     );
     const alerts = screen.getAllByRole("alert");
