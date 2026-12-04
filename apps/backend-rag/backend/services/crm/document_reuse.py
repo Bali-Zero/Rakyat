@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import asyncpg
 
+from backend.app.core.config import settings
 from backend.app.deps.process_access import assignment_clause
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.card_documents import _is_closed, practice_card_state
+from backend.services.crm.service_cards import seeding_armed_for
 
 
 class DocumentReuseRefused(Exception):
@@ -35,6 +37,32 @@ def _changed() -> DocumentReuseRefused:
     return DocumentReuseRefused(
         "proposal_changed", "The proposal for this document has changed. Read the list again."
     )
+
+
+def _source_lateral(live: str, scope: str) -> str:
+    return f"""JOIN LATERAL (
+            SELECT q.id AS from_practice_id, qt.name AS from_service,
+                   s.uploaded_file_id AS document_id, d.file_name
+            FROM practice_case_members other
+            JOIN practices q ON q.id = other.practice_id
+            LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
+            JOIN practice_required_documents s ON s.practice_id = q.id
+            LEFT JOIN documents d ON d.id = s.uploaded_file_id
+            WHERE other.case_id = member.case_id AND q.id <> p.id
+              AND q.client_id = p.client_id
+              AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
+              AND s.document_type = r.document_type AND s.status = 'verified'
+              AND (s.uploaded_file_id IS NULL OR
+                   (d.id IS NOT NULL AND {live}
+                    AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)))
+              AND NOT EXISTS (
+                  SELECT 1 FROM practice_document_reuse_decisions decision
+                  WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
+                    AND decision.from_practice_id = q.id AND decision.state = 'declined'
+              ){scope}
+            ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
+            LIMIT 1
+        ) source ON true"""
 
 
 async def reuse_proposals_for_practice(
@@ -66,35 +94,75 @@ async def reuse_proposals_for_practice(
         JOIN service_card_documents card ON card.practice_type_id = p.practice_type_id
             AND card.document_type = r.document_type AND card.active
             AND card.reuse = 'client_file'
-        JOIN LATERAL (
-            SELECT q.id AS from_practice_id, qt.name AS from_service,
-                   s.uploaded_file_id AS document_id, d.file_name
-            FROM practice_case_members other
-            JOIN practices q ON q.id = other.practice_id
-            LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
-            JOIN practice_required_documents s ON s.practice_id = q.id
-            LEFT JOIN documents d ON d.id = s.uploaded_file_id
-            WHERE other.case_id = member.case_id AND q.id <> p.id
-              AND q.client_id = p.client_id
-              AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
-              AND s.document_type = r.document_type AND s.status = 'verified'
-              AND (s.uploaded_file_id IS NULL OR
-                   (d.id IS NOT NULL AND {live}
-                    AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)))
-              AND NOT EXISTS (
-                  SELECT 1 FROM practice_document_reuse_decisions decision
-                  WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
-                    AND decision.from_practice_id = q.id AND decision.state = 'declined'
-              ){scope}
-            ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
-            LIMIT 1
-        ) source ON true
+        {_source_lateral(live, scope)}
         WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
         ORDER BY r.id
         """,
         *params,
     )
     return {"available": True, "proposals": [dict(row) for row in rows]}
+
+
+async def reuse_proposals_to_confirm(
+    conn: asyncpg.Connection, owners: list[str] | None, *, limit: int
+) -> dict:
+    """Every proposal waiting for a decision on a practice the caller may open (Kita's header).
+
+    For each practice listed, its proposals are the ones ``reuse_proposals_for_practice`` returns
+    for it with the same ``owners``, in the same order; a practice whose client is deleted is not
+    listed. Open and armed are read by ``_is_closed`` and ``seeding_armed_for``, the two functions
+    ``practice_card_state`` uses, on each row. ``practices`` holds the first ``limit`` practices,
+    highest id first; ``total_proposals`` counts every proposal, listed or not.
+    """
+    if not (getattr(settings, "service_cards_seeding_codes", "") or "").strip():
+        return {"practices": [], "total_proposals": 0}
+    params: list = []
+    scope = assignment_clause(owners, params, "q.assigned_to")
+    receiving_scope = assignment_clause(owners, params, "p.assigned_to")
+    live = admin_document_not_deleted_clause("d")
+    rows = await conn.fetch(
+        f"""
+        SELECT p.id AS practice_id, p.status, pt.code, c.id AS client_id,
+               c.full_name AS client_name, pt.name AS service, r.id AS slot_id,
+               r.document_type, COALESCE(NULLIF(r.document_label, ''), r.document_type) AS label,
+               source.from_practice_id, source.from_service
+        FROM practices p
+        JOIN practice_case_members member ON member.practice_id = p.id
+        JOIN practice_required_documents r ON r.practice_id = p.id
+        JOIN service_card_documents card ON card.practice_type_id = p.practice_type_id
+            AND card.document_type = r.document_type AND card.active
+            AND card.reuse = 'client_file'
+        JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
+        JOIN practice_types pt ON pt.id = p.practice_type_id
+        JOIN service_cards sc ON sc.practice_type_id = p.practice_type_id AND sc.active
+        {_source_lateral(live, scope)}
+        WHERE r.status = 'pending' AND r.uploaded_file_id IS NULL{receiving_scope}
+        ORDER BY p.id DESC, r.id
+        """,
+        *params,
+    )
+    practices = []
+    by_id = {}
+    total = 0
+    for row in rows:
+        if _is_closed(row["status"]) or not seeding_armed_for(row["code"]):
+            continue
+        total += 1
+        practice_id = row["practice_id"]
+        if practice_id not in by_id:
+            practice = {
+                key: row[key] for key in ("practice_id", "client_id", "client_name", "service")
+            }
+            practice["proposals"] = []
+            by_id[practice_id] = practice
+            practices.append(practice)
+        by_id[practice_id]["proposals"].append(
+            {
+                key: row[key]
+                for key in ("slot_id", "document_type", "label", "from_practice_id", "from_service")
+            }
+        )
+    return {"practices": practices[:limit], "total_proposals": total}
 
 
 async def _proposal(
