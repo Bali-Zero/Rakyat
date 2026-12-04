@@ -1,13 +1,13 @@
 {
   "generator": "apps/mouth/scripts/visa-oracle/replay-no-path-doors.py",
   "pack": {
-    "file": "rulepack-prod-034.signed.json",
-    "sequence": 34,
-    "version": "2026.11.27"
+    "file": "rulepack-prod-035.signed.json",
+    "sequence": 35,
+    "version": "2026.12.4"
   },
-  "as_of": "2026-12-04 06:13:57.077321+00:00",
+  "as_of": "2026-12-04 11:40:40.402717+00:00",
   "age_55_birth_date": "1971-09-01",
-  "walk_corpus_fingerprint": "bb1705f628fe69d2a67f03f3984b50b24f5a6d1db7cb6e247ad4ab510009d53a",
+  "walk_corpus_fingerprint": "d2ef97151060f8149480cd3c65e1a6584e5cfbe2e3332deeebfbd089b99eadf7",
   "walks": [
     {
       "label": "offshore/business",
@@ -76,6 +76,14 @@
         "E33A_SPONSOR_NOT_GOVERNMENT"
       ],
       "missing_facts": [],
+      "doors": { "TOURISM": ["C1"], "SECOND_HOME": [], "AGE_55": [] }
+    },
+    {
+      "label": "offshore/other/volunteer",
+      "walk_fixture": "offshore_other_volunteer.json",
+      "state": "NEEDS_INPUT",
+      "no_path_reason_codes": [],
+      "missing_facts": ["family.sponsor_confirmed"],
       "doors": { "TOURISM": ["C1"], "SECOND_HOME": [], "AGE_55": [] }
     },
     {
