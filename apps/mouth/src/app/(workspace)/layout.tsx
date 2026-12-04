@@ -8,6 +8,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api";
 import type { GateStatus } from "@/lib/api";
 import GateScreen from "./GateScreen";
+import { WorkspaceShellSkeleton } from "./WorkspaceShellSkeleton";
 // useTeamStatus removed — PANOPTICON auto-clock-in from login (2026-04-14)
 import { logger } from "@/lib/logger";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
@@ -464,24 +465,18 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   }, [isMobileMenuOpen]);
 
   // Show loading state — also hold here until the gate decision is known so we
-  // never flash the workspace before clearance is determined (spec §5).
+  // never flash the workspace before clearance is determined (spec §5). The
+  // shell skeleton is shapes only: no links, labels, user data or children.
   if (isLoading || !gateChecked) {
     return (
       <main
         id="main-content"
         aria-busy="true"
         aria-live="polite"
-        className="bz-product-kita min-h-screen flex items-center justify-center"
+        className="bz-product-kita min-h-screen"
         style={{ background: "var(--bz-base, #0f1419)" }}
       >
-        <div className="flex flex-col items-center gap-4">
-          <div
-            className="w-10 h-10 border-2 border-[var(--bz-accent)] border-t-transparent rounded-full animate-spin"
-            role="status"
-            aria-label="Loading workspace"
-          />
-          <p className="text-sm text-[var(--bz-text-1)]">Loading…</p>
-        </div>
+        <WorkspaceShellSkeleton />
       </main>
     );
   }
