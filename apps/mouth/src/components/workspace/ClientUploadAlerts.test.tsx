@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClientUploadsToCheck } from "@/lib/api/crm/crm.api";
+import type {
+  ClientUploadsToCheck,
+  ReuseProposalsToConfirm,
+} from "@/lib/api/crm/crm.api";
 import { ClientUploadAlerts } from "./ClientUploadAlerts";
 
 const state = vi.hoisted(() => ({
@@ -14,6 +17,49 @@ const state = vi.hoisted(() => ({
 vi.mock("@/hooks/useClientUploadsToCheck", () => ({
   useClientUploadsToCheck: () => state,
 }));
+const proposalsState = vi.hoisted(() => ({
+  data: undefined as ReuseProposalsToConfirm | undefined,
+  isError: false,
+  isFetching: false,
+  refetch: vi.fn(),
+}));
+vi.mock("@/hooks/useReuseProposalsToConfirm", () => ({
+  useReuseProposalsToConfirm: () => proposalsState,
+}));
+const proposalsAnswer: ReuseProposalsToConfirm = {
+  total_proposals: 3,
+  practices: [
+    {
+      practice_id: 21,
+      client_id: 7,
+      client_name: "Zz Gamma",
+      service: "Zz Receiving",
+      proposals: [
+        {
+          slot_id: 5,
+          document_type: "zz_passport",
+          label: "Zz Passport",
+          from_practice_id: 20,
+          from_service: "Zz Source",
+        },
+        {
+          slot_id: 6,
+          document_type: "zz_photo",
+          label: "Zz Photo",
+          from_practice_id: 20,
+          from_service: null,
+        },
+        {
+          slot_id: 7,
+          document_type: "zz_form",
+          label: "Zz Form",
+          from_practice_id: 20,
+          from_service: null,
+        },
+      ],
+    },
+  ],
+};
 const answer: ClientUploadsToCheck = {
   total_slots: 3,
   practices: [
@@ -44,6 +90,10 @@ beforeEach(() => {
   state.isError = false;
   state.isFetching = false;
   state.refetch.mockReset();
+  proposalsState.data = undefined;
+  proposalsState.isError = false;
+  proposalsState.isFetching = false;
+  proposalsState.refetch.mockReset();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-04T12:00:00Z"));
 });
@@ -319,5 +369,162 @@ describe("client upload alerts", () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("link", { name: /Zz Alpha/ }));
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+  it("shows proposals alone with singular and plural names", () => {
+    state.data = { practices: [], total_slots: 0 };
+    proposalsState.data = { ...proposalsAnswer, total_proposals: 1 };
+    const { rerender } = render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: "1 paper proposed by Kita to check",
+    });
+    expect(trigger).toHaveClass("bg-[var(--bz-accent-warm)]");
+    expect(within(trigger).getAllByText("1 to check")).toHaveLength(2);
+    expect(screen.getByText("papers")).toHaveClass("hidden", "2xl:inline");
+    fireEvent.click(trigger);
+    expect(
+      screen.queryByRole("heading", { name: "Papers from clients" }),
+    ).toBeNull();
+    proposalsState.data = { ...proposalsAnswer, total_proposals: 2 };
+    rerender(<ClientUploadAlerts />);
+    expect(
+      screen.getByRole("button", {
+        name: "2 papers proposed by Kita to check",
+      }),
+    ).toBeInTheDocument();
+  });
+  it("sums counts and separates links into ordered sections", () => {
+    state.data = answer;
+    proposalsState.data = { ...proposalsAnswer, total_proposals: 2 };
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: "3 client papers and 2 papers proposed by Kita to check",
+    });
+    expect(within(trigger).getAllByText("5 to check")).toHaveLength(2);
+    expect(screen.getByRole("status")).toHaveTextContent(/^5 to check$/);
+    expect(
+      trigger.querySelector('span.absolute[aria-hidden="true"]'),
+    ).toHaveTextContent(/^5$/);
+    fireEvent.click(trigger);
+    const sections = screen.getAllByRole("region");
+    expect(sections).toHaveLength(2);
+    expect(sections[0]).toHaveAccessibleName("Papers from clients");
+    expect(sections[1]).toHaveAccessibleName("Proposed by Kita");
+    expect(
+      within(sections[0]).getByRole("link", { name: /Zz Alpha/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(sections[1]).getByRole("link", { name: /Zz Gamma/ }),
+    ).toBeInTheDocument();
+  });
+  it("links to the receiving practice and shows proposal details without a time", () => {
+    proposalsState.data = proposalsAnswer;
+    const { rerender } = render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: /proposed by Kita to check/,
+    });
+    fireEvent.click(trigger);
+    let link = screen.getByRole("link", { name: /Zz Gamma/ });
+    expect(link).toHaveAttribute("href", "/process/21");
+    expect(link).not.toHaveAttribute("href", "/process/20");
+    expect(link).toHaveTextContent(
+      "Zz Receiving · Zz Passport, Zz Photo +1 more",
+    );
+    expect(link.querySelector("span.shrink-0")?.textContent).toBe("→");
+    proposalsState.data = {
+      ...proposalsAnswer,
+      practices: [{ ...proposalsAnswer.practices[0], service: null }],
+    };
+    rerender(<ClientUploadAlerts />);
+    link = screen.getByRole("link", { name: /Zz Gamma/ });
+    expect(link).not.toHaveTextContent("·");
+    fireEvent.click(link);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+  it("shows overflow only when proposals are omitted", () => {
+    proposalsState.data = proposalsAnswer;
+    const { rerender } = render(<ClientUploadAlerts />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /proposed by Kita to check/ }),
+    );
+    expect(
+      screen.queryByText("Showing the 10 newest practices with proposals."),
+    ).toBeNull();
+    proposalsState.data = { ...proposalsAnswer, total_proposals: 4 };
+    rerender(<ClientUploadAlerts />);
+    expect(
+      screen.getByText("Showing the 10 newest practices with proposals."),
+    ).toBeInTheDocument();
+  });
+  it("retries only failed proposals and distinguishes stale data", () => {
+    state.data = answer;
+    proposalsState.isError = true;
+    const { rerender } = render(<ClientUploadAlerts />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "3 client papers to check" }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Cannot check Kita's proposals.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(proposalsState.refetch).toHaveBeenCalledOnce();
+    expect(state.refetch).not.toHaveBeenCalled();
+    proposalsState.data = proposalsAnswer;
+    proposalsState.isFetching = true;
+    rerender(<ClientUploadAlerts />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Proposals may be out of date.",
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  });
+  it("retries only uploads when proposals are counted", () => {
+    state.isError = true;
+    proposalsState.data = proposalsAnswer;
+    render(<ClientUploadAlerts />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "3 papers proposed by Kita to check",
+      }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Cannot check client uploads.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(state.refetch).toHaveBeenCalledOnce();
+    expect(proposalsState.refetch).not.toHaveBeenCalled();
+  });
+  it.each([
+    [false, "Proposals unavailable", "Kita proposals unavailable"],
+    [true, "Papers unavailable", "Papers to check unavailable"],
+  ])(
+    "shows a neutral failure when uploads failure is %s",
+    (uploadsFailed, text, name) => {
+      state.isError = uploadsFailed;
+      proposalsState.isError = true;
+      render(<ClientUploadAlerts />);
+      const trigger = screen.getByRole("button", { name });
+      expect(trigger.parentElement).toHaveClass("hidden", "xl:block");
+      expect(trigger.querySelector("span.absolute")).toBeNull();
+      const status = screen.getByRole("status");
+      expect(status).toHaveTextContent(text);
+      expect(status).toHaveClass("sr-only");
+      const visible = within(trigger)
+        .getAllByText(text)
+        .filter((node) => node !== status);
+      expect(visible).toHaveLength(1);
+      expect(visible[0]).toHaveAttribute("aria-hidden", "true");
+      expect(visible[0]).toHaveClass("hidden", "xl:inline");
+    },
+  );
+  it.each([
+    [99, "99+"],
+    [98, "99"],
+  ])("caps the combined badge for %i uploads", (uploads, badge) => {
+    state.data = { ...answer, total_slots: uploads };
+    proposalsState.data = { ...proposalsAnswer, total_proposals: 1 };
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", { name: /to check$/ });
+    expect(
+      trigger.querySelector('span.absolute[aria-hidden="true"]')?.textContent,
+    ).toBe(badge);
   });
 });
