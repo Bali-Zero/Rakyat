@@ -1,3 +1,5 @@
+import { parseWholeNumberInput } from "./whole-number-input";
+
 /**
  * Visa Oracle v2 — language-neutral interview registry.
  *
@@ -312,6 +314,7 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     },
     options: [
       { key: "A1", labelI18nKey: "q.current_status_code.opt.A1" },
+      { key: "B1", labelI18nKey: "q.current_status_code.opt.B1" },
       { key: "C1", labelI18nKey: "q.current_status_code.opt.C1" },
       { key: "C2", labelI18nKey: "q.current_status_code.opt.C2" },
       { key: "C6", labelI18nKey: "q.current_status_code.opt.C6" },
@@ -1804,6 +1807,10 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
       { key: "transit", labelI18nKey: "q.other_purpose.opt.transit" },
       { key: "medical", labelI18nKey: "q.other_purpose.opt.medical" },
       { key: "volunteer", labelI18nKey: "q.other_purpose.opt.volunteer" },
+      {
+        key: "permit_transition",
+        labelI18nKey: "q.other_purpose.opt.permit_transition",
+      },
       { key: "religious", labelI18nKey: "q.other_purpose.opt.religious" },
       { key: "arts_sport", labelI18nKey: "q.other_purpose.opt.arts_sport" },
       { key: "journalism", labelI18nKey: "q.other_purpose.opt.journalism" },
@@ -1832,6 +1839,33 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     { key: "overseas", labelI18nKey: "q.social_payment_source.opt.overseas" },
     { key: "unknown", labelI18nKey: "q.social.unknown" },
   ]),
+  bridge_destination: {
+    id: "bridge_destination",
+    i18nKey: "q.bridge_destination",
+    kind: "choice",
+    group: "details",
+    decisionMapping: {
+      kind: "FACT",
+      factPaths: ["intent.requested_product_code"],
+    },
+    options: STAY_PERMIT_CODES.map((key) => ({
+      key,
+      labelI18nKey: `q.stay_permit_code.opt.${key}`,
+    })),
+    notSure: { mode: "human-review", because: "no-fact-path" },
+  },
+  bridge_filing_receipt: {
+    id: "bridge_filing_receipt",
+    i18nKey: "q.bridge_filing_receipt",
+    kind: "branch",
+    group: "details",
+    decisionMapping: { kind: "HUMAN_CONTEXT" },
+    options: [
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "no", labelI18nKey: "q.boolean.no" },
+    ],
+    notSure: { mode: "human-review", because: "no-fact-path" },
+  },
   other_paid_activity: {
     id: "other_paid_activity",
     i18nKey: "q.other_paid_activity",
@@ -2005,6 +2039,28 @@ export function daysRemaining(
   if (expiryMs === null) return null;
   const msPerDay = 24 * 60 * 60 * 1000;
   return Math.round((expiryMs - localCalendarUtcMidnight(today)) / msPerDay);
+}
+
+export function transitionalPermitCheck(facts: OracleFacts, today: Date) {
+  if (
+    facts.in_indonesia !== "yes" ||
+    facts.application_channel !== "STATUS_BRIDGING" ||
+    facts.wants_onshore_conversion !== "yes"
+  )
+    return "bridge.check_location";
+  const eligibleOrigin =
+    (facts.holds_stay_permit === "yes" &&
+      STAY_PERMIT_CODES.some((code) => code === facts.stay_permit_code)) ||
+    (facts.holds_stay_permit === "no" && facts.current_status_code === "B1");
+  if (!eligibleOrigin) return "bridge.check_origin";
+  const remaining = daysRemaining(facts.permit_expiry, today);
+  if (remaining === null || remaining <= 3) return "bridge.check_expiry";
+  if (facts.bridge_filing_receipt !== "yes") return "bridge.check_receipt";
+  if (parseWholeNumberInput(facts.stay_days, 1, 60) === null)
+    return "bridge.check_duration";
+  if (!STAY_PERMIT_CODES.some((code) => code === facts.bridge_destination))
+    return "bridge.check_destination";
+  return null;
 }
 
 /** Which onshore lane the user is in, or null if not yet determinable

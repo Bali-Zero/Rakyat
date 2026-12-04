@@ -20,6 +20,7 @@ import {
   QUESTIONS,
   formatIsoDateForDisplay,
   questionPromptI18nKey,
+  transitionalPermitCheck,
   type OracleFacts,
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
@@ -957,6 +958,15 @@ export function OutcomeSheet({
   handoffSlot,
 }: OutcomeSheetProps) {
   const rows = answerRows(language, facts);
+  const bridgeCheck =
+    facts.category === "other" && facts.other_purpose === "permit_transition"
+      ? transitionalPermitCheck(
+          facts,
+          outcome.provenance === "ENGINE"
+            ? new Date(outcome.assessment.effectiveAtIso)
+            : new Date(),
+        )
+      : null;
   // Collapse repeated fallback copy only in this view. The adapter retains
   // every missing fact code for SHADOW parity; each editable row stays distinct.
   const fallbackMessages = new Set<string>();
@@ -1358,6 +1368,30 @@ export function OutcomeSheet({
         </section>
       )}
 
+      {facts.category === "other" &&
+        facts.other_purpose === "permit_transition" && (
+          <section
+            aria-label={translate(
+              language,
+              "q.other_purpose.opt.permit_transition",
+            )}
+          >
+            {bridgeCheck && <p>{translate(language, bridgeCheck)}</p>}
+            <p>{translate(language, "bridge.documents")}</p>
+            <ul className="oracle-source-list">
+              <li>
+                <a
+                  href="https://depok.imigrasi.go.id/direktorat-jenderal-imigrasi-berlakukan-bridging-visa/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {translate(language, "bridge.source")}{" "}
+                  <ExternalLink aria-hidden="true" size={14} />
+                </a>
+              </li>
+            </ul>
+          </section>
+        )}
       <EducationDocumentReview language={language} presentation={study} />
 
       {social && outcome.state !== "NO_SUPPORTED_PATH" && (

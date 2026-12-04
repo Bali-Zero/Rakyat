@@ -1304,6 +1304,14 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
   // question — asking it there would only add review volume for a fact no
   // rule on that path reads.
   if (category === "other") {
+    if (facts.other_purpose === "permit_transition") {
+      return [
+        "other_purpose",
+        "bridge_destination",
+        "bridge_filing_receipt",
+        "stay_days",
+      ];
+    }
     // A social visit has its own filing sponsor and institutional letter.
     // Neither answer supplies the signed pack's family.sponsor_confirmed fact.
     const social = facts.other_purpose === "volunteer";

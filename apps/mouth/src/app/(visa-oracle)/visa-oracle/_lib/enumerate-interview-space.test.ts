@@ -791,7 +791,7 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
   // A6-bis (mouth slice, PLAN-ratified, not yet merged) adds two more "Not sure" defaults and may
   // move this pinned literal — do not re-pin speculatively; re-measure and re-pin only when
   // A6-bis lands, by command (MANDATE-vo.md, row 4 "enumeration memo-space").
-  it("covers every campus, exchange and social activity option across the interview walks", () => {
+  it("covers every campus, exchange, social activity and transitional permit option", () => {
     // Slice A7-M (2026-09-22): `birth_date` joins `BRANCH_RELEVANT_FACT_KEYS`
     // with two representative values (adult, minor) — 252 → 254.
     // PR-M (2026-09-27): the retirement branch asks the E33F penjamin sibling
@@ -823,7 +823,22 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
         new Set(QUESTIONS[id].options.map((option) => option.key)),
       );
     }
-    expect(RENDERED.length).toBe(276);
+    expect(
+      REAL_SUBSET.walks.some((walk) => walk.facts.current_status_code === "B1"),
+    ).toBe(true);
+    expect(
+      new Set(
+        REAL_SUBSET.walks
+          .map((walk) => walk.facts.bridge_destination)
+          .filter(Boolean),
+      ),
+    ).toEqual(
+      new Set([
+        ...QUESTIONS.bridge_destination.options.map((option) => option.key),
+        "unsure",
+      ]),
+    );
+    expect(RENDERED.length).toBe(309);
   });
 
   it("guilt+innocence: every rendered walk's assessment_id is a valid v5 UUID", () => {

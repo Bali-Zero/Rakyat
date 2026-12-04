@@ -246,6 +246,15 @@ describe("every business_activity and other_purpose option is some walk's answer
       "other_purpose",
       (o) => o.category === "other" && o.other_paid_activity === "no",
     );
+    const bridge = runWalk({
+      category: "other",
+      other_purpose: "permit_transition",
+      bridge_destination: "E23",
+      bridge_filing_receipt: "yes",
+    });
+    expect(bridge.asked).toContain("bridge_filing_receipt");
+    expect(bridge.asked).not.toContain("other_paid_activity");
+    seen.add(bridge.facts.other_purpose);
     expect(keys.filter((key) => !seen.has(key))).toEqual([]);
   });
 });
