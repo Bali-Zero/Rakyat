@@ -114,9 +114,13 @@ def passport_expiry(text: str) -> str | None:
         # A separate residence section ends a sequential passport column.
         # Grouped headings on the same OCR line introduce all columns together.
         block = re.split(r"(?im)\n[ \t]*residence information[ \t]*$", block, maxsplit=1)[0]
-        dates += re.findall(
-            r"(?im)^date of expiry[ \t:\-]*(?:\n(?:MALE|FEMALE)?[ \t]*)?(" + _DATE + r")\b", block
-        )
+        if re.match(r"[ \t]+residence information\b", block, re.I):
+            # In a three-column row, the sex value in the personal column
+            # anchors the following date in the passport column.
+            pattern = r"(?im)^date of expiry[ \t:\-]*\n[ \t]*(?:MALE|FEMALE)[ \t]+"
+        else:
+            pattern = r"(?im)^date of expiry[ \t:\-]*(?:\n[ \t]*)?"
+        dates += re.findall(pattern + "(" + _DATE + r")\b", block)
     return dates[0] if len(set(dates)) == 1 else None
 
 
@@ -187,6 +191,9 @@ def _name_tag(key: bytes, passport: str, name: str) -> str:
 
 def holder_proofs(service_key: str, name: str, passport: str) -> dict[str, str] | None:
     """Only per-request keyed proofs cross Pro -> Kita at routing time."""
+    if not passport.isascii():
+        return None
+    passport = re.sub(r"[\s./-]", "", passport.upper())
     if not _NUMBER.fullmatch(passport) or not 1 <= len(name.strip()) <= 200:
         return None
     nonce = secrets.token_hex(16)

@@ -349,6 +349,12 @@ async def _resolve_and_push_locked(
                 live = await crm_push.lookup_kitas_holder(
                     str(name or ""), str(passport or ""), service_key=crm_write_key
                 )
+                if live.get("state") == "unavailable":
+                    return crm_push.CrmPushResult(
+                        ok=False,
+                        status="holder_lookup_unavailable",
+                        detail="Kita lookup unavailable; retry delivery of this approved document",
+                    )
                 if (
                     live.get("state") != "exact"
                     or live != holder

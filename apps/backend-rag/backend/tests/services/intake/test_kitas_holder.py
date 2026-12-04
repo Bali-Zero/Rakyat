@@ -17,7 +17,7 @@ async def test_holder_pair_through_worker_input(monkeypatch, source, layout):
             "Informasi Izin Tinggal\nValid From Valid Until\nPersonal Information "
             "Passport (or other travel document) Information Residence Information\n"
             "Passport No. Address\nT12345678 SAMPLE STREET\nFull name Date of Issue\n"
-            "HOLDER EXAMPLE 01/01/2020 City\nDate of Expiry\n01/01/2030"
+            "HOLDER EXAMPLE 01/01/2020 City\nDate of Expiry\nMALE 01/01/2030 District"
         )
     elif layout == "inline":
         page = "Permit No: 2C11XY12345\nFull name: HOLDER EXAMPLE\nPassport Number: T12345678\nValid Until: 2028-03-12"
@@ -281,14 +281,17 @@ def test_sequential_residence_expiry_stays_out_of_passport_field():
 
 async def test_actual_lookup_request_carries_only_keyed_proofs(monkeypatch):
     import json
+    import secrets
 
     import httpx
 
     from backend.services.intake import crm_push
 
+    service_key = secrets.token_hex(32)
+
     def observe(request):
         assert request.url.path == "/api/crm/clients/resolve-kitas-holder"
-        assert request.headers["X-CRM-Write-Key"] == "synthetic-service-key"
+        assert request.headers["X-CRM-Write-Key"] == service_key
         assert set(json.loads(request.content)) == {"nonce", "passport_tag", "holder_tag"}
         assert b"Holder" not in request.content and b"T12345678" not in request.content
         return httpx.Response(200, json={"state": "not_found"})
@@ -296,6 +299,25 @@ async def test_actual_lookup_request_carries_only_keyed_proofs(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.MockTransport(observe)) as client:
         monkeypatch.setattr(crm_push, "_get_client", lambda: client)
         result = await crm_push.lookup_kitas_holder(
-            "Holder Example", "T12345678", service_key="synthetic-service-key"
+            "Holder Example", "T12345678", service_key=service_key
         )
     assert result == {"state": "not_found"}
+
+
+def test_grouped_residence_only_date_cannot_supply_passport_expiry():
+    from backend.services.intake.kitas_holder import passport_expiry
+
+    headers = (
+        "Informasi Izin Tinggal\nPersonal Information "
+        "Passport (or other travel document) Information Residence Information\n"
+    )
+    assert passport_expiry(headers + "Date of Expiry\n01/01/2030") is None
+    assert passport_expiry(headers + "Date of Expiry\nFEMALE 01/01/2030 District") == "01/01/2030"
+
+
+def test_reviewed_passport_formatting_compares_the_same_identity(monkeypatch):
+    from backend.services.intake import kitas_holder
+
+    monkeypatch.setattr(kitas_holder.secrets, "token_hex", lambda _: "0" * 32)
+    reference = kitas_holder.holder_proofs("synthetic", "Holder Example", "T12345678")
+    assert kitas_holder.holder_proofs("synthetic", "Holder Example", "t12-34 5678") == reference

@@ -19,3 +19,16 @@ target. Delivery revalidates the identity and uses the existing upload checks.
 Rollout covers new extractions. Historical proposals retain their original evidence
 until explicitly reprocessed. Verify the worker version on Pro as well as the Fly
 API before evaluating a new arrival.
+
+A signed-off local document can have a pending Fly delivery. The audit status
+`holder_lookup_unavailable` means the lookup failed during delivery. After Fly
+recovers, an authorized operator can retry the delivery leg with
+`crm_delivery.deliver_committed_to_crm` on Pro, passing the original queue ID,
+approved commit plan and commit result, including the original idempotency key
+and local document ID. The service checks for an existing Drive link and
+revalidates the holder and local UUID before uploading. The audit records the
+outcome. A changed identity instead produces `identity_unresolved` and requires
+reconciliation before delivery.
+
+On a mixed portal and card PDF, a portal page with blank permit validity can leave
+the permit expiry empty. A reviewer can verify the date on the issued card.
