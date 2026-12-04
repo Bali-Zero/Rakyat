@@ -155,9 +155,10 @@ export function Header({
 
         <div className="flex-1 md:hidden" />
 
-        {/* Date chip */}
+        {/* Date chip, from lg: below it the row needs its room for the pills
+            (on a 768 px window the date used to wrap onto two lines). */}
         <span
-          className="hidden sm:block text-[11px]"
+          className="hidden lg:block text-[11px]"
           style={{ color: "var(--bz-text-2)" }}
         >
           {formatDate()}

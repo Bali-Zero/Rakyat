@@ -30,6 +30,8 @@ describe("useClientUploadsToCheck", () => {
     expect(options?.refetchOnWindowFocus).toBe("always");
     expect(options?.gcTime).toBe(0);
     expect(options?.retry).toBe(false);
+    expect(options?.staleTime).toBe(15_000);
+    expect(options?.refetchOnMount).toBe(true);
     unmount();
     client.clear();
   });

@@ -48,7 +48,7 @@ export function ClientUploadAlerts() {
     <div
       ref={root}
       className={
-        count ? "relative shrink-0" : "relative hidden shrink-0 sm:block"
+        count ? "relative shrink-0" : "relative hidden shrink-0 xl:block"
       }
     >
       <button
@@ -64,8 +64,8 @@ export function ClientUploadAlerts() {
         onClick={() => setOpen(!open)}
         className={
           count
-            ? "relative flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-copper-text)] bg-[var(--bz-accent-warm)] px-1.5 text-sm font-semibold text-[var(--bz-on-warm)] focus-ring sm:px-3"
-            : "relative flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-border)] px-1.5 text-sm text-[var(--tx-secondary)] focus-ring sm:px-3"
+            ? "relative flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-copper-text)] bg-[var(--bz-accent-warm)] px-1.5 text-sm font-semibold text-[var(--bz-on-warm)] focus-ring xl:px-3"
+            : "relative flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-border)] px-1.5 text-sm text-[var(--tx-secondary)] focus-ring xl:px-3"
         }
       >
         <FileUp
@@ -77,13 +77,14 @@ export function ClientUploadAlerts() {
               : undefined
           }
         />
-        {/* Below sm the header row has no room for a second pill: the count
-            rides on the icon, as on the bell, the words stay for screen readers,
-            and a failed read shows nothing there. */}
+        {/* Below xl, inside the workspace shell, the header row has no room
+            for a second full pill: the count rides on the icon, as on the
+            bell, the words stay for screen readers, and a failed read shows
+            nothing there. */}
         {count > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -top-1 -right-1 flex h-[16px] min-w-[16px] items-center justify-center rounded-full border border-[var(--bz-copper-text)] bg-[var(--bz-base)] px-1 text-[9px] font-[650] tabular-nums text-[var(--bz-copper-text)] sm:hidden"
+            className="absolute -top-1 -right-1 flex h-[16px] min-w-[16px] items-center justify-center rounded-full border border-[var(--bz-copper-text)] bg-[var(--bz-base)] px-1 text-[9px] font-[650] tabular-nums text-[var(--bz-copper-text)] xl:hidden"
           >
             {count > 99 ? "99+" : count}
           </span>
@@ -91,11 +92,11 @@ export function ClientUploadAlerts() {
         <span
           role="status"
           aria-live="polite"
-          className="sr-only sm:not-sr-only"
+          className="sr-only xl:not-sr-only"
         >
           {count ? `${count} to check` : "Uploads unavailable"}
         </span>
-        {count > 0 && <span className="hidden lg:inline">client papers</span>}
+        {count > 0 && <span className="hidden 2xl:inline">client papers</span>}
       </button>
       {open && (
         <div

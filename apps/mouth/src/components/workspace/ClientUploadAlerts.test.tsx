@@ -128,6 +128,10 @@ describe("client upload alerts", () => {
     ["2026-12-03T12:00:01Z", "23 h ago"],
     ["2026-12-03T12:00:00Z", "1 d ago"],
     ["2026-12-04T11:30:00+00:00", "30 min ago"],
+    ["2026-12-04T11:59:01Z", "just now"],
+    ["2026-12-04T11:59:00Z", "1 min ago"],
+    ["2026-12-04T11:00:01Z", "59 min ago"],
+    ["2026-12-04T11:00:00Z", "1 h ago"],
   ])("formats relative time %s", (date, expected) => {
     state.data = {
       ...answer,
@@ -180,33 +184,46 @@ describe("client upload alerts", () => {
       "Uploads may be out of date.",
     );
   });
-  it("rides the count on the icon below sm and keeps the words for readers", () => {
+  it("rides the count on the icon below xl and keeps the words for readers", () => {
     state.data = { ...answer, total_slots: 120 };
     render(<ClientUploadAlerts />);
     const trigger = screen.getByRole("button", {
       name: "120 client papers to check",
     });
-    expect(trigger).toHaveClass("relative", "px-1.5", "sm:px-3");
+    expect(trigger).toHaveClass("relative", "px-1.5", "xl:px-3");
     expect(trigger.parentElement).toHaveClass("relative", "shrink-0");
     expect(trigger.parentElement).not.toHaveClass("hidden");
     const badge = trigger.querySelector('[aria-hidden="true"]:not(svg)');
     expect(badge).toHaveTextContent(/^99\+$/);
-    expect(badge).toHaveClass("absolute", "sm:hidden");
+    expect(badge).toHaveClass("absolute", "xl:hidden");
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/^120 to check$/);
-    expect(status).toHaveClass("sr-only", "sm:not-sr-only");
+    expect(status).toHaveClass("sr-only", "xl:not-sr-only");
     expect(screen.getByText("client papers")).toHaveClass(
       "hidden",
-      "lg:inline",
+      "2xl:inline",
     );
   });
-  it("shows nothing below sm when the read failed", () => {
+  it.each([
+    [1, "1"],
+    [99, "99"],
+    [100, "99+"],
+  ])("puts %i on the badge as %s", (total, badge) => {
+    state.data = { ...answer, total_slots: total };
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", { name: /to check$/ });
+    expect(
+      trigger.querySelector('[aria-hidden="true"]:not(svg)'),
+    ).toHaveTextContent(new RegExp(`^${badge.replace("+", "\\+")}$`));
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+  });
+  it("shows nothing below xl when the read failed", () => {
     state.isError = true;
     render(<ClientUploadAlerts />);
     const trigger = screen.getByRole("button", {
       name: "Client uploads unavailable",
     });
-    expect(trigger.parentElement).toHaveClass("hidden", "sm:block");
+    expect(trigger.parentElement).toHaveClass("hidden", "xl:block");
     expect(trigger.querySelector('[aria-hidden="true"]:not(svg)')).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent(
       /^Uploads unavailable$/,
