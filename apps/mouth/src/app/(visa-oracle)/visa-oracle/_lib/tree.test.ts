@@ -66,10 +66,11 @@ describe("tree.ts — interview decision boundary", () => {
     }
   });
 
-  it("uses only the verified current-status values read by the production pack", () => {
+  it("offers the verified current permit codes, including the B1 visa-on-arrival origin", () => {
     expect(QUESTIONS.current_status_code.options.map(({ key }) => key)).toEqual(
       [
         "A1",
+        "B1",
         "C1",
         "C2",
         "C6",
@@ -352,7 +353,7 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
     ).toEqual([]);
     expect(
       entries.filter(([, q]) => q.notSure?.mode === "human-review"),
-    ).toHaveLength(45);
+    ).toHaveLength(47);
     expect(
       entries.filter(([, q]) => q.notSure?.mode === "conservative"),
     ).toHaveLength(11);

@@ -36,6 +36,7 @@ const en = {
     "Enter the exact printed code. Use Not sure rather than translating a permit name.",
   "q.current_status_code.label": "Current permit code",
   "q.current_status_code.opt.A1": "A1",
+  "q.current_status_code.opt.B1": "B1 — tourist visa on arrival (VOA or e-VOA)",
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
@@ -739,6 +740,27 @@ const en = {
   "q.other_purpose.opt.journalism": "Journalism or media",
   "q.other_purpose.opt.crew": "Transport crew",
   "q.other_purpose.opt.other": "Something not listed",
+  "q.other_purpose.opt.permit_transition":
+    "Stay in Indonesia while a new stay permit is processed",
+  "q.bridge_destination":
+    "Which new stay permit code is on your application receipt?",
+  "q.bridge_filing_receipt":
+    "Do you have receipts showing you applied and paid for the transitional permit at least three days before your current permit expires?",
+  "bridge.documents":
+    "Keep your current permit, the new permit application receipt and dated proof of filing and payment for the transitional permit. Immigration issues it from within Indonesia for up to 60 days. It ends if you leave. Ask Immigration to check your dates and status before relying on it.",
+  "bridge.source": "Immigration guidance for transitional stay permits",
+  "bridge.check_location":
+    "Check the application channel with Immigration. A transitional stay permit is available only from within Indonesia.",
+  "bridge.check_origin":
+    "Ask Immigration to verify your current permit and its origin. Buying a visitor visa online does not establish that it was a visa on arrival.",
+  "bridge.check_expiry":
+    "Ask Immigration to check your expiry and receipt dates today. An application or an unpaid receipt alone does not confirm lawful stay.",
+  "bridge.check_receipt":
+    "Have Immigration check the dated receipts for both the application and the payment before you rely on a transitional stay.",
+  "bridge.check_duration":
+    "Tell Immigration how long you need to stay. The transitional permit covers up to 60 days and cannot be extended.",
+  "bridge.check_destination":
+    "Find the new stay permit code on your application receipt so Immigration can verify the destination.",
   "why.other_purpose":
     "Transit can be assessed here. Humanitarian and volunteer activities have a document check. A Bali Zero advisor can review activities that need an individual assessment.",
   "q.other_paid_activity": "Will any part of this activity be paid?",
@@ -1221,6 +1243,8 @@ const id: Record<Keys, string> = {
     "Masukkan kode yang tercetak persis. Pilih Tidak yakin daripada menerjemahkan nama izin.",
   "q.current_status_code.label": "Kode izin saat ini",
   "q.current_status_code.opt.A1": "A1",
+  "q.current_status_code.opt.B1":
+    "B1 — visa kunjungan saat kedatangan untuk wisata (VOA atau e-VOA)",
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
@@ -1927,6 +1951,27 @@ const id: Record<Keys, string> = {
   "q.other_purpose.opt.journalism": "Jurnalistik atau media",
   "q.other_purpose.opt.crew": "Awak transportasi",
   "q.other_purpose.opt.other": "Hal lain yang tidak tercantum",
+  "q.other_purpose.opt.permit_transition":
+    "Tetap di Indonesia selama permohonan izin tinggal baru diproses",
+  "q.bridge_destination":
+    "Kode izin tinggal baru apa yang tercantum pada tanda terima permohonan Anda?",
+  "q.bridge_filing_receipt":
+    "Apakah Anda memiliki bukti bahwa permohonan dan pembayaran izin tinggal peralihan dilakukan paling lambat tiga hari sebelum izin tinggal Anda berakhir?",
+  "bridge.documents":
+    "Siapkan izin tinggal saat ini, tanda terima permohonan izin baru, serta bukti pengajuan dan pembayaran izin peralihan yang mencantumkan tanggal. Imigrasi menerbitkannya dari dalam Indonesia untuk paling lama 60 hari. Izin berakhir jika Anda keluar dari Indonesia. Mintalah Imigrasi memeriksa tanggal dan status Anda sebelum mengandalkan izin ini.",
+  "bridge.source": "Panduan Imigrasi tentang izin tinggal peralihan",
+  "bridge.check_location":
+    "Periksa jalur permohonan dengan Imigrasi. Izin tinggal peralihan hanya dapat diajukan dari dalam wilayah Indonesia.",
+  "bridge.check_origin":
+    "Minta Imigrasi memeriksa izin saat ini dan asal perolehannya. Pembelian visa kunjungan secara daring belum membuktikan bahwa visa tersebut adalah visa saat kedatangan.",
+  "bridge.check_expiry":
+    "Minta Imigrasi memeriksa tanggal berakhirnya izin dan tanggal tanda terima hari ini. Permohonan saja atau tagihan yang belum dibayar belum memastikan keabsahan izin tinggal.",
+  "bridge.check_receipt":
+    "Minta Imigrasi memeriksa tanda terima pengajuan dan pembayaran beserta tanggalnya sebelum mengandalkan izin tinggal peralihan.",
+  "bridge.check_duration":
+    "Sampaikan kepada Imigrasi berapa lama Anda perlu tinggal. Izin tinggal peralihan berlaku paling lama 60 hari dan tidak dapat diperpanjang.",
+  "bridge.check_destination":
+    "Cari kode izin tinggal baru pada tanda terima permohonan agar Imigrasi dapat memeriksa tujuan peralihan.",
   "why.other_purpose":
     "Transit dapat dinilai di sini. Untuk bantuan kemanusiaan dan kegiatan sukarela tersedia pemeriksaan dokumen. Konsultan Bali Zero dapat menilai kegiatan yang memerlukan pemeriksaan tersendiri.",
   "q.other_paid_activity": "Apakah ada bagian kegiatan ini yang dibayar?",
