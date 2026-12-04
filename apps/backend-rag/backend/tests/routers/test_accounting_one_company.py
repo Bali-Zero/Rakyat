@@ -50,7 +50,10 @@ OPEN_POOL = [_inv(11, None, STRANGER), _inv(12, DEFAULT, STRANGER), _inv(13, OTH
 RECORDED_POOL = [_inv(21, None), _inv(22, DEFAULT), _inv(23, OTHER)]
 
 
-def _txn(account: str | None) -> dict:
+BANK_LINE = "TRF FR Contoh Klien 12345678901"
+
+
+def _txn(account: str | None, description: str = BANK_LINE) -> dict:
     return {
         "id": 3,
         "txn_date": date(2026, 6, 25),
@@ -58,7 +61,7 @@ def _txn(account: str | None) -> dict:
         "direction": "credit",
         "reconciled_status": "unmatched",
         "account_number": account,
-        "description": "TRF Contoh Klien",
+        "description": description,
     }
 
 
@@ -169,10 +172,12 @@ def test_a_recorded_invoice_is_matched_on_its_whole_amount_not_on_a_zero_balance
     assert cand["reasons"][0] == "exact amount match"
 
 
-def _candidates(mock_db_pool, pool, *, account=None, txn=None) -> list[dict]:
+def _candidates(
+    mock_db_pool, pool, *, account=None, description=BANK_LINE, memory_rows=()
+) -> list[dict]:
     _pool, conn = mock_db_pool
-    conn.fetchrow = AsyncMock(return_value=txn or _txn(account or _account(DEFAULT)))
-    conn.fetch = AsyncMock(side_effect=[pool, [], []])
+    conn.fetchrow = AsyncMock(return_value=_txn(account or _account(DEFAULT), description))
+    conn.fetch = AsyncMock(side_effect=[pool, [], list(memory_rows)])
     resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
     assert resp.status_code == 200
     return resp.json()["candidates"]
@@ -221,3 +226,73 @@ def test_the_other_companys_invoice_never_changes_the_light_nor_the_suggestion(m
     assert resp.status_code == 200
     (item,) = resp.json()
     assert (item["light"], item["open_candidates"], item["suggestion"]) == ("red", 0, None)
+
+
+ALICE_LINE = "TRF FR Alice Example 12345678901"
+
+
+def _alice(invoice_id: int, issuer: str, client: str = "Alice Example", **over) -> dict:
+    return {**_inv(invoice_id, issuer, client), **over}
+
+
+def _ids(rows: list[dict]) -> list[int]:
+    return [c["invoice_id"] for c in rows]
+
+
+def test_the_exact_name_and_a_cut_last_word_are_promoted(mock_db_pool) -> None:
+    assert _ids(_candidates(mock_db_pool, [_alice(13, OTHER)], description=ALICE_LINE)) == [13]
+    cut = "TRF FR Alice Exa 12345678901"
+    assert _ids(_candidates(mock_db_pool, [_alice(13, OTHER)], description=cut)) == [13]
+
+
+@pytest.mark.parametrize(
+    "line", ["TRF FR Alice Ex 12345678901", "TRF FR Alice 12345678901", "TRF FR Exa Alice 12345678901"]
+)
+def test_a_cut_first_word_or_a_too_short_cut_is_not_promoted(mock_db_pool, line) -> None:
+    assert _candidates(mock_db_pool, [_alice(13, OTHER)], description=line) == []
+
+
+def test_a_near_name_is_not_promoted(mock_db_pool) -> None:
+    near = _alice(13, OTHER, "Alina Example")
+    assert _ids(_candidates(mock_db_pool, [_alice(12, DEFAULT), near], description=ALICE_LINE)) == [12]
+
+
+def test_payer_memory_pointing_to_another_client_is_not_promoted(mock_db_pool) -> None:
+    clara = _alice(13, OTHER, "Clara Sample", client_id=77)
+    memory = [
+        {"bank_txn_id": n, "description": ALICE_LINE, "client_id": 77} for n in (1, 2)
+    ]
+    rows = _candidates(
+        mock_db_pool, [_alice(12, DEFAULT), clara], description=ALICE_LINE, memory_rows=memory
+    )
+    assert _ids(rows) == [12]
+
+
+def test_an_invoice_number_of_another_client_in_the_memo_is_not_promoted(mock_db_pool) -> None:
+    clara = _alice(13, OTHER, "Clara Sample", invoice_number="INV-202606-00013")
+    line = ALICE_LINE + " INV-202606-00013"
+    assert _ids(_candidates(mock_db_pool, [_alice(12, DEFAULT), clara], description=line)) == [12]
+
+
+@pytest.mark.parametrize(("generated", "promoted"), [(datetime(2026, 4, 26), True), (datetime(2026, 4, 25), False)])
+def test_only_an_invoice_inside_the_sixty_day_window_is_promoted(
+    mock_db_pool, generated, promoted
+) -> None:
+    # The transfer is dated 2026-06-25: 60 days back is in, 61 days back is out.
+    old = _alice(13, OTHER, generated_at=generated)
+    rows = _candidates(mock_db_pool, [_alice(12, DEFAULT), old], description=ALICE_LINE)
+    assert _ids(rows) == ([13, 12] if promoted else [12])
+
+
+def test_at_most_three_are_promoted_and_the_own_strong_exact_stays(mock_db_pool) -> None:
+    others = [_alice(100 + n, OTHER) for n in range(20)]
+    rows = _candidates(mock_db_pool, [_alice(12, DEFAULT), *others], description=ALICE_LINE)
+    assert len(rows) == 4
+    assert [c.get("other_company", False) for c in rows] == [True, True, True, False]
+    assert rows[-1]["invoice_id"] == 12
+
+
+def test_the_own_list_gives_up_only_the_places_the_promoted_took(mock_db_pool) -> None:
+    own = [_alice(200 + n, DEFAULT, f"Own Client{n}", amount_idr=4_000_000) for n in range(25)]
+    rows = _candidates(mock_db_pool, [*own, _alice(13, OTHER)], description=ALICE_LINE)
+    assert len(rows) == 20 and rows[0]["invoice_id"] == 13

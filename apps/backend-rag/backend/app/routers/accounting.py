@@ -56,11 +56,11 @@ from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
 from backend.services.accounting.lights import YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
-    NAME_HINT_FLOOR,
     PAYER_LINE_CHARS,
     MatchCandidate,
     OpenInvoice,
     extract_payer_name,
+    payer_line_names_client,
     rank_candidates,
 )
 from backend.services.accounting.outgoing_justify import (
@@ -456,20 +456,24 @@ def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[O
     return [i for i in invoices if company_key_for_issuer(i.issuer_entity_key) == company_key]
 
 
+# Other companies' invoices promoted to the top of one transfer's list, at most.
+MAX_PROMOTED = 3
+
+
 def _other_company_candidates(
     invoices: list[OpenInvoice],
     company_key: str | None,
     *,
     remaining: int,
     tx: asyncpg.Record,
-    payer_memory: dict[str, int],
 ) -> list[dict[str, Any]]:
     """Open invoices of the OTHER companies that this transfer plainly pays (the top of the panel).
 
-    Added only when the matcher itself reads the amount as exact (or net of PPh23) AND the payer
-    name in the bank text supports the client's name (its own name rule, NAME_HINT_FLOOR). Never
-    the light's input and never the suggestion: those are read from the receiving company's own
-    invoices alone. The accountant's confirmation still asks the other-company question.
+    Added only when the matcher reads the amount as exact (or net of PPh23), the invoice is inside
+    the matcher's date window, AND the bank line's payer is the client's name word for word
+    (payer_line_names_client: no fuzzy score, payer memory or invoice number). At most
+    MAX_PROMOTED. Never the light's input and never the suggestion: those are read from the
+    receiving company's own invoices alone. Confirm still asks the other-company question.
     """
     if company_key is None:
         return []
@@ -484,14 +488,17 @@ def _other_company_candidates(
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
         open_invoices=list(others.values()),
-        payer_memory=payer_memory,
         limit=len(others),
     )
     items = []
     for c in ranked:
-        if c.amount_relation not in ("exact", "net") or c.name_score < NAME_HINT_FLOOR:
-            continue
         inv = others[c.invoice_id]
+        if (
+            c.amount_relation not in ("exact", "net")
+            or not c.in_window
+            or not payer_line_names_client(tx["description"] or "", inv.client_name)
+        ):
+            continue
         issuer = company_key_for_issuer(inv.issuer_entity_key)
         items.append(
             {
@@ -503,7 +510,7 @@ def _other_company_candidates(
                 "other_company": True,
             }
         )
-    return items
+    return items[:MAX_PROMOTED]
 
 
 def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
@@ -573,7 +580,7 @@ async def match_candidates(
             payer_memory=payer_memory,
         )
         other_company_first = _other_company_candidates(
-            open_pool, company_key, remaining=remaining, tx=tx, payer_memory=payer_memory
+            open_pool, company_key, remaining=remaining, tx=tx
         )
         recorded_candidates = rank_candidates(
             transfer_amount_idr=remaining,
@@ -601,8 +608,10 @@ async def match_candidates(
         return {
             "txn_id": txn_id,
             "transfer_amount_idr": remaining,
-            "candidates": [*other_company_first, *(_candidate_json(c) for c in candidates)][
-                :CANDIDATE_LIMIT
+            # The receiving company's own candidates keep CANDIDATE_LIMIT minus the promoted ones.
+            "candidates": [
+                *other_company_first,
+                *(_candidate_json(c) for c in candidates[: CANDIDATE_LIMIT - len(other_company_first)]),
             ],
             "recorded_candidates": recorded_json,
         }

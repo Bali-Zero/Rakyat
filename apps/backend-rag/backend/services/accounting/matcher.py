@@ -288,6 +288,30 @@ def is_permata_transfer(memo: str) -> bool:
     return any(pattern.match(memo or "") for pattern in _PERMATA_PATTERNS)
 
 
+def payer_line_names_client(description: str, client_name: str) -> bool:
+    """True when the bank line's payer names this client, word for word (the same name).
+
+    Every word of the client's name (two at least) is a whole word of the payer line; only the
+    payer line's LAST word may be cut short (a prefix of at least 3 letters), as the bank
+    truncates it. No fuzzy score, no payer memory, no invoice number: they propose, not prove.
+    """
+    payer_words = _words(extract_payer_name((description or "")[:PAYER_LINE_CHARS]))
+    client_words = _words(client_name or "")
+    if len(client_words) < 2 or not payer_words:
+        return False
+    free = list(payer_words)
+    cut = payer_words[-1] if len(payer_words[-1]) >= 3 else None
+    for word in client_words:
+        if word in free:
+            free.remove(word)
+        elif cut is not None and cut in free and word.startswith(cut) and len(cut) < len(word):
+            free.remove(cut)
+            cut = None
+        else:
+            return False
+    return True
+
+
 def _name_score(payer_memo: str, client_name: str) -> float:
     """0-100 fuzzy score between the bank memo and the client name."""
     if not payer_memo or not client_name:
