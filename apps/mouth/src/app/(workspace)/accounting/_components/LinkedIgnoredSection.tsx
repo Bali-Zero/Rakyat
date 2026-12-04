@@ -100,8 +100,14 @@ export function LinkedIgnoredSection({
   const ignoredCount = rows.filter(
     (row) => row.reconciled_status === "ignored",
   ).length;
+  const linkedCount = rows.length - ignoredCount;
   const titleId = useId();
-  const countId = useId();
+  const linkedId = useId();
+  const ignoredId = useId();
+  const describedBy =
+    [linkedCount > 0 ? linkedId : null, ignoredCount > 0 ? ignoredId : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   const reopen = (id: number, linked: boolean) =>
     exclusive(async () => {
@@ -174,19 +180,18 @@ export function LinkedIgnoredSection({
                   Reason: {r.ignore_note}
                 </p>
               )}
-          </div>
-          <div className="flex flex-wrap gap-2">
             {r.reconciled_status === "ignored" && setAsideLabel !== null && (
-              <Button
-                size="sm"
-                variant="outline"
+              <button
+                type="button"
                 disabled={locked}
                 onClick={() => moveToSetAside(r.id)}
-                className="h-auto min-h-9 max-w-full min-w-0 whitespace-normal py-1 text-left [overflow-wrap:anywhere]"
+                className="block max-w-full py-2 text-left text-xs text-[var(--bz-text-2)] underline underline-offset-4 disabled:opacity-50 [overflow-wrap:anywhere]"
               >
                 Set aside for {setAsideLabel}
-              </Button>
+              </button>
             )}
+          </div>
+          <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -212,28 +217,34 @@ export function LinkedIgnoredSection({
         type="button"
         aria-expanded={open}
         aria-labelledby={titleId}
-        aria-describedby={ignoredCount > 0 ? countId : undefined}
+        aria-describedby={describedBy}
         onClick={() => setOpen((cur) => !cur)}
-        className="flex w-full flex-wrap items-center justify-between gap-x-3 p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
+        className="flex w-full items-center justify-between gap-3 p-3 text-left text-sm font-medium hover:bg-[var(--bz-card-hover)]/30"
       >
-        <span id={titleId}>Linked and ignored</span>
-        {/* one group at the right, so the number and the chevron never part */}
-        <span className="ml-auto flex items-center gap-2">
-          {ignoredCount > 0 && (
-            <span
-              id={countId}
-              data-testid="ignored-count"
-              className="font-normal tabular-nums text-[var(--bz-text-2)]"
-            >
-              {`${ignoredCount} ignored`}
+        {/* the counts may drop under the title on a narrow panel; the chevron stays at the right */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+          <span id={titleId}>Linked and ignored</span>
+          {(linkedCount > 0 || ignoredCount > 0) && (
+            <span className="font-normal tabular-nums text-[var(--bz-text-2)]">
+              {linkedCount > 0 && (
+                <span id={linkedId} data-testid="linked-count">
+                  {`${linkedCount} linked`}
+                </span>
+              )}
+              {linkedCount > 0 && ignoredCount > 0 && ", "}
+              {ignoredCount > 0 && (
+                <span id={ignoredId} data-testid="ignored-count">
+                  {`${ignoredCount} ignored`}
+                </span>
+              )}
             </span>
           )}
-          <ChevronDown
-            aria-hidden="true"
-            data-testid="linked-ignored-chevron"
-            className={`h-4 w-4 shrink-0 text-[var(--bz-text-2)] transition-transform${open ? " rotate-180" : ""}`}
-          />
         </span>
+        <ChevronDown
+          aria-hidden="true"
+          data-testid="linked-ignored-chevron"
+          className={`h-4 w-4 shrink-0 text-[var(--bz-text-2)] transition-transform${open ? " rotate-180" : ""}`}
+        />
       </button>
       {movedTo !== null && (
         <p

@@ -499,7 +499,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("ROW LINKED")).toBeNull();
     expect(screen.queryByTestId("ignored-count")).toBeNull();
-    expect(button).not.toHaveAccessibleDescription();
+    expect(button).toHaveAccessibleDescription("1 linked");
     fireEvent.click(button);
     expect(await screen.findByText("ROW LINKED")).toBeInTheDocument();
     unmount();
@@ -546,7 +546,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
       const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
       const move = within(ignored).getByRole("button", { name: "Set aside for AGENT" });
-      expect(move.className).toContain("whitespace-normal");
+      expect(move.className).toContain("underline");
       expect(move.className).toContain("[overflow-wrap:anywhere]");
       fireEvent.click(move);
       await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
@@ -598,4 +598,113 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
     });
   });
 
+});
+
+describe("LinkedIgnoredSection: header counts both kinds", () => {
+  const ignoredRow = (id: number) =>
+    ({
+      ...(txn(id, `ROW IGNORED ${id}`) as object),
+      reconciled_status: "ignored",
+    }) as never;
+  const props = {
+    locked: false,
+    exclusive: vi.fn(),
+    onReopened: vi.fn(),
+    version: 0,
+  };
+  const header = () =>
+    screen.getByRole("button", { name: "Linked and ignored" });
+  const load = (linked: unknown[], ignored: unknown[]) =>
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored" ? ignored : linked) as never,
+    );
+
+  it("says both kinds, and the header description holds both", async () => {
+    load([txn(1, "A"), txn(2, "B")], [ignoredRow(3)]);
+    render(<LinkedIgnoredSection {...props} />);
+    expect(await screen.findByTestId("linked-count")).toHaveTextContent(
+      /^2 linked$/,
+    );
+    expect(screen.getByTestId("ignored-count")).toHaveTextContent(
+      /^1 ignored$/,
+    );
+    expect(header()).toHaveAccessibleDescription(/2 linked/);
+    expect(header()).toHaveAccessibleDescription(/1 ignored/);
+  });
+
+  it("with only ignored rows there is no linked count", async () => {
+    load([], [ignoredRow(3)]);
+    render(<LinkedIgnoredSection {...props} />);
+    expect(await screen.findByTestId("ignored-count")).toHaveTextContent(
+      "1 ignored",
+    );
+    expect(screen.queryByTestId("linked-count")).toBeNull();
+    expect(header()).toHaveAccessibleDescription("1 ignored");
+  });
+
+  it("with only linked rows there is no ignored count", async () => {
+    load([txn(1, "A")], []);
+    render(<LinkedIgnoredSection {...props} />);
+    expect(await screen.findByTestId("linked-count")).toHaveTextContent(
+      "1 linked",
+    );
+    expect(screen.queryByTestId("ignored-count")).toBeNull();
+    expect(header()).toHaveAccessibleDescription("1 linked");
+  });
+});
+
+describe("LinkedIgnoredSection: the set-aside control is quiet", () => {
+  const props = {
+    locked: false,
+    exclusive: async (fn: () => Promise<unknown>) => fn(),
+    onReopened: vi.fn(),
+  };
+  const ignored = () =>
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? [
+              {
+                ...(txn(3, "ROW IGNORED") as object),
+                reconciled_status: "ignored",
+                ignore_note: "refund",
+              },
+            ]
+          : []) as never,
+    );
+
+  it("sits on its own line after the reason, away from Undo, and still writes", async () => {
+    ignored();
+    api.setAsideTransaction.mockResolvedValue({} as never);
+    render(
+      <LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...props} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const row = await screen.findByTestId("linked-row-3");
+    const undo = within(row).getByRole("button", { name: "Undo" });
+    const move = within(row).getByRole("button", {
+      name: "Set aside for AGENT",
+    });
+    expect(undo.parentElement?.contains(move)).toBe(false);
+    const reason = within(row).getByTestId("ignore-reason");
+    expect(
+      reason.compareDocumentPosition(move) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(move);
+    await waitFor(() =>
+      expect(api.setAsideTransaction).toHaveBeenCalledWith(
+        3,
+        "Client of AGENT",
+      ),
+    );
+  });
+
+  it("with no label there is no set-aside control", async () => {
+    ignored();
+    render(<LinkedIgnoredSection version={0} {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    await screen.findByTestId("linked-row-3");
+    expect(screen.queryByRole("button", { name: /Set aside/ })).toBeNull();
+  });
 });
