@@ -345,6 +345,7 @@ async def test_local_delivery_resolves_uuid_under_owner_before_push(local_uuid):
         ("exact", PRACTICE_UUID, True),
         ("not_found", PRACTICE_UUID, False),
         ("exact", None, False),
+        ("exact", "00000000-0000-0000-0000-000000000001", False),
     ],
 )
 async def test_kitas_delivery_rechecks_both_namespaces_before_upload(
@@ -386,7 +387,7 @@ async def test_kitas_delivery_rechecks_both_namespaces_before_upload(
             bearer_token=None,
             crm_write_key="synthetic-key",
         )
-    live.assert_awaited_once_with("Holder Example", "T12345678")
+    live.assert_awaited_once_with("Holder Example", "T12345678", service_key="synthetic-key")
     if ok:
         assert push.await_args.kwargs["confirmed_kita_client_id"] == 98
     else:

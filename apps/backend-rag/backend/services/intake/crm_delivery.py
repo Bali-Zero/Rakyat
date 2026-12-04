@@ -346,7 +346,9 @@ async def _resolve_and_push_locked(
                 fields = payload.get("extracted_fields") or {}
                 name = _unwrap(fields.get("name"))
                 passport = _unwrap(fields.get("passport_no"))
-                live = await crm_push.lookup_kitas_holder(str(name or ""), str(passport or ""))
+                live = await crm_push.lookup_kitas_holder(
+                    str(name or ""), str(passport or ""), service_key=crm_write_key
+                )
                 if (
                     live.get("state") != "exact"
                     or live != holder

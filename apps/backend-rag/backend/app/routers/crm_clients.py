@@ -1453,19 +1453,24 @@ class ClientUpsertByPhone(BaseModel):
 
 
 class KitasHolderLookup(BaseModel):
-    name: str = Field(min_length=1, max_length=200, repr=False)
-    passport_no: str = Field(min_length=6, max_length=9, repr=False)
+    nonce: str = Field(pattern=r"^[0-9a-f]{32}$", repr=False)
+    passport_tag: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
+    holder_tag: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
 
 
 @router.post("/resolve-kitas-holder")
 async def resolve_kitas_holder(
     payload: KitasHolderLookup,
+    request: Request,
     actor: str = Depends(verify_crm_write_key),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict:
     from backend.services.intake.kitas_holder import canonical_match
 
-    return await canonical_match(db_pool, payload.name, payload.passport_no)
+    service_key = request.headers["X-CRM-Write-Key"].strip()  # validated by the dependency
+    return await canonical_match(
+        db_pool, service_key, payload.nonce, payload.passport_tag, payload.holder_tag
+    )
 
 
 @router.post("/upsert-by-phone")

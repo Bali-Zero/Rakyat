@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import re
+import secrets
 
 _NAME = re.compile(r"^(?:full name|name|nama lengkap|nama)(?=$|[\s:\-])[ \t:\-]*(.*)$", re.I)
 _PASSPORT = re.compile(
@@ -79,6 +82,25 @@ def labeled_holder(pages: list[str]) -> tuple[tuple[str, int] | None, tuple[str,
     return name, number
 
 
+def permit_expiry(text: str) -> str | None:
+    block = re.split(
+        r"personal information|passport \(or other travel document\) information",
+        text,
+        maxsplit=1,
+        flags=re.I,
+    )[0]
+    dates = re.findall(r"(?im)(?:^|[ \t])valid until[ \t:\-]*(" + _DATE + r")\b", block)
+    dates += re.findall(
+        r"(?im)^valid from[ \t:]*valid until[ \t:]*\n[ \t]*"
+        + _DATE
+        + r"[ \t]+("
+        + _DATE
+        + r")[ \t]*$",
+        block,
+    )
+    return dates[0] if len(set(dates)) == 1 else None
+
+
 def passport_expiry(text: str) -> str | None:
     dates = re.findall(
         r"(?im)^(?:passport (?:expiry(?: date)?|valid until)|(?:masa berlaku|berlaku sampai) pas+por[t]?)"
@@ -89,6 +111,9 @@ def passport_expiry(text: str) -> str | None:
         block = re.split(
             r"passport \(or other travel document\) information", text, maxsplit=1, flags=re.I
         )[1]
+        # A separate residence section ends a sequential passport column.
+        # Grouped headings on the same OCR line introduce all columns together.
+        block = re.split(r"(?im)\n[ \t]*residence information[ \t]*$", block, maxsplit=1)[0]
         dates += re.findall(
             r"(?im)^date of expiry[ \t:\-]*(?:\n(?:MALE|FEMALE)?[ \t]*)?(" + _DATE + r")\b", block
         )
@@ -148,23 +173,54 @@ def name_key(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
-async def canonical_match(conn, name: str, passport: str) -> dict:
-    """Look up one verified holder in Kita. Never create or update a record."""
+def _challenge_key(service_key: str, nonce: str) -> bytes:
+    return hmac.digest(
+        service_key.encode(), b"kita-kitas-holder-v1:" + nonce.encode("ascii"), "sha256"
+    )
+
+
+def _name_tag(key: bytes, passport: str, name: str) -> str:
+    return hmac.digest(
+        key, passport.encode("ascii") + b"\0" + name_key(name).encode(), "sha256"
+    ).hex()
+
+
+def holder_proofs(service_key: str, name: str, passport: str) -> dict[str, str] | None:
+    """Only per-request keyed proofs cross Pro -> Kita at routing time."""
     if not _NUMBER.fullmatch(passport) or not 1 <= len(name.strip()) <= 200:
-        return {"state": "invalid"}
+        return None
+    nonce = secrets.token_hex(16)
+    key = _challenge_key(service_key, nonce)
+    return {
+        "nonce": nonce,
+        "passport_tag": hashlib.sha256(passport.encode("ascii") + key).hexdigest(),
+        "holder_tag": _name_tag(key, passport, name),
+    }
+
+
+async def canonical_match(
+    conn, service_key: str, nonce: str, passport_tag: str, holder_tag: str
+) -> dict:
+    """Compare on Kita; the database receives only a one-request salt and digest."""
+    key = _challenge_key(service_key, nonce)
     rows = await conn.fetch(
         r"""SELECT id, uuid, full_name,
+            upper(regexp_replace(passport_number, '[\s./-]', '', 'g')) AS normalized_passport,
             custom_fields #>> '{identity_backfill,passport_number,verified}' AS verified
-            FROM clients WHERE deleted_at IS NULL
-              AND upper(regexp_replace(passport_number, '[\s./-]', '', 'g')) = $1 LIMIT 2""",
-        passport,
+            FROM clients WHERE deleted_at IS NULL AND passport_number IS NOT NULL
+              AND encode(sha256(convert_to(upper(regexp_replace(passport_number, '[\s./-]', '', 'g')), 'UTF8')
+                           || $1::bytea), 'hex') = $2 LIMIT 2""",
+        key,
+        passport_tag,
     )
     if not rows:
         return {"state": "not_found"}
     if len(rows) != 1:
         return {"state": "ambiguous"}
     row = rows[0]
-    if name_key(name) != name_key(row["full_name"] or ""):
+    if not hmac.compare_digest(
+        _name_tag(key, row["normalized_passport"], row["full_name"] or ""), holder_tag
+    ):
         return {"state": "name_conflict"}
     if row["verified"] not in (None, "true") or not row["uuid"]:
         return {"state": "unverified"}

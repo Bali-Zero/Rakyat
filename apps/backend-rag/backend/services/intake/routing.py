@@ -454,7 +454,7 @@ async def _match_person_strong(
         if norm:
             rows = await conn.fetch(
                 """
-                SELECT id, uuid, full_name,
+                SELECT id, full_name,
                        coalesce(
                            (custom_fields#>>'{identity_backfill,passport_number,verified}')::boolean,
                            true
@@ -470,7 +470,6 @@ async def _match_person_strong(
                     "table": "clients", "id": r["id"], "name": r["full_name"],
                     "method": "passport_number", "score": CONF_STRONG_EXACT,
                     "matched_value": norm, "id_verified": r["id_verified"],
-                    "client_uuid": str(r.get("uuid") or ""),
                 })
 
     kitas = (
@@ -996,6 +995,87 @@ def _classify_decision(
     }
 
 
+async def _corroborate_kitas_holder(conn, name, number, strong, decision, candidates, reason):
+    from backend.services.intake import crm_push, kitas_holder
+    from backend.services.intake.worker import TransientStageError
+
+    canonical = await crm_push.lookup_kitas_holder(name, number)
+    state = canonical["state"]
+    if state == "unavailable":
+        raise TransientStageError("canonical KITAS lookup unavailable")
+    if state == "not_found":
+        # No new evidence from Kita. Preserve the independent pre-existing route.
+        return decision, candidates, {**reason, "kita_holder": canonical}
+    if state != "exact":
+        return (
+            DECISION_AMBIGUOUS,
+            candidates,
+            {
+                "reason": "canonical holder evidence requires review",
+                "kita_holder": canonical,
+            },
+        )
+
+    # Resolve Fly's UUID in the LOCAL namespace. Also detect any other local row
+    # claiming the passport, even if the UUID row has a missing/older passport.
+    rows = await conn.fetch(
+        r"""SELECT id, full_name, uuid, passport_number,
+            coalesce((custom_fields #>> '{identity_backfill,passport_number,verified}')::boolean,true) AS id_verified
+            FROM clients WHERE deleted_at IS NULL AND (uuid=$2::uuid OR
+              upper(regexp_replace(passport_number,'[\s./-]','','g'))=$1) LIMIT 2""",
+        number,
+        canonical["uuid"],
+    )
+    if len(rows) == 1:
+        row = rows[0]
+        local_pp = _normalize_passport(row["passport_number"])
+        if (
+            str(row["uuid"]) == canonical["uuid"]
+            and kitas_holder.name_key(row["full_name"] or "") == kitas_holder.name_key(name)
+            and local_pp in (None, number)
+            and all(c["table"] == "clients" and c["id"] == row["id"] for c in strong)
+        ):
+            if local_pp == number:
+                hit = {
+                    "table": "clients",
+                    "id": row["id"],
+                    "name": row["full_name"],
+                    "method": "passport_number",
+                    "score": CONF_STRONG_EXACT,
+                    "matched_value": number,
+                    "id_verified": row["id_verified"],
+                }
+                decision, candidates, reason = _classify_decision([hit, *strong], [])
+            elif (
+                len(candidates) != 1
+                or candidates[0]["table"] != "clients"
+                or candidates[0]["id"] != row["id"]
+            ):
+                decision, candidates, reason = (
+                    DECISION_LINK_CANDIDATE,
+                    [
+                        {
+                            "table": "clients",
+                            "id": row["id"],
+                            "name": row["full_name"],
+                            "method": "canonical_holder_uuid",
+                            "score": CONF_STRONG_EXACT,
+                        }
+                    ],
+                    {"reason": "exact Kita holder, local passport missing; review required"},
+                )
+            return decision, candidates, {**reason, "kita_holder": canonical}
+    # Never hand a Fly primary key to a local writer.
+    return (
+        DECISION_LINK_CANDIDATE,
+        [],
+        {
+            "reason": "exact Kita holder; local identity needs reconciliation",
+            "kita_holder": canonical,
+        },
+    )
+
+
 async def resolve_entity(
     extracted_fields: dict[str, Any],
     doc_type: str | None,
@@ -1042,6 +1122,10 @@ async def resolve_entity(
     """
     dt = (doc_type or "").strip().lower()
 
+    kitas_pair = dt in {"kitas", "itas", "kitas_card"} and _field_value(
+        extracted_fields, "passport_no"
+    )
+
     async def _run(conn: asyncpg.Connection) -> dict[str, Any]:
         strong: list[dict[str, Any]] = []
         fuzzy: list[dict[str, Any]] = []
@@ -1060,7 +1144,17 @@ async def resolve_entity(
 
         # PERSON-side identifiers (passport/kitas/npwp).
         if not strong and (dt in _PERSON_DOC_TYPES or dt == "npwp" or dt == "unknown"):
-            strong += await _match_person_strong(conn, extracted_fields)
+            # First compute the previously available routes independently of the new pair.
+            identifiers = (
+                {
+                    k: v
+                    for k, v in extracted_fields.items()
+                    if k not in {"passport_no", "passport_number"}
+                }
+                if kitas_pair
+                else extracted_fields
+            )
+            strong += await _match_person_strong(conn, identifiers)
             if strong:
                 subject_kind = "person"
         elif strong and subject_kind == "company":
@@ -1199,31 +1293,18 @@ async def resolve_entity(
         decision, candidates, reason = _classify_decision(
             strong, fuzzy, phone, subject_name=subject_name
         )
-        if dt in {"kitas", "itas", "kitas_card"} and _field_value(extracted_fields, "passport_no"):
-            from backend.services.intake import crm_push, kitas_holder
-
-            holder_name = str(_field_value(extracted_fields, "name") or "")
-            number = _normalize_passport(_field_value(extracted_fields, "passport_no"))
-            canonical = await crm_push.lookup_kitas_holder(holder_name, number or "")
-            passport_hits = [c for c in strong if c["method"] == "passport_number"]
-            compatible = (
-                canonical["state"] == "exact"
-                and len(passport_hits) == 1
-                and len({(c["table"], c["id"]) for c in strong}) == 1
-                and passport_hits[0]["client_uuid"] == canonical["uuid"]
-                and kitas_holder.name_key(passport_hits[0]["name"] or "")
-                == kitas_holder.name_key(holder_name)
+        if kitas_pair:
+            decision, candidates, reason = await _corroborate_kitas_holder(
+                conn,
+                str(_field_value(extracted_fields, "name") or ""),
+                _normalize_passport(kitas_pair) or "",
+                strong,
+                decision,
+                candidates,
+                reason,
             )
-            if not compatible:
-                # A confirmed Fly id belongs to the remote CRM namespace. It can
-                # inform review, but must never be handed to the local writer.
-                if canonical["state"] == "exact":
-                    decision, candidates = DECISION_LINK_CANDIDATE, []
-                    reason = {"reason": "exact Kita holder; local identity needs reconciliation"}
-                else:
-                    decision = DECISION_AMBIGUOUS if candidates else DECISION_NO_MATCH
-                    reason = {"reason": "Kita holder pair not uniquely confirmed"}
-            reason = {**reason, "kita_holder": canonical}
+            if reason["kita_holder"]["state"] == "exact":
+                subject_kind = "person"
         if sender_is_internal:
             reason = {**reason, "sender_phone": SENDER_PHONE_INTERNAL_IGNORED}
         return {

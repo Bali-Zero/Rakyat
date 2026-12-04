@@ -29,7 +29,8 @@ INVARIANTS (06-fase5-hitl-writer-design + CLAUDE.md):
   * Atomic claim: UPDATE ... WHERE status='review_pending' RETURNING. Concurrent
     second claim → 409.
 
-PII: this data lives ONLY on the local Pro Postgres (Law 2 / UU-PDP).
+The review records live in Pro Postgres. During KITAS routing, Kita receives
+per-request keyed proofs for the holder comparison.
 """
 
 from __future__ import annotations

@@ -74,7 +74,9 @@ def _resolve_extraction_model() -> str:
 EXTRACTION_MODEL: str = _resolve_extraction_model()
 # Derived, not hardcoded: a constant reading "sea-lion" while the resolved model
 # is something else makes every metric carrying it a lie.
-EXTRACTION_MODEL_LABEL: str = "sea-lion" if "sea-lion" in EXTRACTION_MODEL.casefold() else EXTRACTION_MODEL
+EXTRACTION_MODEL_LABEL: str = (
+    "sea-lion" if "sea-lion" in EXTRACTION_MODEL.casefold() else EXTRACTION_MODEL
+)
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
 # A 27B q4 local model: 13-26s per single-page document warm (measured on pro,
@@ -220,9 +222,7 @@ DOC_TYPE_FIELDS: dict[str, list[_FieldSpec]] = {
     "kitas": [
         ("kitas_no", False, "KITAS permit number"),
         ("name", False, "full name of the holder"),
-        ("passport_no", False, "passport number of this permit holder"),
-        ("passport_expiry", False, "expiry of the holder’s passport only"),
-        ("expiry", False, "permit valid-until date only; null when blank, never the passport expiry"),
+        ("expiry", False, "expiry / valid-until date (prefer YYYY-MM-DD)"),
         ("sponsor", False, "sponsor (penjamin) name"),
     ],
     "visa": [
@@ -1374,19 +1374,11 @@ def _extract_kitas_label_fields(pages: list[str]) -> dict[str, dict[str, Any]]:
         _first_line_match(pages, r"^(?:nama|name)(?:\s*[:\-]\s*|\s+)(?!rekening\b)(.+)$"),
         person_name=True,
     )
-    # Portal pages display the permit validity above the personal/passport block.
-    # A blank permit date may coexist with a populated passport expiry below.
-    permit_pages = [
-        re.split(r"(?i)personal information", page, maxsplit=1)[0]
-        if kitas_holder.portal_page(page)
-        else page
-        for page in pages
-    ]
     _set_if_present(
         fields,
         "expiry",
         _first_line_match(
-            permit_pages,
+            pages,
             r"^(?:berlaku\s*(?:hingga|sampai)|valid\s*(?:until|thru|to)|expiry|expired)(?:\s*[:\-]\s*|\s+)(.+)$",
         ),
         date=True,
@@ -1396,14 +1388,6 @@ def _extract_kitas_label_fields(pages: list[str]) -> dict[str, dict[str, Any]]:
         "sponsor",
         _first_line_match(pages, r"^(?:penjamin|sponsor)(?:\s*[:\-]\s*|\s+)(.+)$"),
     )
-    name, number = kitas_holder.labeled_holder(pages)
-    _set_if_present(fields, "name", name, person_name=True)
-    _set_if_present(fields, "passport_no", number)
-    if name:
-        page = name[1]
-        expiry = kitas_holder.passport_expiry(pages[page - 1])
-        if expiry:
-            _set_if_present(fields, "passport_expiry", (expiry, page), date=True)
     return fields
 
 
@@ -1950,7 +1934,7 @@ def _extract_label_fields_if_routing_useful(
             return fields, "visa_labels"
     if doc_type == "kitas":
         fields = _extract_kitas_label_fields(pages)
-        if _has_any_value(fields, ("kitas_no", "name")) or any(kitas_holder.portal_page(p) for p in pages):
+        if _has_any_value(fields, ("kitas_no", "name")):
             return fields, "kitas_labels"
     if doc_type == "itap":
         fields = _extract_itap_label_fields(pages)
@@ -2074,7 +2058,60 @@ def _parse_response(text: str) -> dict[str, Any]:
 
 async def extract_fields(
     doc_type: str | None,
-    ocr_text_per_page: list[str],
+    ocr_text_per_page: list[str | dict[str, Any]],
+    *,
+    source_page: int | None = None,
+    generate_fn: GenerateFn | None = None,
+) -> dict[str, Any]:
+    """Augment the existing extraction with independently labeled KITAS evidence."""
+    result = await _extract_base_fields(
+        doc_type, ocr_text_per_page, source_page=source_page, generate_fn=generate_fn
+    )
+    if result["doc_type"] != "kitas":
+        return result
+    fields = result["fields"]
+    # Persisted classifier envelopes and older plain-text pages both occur here.
+    pages = [
+        p.get("text") or "" if isinstance(p, dict) else str(p or "")
+        for p in (ocr_text_per_page or [])
+    ]
+    name, number = kitas_holder.labeled_holder(pages)
+    empty = {"value": None, "confidence": 0.0, "source_page": None}
+    fields["passport_no"] = empty.copy()
+    fields["passport_expiry"] = empty.copy()
+    if name:
+        current_name = fields["name"].get("value")
+        if not current_name or kitas_holder.name_key(str(current_name)) == kitas_holder.name_key(
+            name[0]
+        ):
+            _set_if_present(fields, "name", name, person_name=True)
+            _set_if_present(fields, "passport_no", number)
+            expiry = kitas_holder.passport_expiry(pages[name[1] - 1])
+            if expiry:
+                _set_if_present(fields, "passport_expiry", (expiry, name[1]), date=True)
+    portal_pages = [
+        (page_no, page) for page_no, page in enumerate(pages, 1) if kitas_holder.portal_page(page)
+    ]
+    if portal_pages:
+        # Only explicit validity in the permit block can supply a portal's
+        # permit expiry. In particular a blank validity defeats a model guess.
+        explicit = [
+            (date, i) for i, page in portal_pages if (date := kitas_holder.permit_expiry(page))
+        ]
+        fields["expiry"] = empty.copy()
+        if len({date for date, _ in explicit}) == 1:
+            _set_if_present(fields, "expiry", explicit[0], date=True)
+    # The two optional passport fields do not change the existing stage metric.
+    result["any_low_confidence"] = any(
+        fields[key]["confidence"] < _LOW_CONFIDENCE_THRESHOLD
+        for key, _, _ in DOC_TYPE_FIELDS["kitas"]
+    )
+    return result
+
+
+async def _extract_base_fields(
+    doc_type: str | None,
+    ocr_text_per_page: list[str | dict[str, Any]],
     *,
     source_page: int | None = None,
     generate_fn: GenerateFn | None = None,
@@ -2192,10 +2229,6 @@ async def extract_fields(
             num_pages,
             allowed_source_pages=allowed_source_pages,
         )
-        if canonical == "kitas" and name in {"passport_no", "passport_expiry"}:
-            # These identifiers/dates require labeled evidence; the deterministic
-            # path above already handles every corroborated holder pair.
-            field = {"value": None, "confidence": 0.0, "source_page": None}
         fields[name] = field
         if alias is not None:
             field_aliases[name] = alias
@@ -2260,10 +2293,6 @@ async def extract_stage(job: dict, stage: str) -> dict:
     source_page = _read_upstream(job, "source_page")
     if isinstance(pages, str):
         pages = [pages]
-    if canonical_doc_type(doc_type) == "kitas" and isinstance(pages, list):
-        # The worker's persisted classify output contains per-page OCR envelopes.
-        # Read their text instead of stringifying the dict and losing line breaks.
-        pages = [p.get("text") or "" if isinstance(p, dict) else p for p in pages]
     result = await extract_fields(doc_type, pages or [], source_page=source_page)
     logger.info("extract: completed")
     return result

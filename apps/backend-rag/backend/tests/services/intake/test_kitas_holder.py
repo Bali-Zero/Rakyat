@@ -9,7 +9,7 @@ from backend.services.intake import extract
 @pytest.mark.parametrize("layout", ["lines", "inline", "portal"])
 async def test_holder_pair_through_worker_input(monkeypatch, source, layout):
     async def no_model(*args, **kwargs):
-        pytest.fail("labeled evidence should be deterministic")
+        return '{"expiry":{"value":"2028-03-12","source_page":1}}'
 
     monkeypatch.setattr(extract, "_ollama_generate", no_model)
     if layout == "portal":
@@ -108,79 +108,85 @@ async def test_noisy_portal_value_needs_agreeing_second_read(second, expected):
 async def test_canonical_lookup_requires_unique_verified_passport_and_full_name(rows, state):
     from unittest.mock import AsyncMock
 
-    from backend.services.intake.kitas_holder import canonical_match
+    from backend.services.intake.kitas_holder import canonical_match, holder_proofs
 
     conn = AsyncMock()
     conn.fetch.return_value = [
         {
             "id": i + 1,
+            "normalized_passport": "T12345678",
             "uuid": "550e8400-e29b-41d4-a716-446655440000",
             "full_name": "Someone Else" if r == "other" else "Holder Example",
             "verified": "false" if r == "unverified" else None,
         }
         for i, r in enumerate(rows)
     ]
-    result = await canonical_match(conn, " holder  example ", "T12345678")
+    proof = holder_proofs("test-service-auth", " holder  example ", "T12345678")
+    result = await canonical_match(conn, "test-service-auth", **proof)
     assert result["state"] == state
     assert ("id" in result) == (state == "exact")
     assert "deleted_at IS NULL" in conn.fetch.await_args.args[0]
 
 
 @pytest.mark.parametrize(
-    ("remote", "local_uuid", "local_name", "expected_decision"),
+    ("remote", "uuid", "local_pp", "decision"),
     [
-        ("exact", "abc", "HOLDER EXAMPLE", "AUTO_ATTACH"),
-        ("exact", "other", "HOLDER EXAMPLE", "LINK_CANDIDATE"),
-        ("exact", "abc", "DIFFERENT HOLDER", "LINK_CANDIDATE"),
-        ("unavailable", "abc", "HOLDER EXAMPLE", "AMBIGUOUS"),
-        ("not_found", "abc", "HOLDER EXAMPLE", "AMBIGUOUS"),
+        ("exact", "abc", "T12345678", "AUTO_ATTACH"),
+        ("exact", "other", "T12345678", "LINK_CANDIDATE"),
+        ("exact", "abc", None, "AUTO_ATTACH"),
+        ("exact", "abc", "M11111111", "LINK_CANDIDATE"),
+        ("not_found", "abc", "T12345678", "AUTO_ATTACH"),
+        ("ambiguous", "abc", None, "AMBIGUOUS"),
     ],
 )
-async def test_route_never_uses_a_fly_primary_key_as_a_local_id(
-    monkeypatch, remote, local_uuid, local_name, expected_decision
+async def test_canonical_result_preserves_independent_permit_match(
+    monkeypatch, remote, uuid, local_pp, decision
 ):
-    from unittest.mock import AsyncMock, MagicMock
+    from unittest.mock import AsyncMock
 
     from backend.services.intake import crm_push, routing
 
-    conn = MagicMock()
-    pool = MagicMock()
-    pool.acquire.return_value.__aenter__.return_value = conn
-    probe = AsyncMock(
-        return_value={"state": "exact", "uuid": "abc", "id": 198}
-        if remote == "exact"
-        else {"state": remote}
+    candidate = {"table": "clients", "id": 27, "method": "kitas_number", "score": 1.0}
+    local = AsyncMock()
+    local.fetch.return_value = [
+        {
+            "id": 27,
+            "uuid": uuid,
+            "passport_number": local_pp,
+            "full_name": "Holder Example",
+            "id_verified": True,
+        }
+    ]
+    reply = {"state": "exact", "uuid": "abc", "id": 198} if remote == "exact" else {"state": remote}
+    monkeypatch.setattr(crm_push, "lookup_kitas_holder", AsyncMock(return_value=reply))
+    status, candidates, reason = await routing._corroborate_kitas_holder(
+        local, "Holder Example", "T12345678", [candidate], "AUTO_ATTACH", [candidate], {}
     )
-    monkeypatch.setattr(crm_push, "lookup_kitas_holder", probe)
+    assert status == decision
+    assert reason["kita_holder"] == reply
+    assert all(c["id"] == 27 for c in candidates)
+    if remote == "exact" and status == "LINK_CANDIDATE":
+        assert not candidates
+        assert (
+            await routing._resolve_routing_target(
+                local, {"decision": status, "candidates": candidates}
+            )
+        )["client_id"] is None
+
+
+async def test_transient_canonical_failure_retries(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from backend.services.intake import crm_push, routing
+    from backend.services.intake.worker import TransientStageError
+
     monkeypatch.setattr(
-        routing,
-        "_match_person_strong",
-        AsyncMock(
-            return_value=[
-                {
-                    "id": 27,
-                    "client_uuid": local_uuid,
-                    "name": local_name,
-                    "table": "clients",
-                    "method": "passport_number",
-                    "id_verified": True,
-                    "score": 1.0,
-                    "matched_value": "T12345678",
-                }
-            ]
-        ),
+        crm_push, "lookup_kitas_holder", AsyncMock(return_value={"state": "unavailable"})
     )
-    entity = await routing.resolve_entity(
-        {"name": {"value": "HOLDER EXAMPLE"}, "passport_no": {"value": "T12345678"}}, "kitas", pool
-    )
-    assert entity["decision"] == expected_decision
-    assert entity["reason"]["kita_holder"]["state"] == remote
-    probe.assert_awaited_once_with("HOLDER EXAMPLE", "T12345678")
-    if remote == "exact" and expected_decision != "AUTO_ATTACH":
-        assert entity["reason"]["kita_holder"]["id"] == 198
-        assert (await routing._resolve_routing_target(conn, entity))["client_id"] is None
-    elif expected_decision == "AUTO_ATTACH":
-        assert entity["candidates"][0]["id"] == 27
+    with pytest.raises(TransientStageError):
+        await routing._corroborate_kitas_holder(
+            AsyncMock(), "Holder Example", "T12345678", [], "NO_MATCH", [], {}
+        )
 
 
 async def test_lookup_endpoint_checks_the_existing_service_credential(monkeypatch):
@@ -202,8 +208,17 @@ async def test_lookup_endpoint_checks_the_existing_service_credential(monkeypatc
     monkeypatch.setattr(settings, "wa_mirror_crm_write_key", "test-service-auth")
     client = TestClient(app)
     url = "/api/crm/clients/resolve-kitas-holder"
-    body = {"name": "Holder Example", "passport_no": "T12345678"}
+    from backend.services.intake.kitas_holder import holder_proofs
+
+    body = holder_proofs("test-service-auth", "Holder Example", "T12345678")
     assert client.post(url, json=body).status_code == 401
+    assert client.post(url, json=body, headers={"X-CRM-Write-Key": "wrong-key"}).status_code == 401
+    monkeypatch.setattr(settings, "wa_mirror_crm_write_enabled", False)
+    assert (
+        client.post(url, json=body, headers={"X-CRM-Write-Key": "test-service-auth"}).status_code
+        == 503
+    )
+    monkeypatch.setattr(settings, "wa_mirror_crm_write_enabled", True)
     pool.fetch.assert_not_awaited()
     ok = client.post(url, json=body, headers={"X-CRM-Write-Key": "test-service-auth"})
     assert ok.status_code == 200 and ok.json() == {"state": "not_found"}
@@ -218,3 +233,69 @@ async def test_distinct_expiries_on_issued_permit():
     fields = (await extract.extract_fields("kitas", [page]))["fields"]
     assert fields["expiry"]["value"] == "2028-09-12"
     assert fields["passport_expiry"]["value"] == "2030-08-12"
+
+
+@pytest.mark.parametrize(
+    ("permit_block", "expected"),
+    [
+        ("Valid From Valid Until\n01/01/2027 12/03/2028", "2028-03-12"),
+        ("Valid Until : 12/03/2028", "2028-03-12"),
+        ("Valid Until :", ""),
+    ],
+)
+async def test_portal_overlay_preserves_legacy_fields_and_grounds_validity(permit_block, expected):
+    async def legacy(*_):
+        return '{"name":{"value":"Holder Example"},"sponsor":{"value":"Synthetic Sponsor"},"kitas_no":{"value":"FAKE123"},"expiry":{"value":"2030-01-01"}}'
+
+    page = (
+        "Informasi Izin Tinggal\n" + permit_block + "\nPersonal Information\n"
+        "Passport (or other travel document) Information\nDate of Expiry 01/01/2030"
+    )
+    out = await extract.extract_fields("kitas", [page], generate_fn=legacy)
+    f = out["fields"]
+    assert (f["expiry"]["value"] or "") == expected
+    assert f["kitas_no"]["value"] == "FAKE123" and f["sponsor"]["value"] == "Synthetic Sponsor"
+    assert f["name"]["value"] == "Holder Example" and f["passport_no"]["value"] is None
+
+
+def test_request_proofs_are_per_request_and_contain_no_input_fields():
+    from backend.services.intake.kitas_holder import holder_proofs
+
+    a = holder_proofs("synthetic", "Holder Example", "T12345678")
+    b = holder_proofs("synthetic", "Holder Example", "T12345678")
+    assert a.keys() == b.keys() == {"nonce", "passport_tag", "holder_tag"}
+    assert all(a[k] != b[k] for k in a)
+    assert "Holder" not in str(a) and "T12345678" not in str(a)
+
+
+def test_sequential_residence_expiry_stays_out_of_passport_field():
+    from backend.services.intake.kitas_holder import passport_expiry
+
+    text = (
+        "Informasi Izin Tinggal\nPersonal Information\n"
+        "Passport (or other travel document) Information\n"
+        "Residence Information\nDate of Expiry: 01/01/2030"
+    )
+    assert passport_expiry(text) is None
+
+
+async def test_actual_lookup_request_carries_only_keyed_proofs(monkeypatch):
+    import json
+
+    import httpx
+
+    from backend.services.intake import crm_push
+
+    def observe(request):
+        assert request.url.path == "/api/crm/clients/resolve-kitas-holder"
+        assert request.headers["X-CRM-Write-Key"] == "synthetic-service-key"
+        assert set(json.loads(request.content)) == {"nonce", "passport_tag", "holder_tag"}
+        assert b"Holder" not in request.content and b"T12345678" not in request.content
+        return httpx.Response(200, json={"state": "not_found"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(observe)) as client:
+        monkeypatch.setattr(crm_push, "_get_client", lambda: client)
+        result = await crm_push.lookup_kitas_holder(
+            "Holder Example", "T12345678", service_key="synthetic-service-key"
+        )
+    assert result == {"state": "not_found"}

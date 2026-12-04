@@ -10,11 +10,10 @@ Mirror service writes), which resolves/creates the client's Google Drive folder,
 uploads the file, INSERTs the canonical ``documents`` row on the Fly Postgres
 (the CRM kita reads) and dispatches OCR.
 
-PII note: the blob transits Pro→Fly→Google Drive. That is the CRM's sanctioned
-storage path — identical to a manual upload from the kita frontend — so this
-does not widen the PII surface beyond what every manual document upload
-already does (Law 2: the intake REVIEW data itself stays on the Pro; only the
-approved document travels, authenticated with the reviewer's own JWT).
+Before approval, KITAS routing compares a pair of per-request keyed proofs
+with Kita. The cleartext holder fields and the file stay on Pro at that stage.
+After approval, the existing authenticated upload sends the file to Fly and
+stores it in the client's Drive folder.
 
 Failure policy: :func:`push_committed_document` NEVER raises for delivery
 failures — it always returns a :class:`CrmPushResult`. The caller treats the
@@ -178,15 +177,20 @@ def crm_write_key_from_env() -> str | None:
     return None
 
 
-async def lookup_kitas_holder(name: str, passport: str) -> dict:
+async def lookup_kitas_holder(name: str, passport: str, *, service_key: str | None = None) -> dict:
     """Resolve in canonical Kita without a phone upsert. Fail closed on an old/unreachable server."""
-    key = crm_write_key_from_env()
+    key = service_key or crm_write_key_from_env()
     if key:
+        from backend.services.intake.kitas_holder import holder_proofs
+
+        proof = holder_proofs(key, name, passport)
+        if not proof:
+            return {"state": "invalid"}
         try:
             resp = await _get_client().post(
                 f"{_push_base_url()}/api/crm/clients/resolve-kitas-holder",
                 headers={"X-CRM-Write-Key": key},
-                json={"name": name, "passport_no": passport},
+                json=proof,
                 timeout=5,
             )
             resp.raise_for_status()
