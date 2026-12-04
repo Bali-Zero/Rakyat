@@ -3441,8 +3441,8 @@ describe("manual invoice search", () => {
 
 describe("a list cut at twenty says so", () => {
   const CUT_OPEN =
-    "Only the first 20 invoices of this amount are listed. Search by name for the others.";
-  const CUT_PAID = "Only the first 20 are listed.";
+    "Only the 20 likeliest invoices are listed. Search by name for the others.";
+  const CUT_PAID = "Only the 20 likeliest are listed.";
   const invoices = (count: number, from: number) =>
     Array.from({ length: count }, (_, i) =>
       candidate({

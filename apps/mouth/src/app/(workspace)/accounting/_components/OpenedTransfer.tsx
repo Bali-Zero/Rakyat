@@ -318,8 +318,8 @@ function TableGroups({
       />
       {openCut && (
         <p data-testid="cc-cut-open" className={CUT_NOTE}>
-          Only the first 20 invoices of this amount are listed. Search by name
-          for the others.
+          Only the 20 likeliest invoices are listed. Search by name for the
+          others.
         </p>
       )}
       {hidden > 0 && (
@@ -343,7 +343,7 @@ function TableGroups({
             />
             {paidCut && (
               <p data-testid="cc-cut-paid" className={CUT_NOTE}>
-                Only the first 20 are listed.
+                Only the 20 likeliest are listed.
               </p>
             )}
           </>
