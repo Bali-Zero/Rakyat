@@ -192,7 +192,7 @@ const en = {
   "q.category.opt.second_home": "Second Home",
   "q.category.opt.study": "Study",
   "q.category.opt.diaspora": "Diaspora & ex-WNI",
-  "q.category.opt.other": "Something else",
+  "q.category.opt.other": "Volunteering or another activity",
 
   "q.boolean.yes": "Yes",
   "q.boolean.no": "No",
@@ -684,17 +684,63 @@ const en = {
 
   "q.other_purpose": "Which activity is closest to your plan?",
   "q.other_purpose.hint":
-    "Choose the closest activity. Transit can be assessed here; for the others, a Bali Zero advisor can assess your plan with you.",
+    "Choose your planned activity. For humanitarian assistance or volunteering, you can check which documents to prepare.",
   "q.other_purpose.opt.transit": "Transit",
   "q.other_purpose.opt.medical": "Medical treatment or support",
-  "q.other_purpose.opt.volunteer": "Volunteer activity",
+  "q.other_purpose.opt.volunteer": "Humanitarian assistance or volunteering",
+  "q.social.unknown": "I don’t know yet",
+  "q.social_activity": "What will you actually do with the host in Indonesia?",
+  "q.social_activity.opt.aid": "Provide humanitarian assistance",
+  "q.social_activity.opt.programme":
+    "Take part in an organised volunteer programme",
+  "q.social_activity.opt.different": "Another activity",
+  "q.social_filing_sponsor":
+    "Has a sponsor agreed to submit your visa application through its Indonesian eVisa account?",
+  "q.social_filing_sponsor.hint":
+    "Answer about the person or organisation that will file the application. An invitation or accommodation alone does not confirm sponsorship.",
+  "q.social_activity_letter":
+    "Do you have a letter from a government agency or private institution detailing your activities and travel in Indonesia?",
+  "q.social_payment_source": "Who would pay you for this activity?",
+  "q.social_payment_source.opt.indonesia":
+    "A person or company in Indonesia, including if others also pay",
+  "q.social_payment_source.opt.overseas": "Only a payer outside Indonesia",
+  "social.review.aid": "Humanitarian assistance · C6 document check",
+  "social.review.programme": "Volunteer programme · Check the filing index",
+  "social.review.aid_detail":
+    "The classification includes humanitarian assistance under C6. Have the reviewer check your duties, itinerary and host documents before filing.",
+  "social.review.programme_detail":
+    "The national C6 guidance covers social visits. Jakarta Pusat Immigration lists C6B for organised volunteer programmes. Ask the filing sponsor to confirm which index Immigration uses for your programme.",
+  "social.review.unclear": "Clarify your activity with the host",
+  "social.review.unclear_detail":
+    "Ask for the name of the programme, your duties and the places you will visit. A reviewer needs these details to identify the appropriate route.",
+  "social.review.pay": "Check the work and payment arrangements",
+  "social.review.local":
+    "You reported payment from a person or company in Indonesia. C6 prohibits local remuneration for your work. Have your duties and payment reviewed for an appropriate work route before starting.",
+  "social.review.overseas":
+    "You reported payment only from abroad. Give the reviewer your agreement, payer and duties so they can assess the work arrangement before you start.",
+  "social.review.unknown_pay":
+    "Ask the host whether you will receive wages or another payment, who will pay, and where the payer is based. Have the reviewer check those details before you start.",
+  "social.review.sponsor_yes":
+    "Bring the sponsor’s confirmation that it will file through its registered eVisa account.",
+  "social.review.sponsor_needed":
+    "Confirm who will sponsor and file the application through a registered eVisa account. A family connection alone does not establish this commitment.",
+  "social.review.letter_yes":
+    "Bring the institutional letter for a check of the planned duties and itinerary.",
+  "social.review.letter_needed":
+    "Request a letter from a government agency or private institution detailing your activities and travel in Indonesia.",
+  "social.review.limits":
+    "C6 prohibits selling goods or services and receiving remuneration for work from a person or company in Indonesia.",
+  "social.source.national": "Immigration · C6 social visits",
+  "social.source.decree": "Visa classification · pages 14–15",
+  "social.source.programme":
+    "Jakarta Pusat Immigration · C6B volunteer programme",
   "q.other_purpose.opt.religious": "Religious activity",
   "q.other_purpose.opt.arts_sport": "Arts or sport",
   "q.other_purpose.opt.journalism": "Journalism or media",
   "q.other_purpose.opt.crew": "Transport crew",
   "q.other_purpose.opt.other": "Something not listed",
   "why.other_purpose":
-    "Transit can be assessed here. The other activities cannot be assessed automatically, so this tool names no visa for them; a Bali Zero advisor can assess them with you.",
+    "Transit can be assessed here. Humanitarian and volunteer activities have a document check. A Bali Zero advisor can review activities that need an individual assessment.",
   "q.other_paid_activity": "Will any part of this activity be paid?",
   "q.other_paid_activity.hint":
     "A paid activity is treated as work, so a yes changes the questions that follow.",
@@ -1328,7 +1374,7 @@ const id: Record<Keys, string> = {
   "q.category.opt.second_home": "Second Home",
   "q.category.opt.study": "Studi",
   "q.category.opt.diaspora": "Diaspora & eks-WNI",
-  "q.category.opt.other": "Lainnya",
+  "q.category.opt.other": "Sukarelawan atau kegiatan lain",
 
   "q.boolean.yes": "Ya",
   "q.boolean.no": "Tidak",
@@ -1826,17 +1872,63 @@ const id: Record<Keys, string> = {
 
   "q.other_purpose": "Kegiatan mana yang paling dekat dengan rencana Anda?",
   "q.other_purpose.hint":
-    "Pilih kegiatan yang paling mendekati. Transit dapat dinilai di sini; untuk kegiatan lainnya, konsultan Bali Zero dapat menilai rencana Anda bersama Anda.",
+    "Pilih kegiatan yang Anda rencanakan. Untuk bantuan kemanusiaan atau kegiatan sukarela, Anda dapat memeriksa dokumen yang perlu disiapkan.",
   "q.other_purpose.opt.transit": "Transit",
   "q.other_purpose.opt.medical": "Perawatan atau pendampingan medis",
-  "q.other_purpose.opt.volunteer": "Kegiatan sukarela",
+  "q.other_purpose.opt.volunteer": "Bantuan kemanusiaan atau kegiatan sukarela",
+  "q.social.unknown": "Saya belum tahu",
+  "q.social_activity": "Apa kegiatan Anda bersama pihak penerima di Indonesia?",
+  "q.social_activity.opt.aid": "Memberikan bantuan kemanusiaan",
+  "q.social_activity.opt.programme":
+    "Mengikuti program sukarelawan yang terorganisasi",
+  "q.social_activity.opt.different": "Kegiatan lain",
+  "q.social_filing_sponsor":
+    "Apakah penjamin sudah bersedia mengajukan permohonan visa Anda melalui akun eVisa Indonesia miliknya?",
+  "q.social_filing_sponsor.hint":
+    "Jawab berdasarkan pihak yang akan mengajukan permohonan. Undangan atau tempat tinggal saja belum membuktikan kesediaan menjadi penjamin.",
+  "q.social_activity_letter":
+    "Apakah Anda memiliki surat keterangan dari instansi pemerintah atau lembaga swasta yang merinci kegiatan dan perjalanan Anda di Indonesia?",
+  "q.social_payment_source":
+    "Siapa yang akan membayar Anda untuk kegiatan ini?",
+  "q.social_payment_source.opt.indonesia":
+    "Perorangan atau perusahaan di Indonesia, termasuk jika ada pihak lain yang juga membayar",
+  "q.social_payment_source.opt.overseas": "Hanya pihak di luar Indonesia",
+  "social.review.aid": "Bantuan kemanusiaan · Pemeriksaan dokumen C6",
+  "social.review.programme": "Program sukarelawan · Periksa indeks pengajuan",
+  "social.review.aid_detail":
+    "Klasifikasi visa mencakup bantuan kemanusiaan dalam C6. Mintalah pemeriksa menelaah tugas, rencana perjalanan, dan dokumen lembaga penerima sebelum pengajuan.",
+  "social.review.programme_detail":
+    "Panduan nasional C6 mencakup kunjungan sosial. Kantor Imigrasi Jakarta Pusat mencantumkan C6B untuk program sukarelawan. Mintalah penjamin memastikan indeks yang digunakan Imigrasi untuk program Anda.",
+  "social.review.unclear": "Pastikan jenis kegiatan bersama pihak penerima",
+  "social.review.unclear_detail":
+    "Mintalah nama program, rincian tugas, dan lokasi yang akan Anda kunjungi. Pemeriksa memerlukan informasi ini untuk menentukan jalur yang sesuai.",
+  "social.review.pay": "Periksa pengaturan kerja dan pembayaran",
+  "social.review.local":
+    "Anda menyatakan akan menerima pembayaran dari perorangan atau perusahaan di Indonesia. C6 melarang penerimaan imbalan setempat atas pekerjaan Anda. Sebelum mulai, mintalah pemeriksaan tugas dan pembayaran untuk menentukan jalur kerja yang sesuai.",
+  "social.review.overseas":
+    "Anda menyatakan bahwa pembayaran hanya berasal dari luar Indonesia. Berikan perjanjian, identitas pihak pembayar, dan rincian tugas kepada pemeriksa agar pengaturan kerja dapat dinilai sebelum kegiatan dimulai.",
+  "social.review.unknown_pay":
+    "Tanyakan kepada pihak penerima apakah Anda akan menerima upah atau imbalan lain, siapa yang membayar, dan di mana pihak tersebut berkedudukan. Mintalah pemeriksaan sebelum kegiatan dimulai.",
+  "social.review.sponsor_yes":
+    "Siapkan konfirmasi bahwa penjamin akan mengajukan permohonan melalui akun eVisa terdaftarnya.",
+  "social.review.sponsor_needed":
+    "Pastikan siapa yang bersedia menjadi penjamin dan mengajukan permohonan melalui akun eVisa terdaftar. Hubungan keluarga saja belum membuktikan kesediaan tersebut.",
+  "social.review.letter_yes":
+    "Siapkan surat keterangan lembaga untuk pemeriksaan rincian tugas dan rencana perjalanan.",
+  "social.review.letter_needed":
+    "Mintalah surat keterangan dari instansi pemerintah atau lembaga swasta yang merinci kegiatan dan perjalanan Anda di Indonesia.",
+  "social.review.limits":
+    "C6 melarang penjualan barang atau jasa serta penerimaan imbalan atas pekerjaan dari perorangan atau perusahaan di Indonesia.",
+  "social.source.national": "Imigrasi · Kunjungan sosial C6",
+  "social.source.decree": "Klasifikasi visa · halaman 14–15",
+  "social.source.programme": "Imigrasi Jakarta Pusat · Program sukarelawan C6B",
   "q.other_purpose.opt.religious": "Kegiatan keagamaan",
   "q.other_purpose.opt.arts_sport": "Seni atau olahraga",
   "q.other_purpose.opt.journalism": "Jurnalistik atau media",
   "q.other_purpose.opt.crew": "Awak transportasi",
   "q.other_purpose.opt.other": "Hal lain yang tidak tercantum",
   "why.other_purpose":
-    "Transit dapat dinilai di sini. Kegiatan lainnya tidak dapat dinilai secara otomatis, sehingga alat ini tidak menyebutkan visa untuk kegiatan tersebut; konsultan Bali Zero dapat menilainya bersama Anda.",
+    "Transit dapat dinilai di sini. Untuk bantuan kemanusiaan dan kegiatan sukarela tersedia pemeriksaan dokumen. Konsultan Bali Zero dapat menilai kegiatan yang memerlukan pemeriksaan tersendiri.",
   "q.other_paid_activity": "Apakah ada bagian kegiatan ini yang dibayar?",
   "q.other_paid_activity.hint":
     "Kegiatan berbayar diperlakukan sebagai pekerjaan, jadi jawaban ya mengubah pertanyaan berikutnya.",

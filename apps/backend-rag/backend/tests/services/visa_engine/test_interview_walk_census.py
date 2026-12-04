@@ -678,7 +678,9 @@ _PR12_UNSURE_SPONSOR_ROW = (
 #: an applicant under 18 (E31E child scope), the work branch never asks the family
 #: sponsor question, so the walk ends NEEDS_INPUT on a fact its own tile cannot supply
 #: (`QUESTION_NOT_IN_THIS_WALK`). Measured on seq-20..29; reported, not cured, here.
-_PR13_MINOR_WORK_ROW = (
+# The volunteer interview asks about an institutional sponsor. That answer does not
+# establish family sponsorship either. Its public ACTIVITY_BOUNDARY is pinned below.
+_FAMILY_SPONSOR_OUTSIDE_WALK = (
     DeadEnd(
         fact="family.sponsor_confirmed",
         source_question="family_sponsor_confirmed",
@@ -686,7 +688,8 @@ _PR13_MINOR_WORK_ROW = (
     ),
 )
 for _seq, _rows in WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE.items():
-    _rows["offshore/work/minor"] = _PR13_MINOR_WORK_ROW
+    _rows["offshore/work/minor"] = _FAMILY_SPONSOR_OUTSIDE_WALK
+    _rows["offshore/other/volunteer"] = _FAMILY_SPONSOR_OUTSIDE_WALK
     _rows["offshore/work/no_government_collaboration/payer_unsure"] = _PR12_UNSURE_PAYER_ROW
     _rows["offshore/work/no_government_collaboration/sponsor_confirmed_unsure"] = (
         _PR12_UNSURE_SPONSOR_ROW
@@ -1496,7 +1499,7 @@ _T06_VISIT_OUTCOMES: dict[str, tuple[str, tuple[str, ...]]] = {
     "offshore/other/transit/multiple": ("SUPPORTED_CANDIDATES", ("D1",)),
     "offshore/other/medical/stay_180": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/medical/stay_181": ("NO_SUPPORTED_PATH", ()),
-    "offshore/other/volunteer": ("SUPPORTED_CANDIDATES", ("C6",)),
+    "offshore/other/volunteer": ("NEEDS_INPUT", ()),
     "offshore/other/religious": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/arts_sport": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/journalism": ("SUPPORTED_CANDIDATES", ("C6",)),
@@ -1542,6 +1545,7 @@ _T06_C6_WALKS = tuple(
 )
 _T06_FLAGGED_WALKS = (
     *_T06_C6_WALKS,
+    "offshore/other/volunteer",
     "offshore/other/medical/stay_181",
     "offshore/business/training/no_local_compensation",
     "offshore/business/other/no_local_compensation",
@@ -1693,6 +1697,7 @@ _REMOTE_NO_PATH: ReasonPin = (
     (),
 )
 _EXPECTED_REASONS_ON_SEQ27: dict[str, ReasonPin] = {
+    "offshore/other/volunteer": ((), ()),
     "offshore/business": _BUSINESS_NO_PATH,
     "onshore/business": _BUSINESS_NO_PATH,
     "offshore/business/exploring/sponsor_no/no_route": (("D12_NOT_CONVERTIBLE",), ()),
@@ -2035,8 +2040,8 @@ EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE = {
             "work.indonesian_work_sponsor_confirmed", 0
         )
         + 1,
-        # PR-13: the employment-tile minor blocks on the family sponsor fact on every sequence.
-        "family.sponsor_confirmed": _facts.get("family.sponsor_confirmed", 0) + 1,
+        # Both the employment-tile minor and the volunteer omit family sponsorship.
+        "family.sponsor_confirmed": _facts.get("family.sponsor_confirmed", 0) + 2,
     }
     for _seq, _facts in EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE.items()
 }
@@ -3185,6 +3190,17 @@ def test_every_walk_ends_in_its_pinned_outcome(outcomes: dict[str, dict[str, Any
     assert not violations, "interview-walk outcomes moved:\n  " + "\n  ".join(violations)
 
 
+def test_volunteer_institution_does_not_establish_a_family_sponsor(
+    outcomes: dict[str, dict[str, Any]], flagged_outcomes: dict[str, dict[str, Any]],
+) -> None:
+    label = "offshore/other/volunteer"
+    assert outcomes[label]["missing_facts"] == ["family.sponsor_confirmed"]
+    public = flagged_outcomes[label]
+    assert public["state"] == "NO_SUPPORTED_PATH"
+    assert public["candidates"] == []
+    assert public["no_path_reason_codes"] == ["DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH"]
+
+
 def test_every_non_supported_walk_ends_in_its_pinned_reasons(
     outcomes: dict[str, dict[str, Any]],
 ) -> None:
@@ -4018,7 +4034,7 @@ def test_allowlist_has_exactly_the_two_pr_d3_rows() -> None:
         "offshore/work/no_government_collaboration/payer_unsure",
         "offshore/work/no_government_collaboration/sponsor_confirmed_unsure",
     }
-    pr12 = pr12 | {"offshore/work/minor"}  # PR-13: the employment-tile minor, every sequence
+    pr12 = pr12 | {"offshore/work/minor", "offshore/other/volunteer"}
     assert set(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[20]) == pr12 | {
         "offshore/work/payer_unsure",
         "offshore/other/paid/sponsor_unsure",
@@ -4031,7 +4047,7 @@ def test_allowlist_has_exactly_the_two_pr_d3_rows() -> None:
         "offshore/retirement/undecided/age64/still_unsure",
     }
     assert WALK_DEAD_END_ALLOWLIST is WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[_SIGNED_SEQUENCE]
-    assert len(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[20]) == 6
+    assert len(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[20]) == 7
 
 
 def _unaskable_violations(

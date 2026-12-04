@@ -332,6 +332,46 @@ describe("the eleven behavioral interview branches", () => {
     });
   });
 
+  it("asks an unpaid volunteer for the filing sponsor and the activity letter separately", () => {
+    const facts = {
+      category: "other",
+      other_purpose: "volunteer",
+      other_paid_activity: "no",
+    };
+    expect(getCategoryQuestionIds(facts)).toEqual([
+      "other_purpose",
+      "social_activity",
+      "other_paid_activity",
+      "social_filing_sponsor",
+      "social_activity_letter",
+      "stay_days",
+      "entry_pattern",
+    ]);
+  });
+
+  it("reopens a legacy volunteer snapshot at the new activity question and drops its family sponsor", () => {
+    let state = answer(startOffshore("other"), "trip_scope", "single");
+    state = answer(state, "other_purpose", "volunteer");
+    const snapshot = createInterviewSnapshot(state);
+    const oldHistory = [
+      ...snapshot.history.slice(0, -1),
+      ...["other_paid_activity", "family_sponsor_confirmed", "stay_days"].map(
+        (questionId) => ({ kind: "question" as const, questionId }),
+      ),
+    ];
+    const restored = restoreInterviewSnapshot({
+      ...snapshot,
+      history: oldHistory,
+      facts: {
+        ...snapshot.facts,
+        other_paid_activity: "no",
+        family_sponsor_confirmed: "yes",
+      },
+    })!;
+    expectQuestion(restored, "social_activity");
+    expect(restored.facts.family_sponsor_confirmed).toBeUndefined();
+  });
+
   it.each(CATEGORY_CASES)(
     "$category reaches review and confirmation without a dead end",
     ({ category, branch }) => {
@@ -2358,9 +2398,9 @@ describe("business explorer — the D12 sequence", () => {
       investment_vehicle: "pt_pma",
       investment_pt_pma: "yes",
     });
-    expect(
-      ptPmaForeignBranch.filter((id) => id === "investment_role"),
-    ).toEqual(["investment_role"]);
+    expect(ptPmaForeignBranch.filter((id) => id === "investment_role")).toEqual(
+      ["investment_role"],
+    );
 
     expect(
       getCategoryQuestionIds({
