@@ -2469,7 +2469,8 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     renderInbox();
     await screen.findAllByText("TRANSFER 101");
 
-    const suggestedIn = (heading: "Open invoices" | "Already marked paid") => {
+    const OPEN_GROUP = /^(Same|Different) amount \(\d+\)$/;
+    const suggestedIn = (heading: RegExp | "Already marked paid") => {
       const group = within(opened())
         .getByRole("heading", { name: heading })
         .closest("div");
@@ -2480,7 +2481,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     fireEvent.click(
       await within(opened()).findByRole("button", { name: "Choose a different invoice" }),
     );
-    expect(suggestedIn("Open invoices")).toHaveLength(1);
+    expect(suggestedIn(OPEN_GROUP)).toHaveLength(1);
     await showPaid();
     expect(suggestedIn("Already marked paid")).toHaveLength(0);
 
@@ -2488,15 +2489,15 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     fireEvent.click(
       await within(opened()).findByRole("button", { name: "Choose a different invoice" }),
     );
-    expect(suggestedIn("Open invoices")).toHaveLength(0);
+    expect(suggestedIn(OPEN_GROUP)).toHaveLength(0);
     expect(suggestedIn("Already marked paid")).toHaveLength(1);
 
     await openTransfer("choose", "TRANSFER 107");
-    await within(opened()).findByRole("heading", { name: "Open invoices" });
+    await within(opened()).findByRole("heading", { name: OPEN_GROUP });
     expect(within(opened()).queryAllByText("Suggested")).toHaveLength(0);
 
     await openTransfer("nomatch", "TRANSFER 110");
-    await within(opened()).findByRole("heading", { name: "Open invoices" });
+    await within(opened()).findByRole("heading", { name: OPEN_GROUP });
     expect(within(opened()).queryAllByText("Suggested")).toHaveLength(0);
   });
 });
@@ -3593,5 +3594,154 @@ describe("promoted invoices of another company", () => {
     await confirmButton();
     // Confirm is enabled only with a default pick, and the pick is the suggestion, not the first row.
     expect(await confirmButton()).toBeEnabled();
+  });
+});
+
+describe("the open invoices are grouped by amount, nothing hidden", () => {
+  const row = (id: number, reasons: string[]) =>
+    candidate({
+      invoice_id: id,
+      practice_id: id + 500,
+      client_name: `PT CONTOH ${id}`,
+      reasons,
+    });
+  const exact = (id: number, ...more: string[]) =>
+    row(id, ["exact amount match", ...more]);
+  const less = (id: number) =>
+    row(id, ["possible partial payment (transfer < invoice)"]);
+  const mount = async (rows: ReturnType<typeof candidate>[]) => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        ...four()[2],
+        open_candidates: rows.length,
+        recorded_candidates: 0,
+      }),
+    ]);
+    api.getMatchCandidates.mockResolvedValue({
+      ...candidatesFor(3),
+      candidates: rows,
+      recorded_candidates: [],
+    });
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    await within(opened()).findAllByTestId(/^cc-cand-/);
+  };
+  const shown = () =>
+    within(opened())
+      .getAllByTestId(/^cc-cand-/)
+      .map((el) => Number(el.getAttribute("data-testid")!.slice(8)));
+  const heading = (name: string) =>
+    within(opened()).queryByRole("heading", { name });
+  const UNTOLD =
+    "Nothing on the transfer tells these invoices apart. Check the client before you confirm.";
+
+  it("the invoices of the amount come first and whole; the others follow, five rows in all", async () => {
+    await mount([
+      less(1),
+      exact(2),
+      less(3),
+      exact(4),
+      less(5),
+      less(6),
+      less(7),
+      less(8),
+    ]);
+    expect(heading("Same amount (2)")).not.toBeNull();
+    expect(heading("Different amount (6)")).not.toBeNull();
+    expect(shown()).toEqual([2, 4, 1, 3, 5]);
+    expect(within(opened()).getByTestId("cc-same-untold").textContent).toBe(
+      UNTOLD,
+    );
+    expect(within(opened()).queryByTestId("cc-no-same-amount")).toBeNull();
+    const more = within(opened()).getByTestId("cc-more-open");
+    expect(more).toHaveTextContent("Show 3 more invoices");
+    fireEvent.click(more);
+    expect(shown()).toEqual([2, 4, 1, 3, 5, 6, 7, 8]);
+  });
+
+  it("an invoice the transfer ties to its client leads the group, and the line stays away", async () => {
+    await mount([exact(2), exact(4, "payer name ~ client (92%)"), less(1)]);
+    expect(shown()).toEqual([4, 2, 1]);
+    expect(within(opened()).queryByTestId("cc-same-untold")).toBeNull();
+    expect(within(opened()).getByTestId("cc-reasons-4")).toHaveTextContent(
+      "Same name as the payer",
+    );
+  });
+
+  it("one invoice of the amount carries no line", async () => {
+    await mount([exact(2), less(1)]);
+    expect(heading("Same amount (1)")).not.toBeNull();
+    expect(within(opened()).queryByTestId("cc-same-untold")).toBeNull();
+  });
+
+  it("no invoice of the amount: one plain line, then five of the different amounts", async () => {
+    await mount([
+      less(1),
+      less(2),
+      less(3),
+      less(4),
+      less(5),
+      less(6),
+      less(7),
+    ]);
+    expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice fits this amount.",
+    );
+    expect(
+      within(opened()).queryByRole("heading", { name: /^Same amount/ }),
+    ).toBeNull();
+    expect(heading("Different amount (7)")).not.toBeNull();
+    expect(shown()).toEqual([1, 2, 3, 4, 5]);
+    expect(within(opened()).getByTestId("cc-more-open")).toHaveTextContent(
+      "Show 2 more invoices",
+    );
+  });
+
+  it("net of PPh23 and the FX band count as the amount, and each row keeps its own words", async () => {
+    await mount([
+      less(1),
+      row(2, ["matches amount net of PPh23 (withheld ~10,000 IDR)"]),
+      row(3, ["FX difference −2.900"]),
+    ]);
+    expect(heading("Same amount (2)")).not.toBeNull();
+    expect(shown()).toEqual([2, 3, 1]);
+    expect(within(opened()).getByTestId("cc-reasons-2")).toHaveTextContent(
+      "Same amount after the 2% tax the client withholds",
+    );
+    expect(within(opened()).getByTestId("cc-reasons-3")).toHaveTextContent(
+      "FX difference −2.900",
+    );
+    expect(within(opened()).getByTestId("cc-reasons-1")).toHaveTextContent(
+      "Less than the invoice",
+    );
+  });
+
+  it("six invoices of the amount are all shown; the different ones wait behind Show more", async () => {
+    await mount([
+      exact(1),
+      exact(2),
+      exact(3),
+      exact(4),
+      exact(5),
+      exact(6),
+      less(7),
+      less(8),
+    ]);
+    expect(shown()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(heading("Different amount (2)")).not.toBeNull();
+    fireEvent.click(within(opened()).getByTestId("cc-more-open"));
+    expect(shown()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("picking an invoice of a different amount keeps it shown and checked", async () => {
+    await mount([exact(1), exact(2), exact(3), exact(4), less(5), less(6)]);
+    fireEvent.click(within(opened()).getByTestId("cc-more-open"));
+    fireEvent.click(
+      within(opened()).getByTestId("cc-cand-6").querySelector("input")!,
+    );
+    expect(
+      within(opened()).getByTestId("cc-cand-6").querySelector("input"),
+    ).toBeChecked();
+    expect(shown()).toContain(6);
   });
 });
