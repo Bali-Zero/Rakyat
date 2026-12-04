@@ -47,7 +47,7 @@ import type {
   PersonOverview,
 } from "@/lib/api/hr/hr";
 import { tokenFor } from "@/lib/auth/session-test-utils";
-import PeoplePage from "../page";
+import { PeopleConsole as PeoplePage } from "../_components/people-console";
 
 interface Pending {
   url: string;
@@ -249,7 +249,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("People card edit (/hr)", () => {
+describe("People card edit in My HR", () => {
   it("shows Edit only to a viewer who may write cards", async () => {
     await openA();
     expect(screen.getByRole("button", { name: /^Edit$/ })).toBeInTheDocument();
@@ -584,7 +584,7 @@ describe("People card edit (/hr)", () => {
 });
 
 // DAI-153: the WhatsApp number on the HR card. Synthetic numbers only.
-describe("People card WhatsApp (/hr)", () => {
+describe("People card WhatsApp in My HR", () => {
   const MASKED = "62•••••1234";
   async function openWithWa(masked: string | null) {
     await open("A");

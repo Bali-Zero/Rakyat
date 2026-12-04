@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.routers import hr as hr_router
 from backend.app.routers.hr import get_my_capabilities
 from backend.app.utils.crm_utils import is_crm_admin
@@ -83,6 +84,21 @@ async def test_hr_only_admin_is_not_an_accounting_admin():
 async def test_missing_employee_record_is_reported_not_raised():
     caps = await _caps(MEMBER, has_record=False)
     assert caps["has_employee_record"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner_email", sorted(OWNER_EMAILS))
+async def test_owner_is_not_an_employee_even_when_a_record_exists(owner_email: str):
+    caps = await _caps(owner_email, has_record=True)
+
+    assert caps["has_employee_record"] is False
+
+
+@pytest.mark.asyncio
+async def test_member_with_a_record_is_still_reported_as_an_employee():
+    caps = await _caps(MEMBER, has_record=True)
+
+    assert caps["has_employee_record"] is True
 
 
 @pytest.mark.asyncio

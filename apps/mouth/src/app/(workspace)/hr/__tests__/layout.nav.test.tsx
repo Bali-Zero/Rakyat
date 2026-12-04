@@ -13,7 +13,6 @@ vi.mock("@/lib/api/hr/hr", () => ({ getCapabilities: getCapabilitiesMock }));
 import HRLayout from "../layout";
 
 const HIDDEN_FROM_A_MEMBER = [
-  "People",
   "Team overview",
   "Employees",
   "Bonuses",
@@ -78,20 +77,19 @@ describe("HR layout navigation", () => {
     await waitFor(() => expect(hrefs()).toContain("/hr/settings"));
     expect(hrefs()).toEqual([
       "/hr/me",
-      "/hr",
       "/hr/bonuses",
       "/hr/payroll",
       "/hr/leave",
       "/hr/settings",
     ]);
-    expect(screen.getAllByText("People").length).toBeGreaterThan(0);
+    expect(screen.queryByText("People")).not.toBeInTheDocument();
     expect(screen.queryByText("Team overview")).not.toBeInTheDocument();
     expect(screen.queryByText("Employees")).not.toBeInTheDocument();
     expect(hrefs()).not.toContain("/accounting");
     expect(hrefs()).not.toContain("/hr/owner-cashout");
   });
 
-  it("shows a scoped viewer My HR and People and nothing else", async () => {
+  it("shows a scoped viewer only My HR", async () => {
     getCapabilitiesMock.mockResolvedValue({
       hr_admin: false,
       accounting_admin: false,
@@ -100,8 +98,8 @@ describe("HR layout navigation", () => {
       hr_edit: false,
     });
     render(<HRLayout>x</HRLayout>);
-    await waitFor(() => expect(hrefs()).toContain("/hr"));
-    expect(hrefs()).toEqual(["/hr/me", "/hr"]);
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalled());
+    expect(hrefs()).toEqual(["/hr/me"]);
   });
 
   it("links accounting for an accounting admin", async () => {
@@ -131,7 +129,7 @@ describe("HR layout navigation", () => {
     getProfileMock.mockResolvedValue({ email: "member@balizero.com" });
     render(<HRLayout>x</HRLayout>);
     await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(hrefs()).toContain("/hr"));
+    await waitFor(() => expect(hrefs()).toContain("/hr/me"));
     expect(hrefs()).not.toContain("/hr/owner-cashout/agent");
   });
 });

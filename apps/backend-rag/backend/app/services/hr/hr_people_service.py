@@ -1,8 +1,8 @@
 """Reads behind the People console: a bounded number of queries, whatever the roster size.
 
 One query for the roster (staff LEFT JOIN hr_employees), then one aggregate per flag type over
-exactly the employees on that roster. Staff = `role <> 'client'` and `active = true` (clients
-share `team_members`). A scoped viewer's emails are a bound parameter, never interpolated.
+exactly the employees on that roster. Staff excludes clients, service-style accounts and the
+owner accounts. A scoped viewer's emails are a bound parameter, never interpolated.
 """
 
 from __future__ import annotations
@@ -11,21 +11,27 @@ from typing import Any
 
 import asyncpg
 
+from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.services.hr.hr_card_models import avatar_path, project_documents
 from backend.app.services.hr.hr_service import business_today
 from backend.app.utils.service_accounts import GROUP_STAFF_ROLES_SQL
 
 DOC_SLOTS = ("ktp", "kk", "npwp", "bpjs_kes", "bpjs_tk")  # + the contract file = 6 papers
+_OWNER_EMAILS_SQL = ", ".join(
+    "'" + email.replace("'", "''") + "'" for email in sorted(OWNER_EMAILS)
+)
 
 # Who counts as a person in People (owner review 2026-11-12). Clients share `team_members`, and
 # so do system, test, partner and external accounts. The non-person roles are excluded FIRST,
 # whatever else the row has (an HR row attached to a system or partner account by mistake does
-# not make it a person). Then: a member WITH an hr_employees row is a person; without one only
-# a company address with a named staff role is (`member` is the role of test/bot logins). Used
-# by both SQLs below, over the aliases `tm` (team_members) and `e` (hr_employees, LEFT JOINed).
+# not make it a person). Owner accounts are viewers, never people. Then: a member WITH an
+# hr_employees row is a person; without one only a company address with a named staff role is
+# (`member` is the role of test/bot logins). Used over the aliases `tm` (team_members) and `e`
+# (hr_employees, LEFT JOINed).
 VISIBLE_PERSON_PREDICATE = f"""
       (tm.active = true OR lower(trim(COALESCE(tm.role, ''))) IN ({GROUP_STAFF_ROLES_SQL}))
       AND lower(trim(COALESCE(tm.role, ''))) NOT IN ('client', 'monitoring', 'partner')
+      AND lower(trim(COALESCE(tm.email, ''))) NOT IN ({_OWNER_EMAILS_SQL})
       AND (
         e.id IS NOT NULL
         OR (

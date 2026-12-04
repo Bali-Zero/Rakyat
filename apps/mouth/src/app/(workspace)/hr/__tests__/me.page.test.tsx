@@ -12,6 +12,45 @@ vi.mock("@/lib/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+const nav = vi.hoisted(() => ({
+  replace: vi.fn(),
+  person: null as string | null,
+  view: null as string | null,
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    replace: (href: string, options?: { scroll?: boolean }) => {
+      nav.replace(href, options);
+      const url = new URL(href, "http://localhost");
+      nav.person = url.searchParams.get("person");
+      nav.view = url.searchParams.get("view");
+    },
+  }),
+  useSearchParams: () => ({
+    get: (key: string) =>
+      key === "person" ? nav.person : key === "view" ? nav.view : null,
+  }),
+}));
+
+const capsState = vi.hoisted(() => ({
+  value: {
+    capabilities: {
+      hr_admin: false,
+      accounting_admin: false,
+      has_employee_record: true,
+      people_scope: null as "all" | "scoped" | null,
+      hr_edit: false,
+      hr_card_write: false,
+      hr_payroll_write: false,
+    },
+    loaded: true,
+    failed: false,
+  },
+}));
+vi.mock("@/lib/hr/use-hr-capabilities", () => ({
+  useHrCapabilities: () => capsState.value,
+}));
+
 import { api } from "@/lib/api";
 import type { MyHrOverview } from "@/lib/api/hr/hr";
 import { tokenFor } from "@/lib/auth/session-test-utils";
@@ -25,10 +64,12 @@ interface Pending {
 }
 let pendingOverview: Pending[];
 let pendingDesk: Pending[];
+let pendingPeople: Pending[];
 
 function mockTransport() {
   pendingOverview = [];
   pendingDesk = [];
+  pendingPeople = [];
   vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = new URL(
       input instanceof Request ? input.url : String(input),
@@ -38,7 +79,9 @@ function mockTransport() {
       ? pendingOverview
       : url.pathname.endsWith("/hr/me/delivery-desk")
         ? pendingDesk
-        : null;
+        : url.pathname.endsWith("/hr/people")
+          ? pendingPeople
+          : null;
     if (!bucket) throw new Error(`Unexpected My HR request: ${url.pathname}`);
     const headers = (init as { headers: Record<string, string> }).headers;
     return new Promise<Response>((resolve) => {
@@ -229,10 +272,120 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   localStorage.clear();
+  nav.person = null;
+  nav.view = null;
+  capsState.value = {
+    capabilities: {
+      hr_admin: false,
+      accounting_admin: false,
+      has_employee_record: true,
+      people_scope: null,
+      hr_edit: false,
+      hr_card_write: false,
+      hr_payroll_write: false,
+    },
+    loaded: true,
+    failed: false,
+  };
   mockTransport();
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("One My HR routing", () => {
+  const emptyRoster = (scope: "all" | "scoped") => ({
+    viewer_team_member_id: "A",
+    scope,
+    can_edit: scope === "all",
+    people: [],
+    pulse: null,
+  });
+
+  it("shows the personal page to a member without People scope", async () => {
+    localStorage.setItem("auth_token", tokenFor("A"));
+    render(<MyHrPage />);
+
+    await waitFor(() => expect(pendingOverview).toHaveLength(1));
+    expect(pendingPeople).toHaveLength(0);
+  });
+
+  it("shows Me by default and switches an admin with a record to Everyone", async () => {
+    capsState.value.capabilities = {
+      ...capsState.value.capabilities,
+      hr_admin: true,
+      people_scope: "all",
+      hr_edit: true,
+    };
+    localStorage.setItem("auth_token", tokenFor("A"));
+    const { rerender } = render(<MyHrPage />);
+
+    await waitFor(() => expect(pendingOverview).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Me" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+    expect(nav.replace).toHaveBeenCalledWith("/hr/me?view=people", {
+      scroll: false,
+    });
+
+    rerender(<MyHrPage />);
+    await waitFor(() => expect(pendingPeople).toHaveLength(1));
+    await act(async () => pendingPeople[0].resolve(emptyRoster("all")));
+    expect(
+      screen.getByRole("heading", { level: 1, name: "My HR" }),
+    ).toBeVisible();
+  });
+
+  it("opens the People console directly when person is in the URL", async () => {
+    capsState.value.capabilities = {
+      ...capsState.value.capabilities,
+      hr_admin: true,
+      people_scope: "all",
+      hr_edit: true,
+    };
+    nav.person = "11111111-1111-4111-8111-111111111111";
+    localStorage.setItem("auth_token", tokenFor("A"));
+    render(<MyHrPage />);
+
+    await waitFor(() => expect(pendingPeople).toHaveLength(1));
+    expect(pendingOverview).toHaveLength(0);
+  });
+
+  it("shows only the console to a viewer with scope and no employee record", async () => {
+    capsState.value.capabilities = {
+      ...capsState.value.capabilities,
+      people_scope: "all",
+      has_employee_record: false,
+    };
+    localStorage.setItem("auth_token", tokenFor("A"));
+    render(<MyHrPage />);
+
+    await waitFor(() => expect(pendingPeople).toHaveLength(1));
+    expect(pendingOverview).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Me" })).toBeNull();
+  });
+
+  it("labels the scoped viewer's People switch My team", () => {
+    capsState.value.capabilities = {
+      ...capsState.value.capabilities,
+      people_scope: "scoped",
+    };
+    render(<MyHrPage />);
+
+    expect(screen.getByRole("button", { name: "My team" })).toBeVisible();
+  });
+
+  it("does not fetch the personal overview while capabilities are loading", async () => {
+    capsState.value.loaded = false;
+    localStorage.setItem("auth_token", tokenFor("A"));
+    render(<MyHrPage />);
+    await settle();
+
+    expect(pendingOverview).toHaveLength(0);
+    expect(pendingPeople).toHaveLength(0);
+  });
 });
 
 describe("My HR page (/hr/me), off-payroll viewer", () => {

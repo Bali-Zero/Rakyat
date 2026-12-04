@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.services.hr.delivery_bonus import (
     delivery_desk,
     payroll_member,
@@ -228,10 +229,11 @@ async def get_my_capabilities(
     service = _get_hr_service(db_pool)
     employee = await service.get_employee_by_email(current_user["email"])
     scope = hr_people_scope(current_user)
+    is_owner = current_user["email"].lower().strip() in OWNER_EMAILS
     return {
         "hr_admin": is_hr_admin(current_user),
         "accounting_admin": is_crm_admin(current_user),
-        "has_employee_record": employee is not None,
+        "has_employee_record": employee is not None and not is_owner,
         "people_scope": (None if scope is None else "all" if scope == "all" else "scoped"),
         "hr_edit": is_hr_admin(current_user),
         "hr_card_write": can_write_hr_card(current_user),
