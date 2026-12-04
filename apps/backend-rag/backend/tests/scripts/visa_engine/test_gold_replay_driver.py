@@ -558,8 +558,10 @@ def test_offline_replay_applies_public_policy_adapter_to_every_persona(
 
 def test_historical_seq32_channel_gap_remains_pinned(tmp_path: Path) -> None:
     source = driver.PACKS_DIR / "rulepack-prod-032.signed.json"
-    (tmp_path / source.name).write_bytes(source.read_bytes())
-    report = driver.build_offline_report(generated_at=_OFFLINE_AT, packs_dir=tmp_path)
+    raw = source.read_bytes()
+    (tmp_path / source.name).write_bytes(raw)
+    historical_clock = datetime.fromisoformat(json.loads(raw)["protected"]["signed_at"])
+    report = driver.build_offline_report(generated_at=historical_clock, packs_dir=tmp_path)
     assert report["pack"]["sequence"] == 32
     assert report["summary"]["personas_match"] == 18
     assert {r["persona_id"] for r in report["personas"] if r["divergence"]} == {9, 10}
