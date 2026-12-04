@@ -3,6 +3,14 @@
   "narrative": "Unaccompanied 15-year-old traveler; no confirmed guardian/sponsor on file, so the case is escalated for review rather than silently proceeding.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "2011-01-01"

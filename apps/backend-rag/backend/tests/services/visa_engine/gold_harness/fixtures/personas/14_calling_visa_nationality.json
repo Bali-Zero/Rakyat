@@ -3,6 +3,14 @@
   "narrative": "Nigerian passport holder -- nationality falls on Indonesia's calling-visa list, triggering mandatory review before any product can be offered.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1991-03-03"

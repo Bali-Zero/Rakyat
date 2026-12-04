@@ -131,11 +131,14 @@ def test_trace_golden_vector_and_observed_clock_invariance() -> None:
     # The new spouse application confirmation also contributes an unknown fact
     # to that fingerprint. The signed decision and all trace nodes still match.
     #
+    # The two eligibility confirmations change only facts_hmac. All 84 trace
+    # nodes, the effective time, the pack digest and the decision were replayed.
+    #
     # If this literal ever moves again while the node set or a persona's
     # decision ALSO changed, that is a behaviour change wearing a fixture's
     # clothes — do not update the number, find out what evaluated differently.
     assert (
-        first.trace.sha256() == "c7543b72e55e28d9d23fca12a06becdfcad2c7fe6db9921dbee343a1efc5ec62"
+        first.trace.sha256() == "7836309060dc7fba2a300f74a556ccaf677e839ed445f28b1e87c5e2a06c2d64"
     )
     assert first.decision.trace_sha256 == first.trace.sha256()
     assert second.trace == first.trace

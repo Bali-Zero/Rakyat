@@ -3,6 +3,14 @@
   "narrative": "Australian retiree, 57, with a USD 60,000 own-name BUMN-bank deposit and USD 3,500/month passive income -- financially qualified for both senior tracks, but inside the Permenkumham 11/2024 55-59 age ambiguity band.",
   "notes": "Exercises hr-e33e-e33f-age-band-55-59 firing TRUE: age 57 on GOLD_EFFECTIVE_AT (in the 55-59 BERSYARAT band where Pasal 33(2)(j)(4) reads 55 but Pasal 33(10)(d) still reads 60) plus RETIREMENT purpose. Both E33E and E33F must route to REVIEW (signed-disclosure human review, owner decision 2026-07-23: no hard block), never SUPPORTED and never UNSUPPORTED. Global decision is HUMAN_REVIEW_REQUIRED with the band reason code.",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1969-03-15"

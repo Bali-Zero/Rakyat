@@ -123,18 +123,22 @@ describe("mapOracleFactsToApplicantFacts — full contract (acceptance test 1)",
   const backendPaths = extractApplicantFactPathsFromModelsPy();
   const expectedPaths = requiredFrontendFactPaths();
 
-  it("sanity: the ordered-rollout exception is empty", () => {
+  it("defers only the two optional eligibility facts until the interview rollout", () => {
     expect(backendPaths.length).toBe(APPLICANT_FACT_COUNT);
-    expect(backendPaths.length).toBe(61);
-    expect([...ORDERED_ROLLOUT_OPTIONAL_PATHS]).toEqual([]);
+    expect(backendPaths.length).toBe(63);
+    const deferred = [
+      "family.sponsor_golden_visa_confirmed",
+      "work.foreign_employment_agreement_confirmed",
+    ];
+    expect([...ORDERED_ROLLOUT_OPTIONAL_PATHS].sort()).toEqual(deferred);
     expect(
-      backendPaths.filter((factPath) => !expectedPaths.includes(factPath)),
-    ).toEqual([]);
+      backendPaths.filter((factPath) => !expectedPaths.includes(factPath)).sort(),
+    ).toEqual(deferred);
     expect(expectedPaths.length).toBe(61);
     expect(expectedPaths.length).toBe(FRONTEND_EMITTED_FACT_COUNT);
   });
 
-  it("emits all 61 backend fact-path keys", () => {
+  it("emits the 61 facts supported by the deployed interview", () => {
     const result = mapFacts({});
     const actualKeys = Object.keys(result.facts).sort();
     expect(actualKeys).toEqual([...expectedPaths].sort());

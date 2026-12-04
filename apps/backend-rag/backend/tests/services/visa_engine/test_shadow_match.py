@@ -216,7 +216,7 @@ class TestBuildShadowFacts:
         # 3/54. Seq-28 Step A adds `work.annual_foreign_income_usd` with the
         # same rollout default (58 total then), so 3/54 becomes 3/55. E28A Step A
         # adds `investment.own_shareholding_idr` the same way. Optional sponsor
-        # confirmations bring the total to 61: 3 KNOWN and 58 UNKNOWN.
+        # and eligibility confirmations bring the total to 63: 3 KNOWN and 60 UNKNOWN.
         # `build_shadow_facts` still only ever sets nationality,
         # purpose and duration KNOWN; that 3 is the invariant this test is
         # actually about, and a vocabulary extension must never move it.
@@ -225,9 +225,9 @@ class TestBuildShadowFacts:
         )
         assert facts is not None
         statuses = [getattr(facts.facts, name).status for name in type(facts.facts).model_fields]
-        assert len(statuses) == 61
+        assert len(statuses) == 63
         assert statuses.count("KNOWN") == 3
-        assert statuses.count("UNKNOWN") == 58
+        assert statuses.count("UNKNOWN") == 60
 
 
 # ---------------------------------------------------------------------------

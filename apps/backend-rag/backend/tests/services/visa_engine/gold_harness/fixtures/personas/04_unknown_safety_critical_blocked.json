@@ -3,6 +3,14 @@
   "narrative": "Applicant whose passport nationality could not be captured during intake; the safety-critical gap blocks every path pending clarification.",
   "notes": "Fixed 2026-08-12 (adapter.py alignment): person.nationalities UNKNOWN makes the GLOBAL hr-calling-visa HUMAN_REVIEW rule's own condition UNKNOWN; hr-calling-visa declares on_unknown=HUMAN_REVIEW, so this now correctly escalates straight to REVIEW (a human must look) rather than falling to BLOCKED_UNKNOWN (asking the applicant for more facts) -- on_unknown=HUMAN_REVIEW outranks on_unknown=NEEDS_INPUT within one stage, mirroring evaluator.py's own on_unknown-policy precedence. This is GLOBAL scope, so every product's own stage loop reaches the identical escalation independently (not only the pre-pass), and the GLOBAL decision is HUMAN_REVIEW_REQUIRED, not NEEDS_INPUT.",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1990-01-01"

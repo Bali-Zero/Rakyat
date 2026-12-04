@@ -8,6 +8,7 @@ const applicantFactPaths = {
   "family.marriage_registered": true,
   "family.relation_to_sponsor": true,
   "family.sponsor_confirmed": true,
+  "family.sponsor_golden_visa_confirmed": true,
   "family.spouse_application_support_confirmed": true,
   "family.sponsor_nationalities": true,
   "family.sponsor_permit_basis": true,
@@ -61,6 +62,7 @@ const applicantFactPaths = {
   "work.annual_foreign_income_usd": true,
   "work.employer_country_code": true,
   "work.employer_is_indonesian_entity": true,
+  "work.foreign_employment_agreement_confirmed": true,
   "work.indonesia_source_compensation": true,
   "work.indonesian_work_sponsor_confirmed": true,
   "work.serves_indonesian_clients": true,
@@ -69,7 +71,10 @@ const applicantFactPaths = {
 export const APPLICANT_FACT_COUNT = Object.keys(applicantFactPaths).length;
 
 /** Backend fact paths temporarily omitted during an ordered rollout. */
-export const ORDERED_ROLLOUT_OPTIONAL_PATHS: ReadonlySet<string> = new Set();
+export const ORDERED_ROLLOUT_OPTIONAL_PATHS: ReadonlySet<string> = new Set([
+  "family.sponsor_golden_visa_confirmed",
+  "work.foreign_employment_agreement_confirmed",
+]);
 
 export const FRONTEND_EMITTED_FACT_COUNT =
   APPLICANT_FACT_COUNT - ORDERED_ROLLOUT_OPTIONAL_PATHS.size;

@@ -3,6 +3,14 @@
   "narrative": "Overstayer whose 91 days beyond permit trigger a hard exclusion from every product.",
   "notes": "Fixed 2026-08-12 (adapter.py alignment): the GLOBAL hr-active-overstay HUMAN_REVIEW rule also fires TRUE here (currently_in_indonesia=true AND violation_history includes OVERSTAY) and, per the frozen precedence table, HUMAN_REVIEW_REQUIRED outranks NO_SUPPORTED_PATH unconditionally -- the GLOBAL pre-pass evaluates this independently of any per-product outcome, so it wins the GLOBAL decision even though hf-overstay-hard's HARD_FILTER still (correctly) short-circuits every individual product's own proof to EXCLUDED before its review stage is ever reached. Global state and per-product proof state are allowed to diverge this way by design.",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1979-11-20"

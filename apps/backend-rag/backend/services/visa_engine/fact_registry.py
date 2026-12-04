@@ -347,6 +347,7 @@ _DEFAULT_SPECS: tuple[FactSpec, ...] = (
         "country_code",
         value_format="country_code",
     ),
+    _spec(FactPath.WORK_FOREIGN_EMPLOYMENT_AGREEMENT_CONFIRMED, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.WORK_EMPLOYER_IS_INDONESIAN_ENTITY, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.WORK_SERVES_INDONESIAN_CLIENTS, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.WORK_INDONESIA_SOURCE_COMPENSATION, FactValueKind.BOOLEAN, "boolean"),
@@ -430,6 +431,7 @@ _DEFAULT_SPECS: tuple[FactSpec, ...] = (
         "country_code_set",
         value_format="country_code",
     ),
+    _spec(FactPath.FAMILY_SPONSOR_GOLDEN_VISA_CONFIRMED, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.FAMILY_SPONSOR_STATUS_CODE, FactValueKind.STRING, "product_code"),
     _spec(FactPath.FAMILY_MARRIAGE_REGISTERED, FactValueKind.BOOLEAN, "boolean"),
     # sponsor.type — allowed_values mirror enums.SponsorType exactly. They are

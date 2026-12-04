@@ -107,7 +107,7 @@ def test_all_canonical_personas_map_to_the_real_wire_model() -> None:
         # is derived structurally above from `ApplicantFactsData.model_fields`
         # aliases, so this literal is a redundant pin, not the source of
         # truth — bump it in lockstep whenever that model gains a field.
-        assert len(payload["facts"]) == 61
+        assert len(payload["facts"]) == 63
         assert payload["disclosed_review_flags"] == []
 
 

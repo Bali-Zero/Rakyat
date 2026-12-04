@@ -3,6 +3,14 @@
   "narrative": "Freelance journalist seeking entry to cover a story; the intake form has no dedicated visa category for media work, so it routes to manual review.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1988-04-18"
