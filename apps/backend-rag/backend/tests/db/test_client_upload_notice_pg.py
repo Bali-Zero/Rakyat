@@ -35,7 +35,8 @@ async def world(db_tx):
           (6, 3, 'zz', 'Zz Closed', 'uploaded', 1, now()),
           (7, 2, 'zz', 'Zz New', 'uploaded', 1, now()),
           (8, 2, 'zz', 'Zz Deleted', 'uploaded', 4, now()),
-          (9, 2, 'zz', 'Zz Older', 'uploaded', 1, now() - interval '1 minute');
+          (9, 2, 'zz', 'Zz Older', 'uploaded', 1, now() - interval '1 minute'),
+          (10, 1, 'zz', 'Zz Rejected', 'rejected', 1, now());
     """)
     yield conn
 
@@ -56,14 +57,16 @@ class Pool:
 
 @pytest.mark.asyncio
 async def test_listing_scopes_order_and_total(world):
-    for scope in (None, ["practice-owner@example.test"], ["client-owner@example.test"]):
+    for scope in (None, ["practice-owner@example.test"]):
         result = await notice.list_client_uploads_to_check(world, owner_filter=scope, limit=1)
         assert result["total_slots"] == 3
         assert [p["practice_id"] for p in result["practices"]] == [2]
         assert [s["slot_id"] for s in result["practices"][0]["slots"]] == [7, 9]
-    assert await notice.list_client_uploads_to_check(
-        world, owner_filter=["other@example.test"]
-    ) == {"practices": [], "total_slots": 0}
+    for scope in (["other@example.test"], ["client-owner@example.test"], []):
+        assert await notice.list_client_uploads_to_check(world, owner_filter=scope) == {
+            "practices": [],
+            "total_slots": 0,
+        }
     await world.execute("UPDATE clients SET deleted_at = now()")
     assert (await notice.list_client_uploads_to_check(world, owner_filter=None))["total_slots"] == 0
 
@@ -95,8 +98,10 @@ async def test_throttle(world, monkeypatch, age, status, practice, expected):
 
 
 @pytest.mark.asyncio
-async def test_a_consultant_sees_their_practice_and_the_client_assignee_sees_both(world):
-    await world.execute("UPDATE practices SET assigned_to = 'consultant@example.test' WHERE id = 2")
+async def test_each_consultant_sees_only_the_practices_assigned_to_them(world):
+    await world.execute(
+        "UPDATE practices SET assigned_to = ' Consultant@Example.TEST ' WHERE id = 2"
+    )
     consultant = await notice.list_client_uploads_to_check(
         world, owner_filter=["consultant@example.test"]
     )
@@ -107,17 +112,20 @@ async def test_a_consultant_sees_their_practice_and_the_client_assignee_sees_bot
     )
     assert [p["practice_id"] for p in other["practices"]] == [1]
     assert other["total_slots"] == 1
+    both = await notice.list_client_uploads_to_check(
+        world, owner_filter=["consultant@example.test", "practice-owner@example.test"]
+    )
+    assert [p["practice_id"] for p in both["practices"]] == [2, 1]
     assignee = await notice.list_client_uploads_to_check(
         world, owner_filter=["client-owner@example.test"]
     )
-    assert [p["practice_id"] for p in assignee["practices"]] == [2, 1]
-    assert assignee["total_slots"] == 3
+    assert assignee == {"practices": [], "total_slots": 0}
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "practice_id,slot_id",
-    [(2, 1), (1, 2), (1, 3), (2, 8), (3, 6), (1, 4), (1, 5)],
+    [(2, 1), (1, 2), (1, 3), (2, 8), (3, 6), (1, 4), (1, 5), (1, 10)],
     ids=[
         "slot-of-another-practice",
         "staff-paper",
@@ -126,6 +134,7 @@ async def test_a_consultant_sees_their_practice_and_the_client_assignee_sees_bot
         "closed-practice",
         "verified",
         "pending",
+        "rejected",
     ],
 )
 async def test_the_notice_sends_nothing_for_a_paper_the_list_would_not_show(
@@ -198,3 +207,41 @@ async def test_times_carry_their_utc_offset(world):
     for text in times:
         assert text.endswith("+00:00")
         assert abs(now - datetime.fromisoformat(text)) < timedelta(minutes=5)
+
+
+@pytest.mark.asyncio
+async def test_a_practice_without_a_type_is_listed_and_emailed(world, monkeypatch):
+    await world.execute("UPDATE practices SET practice_type_id = NULL WHERE id = 1")
+    listed = await notice.list_client_uploads_to_check(
+        world, owner_filter=["practice-owner@example.test"]
+    )
+    assert [(p["practice_id"], p["service"]) for p in listed["practices"]] == [
+        (2, "Zz Service"),
+        (1, None),
+    ]
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    assert (
+        await notice.notify_consultant_of_client_upload(Pool(world), practice_id=1, slot_id=1)
+        == "sent"
+    )
+    assert send.await_args.args[2] == "[TEAM] 📄 Zz Client sent Zz One — Service"
+
+
+@pytest.mark.asyncio
+async def test_another_kind_of_email_to_the_practice_does_not_throttle(world, monkeypatch):
+    await world.execute("INSERT INTO email_send_log VALUES ('client_upload', 1, 'sent', now())")
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    assert (
+        await notice.notify_consultant_of_client_upload(Pool(world), practice_id=1, slot_id=1)
+        == "sent"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["canceled", " Cancelled ", "COMPLETED"])
+async def test_every_spelling_of_a_closed_practice_is_left_out(world, status):
+    await world.execute("UPDATE practices SET status = $1 WHERE id = 2", status)
+    listed = await notice.list_client_uploads_to_check(world, owner_filter=None)
+    assert [p["practice_id"] for p in listed["practices"]] == [1]

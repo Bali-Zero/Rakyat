@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
+from backend.app.deps.process_access import process_assignees, process_session
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.client_upload_notice import list_client_uploads_to_check
 
@@ -94,14 +95,13 @@ async def get_crm_notifications(
 async def get_client_uploads_to_check(
     limit: int = Query(20, ge=1, le=50),
     pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(process_session),
 ) -> dict[str, Any]:
-    """List client documents awaiting a team's review."""
+    """List client documents awaiting review on the practices the caller may open."""
     try:
         async with pool.acquire() as conn:
-            return await list_client_uploads_to_check(
-                conn, owner_filter=get_crm_user_filter(current_user), limit=limit
-            )
+            owners = await process_assignees(conn, current_user)
+            return await list_client_uploads_to_check(conn, owner_filter=owners, limit=limit)
     except Exception:
         logger.warning("Failed to list client uploads")
         raise HTTPException(status_code=500, detail="Database error") from None

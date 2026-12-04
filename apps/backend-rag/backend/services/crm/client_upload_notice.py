@@ -114,7 +114,7 @@ async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> s
 async def list_client_uploads_to_check(
     conn, *, owner_filter: list[str] | None, limit: int = 20
 ) -> dict:
-    """Read current pending client uploads with scope and practice pagination."""
+    """Read pending client uploads; ``owner_filter`` is the caller's ``process_assignees``."""
     rows = await conn.fetch(
         f"""
         WITH eligible AS (
@@ -130,8 +130,7 @@ async def list_client_uploads_to_check(
             WHERE s.status = 'uploaded' AND d.uploaded_source = 'client'
               AND {_LIVE_DOCUMENT}
               AND lower(trim(coalesce(p.status, ''))) NOT IN ('completed', 'cancelled', 'canceled')
-              AND ($1::text[] IS NULL OR lower(p.assigned_to) = ANY($1::text[])
-                   OR lower(c.assigned_to) = ANY($1::text[]))
+              AND ($1::text[] IS NULL OR LOWER(BTRIM(p.assigned_to)) = ANY($1::text[]))
         ), ranked AS (
             SELECT practice_id, max(uploaded_at) AS latest_uploaded_at
             FROM eligible GROUP BY practice_id
