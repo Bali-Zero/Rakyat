@@ -79,8 +79,10 @@ export function ClientUploadAlerts() {
         />
         {/* Below xl, inside the workspace shell, the header row has no room
             for a second full pill: the count rides on the icon, as on the
-            bell, the words stay for screen readers, and a failed read shows
-            nothing there. */}
+            bell, and a failed read shows nothing there. From xl the words
+            show. The live region stays sr-only at every width: globals.css
+            gives .sr-only !important on every property, so no responsive
+            utility can undo it. */}
         {count > 0 && (
           <span
             aria-hidden="true"
@@ -89,11 +91,10 @@ export function ClientUploadAlerts() {
             {count > 99 ? "99+" : count}
           </span>
         )}
-        <span
-          role="status"
-          aria-live="polite"
-          className="sr-only xl:not-sr-only"
-        >
+        <span role="status" aria-live="polite" className="sr-only">
+          {count ? `${count} to check` : "Uploads unavailable"}
+        </span>
+        <span aria-hidden="true" className="hidden xl:inline">
           {count ? `${count} to check` : "Uploads unavailable"}
         </span>
         {count > 0 && <span className="hidden 2xl:inline">client papers</span>}
