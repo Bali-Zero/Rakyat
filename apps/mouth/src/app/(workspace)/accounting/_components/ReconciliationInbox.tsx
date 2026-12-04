@@ -24,7 +24,6 @@ import { useAgentChannel } from "./useAgentChannel";
 import { useSetAsideLabel } from "./useSetAsideLabel";
 import {
   accountingMessage,
-  HISTORICAL_LABEL,
   TRANSFER_REOPENED,
   UNDO_FAILED,
 } from "./accountingMessages";
@@ -65,12 +64,6 @@ const followingTransfer = (
   const index = rows.findIndex((row) => row.txn_id === txnId);
   return rows[(index + 1) % rows.length].txn_id;
 };
-
-// Historical mode box: the warning edge says the mode is on; off, it sits on the hairline.
-const HISTORICAL_BOX =
-  "flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm text-[var(--cc-tx)]";
-const HISTORICAL_BOX_ON = `${HISTORICAL_BOX} border-[var(--state-warning)] bg-[var(--cc-wash)]`;
-const HISTORICAL_BOX_OFF = `${HISTORICAL_BOX} border-[var(--cc-edge)] bg-[var(--cc-card)]`;
 
 export function ReconciliationInbox({
   onConfirmed,
@@ -114,8 +107,6 @@ export function ReconciliationInbox({
     pickRef.current = value;
     setPickState(value);
   };
-  // Historical mode: payments that arrived in the past are recorded without emails.
-  const [historical, setHistorical] = useState(false);
   const setAsideLabel = useSetAsideLabel();
   // Bumped when a transfer moves to or from the agent's tab: its count and figures reload.
   const [agentVersion, setAgentVersion] = useState(0);
@@ -558,7 +549,6 @@ export function ReconciliationInbox({
           company={companies.rows.find(
             (row) => row.key === (opened.company_key ?? "other"),
           )}
-          historical={historical}
           setAsideLabel={setAsideLabel}
           locked={lock.locked || settling}
           isFree={lock.isFree}
@@ -672,27 +662,6 @@ export function ReconciliationInbox({
             .filter(Boolean)
             .join(" · ")}
         </p>
-      )}
-      {view !== "dayone" && (
-        <label
-          data-testid="historical-mode"
-          className={historical ? HISTORICAL_BOX_ON : HISTORICAL_BOX_OFF}
-        >
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={historical}
-            disabled={lock.locked}
-            onChange={(e) => setHistorical(e.target.checked)}
-          />
-          <span>
-            <span className="font-medium">{HISTORICAL_LABEL}</span>
-            <span className="block text-xs text-[var(--cc-tx-2)]">
-              For payments that arrived in the past. Confirming records them as
-              usual and sends no email to the client or the team.
-            </span>
-          </span>
-        </label>
       )}
       <ReconciliationBody
         view={view}

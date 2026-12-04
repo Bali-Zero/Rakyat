@@ -5,8 +5,15 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { candidate, confirmButton } from "./fixtures";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
@@ -44,6 +51,13 @@ function renderPanel() {
   );
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-17T04:00:00Z")); // 12:00 WITA
+});
+
+afterEach(() => vi.useRealTimers());
+
 describe("Opened transfer theme", () => {
   it("paints the panel with a background variable the theme defines", () => {
     renderPanel();
@@ -66,7 +80,7 @@ describe("Inline difference choice", () => {
   const render2 = (
     amount: number,
     over: Parameters<typeof candidate>[0] = {},
-    historical = false,
+    txnDate = "2026-01-15",
   ) =>
     render(
       <PaymentPanelFixture
@@ -74,14 +88,13 @@ describe("Inline difference choice", () => {
           id: 7,
           amount_idr: amount,
           description: "TRF",
-          txn_date: "2026-01-15",
+          txn_date: txnDate,
         }}
         candidate={candidate({
           invoice_amount_idr: INVOICE,
           balance_idr: INVOICE,
           ...over,
         })}
-        historical={historical}
       />,
     );
   const pick = (name: RegExp) =>
@@ -251,27 +264,67 @@ describe("Inline difference choice", () => {
     });
   });
 
-  it("a historical payment in full omits the case transition", () => {
-    render2(INVOICE, {}, true);
-    const note = screen.getByTestId("cc-note");
-    expect(note).toHaveTextContent("Marks the invoice paid.");
-    expect(note).toHaveTextContent(NO_EMAIL_NOTE);
-    expect(note).not.toHaveTextContent("moves to On Process");
+  it("an 8-day-old transfer asks about emails, defaults to No, and sends historical", async () => {
+    render2(INVOICE, {}, "2026-01-09");
+    const question = screen.getByRole("group", {
+      name: "This payment arrived on Fri 9 Jan. Send the 'payment received' emails?",
+    });
+    expect(
+      within(question).getByRole("radio", { name: "Yes, send them" }),
+    ).not.toBeChecked();
+    expect(
+      within(question).getByRole("radio", { name: "No, it is an old payment" }),
+    ).toBeChecked();
+    expect(
+      within(question).getByTestId("confirm-email-note"),
+    ).toHaveTextContent(NO_EMAIL_NOTE);
+    expect(screen.getByTestId("cc-note")).not.toHaveTextContent(
+      "moves to On Process",
+    );
+    expect(await send()).toMatchObject({ historical: true });
   });
 
-  it("historical mode keeps the no-email note whatever is chosen", () => {
-    render2(1_400_000, {}, true);
+  it("choosing Yes for an 8-day-old transfer shows the ordinary note and omits historical", async () => {
+    render2(INVOICE, {}, "2026-01-09");
+    pick(/Yes, send them/);
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
-      NO_EMAIL_NOTE,
+      CONFIRM_EMAIL_NOTE,
     );
+    const request = await send();
+    expect(request).not.toHaveProperty("historical");
+  });
+
+  it("an old part payment shows its part-payment note when emails are chosen", () => {
+    render2(1_400_000, {}, "2026-01-09");
     pick(/Part payment/);
+    pick(/Yes, send them/);
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
-      NO_EMAIL_NOTE,
+      PART_PAYMENT_EMAIL_NOTE,
     );
-    pick(/Paid in full/);
+  });
+
+  it("a 2-day-old transfer asks nothing, shows the ordinary note, and omits historical", async () => {
+    render2(INVOICE, {}, "2026-01-15");
+    expect(
+      screen.queryByRole("group", {
+        name: /Send the 'payment received' emails/,
+      }),
+    ).toBeNull();
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
-      NO_EMAIL_NOTE,
+      CONFIRM_EMAIL_NOTE,
     );
+    const request = await send();
+    expect(request).not.toHaveProperty("historical");
+  });
+
+  it("uses the new WITA day even while UTC is still on the previous date", () => {
+    vi.setSystemTime(new Date("2026-01-17T16:30:00Z")); // Jan 18 in WITA
+    render2(INVOICE, {}, "2026-01-10");
+    expect(
+      screen.getByRole("group", {
+        name: "This payment arrived on Sat 10 Jan. Send the 'payment received' emails?",
+      }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -281,8 +334,8 @@ describe.each([
   ["older partly paid candidate", { invoice_amount_idr: 700000, paid_idr: 200000 }],
 ] as const)("the request for the reviewed %s", (_label, invoice) => {
   it.each([
-    ["exact", 500000, {}, null, 500000, "paid", 0, false],
-    ["part payment", 490000, {}, /Part payment/, 490000, "partial", 0, false],
+    ["exact", 500000, {}, null, 500000, "paid", 0],
+    ["part payment", 490000, {}, /Part payment/, 490000, "partial", 0],
     [
       "accepted shortfall",
       490000,
@@ -291,10 +344,9 @@ describe.each([
       490000,
       "paid",
       0,
-      false,
     ],
-    ["excess retained", 510000, {}, /Keep the extra/, 510000, "paid", 0, false],
-    ["excess split", 510000, {}, /another invoice/, 500000, "paid", 0, false],
+    ["excess retained", 510000, {}, /Keep the extra/, 510000, "paid", 0],
+    ["excess split", 510000, {}, /another invoice/, 500000, "paid", 0],
     [
       "withheld",
       490000,
@@ -303,10 +355,8 @@ describe.each([
       490000,
       "paid",
       10000,
-      false,
     ],
-    ["FX", 502000, { fx_tolerance_idr: 3000 }, null, 502000, "paid", 0, false],
-    ["historical", 500000, {}, null, 500000, "paid", 0, true],
+    ["FX", 502000, { fx_tolerance_idr: 3000 }, null, 502000, "paid", 0],
   ] as const)(
     "%s sends the reviewed balance and payment details once on a double click",
     async (
@@ -317,7 +367,6 @@ describe.each([
       applied,
       status,
       withheld,
-      historical,
     ) => {
       vi.clearAllMocks();
       let finish!: () => void;
@@ -336,7 +385,6 @@ describe.each([
             txn_date: "2026-01-15",
           }}
           candidate={candidate({ ...invoice, ...over })}
-          historical={historical}
         />,
       );
       if (choice) fireEvent.click(screen.getByRole("radio", { name: choice }));
@@ -357,7 +405,6 @@ describe.each([
             payment_reference: "TRF CONTOH",
             movement_date: "2026-01-15",
             pph_withheld_idr: withheld,
-            ...(historical ? { historical: true } : {}),
           },
         ],
       ]);

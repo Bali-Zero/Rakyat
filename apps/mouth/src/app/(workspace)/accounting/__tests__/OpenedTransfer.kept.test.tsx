@@ -359,6 +359,7 @@ describe("the panel's source: every handler it declares goes through the state c
         "onChange",
         "onChange",
         "onChange",
+        "onChange",
         "onClick",
         "onClick",
         "onClick",

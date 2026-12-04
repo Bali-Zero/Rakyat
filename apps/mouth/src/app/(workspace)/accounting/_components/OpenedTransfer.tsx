@@ -24,8 +24,10 @@ import { plainTransferReason } from "./plainTransferReason";
 import {
   type DifferenceAnswer,
   OtherCompanyQuestion,
+  OldPaymentEmailQuestion,
   PaymentDifference,
   PaymentNote,
+  isOldPayment,
   paymentReview,
   useConfirmPayment,
 } from "./PaymentReview";
@@ -291,7 +293,6 @@ type Props = {
   nothing: boolean;
   pick: CandidatePick | null;
   setAsideLabel?: string | null;
-  historical?: boolean;
   locked: boolean;
   isFree?: () => boolean;
   rowError: string | null;
@@ -323,7 +324,6 @@ export function OpenedTransfer({
   nothing: noProposals,
   pick,
   setAsideLabel = null,
-  historical = false,
   locked,
   isFree = () => !locked,
   rowError,
@@ -357,6 +357,7 @@ export function OpenedTransfer({
   const stateKey = answerKey(item, epoch);
   const [answeredKey, setAnsweredKey] = useState(stateKey);
   const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
+  const [sendOldPaymentEmails, setSendOldPaymentEmails] = useState(false);
   if (answeredKey !== stateKey) {
     setAnsweredKey(stateKey);
     setQuery("");
@@ -366,6 +367,7 @@ export function OpenedTransfer({
     changeDraft(emptyClassification);
     setDifference(null);
     setApprovedQuestion(null);
+    setSendOldPaymentEmails(false);
   }
   // A handler rendered in an earlier visit of the transfer does nothing in this one: every
   // onClick and onChange of the panel, its children's included, asks this first.
@@ -411,6 +413,9 @@ export function OpenedTransfer({
     !!review?.candidate.issuer_company_name &&
     approvedQuestion === companyQuestion;
   const companyPending = companyQuestion !== null && !approved;
+  const asksOldPaymentEmails =
+    review !== null && !review.pending && isOldPayment(item.txn_date);
+  const historical = asksOldPaymentEmails && !sendOldPaymentEmails;
   const payment = useConfirmPayment(
     approved && !formOpen ? companyQuestion : null,
   );
@@ -715,6 +720,17 @@ export function OpenedTransfer({
         data-testid="cc-foot"
         className="space-y-2 border-t border-[var(--cc-hair)] pt-4"
       >
+        {!formOpen && review && asksOldPaymentEmails && (
+          <OldPaymentEmailQuestion
+            movementDate={item.txn_date}
+            review={review}
+            sendEmails={sendOldPaymentEmails}
+            locked={locked}
+            onChange={(send) => {
+              if (live()) setSendOldPaymentEmails(send);
+            }}
+          />
+        )}
         <div className="flex flex-col items-stretch gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
           <button
             type="button"
@@ -770,7 +786,11 @@ export function OpenedTransfer({
             LINK_NOTE
           ) : (
             <>
-              <PaymentNote review={review} historical={historical} />
+              <PaymentNote
+                review={review}
+                historical={historical}
+                showEmailNote={!asksOldPaymentEmails}
+              />
               {approved &&
                 " It is marked as paid on another company's account."}
             </>

@@ -81,7 +81,6 @@ function renderPanel({
       onClassify={noop}
       onConfirmed={noop}
       exclusive={exclusive}
-      historical={false}
       company={company}
     />,
   );

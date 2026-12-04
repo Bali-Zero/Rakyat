@@ -7,7 +7,6 @@ import { inboxItem } from "./fixtures";
 export function PaymentPanelFixture({
   txn,
   candidate,
-  historical = false,
   exclusive = (write) => write(),
   onInvoiceChanged,
   epoch = 0,
@@ -19,7 +18,6 @@ export function PaymentPanelFixture({
     txn_date: string;
   };
   candidate: MatchCandidate;
-  historical?: boolean;
   exclusive?: (write: () => Promise<unknown>) => Promise<unknown>;
   onInvoiceChanged?: (message: string, invoiceId: number) => void;
   epoch?: number;
@@ -67,7 +65,6 @@ export function PaymentPanelFixture({
       exclusive={exclusive}
       onInvoiceChanged={onInvoiceChanged}
       epoch={epoch}
-      historical={historical}
     />
   );
 }

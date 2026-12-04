@@ -20,15 +20,20 @@ export const UNDO_FAILED = "Undo failed";
 export const CONFIRM_EMAIL_NOTE =
   "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
 
-export const NO_EMAIL_NOTE = "No email will be sent.";
+export const NO_EMAIL_NOTE =
+  "No email will be sent, and the case will not be started.";
+
+export const oldPaymentEmailQuestion = (day: string) =>
+  `This payment arrived on ${day}. Send the 'payment received' emails?`;
+
+export const SEND_OLD_PAYMENT_EMAILS = "Yes, send them";
+export const SKIP_OLD_PAYMENT_EMAILS = "No, it is an old payment";
 
 export const CASH_EMAIL_NOTE =
   "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
 
 export const PART_PAYMENT_EMAIL_NOTE =
   "No email yet: the 'payment received' email goes out when the invoice is paid in full.";
-
-export const HISTORICAL_LABEL = "Record without emails (old payments)";
 
 export const GENERIC_ERROR =
   "Something went wrong. Reload the page and try again; if it happens again, tell Zero.";
