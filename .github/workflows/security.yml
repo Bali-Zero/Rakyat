@@ -385,9 +385,12 @@ jobs:
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: "/language:${{matrix.language}}"
-          # Keep analysis independent of Code Scanning availability and of
-          # temporary merge-group refs. Preserve the findings below.
-          upload: never
+          # PR and merge-group runs stay independent of Code Scanning and of
+          # temporary refs: their findings are the artifact retained below.
+          # A run on `main` (the daily and weekly schedules, a manual dispatch)
+          # also uploads, so the repository's Security tab lists what CodeQL
+          # finds on the default branch.
+          upload: ${{ github.ref == 'refs/heads/main' && 'always' || 'never' }}
           upload-database: false
           output: codeql-results
 
@@ -744,7 +747,7 @@ jobs:
 
             ### Results
             View detailed results in:
-            - **Security tab** for CodeQL findings
+            - **Security tab** for CodeQL findings on main (scheduled and manual runs); the codeql-sarif artifacts for a pull request run
             - **Artifacts** for Bandit and Safety reports
             - **Snyk dashboard** for vulnerability details
 
