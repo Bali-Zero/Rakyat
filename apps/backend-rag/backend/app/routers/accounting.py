@@ -487,7 +487,10 @@ def _other_company_candidates(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
-        open_invoices=list(others.values()),
+        # Newest first, so equal rank keeps a fixed order whatever the database returned.
+        open_invoices=sorted(
+            others.values(), key=lambda i: (i.generated_at or date.min, i.invoice_id), reverse=True
+        ),
         limit=len(others),
     )
     items = []

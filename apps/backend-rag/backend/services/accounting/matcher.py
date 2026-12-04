@@ -203,12 +203,13 @@ _PERMATA_PATTERNS = (
 )
 _CIMB_UN = re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$")
 _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
-# The shapes whose bank cuts the name field at a fixed width. Measured 2026-12-04 on 467 incoming
-# production lines (read-only, no names kept): CIMB BI-FAST "UN <name>" 292 payers, longest 14,
-# 228 of them at 14 (41 at 13); Permata "TRF DARI <name> BANK .. ATM" 18 payers, longest 16, 14 at
-# 16; ATM Prima "TRF FR <name> <digits>" 49 payers, longest 21, 17 at 20. The other shapes showed
-# no pile-up at a length and have no width here.
-_CUT_WIDTHS = {_CIMB_UN: 14, _PERMATA_ATM: 16, _ATM_PRIMA: 20}
+# Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The
+# widths measured 2026-12-04 on production incoming lines (read-only, counts only): CIMB BI-FAST
+# 14, Permata "TRF DARI .. ATM" 16, ATM Prima 20, Bank Mandiri interbank 31; the other shapes
+# showed no cut. The narrowest is 14, and a field cut at 14 or more holds 13 characters or more
+# once a cut on a word boundary drops its last space: a payer whose raw field holds more than
+# MAX_WHOLE_NAME_CHARS never counts as a whole name, on any shape.
+MAX_WHOLE_NAME_CHARS = 12
 _PAYER_PATTERNS = (
     *_PERMATA_PATTERNS,
     _CIMB_UN,
@@ -232,23 +233,27 @@ PAYER_LINE_CHARS = 256
 _FULL_NAME_SCORE = 97.0
 
 
-def payer_and_cut_width(description: str) -> tuple[str, int | None]:
-    """The payer name of a bank line and the width at which its shape's bank cuts names.
+def payer_and_raw_length(description: str) -> tuple[str, int]:
+    """The payer name of a bank line and the length of the bank's RAW name field.
 
-    The shape that wins is the one extract_payer_name has always used; the width is None for a
-    shape with no fixed cut. ("", None) when the line carries no payer."""
+    The shape that wins is the one extract_payer_name has always used. The raw length counts the
+    internal spaces as they are and the extra leading spaces the separator swallowed (a bank pads
+    its field, then cuts it): ("", 0) when the line carries no payer."""
+    text = description or ""
     for pattern in _PAYER_PATTERNS:
-        found = pattern.search(description or "")
+        found = pattern.search(text)
         if found:
             name = " ".join(found.group(1).split())
             if re.search(r"[A-Za-z]{2}", name):
-                return name, _CUT_WIDTHS.get(pattern)
-    return "", None
+                before = text[: found.start(1)]
+                padding = len(before) - len(before.rstrip())
+                return name, len(found.group(1).rstrip()) + max(0, padding - 1)
+    return "", 0
 
 
 def extract_payer_name(description: str) -> str:
     """The payer name inside a bank description line, or "" when it carries none."""
-    return payer_and_cut_width(description)[0]
+    return payer_and_raw_length(description)[0]
 
 
 def _words(text: str) -> list[str]:
@@ -354,14 +359,14 @@ def payer_line_names_client(description: str, client_name: str) -> bool:
     ends are collected as sets and, when both are non-empty, one must contain the other (PT is
     not CV, Ltd is not Inc, Tbk may be added); an empty set does not count. What is left (the
     core) must be EQUAL: same tokens, same order, same count, digits and initials included, with
-    two tokens of two characters or more. A payer the bank may have cut (width - 1 characters or
-    more on a shape with a fixed cut) and a line longer than PAYER_LINE_CHARS are misses. No fuzzy
-    score, payer memory or invoice number. A miss leaves the invoice to the search.
+    two tokens of two characters or more. A payer whose raw field holds more than
+    MAX_WHOLE_NAME_CHARS (the bank may have cut it) and a line longer than PAYER_LINE_CHARS are
+    misses. No fuzzy score, payer memory or invoice number. A miss leaves the invoice to the search.
     """
     if len(description or "") > PAYER_LINE_CHARS:
         return False
-    payer, width = payer_and_cut_width(description)
-    if not payer or (width is not None and len(payer) >= width - 1):
+    payer, raw_length = payer_and_raw_length(description)
+    if not payer or raw_length > MAX_WHOLE_NAME_CHARS:
         return False
     client_core, client_forms = _core_and_forms(name_tokens(client_name))
     payer_core, payer_forms = _core_and_forms(name_tokens(payer))

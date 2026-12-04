@@ -15,6 +15,7 @@ from backend.services.accounting.matcher import (
     _name_score,
     extract_payer_name,
     name_tokens,
+    payer_and_raw_length,
     payer_line_names_client,
     rank_candidates,
 )
@@ -277,6 +278,10 @@ def _bifast(name: str) -> str:
     return f"TRF INCOMING BIFAST DARI {name} 123456789 BANK EXAMPLE"
 
 
+def _mandiri(name: str) -> str:
+    return f"20261118CENAIDJA010O0200000001 CENAIDJA/{name} 770000000099102"
+
+
 def _permata(name: str) -> str:
     return f"PB DARI {name} NEW PEB 11:04:03"
 
@@ -288,22 +293,29 @@ def test_name_tokens_keep_every_token_and_fold_accents_case_and_punctuation() ->
     assert name_tokens(None) == []  # type: ignore[arg-type]
 
 
+def test_the_raw_length_counts_internal_spaces_and_swallowed_leading_spaces() -> None:
+    assert payer_and_raw_length(_cimb("PT  BALI JAYA")) == ("PT BALI JAYA", 13)
+    assert payer_and_raw_length(_line("ANA DA SILV").replace("FR ", "FR   ")) == ("ANA DA SILV", 13)
+    assert payer_and_raw_length(_line("ANA DA SILV")) == ("ANA DA SILV", 11)
+    assert payer_and_raw_length("nothing here") == ("", 0)
+
+
 @pytest.mark.parametrize(
     ("line", "client"),
     [
         (_line("CONTOH KLIEN"), "Contoh Klien"),
         (_line("Contoh-Klien"), "CONTOH KLIEN"),
-        (_permata("PT CONTOH MAJU"), "Contoh Maju"),
-        (_permata("CONTOH MAJU"), "PT Contoh Maju"),
-        (_permata("PT CONTOH MAJU TBK"), "PT Contoh Maju"),
-        (_line("BPK CONTOH KLIEN"), "Contoh Klien"),
+        (_permata("PT SARI JAYA"), "Sari Jaya"),
+        (_permata("SARI JAYA"), "PT Sari Jaya"),
+        (_permata("PT AB CD TBK"), "PT Ab Cd"),
+        (_line("BPK ANA SARI"), "Ana Sari"),
+        (_line("HJ ANA SARI"), "Ana Sari"),
         (_line("JOHN A SMITH"), "John A Smith"),
-        (_line("HJ KUSUMA WIJAYA"), "Kusuma Wijaya"),
-        (_cimb("ANA DA SILVA"), "Ana Da Silva"),  # 12 characters: under the cut
-        (_permata_atm("SARI PUTRI ANA"), "Sari Putri Ana"),  # 14: under the cut
-        (_line("AGUS SETIAWAN BUDI"), "Agus Setiawan Budi"),  # 18: under the cut
-        (_bifast("MARIA ELENA RODRIGUEZ PAZ"), "Maria Elena Rodriguez Paz"),  # no width
-        (_permata("PT INVENTED OUTLET 3"), "PT Invented Outlet 3"),
+        (_permata("PT AB SHOP 3"), "PT Ab Shop 3"),
+        (_cimb("ANA DA SILVA"), "Ana Da Silva"),  # 12 characters, CIMB
+        (_permata_atm("ANA DA SILVA"), "Ana Da Silva"),  # Permata ATM
+        (_bifast("ANA DA SILVA"), "Ana Da Silva"),  # Permata BI-FAST
+        (_mandiri("ANA DA SILVA"), "Ana Da Silva"),  # Bank Mandiri interbank
     ],
 )
 def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> None:
@@ -313,32 +325,36 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
 @pytest.mark.parametrize(
     ("line", "client"),
     [
-        (_line("CONTOH KLIEN WIJAYA"), "Contoh Klien"),  # an extra payer word
-        (_line("CONTOH"), "Contoh Klien"),  # a missing word
-        (_line("KLIEN CONTOH"), "Contoh Klien"),  # reordered
-        (_line("CONTOH KLI"), "Contoh Klien"),  # a cut last word
-        (_permata("CONTOH KLIEN 1"), "Contoh Klien 2"),  # digits differ
-        (_permata("PT INVENTED OUTLET 3"), "PT Invented Outlet 2"),  # a single digit differs
-        (_permata("PT BALI SURYA 1"), "PT Bali Surya"),  # an extra digit
-        (_permata("CV CONTOH MAJU"), "PT Contoh Maju"),  # another legal form
-        (_permata("UD CONTOH MAJU"), "PT Contoh Maju"),
+        (_line("ANA SARI WIJ"), "Ana Sari"),  # an extra payer word
+        (_line("ANA"), "Ana Sari"),  # a missing word
+        (_line("SARI ANA"), "Ana Sari"),  # reordered
+        (_line("ANA SAR"), "Ana Sari"),  # a cut last word
+        (_permata("ANA SARI 1"), "Ana Sari 2"),  # digits differ
+        (_permata("PT AB SHOP 3"), "PT Ab Shop 2"),  # a single digit differs
+        (_permata("PT AB CD 1"), "PT Ab Cd"),  # an extra digit
+        (_permata("CV SARI JAYA"), "PT Sari Jaya"),  # another legal form
+        (_permata("UD SARI JAYA"), "PT Sari Jaya"),
         (_line("JOHN A SMITH"), "John B Smith"),  # another initial
-        (_permata("PT BALI GROUP A"), "PT Bali Group B"),
+        (_permata("PT AB GRP A"), "PT Ab Grp B"),
         (_line("D SILVA"), "Silva Contoh"),
-        (_line("CONTOH BPK KLIEN"), "Contoh Klien"),  # an honorific in the middle is a name token
-        (_line("CONTOH"), "Contoh"),  # a one-word client
+        (_line("ANA BPK SARI"), "Ana Sari"),  # an honorific in the middle is a name token
+        (_line("ANA"), "Ana"),  # a one-word client
         (_line("A B"), "A B"),  # initials only
-        (_line("H KUSUMA WIJAYA"), "Kusuma Wijaya"),  # "h" may be an initial
-        (_permata("CONTOH MAJU CO LTD"), "Contoh Maju Co Inc"),  # neither set holds the other
-        (_permata("CV CONTOH MAJU TBK"), "PT Contoh Maju Tbk"),
+        (_line("H ANA SARI"), "Ana Sari"),  # "h" may be an initial
+        (_permata("AB CD CO LTD"), "Ab Cd Co Inc"),  # neither set holds the other
+        (_permata("CV AB CD TBK"), "PT Ab Cd Tbk"),
+        (_line("ANI SARI"), "Ana Sari"),  # a near name
         (_cimb("I MADE SUDARMA"), "I Made Sudarma"),  # 14: the bank may have cut it
         (_cimb("JOAO DA SILVA"), "Joao Da Silva"),  # 13: a cut on a word boundary
-        (_permata_atm("SARI PUTRI WIDYA"), "Sari Putri Widya"),  # 16: the bank may have cut it
-        (_line("AGUS SETIAWAN PUTRA"), "Agus Setiawan Putra"),  # 19: the bank may have cut it
-        (_line("CONTOH KLIEN") + " X" * 150, "Contoh Klien"),  # longer than the window read
-        (_line("ALINA EXAMPLE"), "Alice Example"),  # a near name
-        ("INCOMING NOTHING NAMED HERE", "Contoh Klien"),  # no payer extracted
-        ("", "Contoh Klien"),
+        (_cimb("PT  BALI JAYA"), "PT Bali Jaya"),  # 13 raw, 12 once the double space is joined
+        (_line("ANA DA SILV").replace("FR ", "FR   "), "Ana Da Silv"),  # 11 + 2 swallowed spaces
+        (_permata_atm("SARI PUTRI ANAS"), "Sari Putri Anas"),  # 15
+        (_line("AGUS SETIAWAN PUTRA"), "Agus Setiawan Putra"),  # 19
+        (_bifast("ANA DA SILVAS"), "Ana Da Silvas"),  # 13 on a shape with no fixed cut
+        (_mandiri("AGUS SETIAWAN PUTRA WIDODO SARI"), "Agus Setiawan Putra Widodo Sari"),  # 31
+        (_line("ANA SARI") + " X" * 150, "Ana Sari"),  # longer than the window read
+        ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
+        ("", "Ana Sari"),
     ],
 )
 def test_any_other_payer_is_not_the_same_name(line, client) -> None:
