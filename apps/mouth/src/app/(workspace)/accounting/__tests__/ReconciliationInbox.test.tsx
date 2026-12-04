@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountingApi,
   type BankTransaction,
@@ -149,6 +149,8 @@ const candidatesFor = (id: number) => ({
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-07T04:00:00Z")); // 12:00 WITA
   vi.resetAllMocks();
   api.getReconciliationInbox.mockResolvedValue(four());
   api.getMatchCandidates.mockImplementation(async (id) => candidatesFor(id));
@@ -163,6 +165,8 @@ beforeEach(() => {
   api.reopenTransaction.mockResolvedValue(ack);
   api.confirm.mockResolvedValue({} as never);
 });
+
+afterEach(() => vi.useRealTimers());
 
 const renderInbox = (onConfirmed = vi.fn()) => {
   render(
@@ -2497,7 +2501,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
   });
 });
 
-describe("historical mode: recorded without emails", () => {
+describe("email question for old transfers", () => {
   const ORDINARY = {
     bank_txn_id: 1,
     practice_id: 21,
@@ -2511,6 +2515,7 @@ describe("historical mode: recorded without emails", () => {
     pph_withheld_idr: 0,
   };
   beforeEach(() => {
+    vi.setSystemTime(new Date("2026-01-13T04:00:00Z")); // Jan 5 is 8 days old in WITA
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({
         txn_id: 1,
@@ -2527,22 +2532,47 @@ describe("historical mode: recorded without emails", () => {
     });
     api.confirm.mockResolvedValue({} as never);
   });
-  const toggle = () =>
-    screen.getByRole("checkbox", { name: /Record without emails \(old payments\)/ });
-  const reviewInvoice = () => screen.findByRole("button", {name: "Choose a different invoice"});
+  const reviewInvoice = () =>
+    screen.findByRole("button", { name: "Choose a different invoice" });
+  const emailQuestion = () =>
+    screen.getByRole("group", {
+      name: "This payment arrived on Mon 5 Jan. Send the 'payment received' emails?",
+    });
 
-  it("is off by default, and the review describes ordinary email delivery", async () => {
-    renderInbox();
+  it("removes the page-wide box, defaults an 8-day-old payment to No, and sends historical", async () => {
+    const onConfirmed = renderInbox();
     expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
-    expect(toggle()).not.toBeChecked();
+    expect(screen.queryByTestId("historical-mode")).toBeNull();
     await reviewInvoice();
+    expect(
+      within(emailQuestion()).getByRole("radio", {
+        name: "No, it is an old payment",
+      }),
+    ).toBeChecked();
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+    expect(api.confirm).toHaveBeenCalledWith({ ...ORDINARY, historical: true });
+  });
+
+  it("choosing Yes sends the ordinary request and shows the truthful paid-in-full note", async () => {
+    const onConfirmed = renderInbox();
+    expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
+    await reviewInvoice();
+    fireEvent.click(
+      within(emailQuestion()).getByRole("radio", { name: "Yes, send them" }),
+    );
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
       CONFIRM_EMAIL_NOTE,
     );
-    expect(screen.queryByText(NO_EMAIL_NOTE)).toBeNull();
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+    expect(api.confirm).toHaveBeenCalledWith(ORDINARY);
   });
 
-  it("a part payment says no email yet, not the paid-in-full promise", async () => {
+  it("an old part payment asks no email question, keeps its note, and omits historical", async () => {
     api.getMatchCandidates.mockResolvedValue({
       txn_id: 1,
       transfer_amount_idr: 500000,
@@ -2553,37 +2583,53 @@ describe("historical mode: recorded without emails", () => {
     expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
     await reviewInvoice();
     fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
-    expect(screen.getByRole("button", { name:"Confirm payment" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", {
+        name: /Send the 'payment received' emails/,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Confirm payment" }),
+    ).toBeInTheDocument();
     const note = screen.getByTestId("confirm-email-note");
     expect(note).toHaveTextContent(PART_PAYMENT_EMAIL_NOTE);
     expect(note).not.toHaveTextContent(CONFIRM_EMAIL_NOTE);
+    fireEvent.click(await confirmButton());
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.confirm).toHaveBeenCalledWith({
+      ...ORDINARY,
+      seen_balance_idr: 900000,
+      new_status: "partial",
+    });
   });
 
-  it("on: the dialog says no emails and Confirm sends historical: true with the same request", async () => {
+  it("a 2-day-old transfer asks nothing and sends no historical field", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        txn_date: "2026-01-11",
+        light: "green",
+        description: "ROW GREEN",
+        suggestion: candidate(),
+      }),
+    ]);
     const onConfirmed = renderInbox();
     expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
-    fireEvent.click(toggle());
-    expect(toggle()).toBeChecked();
     await reviewInvoice();
+    expect(
+      screen.queryByRole("group", {
+        name: /Send the 'payment received' emails/,
+      }),
+    ).toBeNull();
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
-      NO_EMAIL_NOTE,
+      CONFIRM_EMAIL_NOTE,
     );
     fireEvent.click(await confirmButton());
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
-    expect(api.confirm).toHaveBeenCalledWith({ ...ORDINARY, historical: true });
-  });
-
-  it("the inline review uses the historical setting at click time", async () => {
-    const onConfirmed = renderInbox();
-    expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
-    await reviewInvoice();
-    fireEvent.click(toggle());
-    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
-      NO_EMAIL_NOTE,
-    );
-    fireEvent.click(await confirmButton());
-    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
-    expect(api.confirm).toHaveBeenCalledWith({...ORDINARY, historical:true});
+    expect(api.confirm).toHaveBeenCalledWith({
+      ...ORDINARY,
+      movement_date: "2026-01-11",
+    });
   });
 });
 
@@ -2668,9 +2714,6 @@ describe("plain words before and after every action", () => {
     renderInbox();
     await ready();
     const first = await confirmButton();
-    const historical = () =>
-      within(screen.getByTestId("historical-mode")).getByRole("checkbox");
-    fireEvent.click(historical());
     fireEvent.click(screen.getByRole("button", { name: "Show bank line" }));
     expect(screen.getByRole("button", { name: "Hide bank line" })).toBeInTheDocument();
     const lists = api.getReconciliationInbox.mock.calls.length;
@@ -2685,8 +2728,7 @@ describe("plain words before and after every action", () => {
       expect(api.getReconciliationInbox.mock.calls.length).toBe(lists + 1);
       expect(reads()).toBe(before + 1);
     });
-    // her settings stay, the panel started again, and the notice is the only line
-    expect(historical()).toBeChecked();
+    // the panel started again, and the notice is the only line
     expect(await screen.findByRole("button", { name: "Show bank line" })).toBeInTheDocument();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
 
@@ -2696,8 +2738,8 @@ describe("plain words before and after every action", () => {
     expect(api.confirm.mock.calls[1][0]).toMatchObject({
       invoice_id: 11,
       seen_balance_idr: 495000,
-      historical: true,
     });
+    expect(api.confirm.mock.calls[1][0]).not.toHaveProperty("historical");
   });
 
   it("after the refusal the same transfer stays open with its notice, wherever the list read again sorts it", async () => {

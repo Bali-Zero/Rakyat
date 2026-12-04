@@ -694,7 +694,7 @@ describe("the open transfer and the state its answer belongs to", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it("after a refusal that says the invoice changed: the list and the candidates are read again, the notice and her settings stay", async () => {
+  it("after a refusal that says the invoice changed: the list and the candidates are read again, and the notice stays", async () => {
     api.getReconciliationInbox.mockResolvedValue([
       transfer({ light: "green", open_candidates: 1, suggestion: eleven }),
     ]);
@@ -703,8 +703,6 @@ describe("the open transfer and the state its answer belongs to", () => {
       .mockResolvedValue(answer([eleven, twelve]) as never);
     render(page());
     await waitFor(() => expect(last()).toMatchObject({ loading: false, pick: 11 }));
-    fireEvent.click(within(screen.getByTestId("historical-mode")).getByRole("checkbox"));
-    expect(last().props.historical).toBe(true);
     act(() => last().props.onInvoiceChanged?.("The notice.", 11));
     const after = renders().filter((row) => row.epoch !== 0);
     expect(after[0]).toMatchObject({ loading: true, candidates: null, pick: null, notice: "The notice." });
@@ -715,7 +713,6 @@ describe("the open transfer and the state its answer belongs to", () => {
     expect(last().props.pair).toBe(true);
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(2);
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(2);
-    expect(last().props.historical).toBe(true);
   });
 
   it("after a refusal of an invoice she chose herself, the row's suggestion is not picked in its place", async () => {

@@ -3,7 +3,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { PART_PAYMENT_EMAIL_NOTE } from "../_components/accountingMessages";
@@ -32,7 +32,13 @@ const full = {
   service_name: "Example service",
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-20T04:00:00Z")); // 12:00 WITA
+  vi.clearAllMocks();
+});
+
+afterEach(() => vi.useRealTimers());
 
 function renderPanel(
   over: Parameters<typeof candidate>[0] = {},

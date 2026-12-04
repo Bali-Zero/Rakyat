@@ -14,8 +14,12 @@ import {
   CONFIRM_EMAIL_NOTE,
   PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
+  oldPaymentEmailQuestion,
+  SEND_OLD_PAYMENT_EMAILS,
+  SKIP_OLD_PAYMENT_EMAILS,
 } from "./accountingMessages";
 import { candidateIdentityParts } from "./CandidateIdentity";
+import { ccDayDate } from "./ccFormat";
 import { fxTolerance } from "./fxDifference";
 import { useUndoToast } from "./useUndoToast";
 
@@ -106,6 +110,29 @@ export function paymentReview(
 }
 
 type Review = ReturnType<typeof paymentReview>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WITA_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Makassar",
+});
+
+/** More than seven calendar days before today in Bali. */
+export function isOldPayment(
+  movementDate: string | null | undefined,
+  now = new Date(),
+) {
+  const transferDay = /^(\d{4}-\d{2}-\d{2})/.exec(movementDate ?? "")?.[1];
+  if (!transferDay) return false;
+  const transfer = Date.parse(`${transferDay}T00:00:00Z`);
+  if (
+    !Number.isFinite(transfer) ||
+    new Date(transfer).toISOString().slice(0, 10) !== transferDay
+  )
+    return false;
+  const today = Date.parse(`${WITA_DAY.format(now)}T00:00:00Z`);
+  return today - transfer > 7 * DAY_MS;
+}
+
 export function useConfirmPayment(approvedQuestion: string | null) {
   const approval = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -187,13 +214,15 @@ export function useConfirmPayment(approvedQuestion: string | null) {
 export function PaymentNote({
   review,
   historical,
+  showEmailNote = true,
 }: {
   review: Review | null;
   historical: boolean;
+  showEmailNote?: boolean;
 }) {
   const part = review?.newStatus === "partial";
-  // Before an invoice is picked, or before the difference is answered, only a payment recorded
-  // without emails can already say who is emailed.
+  // Before an invoice is picked, or before the difference is answered, nobody can yet be told
+  // what confirming will send.
   const undecided = review === null || review.pending;
   return (
     <>
@@ -205,18 +234,71 @@ export function PaymentNote({
             ? "A part payment leaves the invoice open for the rest."
             : historical
               ? "Marks the invoice paid."
-              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}{" "}
-      {(historical || !undecided) && (
-        <span data-testid="confirm-email-note">
-          {historical
-            ? NO_EMAIL_NOTE
-            : part
-              ? PART_PAYMENT_EMAIL_NOTE
-              : CONFIRM_EMAIL_NOTE}
-        </span>
+              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}
+      {showEmailNote && (historical || !undecided) && (
+        <>
+          {" "}
+          <span data-testid="confirm-email-note">
+            {historical
+              ? NO_EMAIL_NOTE
+              : part
+                ? PART_PAYMENT_EMAIL_NOTE
+                : CONFIRM_EMAIL_NOTE}
+          </span>
+        </>
       )}
       {!undecided && " You can undo it from Done today."}
     </>
+  );
+}
+
+export function OldPaymentEmailQuestion({
+  movementDate,
+  review,
+  sendEmails,
+  locked,
+  onChange,
+}: {
+  movementDate: string;
+  review: Review;
+  sendEmails: boolean;
+  locked: boolean;
+  onChange: (send: boolean) => void;
+}) {
+  const question = oldPaymentEmailQuestion(ccDayDate(movementDate));
+  const name = `old-payment-emails-${review.txn.id}`;
+  return (
+    <fieldset
+      aria-label={question}
+      className="space-y-2 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-card)] p-3 text-sm"
+    >
+      <legend className="px-1 font-medium">{question}</legend>
+      <div className="flex flex-col gap-2 sm:flex-row sm:gap-5">
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            name={name}
+            checked={sendEmails}
+            disabled={locked}
+            onChange={() => onChange(true)}
+          />
+          {SEND_OLD_PAYMENT_EMAILS}
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            name={name}
+            checked={!sendEmails}
+            disabled={locked}
+            onChange={() => onChange(false)}
+          />
+          {SKIP_OLD_PAYMENT_EMAILS}
+        </label>
+      </div>
+      <p data-testid="confirm-email-note" className="text-[var(--cc-tx-2)]">
+        {sendEmails ? CONFIRM_EMAIL_NOTE : NO_EMAIL_NOTE}
+      </p>
+    </fieldset>
   );
 }
 

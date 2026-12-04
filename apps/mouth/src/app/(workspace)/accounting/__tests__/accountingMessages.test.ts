@@ -284,7 +284,7 @@ describe("email lines promise only what the listener sends", () => {
     expect(CASH_EMAIL_NOTE).toMatch(/A part payment sends no email\.$/);
   });
 
-  it("keeps the no-email line of the historical mode (innocence)", () => {
+  it("keeps the old-payment No note to the email fact", () => {
     expect(NO_EMAIL_NOTE).toBe("No email will be sent.");
     expect(PART_PAYMENT_EMAIL_NOTE).toMatch(/^No email yet/);
   });

@@ -7,9 +7,11 @@ import { inboxItem } from "./fixtures";
 export function PaymentPanelFixture({
   txn,
   candidate,
-  historical = false,
+  suggestion = candidate,
+  group = "open",
   exclusive = (write) => write(),
   onInvoiceChanged,
+  onLink,
   epoch = 0,
 }: {
   txn: {
@@ -19,9 +21,11 @@ export function PaymentPanelFixture({
     txn_date: string;
   };
   candidate: MatchCandidate;
-  historical?: boolean;
+  suggestion?: MatchCandidate | null;
+  group?: "open" | "recorded";
   exclusive?: (write: () => Promise<unknown>) => Promise<unknown>;
   onInvoiceChanged?: (message: string, invoiceId: number) => void;
+  onLink?: () => void;
   epoch?: number;
 }) {
   const noop = vi.fn();
@@ -31,7 +35,7 @@ export function PaymentPanelFixture({
         ...txn,
         txn_id: txn.id,
         company_key: "example",
-        suggestion: candidate,
+        suggestion,
       })}
       company={{
         key: "example",
@@ -47,27 +51,26 @@ export function PaymentPanelFixture({
       candidates={{
         txn_id: txn.id,
         transfer_amount_idr: txn.amount_idr,
-        candidates: [candidate],
-        recorded_candidates: [],
+        candidates: group === "open" ? [candidate] : [],
+        recorded_candidates: group === "recorded" ? [candidate] : [],
       }}
       pair
       nothing={false}
       loading={false}
       failed={false}
       locked={false}
-      pick={{ txnId: txn.id, candidate, group: "open" }}
+      pick={{ txnId: txn.id, candidate, group }}
       rowError={null}
       onRetry={noop}
       onChooseAnother={noop}
       onPick={noop}
       onSkip={noop}
-      onLink={noop}
+      onLink={onLink ?? noop}
       onClassify={noop}
       onConfirmed={noop}
       exclusive={exclusive}
       onInvoiceChanged={onInvoiceChanged}
       epoch={epoch}
-      historical={historical}
     />
   );
 }
