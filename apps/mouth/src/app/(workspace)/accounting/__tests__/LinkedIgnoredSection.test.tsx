@@ -708,3 +708,61 @@ describe("LinkedIgnoredSection: the set-aside control is quiet", () => {
     expect(screen.queryByRole("button", { name: /Set aside/ })).toBeNull();
   });
 });
+
+describe("LinkedIgnoredSection narrow-row leftovers", () => {
+  const baseProps = {
+    locked: false,
+    exclusive: vi.fn(),
+    onReopened: vi.fn(),
+  };
+  const loadIgnored = () =>
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? [{ ...(txn(3, "ROW IGNORED") as object), reconciled_status: "ignored" }]
+          : []) as never,
+    );
+
+  it("shows Set aside only for an ignored row when a label is given", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? [{ ...(txn(3, "ROW IGNORED") as object), reconciled_status: "ignored" }]
+          : [{ ...(txn(4, "ROW LINKED") as object), reconciled_status: "manual" }]) as never,
+    );
+    render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const ignored = await screen.findByTestId("linked-row-3");
+    const linked = await screen.findByTestId("linked-row-4");
+    expect(within(ignored).getByRole("button", { name: "Set aside for AGENT" })).toBeTruthy();
+    expect(within(linked).queryByRole("button", { name: /Set aside/ })).toBeNull();
+  });
+
+  it("disables Set aside while locked", async () => {
+    loadIgnored();
+    render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} locked />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    expect(await screen.findByRole("button", { name: "Set aside for AGENT" })).toBeDisabled();
+  });
+
+  it("keeps the Undo wrapper at the right on a wrapped row", async () => {
+    loadIgnored();
+    render(<LinkedIgnoredSection version={0} {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    expect((await screen.findByRole("button", { name: "Undo" })).parentElement?.className).toContain("ml-auto");
+  });
+
+  it("keeps each header count together without forcing no-wrap", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? [{ ...(txn(3, "ROW IGNORED") as object), reconciled_status: "ignored" }]
+          : [{ ...(txn(4, "ROW LINKED") as object), reconciled_status: "manual" }]) as never,
+    );
+    render(<LinkedIgnoredSection version={0} {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    await screen.findByTestId("linked-row-3");
+    expect(screen.getByTestId("linked-count").className).toContain("inline-block");
+    expect(screen.getByTestId("ignored-count").className).toContain("inline-block");
+  });
+});

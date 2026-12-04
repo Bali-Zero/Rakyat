@@ -191,7 +191,7 @@ export function LinkedIgnoredSection({
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -227,13 +227,13 @@ export function LinkedIgnoredSection({
           {(linkedCount > 0 || ignoredCount > 0) && (
             <span className="font-normal tabular-nums text-[var(--bz-text-2)]">
               {linkedCount > 0 && (
-                <span id={linkedId} data-testid="linked-count">
+                <span className="inline-block" id={linkedId} data-testid="linked-count">
                   {`${linkedCount} linked`}
                 </span>
               )}
               {linkedCount > 0 && ignoredCount > 0 && ", "}
               {ignoredCount > 0 && (
-                <span id={ignoredId} data-testid="ignored-count">
+                <span className="inline-block" id={ignoredId} data-testid="ignored-count">
                   {`${ignoredCount} ignored`}
                 </span>
               )}

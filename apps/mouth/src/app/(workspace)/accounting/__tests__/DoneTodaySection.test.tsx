@@ -20,6 +20,7 @@ import {
   type DoneTodayResponse,
 } from "@/lib/api/workspace/accounting.api";
 import { logger } from "@/lib/logger";
+import { NO_INVOICE_NUMBER } from "../_components/CandidateIdentity";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -195,7 +196,7 @@ describe("DoneTodaySection", () => {
     expect(first.getByText("Confirmed")).toBeInTheDocument();
     expect(entries[0].textContent).toContain("23:45 · Confirmed");
     expect(first.getByText("TRF PT CONTOH SATU")).toBeInTheDocument();
-    expect(first.getByText(/bank date Tue 17 Nov/)).toBeInTheDocument();
+    expect(entries[0].textContent).toContain("bank date Tue 17 Nov");
     expect(first.getByText(/4\.000\.000|4,000,000/)).toBeInTheDocument();
     expect(
       first.getByText("PT KLIEN DUA · INV-000000-00001"),
@@ -773,5 +774,61 @@ describe("DoneTodayList entry headline", () => {
     expect(receipt.textContent).toContain("Cash received · Tue 1 Dec");
     expect(receipt.textContent).not.toContain("bank date");
     expect(receipt.textContent).not.toContain("2026-12-01");
+  });
+});
+
+describe("DoneTodayList narrow-row leftovers", () => {
+  const show = (items: DoneTodayItem[]) =>
+    render(
+      <DoneTodayList data={body(items)} status="ok" onRetry={vi.fn()} />,
+    );
+
+  it("shows a client's missing invoice number in the invoice headline", () => {
+    show([item({ invoice_number: null, client_name: "PT CONTOH SATU" })]);
+    expect(screen.getByTestId("done-headline")).toHaveTextContent(
+      `PT CONTOH SATU · ${NO_INVOICE_NUMBER}`,
+    );
+  });
+
+  it("keeps an ignored empty description as the no-memo headline", () => {
+    show([item({ action: "ignored", description: "" })]);
+    expect(screen.getByTestId("done-headline")).toHaveTextContent("(no memo)");
+  });
+
+  it("uses a breakable headline for an invoice row", () => {
+    show([item()]);
+    const headline = screen.getByTestId("done-headline");
+    expect(headline.className).toContain("break-words");
+    expect(headline.className).not.toContain("truncate");
+  });
+
+  it("splits a transfer bank date into no-wrap pieces", () => {
+    show([item({ txn_date: "2026-12-01" })]);
+    expect(screen.getByText("bank date").className).toContain("whitespace-nowrap");
+    expect(screen.getByText("Tue 1 Dec").className).toContain("whitespace-nowrap");
+  });
+
+  it("does not label a cash receipt day as a bank date", () => {
+    render(
+      <DoneTodayList
+        data={body([], {
+          cash_receipts: [
+            {
+              log_id: 31,
+              action: "cash_received",
+              done_at: "2026-11-18T10:05:00+08:00",
+              txn_date: "2026-12-01",
+              amount_idr: 1500000,
+              description: "",
+              invoice_number: "INV-000000-00002",
+              client_name: "PT CONTOH DUA",
+            },
+          ],
+        })}
+        status="ok"
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("bank date")).toBeNull();
   });
 });
