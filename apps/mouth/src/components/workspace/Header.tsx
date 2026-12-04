@@ -6,6 +6,7 @@ import { Bell, Menu, X, MessageCircle, CheckCheck, Search } from "lucide-react";
 import { routeTitles } from "@/types/navigation";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
+import { ClientUploadAlerts } from "./ClientUploadAlerts";
 import { TeamPortalMessageAlerts } from "./TeamPortalMessageAlerts";
 import { useCrmNotifications } from "@/hooks/useCrmNotifications";
 
@@ -179,6 +180,7 @@ export function Header({
           </button>
         )}
 
+        <ClientUploadAlerts />
         <TeamPortalMessageAlerts />
 
         {/* Notifications */}

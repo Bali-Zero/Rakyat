@@ -51,6 +51,26 @@ import type {
   ClientRequiredDocument,
 } from "@/lib/types/required-documents";
 
+export interface ClientUploadSlot {
+  slot_id: number;
+  label: string;
+  uploaded_at: string | null;
+}
+
+export interface ClientUploadPractice {
+  practice_id: number;
+  client_id: number;
+  client_name: string;
+  service: string | null;
+  slots: ClientUploadSlot[];
+  latest_uploaded_at: string | null;
+}
+
+export interface ClientUploadsToCheck {
+  practices: ClientUploadPractice[];
+  total_slots: number;
+}
+
 /**
  * Revenue growth statistics response
  */
@@ -1478,6 +1498,12 @@ export class CrmApi {
     await this.client.request(
       `/api/crm/portal/clients/${clientId}/messages/${messageId}/read`,
       { method: "POST" },
+    );
+  }
+
+  async getClientUploadsToCheck(limit = 10): Promise<ClientUploadsToCheck> {
+    return this.client.request<ClientUploadsToCheck>(
+      `/api/crm/notifications/client-uploads?limit=${limit}`,
     );
   }
 
