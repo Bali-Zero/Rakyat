@@ -3,6 +3,14 @@
   "narrative": "Tourist whose overstay sits exactly at the 60-day hard-filter boundary and whose requested stay exactly matches the product's maximum -- both edges must resolve inclusively/exclusively as designed, not by accident.",
   "notes": "overstay_days=60 exactly must NOT hard-exclude (`gt 60`, boundary exclusive); intent.stay_days=30 exactly must SUPPORT (`lte 30`, boundary inclusive).",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1991-06-06"

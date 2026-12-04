@@ -3,6 +3,14 @@
   "narrative": "Prospective student with a confirmed university admission but the school hasn't yet verified sponsorship paperwork.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "2003-09-01"

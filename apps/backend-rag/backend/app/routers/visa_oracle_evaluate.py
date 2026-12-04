@@ -418,6 +418,8 @@ async def evaluate_applicant(
     for optional_path in (
         "investment.sponsoring_company_confirmed",
         "family.spouse_application_support_confirmed",
+        "work.foreign_employment_agreement_confirmed",
+        "family.sponsor_golden_visa_confirmed",
     ):
         if binding_body["facts"][optional_path] == {"status": "UNKNOWN", "reason": "NOT_ASKED"}:
             del binding_body["facts"][optional_path]

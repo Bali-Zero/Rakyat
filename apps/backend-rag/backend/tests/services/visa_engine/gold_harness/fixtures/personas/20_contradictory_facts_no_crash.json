@@ -3,6 +3,14 @@
   "narrative": "A deliberately messy, self-contradictory fact bag (dual Indonesian citizenship claimed alongside an onshore-conversion request while denying current presence in Indonesia, plus investment fields left dangling) -- the engine must still resolve a single, deterministic, lawful outcome without raising.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1982-09-09"

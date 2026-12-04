@@ -3,6 +3,14 @@
   "narrative": "Canadian applicant, 45, qualifying for the base Second Home visa through a completed strata-title property valued at USD 1,200,000 instead of a bank deposit.",
   "notes": "Exercises the property alternative of el-e33-secondhome's OR branch: no bank deposit facts at all (UNKNOWN), qualifying property KNOWN above the USD 1,000,000 threshold. The Kleene `any` resolves TRUE on the property arm despite the deposit arm being UNKNOWN, so E33 is SUPPORTED.",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1981-04-20"
