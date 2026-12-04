@@ -156,13 +156,13 @@ const TRUTH: readonly (readonly [string, string, string])[] = [
   ],
   [
     "q.other_purpose.hint",
-    "Choose the closest activity. Transit can be assessed here; for the others, a Bali Zero advisor can assess your plan with you.",
-    "Pilih kegiatan yang paling mendekati. Transit dapat dinilai di sini; untuk kegiatan lainnya, konsultan Bali Zero dapat menilai rencana Anda bersama Anda.",
+    "Choose your planned activity. For humanitarian assistance or volunteering, you can check which documents to prepare.",
+    "Pilih kegiatan yang Anda rencanakan. Untuk bantuan kemanusiaan atau kegiatan sukarela, Anda dapat memeriksa dokumen yang perlu disiapkan.",
   ],
   [
     "why.other_purpose",
-    "Transit can be assessed here. The other activities cannot be assessed automatically, so this tool names no visa for them; a Bali Zero advisor can assess them with you.",
-    "Transit dapat dinilai di sini. Kegiatan lainnya tidak dapat dinilai secara otomatis, sehingga alat ini tidak menyebutkan visa untuk kegiatan tersebut; konsultan Bali Zero dapat menilainya bersama Anda.",
+    "Transit can be assessed here. Humanitarian and volunteer activities have a document check. A Bali Zero advisor can review activities that need an individual assessment.",
+    "Transit dapat dinilai di sini. Untuk bantuan kemanusiaan dan kegiatan sukarela tersedia pemeriksaan dokumen. Konsultan Bali Zero dapat menilai kegiatan yang memerlukan pemeriksaan tersendiri.",
   ],
   [
     "q.other_paid_activity.hint",

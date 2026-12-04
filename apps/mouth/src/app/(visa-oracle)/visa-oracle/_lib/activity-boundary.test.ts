@@ -468,6 +468,13 @@ describe("ACTIVITY_BOUNDARY — the decision table itself", () => {
       trip_scope: "raises MULTI_PURPOSE_TRIP",
       study_kek_campus: "opens a local education document check",
       study_formal_exchange: "opens a local education document check",
+      social_activity: "describes the visit for documentary review only",
+      social_filing_sponsor:
+        "records filing sponsorship independently of the family sponsor fact",
+      social_activity_letter:
+        "records the institutional letter for documentary review only",
+      social_payment_source:
+        "adds the payer location to the paid activity review",
       family_sponsor_status_code: "raises AMBIGUOUS_SPONSOR",
       family_sponsor_permit_basis: "raises AMBIGUOUS_SPONSOR",
       work_role: "engine-inert; owner ruling 2026-09-06 decision 6",

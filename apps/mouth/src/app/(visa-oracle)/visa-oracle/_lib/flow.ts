@@ -1304,17 +1304,24 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
   // question — asking it there would only add review volume for a fact no
   // rule on that path reads.
   if (category === "other") {
+    // A social visit has its own filing sponsor and institutional letter.
+    // Neither answer supplies the signed pack's family.sponsor_confirmed fact.
+    const social = facts.other_purpose === "volunteer";
     return [
       "other_purpose",
+      ...(social ? ["social_activity"] : []),
       "other_paid_activity",
       ...(facts.other_paid_activity === "yes"
         ? [
+            ...(social ? ["social_payment_source"] : []),
             "sponsor_category",
             ...employmentSponsorQualificationIds(facts),
             "work_payer",
             "work_sponsor_confirmed",
           ]
-        : ["family_sponsor_confirmed"]),
+        : social
+          ? ["social_filing_sponsor", "social_activity_letter"]
+          : ["family_sponsor_confirmed"]),
       "stay_days",
       "entry_pattern",
     ];

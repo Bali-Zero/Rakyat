@@ -42,6 +42,10 @@ import {
   getStudyPresentation,
 } from "./EducationDocumentReview";
 import {
+  SocialActivityReview,
+  socialActivityCheck,
+} from "./SocialActivityReview";
+import {
   ACTIVITY_BOUNDARY_DECIDABLE_ANSWERS,
   depositBasisDecisivelyNotChosen,
   resolveConservativeAnswers,
@@ -187,6 +191,7 @@ function buildShareSummary(
   language: Language,
   outcome: OutcomeViewModel,
   study: ReturnType<typeof getStudyPresentation>,
+  social: ReturnType<typeof socialActivityCheck>,
 ): string {
   // D23 "OPTION B-STUDIO": the share text must never carry the generic
   // "needs a human, not an algorithm" headline for a Studio-only hold.
@@ -259,6 +264,12 @@ function buildShareSummary(
     }
   }
   lines.push(...new Set(sponsorLines));
+  if (social) {
+    lines.push(
+      translate(language, social.heading),
+      ...social.details.map((key) => translate(language, key)),
+    );
+  }
   return lines.join("\n");
 }
 
@@ -984,7 +995,8 @@ export function OutcomeSheet({
     "idle" | "copied" | "shared" | "failed"
   >("idle");
   const study = getStudyPresentation(outcome, facts);
-  const summary = buildShareSummary(language, outcome, study);
+  const social = socialActivityCheck(facts);
+  const summary = buildShareSummary(language, outcome, study, social);
 
   const copySummary = async () => {
     try {
@@ -1264,6 +1276,9 @@ export function OutcomeSheet({
             onEditMissingInput={onEditMissingInput}
             variant="no_path"
           />
+          {social && (
+            <SocialActivityReview language={language} check={social} />
+          )}
           {outcome.alternatives.length > 0 && (
             <>
               <h2 className="oracle-outcome__section-title">
@@ -1345,6 +1360,9 @@ export function OutcomeSheet({
 
       <EducationDocumentReview language={language} presentation={study} />
 
+      {social && outcome.state !== "NO_SUPPORTED_PATH" && (
+        <SocialActivityReview language={language} check={social} />
+      )}
       {outcome.state === "SUPPORTED_CANDIDATES" && !study.primary && (
         <section aria-labelledby="oracle-supported-paths-title">
           <h2

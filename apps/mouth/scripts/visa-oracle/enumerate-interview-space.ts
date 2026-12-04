@@ -248,6 +248,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "investment_own_shareholding_idr",
   "investment_vehicle",
   "other_paid_activity",
+  "other_purpose",
   "permit_expiry",
   "retirement_basis",
   "retirement_undecided_basis",

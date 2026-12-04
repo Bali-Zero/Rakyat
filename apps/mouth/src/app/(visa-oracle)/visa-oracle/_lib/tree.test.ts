@@ -380,6 +380,10 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
         "investment_currency",
         "study_kek_campus",
         "study_formal_exchange",
+        "social_activity",
+        "social_filing_sponsor",
+        "social_activity_letter",
+        "social_payment_source",
         "retirement_age_notice",
         "remote_annual_income_usd",
         "investment_own_shareholding_idr",
@@ -400,7 +404,7 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
     );
     expect(
       Object.entries(QUESTIONS).filter(([, q]) => q.notSure === undefined),
-    ).toHaveLength(21);
+    ).toHaveLength(25);
   });
 });
 
