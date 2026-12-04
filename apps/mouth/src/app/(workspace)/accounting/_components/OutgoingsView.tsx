@@ -59,16 +59,6 @@ const witaDayAndTime = (iso: string): [string, string, string] | null => {
   }).format(d);
   return [iso, dayInWita(iso) ?? "", time];
 };
-/** Undo is offered only for a justification made today, Bali time (the server decides too). */
-const justifiedToday = (iso: string): boolean =>
-  dayInWita(iso) === dayInWita(new Date().toISOString());
-
-const DAY_MS = 86_400_000;
-const WITA_OFFSET_MS = 8 * 3_600_000; // Asia/Makassar has no daylight saving
-/** Milliseconds until the next midnight in Bali. */
-const msToWitaMidnight = (): number =>
-  DAY_MS - ((Date.now() + WITA_OFFSET_MS) % DAY_MS);
-
 /** « · Client — Service» for a case, its number only when the case is gone. */
 const caseNote = (x: {
   practice_id?: number | null;
@@ -179,16 +169,6 @@ export function OutgoingsView() {
   } | null>(null);
   // Token of the latest load: an older one answering late changes nothing.
   const loadReq = useRef(0);
-  // Re-render just after midnight in Bali, so no Undo of yesterday stays on an open screen
-  // (gate r2 on #616).
-  const [dayTick, setDayTick] = useState(0);
-  useEffect(() => {
-    const t = setTimeout(
-      () => setDayTick((n) => n + 1),
-      msToWitaMidnight() + 1000,
-    );
-    return () => clearTimeout(t);
-  }, [dayTick]);
 
   const load = useCallback(async () => {
     const token = ++loadReq.current;
@@ -231,8 +211,8 @@ export function OutgoingsView() {
   // Offered only where those rows are on screen: the All and PNBP filters (gate r1 on #616).
   const pnbpShown =
     tab === "to_justify" && (kind === ALL || kind === "government_fee");
-  // The Undo of the set just justified, only on the Bali day it was made (the server decides too).
-  const undoable = lastBatch && lastBatch.company === company && justifiedToday(lastBatch.at) ? lastBatch : null;
+  // The Undo of the set just justified: any day, the server has no day limit.
+  const undoable = lastBatch && lastBatch.company === company ? lastBatch : null;
   const pnbp = useMemo(() => {
     const open = (data?.items ?? []).filter(
       (i) => i.kind === "government_fee" && i.state === "to_justify",
@@ -247,9 +227,8 @@ export function OutgoingsView() {
     };
   }, [data]);
 
-  // Sets justified together today, for their «Undo» on the Justified tab. Computed on every
-  // render (not memoized) so the midnight re-render drops yesterday's.
-  const todayBatches = (() => {
+  // Sets justified together, for their «Undo» on the Justified tab, whatever day they were made.
+  const batches = (() => {
     const out = new Map<
       string,
       { n: number; total: number; activeCount?: number }
@@ -257,7 +236,6 @@ export function OutgoingsView() {
     for (const i of data?.items ?? []) {
       const j = i.justification;
       if (i.state !== "justified" || !j?.batch_id || j.follows_txn_id) continue;
-      if (!justifiedToday(j.at)) continue;
       const b = out.get(j.batch_id) ?? {
         n: 0,
         total: 0,
@@ -457,7 +435,7 @@ export function OutgoingsView() {
               <div className="flex flex-wrap items-center gap-3">
                 <span>
                   Mark the {pnbp.ready.length} PNBP payments as justified?{" "}
-                  <Money value={pnbp.total} /> · You can undo it today.
+                  <Money value={pnbp.total} /> · You can undo it.
                 </span>
                 <button
                   type="button"
@@ -549,14 +527,14 @@ export function OutgoingsView() {
             </p>
           )}
           {tab === "justified" &&
-            todayBatches.map(([id, b]) => (
+            batches.map(([id, b]) => (
               <div
                 key={id}
                 data-testid={`batch-${id}`}
                 className="flex flex-wrap items-center gap-3 text-sm"
               >
                 <span>
-                  {b.n} PNBP justified together today ·{" "}
+                  {b.n} PNBP justified together ·{" "}
                   <Money compact value={b.total} />
                 </span>
                 {b.n === b.activeCount || (!period && b.activeCount == null) ? (
@@ -607,8 +585,7 @@ export function OutgoingsView() {
                   const canUndo =
                     i.state === "justified" &&
                     i.justification !== null &&
-                    !i.justification.follows_txn_id &&
-                    justifiedToday(i.justification.at);
+                    !i.justification.follows_txn_id;
                   return (
                     <tr
                       key={i.id}
