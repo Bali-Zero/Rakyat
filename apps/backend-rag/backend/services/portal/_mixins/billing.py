@@ -131,6 +131,9 @@ class PortalBillingMixin:
         # cap — the raw per-invoice figure is returned as `paid_amount_idr`.
         invoiced_by_practice: dict[int, float] = {}
         paid_by_practice: dict[int, float] = {}
+        # A practice the accountant recorded as paid is settled whatever amount was received: an
+        # accepted exchange-rate, bank-charge or agreed difference is not money still owed.
+        settled: set[int] = set()
 
         for row in rows:
             # What the client owes on this invoice: invoices.amount_idr is the gross
@@ -146,6 +149,8 @@ class PortalBillingMixin:
             practice_id = row["practice_id"]
             invoiced_by_practice[practice_id] = invoiced_by_practice.get(practice_id, 0.0) + amount
             paid_by_practice[practice_id] = float(row["paid_amount"] or 0)
+            if payment_status == "paid":
+                settled.add(practice_id)
 
             invoices.append(
                 {
@@ -171,7 +176,9 @@ class PortalBillingMixin:
             )
 
         total_paid = sum(
-            min(paid, invoiced_by_practice[practice_id])
+            invoiced_by_practice[practice_id]
+            if practice_id in settled
+            else min(paid, invoiced_by_practice[practice_id])
             for practice_id, paid in paid_by_practice.items()
         )
 

@@ -191,6 +191,38 @@ async def test_fully_paid_still_reads_fully_paid() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_invoice_settled_on_less_has_nothing_outstanding() -> None:
+    """GUILT: the accountant accepted a transfer short of the invoice as payment in full
+    (exchange rate, bank charges, an agreed difference). The client owes nothing."""
+    result = await _billing_for(
+        [_billing_row(payment_status="paid", paid_amount=9930000, paid_amount_idr=9930000)]
+    )
+
+    assert result["summary"]["total_invoiced"] == 10000000.0
+    assert result["summary"]["total_paid"] == 10000000.0
+    assert result["summary"]["total_pending"] == 0.0
+    # the figure actually received stays visible per invoice
+    assert result["invoices"][0]["paid_amount_idr"] == 9930000.0
+
+
+@pytest.mark.asyncio
+async def test_a_settled_practice_with_two_invoices_owes_nothing_on_either() -> None:
+    settled = {"practice_id": 10, "paid_amount": 9900000, "payment_status": "paid"}
+    result = await _billing_for(
+        [
+            _billing_row(id=1, amount_idr=6000000.0, **settled),
+            _billing_row(id=2, amount_idr=4000000.0, **settled),
+            _billing_row(id=3, amount_idr=2000000.0, practice_id=11, paid_amount=500000),
+        ]
+    )
+
+    assert result["summary"]["total_invoiced"] == 12000000.0
+    # the settled practice whole, the other one what it paid
+    assert result["summary"]["total_paid"] == 10500000.0
+    assert result["summary"]["total_pending"] == 1500000.0
+
+
+@pytest.mark.asyncio
 async def test_unpaid_reads_nothing_paid() -> None:
     """INNOCENCE: an untouched invoice must not be credited by the new path."""
     result = await _billing_for([_billing_row()])
