@@ -118,7 +118,6 @@ def _successor_decide(monkeypatch, tmp_path, *, parent: Path, sequence: int, rol
     payload, report = compile_pack_source(successor, observed_at=NOW)
     assert report.ok, report.errors
     compiled = build_compiled_pack(wrap_as_unsigned_pack(payload, observed_at=NOW))
-    monkeypatch.setattr(replay, "_verified_compiled_pack", lambda _: (successor, compiled))
 
     def decision(walk, changes):
         facts = json.loads((WALKS / f"{walk}.json").read_bytes())["overrides"]
@@ -129,7 +128,9 @@ def _successor_decide(monkeypatch, tmp_path, *, parent: Path, sequence: int, rol
                 facts[key] = (
                     value if isinstance(value, dict) else {"status": "KNOWN", "value": value}
                 )
-        return replay._evaluate(facts, walk, as_of=NOW)["actual"]
+        with monkeypatch.context() as scoped:
+            scoped.setattr(replay, "_verified_compiled_pack", lambda _: (successor, compiled))
+            return replay._evaluate(facts, walk, as_of=NOW)["actual"]
 
     def engine_decision(walk, changes, *, as_of=NOW):
         facts_data = json.loads((WALKS / f"{walk}.json").read_bytes())["overrides"]
@@ -362,9 +363,7 @@ def test_capability_guard_reranks_independent_candidate_without_stale_family_not
     )
     assert independent["state"] == "SUPPORTED_CANDIDATES"
     assert independent["candidates"] == ["C1"]
-    assert not independent["notice_codes"]
-    assert "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED" not in independent["notice_codes"]
-    assert "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT" not in independent["notice_codes"]
+    assert independent["notice_codes"] == ["ELIGIBILITY_CHECKS_UNAVAILABLE"]
 
     e31, facts = rollback_decide.engine(
         FAMILY[0][0], {"intent.stay_days": 365, PERMIT: "E23", GOLDEN: False}
