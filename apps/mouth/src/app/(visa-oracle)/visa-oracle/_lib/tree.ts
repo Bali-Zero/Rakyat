@@ -235,6 +235,21 @@ function qualificationQuestion(id: string, factPath: string): OracleQuestion {
   };
 }
 
+function studyContextQuestion(id: string): OracleQuestion {
+  return {
+    id,
+    i18nKey: `q.${id}`,
+    group: "details",
+    kind: "choice",
+    decisionMapping: { kind: "HUMAN_CONTEXT" },
+    options: [
+      { key: "no", labelI18nKey: "q.boolean.no" },
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "unknown", labelI18nKey: "q.study_context.unknown" },
+    ],
+  };
+}
+
 export const QUESTIONS: Record<string, OracleQuestion> = {
   in_indonesia: {
     id: "in_indonesia",
@@ -1716,6 +1731,8 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     // The `el.e30-*` SUPPORT family requires a confirmed sponsor.
     notSure: { mode: "conservative", conservativeValue: "no" },
   },
+  study_kek_campus: studyContextQuestion("study_kek_campus"),
+  study_formal_exchange: studyContextQuestion("study_formal_exchange"),
   diaspora_connection: {
     id: "diaspora_connection",
     i18nKey: "q.diaspora_connection",

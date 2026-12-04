@@ -791,7 +791,7 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
   // A6-bis (mouth slice, PLAN-ratified, not yet merged) adds two more "Not sure" defaults and may
   // move this pinned literal — do not re-pin speculatively; re-measure and re-pin only when
   // A6-bis lands, by command (MANDATE-vo.md, row 4 "enumeration memo-space").
-  it("cardinality: the covering subset renders 262 walks including company sponsorship and E33 property title", () => {
+  it("covers every school campus and exchange option across 266 walks", () => {
     // Slice A7-M (2026-09-22): `birth_date` joins `BRANCH_RELEVANT_FACT_KEYS`
     // with two representative values (adult, minor) — 252 → 254.
     // PR-M (2026-09-27): the retirement branch asks the E33F penjamin sibling
@@ -799,7 +799,16 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
     // covering subset — 254 → 256.
     // E28A adds the sponsoring-company question and two capital/share-value branches — 256 → 260.
     // NC-08 adds `secondhome_property_title` (completed_strata vs non-qualifying + unsure) — 260 → 262.
-    expect(RENDERED.length).toBe(262);
+    for (const id of ["study_kek_campus", "study_formal_exchange"]) {
+      expect(
+        new Set(
+          REAL_SUBSET.walks
+            .filter((walk) => walk.asked.includes(id))
+            .map((walk) => walk.facts[id]),
+        ),
+      ).toEqual(new Set(["no", "yes", "unknown"]));
+    }
+    expect(RENDERED.length).toBe(266);
   });
 
   it("guilt+innocence: every rendered walk's assessment_id is a valid v5 UUID", () => {

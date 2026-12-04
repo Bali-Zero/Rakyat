@@ -466,6 +466,8 @@ describe("ACTIVITY_BOUNDARY — the decision table itself", () => {
     const exempt: Readonly<Record<string, string>> = {
       holds_stay_permit: "routes to a signed fact, not to this flag",
       trip_scope: "raises MULTI_PURPOSE_TRIP",
+      study_kek_campus: "opens a local education document check",
+      study_formal_exchange: "opens a local education document check",
       family_sponsor_status_code: "raises AMBIGUOUS_SPONSOR",
       family_sponsor_permit_basis: "raises AMBIGUOUS_SPONSOR",
       work_role: "engine-inert; owner ruling 2026-09-06 decision 6",
