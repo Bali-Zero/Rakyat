@@ -24,7 +24,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import ROUND_CEILING, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 import asyncpg
 
@@ -750,6 +750,10 @@ async def link_position(
     if cash:
         # A bank link accounts for previously recorded non-cash money only.
         ceiling = Decimal(invoice_amount) - pph - cash
+    elif attached >= Decimal(invoice_amount):
+        # Already covered (a case already paid): the room above the invoice is closed, the FX
+        # band included. Below it the band stays, and the link is credited at most what is left.
+        ceiling = attached
     if total > ceiling:
         return LinkPosition(
             allowed=False,
@@ -855,6 +859,10 @@ async def link_recorded(
             invoice_amount=Decimal(invoice_amount),
             transfer_idr=Decimal(bank["amount_idr"]),
         )
+        # Rounded down: the invoice is credited at most what was left to cover. The few thousand
+        # rupiah above it are the FX difference; the transfer closes (manual) all the same.
+        left = max(Decimal(invoice_amount) - pos.attached_idr - pos.cash_idr, Decimal(0))
+        credited = int(min(Decimal(bank["amount_idr"]), left.to_integral_value(rounding=ROUND_FLOOR)))
         if not pos.allowed:
             raise ReconcileError(
                 f"bank transaction {bank_txn_id} would exceed the amount of invoice {invoice_id}"
@@ -901,7 +909,7 @@ async def link_recorded(
             """,
             txn_date,
             _iso_week_label(txn_date),
-            bank["amount_idr"],
+            credited,
             practice_id,
             invoice_id,
             bank_txn_id,

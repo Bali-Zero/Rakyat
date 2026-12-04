@@ -204,18 +204,24 @@ async def test_the_ceiling_is_the_invoice_plus_its_fx_band_to_the_rupiah(db, ove
         assert await _status(db, txid) == "unmatched"
 
 
-@pytest.mark.parametrize(("extra", "accepted"), [(80_000, True), (80_001, False)])
-async def test_attached_money_and_the_payment_reach_the_ceiling_together(db, extra, accepted):
-    """What a first transfer paid counts in full: after 4,000,000 on an invoice of 4,000,000 only
-    the band is left, as for a link."""
+@pytest.mark.parametrize("extra", [1, 80_000, 80_001])
+async def test_attached_money_and_the_payment_reach_the_ceiling_together(db, extra):
+    """What a first transfer paid counts in full: once 4,000,000 cover an invoice of 4,000,000 the
+    room above it is closed, the band included (W13-C): nothing more is accepted."""
     pid, iid = await _case(db)
     first, second = await _transfer(db), await _transfer(db, extra)
     await _confirm(db, first, pid, iid)
-    if accepted:
-        await _confirm(db, second, pid, iid, extra)
-        assert await _status(db, second) == "matched"
-    else:
-        await _refused(db, lambda: _confirm(db, second, pid, iid, extra), ALREADY_PAID)
+    await _refused(db, lambda: _confirm(db, second, pid, iid, extra), ALREADY_PAID)
+    assert await _status(db, second) == "unmatched"
+
+
+async def test_a_paid_case_with_room_left_still_takes_the_band_on_a_confirmation(db):
+    """Innocence: 2,000,000 of 4,000,000 attached leaves room: 2,080,000 is still accepted."""
+    pid, iid = await _case(db, status="paid")
+    await _link(db, await _transfer(db, 2_000_000), pid, iid)
+    last = await _transfer(db, 2_080_000)
+    await _confirm(db, last, pid, iid, 2_080_000)
+    assert await _status(db, last) == "matched"
 
 
 async def test_the_ceiling_keeps_the_invoices_cents(db) -> None:

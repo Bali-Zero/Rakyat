@@ -186,7 +186,8 @@ async def test_link_accepts_a_difference_inside_the_band(db, extra, fx) -> None:
     cash = await db.fetchrow(
         "SELECT amount_idr, bank_fee_idr FROM weekly_cashout WHERE linked_bank_txn_id = $1", tx
     )
-    assert (cash["amount_idr"], cash["bank_fee_idr"]) == (INVOICE + extra, 0)
+    # rounded down: credited at most the invoice; the difference is the FX difference, not stored
+    assert (cash["amount_idr"], cash["bank_fee_idr"]) == (min(INVOICE + extra, INVOICE), 0)
     await _no_delta_anywhere(db)
 
 
@@ -198,6 +199,59 @@ async def test_link_refuses_one_rupiah_above_the_band(db) -> None:
     with pytest.raises(ReconcileError, match=f"bank transaction {tx} would exceed"):
         await _link(db, tx, pid, iid)
     assert await db.fetchval("SELECT count(*) FROM reconciliation_log") == 0
+
+
+async def _cashouts(db):
+    return [
+        r["amount_idr"]
+        for r in await db.fetch(
+            "SELECT amount_idr FROM weekly_cashout WHERE reversed_by_id IS NULL ORDER BY id"
+        )
+    ]
+
+
+async def test_link_above_the_invoice_is_credited_at_most_the_invoice_and_closes_the_transfer(db):
+    """Nothing attached, 1,459 above: no dead end, the cash-out takes the invoice amount, the
+    difference is the FX difference and the transfer leaves the inbox."""
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    tx = await _bank(db, amount=INVOICE + 1_459)
+    assert (await _link(db, tx, pid, iid)).reconciled_status == "manual"
+    assert await _cashouts(db) == [INVOICE]
+    assert await db.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id=$1", tx) == "manual"
+    await _no_delta_anywhere(db)
+
+
+async def test_link_credits_only_what_is_left_after_a_part(db):
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await _link(db, await _bank(db, amount=1_000_000), pid, iid)
+    await _link(db, await _bank(db, amount=1_301_459), pid, iid)
+    assert await _cashouts(db) == [1_000_000, 1_300_000]
+
+
+async def test_link_short_of_the_invoice_is_credited_whole(db):
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await _link(db, await _bank(db, amount=INVOICE - 12_000), pid, iid)
+    assert await _cashouts(db) == [INVOICE - 12_000]
+
+
+@pytest.mark.parametrize("more", [1, 1_459, 80_000])
+async def test_a_covered_invoice_takes_no_second_link_even_inside_the_band(db, more):
+    pid, iid = await _practice(db, "paid", amount=INVOICE)
+    await _link(db, await _bank(db, amount=INVOICE), pid, iid)
+    out = await _outcome(db, pid, iid, more)
+    assert (out.allowed, out.excess_idr) == (False, more)
+    tx = await _bank(db, amount=more)
+    with pytest.raises(ReconcileError, match="would exceed"):
+        await _link(db, tx, pid, iid)
+    assert await _cashouts(db) == [INVOICE]
+
+
+@pytest.mark.parametrize(("over", "allowed"), [(46_000, True), (46_001, False)])
+async def test_an_open_invoice_keeps_its_band_above(db, over, allowed) -> None:
+    """Innocence: an invoice whose case is not paid keeps the band as before."""
+    pid, iid = await _practice(db, "unpaid", amount=INVOICE)
+    out = await _outcome(db, pid, iid, INVOICE + over)
+    assert out.allowed is allowed
 
 
 async def test_link_a_short_transfer_beyond_the_band_is_a_part_payment_not_fx(db) -> None:
