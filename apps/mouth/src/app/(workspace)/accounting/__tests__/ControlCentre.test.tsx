@@ -646,6 +646,7 @@ describe("Accounting control centre", () => {
     await ready();
     fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
+    fireEvent.click(screen.getByTestId("cc-show-paid"));
     fireEvent.click(
       within(screen.getByTestId("cc-cand-12")).getByRole("radio"),
     );
