@@ -301,6 +301,24 @@
           ],
           "title": "Family.Sponsor Confirmed"
         },
+        "family.sponsor_golden_visa_confirmed": {
+          "discriminator": {
+            "mapping": {
+              "KNOWN": "#/$defs/KnownBoolean",
+              "UNKNOWN": "#/$defs/UnknownFact"
+            },
+            "propertyName": "status"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/UnknownFact"
+            },
+            {
+              "$ref": "#/$defs/KnownBoolean"
+            }
+          ],
+          "title": "Family.Sponsor Golden Visa Confirmed"
+        },
         "family.sponsor_nationalities": {
           "discriminator": {
             "mapping": {
@@ -1320,6 +1338,24 @@
             }
           ],
           "title": "Work.Employer Is Indonesian Entity"
+        },
+        "work.foreign_employment_agreement_confirmed": {
+          "discriminator": {
+            "mapping": {
+              "KNOWN": "#/$defs/KnownBoolean",
+              "UNKNOWN": "#/$defs/UnknownFact"
+            },
+            "propertyName": "status"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/UnknownFact"
+            },
+            {
+              "$ref": "#/$defs/KnownBoolean"
+            }
+          ],
+          "title": "Work.Foreign Employment Agreement Confirmed"
         },
         "work.indonesia_source_compensation": {
           "discriminator": {
@@ -2918,6 +2954,7 @@
         "work.indonesia_source_compensation",
         "work.indonesian_work_sponsor_confirmed",
         "work.annual_foreign_income_usd",
+        "work.foreign_employment_agreement_confirmed",
         "investment.pt_pma_committed",
         "investment.investment_capital_idr",
         "investment.paid_up_capital_idr",
@@ -2933,6 +2970,7 @@
         "family.relation_to_sponsor",
         "family.sponsor_nationalities",
         "family.sponsor_status_code",
+        "family.sponsor_golden_visa_confirmed",
         "family.marriage_registered",
         "family.sponsor_confirmed",
         "family.spouse_application_support_confirmed",

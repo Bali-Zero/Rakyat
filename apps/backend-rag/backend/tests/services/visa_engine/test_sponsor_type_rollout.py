@@ -176,6 +176,8 @@ class TestSponsorTypeRolloutDefault:
             "investment_own_shareholding_idr",
             "investment_sponsoring_company_confirmed",
             "family_spouse_application_support_confirmed",
+            "work_foreign_employment_agreement_confirmed",
+            "family_sponsor_golden_visa_confirmed",
         }, (
             "ApplicantFactsData's optional-field set changed. If you added a "
             "field with a default, don't: every fact is required so that an "

@@ -1108,6 +1108,10 @@ _ANNUAL_FOREIGN_INCOME_ROLLOUT_DEFAULT: Final[UnknownFact] = UnknownFact(
     status="UNKNOWN", reason="NOT_ASKED"
 )
 
+_ELIGIBILITY_CONFIRMATION_NOT_ASKED: Final[UnknownFact] = UnknownFact(
+    status="UNKNOWN", reason="NOT_ASKED"
+)
+
 # Same rollout mechanism for the E28A own-shareholding Step A (2026-10-17).
 # The engine must accept ``investment.own_shareholding_idr`` (the applicant's
 # OWN shareholding value in the sponsoring company) before any pack rule or
@@ -1229,6 +1233,13 @@ class ApplicantFactsData(BaseModel):
             default_factory=_ANNUAL_FOREIGN_INCOME_ROLLOUT_DEFAULT.model_copy,
         ),
     ]
+    work_foreign_employment_agreement_confirmed: Annotated[
+        BooleanFact,
+        Field(
+            alias="work.foreign_employment_agreement_confirmed",
+            default_factory=_ELIGIBILITY_CONFIRMATION_NOT_ASKED.model_copy,
+        ),
+    ]
     investment_pt_pma_committed: Annotated[BooleanFact, Field(alias="investment.pt_pma_committed")]
     investment_investment_capital_idr: Annotated[
         MoneyFact, Field(alias="investment.investment_capital_idr")
@@ -1304,6 +1315,13 @@ class ApplicantFactsData(BaseModel):
         CountrySetFact, Field(alias="family.sponsor_nationalities")
     ]
     family_sponsor_status_code: Annotated[StringFact, Field(alias="family.sponsor_status_code")]
+    family_sponsor_golden_visa_confirmed: Annotated[
+        BooleanFact,
+        Field(
+            alias="family.sponsor_golden_visa_confirmed",
+            default_factory=_ELIGIBILITY_CONFIRMATION_NOT_ASKED.model_copy,
+        ),
+    ]
     family_marriage_registered: Annotated[BooleanFact, Field(alias="family.marriage_registered")]
     family_sponsor_confirmed: Annotated[BooleanFact, Field(alias="family.sponsor_confirmed")]
     family_spouse_application_support_confirmed: Annotated[
