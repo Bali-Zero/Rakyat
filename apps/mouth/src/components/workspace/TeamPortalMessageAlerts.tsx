@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { useTeamPortalUnreadMessages } from "@/hooks/usePortalUnreadMessages";
+import { requestPortalThread } from "@/lib/portal-thread-signal";
 
 export function TeamPortalMessageAlerts() {
   const { data, isError, isFetching, refetch } = useTeamPortalUnreadMessages();
@@ -36,6 +42,17 @@ export function TeamPortalMessageAlerts() {
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
+
+  // A plain click navigates this tab. When the client's overview is already
+  // the open page the router adds #portal-messages without a "hashchange",
+  // so tell the vault card directly. A modified click opens another tab and
+  // leaves this one alone.
+  const openThread = (event: ReactMouseEvent, clientId: number) => {
+    setOpen(false);
+    const modified =
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+    if (!modified && event.button === 0) requestPortalThread(clientId);
+  };
 
   if (!count && !teamCount && !isError) return null;
 
@@ -125,7 +142,7 @@ export function TeamPortalMessageAlerts() {
               key={client.client_id}
               href={`/clients/${client.client_id}?tab=overview#portal-messages`}
               prefetch={false}
-              onClick={() => setOpen(false)}
+              onClick={(event) => openThread(event, client.client_id)}
               className="flex min-h-12 items-center justify-between gap-3 border-t border-[var(--bz-border)] py-3 text-sm focus-ring"
             >
               <span className="min-w-0 break-words">{client.client_name}</span>
@@ -173,7 +190,7 @@ export function TeamPortalMessageAlerts() {
                   key={client.client_id}
                   href={`/clients/${client.client_id}?tab=overview#portal-messages`}
                   prefetch={false}
-                  onClick={() => setOpen(false)}
+                  onClick={(event) => openThread(event, client.client_id)}
                   className="flex min-h-12 items-center justify-between gap-3 border-t border-[var(--bz-border)] py-2 text-sm text-[var(--tx-secondary)] focus-ring"
                 >
                   <span className="min-w-0 break-words">
