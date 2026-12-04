@@ -537,7 +537,11 @@ export function ReconciliationInbox({
       setAsideLabel={setAsideLabel}
       locked={lock.locked}
       exclusive={lock.runWrite}
-      onReopened={refreshAfterWrite}
+      onReopened={(linkUndone) => {
+        // As in putBack above: only a link held money on an invoice.
+        if (linkUndone) candidatesUntrue();
+        refreshAfterWrite();
+      }}
     />
   );
   const agentView =

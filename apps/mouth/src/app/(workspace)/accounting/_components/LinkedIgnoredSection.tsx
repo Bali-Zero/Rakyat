@@ -12,7 +12,11 @@ import { ChevronDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
-import { accountingMessage } from "./accountingMessages";
+import {
+  accountingMessage,
+  TRANSFER_REOPENED,
+  UNDO_FAILED,
+} from "./accountingMessages";
 import { setAsideReason } from "./useSetAsideLabel";
 import { Money } from "@balizero/core";
 import {
@@ -35,8 +39,12 @@ export function LinkedIgnoredSection({
   version: number;
   /** The label of the set-aside place; null hides every "Set aside" button. */
   setAsideLabel?: string | null;
-  /** After any write here (reopen, move to the agent's tab): the page refreshes through its one helper. */
-  onReopened: () => void;
+  /**
+   * After any write here (Undo, move to the agent's tab): the page refreshes through its one
+   * helper. `linkUndone` is true when the write was the Undo of a linked row: its invoice has
+   * room again, so the invoices the page read for the open transfer are no longer true.
+   */
+  onReopened: (linkUndone: boolean) => void;
 }) {
   const { error, success } = useToast();
   // Closed until the person taps it, and only a tap changes it: when it opened by itself as the
@@ -95,23 +103,23 @@ export function LinkedIgnoredSection({
   const titleId = useId();
   const countId = useId();
 
-  const reopen = (id: number) =>
+  const reopen = (id: number, linked: boolean) =>
     exclusive(async () => {
       setRowError(null);
       setMovedTo(null);
       try {
         await accountingApi.reopenTransaction(id);
-        success("Transfer reopened");
+        success(TRANSFER_REOPENED);
         // the reopened row leaves at once; the refresh then replaces the list
         setRows((cur) => cur.filter((r) => r.id !== id));
         // invalidate every refresh in flight and start the new one right here
         loadReq.current += 1;
         void load();
-        onReopened();
+        onReopened(linked);
       } catch (err) {
         const detail = accountingMessage(err);
         setRowError({ id, message: detail });
-        error("Undo failed", detail);
+        error(UNDO_FAILED, detail);
         logger.error(`accounting reopen failed txn=${id}`, {}, err as Error);
       }
     });
@@ -132,7 +140,8 @@ export function LinkedIgnoredSection({
         // invalidate every refresh in flight and start the new one right here
         loadReq.current += 1;
         void load();
-        onReopened();
+        // only an ignored row can be set aside, and it held no invoice
+        onReopened(false);
       } catch (err) {
         const detail = accountingMessage(err);
         setRowError({ id, message: detail });
@@ -182,7 +191,7 @@ export function LinkedIgnoredSection({
               size="sm"
               variant="outline"
               disabled={locked}
-              onClick={() => reopen(r.id)}
+              onClick={() => reopen(r.id, r.reconciled_status !== "ignored")}
             >
               Undo
             </Button>

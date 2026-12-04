@@ -18,7 +18,11 @@ import {
   type AgentChannelResponse,
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
-import { accountingMessage } from "./accountingMessages";
+import {
+  accountingMessage,
+  TRANSFER_REOPENED,
+  UNDO_FAILED,
+} from "./accountingMessages";
 import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
 import type { AgentChannelStatus } from "./useAgentChannel";
@@ -152,7 +156,7 @@ export function AgentChannelView({
       setRowError(null);
       try {
         await accountingApi.reopenTransaction(id);
-        success("Transfer reopened");
+        success(TRANSFER_REOPENED);
         // the row leaves at once; onChanged bumps the page's version, which reloads the list once
         setRows((cur) => cur.filter((r) => r.id !== id));
         loadReq.current += 1;
@@ -160,7 +164,7 @@ export function AgentChannelView({
       } catch (err) {
         const detail = accountingMessage(err);
         setRowError({ id, message: detail });
-        error("Undo failed", detail);
+        error(UNDO_FAILED, detail);
         logger.error(`accounting put back failed txn=${id}`, {}, err as Error);
       }
     });
