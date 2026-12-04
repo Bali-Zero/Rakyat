@@ -227,6 +227,10 @@ function CandidateGroup({
 /** How many invoices a transfer shows before the accountant asks for more. */
 const TOP_INVOICES = 5;
 
+/** A text button whose label wraps on a narrow phone instead of running off the screen. */
+export const MORE_LINK =
+  "mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+
 function MoreLink({
   label,
   onClick,
@@ -240,7 +244,7 @@ function MoreLink({
     <button
       type="button"
       data-testid={testId}
-      className={`${CC_TEXT} mt-3`}
+      className={MORE_LINK}
       onClick={onClick}
     >
       {label}

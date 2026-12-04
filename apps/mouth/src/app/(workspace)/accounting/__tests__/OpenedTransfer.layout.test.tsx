@@ -185,9 +185,6 @@ describe("opened transfer payment panel", () => {
         invoice_number: `INV-${first + index}`,
       }),
     );
-  const boxOf = (invoiceId: number) =>
-    screen.getByTestId(`cc-cand-${invoiceId}`).parentElement as HTMLElement;
-
   it("shows the five likeliest invoices, with the rest behind one link and no inner scroll box", () => {
     renderPanel({
       item: inboxItem({
@@ -234,6 +231,16 @@ describe("opened transfer payment panel", () => {
     expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(12);
     expect(screen.getByRole("heading", { name: "Already marked paid" })).toBeInTheDocument();
     expect(screen.queryByTestId("cc-show-paid")).toBeNull();
+  });
+
+  it("lets both links wrap on a narrow phone instead of running off the screen", () => {
+    renderPanel({ candidates: many(100, 8), recorded: many(200, 9) });
+    for (const id of ["cc-more-open", "cc-show-paid"]) {
+      const link = screen.getByTestId(id);
+      expect(link.className).toContain("whitespace-normal");
+      expect(link.className).toContain("max-w-full");
+      expect(link.className).not.toContain("whitespace-nowrap");
+    }
   });
 
   it("opens a row to link with its recorded invoices showing and the suggestion picked", () => {
