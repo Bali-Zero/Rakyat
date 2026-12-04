@@ -202,6 +202,11 @@ const linkedUndos = async () =>
   (await screen.findAllByTestId(/^linked-row-/)).map((row) =>
     within(row).getByRole("button", { name: "Undo" }),
   );
+/** The recorded invoices wait behind their link until the accountant asks for them. */
+const showPaid = async () => {
+  fireEvent.click(await screen.findByTestId("cc-show-paid"));
+  await screen.findByRole("heading", { name: "Already marked paid" });
+};
 const chooseTable = async () => {
   await screen.findByRole("button", { name: "Choose a different invoice" });
   fireEvent.click(screen.getByRole("button", { name: "Choose a different invoice" }));
@@ -876,16 +881,14 @@ describe("ported reconciliation contract", () => {
     });
     renderInbox();
     await screen.findAllByText("ROW YELLOW");
-    expect(
-      await screen.findByText(
-        "21 invoices have this amount; the 20 closest are shown.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText(
-        "25 invoices have this amount; the 20 closest are shown.",
-      ),
-    ).toBeInTheDocument();
+    // The footnote is gone: the page says what it has, in the links that open the rest.
+    expect(await screen.findByTestId("cc-more-open")).toHaveTextContent(
+      "Show 15 more invoices",
+    );
+    expect(screen.getByTestId("cc-show-paid")).toHaveTextContent(
+      "Show invoices already marked paid (20)",
+    );
+    expect(screen.queryByText(/closest are shown/)).toBeNull();
   });
 
   it("25: an untruncated candidate group has no truncation sentence", async () => {
@@ -1096,6 +1099,8 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     await openTransfer("choose", "ROW YELLOW");
+    await screen.findByTestId("cc-cand-11");
+    await showPaid();
     const recordedRadio = within(
       await screen.findByTestId("cc-cand-12"),
     ).getByRole("radio");
@@ -1132,6 +1137,7 @@ describe("ported reconciliation contract", () => {
     const openRadio = within(await screen.findByTestId("cc-cand-11")).getByRole(
       "radio",
     );
+    await showPaid();
     const recordedRadio = within(screen.getByTestId("cc-cand-12")).getByRole(
       "radio",
     );
@@ -1556,6 +1562,7 @@ describe("ported reconciliation contract", () => {
     expect(within(candidateRow).getByText("2 Jan")).toHaveTextContent(
       /^2 Jan$/,
     );
+    await showPaid();
     const recordedRow = screen.getByTestId("cc-cand-12");
     expect(recordedRow).toHaveTextContent("INV-000000-00002");
     expect(recordedRow).toHaveTextContent("3 Jan");
@@ -1628,6 +1635,7 @@ describe("ported reconciliation contract", () => {
     const openRadio = within(await screen.findByTestId("cc-cand-11")).getByRole(
       "radio",
     );
+    await showPaid();
     fireEvent.click(
       within(screen.getByTestId("cc-cand-12")).getByRole("radio"),
     );
@@ -1650,6 +1658,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-11")).getByRole("radio"),
     );
+    await showPaid();
     const recordedRadio = within(screen.getByTestId("cc-cand-12")).getByRole(
       "radio",
     );
@@ -1821,6 +1830,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
+    await showPaid();
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-12")).getByRole("radio"),
     );
@@ -2467,6 +2477,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
       await within(opened()).findByRole("button", { name: "Choose a different invoice" }),
     );
     expect(suggestedIn("Open invoices")).toHaveLength(1);
+    await showPaid();
     expect(suggestedIn("Already marked paid")).toHaveLength(0);
 
     await openTransfer("link", "TRANSFER 104");

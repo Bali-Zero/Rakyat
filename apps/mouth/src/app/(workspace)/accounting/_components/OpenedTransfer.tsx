@@ -121,6 +121,7 @@ function CandidateGroup({
   onPick,
   locked,
   box = PICK_BOX,
+  hideCount = false,
 }: {
   title?: string;
   rows: MatchCandidate[];
@@ -132,15 +133,15 @@ function CandidateGroup({
   onPick: (pick: CandidatePick) => void;
   locked: boolean;
   box?: string;
+  hideCount?: boolean;
 }) {
-  const truncated = count > rows.length && rows.length > 0;
   if (rows.length === 0 && count === 0) return null;
   return (
     <div>
       {title && (
         <header className="mt-3.5 flex items-baseline gap-2 text-xs text-[var(--cc-tx-2)]">
           <h3 className="font-semibold">{title}</h3>
-          {rows.length > 1 && (
+          {!hideCount && rows.length > 1 && (
             <span>
               {rows.length}
               <span className="sr-only"> invoices</span>
@@ -165,7 +166,7 @@ function CandidateGroup({
               <label
                 key={`${group}-${candidate.invoice_id}`}
                 data-testid={`cc-cand-${candidate.invoice_id}`}
-                className={`grid min-h-11 grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-b border-[var(--cc-hair)] px-4 py-3 text-sm last:border-b-0 ${picked ? SELECTED : ""}`}
+                className={`grid min-h-11 grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-b border-[var(--cc-hair)] px-4 py-3 text-base last:border-b-0 ${picked ? SELECTED : ""}`}
               >
                 <input
                   type="radio"
@@ -219,13 +220,31 @@ function CandidateGroup({
           })}
         </div>
       )}
-      {truncated && (
-        <p className="mt-1 text-xs text-[var(--cc-tx-2)]">
-          {count} invoices have this amount; the {rows.length} closest are
-          shown.
-        </p>
-      )}
     </div>
+  );
+}
+
+/** How many invoices a transfer shows before the accountant asks for more. */
+const TOP_INVOICES = 5;
+
+function MoreLink({
+  label,
+  onClick,
+  testId,
+}: {
+  label: string;
+  onClick: () => void;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      className={`${CC_TEXT} mt-3`}
+      onClick={onClick}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -236,6 +255,7 @@ function TableGroups({
   pick,
   onPick,
   locked,
+  live,
 }: {
   item: ReconciliationInboxItem;
   situation: Situation;
@@ -243,38 +263,70 @@ function TableGroups({
   pick: CandidatePick | null;
   onPick: (pick: CandidatePick) => void;
   locked: boolean;
+  /** A link kept from an earlier visit of the transfer does nothing in this one. */
+  live: () => boolean;
 }) {
-  const box =
-    candidates.candidates.length > 0 &&
-    candidates.recorded_candidates.length > 0
-      ? PICK_BOX_PAIR
-      : PICK_BOX;
+  const open = candidates.candidates;
+  const recorded = candidates.recorded_candidates;
+  // A row to link starts with its recorded invoices open; every other row starts with the best few.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [paidOpen, setPaidOpen] = useState(
+    situation === "link" && recorded.length > 0,
+  );
+  const pickedOpenAt =
+    pick?.group === "open"
+      ? open.findIndex((c) => c.invoice_id === pick.candidate.invoice_id)
+      : -1;
+  // A picked invoice never disappears behind a link.
+  const allOpen = moreOpen || pickedOpenAt >= TOP_INVOICES;
+  const showPaid = paidOpen || pick?.group === "recorded";
+  const shownOpen = allOpen ? open : open.slice(0, TOP_INVOICES);
+  const hidden = open.length - shownOpen.length;
+  const shared = {
+    item,
+    situation,
+    pick,
+    locked,
+    onPick,
+    box: "",
+    hideCount: true,
+  };
   return (
     <>
       <CandidateGroup
         title="Open invoices"
-        rows={candidates.candidates}
+        rows={shownOpen}
         count={item.open_candidates}
         group="open"
-        item={item}
-        situation={situation}
-        pick={pick}
-        locked={locked}
-        onPick={onPick}
-        box={box}
+        {...shared}
       />
-      <CandidateGroup
-        title="Already marked paid"
-        rows={candidates.recorded_candidates}
-        count={item.recorded_candidates}
-        group="recorded"
-        item={item}
-        situation={situation}
-        pick={pick}
-        locked={locked}
-        onPick={onPick}
-        box={box}
-      />
+      {hidden > 0 && (
+        <MoreLink
+          testId="cc-more-open"
+          label={`Show ${hidden} more invoice${hidden === 1 ? "" : "s"}`}
+          onClick={() => {
+            if (live()) setMoreOpen(true);
+          }}
+        />
+      )}
+      {(recorded.length > 0 || item.recorded_candidates > 0) &&
+        (showPaid || recorded.length === 0 ? (
+          <CandidateGroup
+            title="Already marked paid"
+            rows={recorded}
+            count={item.recorded_candidates}
+            group="recorded"
+            {...shared}
+          />
+        ) : (
+          <MoreLink
+            testId="cc-show-paid"
+            label={`Show invoices already marked paid (${recorded.length})`}
+            onClick={() => {
+              if (live()) setPaidOpen(true);
+            }}
+          />
+        ))}
     </>
   );
 }
@@ -639,7 +691,12 @@ export function OpenedTransfer({
             </p>
           ) : (
             <div role="radiogroup" aria-labelledby="cc-pays-for">
-              <TableGroups candidates={candidates} {...groupProps} />
+              <TableGroups
+                key={stateKey}
+                candidates={candidates}
+                live={live}
+                {...groupProps}
+              />
             </div>
           )}
         </div>

@@ -173,6 +173,7 @@ describe("opened transfer payment panel", () => {
     expect(row).toHaveTextContent("PT Contoh");
     expect(row).toHaveTextContent("15 Jan");
     expect(row).toHaveTextContent("same amount");
+    fireEvent.click(screen.getByTestId("cc-show-paid"));
     expect(screen.getByText("Already marked paid")).toBeInTheDocument();
     expect(document.querySelector("[data-testid='cc-band']")).toBeNull();
   });
@@ -187,73 +188,95 @@ describe("opened transfer payment panel", () => {
   const boxOf = (invoiceId: number) =>
     screen.getByTestId(`cc-cand-${invoiceId}`).parentElement as HTMLElement;
 
-  it("keeps a long list of invoices in a box that scrolls, with its heading and its count outside", () => {
+  it("shows the five likeliest invoices, with the rest behind one link and no inner scroll box", () => {
     renderPanel({
       item: inboxItem({
         amount_idr: 3_300_000,
         description: "TRANSFER CONTOH",
         company_key: "contoh",
-        open_candidates: 30,
+        open_candidates: 12,
       }),
       candidates: many(100, 12),
     });
-    const box = boxOf(100);
-    expect(box).toHaveClass("max-h-[22rem]", "overflow-y-auto");
-    expect(within(box).getAllByRole("radio")).toHaveLength(12);
-    expect(box).not.toContainElement(screen.getByText("Open invoices"));
-    expect(box).not.toContainElement(
-      screen.getByText("30 invoices have this amount; the 12 closest are shown."),
+    const rows = () => screen.getAllByTestId(/^cc-cand-/);
+    expect(rows().map((row) => row.dataset.testid)).toEqual(
+      [100, 101, 102, 103, 104].map((id) => `cc-cand-${id}`),
     );
-    expect(box).not.toContainElement(screen.getByTestId("cc-foot"));
-    expect(box).not.toContainElement(
-      screen.getByPlaceholderText(
-        "Search a client, a company or an invoice number",
-      ),
+    expect(screen.getByTestId("cc-more-open")).toHaveTextContent(
+      "Show 7 more invoices",
     );
-    expect(document.querySelectorAll(".overflow-y-auto")).toHaveLength(1);
+    expect(document.querySelectorAll(".overflow-y-auto")).toHaveLength(0);
+    expect(screen.queryByText(/closest are shown/)).toBeNull();
+    expect(screen.queryByText(/invoices have this amount/)).toBeNull();
+    fireEvent.click(screen.getByTestId("cc-more-open"));
+    expect(rows()).toHaveLength(12);
+    expect(screen.queryByTestId("cc-more-open")).toBeNull();
+    expect(document.querySelectorAll(".overflow-y-auto")).toHaveLength(0);
   });
 
-  it("says beside each heading how many invoices its list holds, when more than one", () => {
-    const view = renderPanel({
-      candidates: many(100, 12),
-      recorded: many(200, 9),
+  it("says the one remaining invoice in the singular and shows a short list whole", () => {
+    renderPanel({ candidates: many(100, 6) });
+    expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(5);
+    expect(screen.getByTestId("cc-more-open")).toHaveTextContent(
+      "Show 1 more invoice",
+    );
+    expect(screen.getByTestId("cc-more-open")).not.toHaveTextContent("invoices");
+  });
+
+  it("keeps the invoices already marked paid behind their own link, with their count", () => {
+    renderPanel({ candidates: many(100, 3), recorded: many(200, 9) });
+    expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(3);
+    expect(screen.queryByTestId("cc-more-open")).toBeNull();
+    expect(screen.queryByText("Already marked paid")).toBeNull();
+    const link = screen.getByTestId("cc-show-paid");
+    expect(link).toHaveTextContent("Show invoices already marked paid (9)");
+    fireEvent.click(link);
+    expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(12);
+    expect(screen.getByRole("heading", { name: "Already marked paid" })).toBeInTheDocument();
+    expect(screen.queryByTestId("cc-show-paid")).toBeNull();
+  });
+
+  it("opens a row to link with its recorded invoices showing and the suggestion picked", () => {
+    const paid = candidate({ invoice_id: 207, invoice_number: "INV-207" });
+    renderPanel({
+      situation: "link",
+      item: inboxItem({
+        amount_idr: 3_300_000,
+        company_key: "contoh",
+        open_candidates: 0,
+        recorded_candidates: 1,
+        suggestion: paid,
+      }),
+      candidates: many(100, 2),
+      recorded: [paid],
+      pick: null,
+      pair: false,
     });
-    const beside = (heading: string) =>
-      screen.getByText(heading).parentElement as HTMLElement;
-    expect(screen.getByRole("heading", { name: "Open invoices" })).toBe(
-      screen.getByText("Open invoices"),
-    );
-    expect(beside("Open invoices")).toHaveTextContent(/^Open invoices12 invoices$/);
-    expect(beside("Already marked paid")).toHaveTextContent(
-      /^Already marked paid9 invoices$/,
-    );
-    expect(boxOf(100)).not.toContainElement(beside("Open invoices"));
-    view.unmount();
-    renderPanel({ recorded: many(200, 1) });
-    expect(beside("Open invoices")).toHaveTextContent(/^Open invoices$/);
-    expect(beside("Already marked paid")).toHaveTextContent(
-      /^Already marked paid$/,
-    );
+    expect(screen.queryByTestId("cc-show-paid")).toBeNull();
+    const row = screen.getByTestId("cc-cand-207");
+    expect(row).toHaveTextContent("Suggested");
+    expect(screen.getByRole("heading", { name: "Already marked paid" })).toBeInTheDocument();
   });
 
-  it("gives open and recorded invoices a shorter box each, so both stay in view", () => {
-    renderPanel({ candidates: many(100, 12), recorded: many(200, 9) });
-    const open = boxOf(100);
-    const paid = boxOf(200);
-    expect(open).not.toBe(paid);
-    for (const box of [open, paid]) {
-      expect(box).toHaveClass("max-h-[13rem]", "overflow-y-auto");
-      expect(box).not.toHaveClass("max-h-[22rem]");
-      expect(box).not.toContainElement(screen.getByText("Open invoices"));
-      expect(box).not.toContainElement(
-        screen.getByText("Already marked paid"),
-      );
-    }
-    expect(within(open).getAllByRole("radio")).toHaveLength(12);
-    expect(within(paid).getAllByRole("radio")).toHaveLength(9);
-    expect(
-      screen.getByRole("radiogroup", { name: "This pays for" }),
-    ).not.toHaveClass("overflow-y-auto");
+  it("shows the recorded invoices when one of them is the pick, whatever the tab", () => {
+    const paid = candidate({ invoice_id: 207, invoice_number: "INV-207" });
+    renderPanel({
+      candidates: many(100, 2),
+      recorded: [paid],
+      pick: { txnId: 1, candidate: paid, group: "recorded" },
+    });
+    expect(screen.queryByTestId("cc-show-paid")).toBeNull();
+    expect(within(screen.getByTestId("cc-cand-207")).getByRole("radio")).toBeChecked();
+  });
+
+  it("keeps a picked invoice in view even when it is beyond the first five", () => {
+    const list = many(100, 12);
+    renderPanel({
+      candidates: list,
+      pick: { txnId: 1, candidate: list[9], group: "open" },
+    });
+    expect(screen.getAllByTestId(/^cc-cand-/)).toHaveLength(12);
+    expect(within(screen.getByTestId("cc-cand-109")).getByRole("radio")).toBeChecked();
   });
 
   it("uses a ticked sure card before offering a different invoice", () => {
