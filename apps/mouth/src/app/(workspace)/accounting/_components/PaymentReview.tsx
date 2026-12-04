@@ -215,7 +215,7 @@ export function PaymentNote({
               : CONFIRM_EMAIL_NOTE}
         </span>
       )}
-      {!undecided && " You can undo it today from Done today."}
+      {!undecided && " You can undo it from Done today."}
     </>
   );
 }

@@ -11,6 +11,8 @@
  "BNI Account Statement prints are not read: download the Transaction Inquiry from BNIdirect",
  "BankConfig has no usable amount mode",
  "Cash is already recorded. This payment exceeds the remaining balance.",
+ "Choose a day as YYYY-MM-DD.",
+ "Choose today or an earlier day.",
  "Enter a positive amount and a receipt date no later than today.",
  "Google Sheets write failed. Verify the sheet is shared with the service account and the tab 7 exists (override with 7). (7)",
  "Permata transaction history dates do not match the printed period or order",

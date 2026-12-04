@@ -18,8 +18,19 @@ from backend.tests.routers.test_accounting import _build_app
 URL = "/api/crm/accounting/done-today"
 WITA = ZoneInfo("Asia/Makassar")
 NOW = datetime(2026, 11, 18, 10, 30, tzinfo=WITA)
-TOP_KEYS = {"day", "timezone", "counts", "items", "truncated"}
+TOP_KEYS = {"day", "timezone", "counts", "items", "truncated", "cash_receipts"}
+CASH_KEYS = {
+    "log_id",
+    "action",
+    "done_at",
+    "txn_date",
+    "amount_idr",
+    "description",
+    "invoice_number",
+    "client_name",
+}
 ITEM_KEYS = {
+    "log_id",
     "txn_id",
     "action",
     "done_at",
@@ -45,6 +56,7 @@ def outsider_user() -> dict[str, str]:
 def _row(txn_id: int = 1, status: str = "matched", **over):
     row = {
         "txn_id": txn_id,
+        "log_id": 500 + txn_id,
         "txn_date": datetime(2026, 11, 17).date(),
         "amount_idr": 4_000_000,
         "description": "TRF PT CONTOH SATU",
@@ -60,12 +72,26 @@ def _row(txn_id: int = 1, status: str = "matched", **over):
     return row
 
 
-def _get(mock_db_pool, user, rows, now=NOW):
+def _cash_row(log_id: int = 900, **over):
+    row = {
+        "log_id": log_id,
+        "confirmed_at": datetime(2026, 11, 18, 4, 0, 0, tzinfo=UTC),
+        "amount_applied_idr": 1_000_000,
+        "movement_date": datetime(2026, 11, 18).date(),
+        "reference": "Cash slip",
+        "invoice_number": "INV-000000-00002",
+        "client_name": "PT CONTOH DUA",
+    }
+    row.update(over)
+    return row
+
+
+def _get(mock_db_pool, user, rows, now=NOW, cash=(), query=""):
     _pool, conn = mock_db_pool
-    conn.fetch = AsyncMock(return_value=rows)
+    conn.fetch = AsyncMock(side_effect=[rows, list(cash)])
     client = TestClient(_build_app(mock_db_pool, user), raise_server_exceptions=False)
     with patch.object(accounting_module, "_wita_now", return_value=now):
-        return client.get(URL), conn
+        return client.get(URL + query), conn
 
 
 def test_b1_outsider_gets_403_and_no_statement_runs(mock_db_pool, outsider_user) -> None:
@@ -77,10 +103,10 @@ def test_b1_outsider_gets_403_and_no_statement_runs(mock_db_pool, outsider_user)
     conn.fetch.assert_not_called()
 
 
-def test_b1_only_the_bank_month_can_be_filtered() -> None:
+def test_b1_only_the_bank_month_and_the_day_can_be_asked() -> None:
     route = next(r for r in accounting_module.router.routes if r.path.endswith("/done-today"))
     assert route.methods == {"GET"}
-    assert [p.name for p in route.dependant.query_params] == ["month", "since"]
+    assert [p.name for p in route.dependant.query_params] == ["month", "since", "day"]
 
 
 @pytest.mark.parametrize(
@@ -96,7 +122,7 @@ def test_b1_only_the_bank_month_can_be_filtered() -> None:
 def test_b8_bounds_are_the_wita_day_for_either_edge_of_it(mock_db_pool, admin_user, now) -> None:
     resp, conn = _get(mock_db_pool, admin_user, [], now=now)
     assert resp.status_code == 200
-    start, end = conn.fetch.call_args.args[1:]
+    start, end = conn.fetch.call_args_list[0].args[1:]
     assert start == datetime(2026, 11, 18, 0, 0, tzinfo=WITA)
     assert end == datetime(2026, 11, 19, 0, 0, tzinfo=WITA)
     assert start.utcoffset() == end.utcoffset() == timedelta(hours=8)
@@ -107,17 +133,17 @@ def test_b8_bounds_are_the_wita_day_for_either_edge_of_it(mock_db_pool, admin_us
 def test_the_route_reads_the_clock_only_through_wita_now(mock_db_pool, admin_user) -> None:
     far = datetime(2031, 3, 5, 9, 0, tzinfo=WITA)
     resp, conn = _get(mock_db_pool, admin_user, [], now=far)
-    start, end = conn.fetch.call_args.args[1:]
+    start, end = conn.fetch.call_args_list[0].args[1:]
     assert start == datetime(2031, 3, 5, 0, 0, tzinfo=WITA)
     assert end == datetime(2031, 3, 6, 0, 0, tzinfo=WITA)
     assert resp.json()["day"] == "2031-03-05"
 
 
-def test_b6_exactly_one_select_and_nothing_else_touched(mock_db_pool, admin_user) -> None:
+def test_b6_exactly_two_selects_and_nothing_else_touched(mock_db_pool, admin_user) -> None:
     _, conn = _get(mock_db_pool, admin_user, [_row()])
-    assert conn.fetch.await_count == 1
-    sql = conn.fetch.call_args.args[0]
-    assert sql.lstrip().upper().startswith("SELECT")
+    assert conn.fetch.await_count == 2
+    for call in conn.fetch.call_args_list:
+        assert call.args[0].lstrip().upper().startswith("SELECT")
     conn.execute.assert_not_called()
     conn.fetchrow.assert_not_called()
     conn.fetchval.assert_not_called()
@@ -245,3 +271,87 @@ def test_only_confirmed_transfers_with_a_different_invoice_issuer_are_marked(
         None,
         None,
     ]
+
+
+def test_the_day_asked_for_is_the_window_and_the_answer_names_it(mock_db_pool, admin_user) -> None:
+    resp, conn = _get(mock_db_pool, admin_user, [_row()], query="?day=2026-11-16")
+    assert resp.status_code == 200
+    assert resp.json()["day"] == "2026-11-16"
+    for call in conn.fetch.call_args_list:  # the transfers' select and the cash receipts' select
+        start, end = call.args[1:3]
+        assert start == datetime(2026, 11, 16, 0, 0, tzinfo=WITA)
+        assert end == datetime(2026, 11, 17, 0, 0, tzinfo=WITA)
+
+
+def test_today_may_be_asked_by_name_and_is_the_same_as_no_day(mock_db_pool, admin_user) -> None:
+    named, _ = _get(mock_db_pool, admin_user, [_row()], query="?day=2026-11-18")
+    bare, _ = _get(mock_db_pool, admin_user, [_row()])
+    assert named.status_code == 200
+    assert named.json() == bare.json()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "2026-11-19",
+        "2027-01-01",
+        "2026-11-18T00:00",
+        "20261117",
+        "2026-13-01",
+        "2026-02-30",
+        "x",
+        "2026-W47-1",
+        "",
+    ],
+)
+def test_a_future_or_malformed_day_is_a_plain_400_and_no_select_runs(
+    mock_db_pool, admin_user, bad
+) -> None:
+    pool, conn = mock_db_pool
+    resp, _ = _get(mock_db_pool, admin_user, [_row()], query=f"?day={bad}")
+    assert resp.status_code == 400
+    assert isinstance(resp.json()["detail"], str)
+    conn.fetch.assert_not_called()
+
+
+def test_the_future_is_judged_by_the_wita_day_not_the_utc_day(mock_db_pool, admin_user) -> None:
+    # 2026-11-18 20:00 UTC is already 2026-11-19 04:00 in WITA
+    late = datetime(2026, 11, 18, 20, 0, tzinfo=UTC)
+    ok, _ = _get(mock_db_pool, admin_user, [], now=late, query="?day=2026-11-19")
+    assert ok.status_code == 200
+    assert ok.json()["day"] == "2026-11-19"
+    over, _ = _get(mock_db_pool, admin_user, [], now=late, query="?day=2026-11-20")
+    assert over.status_code == 400
+
+
+def test_every_confirmed_row_carries_its_log_id(mock_db_pool, admin_user) -> None:
+    resp, _ = _get(mock_db_pool, admin_user, [_row(1), _row(2, log_id=77)])
+    assert [i["log_id"] for i in resp.json()["items"]] == [501, 77]
+
+
+def test_cash_receipts_are_their_own_rows_with_the_log_id_to_undo_them(
+    mock_db_pool, admin_user
+) -> None:
+    resp, _ = _get(
+        mock_db_pool, admin_user, [_row()], cash=[_cash_row(900), _cash_row(901, reference=None)]
+    )
+    body = resp.json()
+    assert body["counts"]["total"] == 1  # a cash receipt is not a transfer: the counts stay
+    assert [i["txn_id"] for i in body["items"]] == [1]
+    first, second = body["cash_receipts"]
+    assert set(first) == CASH_KEYS
+    assert (first["log_id"], first["action"], first["amount_idr"]) == (
+        900,
+        "cash_received",
+        1_000_000,
+    )
+    assert first["done_at"] == "2026-11-18T12:00:00+08:00"
+    assert first["txn_date"] == "2026-11-18"
+    assert (first["invoice_number"], first["client_name"]) == ("INV-000000-00002", "PT CONTOH DUA")
+    assert first["description"] == "Cash slip"
+    assert (second["log_id"], second["description"]) == (901, "")
+    assert type(first["amount_idr"]) is int
+
+
+def test_no_cash_receipt_gives_an_empty_list(mock_db_pool, admin_user) -> None:
+    assert _get(mock_db_pool, admin_user, [])[0].json()["cash_receipts"] == []

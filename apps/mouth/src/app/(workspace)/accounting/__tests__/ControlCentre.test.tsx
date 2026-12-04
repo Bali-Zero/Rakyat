@@ -667,7 +667,7 @@ describe("Accounting control centre", () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
-        "A part payment leaves the invoice open for the rest. You can undo it today from Done today.",
+        "A part payment leaves the invoice open for the rest. You can undo it from Done today.",
       ),
     ).toBeInTheDocument();
   });
