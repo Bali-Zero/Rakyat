@@ -1,0 +1,112 @@
+"""Client upload reads and throttling against scratch PostgreSQL tables."""
+
+from unittest.mock import AsyncMock
+
+import pytest
+import pytest_asyncio
+
+from backend.services.crm import client_upload_notice as notice
+
+
+@pytest_asyncio.fixture
+async def world(db_tx):
+    conn = db_tx
+    await conn.execute("CREATE SCHEMA zz_upload_notice")
+    await conn.execute("SET LOCAL search_path TO zz_upload_notice")
+    await conn.execute("""
+        CREATE TABLE clients (id int PRIMARY KEY, full_name text, assigned_to text, deleted_at timestamptz);
+        CREATE TABLE practice_types (id int PRIMARY KEY, name text);
+        CREATE TABLE practices (id int PRIMARY KEY, client_id int, assigned_to text, status text, practice_type_id int);
+        CREATE TABLE documents (id int PRIMARY KEY, uploaded_source text, status text, deleted_at timestamptz);
+        CREATE TABLE practice_required_documents (id int PRIMARY KEY, practice_id int, document_type text, document_label text, status text, uploaded_file_id int, uploaded_at timestamptz);
+        CREATE TABLE email_send_log (email_type text, practice_id int, status text, created_at timestamptz);
+        INSERT INTO clients VALUES (1, 'Zz Client', 'client-owner@example.test', NULL);
+        INSERT INTO practice_types VALUES (1, 'Zz Service');
+        INSERT INTO practices VALUES (1, 1, 'practice-owner@example.test', 'in_progress', 1), (2, 1, 'practice-owner@example.test', 'in_progress', 1), (3, 1, 'practice-owner@example.test', 'completed', 1);
+        INSERT INTO documents VALUES (1, 'client', NULL, NULL), (2, 'team', NULL, NULL), (3, 'client', NULL, now()), (4, 'client', 'deleted', NULL);
+        INSERT INTO practice_required_documents VALUES
+          (1, 1, 'zz', 'Zz One', 'uploaded', 1, now() - interval '2 minutes'),
+          (2, 1, 'zz', 'Zz Team', 'uploaded', 2, now()),
+          (3, 1, 'zz', 'Zz Deleted', 'uploaded', 3, now()),
+          (4, 1, 'zz', 'Zz Verified', 'verified', 1, now()),
+          (5, 1, 'zz', 'Zz Pending', 'pending', 1, now()),
+          (6, 3, 'zz', 'Zz Closed', 'uploaded', 1, now()),
+          (7, 2, 'zz', 'Zz New', 'uploaded', 1, now()),
+          (8, 2, 'zz', 'Zz Deleted', 'uploaded', 4, now()),
+          (9, 2, 'zz', 'Zz Older', 'uploaded', 1, now() - interval '1 minute');
+    """)
+    yield conn
+
+
+class Pool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        return self.conn
+
+    async def __aexit__(self, *args):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_listing_scopes_order_and_total(world):
+    for scope in (None, ["practice-owner@example.test"], ["client-owner@example.test"]):
+        result = await notice.list_client_uploads_to_check(world, owner_filter=scope, limit=1)
+        assert result["total_slots"] == 3
+        assert [p["practice_id"] for p in result["practices"]] == [2]
+        assert [s["slot_id"] for s in result["practices"][0]["slots"]] == [7, 9]
+    assert await notice.list_client_uploads_to_check(
+        world, owner_filter=["other@example.test"]
+    ) == {"practices": [], "total_slots": 0}
+    await world.execute("UPDATE clients SET deleted_at = now()")
+    assert (await notice.list_client_uploads_to_check(world, owner_filter=None))["total_slots"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "age,status,practice,expected",
+    [
+        (29, "sent", 1, "throttled"),
+        (29, "failed", 1, "sent"),
+        (29, "sent", 2, "sent"),
+        (31, "sent", 1, "sent"),
+    ],
+)
+async def test_throttle(world, monkeypatch, age, status, practice, expected):
+    await world.execute(
+        "INSERT INTO email_send_log VALUES ('client_upload_team', $1, $2, now() - $3 * interval '1 minute')",
+        practice,
+        status,
+        age,
+    )
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    assert (
+        await notice.notify_consultant_of_client_upload(Pool(world), practice_id=1, slot_id=1)
+        == expected
+    )
+    assert send.await_count == int(expected == "sent")
+
+
+@pytest.mark.asyncio
+async def test_a_consultant_sees_their_practice_and_the_client_assignee_sees_both(world):
+    await world.execute("UPDATE practices SET assigned_to = 'consultant@example.test' WHERE id = 2")
+    consultant = await notice.list_client_uploads_to_check(
+        world, owner_filter=["consultant@example.test"]
+    )
+    assert [p["practice_id"] for p in consultant["practices"]] == [2]
+    assert consultant["total_slots"] == 2
+    other = await notice.list_client_uploads_to_check(
+        world, owner_filter=["practice-owner@example.test"]
+    )
+    assert [p["practice_id"] for p in other["practices"]] == [1]
+    assert other["total_slots"] == 1
+    assignee = await notice.list_client_uploads_to_check(
+        world, owner_filter=["client-owner@example.test"]
+    )
+    assert [p["practice_id"] for p in assignee["practices"]] == [2, 1]
+    assert assignee["total_slots"] == 3
