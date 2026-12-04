@@ -944,6 +944,8 @@ async def test_idempotency_conflict_is_static_409(
     ("key", "company_on_old_wire", "old_hash"),
     [
         # Frozen before each optional field was added, on the deployed 59- and 60-field contracts.
+        ("work.foreign_employment_agreement_confirmed", False, "8f01dfdd18d48b6d4d1138483c0c7624b9cb13eeac7f6cb74795e1c2fadfc31b"),
+        ("family.sponsor_golden_visa_confirmed", False, "8f01dfdd18d48b6d4d1138483c0c7624b9cb13eeac7f6cb74795e1c2fadfc31b"),
         (
             "investment.sponsoring_company_confirmed",
             False,
@@ -984,6 +986,8 @@ async def test_legacy_idempotency_binding_survives_company_sponsor_rollout(
     payload["assessment_id"] = "00000000-0000-4000-8000-000000000001"
     payload["facts"].pop("family.spouse_application_support_confirmed")
     payload["facts"].pop("investment.sponsoring_company_confirmed")
+    payload["facts"].pop("work.foreign_employment_agreement_confirmed")
+    payload["facts"].pop("family.sponsor_golden_visa_confirmed")
     if company_on_old_wire:
         payload["facts"]["investment.sponsoring_company_confirmed"] = {
             "status": "KNOWN",

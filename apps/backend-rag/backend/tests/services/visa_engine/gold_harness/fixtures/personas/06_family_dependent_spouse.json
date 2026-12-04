@@ -3,6 +3,14 @@
   "narrative": "Foreign spouse of an Indonesian KITAS-holder applying offshore for a dependent permit.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1992-08-09"

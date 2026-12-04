@@ -3,6 +3,14 @@
   "narrative": "German applicant, 52, with a USD 130,000 own-name deposit at a PRIVATE (non-BUMN) Indonesian bank and no qualifying property -- the amount meets the threshold but the state-owned-bank condition fails.",
   "notes": "Negative boundary for el-e33-secondhome: deposit exactly at the USD 130,000 threshold but secondhome.bank_deposit_at_state_bank=false, and the property arm definitely below threshold (KNOWN 250,000), so the whole any-branch resolves FALSE (never UNKNOWN) and E33 is mechanically UNSUPPORTED with SECOND_HOME missing -- a wrong-bank deposit must never produce a SUPPORTED or BLOCKED_UNKNOWN verdict.",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1974-01-15"

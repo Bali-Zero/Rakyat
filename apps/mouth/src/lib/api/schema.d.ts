@@ -83,6 +83,10 @@ export interface components {
       "family.sponsor_confirmed":
         | components["schemas"]["UnknownFact"]
         | components["schemas"]["KnownBoolean"];
+      /** Family.Sponsor Golden Visa Confirmed */
+      "family.sponsor_golden_visa_confirmed"?:
+        | components["schemas"]["UnknownFact"]
+        | components["schemas"]["KnownBoolean"];
       /** Family.Sponsor Nationalities */
       "family.sponsor_nationalities":
         | components["schemas"]["UnknownFact"]
@@ -395,6 +399,10 @@ export interface components {
         | components["schemas"]["KnownCountryCode"];
       /** Work.Employer Is Indonesian Entity */
       "work.employer_is_indonesian_entity":
+        | components["schemas"]["UnknownFact"]
+        | components["schemas"]["KnownBoolean"];
+      /** Work.Foreign Employment Agreement Confirmed */
+      "work.foreign_employment_agreement_confirmed"?:
         | components["schemas"]["UnknownFact"]
         | components["schemas"]["KnownBoolean"];
       /** Work.Indonesia Source Compensation */
@@ -932,6 +940,7 @@ export interface components {
       | "work.indonesia_source_compensation"
       | "work.indonesian_work_sponsor_confirmed"
       | "work.annual_foreign_income_usd"
+      | "work.foreign_employment_agreement_confirmed"
       | "investment.pt_pma_committed"
       | "investment.investment_capital_idr"
       | "investment.paid_up_capital_idr"
@@ -947,6 +956,7 @@ export interface components {
       | "family.relation_to_sponsor"
       | "family.sponsor_nationalities"
       | "family.sponsor_status_code"
+      | "family.sponsor_golden_visa_confirmed"
       | "family.marriage_registered"
       | "family.sponsor_confirmed"
       | "family.spouse_application_support_confirmed"

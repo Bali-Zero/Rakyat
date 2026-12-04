@@ -3,6 +3,14 @@
   "narrative": "British retiree, 61, settling in Bali long-term on a retirement permit, with a USD 60,000 own-name deposit at a state-owned (BUMN) bank and USD 3,500/month passive income -- qualifies for both the E33E 5-year golden track and the E33F 1-year income-only track.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1965-02-10"

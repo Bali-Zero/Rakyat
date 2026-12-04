@@ -3,6 +3,14 @@
   "narrative": "Vietnamese family sponsor's name carries combining diacritics; the intake pipeline must carry the Unicode value through untouched while an ordinary tourist booking proceeds unaffected.",
   "notes": "",
   "facts": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "person.birth_date": {
       "status": "KNOWN",
       "value": "1996-11-11"
