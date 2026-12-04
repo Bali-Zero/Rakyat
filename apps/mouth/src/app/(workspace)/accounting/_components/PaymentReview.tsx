@@ -14,6 +14,8 @@ import {
   CONFIRM_EMAIL_NOTE,
   PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
+  CASE_STARTS_NOTE,
+  CASE_STAYS_NOTE,
   oldPaymentEmailQuestion,
   SEND_OLD_PAYMENT_EMAILS,
   SKIP_OLD_PAYMENT_EMAILS,
@@ -233,8 +235,8 @@ export function PaymentNote({
           : part
             ? "A part payment leaves the invoice open for the rest."
             : historical
-              ? "Marks the invoice paid."
-              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}
+              ? `Marks the invoice paid. ${CASE_STAYS_NOTE}`
+              : `Marks the invoice paid. ${CASE_STARTS_NOTE}`}
       {showEmailNote && (historical || !undecided) && (
         <>
           {" "}
