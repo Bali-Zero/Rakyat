@@ -5,11 +5,10 @@ import Link from "next/link";
 import { FileUp } from "lucide-react";
 import { useClientUploadsToCheck } from "@/hooks/useClientUploadsToCheck";
 
-function relativeTime(date: string): string {
-  const minutes = Math.max(
-    0,
-    Math.floor((Date.now() - Date.parse(date)) / 60_000),
-  );
+function relativeTime(date: string): string | null {
+  const time = Date.parse(date);
+  if (Number.isNaN(time)) return null;
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60_000));
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
@@ -46,7 +45,12 @@ export function ClientUploadAlerts() {
   if (!count && !isError) return null;
 
   return (
-    <div ref={root} className="relative shrink-0">
+    <div
+      ref={root}
+      className={
+        count ? "relative shrink-0" : "relative hidden shrink-0 sm:block"
+      }
+    >
       <button
         ref={trigger}
         type="button"
@@ -60,8 +64,8 @@ export function ClientUploadAlerts() {
         onClick={() => setOpen(!open)}
         className={
           count
-            ? "flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-copper-text)] bg-[var(--bz-accent-warm)] px-3 text-sm font-semibold text-[var(--bz-on-warm)] focus-ring"
-            : "flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-border)] px-3 text-sm text-[var(--tx-secondary)] focus-ring"
+            ? "relative flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-copper-text)] bg-[var(--bz-accent-warm)] px-1.5 text-sm font-semibold text-[var(--bz-on-warm)] focus-ring sm:px-3"
+            : "relative flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bz-border)] px-1.5 text-sm text-[var(--tx-secondary)] focus-ring sm:px-3"
         }
       >
         <FileUp
@@ -73,7 +77,22 @@ export function ClientUploadAlerts() {
               : undefined
           }
         />
-        <span role="status" aria-live="polite">
+        {/* Below sm the header row has no room for a second pill: the count
+            rides on the icon, as on the bell, the words stay for screen readers,
+            and a failed read shows nothing there. */}
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 flex h-[16px] min-w-[16px] items-center justify-center rounded-full border border-[var(--bz-copper-text)] bg-[var(--bz-base)] px-1 text-[9px] font-[650] tabular-nums text-[var(--bz-copper-text)] sm:hidden"
+          >
+            {count > 99 ? "99+" : count}
+          </span>
+        )}
+        <span
+          role="status"
+          aria-live="polite"
+          className="sr-only sm:not-sr-only"
+        >
           {count ? `${count} to check` : "Uploads unavailable"}
         </span>
         {count > 0 && <span className="hidden lg:inline">client papers</span>}
@@ -89,7 +108,7 @@ export function ClientUploadAlerts() {
           </p>
           {isError && (
             <p role="alert" className="my-2 text-sm">
-              {data
+              {count
                 ? "Uploads may be out of date. "
                 : "Cannot check client uploads. "}
               <button
@@ -108,6 +127,9 @@ export function ClientUploadAlerts() {
               .map((slot) => slot.label)
               .join(", ");
             const more = practice.slots.length - 2;
+            const when = practice.latest_uploaded_at
+              ? relativeTime(practice.latest_uploaded_at)
+              : null;
             return (
               <Link
                 key={practice.practice_id}
@@ -125,10 +147,7 @@ export function ClientUploadAlerts() {
                   </span>
                 </span>
                 <span className="shrink-0 font-semibold">
-                  {practice.latest_uploaded_at
-                    ? `${relativeTime(practice.latest_uploaded_at)} `
-                    : ""}
-                  →
+                  {when ? `${when} ` : ""}→
                 </span>
               </Link>
             );

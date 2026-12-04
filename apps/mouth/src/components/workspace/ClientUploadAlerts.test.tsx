@@ -116,6 +116,7 @@ describe("client upload alerts", () => {
     expect(second).toHaveTextContent("Zz Beta");
     expect(second).toHaveTextContent("→");
     expect(second).not.toHaveTextContent("ago");
+    expect(second.textContent).toBe("Zz Beta→");
     expect(
       screen.queryByText("Showing the 10 practices with the newest papers."),
     ).not.toBeInTheDocument();
@@ -124,6 +125,9 @@ describe("client upload alerts", () => {
     ["2026-12-04T11:59:30Z", "just now"],
     ["2026-12-04T10:00:00Z", "2 h ago"],
     ["2026-12-02T12:00:00Z", "2 d ago"],
+    ["2026-12-03T12:00:01Z", "23 h ago"],
+    ["2026-12-03T12:00:00Z", "1 d ago"],
+    ["2026-12-04T11:30:00+00:00", "30 min ago"],
   ])("formats relative time %s", (date, expected) => {
     state.data = {
       ...answer,
@@ -175,6 +179,77 @@ describe("client upload alerts", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Uploads may be out of date.",
     );
+  });
+  it("rides the count on the icon below sm and keeps the words for readers", () => {
+    state.data = { ...answer, total_slots: 120 };
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: "120 client papers to check",
+    });
+    expect(trigger).toHaveClass("relative", "px-1.5", "sm:px-3");
+    expect(trigger.parentElement).toHaveClass("relative", "shrink-0");
+    expect(trigger.parentElement).not.toHaveClass("hidden");
+    const badge = trigger.querySelector('[aria-hidden="true"]:not(svg)');
+    expect(badge).toHaveTextContent(/^99\+$/);
+    expect(badge).toHaveClass("absolute", "sm:hidden");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^120 to check$/);
+    expect(status).toHaveClass("sr-only", "sm:not-sr-only");
+    expect(screen.getByText("client papers")).toHaveClass(
+      "hidden",
+      "lg:inline",
+    );
+  });
+  it("shows nothing below sm when the read failed", () => {
+    state.isError = true;
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: "Client uploads unavailable",
+    });
+    expect(trigger.parentElement).toHaveClass("hidden", "sm:block");
+    expect(trigger.querySelector('[aria-hidden="true"]:not(svg)')).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^Uploads unavailable$/,
+    );
+    expect(screen.queryByText("client papers")).toBeNull();
+  });
+  it("cannot check when the earlier answer had no paper", () => {
+    state.data = { practices: [], total_slots: 0 };
+    state.isError = true;
+    render(<ClientUploadAlerts />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Client uploads unavailable" }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Cannot check client uploads.",
+    );
+  });
+  it("draws no time for an unparsable one", () => {
+    state.data = {
+      ...answer,
+      practices: [{ ...answer.practices[0], latest_uploaded_at: "Zz never" }],
+    };
+    render(<ClientUploadAlerts />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "3 client papers to check" }),
+    );
+    const link = screen.getByRole("link", { name: /Zz Alpha/ });
+    expect(link).not.toHaveTextContent("ago");
+    expect(link).not.toHaveTextContent("NaN");
+    expect(link).not.toHaveTextContent("null");
+    expect(link).not.toHaveTextContent("just now");
+  });
+  it("closes when the pill is clicked again", () => {
+    state.data = answer;
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: "3 client papers to check",
+    });
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("heading")).toBeNull();
   });
   it("closes on Escape, outside click and link click", () => {
     state.data = answer;

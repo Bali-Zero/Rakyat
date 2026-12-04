@@ -19,12 +19,17 @@ describe("useClientUploadsToCheck", () => {
       ),
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mocks.getUploads).toHaveBeenCalledOnce();
+    expect(mocks.getUploads).toHaveBeenCalledExactlyOnceWith();
     const query = client
       .getQueryCache()
       .find({ queryKey: ["crm", "client-uploads-to-check", "Zz User"] });
     expect(query).toBeDefined();
-    expect(query?.observers[0].options.refetchInterval).toBe(30_000);
+    const options = query?.observers[0].options;
+    expect(options?.refetchInterval).toBe(30_000);
+    expect(options?.refetchIntervalInBackground).toBe(false);
+    expect(options?.refetchOnWindowFocus).toBe("always");
+    expect(options?.gcTime).toBe(0);
+    expect(options?.retry).toBe(false);
     unmount();
     client.clear();
   });
