@@ -269,6 +269,7 @@ function TableGroups({
   onPick,
   locked,
   live,
+  onSearch,
 }: {
   item: ReconciliationInboxItem;
   situation: Situation;
@@ -278,6 +279,8 @@ function TableGroups({
   locked: boolean;
   /** A link kept from an earlier visit of the transfer does nothing in this one. */
   live: () => boolean;
+  /** Takes her to the search field; absent where the panel shows none. */
+  onSearch?: () => void;
 }) {
   const open = candidates.candidates;
   const recorded = candidates.recorded_candidates;
@@ -318,8 +321,21 @@ function TableGroups({
       />
       {openCut && (
         <p data-testid="cc-cut-open" className={CUT_NOTE}>
-          Only the 20 likeliest invoices are listed. Search by name for the
-          others.
+          Only the 20 likeliest invoices are listed.{" "}
+          {onSearch ? (
+            <button
+              type="button"
+              data-testid="cc-cut-search"
+              className="py-1 text-left font-semibold text-[var(--cc-tx)] underline decoration-1 underline-offset-4"
+              onClick={() => {
+                if (live()) onSearch();
+              }}
+            >
+              Search by name for the others.
+            </button>
+          ) : (
+            "Search by name for the others."
+          )}
         </p>
       )}
       {hidden > 0 && (
@@ -425,6 +441,14 @@ export function OpenedTransfer({
   );
   const [showBank, setShowBank] = useState(false);
   const [manualQuestion, setManualQuestion] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // The cut line's link: on a phone the search field sits thousands of pixels above a long list.
+  function focusSearch() {
+    const field = searchRef.current;
+    if (!field) return;
+    field.scrollIntoView?.({ block: "center" });
+    field.focus({ preventScroll: true });
+  }
   const [draft, setDraft] = useState(emptyClassification);
   // Event handlers must see a tile change, edit or cancellation immediately, even in the same tick.
   const draftRef = useRef(draft);
@@ -633,6 +657,7 @@ export function OpenedTransfer({
           </h3>
           {!sure && (
             <input
+              ref={searchRef}
               type="search"
               aria-label="Search a client, a company or an invoice number"
               placeholder="Search a client, a company or an invoice number"
@@ -740,6 +765,13 @@ export function OpenedTransfer({
                 key={stateKey}
                 candidates={candidates}
                 live={live}
+                onSearch={
+                  sure
+                    ? undefined
+                    : () => {
+                        if (live()) focusSearch();
+                      }
+                }
                 {...groupProps}
               />
             </div>

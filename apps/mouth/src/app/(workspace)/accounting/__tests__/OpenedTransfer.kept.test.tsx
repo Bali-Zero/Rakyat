@@ -367,6 +367,7 @@ describe("the panel's source: every handler it declares goes through the state c
         "onClick",
         "onClick",
         "onClick",
+        "onSearch",
       ].sort(),
     );
     for (const { name, expression } of handlers)
