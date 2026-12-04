@@ -53,6 +53,20 @@ const ARTICLES: [file: string, topic: string][] = [
     "business/bali-construction-company-sbu-certification-scope-checks.mdx",
     "SBU",
   ],
+  // Five PT PMA setup, reporting and OSS guides (Ahrefs gap, 4 Dec 2026). Their
+  // topic word is one the card itself does not contain. No twin is pinned by a
+  // test.
+  ["business/pt-pma-2026-foreign-company-setup-rules.mdx", "paid-up"],
+  ["business/pt-pma-annual-reporting-ahu-requirements.mdx", "SABH"],
+  ["business/oss-revision-plans-bali-pt-pma-licensing-timelines.mdx", "SLA"],
+  [
+    "business/pt-pma-capital-investment-2-5-billion-sector-exceptions.mdx",
+    "Article 27",
+  ],
+  [
+    "business/oss-deemed-approval-bali-pt-pma-deadline-checks.mdx",
+    "fiktif positif",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
