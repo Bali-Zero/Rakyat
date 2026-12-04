@@ -110,3 +110,55 @@ async def test_a_consultant_sees_their_practice_and_the_client_assignee_sees_bot
     )
     assert [p["practice_id"] for p in assignee["practices"]] == [2, 1]
     assert assignee["total_slots"] == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "practice_id,slot_id",
+    [(2, 1), (1, 2), (1, 3), (2, 8), (3, 6), (1, 4), (1, 5)],
+    ids=[
+        "slot-of-another-practice",
+        "staff-paper",
+        "client-deleted",
+        "team-deleted",
+        "closed-practice",
+        "verified",
+        "pending",
+    ],
+)
+async def test_the_notice_sends_nothing_for_a_paper_the_list_would_not_show(
+    world, monkeypatch, practice_id, slot_id
+):
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    result = await notice.notify_consultant_of_client_upload(
+        Pool(world), practice_id=practice_id, slot_id=slot_id
+    )
+    assert result == "not_client"
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_notice_sends_nothing_for_a_deleted_client(world, monkeypatch):
+    await world.execute("UPDATE clients SET deleted_at = now()")
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    assert (
+        await notice.notify_consultant_of_client_upload(Pool(world), practice_id=1, slot_id=1)
+        == "not_client"
+    )
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_attempt_still_sending_throttles(world, monkeypatch):
+    await world.execute(
+        "INSERT INTO email_send_log VALUES ('client_upload_team', 1, 'sending', now())"
+    )
+    send = AsyncMock()
+    monkeypatch.setattr(notice, "_send_with_brevo_fallback", send)
+    assert (
+        await notice.notify_consultant_of_client_upload(Pool(world), practice_id=1, slot_id=1)
+        == "throttled"
+    )
+    send.assert_not_awaited()

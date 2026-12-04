@@ -42,7 +42,15 @@ class Pool:
 async def test_upload_schedules_only_client(monkeypatch, client):
     pool = Pool(client)
     tasks = BackgroundTasks()
-    monkeypatch.setattr(route, "upload_document_base64", AsyncMock(return_value={"document_id": 8}))
+
+    def ocr_task():
+        raise RuntimeError("Zz OCR")
+
+    async def upload(**kwargs):
+        kwargs["background_tasks"].add_task(ocr_task)
+        return {"document_id": 8}
+
+    monkeypatch.setattr(route, "upload_document_base64", upload)
     monkeypatch.setattr(route, "mark_required_slot_uploaded", AsyncMock())
     monkeypatch.setattr(route, "invalidate_cache", AsyncMock())
     monkeypatch.setattr(route, "require_visible_process", AsyncMock())
@@ -61,8 +69,10 @@ async def test_upload_schedules_only_client(monkeypatch, client):
         "document_id": 8,
         "message": "Document uploaded successfully",
     }
-    assert len(tasks.tasks) == int(client)
+    assert len(tasks.tasks) == 1 + int(client)
+    assert tasks.tasks[-1].func is ocr_task
     if client:
+        # First in the queue: a raising OCR task stops every task after it.
         task = tasks.tasks[0]
         assert task.func is route.notify_consultant_of_client_upload
         assert task.args == (pool,)

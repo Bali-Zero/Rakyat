@@ -24,10 +24,11 @@ async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> s
                        (d.id IS NOT NULL AND {_LIVE_DOCUMENT}) AS document_live
                 FROM practice_required_documents s
                 JOIN practices p ON p.id = s.practice_id
-                JOIN clients c ON c.id = p.client_id
+                JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
                 LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
                 LEFT JOIN documents d ON d.id = s.uploaded_file_id
                 WHERE s.id = $1 AND p.id = $2
+                  AND lower(trim(coalesce(p.status, ''))) NOT IN ('completed', 'cancelled', 'canceled')
                 """,
                 slot_id,
                 practice_id,

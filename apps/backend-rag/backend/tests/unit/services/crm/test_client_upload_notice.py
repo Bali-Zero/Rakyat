@@ -127,3 +127,11 @@ async def test_failure_log_names_ids_and_error_type_only(setup, caplog):
     text = caplog.text
     assert "practice 5 slot 9: ValueError" in text
     assert "Zz" not in text and "example.test" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_blank_practice_owner_falls_back_to_the_client_owner(setup):
+    pool, send, _ = setup
+    pool.conn.row.update(practice_owner="   ")
+    assert await notice.notify_consultant_of_client_upload(pool, practice_id=5, slot_id=9) == "sent"
+    assert send.await_args.args[1] == "two@example.test"
