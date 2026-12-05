@@ -2851,7 +2851,12 @@ function duration(
   const requestedStayDays =
     mappedStay?.status === "KNOWN" ? mappedStay.value : null;
   let longerStay: LocalizedText | undefined;
-  if (requestedStayDays !== null && requestedStayDays > stay.maximum_days) {
+  // D12 has its own approval-dependent stay explanation, including unpriced results.
+  if (
+    candidate.product_code !== "D12" &&
+    requestedStayDays !== null &&
+    requestedStayDays > stay.maximum_days
+  ) {
     if (
       extension?.status === "VERIFIED" &&
       extension.allowed === true &&

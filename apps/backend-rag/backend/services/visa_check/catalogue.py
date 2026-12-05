@@ -240,7 +240,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             duration_days=180,
             extensions=(1, 180),  # one 180-day extension (ruling 2026-11-23)
             min_budget_idr=None,
-            notes="Scouting visa: evaluate market before committing to PT PMA. Up to 180 days per entry, extendable once for 180 days.",
+            notes="Scouting visa: evaluate market before committing to PT PMA. Up to 180 days per entry. One approved extension adds up to 180 days, for up to 360 consecutive days.",
             seed_source=SEED_NB2,
             duration_source=NB2,
             fit_tags=frozenset({FitTag.PRE_PMA, FitTag.MULTI_ENTRY}),
