@@ -321,3 +321,39 @@ def test_reviewed_passport_formatting_compares_the_same_identity(monkeypatch):
     monkeypatch.setattr(kitas_holder.secrets, "token_hex", lambda _: "0" * 32)
     reference = kitas_holder.holder_proofs("synthetic", "Holder Example", "T12345678")
     assert kitas_holder.holder_proofs("synthetic", "Holder Example", "t12-34 5678") == reference
+
+
+async def test_review_lookup_credential_is_not_a_general_crm_write_credential(monkeypatch):
+    import secrets
+
+    import httpx
+
+    from backend.services.intake import crm_delivery, crm_push
+
+    for name in ("INTAKE_CRM_PUSH_WRITE_KEY", "WA_MIRROR_CRM_WRITE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    credential = secrets.token_hex(32)
+    monkeypatch.setenv("INTAKE_KITAS_LOOKUP_KEY", credential)
+    assert crm_push.crm_write_key_from_env() is None
+    assert crm_delivery.crm_write_key_from_env() is None
+
+    def receive(request):
+        assert request.url.path == "/api/crm/clients/resolve-kitas-holder"
+        assert request.headers["X-CRM-Write-Key"] == credential
+        return httpx.Response(200, json={"state": "not_found"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+        monkeypatch.setattr(crm_push, "_get_client", lambda: client)
+        result = await crm_push.lookup_kitas_holder("Holder Example", "T12345678")
+    assert result == {"state": "not_found"}
+
+
+async def test_exact_labeled_pair_reaches_routing_when_model_returns_a_different_name():
+    async def model(*_):
+        return '{"name":{"value":"Different Example"},"kitas_no":{"value":"PERMIT123"}}'
+
+    pages = [{"text": "KITAS\nFull name: Holder Example\nPassport No: T12345678"}]
+    result = await extract.extract_fields("kitas", pages, generate_fn=model)
+    assert result["fields"]["name"]["value"] == "Holder Example"
+    assert result["fields"]["passport_no"]["value"] == "T12345678"
+    assert result["fields"]["kitas_no"]["value"] == "PERMIT123"

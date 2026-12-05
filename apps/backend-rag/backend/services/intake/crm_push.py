@@ -179,7 +179,12 @@ def crm_write_key_from_env() -> str | None:
 
 async def lookup_kitas_holder(name: str, passport: str, *, service_key: str | None = None) -> dict:
     """Resolve in canonical Kita without a phone upsert. Fail closed on an old/unreachable server."""
-    key = service_key or crm_write_key_from_env()
+    # The review reader can enable identity checks without enabling service writes.
+    key = (
+        service_key
+        or os.environ.get("INTAKE_KITAS_LOOKUP_KEY", "").strip()
+        or crm_write_key_from_env()
+    )
     if key:
         from backend.services.intake.kitas_holder import holder_proofs
 

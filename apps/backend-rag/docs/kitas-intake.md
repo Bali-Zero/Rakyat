@@ -21,6 +21,16 @@ until explicitly reprocessed. Deploy Fly first and verify that the lookup reject
 a known holder with the Pro credential. Then roll out the Pro approval API and workers
 together. Check a new arrival from each source.
 
+The Pro approval API can receive the existing scoped credential through
+`INTAKE_KITAS_LOOKUP_KEY` for the identity lookup alone. The worker can also
+use its existing CRM service configuration. This lookup setting does not enable
+phone upserts, uploads or other service writes.
+
+Identification and delivery have separate requirements. A confirmed holder
+with a missing, inconsistent or multiply owned phone can be identified by
+passport and UUID. The existing upload ownership check still requires a single
+coherent phone anchor. Reconcile the phone before retrying the delivery.
+
 A signed-off local document can have a pending Fly delivery. The audit status
 `holder_lookup_unavailable` means the lookup failed during delivery. After Fly
 recovers, an authorized operator can retry the delivery leg with

@@ -2081,8 +2081,12 @@ async def extract_fields(
     fields["passport_expiry"] = empty.copy()
     if name:
         current_name = fields["name"].get("value")
-        if not current_name or kitas_holder.name_key(str(current_name)) == kitas_holder.name_key(
-            name[0]
+        # A unique pair explicitly labels the holder on the same page.
+        # A conflicting model name must not discard that pair and bypass Kita.
+        if (
+            number
+            or not current_name
+            or kitas_holder.name_key(str(current_name)) == kitas_holder.name_key(name[0])
         ):
             _set_if_present(fields, "name", name, person_name=True)
             _set_if_present(fields, "passport_no", number)
