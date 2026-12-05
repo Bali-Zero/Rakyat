@@ -1969,7 +1969,7 @@ async def test_invoice_search_reads_open_invoices_across_companies_with_receiver
     )
     pid, wanted = await _practice(conn, "unpaid")
     await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
-    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
+    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-90002' WHERE id=$1", wanted)
     await _practice(conn, "paid")
     foreign_key = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
     _, foreign = await _practice(conn, "unpaid")
@@ -1995,7 +1995,7 @@ async def test_invoice_search_reads_open_invoices_across_companies_with_receiver
     await conn.execute("UPDATE invoices SET generated_at='2025-01-01' WHERE id=$1", wanted)
 
     async with conn.transaction(readonly=True):
-        for q in ["oRCharD", "inv-202611", "01545", "20261101545"]:
+        for q in ["oRCharD", "inv-202611", "90002", "20261190002"]:
             result = await invoice_search(txn, q, pool, admin)
             assert [row["invoice_id"] for row in result["results"]] == [wanted]
         result = await invoice_search(txn, " klien ", pool, admin)
