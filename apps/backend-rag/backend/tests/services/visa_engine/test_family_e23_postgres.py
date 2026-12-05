@@ -28,6 +28,7 @@ FILES = (
     "341_visa_types_law_family_d.sql",
     "342_visa_types_law_family_bridging.sql",
     "344_visa_types_law_rulings_2026_10_19.sql",
+    "457_visa_types_d12_extension_2026_12_05.sql",
 )
 
 
@@ -139,7 +140,7 @@ def pg() -> Iterator[Cluster]:
 
 def test_forward_twice_rollback_reapply_and_fresh_rows_preserve_other_families(pg: Cluster) -> None:
     parts = [(MIGRATIONS / name).read_text().split("-- === ROLLBACK ===", 1) for name in FILES]
-    # Applied through 344; the E23 migration under test is 338, addressed by name.
+    # Apply current Law projections, including the D12 overlay; the E23 migration under test is 338, addressed by name.
     e23 = parts[FILES.index("338_visa_types_law_family_e23.sql")]
     pg.sql(parts[0][0].split("ALTER TABLE visa_types", 1)[0])
     assert (
