@@ -74,7 +74,7 @@ def employee_lateral_sql(email_sql: str) -> str:
 async def get_delivery_bonus(conn: asyncpg.Connection, practice_id: int) -> dict | None:
     """The practice's receipt and its bonus status; None when it has neither a receipt nor a settlement.
 
-    A settled practice (hr_practice_bonus_settlements, migration 459: a manual bonus already paid its work)
+    A settled practice (hr_practice_bonus_settlements, migration 460: a manual bonus already paid its work)
     reads 'settled', before its receipt too (event_kind None); its receipt records 0 and books nothing.
     """
     row = await conn.fetchrow(
@@ -182,7 +182,7 @@ async def record_delivery_bonus(
             AND rate.effective_from <= $7 AND (rate.effective_to IS NULL OR rate.effective_to >= $7)
         -- A visa extension paid below its price forfeits the bonus; unknown payment goes to HR.
         LEFT JOIN LATERAL (SELECT hr_practice_paid_below($1, rate.forfeit_below_idr) AS below) paid ON TRUE
-        -- A manual bonus already paid this practice's work (migration 459): the receipt records 0, never a ledger row.
+        -- A manual bonus already paid this practice's work (migration 460): the receipt records 0, never a ledger row.
         LEFT JOIN hr_practice_bonus_settlements settled ON settled.practice_id = $1
         ON CONFLICT (practice_id) DO NOTHING RETURNING *
         """,

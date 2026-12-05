@@ -117,6 +117,8 @@ export function CashReceiptForm({
   const submit = async () => {
     if (!company || !invoice || !canRecord || pending.current) return;
     pending.current = true;
+    // Before its buttons are switched off: a browser drops the focus of a switched-off button.
+    dialogRef.current?.focus();
     setSaving(true);
     try {
       const r = await accountingApi.createCashReceipt({

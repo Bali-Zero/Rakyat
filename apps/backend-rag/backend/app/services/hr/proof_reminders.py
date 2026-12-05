@@ -82,7 +82,7 @@ async def reminder_practices(
     conn: asyncpg.Connection, month: date, on_date: date, employee_id: int | None = None
 ) -> list[asyncpg.Record]:
     """R6 (r2): practices that can still earn by a proof upload. SQL narrows (state, month, no receipt or
-    ledger row, not settled by a manual bonus (459), bonus rate > 0 and not forfeit-bound, assignee); the
+    ledger row, not settled by a manual bonus (460), bonus rate > 0 and not forfeit-bound, assignee); the
     delivery helpers decide the rest (the upload gate or the legacy cohort, no proof held). employee_id NULL in a
     row = unresolved, skipped."""
     from backend.services.crm.delivery_proof_sweep import _OPEN_STATES, _has_proof
