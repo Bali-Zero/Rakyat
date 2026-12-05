@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CashReceiptForm } from "../_components/CashReceiptForm";
+import { CASH_EMAIL_NOTE } from "../_components/accountingMessages";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
@@ -56,8 +59,14 @@ const press = (control: HTMLElement) => {
 const trigger = () => screen.getByRole("button", { name: "Record cash receipt" });
 const dialog = () => screen.queryByRole("dialog", { name: "Confirm cash receipt" });
 
-async function search(props: { onCancel?: () => void } = {}) {
-  render(<CashReceiptForm onDone={vi.fn()} {...props} />);
+/** The page as the shell holds it: the form sits in the `main`, the shell is around it. */
+const Main = ({ children }: { children: ReactNode }) => <main>{children}</main>;
+
+async function search(props: { onCancel?: () => void } = {}, inMain = false) {
+  render(
+    <CashReceiptForm onDone={vi.fn()} {...props} />,
+    inMain ? { wrapper: Main } : undefined,
+  );
   fireEvent.click(screen.getByRole("button", { name: "BNK" }));
   fireEvent.change(screen.getByLabelText("Find invoice"), { target: { value: "INV" } });
   await screen.findByText(/INV-3/);
@@ -248,5 +257,160 @@ describe("CashReceiptForm: one confirmation for one choice", () => {
     expect(first).toMatchObject({ invoice_id: 2, amount_idr: 200 });
     expect(second).toMatchObject({ invoice_id: 3, amount_idr: 300 });
     expect(second.request_id).not.toBe(first.request_id);
+  });
+});
+
+describe("CashReceiptForm: the confirmation holds the keyboard, over what it covers and no more", () => {
+  const here = () =>
+    document.activeElement === dialog()
+      ? "the dialog"
+      : document.activeElement === document.body
+        ? "nowhere"
+        : (document.activeElement?.textContent ?? "");
+
+  it("Tab and Shift+Tab go round its two buttons and never leave it", async () => {
+    const user = userEvent.setup();
+    await search({ onCancel: vi.fn() });
+    press(result(2));
+    press(trigger());
+    const forward: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      await user.tab();
+      forward.push(here());
+    }
+    expect(forward).toEqual(["Back", "Record cash", "Back", "Record cash", "Back", "Record cash"]);
+    const backward: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      await user.tab({ shift: true });
+      backward.push(here());
+    }
+    expect(backward).toEqual(["Back", "Record cash", "Back", "Record cash"]);
+    // backwards from the dialog itself, where the focus is when it opens
+    dialog()!.focus();
+    await user.tab({ shift: true });
+    expect(here()).toBe("Record cash");
+    expect(dialog()).not.toBeNull();
+    expect(api.createCashReceipt).not.toHaveBeenCalled();
+  });
+
+  it("only Escape closes it: Tab, Enter, Space and a letter leave it open", async () => {
+    await search();
+    press(result(2));
+    press(trigger());
+    for (const key of ["Tab", "Enter", " ", "a"]) {
+      for (const on of [
+        dialog()!,
+        screen.getByRole("button", { name: "Back" }),
+        screen.getByRole("button", { name: "Record cash" }),
+      ]) {
+        fireEvent.keyDown(on, { key });
+        expect(dialog()).not.toBeNull();
+      }
+    }
+    expect(api.createCashReceipt).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog()!, { key: "Escape" });
+    expect(dialog()).toBeNull();
+  });
+
+  it("a surface that opens above it keeps its own focus, and its keys stay its own", async () => {
+    const user = userEvent.setup();
+    await search({ onCancel: vi.fn() });
+    press(result(2));
+    press(trigger());
+    const done = vi.fn();
+    // a second render is a second tree in the document: not the form's, as the shell's surfaces
+    const above = render(
+      <div role="dialog" aria-modal="true" aria-label="Guide">
+        <input aria-label="Note" />
+        <button>Later</button>
+        <button onClick={done}>Done</button>
+      </div>,
+    );
+    const note = screen.getByLabelText("Note");
+    note.focus();
+    expect(document.activeElement).toBe(note);
+    // the three keys that, sent to the confirmation, would record the cash
+    await user.tab();
+    await user.tab();
+    expect(here()).toBe("Done");
+    await user.keyboard("{Enter}");
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(api.createCashReceipt).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+    // the surface gone, the page behind is covered as before
+    above.unmount();
+    screen.getByLabelText("Find invoice").focus();
+    expect(document.activeElement).toBe(dialog());
+  });
+
+  it("the shell around the page keeps the focus it is given, and the page behind gives it back", async () => {
+    await search({ onCancel: vi.fn() }, true);
+    press(result(2));
+    press(trigger());
+    // a top bar button, and a palette that is a dialog without saying it is modal
+    render(
+      <>
+        <header>
+          <button>Search</button>
+        </header>
+        <div role="dialog" aria-label="Command palette">
+          <input aria-label="Type a command" />
+        </div>
+      </>,
+    );
+    for (const control of [
+      screen.getByRole("button", { name: "Search" }),
+      screen.getByLabelText("Type a command"),
+    ]) {
+      control.focus();
+      expect(document.activeElement).toBe(control);
+    }
+    for (const behind of [
+      screen.getByTestId("cc-cash-cancel"),
+      screen.getByRole("button", { name: "Change invoice" }),
+      screen.getByLabelText("Find invoice"),
+      screen.getByLabelText("Amount IDR"),
+    ]) {
+      behind.focus();
+      expect(document.activeElement).toBe(dialog());
+    }
+  });
+
+  it("while the receipt is being recorded it has no stop, and Tab stays on it", async () => {
+    await search();
+    press(result(2));
+    api.createCashReceipt.mockImplementationOnce(() => new Promise(() => {}) as never);
+    press(trigger());
+    press(screen.getByRole("button", { name: "Record cash" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Back" })).toBeDisabled());
+    const box = dialog()!;
+    // the button she pressed is switched off under her finger, and is no stop any more
+    const pressed = screen.getByRole("button", { name: "Record cash" });
+    expect(document.activeElement).toBe(pressed);
+    expect(fireEvent.keyDown(pressed, { key: "Tab" })).toBe(false);
+    expect(document.activeElement).toBe(box);
+    for (const shiftKey of [false, true]) {
+      box.focus();
+      expect(fireEvent.keyDown(box, { key: "Tab", shiftKey })).toBe(false);
+      expect(document.activeElement).toBe(box);
+    }
+  });
+
+  it("says the email too: what the write sends is part of what it asks", async () => {
+    await search();
+    press(result(2));
+    press(trigger());
+    const said = (dialog()!.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? null);
+    expect(said).toHaveLength(2);
+    expect(said[0]).toMatch(/^Rp\s?200 received in cash from Client 2 for invoice INV-2, dated .+\.$/);
+    expect(said[1]).toBe(CASH_EMAIL_NOTE);
+  });
+
+  it("the chosen invoice takes the focus when she chooses, and Tab does not stop on it", async () => {
+    await search();
+    press(result(2));
+    expect(screen.getByTestId("cc-cash-chosen")).toHaveAttribute("tabindex", "-1");
   });
 });

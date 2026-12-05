@@ -315,7 +315,7 @@ export function CashReceiptForm({
             role="dialog"
             aria-modal="true"
             aria-label="Confirm cash receipt"
-            aria-describedby={confirmTextId}
+            aria-describedby={`${confirmTextId} ${confirmTextId}-email`}
             ref={dialogRef}
             tabIndex={-1}
             onKeyDown={(e) => {
@@ -329,7 +329,7 @@ export function CashReceiptForm({
               {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
               {ccFull(date)}.
             </p>
-            <p className="mt-3 text-sm font-medium">
+            <p id={`${confirmTextId}-email`} className="mt-3 text-sm font-medium">
               {CASH_EMAIL_NOTE}
             </p>
             <div className="mt-6 flex justify-end gap-2">
