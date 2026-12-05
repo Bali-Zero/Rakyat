@@ -1346,7 +1346,7 @@ def test_since_reaches_the_service_without_a_month(mock_db_pool) -> None:
 SEARCH = f"{BASE}/invoice-search"
 
 
-@pytest.mark.parametrize("q", [" laNT ", "cloud", "inv-202611", "01545", "20261101545"])
+@pytest.mark.parametrize("q", [" laNT ", "cloud", "inv-202611", "90002", "20261190002"])
 def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, q):
     _, conn = mock_db_pool
     tx = dict(
@@ -1356,7 +1356,7 @@ def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, 
     first = dict(
         _inv(1, "Lantern Example"),
         bill_to_company="Cloud Example",
-        invoice_number="INV-202611-01545",
+        invoice_number="INV-202611-90002",
         paid_idr=100_000,
     )
     foreign = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
