@@ -1,6 +1,6 @@
 """``practice_filings`` on a real PostgreSQL: record a filing, its follow-ups and its answer.
 
-Each test owns a disposable schema (the tables the writes read, then migration 457). Bali's
+Each test owns a disposable schema (the tables the writes read, then migration 459). Bali's
 today is fixed per test; the window comes from the committed processing-time snapshot and the
 expected day from the decreed holidays (24 and 25 December 2026, 1 and 5 January 2027).
 Invented names and ``example.test`` addresses only.
@@ -60,7 +60,7 @@ async def pool(monkeypatch):
             dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
         )
         migration = (
-            Path(__file__).resolve().parents[2] / "db/migrations_v2/457_practice_filings.sql"
+            Path(__file__).resolve().parents[2] / "db/migrations_v2/459_practice_filings.sql"
         )
         async with db.acquire() as conn:
             await conn.execute(SQL)

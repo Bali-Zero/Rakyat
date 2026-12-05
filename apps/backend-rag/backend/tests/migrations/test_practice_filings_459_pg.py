@@ -1,4 +1,4 @@
-"""Migration 457: the filing of a practice with the authority, and its follow-ups.
+"""Migration 459: the filing of a practice with the authority, and its follow-ups.
 
 Each test owns a disposable schema holding a minimal ``practices`` table and the forward part of
 the migration; the rollback is run against it too. Invented values only.
@@ -20,7 +20,7 @@ from backend.db.migration_base import split_migration_sql
 
 pytestmark = pytest.mark.integration
 
-PATH = Path(__file__).resolve().parents[2] / "db/migrations_v2/457_practice_filings.sql"
+PATH = Path(__file__).resolve().parents[2] / "db/migrations_v2/459_practice_filings.sql"
 FORWARD, ROLLBACK = split_migration_sql(PATH.read_text(encoding="utf-8"))
 FILED = date(2026, 12, 10)
 ROW = {
@@ -43,7 +43,7 @@ async def conn():
     url = urlsplit(dsn)
     if not dsn or url.hostname not in {"localhost", "127.0.0.1", "::1"} or "test" not in url.path:
         pytest.skip("Requires a local test database, provided by the backend CI shard")
-    schema = "filings_457_" + uuid4().hex
+    schema = "filings_459_" + uuid4().hex
     db = await asyncpg.connect(dsn)
     await db.execute(f"CREATE SCHEMA {schema}")
     try:
