@@ -65,18 +65,21 @@ const confirmStep = () =>
   fireEvent.click(screen.getByRole("button", { name: "Record cash" }));
 
 describe("CashReceiptForm", () => {
-  it("asks which company received the cash and shows names only, one tick after a click", () => {
+  it("asks which company received the cash once and keeps the chosen company", () => {
     strip.real = true;
     render(<CashReceiptForm onDone={vi.fn()} />);
     expect(screen.getByText("Which company received the cash?")).toBeInTheDocument();
     expect(
       screen.getByRole("radiogroup", { name: "Which company received the cash?" }),
-    ).toBeInTheDocument();
+    ).not.toHaveAttribute("aria-label");
     expect(screen.getByTestId("cc-company-bnk").textContent).toBe("PT CONTOH BNK");
     expect(screen.getByTestId("cc-company-lain").textContent).toBe("CV CONTOH LAIN");
-    expect(screen.queryByTestId("cc-company-tick")).toBeNull();
+    expect(screen.queryByTestId("cc-company-dot")).toBeNull();
     fireEvent.click(screen.getByTestId("cc-company-bnk"));
-    expect(screen.getAllByTestId("cc-company-tick")).toHaveLength(1);
+    expect(screen.getAllByTestId("cc-company-dot")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("cc-company-bnk"));
+    expect(screen.getByTestId("cc-company-bnk")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText("Find invoice")).toBeInTheDocument();
     expect(screen.getByTestId("cc-company-bnk")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("cc-company-lain")).toHaveAttribute("aria-checked", "false");
   });
