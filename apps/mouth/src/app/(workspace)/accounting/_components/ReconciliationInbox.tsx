@@ -503,6 +503,15 @@ export function ReconciliationInbox({
     lock.runWrite(async () => {
       setUndoError(null);
       try {
+        if (ref.reopen) {
+          // A link, an ignore or a set-aside of that day: the transfer goes back to the inbox.
+          await accountingApi.reopenTransaction(ref.txnId as number);
+          success(TRANSFER_REOPENED);
+          setVersion((v) => v + 1);
+          if (ref.linked) candidatesUntrue();
+          refreshAfterWrite();
+          return;
+        }
         await accountingApi.undoConfirmation(
           ref.logId !== undefined ? { logId: ref.logId } : (ref.txnId as number),
         );

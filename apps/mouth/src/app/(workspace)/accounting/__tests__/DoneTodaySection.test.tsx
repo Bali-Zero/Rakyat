@@ -617,11 +617,11 @@ describe("DoneTodayList undo (owner rule b)", () => {
       />,
     );
 
-  it("only a confirmed entry gets Undo, and only when the page gives a way to undo", () => {
+  it("every entry of the day gets Undo, and only when the page gives a way to undo", () => {
     const { unmount } = list(undo());
     expect(screen.getByTestId("done-today-undo-1")).toBeEnabled();
-    expect(screen.queryByTestId("done-today-undo-2")).toBeNull();
-    expect(screen.queryByTestId("done-today-undo-3")).toBeNull();
+    expect(screen.getByTestId("done-today-undo-2")).toBeEnabled();
+    expect(screen.getByTestId("done-today-undo-3")).toBeEnabled();
     unmount();
     list();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -680,7 +680,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     expect(alerts[0]).toHaveTextContent("confirmed before today");
   });
 
-  it("a set-aside entry is labelled Set aside in a neutral tone and gets no Undo", () => {
+  it("a set-aside entry is labelled Set aside in a neutral tone and is put back by a reopen", () => {
     const undo: DoneTodayUndo = { onUndo: vi.fn(), locked: false, error: null };
     render(
       <DoneTodayList
@@ -694,7 +694,60 @@ describe("DoneTodayList undo (owner rule b)", () => {
     const label = within(entry).getByText("Set aside");
     expect(label.className).toContain("--bz-text-2");
     expect(within(entry).queryByText("Done")).toBeNull();
-    expect(screen.queryByTestId("done-today-undo-8")).toBeNull();
+    fireEvent.click(screen.getByTestId("done-today-undo-8"));
+    const ask = screen.getByRole("group", { name: "Put this transfer back" });
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to the inbox. No money moves.",
+    );
+    fireEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
+    expect(undo.onUndo).toHaveBeenCalledWith({
+      key: "txn-8",
+      txnId: 8,
+      reopen: true,
+      linked: false,
+    });
+  });
+
+  it("a link asks what its Undo takes back and is undone by a reopen", () => {
+    const u = undo();
+    list(u);
+    fireEvent.click(screen.getByTestId("done-today-undo-2"));
+    const ask = screen.getByRole("group", { name: "Undo this link" });
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to the inbox and the link's cash-out row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
+    );
+    // a link sent no email and took no payment: neither line is said
+    expect(ask).not.toHaveTextContent("email");
+    expect(ask).not.toHaveTextContent("waiting for payment");
+    fireEvent.click(within(ask).getByRole("button", { name: "Undo link" }));
+    expect(u.onUndo).toHaveBeenCalledTimes(1);
+    expect(u.onUndo).toHaveBeenCalledWith({
+      key: "txn-2",
+      txnId: 2,
+      reopen: true,
+      linked: true,
+    });
+  });
+
+  it("an ignored entry says no money moves; Keep it sends nothing", () => {
+    const u = undo();
+    list(u);
+    fireEvent.click(screen.getByTestId("done-today-undo-3"));
+    const ask = screen.getByRole("group", { name: "Put this transfer back" });
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to the inbox. No money moves.",
+    );
+    expect(ask).not.toHaveTextContent("email");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
+    expect(u.onUndo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("done-today-undo-3"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-3"));
+    expect(u.onUndo).toHaveBeenCalledWith({
+      key: "txn-3",
+      txnId: 3,
+      reopen: true,
+      linked: false,
+    });
   });
 });
 

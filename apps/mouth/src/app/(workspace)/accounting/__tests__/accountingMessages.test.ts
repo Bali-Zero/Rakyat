@@ -294,8 +294,8 @@ describe("the way back is named as the page names it", () => {
   const HAS_CONFIRMATIONS = "bank transaction 7 has confirmations: undo its confirmations first";
 
   it("an ignore and a link are undone from Linked and ignored", () => {
-    expect(IGNORE_NOTE).toMatch(/You can undo it from Done today › Linked and ignored\.$/);
-    expect(LINK_NOTE).toContain("You can undo the link from Done today › Linked and ignored");
+    expect(IGNORE_NOTE).toMatch(/You can undo it from Done today\.$/);
+    expect(LINK_NOTE).toContain("You can undo the link from Done today;");
   });
 
   it("the link note does not promise that its Undo takes back a case that started", () => {
