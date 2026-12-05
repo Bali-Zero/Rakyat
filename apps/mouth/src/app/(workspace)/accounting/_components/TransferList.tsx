@@ -33,6 +33,15 @@ const groupKeyFor = (light: string): GroupKey => {
   return situation === "confirm" || situation === "link" ? "ready" : situation;
 };
 
+/** On a phone the opened transfer sits under the list: a tap takes her to it. */
+function showOpenedOnPhone() {
+  if (!window.matchMedia?.("(max-width: 767px)").matches) return;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document
+    .getElementById("cc-opened")
+    ?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+}
+
 export function TransferList({
   rows,
   openedId,
@@ -71,7 +80,10 @@ export function TransferList({
                     type="button"
                     data-testid={`inbox-row-${item.txn_id}`}
                     aria-current={opened ? "true" : undefined}
-                    onClick={() => onOpen(item.txn_id)}
+                    onClick={() => {
+                      onOpen(item.txn_id);
+                      showOpenedOnPhone();
+                    }}
                     className={`${SITUATION_CLASS[situationForLight(item.light)]} relative grid min-h-[72px] w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-4 border-b border-[var(--cc-hair)] px-[22px] py-3 text-left text-[var(--cc-tx)] ${opened ? OPENED_ROW : ""}`}
                   >
                     {opened && (

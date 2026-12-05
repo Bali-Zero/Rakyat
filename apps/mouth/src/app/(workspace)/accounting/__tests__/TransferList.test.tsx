@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TransferList } from "../_components/TransferList";
 import { inboxItem } from "./fixtures";
 
@@ -151,5 +151,58 @@ describe("TransferList headings", () => {
     expect(screen.getByTestId("inbox-row-1")).not.toHaveAttribute(
       "aria-current",
     );
+  });
+});
+
+describe("TransferList tap", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.getElementById("cc-opened")?.remove();
+  });
+  const screenOf = (phone: boolean, still = false) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches:
+        query === "(max-width: 767px)"
+          ? phone
+          : query === "(prefers-reduced-motion: reduce)" && still,
+    }));
+  const panel = () => {
+    const opened = document.createElement("section");
+    opened.id = "cc-opened";
+    opened.scrollIntoView = vi.fn();
+    document.body.append(opened);
+    return opened;
+  };
+
+  it("takes her to the opened transfer on a phone", () => {
+    screenOf(true);
+    const opened = panel();
+    const { onOpen } = renderList([row(1, "yellow"), row(2, "yellow")], 1);
+    fireEvent.click(screen.getByTestId("inbox-row-2"));
+    expect(onOpen).toHaveBeenCalledWith(2);
+    expect(opened.scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "smooth",
+    });
+  });
+
+  it("jumps without motion when she asked for less motion", () => {
+    screenOf(true, true);
+    const opened = panel();
+    renderList([row(1, "yellow"), row(2, "yellow")], 1);
+    fireEvent.click(screen.getByTestId("inbox-row-2"));
+    expect(opened.scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "auto",
+    });
+  });
+
+  it("leaves the page where it is from md up, where the panel sits beside the list", () => {
+    screenOf(false);
+    const opened = panel();
+    const { onOpen } = renderList([row(1, "yellow"), row(2, "yellow")], 1);
+    fireEvent.click(screen.getByTestId("inbox-row-2"));
+    expect(onOpen).toHaveBeenCalledWith(2);
+    expect(opened.scrollIntoView).not.toHaveBeenCalled();
   });
 });
