@@ -16,14 +16,15 @@ const answer = (total: number, cash?: number): DoneTodayResponse =>
       : { cash_receipts: Array.from({ length: cash }, (_, i) => ({ cashout_id: i + 1 })) }),
   }) as unknown as DoneTodayResponse;
 
-const show = (done: DoneTodayResponse | null) =>
+const show = (done: DoneTodayResponse | null, otherDay = false) =>
   render(
     <ReconciliationTabs
-      active="todo"
+      active={otherDay ? "done" : "todo"}
       count={5}
       loaded
       done={done}
       doneUnavailable={false}
+      otherDay={otherDay}
       onSelect={vi.fn()}
       onOpenMoneyOut={vi.fn()}
     />,
@@ -56,5 +57,24 @@ describe("ReconciliationTabs: the number on Done today counts every row of the d
     show(null);
     expect(screen.queryByTestId("cc-count-done")).toBeNull();
     expect(screen.getByTestId("cc-tab-done")).toHaveTextContent("Done today");
+  });
+});
+
+describe("ReconciliationTabs: the name and the number of the Done tab are today's", () => {
+  it("on today it is Done today, with today's number", () => {
+    show(answer(2, 1));
+    expect(screen.getByTestId("cc-tab-done").textContent).toBe("Done today3");
+  });
+
+  it("while another day is shown it is Done, with no number", () => {
+    show(answer(2, 1), true);
+    expect(screen.getByTestId("cc-tab-done").textContent).toBe("Done");
+    expect(screen.queryByTestId("cc-count-done")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Done" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("another day before today's answer has come is Done all the same", () => {
+    show(null, true);
+    expect(screen.getByTestId("cc-tab-done").textContent).toBe("Done");
   });
 });

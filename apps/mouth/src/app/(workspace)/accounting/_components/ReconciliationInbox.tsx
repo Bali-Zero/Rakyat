@@ -150,7 +150,8 @@ export function ReconciliationInbox({
     retry: retryDone,
   } = useDoneToday(doneVersion);
   // The day the Done tab shows: null is today. An earlier day loads on its own, so the count on
-  // the tab and the calm screen keep reading today.
+  // the tab and the calm screen keep reading today; while an earlier day is shown the tab drops
+  // "today" and the count from its name.
   const [doneDay, setDoneDay] = useState<string | null>(null);
   const earlierDone = useDoneToday(doneVersion, {
     day: doneDay ?? undefined,
@@ -697,6 +698,7 @@ export function ReconciliationInbox({
           loaded={items.length > 0 || loadStatus === "ok"}
           done={done}
           doneUnavailable={unavailable}
+          otherDay={earlierShown}
           agentLabel={setAsideLabel}
           agentCount={
             agent.data
@@ -705,6 +707,9 @@ export function ReconciliationInbox({
           }
           onSelect={(tab) => {
             if (opened) setSelectedTxn(opened.txn_id);
+            // "Done today" opens on today: leaving the tab puts the day back. Not under a
+            // running write, whose answer belongs to the day it was asked on.
+            if (tab !== "done" && !lock.locked) setDoneDay(null);
             setSelectedTab(tab);
           }}
           onOpenMoneyOut={onOpenOutgoings}
