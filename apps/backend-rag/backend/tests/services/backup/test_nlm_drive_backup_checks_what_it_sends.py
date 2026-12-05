@@ -175,8 +175,19 @@ def _resized(group, longer):
     return "-".join(parts)
 
 
+def _starting(group, char):
+    parts = NB_ID.split("-")
+    parts[group] = char + parts[group][1:]
+    return "-".join(parts)
+
+
+_DASHES = [i for i, char in enumerate(NB_ID) if char == "-"]
+
 _NOT_A_NOTEBOOK_ID = [
     *(_resized(group, longer) for group in range(5) for longer in (True, False)),
+    *(_starting(group, "g") for group in range(5)),
+    *(_starting(group, "A") for group in range(5)),
+    *(NB_ID[:i] + NB_ID[i + 1 :] for i in _DASHES),
     NB_ID.upper(),
     NB_ID.replace("-", ""),
     "../" + NB_ID,
@@ -211,7 +222,22 @@ def test_a_source_id_inside_the_rule_is_the_one_id_the_cli_gets(monkeypatch, goo
 
 @pytest.mark.parametrize(
     "bad",
-    ["0123abc", "a" * 65, "-0123abcd", "--help", "0123abcg", "0123abcd/..", "0123 abcd", ""],
+    [
+        "0123abc",
+        "a" * 65,
+        "-0123abcd",
+        "--help",
+        "g123abcd",
+        "_123abcd",
+        " 123abcd",
+        "0123abcg",
+        "0123abc/",
+        "0123abc.",
+        "0123abc_",
+        "0123 abcd",
+        "0123abcd/..",
+        "",
+    ],
 )
 def test_a_source_id_outside_the_rule_starts_no_subprocess(monkeypatch, bad):
     """The source id is an argument of the CLI: eight to sixty-four characters,

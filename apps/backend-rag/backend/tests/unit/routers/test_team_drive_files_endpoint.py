@@ -162,6 +162,7 @@ async def test_list_files_endpoint_refuses_a_q_of_spaces_inside_a_folder() -> No
         )
 
     assert refused.value.status_code == 400
+    assert "folder_id" in refused.value.detail
     assert drive.received_kwargs is None
 
 
@@ -184,3 +185,23 @@ async def test_list_files_endpoint_takes_q_when_the_folder_id_is_empty() -> None
     assert drive.received_kwargs is not None
     assert drive.received_kwargs["folder_id"] == ""
     assert drive.received_kwargs["q"] == "report"
+
+
+@pytest.mark.asyncio
+async def test_list_files_endpoint_lists_a_folder_when_q_is_omitted() -> None:
+    """The usual request: a folder and no `q` at all."""
+    drive = RealSignatureDrive()
+
+    await list_files(
+        current_user={"email": "team-member", "role": "admin"},
+        drive=drive,
+        pool=AsyncMock(),
+        folder_id="FOLDER_123",
+        page_size=50,
+        page_token=None,
+        q=None,
+    )
+
+    assert drive.received_kwargs is not None
+    assert drive.received_kwargs["folder_id"] == "FOLDER_123"
+    assert drive.received_kwargs["q"] is None
