@@ -709,6 +709,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_waits_for",
+   "target": "logger.error",
+   "message": "'Failed to read waiting practices: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "list_practices",
    "target": "logger.info",
    "message": "'RBAC: Filtering practices by p.assigned_to'",
