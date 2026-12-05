@@ -213,7 +213,15 @@ _PERMATA_PATTERNS = (
 _PERMATA_PB_GLUED = re.compile(
     r"^PB DARI\s+" + _PERMATA_NAME + r"(?<!\s)(?:NEW\s*PEB|PERMATA\s*ME)" + _PB_HOUR, re.I
 )
-_CIMB_UN = re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$")
+# CIMB BI-FAST: "<yyyymmdd><bank code><nnn>O<ref> <the sender's note> BFS FR <bank code> UN <NAME>".
+# The name is read from the bank's own field only: at the start of the line or after that envelope,
+# where the last "BFS FR .. UN" wins, because the sender's note comes before it and can type the
+# same words. Measured 2026-12-05 on production lines (read-only, counts only): all 293 lines with
+# the field open with this envelope, and none holds it twice.
+_CIMB_UN = re.compile(
+    r"^(?:\d{8}[A-Z]{4}ID[A-Z0-9]{2}\d{3}O\d+\s(?:.*\s)?)?"
+    r"BFS\s+FR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$"
+)
 _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The
 # widths measured 2026-12-04 on production incoming lines (read-only, counts only): CIMB BI-FAST
@@ -318,6 +326,8 @@ def statement_sender(memo: str) -> str:
     ):
         return ""
     for pattern in _PAYER_PATTERNS:
+        if pattern is _CIMB_UN:  # its name follows the sender's note, never a leading field
+            continue
         found = pattern.match(line)
         if found:
             return " ".join(found.group(1).split())

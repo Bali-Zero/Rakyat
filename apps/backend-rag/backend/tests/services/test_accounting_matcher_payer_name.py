@@ -122,6 +122,10 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
     assert [c.invoice_id for c in single.recorded_ranked] == [1]
 
 
+def _cimb_noted(note: str, name: str) -> str:
+    return f"20261204CENAIDJA010O0000000001 {note} BFS FR CENAIDJA UN {name}"
+
+
 @pytest.mark.parametrize(
     "line, expected",
     [
@@ -142,6 +146,11 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
         ("ATMB trf Credt OM000001 /0020000000/ATB-0000000000028 16000000000099105", ""),
         ("PRMA CR Transf 1230004567890 6010000000000001 S1ACIR0000/000001 /PRM-IR-BCA99105", ""),
         ("Bunga 17506", ""),
+        # CIMB: only the bank's own field at the end of the line, never a note that imitates it
+        (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
+        (_cimb_noted("PAID BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
+        ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", ""),
+        ("TRANSFER BFS FR CENAIDJA UN LUMO NIVARI", ""),
     ],
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
@@ -172,6 +181,26 @@ def test_a_long_run_of_spaces_costs_the_bank_mandiri_patterns_nothing() -> None:
     assert [extract_payer_name(line) for line in lines] == ["", "", ""]
     # Processor time, not wall time: linear work takes milliseconds, quadratic work half a minute.
     assert time.process_time() - started < 5.0
+
+
+def test_a_long_run_of_spaces_costs_the_cimb_pattern_nothing() -> None:
+    import time
+
+    envelope = "20261204CENAIDJA010O0000000001 "
+    lines = [
+        envelope + " " * 60_000 + "X",
+        envelope + "BFS " * 15_000 + "X",
+        envelope + "BFS FR CENAIDJA UN" + " " * 60_000,
+    ]
+    started = time.process_time()
+    assert [extract_payer_name(line) for line in lines] == ["", "", ""]
+    assert time.process_time() - started < 5.0
+
+
+def test_a_cimb_line_gives_no_statement_sender_as_before() -> None:
+    # The CIMB name follows the sender's note: it is never the leading field the sender rule reads.
+    assert statement_sender(_cimb_noted("PT CONTOH JAYA", "PT CONTOH JAYA")) == ""
+    assert extract_payer_name(_cimb_noted("PT CONTOH JAYA", "PT CONTOH JAYA")) == "PT CONTOH JAYA"
 
 
 def test_a_bank_mandiri_interbank_line_is_judged_by_its_payer() -> None:
@@ -389,6 +418,7 @@ def test_the_raw_length_counts_internal_spaces_and_swallowed_leading_spaces() ->
         (_mandiri("ANA DA SILVA"), "Ana Da Silva"),  # Bank Mandiri interbank
         ("PB DARI ANA DA SILVA PeB 11:04:03", "Ana Da Silva"),  # Permata, channel "PeB"
         ("PB DARI ANA DA SILVA NewPeB 11:04:03", "Ana Da Silva"),  # Permata, "NewPeB"
+        (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "Ana Sari"),  # CIMB, after a note
     ],
 )
 def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> None:
@@ -429,6 +459,8 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         ("PB DARI ANA SARINew PeB 11:04:03", "Ana Sari"),  # glued to its channel: shown only
         ("PB DARI ANA SARIPermataME06:50:04", "Ana Sari"),  # glued
         ("PB DARI ANA SARI RENEW PeB 11:04:03", "Ana Sari Re"),  # ends in "new": shown only
+        ("PB DARI ANA SARIPeB 11:04:03", "Ana Sari"),  # glued to a bare "PeB": no payer
+        ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
     ],
