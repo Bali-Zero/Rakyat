@@ -310,7 +310,8 @@ def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
 
 
 def test_the_payer_bound_leaves_matching_on_a_long_line_as_it_was(mock_db_pool) -> None:
-    line = "BFS FR CENAIDJA UN CONTOH KLIEN" + " " * 256 + "UNRELATED " * 20
+    envelope = "20261204CENAIDJA010O0000000001 "
+    line = envelope + "BFS FR CENAIDJA UN CONTOH KLIEN" + " " * 256 + "UNRELATED " * 20
     _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [_inv(11, "Contoh Klien")], [])
     item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
     assert (item["light"], item["open_strong"], item["suggestion"]) == ("yellow", 0, None)

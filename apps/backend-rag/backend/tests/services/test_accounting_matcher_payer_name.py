@@ -126,6 +126,13 @@ def _cimb_noted(note: str, name: str) -> str:
     return f"20261204CENAIDJA010O0000000001 {note} BFS FR CENAIDJA UN {name}"
 
 
+# A Bank Mandiri line opens with the same envelope as a CIMB BI-FAST line.
+MANDIRI_NOTED = (
+    "20261118CENAIDJA010O0200000001 CENAIDJA/ANA SARI 770000000099102"
+    " BFS FR DEMOIDJA UN LUMO NIVARI"
+)
+
+
 @pytest.mark.parametrize(
     "line, expected",
     [
@@ -151,6 +158,17 @@ def _cimb_noted(note: str, name: str) -> str:
         (_cimb_noted("PAID BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
         ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", ""),
         ("TRANSFER BFS FR CENAIDJA UN LUMO NIVARI", ""),
+        # a note at the start of a line that carries no envelope (an overbooking, a same-bank line)
+        ("BFS FR DEMOIDJA UN LUMO NIVARI", ""),
+        ("BFS FR DEMOIDJA UN LUMO NIVARI MCM InhouseTrf DARI EXAMPLE BASE GROUP Transfer Fee", ""),
+        # an empty last field does not hand its place to a field typed in the note
+        (_cimb_noted("BFS FR DEMOIDJA UN LUMO NIVARI", ""), ""),
+        # a Bank Mandiri line opens with the same envelope: its sender's note is not the CIMB field
+        (MANDIRI_NOTED, "ANA SARI"),
+        # a note may span lines
+        (_cimb_noted("line one\nline two", "ANA SARI"), "ANA SARI"),
+        # the name stands on the line of its field
+        (_cimb_noted("NOTE", "") + "\nANA SARI", ""),
     ],
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
@@ -191,9 +209,11 @@ def test_a_long_run_of_spaces_costs_the_cimb_pattern_nothing() -> None:
         envelope + " " * 60_000 + "X",
         envelope + "BFS " * 15_000 + "X",
         envelope + "BFS FR CENAIDJA UN" + " " * 60_000,
+        envelope + "BFS FR CENAIDJA UN" + " " * 60_000 + "A\nB",
+        envelope + "BFS FR CENAIDJA UN A\nB " * 4_000,
     ]
     started = time.process_time()
-    assert [extract_payer_name(line) for line in lines] == ["", "", ""]
+    assert [extract_payer_name(line) for line in lines] == ["", "", "", "", ""]
     assert time.process_time() - started < 5.0
 
 
@@ -461,6 +481,8 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         ("PB DARI ANA SARI RENEW PeB 11:04:03", "Ana Sari Re"),  # ends in "new": shown only
         ("PB DARI ANA SARIPeB 11:04:03", "Ana Sari"),  # glued to a bare "PeB": no payer
         ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note
+        ("BFS FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note with no envelope
+        (MANDIRI_NOTED, "Lumo Nivari"),  # a note in a Mandiri line
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
     ],
