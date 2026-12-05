@@ -265,7 +265,7 @@ class TestEqualConfidenceClosestAmountFirst:
         out = rank_candidates(
             transfer_amount_idr=3_400_000,
             transfer_date=date(2026, 11, 19),
-            payer_memo="BFS FR CENAIDJA UN SESEORANG LAIN",
+            payer_memo="20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN SESEORANG LAIN",
             open_invoices=invs,
         )
         assert [(c.invoice_id, c.confidence, c.amount_relation) for c in out] == [
@@ -283,7 +283,7 @@ class TestEqualConfidenceClosestAmountFirst:
         out = rank_candidates(
             transfer_amount_idr=3_400_000,
             transfer_date=date(2026, 11, 19),
-            payer_memo="BFS FR CENAIDJA UN SESEORANG LAIN",
+            payer_memo="20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN SESEORANG LAIN",
             open_invoices=invs,
         )
         assert [c.invoice_id for c in out] == [2, 1, 3]

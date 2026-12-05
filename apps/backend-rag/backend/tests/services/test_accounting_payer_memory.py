@@ -45,7 +45,7 @@ def _transfer(memo=MEMO):
     ],
 )
 def test_memory_key_requires_a_name(slot, key):
-    assert payer_memory_key(f"BFS FR DEMOIDJA UN {slot}") == key
+    assert payer_memory_key(f"20261204CENAIDJA010O0000000001 BFS FR DEMOIDJA UN {slot}") == key
 
 
 def test_memory_key_bounds_bank_pattern_work():
@@ -131,7 +131,7 @@ def test_number_and_company_evidence_take_precedence(number, company, reason):
 
 
 def test_another_clients_full_name_ranks_first_and_both_candidates_are_strong():
-    transfer = _transfer("BFS FR DEMOIDJA UN LUMO NIVARI")
+    transfer = _transfer("20261204CENAIDJA010O0000000001 BFS FR DEMOIDJA UN LUMO NIVARI")
     memory = {"lumo nivari": 17}
     invoices = [
         replace(INVOICE, client_id=17),
@@ -158,12 +158,12 @@ def test_remembered_clients_own_name_keeps_its_name_reason():
 
 
 def test_shared_gateway_invoice_prefix_keeps_equal_amounts_to_choose():
+    envelope = "20261204CENAIDJA010O0000000001 "
     prefix = "BFS FR DEMOIDJA UN INV-202606-012"
-    memory = build_payer_memory(
-        [(51, "INV-202606-01231 " + prefix, 17), (52, "INV-202606-01232 " + prefix, 17)]
-    )
+    rows = [(51, "INV-202606-01231 "), (52, "INV-202606-01232 ")]
+    memory = build_payer_memory([(tx, envelope + ref + prefix, 17) for tx, ref in rows])
     light = classify_transfer(
-        **_transfer(prefix),
+        **_transfer(envelope + prefix),
         open_invoices=[replace(INVOICE, client_id=17), replace(OTHER, client_id=18)],
         recorded_invoices=[],
         payer_memory=memory,
