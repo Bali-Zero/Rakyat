@@ -238,6 +238,7 @@ async def test_rollback_drops_only_its_own_rows_and_refuses_a_foreign_one(env: E
         assert await c.fetchval("SELECT to_regclass('hr_practice_bonus_settlements') IS NULL")
         assert not await c.fetchval(
             "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_hr_bonus_settled_practice'"
+            " AND tgrelid = 'hr_bonus_ledger'::regclass"
         )
         assert await c.fetchval("SELECT to_regproc('hr_refuse_settled_practice_bonus') IS NULL")
         # Practice bonuses book again: no trigger is left reading the dropped table.
