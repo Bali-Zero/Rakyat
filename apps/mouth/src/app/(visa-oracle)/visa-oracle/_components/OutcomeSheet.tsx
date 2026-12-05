@@ -1002,9 +1002,9 @@ function bridgingAnswer(
         return "wants_onshore_conversion";
       return "application_channel";
     case "bridge.check_origin":
-      return facts.holds_stay_permit === "yes"
-        ? "stay_permit_code"
-        : "current_status_code";
+      if (facts.holds_stay_permit === "yes") return "stay_permit_code";
+      if (facts.holds_stay_permit === "no") return "current_status_code";
+      return "holds_stay_permit";
     case "bridge.check_expiry":
       return "permit_expiry";
     case "bridge.check_receipt":

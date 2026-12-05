@@ -1385,6 +1385,32 @@ describe("No-path next steps", () => {
     },
   );
 
+  it.each([
+    ["yes", "stay_permit_code"],
+    ["no", "current_status_code"],
+    ["unsure", "holds_stay_permit"],
+  ])("reopens the origin answer for a %s permit response", (holds, question) => {
+    const edit = vi.fn();
+    render(
+      <OutcomeSheet
+        language="en"
+        outcome={noPath}
+        facts={{
+          ...transition,
+          application_channel: "STATUS_BRIDGING",
+          holds_stay_permit: holds,
+          stay_permit_code: "unsure",
+          current_status_code: holds === "unsure" ? "B1" : "C1",
+        }}
+        onEditMissingInput={edit}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /Review your answer:/i }),
+    );
+    expect(edit).toHaveBeenCalledWith(question);
+  });
+
   it("shows the duration check after the channel agrees", () => {
     const edit = vi.fn();
     render(
