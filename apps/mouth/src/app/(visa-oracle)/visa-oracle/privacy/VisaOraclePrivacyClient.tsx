@@ -19,7 +19,7 @@ const COPY = {
       "We process the structured answers you choose to provide to return the evaluation you requested. The legal basis is taking steps at your request before a possible service contract; it is not marketing consent.",
     retentionTitle: "Retention",
     retention:
-      "A durable decision is retained for 30 days from evaluation. A safe-retry/idempotency record is retained for 24 hours. The retention limit for product analytics without personal data is 365 days. An active, documented legal hold may suspend deletion for the affected record only.",
+      "A durable decision is retained for 30 days from evaluation. A safe-retry/idempotency record is retained for 24 hours. PII-free operational telemetry is retained for 90 days. The retention limit for product analytics without personal data is 365 days. An active, documented legal hold may suspend deletion for the affected record only.",
     telemetryTitle: "What telemetry excludes",
     telemetry:
       "When referral counts are enabled, Bali Zero counts how often visitors see an advisor referral, correct the filing channel, reach a supported result or open the WhatsApp link. Nuzantara stores daily totals by broad reason for up to 365 days. Opening the link does not tell us whether you sent a message. Telemetry may contain an event name, terminal state, time, and a hash of a random opaque reference. It must never contain raw answers, nationality, passport or family data, free text, or request/response payloads.",
@@ -48,7 +48,7 @@ const COPY = {
       "Kami memproses jawaban terstruktur yang Anda pilih untuk memberikan evaluasi yang Anda minta. Dasar pemrosesannya adalah langkah atas permintaan Anda sebelum kemungkinan kontrak layanan; ini bukan persetujuan pemasaran.",
     retentionTitle: "Retensi",
     retention:
-      "Keputusan disimpan selama 30 hari sejak evaluasi. Catatan idempotensi untuk percobaan ulang yang aman disimpan selama 24 jam. Batas penyimpanan data analitik produk tanpa data pribadi adalah 365 hari. Legal hold yang aktif dan terdokumentasi hanya dapat menunda penghapusan catatan terkait.",
+      "Keputusan disimpan selama 30 hari sejak evaluasi. Catatan idempotensi untuk percobaan ulang yang aman disimpan selama 24 jam. Telemetri operasional tanpa PII dipertahankan selama 90 hari. Batas penyimpanan data analitik produk tanpa data pribadi adalah 365 hari. Legal hold yang aktif dan terdokumentasi hanya dapat menunda penghapusan catatan terkait.",
     telemetryTitle: "Data yang dilarang dalam telemetri",
     telemetry:
       "Saat penghitungan rujukan aktif, Bali Zero menghitung seberapa sering pengunjung melihat rujukan ke konsultan, memperbaiki jalur pengajuan, memperoleh hasil yang didukung, atau membuka tautan WhatsApp. Nuzantara menyimpan total harian berdasarkan alasan umum hingga 365 hari. Membuka tautan tidak memberi tahu kami apakah Anda mengirim pesan. Telemetri hanya dapat memuat nama peristiwa, status akhir, waktu, dan hash dari referensi acak yang tidak bermakna. Telemetri tidak boleh memuat jawaban mentah, kewarganegaraan, data paspor atau keluarga, teks bebas, maupun payload permintaan/hasil.",

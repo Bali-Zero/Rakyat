@@ -7,7 +7,8 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_roles WHERE rolname = 'visa_ledger_owner'
           AND NOT rolcanlogin AND NOT rolsuper
-    ) OR pg_has_role('backend_rag_v2', 'visa_ledger_owner', 'MEMBER') THEN
+    ) OR pg_has_role('backend_rag_v2', 'visa_ledger_owner', 'MEMBER')
+       OR pg_has_role('visa_retention_executor', 'visa_ledger_owner', 'MEMBER') THEN
         RAISE EXCEPTION 'referral ledger owner must be a separate NOLOGIN role';
     END IF;
 END;

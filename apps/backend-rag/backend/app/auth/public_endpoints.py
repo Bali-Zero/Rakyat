@@ -886,6 +886,12 @@ _VISA_ORACLE = (
         match="exact",
     ),
     PublicEndpoint(
+        "/api/visa-oracle/referral-events",
+        Category.VISA_ORACLE,
+        "Anonymous Visa Oracle interview counters, restricted to verified evaluations and aggregate reporting",
+        match="exact",
+    ),
+    PublicEndpoint(
         "/api/public/tax-calendar/obligations",
         Category.FUNNEL,
         "Public tax calendar — anonymous, stateless catalog projection, rate-limited 30/min",
