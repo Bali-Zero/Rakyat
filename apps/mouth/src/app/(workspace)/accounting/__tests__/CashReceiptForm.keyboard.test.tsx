@@ -57,7 +57,7 @@ const press = (control: HTMLElement) => {
   fireEvent.click(control);
 };
 const trigger = () => screen.getByRole("button", { name: "Record cash receipt" });
-const dialog = () => screen.queryByRole("dialog", { name: "Confirm cash receipt" });
+const dialog = () => screen.queryByRole("dialog", { name: "Record this cash?" });
 
 /** The page as the shell holds it: the form sits in the `main` beside the page's own controls. */
 const Main = ({ children }: { children: ReactNode }) => (
