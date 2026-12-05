@@ -639,6 +639,10 @@ describe("sitemap lists HTML pages only", () => {
       `${BASE}/v/family-retirement-permit`,
       `${BASE}/v/zoning-before-price`,
       `${BASE}/v/permit-ending-exit`,
+      `${BASE}/v/pt-pma-playbook-2026`,
+      `${BASE}/v/slhs-grand-opening-id`,
+      `${BASE}/v/yellow-vs-pink-zone-villa`,
+      `${BASE}/v/pph-final-sewa-10-bruto`,
     ]);
     for (const entry of videoEntries) {
       expect(entry.lastModified).toBeUndefined();

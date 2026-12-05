@@ -148,5 +148,203 @@
       "Book your exit flight first. Immigration needs it for Exit Permit Only.",
       "EPO closes your sponsor cleanly, so your next Indonesian visa isn't blocked."
     ]
+  },
+  {
+    "code": "V1",
+    "slug": "pt-pma-playbook-2026",
+    "deskRef": "corporate-desk-01",
+    "aspectRatio": "16:9",
+    "inLanguage": "en",
+    "tag": "PT PMA · 2026 PLAYBOOK",
+    "title": "2026 Bali PT PMA Playbook",
+    "headline": "The 2026 Bali PT PMA Playbook",
+    "description": "How Permen BKPM 5/2025 Pasal 26(10), KBLI 2025, and quarterly LKPM filings govern a foreign-owned PT PMA in Bali.",
+    "actionCue": "Verify your KBLI 2025 activity codes, plot zoning, and LKPM reporting cadence before signing the notary deed.",
+    "durationSec": 420,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Browse KBLI 2025 Navigator",
+    "secondaryHref": "/property/eligibility",
+    "secondaryLabel": "Check Plot Eligibility",
+    "whatsappGreeting": "Hi Bali Zero, I watched the 2026 Bali PT PMA Playbook briefing and want to verify our KBLI 2025 codes and setup scope.",
+    "videoPath": "shorts/pilot/V1_pt-pma-playbook-2026_16x9_1080p.mp4",
+    "posterPath": "shorts/pilot/V1_pt-pma-playbook-2026_poster.webp",
+    "captionsPath": "shorts/pilot/V1_pt-pma-playbook-2026.vtt",
+    "citations": [
+      "Permen BKPM 5/2025 Pasal 26(10)",
+      "KBLI 2025 (OSS RBA)",
+      "LKPM Quarterly Investment Reporting"
+    ],
+    "chapters": [
+      {
+        "name": "Permen BKPM 5/2025 Pasal 26(10) Scope",
+        "startOffset": 0,
+        "endOffset": 105
+      },
+      {
+        "name": "Selecting KBLI 2025 Activity Codes",
+        "startOffset": 105,
+        "endOffset": 225
+      },
+      {
+        "name": "Plot Zoning Check Before Signing a Lease",
+        "startOffset": 225,
+        "endOffset": 325
+      },
+      {
+        "name": "Quarterly LKPM Compliance Cadence",
+        "startOffset": 325,
+        "endOffset": 420
+      }
+    ],
+    "transcript": [
+      "Setting up a foreign-owned PT PMA in Bali starts with Permen BKPM 5/2025 Pasal 26(10) and your actual operating scope.",
+      "Every revenue stream needs a matching KBLI 2025 code registered through OSS RBA before the notary deed is signed.",
+      "Confirm plot zoning compatibility before committing to a commercial lease, then maintain quarterly LKPM filings from day one."
+    ]
+  },
+  {
+    "code": "V2",
+    "slug": "slhs-grand-opening-id",
+    "deskRef": "licensing-desk-01",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "F&B · SLHS & PERIZINAN",
+    "title": "SLHS & Perizinan F&B Sebelum Opening",
+    "headline": "SLHS & Perizinan F&B Sebelum Grand Opening",
+    "description": "Panduan syarat SLHS sesuai Permenkes 11/2025 dan kesesuaian KBLI 2025 sebelum grand opening usaha F&B di Bali.",
+    "actionCue": "Pastikan kode KBLI restoran atau kafe dan standar SLHS Permenkes 11/2025 sudah siap sebelum grand opening.",
+    "durationSec": 60,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Cek KBLI 2025 F&B",
+    "secondaryHref": "/property/eligibility",
+    "secondaryLabel": "Cek Zonasi Lokasi",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton briefing SLHS & Perizinan F&B dan ingin cek kesiapan izin sebelum grand opening.",
+    "videoPath": "shorts/pilot/V2_slhs-grand-opening-id_9x16_1080p.mp4",
+    "posterPath": "shorts/pilot/V2_slhs-grand-opening-id_poster.webp",
+    "captionsPath": "shorts/pilot/V2_slhs-grand-opening-id.vtt",
+    "citations": [
+      "Permenkes 11/2025 (SLHS)",
+      "KBLI 2025 — Jasa Penyediaan Makanan & Minuman"
+    ],
+    "chapters": [
+      {
+        "name": "Mengapa SLHS Wajib Sebelum Opening",
+        "startOffset": 0,
+        "endOffset": 20
+      },
+      {
+        "name": "Standar Higiene Permenkes 11/2025",
+        "startOffset": 20,
+        "endOffset": 42
+      },
+      {
+        "name": "Sinkronisasi KBLI & Lokasi Usaha",
+        "startOffset": 42,
+        "endOffset": 60
+      }
+    ],
+    "transcript": [
+      "Mau grand opening restoran atau kafe di Bali? Izin operasional tidak berhenti di NIB.",
+      "Permenkes 11/2025 mewajibkan pemenuhan standar Sertifikat Laik Higiene Sanitasi (SLHS) sesuai kategori usaha F&B.",
+      "Cocokkan kode KBLI 2025 dan kesiapan dapur sebelum tanggal pembukaan agar inspeksi berjalan lancar."
+    ]
+  },
+  {
+    "code": "V3",
+    "slug": "yellow-vs-pink-zone-villa",
+    "deskRef": "property-zoning-desk-01",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · RDTR ZONING",
+    "title": "Yellow vs Pink Zone Villa Rules",
+    "headline": "Yellow Zone vs Pink Zone: What Your Villa Can Legally Do",
+    "description": "Compare Bali RDTR residential yellow zone and tourism pink zone rules under Perda Bali 4/2026 before making a villa offer.",
+    "actionCue": "Run a pre-offer plot check under Bali RDTR and Perda Bali 4/2026 before committing to a villa lease or acquisition.",
+    "durationSec": 65,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Check Plot Eligibility",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Yellow Zone vs Pink Zone villa briefing and want to verify a Bali plot before making an offer.",
+    "videoPath": "shorts/pilot/V3_yellow-vs-pink-zone-villa_9x16_1080p.mp4",
+    "posterPath": "shorts/pilot/V3_yellow-vs-pink-zone-villa_poster.webp",
+    "captionsPath": "shorts/pilot/V3_yellow-vs-pink-zone-villa.vtt",
+    "citations": [
+      "Bali RDTR Spatial Zoning Map",
+      "Perda Bali 4/2026"
+    ],
+    "chapters": [
+      {
+        "name": "Yellow Zone (Residential) Limits",
+        "startOffset": 0,
+        "endOffset": 22
+      },
+      {
+        "name": "Pink Zone (Tourism) Commercial Scope",
+        "startOffset": 22,
+        "endOffset": 45
+      },
+      {
+        "name": "Pre-Offer Verification Under Perda Bali 4/2026",
+        "startOffset": 45,
+        "endOffset": 65
+      }
+    ],
+    "transcript": [
+      "Two Bali villas can sit one lane apart yet carry completely different legal permissions on the RDTR map.",
+      "Yellow zone is residential, while pink zone supports tourism accommodation licensing under Perda Bali 4/2026.",
+      "Verify the official plot colour before the deposit so buyers and partners know what the villa can legally do."
+    ]
+  },
+  {
+    "code": "V4",
+    "slug": "pph-final-sewa-10-bruto",
+    "deskRef": "tax-advisory-desk-01",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "PAJAK SEWA · PPH FINAL",
+    "title": "PPh Final Sewa Tanah & Bangunan 10%",
+    "headline": "PPh Final Sewa Tanah & Bangunan 10% Bruto",
+    "description": "Ketentuan pemotongan PPh Final 10% bruto atas sewa tanah dan bangunan berdasarkan PP 34/2017 dan batasannya dengan PPh Pasal 26.",
+    "actionCue": "Verifikasi status subjek pajak pemilik properti dan mekanisme pemotongan PP 34/2017 atau PPh Pasal 26 sebelum membayar sewa.",
+    "durationSec": 60,
+    "funnel": "tax",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Cek KBLI 2025 & Kepatuhan",
+    "secondaryHref": "/property/eligibility",
+    "secondaryLabel": "Cek Kelayakan Properti",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton briefing PPh Final Sewa 10% Bruto dan ingin memastikan kepatuhan PP 34/2017 dan PPh Pasal 26.",
+    "videoPath": "shorts/pilot/V4_pph-final-sewa-10-bruto_9x16_1080p.mp4",
+    "posterPath": "shorts/pilot/V4_pph-final-sewa-10-bruto_poster.webp",
+    "captionsPath": "shorts/pilot/V4_pph-final-sewa-10-bruto.vtt",
+    "citations": [
+      "PP 34/2017 — PPh Final Sewa Tanah & Bangunan (10% Bruto)",
+      "UU PPh Pasal 26 — Pemotongan Subjek Pajak Luar Negeri"
+    ],
+    "chapters": [
+      {
+        "name": "Tarif 10% Bruto Sesuai PP 34/2017",
+        "startOffset": 0,
+        "endOffset": 22
+      },
+      {
+        "name": "Kewajiban Pemotong vs Setor Sendiri",
+        "startOffset": 22,
+        "endOffset": 42
+      },
+      {
+        "name": "Kapan Berlaku PPh Pasal 26",
+        "startOffset": 42,
+        "endOffset": 60
+      }
+    ],
+    "transcript": [
+      "Sewa tanah atau bangunan di Indonesia dikenakan PPh Final 10% dari nilai bruto berdasarkan PP 34/2017.",
+      "Jika penyewa adalah badan usaha atau pemotong pajak, pemotongan dan bukti potong wajib disiapkan saat pembayaran.",
+      "Apabila pemilik adalah subjek pajak luar negeri, periksa ketentuan PPh Pasal 26 dan P3B sebelum transaksi."
+    ]
   }
 ]

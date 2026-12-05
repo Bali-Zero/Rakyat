@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import type { VideoAspectRatio, VideoLanguage } from "@/lib/video-shorts";
 
 export interface ZeroVideoPlayerProps {
   title: string;
@@ -12,8 +13,18 @@ export interface ZeroVideoPlayerProps {
   posterUrl: string | null;
   captionsUrl: string | null;
   transcript: string[];
+  aspectRatio?: VideoAspectRatio;
+  inLanguage?: VideoLanguage;
+  embedUrl?: string | null;
   /** Above-the-fold primary player omits loading="lazy" so poster & metadata load immediately. */
   priority?: boolean;
+}
+
+function formatBriefingDuration(durationSec: number): string {
+  if (durationSec < 60) return `${durationSec}s`;
+  const mins = Math.floor(durationSec / 60);
+  const secs = durationSec % 60;
+  return secs > 0 ? `${mins}m ${String(secs).padStart(2, "0")}s` : `${mins}m`;
 }
 
 export function ZeroVideoPlayer({
@@ -26,23 +37,28 @@ export function ZeroVideoPlayer({
   posterUrl,
   captionsUrl,
   transcript,
+  aspectRatio = "9:16",
+  inLanguage = "en",
+  embedUrl = null,
   priority = false,
 }: ZeroVideoPlayerProps) {
   const [mediaError, setMediaError] = useState(false);
   const headingId = useId();
   const transcriptId = useId();
 
+  const isWide = aspectRatio === "16:9";
   const canPlayVideo = Boolean(videoUrl) && !mediaError;
   const lazyAttr = !priority ? ({ loading: "lazy" } as Record<string, string>) : {};
+  const durationLabel = formatBriefingDuration(durationSec);
 
   return (
-    <figure className="w-full max-w-[380px] mx-auto">
+    <figure className={`w-full mx-auto ${isWide ? "max-w-[680px]" : "max-w-[380px]"}`}>
       <figcaption id={headingId} className="sr-only">
         {title} ({durationSec} seconds)
       </figcaption>
 
       <div
-        className="relative w-full aspect-[9/16] rounded-2xl overflow-hidden border shadow-2xl"
+        className={`relative w-full ${isWide ? "aspect-video" : "aspect-[9/16]"} rounded-2xl overflow-hidden border shadow-2xl`}
         style={{
           background: "var(--surface-ink, #0a0a0a)",
           borderColor: "var(--border-subtle, rgba(255,255,255,0.12))",
@@ -55,8 +71,8 @@ export function ZeroVideoPlayer({
             playsInline
             preload="metadata"
             crossOrigin="anonymous"
-            width={1080}
-            height={1920}
+            width={isWide ? 1920 : 1080}
+            height={isWide ? 1080 : 1920}
             poster={posterUrl ?? undefined}
             aria-labelledby={headingId}
             aria-details={transcriptId}
@@ -69,12 +85,22 @@ export function ZeroVideoPlayer({
               <track
                 src={captionsUrl}
                 kind="captions"
-                srcLang="en"
-                label="English"
+                srcLang={inLanguage}
+                label={inLanguage === "id" ? "Bahasa Indonesia" : "English"}
                 default
               />
             ) : null}
           </video>
+        ) : embedUrl ? (
+          <iframe
+            src={embedUrl}
+            title={title}
+            loading={priority ? "eager" : "lazy"}
+            referrerPolicy="strict-origin-when-cross-origin"
+            allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            className="w-full h-full border-0"
+          />
         ) : (
           <div
             className="w-full h-full flex flex-col justify-between p-6"
@@ -108,7 +134,7 @@ export function ZeroVideoPlayer({
             </div>
 
             <div className="text-center text-[11px] tracking-[0.14em] uppercase opacity-60">
-              Bali Zero · Kerobokan · {durationSec}s Briefing
+              Bali Zero · Kerobokan · {durationLabel} Briefing
             </div>
           </div>
         )}
@@ -119,7 +145,7 @@ export function ZeroVideoPlayer({
         className="mt-4 rounded-xl border border-current/15 bg-current/[0.03] px-4 py-2"
       >
         <summary className="min-h-[44px] flex items-center justify-between cursor-pointer text-sm font-semibold select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--r19-copper)]">
-          <span>Read full transcript ({durationSec}s)</span>
+          <span>Read full transcript ({durationLabel})</span>
         </summary>
         <div className="pb-3 pt-1 space-y-2 text-sm leading-relaxed opacity-85 [text-wrap:pretty]">
           {transcript.map((line, index) => (
