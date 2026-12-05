@@ -10,6 +10,7 @@ from datetime import date, datetime
 
 import pytest
 
+from backend.services.accounting.outgoing_justify import billing_system
 from backend.services.accounting.outgoings import load_outgoings, read_outgoing
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.services.test_accounting_reconcile_integration import (
@@ -105,6 +106,36 @@ async def _row(
             },
         ),
         (
+            "government_fee",
+            "EMPN BILLING  020261006000001",
+            {
+                "label": "Tax",
+                "billing_code": "020261006000001",
+                "detail": "e-billing 020261006000001",
+            },
+        ),
+        (
+            "government_fee",
+            "EMPN BILLING  520261006000001",
+            {
+                "label": "Customs",
+                "billing_code": "520261006000001",
+                "detail": "e-billing 520261006000001",
+            },
+        ),
+        # a debit the import did not store as a state payment is read by its stored kind
+        (
+            "other",
+            "EMPN BILLING  020261006000001",
+            {"label": "Other", "detail": "EMPN BILLING  020261006000001"},
+        ),
+        # not 15 digits: the first digit says nothing, the debit is read as it was before
+        (
+            "government_fee",
+            "EMPN BILLING  1",
+            {"label": "PNBP", "billing_code": "1", "detail": "e-billing 1"},
+        ),
+        (
             "cash_withdrawal",
             "BDS          CLEARING Bali - Contoh 1910 1910001CONTOH PENARIK",
             {
@@ -142,6 +173,85 @@ async def _row(
 def test_the_bank_text_is_read_apart(kind, text, expected) -> None:
     payment_type = "MONTHLY ADMIN FEE" if kind == "bank_fee" else "X"
     assert read_outgoing(kind, text, payment_type) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "system"),
+    [
+        ("020261006000001", "tax"),
+        ("120261006000001", "tax"),
+        ("220261006000001", "tax"),
+        ("320261006000001", "tax"),
+        ("420261006000001", "customs"),
+        ("520261006000001", "customs"),
+        ("620261006000001", "customs"),
+        ("720261006000001", "pnbp"),
+        ("820261006000001", "pnbp"),
+        ("920261006000001", "pnbp"),
+        # a code that is not 15 digits long is not read
+        ("02026100600000", None),
+        ("0202610060000011", None),
+        ("0", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_the_first_digit_of_a_billing_code_names_the_system_that_issued_it(code, system) -> None:
+    assert billing_system(code) == system
+
+
+async def test_a_tax_or_customs_billing_code_is_not_listed_as_pnbp(db) -> None:
+    sid = await _statement(db)
+    at = datetime(2026, 10, 6, 9, 0, 0)
+
+    async def paid(code: str, amount: int, hour: int) -> int:
+        return await _row(
+            db,
+            sid,
+            "government_fee",
+            amount,
+            f"EMPN BILLING  {code}",
+            at.replace(hour=hour),
+            payment_type="BILL PAYMENT",
+        )
+
+    pnbp = await paid("820261006000001", 500_000, 9)
+    tax = await paid("020261006000001", 90_000, 10)
+    customs = await paid("420261006000001", 40_000, 11)
+    withheld = await _row(
+        db, sid, "tax", 10_000, "x", at.replace(hour=12), payment_type="WITHHOLDING TAX"
+    )
+
+    result = await load_outgoings(db)
+
+    items = {i["id"]: i for i in result["items"]}
+    assert [(items[t]["kind"], items[t]["reading"]["label"]) for t in (pnbp, tax, customs)] == [
+        ("government_fee", "PNBP"),
+        ("tax", "Tax"),
+        ("other", "Customs"),
+    ]
+    assert (items[withheld]["kind"], items[withheld]["reading"]["label"]) == ("tax", "Tax")
+    # the code is still shown and counted: a tax code debited twice is a double payment too
+    assert items[tax]["reading"] == {
+        "label": "Tax",
+        "billing_code": "020261006000001",
+        "detail": "e-billing 020261006000001",
+        "code_debits": 1,
+    }
+    # each is counted under the kind it is listed under, so a filter by kind shows what it counts
+    assert result["by_kind"] == [
+        {"kind": "government_fee", "label": "PNBP", "n": 1, "total_idr": 500_000},
+        {"kind": "tax", "label": "Tax", "n": 2, "total_idr": 100_000},
+        {"kind": "other", "label": "Other", "n": 1, "total_idr": 40_000},
+    ]
+    assert (result["n"], result["total_idr"]) == (4, 640_000)
+    for kind in ("government_fee", "tax", "other"):
+        listed = [i for i in result["items"] if i["kind"] == kind]
+        counted = next(k for k in result["by_kind"] if k["kind"] == kind)
+        assert (len(listed), sum(i["amount_idr"] for i in listed)) == (
+            counted["n"],
+            counted["total_idr"],
+        )
 
 
 async def test_only_unjustified_debits_newest_first_with_totals(db) -> None:

@@ -48,9 +48,27 @@ BILLING = re.compile(r"^EMPN BILLING\s+(?P<code>\d+)")
 
 
 def billing_code(description: str | None) -> str | None:
-    """The e-billing code of a PNBP debit's bank text, or None."""
+    """The e-billing code of a state payment's bank text, or None."""
     m = BILLING.match((description or "").strip())
     return m["code"] if m else None
+
+
+def billing_system(code: str | None) -> str | None:
+    """The state system that issued a billing code: "tax", "customs" or "pnbp"; None when unread.
+
+    A billing code has 15 digits and its first one names the system: 0 to 3 the tax office (DJP),
+    4 to 6 customs (DJBC), 8 the budget office (DJA), which is where PNBP is paid. The bank
+    prints them all as "EMPN BILLING", so the digit is the only thing that tells a tax from a
+    PNBP. Only a tax and a customs code are told apart: any other first digit (7 and 9 were not
+    confirmed) reads as PNBP, as every code did before. A code of another length is not read.
+    """
+    if not code or len(code) != 15:
+        return None
+    if code[0] in "0123":
+        return "tax"
+    if code[0] in "456":
+        return "customs"
+    return "pnbp"
 
 
 async def code_counts(conn: asyncpg.Connection) -> Counter[str]:
@@ -221,6 +239,7 @@ async def justify_pnbp_batch(
 
     All or nothing: every id must be a PNBP debit not justified yet whose e-billing code no other
     debit carries; one that is not refuses the whole batch and the accountant reloads the list.
+    A debit paid with a tax or customs billing code is not a PNBP, whatever kind it was stored as.
     A code on two debits is a possible double payment: it is justified by hand, with a note.
     """
     if not txn_ids:
@@ -252,6 +271,10 @@ async def justify_pnbp_batch(
         codes = [billing_code(r["description"]) for r in rows]
         if any(c is None for c in codes):
             raise OutgoingError(422, "a PNBP debit without an e-billing code is justified by hand")
+        if any(billing_system(c) in ("tax", "customs") for c in codes):
+            raise OutgoingError(
+                422, "a tax or customs billing code is not a PNBP: it is justified by hand"
+            )
         counts = await code_counts(conn)
         if any(counts[c] > 1 for c in codes):
             raise OutgoingError(
