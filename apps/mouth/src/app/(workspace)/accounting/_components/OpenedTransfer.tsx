@@ -318,6 +318,15 @@ function TableGroups({
     ...open.filter((c) => isSameAmount(c.reasons) && !tiesToClient(c.reasons)),
   ];
   const different = open.filter((c) => !isSameAmount(c.reasons));
+  // No open invoice of the amount while some already marked paid have it: they come first, shown.
+  const paidSame = recorded.filter((c) => isSameAmount(c.reasons)).length;
+  const paidFirst = same.length === 0 && paidSame > 0;
+  const paidRows = paidFirst
+    ? [
+        ...recorded.filter((c) => isSameAmount(c.reasons)),
+        ...recorded.filter((c) => !isSameAmount(c.reasons)),
+      ]
+    : recorded;
   const room = Math.max(TOP_INVOICES - same.length, 0);
   const pickedDifferentAt =
     pick?.group === "open"
@@ -325,11 +334,12 @@ function TableGroups({
       : -1;
   // A picked invoice never disappears behind a link.
   const allOpen = moreOpen || pickedDifferentAt >= room;
-  const showPaid = paidOpen || pick?.group === "recorded";
+  const showPaid = paidOpen || paidFirst || pick?.group === "recorded";
   const shownDifferent = allOpen ? different : different.slice(0, room);
   const hidden = different.length - shownDifferent.length;
-  // Two or more invoices of this amount and nothing on the transfer that points to one client.
-  const untold = same.length > 1 && !same.some((c) => tiesToClient(c.reasons));
+  // Invoices of this amount and nothing on the transfer that points to their client. One alone
+  // would read as the answer, so it carries the line too.
+  const untold = same.length > 0 && !same.some((c) => tiesToClient(c.reasons));
   // A full list may have been cut by the server: "none fits" is said only of a list that was not.
   const full = open.length === LIST_LIMIT;
   // A list that arrived full may have been cut by the server, and the page says so.
@@ -345,6 +355,34 @@ function TableGroups({
     hideCount: true,
     answer,
   };
+  const paidBlock =
+    (recorded.length > 0 || item.recorded_candidates > 0) &&
+    (showPaid || recorded.length === 0 ? (
+      <>
+        <CandidateGroup
+          title="Already marked paid"
+          rows={paidRows}
+          count={item.recorded_candidates}
+          group="recorded"
+          {...shared}
+        />
+        {paidCut && (
+          <p data-testid="cc-cut-paid" className={CUT_NOTE}>
+            Only the 20 likeliest are listed.
+          </p>
+        )}
+      </>
+    ) : (
+      <MoreLink
+        testId="cc-show-paid"
+        label={`Show invoices already marked paid (${recorded.length})`}
+        onClick={() => {
+          if (live()) setPaidOpen(true);
+        }}
+      />
+    ));
+  // Beside open invoices of other amounts, the paid ones of the amount follow the line naming them.
+  const paidOnTop = paidFirst && open.length > 0;
   return (
     <>
       {open.length === 0 ? (
@@ -362,8 +400,10 @@ function TableGroups({
           note={
             untold && (
               <p data-testid="cc-same-untold" className={CUT_NOTE}>
-                Nothing on the transfer points to one of these clients. Check
-                the client before you confirm.
+                {same.length === 1
+                  ? "Nothing on the transfer points to this client."
+                  : "Nothing on the transfer points to one of these clients."}{" "}
+                Check the client before you confirm.
               </p>
             )
           }
@@ -372,6 +412,18 @@ function TableGroups({
           group="open"
           {...shared}
         />
+      ) : paidOnTop ? (
+        <>
+          <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+            {full
+              ? "None of the 20 likeliest open invoices has this amount."
+              : "No open invoice has this amount."}{" "}
+            {paidSame === 1
+              ? "One invoice already marked paid has it:"
+              : `${paidSame} invoices already marked paid have it:`}
+          </p>
+          {paidBlock}
+        </>
       ) : full ? (
         <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
           None of the 20 likeliest invoices has this amount.{" "}
@@ -432,31 +484,7 @@ function TableGroups({
           }}
         />
       )}
-      {(recorded.length > 0 || item.recorded_candidates > 0) &&
-        (showPaid || recorded.length === 0 ? (
-          <>
-            <CandidateGroup
-              title="Already marked paid"
-              rows={recorded}
-              count={item.recorded_candidates}
-              group="recorded"
-              {...shared}
-            />
-            {paidCut && (
-              <p data-testid="cc-cut-paid" className={CUT_NOTE}>
-                Only the 20 likeliest are listed.
-              </p>
-            )}
-          </>
-        ) : (
-          <MoreLink
-            testId="cc-show-paid"
-            label={`Show invoices already marked paid (${recorded.length})`}
-            onClick={() => {
-              if (live()) setPaidOpen(true);
-            }}
-          />
-        ))}
+      {!paidOnTop && paidBlock}
     </>
   );
 }
