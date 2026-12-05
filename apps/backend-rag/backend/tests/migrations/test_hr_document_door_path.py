@@ -350,6 +350,54 @@ async def test_an_entity_change_after_the_folder_step_moves_nothing(  # noqa: F8
 
 
 @pytest.mark.asyncio
+async def test_an_upload_whose_person_folder_was_retagged_meanwhile_is_trashed_then_retried(  # noqa: F811
+    pool: asyncpg.Pool,
+) -> None:
+    from backend.tests.unit.app.services.hr.test_hr_documents import FakeDrive
+
+    svc = await _prep(pool)
+    await _set(pool, {"employer_entity": "PT Contoh"})
+    drive = FakeDrive()
+    drive.seed_person_folder(member=A_ID)
+    for fid, name, parent in (
+        ("pf-new", "Made Contoh", "e-seed"),
+        ("p01-new", "01 Dokumen Pribadi", "pf-new"),
+    ):
+        drive.folders[fid] = {"id": fid, "name": name, "parents": [parent], "appProperties": {}}
+    svc.drive = drive
+    real_upload = drive.upload_file_to_folder
+
+    async def upload_then_the_tagging_job_runs(*a: Any, **kw: Any) -> Any:
+        res = await real_upload(*a, **kw)
+        drive.folders["pf-new"]["appProperties"] = {hd.MEMBER_PROP: A_ID}
+        drive.folders["pf-seed"]["appProperties"] = {}
+        return res
+
+    async def up() -> dict[str, Any]:
+        return await svc.upload(
+            actor_email=ACTOR,
+            member_id=A_ID,
+            email=A_MAIL,
+            slot="ktp",
+            data=b"%PDF-1.7",
+            mime="application/pdf",
+            ext="pdf",
+        )
+
+    drive.upload_file_to_folder = upload_then_the_tagging_job_runs  # type: ignore[method-assign]
+    with pytest.raises(HRDocError) as exc:
+        await up()
+    assert exc.value.code is HRDocCode.DRIVE_UNAVAILABLE
+    assert list(drive.files) == drive.trashed  # the file uploaded into the old folder is trashed
+    assert "docs" not in await _profile(pool)  # and nothing was written
+    drive.upload_file_to_folder = real_upload  # type: ignore[method-assign]
+    out = await up()  # the writer's retry lands in the newly tagged folder
+    assert out["documents"]["ktp"]["present"] is True
+    kept = [f["parent"] for fid, f in drive.files.items() if fid not in drive.trashed]
+    assert kept == ["p01-new"]
+
+
+@pytest.mark.asyncio
 async def test_a_card_patch_waits_for_the_doors_folder_step(  # noqa: F811
     pool: asyncpg.Pool,
 ) -> None:

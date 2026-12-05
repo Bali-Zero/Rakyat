@@ -130,6 +130,7 @@ class _Conn:
         self.pool = pool
 
     async def execute(self, sql: str, *a: Any) -> None:
+        self.pool.sql.append((sql, a))
         self.pool.events.append(
             "lock:member"
             if "hr_docs_folder" in sql
@@ -153,6 +154,7 @@ class _Pool:
     def __init__(self, entity: str, name: str) -> None:
         self.row: Any = {"full_name": name, "employee_id": 1, "entity": entity}
         self.events: list[str] = []
+        self.sql: list[tuple[str, tuple[Any, ...]]] = []
         self.after_context = lambda: None
 
     @asynccontextmanager
@@ -485,6 +487,8 @@ async def test_member_lock_then_context_then_tree_lock_only_to_create_a_person_f
     svc = _svc(d)
     await svc.ensure_folder(MEMBER, "ktp")  # no folder yet: one is created
     assert [e for e in svc.db_pool.events if e != "x"] == ["lock:member", "context", "lock:tree"]
+    tree = [(s, a) for s, a in svc.db_pool.sql if "hr_docs_tree" in s]
+    assert tree == [("SELECT pg_advisory_xact_lock(hashtext('hr_docs_tree'))", ())]  # ONE key
     svc.db_pool.events.clear()
     await svc.ensure_folder(MEMBER, "kk")  # the tagged folder exists: no tree lock
     assert [e for e in svc.db_pool.events if e != "x"] == ["lock:member", "context"]

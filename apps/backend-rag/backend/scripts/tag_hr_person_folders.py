@@ -14,10 +14,18 @@ operator with `--pair` for a card with no verified paper. A pair that contradict
 folder is `conflict`. The target must be a live folder under `--root` (at most four levels down),
 not tagged for another member, and no other card's target (`shared`).
 
-Dry-run by default: Drive and the database are only read. `--apply`, per member, holds the door's
-member advisory lock while it tags the target first, then untags the others, then re-reads the tag
-(exactly the target, or `verify_failed`). Tagging before untagging means a run cut in the middle
-leaves two tags, which the door refuses (502), never zero, which would make it create a folder.
+A card with no target keeps a tag under `--root` and loses only tags outside it (a retired tree):
+with none left the door creates its folder in the HR staff tree on the next upload.
+
+Dry-run by default: Drive and the database are only read. `--apply` runs one at a time (a
+transaction-scoped advisory lock held for the whole run; a second run is `busy`) and writes
+NOTHING when any card's plan ended in an error (the planned writes are `held`): a card whose
+papers could not be read may own a folder another card claims. Per member it then holds the door's
+member advisory lock, re-reads the card and re-derives (a door commit lands either before, and is
+seen, or after, and then sees the new tag: the door re-checks its folder at commit), re-checks the
+target, tags it first, then untags the others, then re-reads the tag (or `verify_failed`).
+Tagging before untagging means a run cut in the middle leaves two tags, which the door refuses
+(502), never zero.
 appProperties are this app's own: nothing else of a folder changes, nothing is moved, shared or
 trashed.
 
@@ -52,7 +60,7 @@ from backend.app.services.hr.hr_service import (
     CARD_EDIT_LOCK_TIMEOUT_MS,
 )
 
-OK = frozenset({"tagged", "would_tag", "in_place", "no_target"})
+OK = frozenset({"tagged", "would_tag", "in_place", "no_target", "untagged", "would_untag"})
 ERRORS = frozenset(
     {
         "conflict",
@@ -65,6 +73,7 @@ ERRORS = frozenset(
         "lock_timeout",
         "db_error",
         "verify_failed",
+        "held",
     }
 )
 MAX_DEPTH = 4
@@ -73,7 +82,13 @@ _CARDS_SQL = (
     "SELECT team_member_id::text AS m, profile::text AS p FROM hr_employees"
     " WHERE jsonb_typeof(profile) = 'object' ORDER BY team_member_id"
 )
+_CARD_SQL = (
+    "SELECT profile::text FROM hr_employees"
+    " WHERE team_member_id = $1 AND jsonb_typeof(profile) = 'object'"
+)
 _LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('hr_docs_folder:'||$1))"
+# One --apply run at a time: held, in its own transaction, for the whole run.
+_JOB_LOCK_SQL = "SELECT pg_try_advisory_xact_lock(hashtext('hr_docs_tag_job'))"
 
 
 class Fail(Exception):
@@ -126,6 +141,19 @@ async def derive(drive: Any, file_ids: list[str]) -> str | None:
     return persons.pop() if persons else None
 
 
+async def under_root(drive: Any, meta: dict[str, Any], root: str) -> bool:
+    """--root is among the ancestors of this item, at most MAX_DEPTH levels up."""
+    current = meta
+    for _ in range(MAX_DEPTH):
+        if root in (current.get("parents") or []):
+            return True
+        parent = _one_parent(current)
+        if parent is None:
+            return False
+        current = await _meta(drive, parent)
+    return False
+
+
 async def check_target(drive: Any, folder_id: str, member_id: str, root: str) -> None:
     """A live folder, not tagged for another member, with --root among its ancestors."""
     meta = await _meta(drive, folder_id, app_properties=True)
@@ -135,15 +163,8 @@ async def check_target(drive: Any, folder_id: str, member_id: str, root: str) ->
     tag = props.get(hd.MEMBER_PROP) if isinstance(props, dict) else None
     if tag is not None and tag != member_id:
         raise Fail("taken")
-    current = meta
-    for _ in range(MAX_DEPTH):
-        if root in (current.get("parents") or []):
-            return
-        parent = _one_parent(current)
-        if parent is None:
-            break
-        current = await _meta(drive, parent)
-    raise Fail("outside_root")
+    if not await under_root(drive, meta, root):
+        raise Fail("outside_root")
 
 
 async def tagged(drive: Any, member_id: str) -> list[str]:
@@ -154,38 +175,118 @@ async def tagged(drive: Any, member_id: str) -> list[str]:
     return sorted(str(f["id"]) for f in found)
 
 
-async def plan_one(pool: Any, drive: Any, member_id: str, target: str) -> dict[str, Any]:
+async def outside(drive: Any, folder_ids: list[str], root: str) -> list[str]:
+    """The tagged folders that are not under --root (a retired tree)."""
+    return [f for f in folder_ids if not await under_root(drive, await _meta(drive, f), root)]
+
+
+async def target_of(drive: Any, profile: str, pair: str | None) -> str | None:
+    derived = await derive(drive, verified_files(profile))
+    if pair is not None and derived is not None and pair != derived:
+        raise Fail("conflict")
+    return pair or derived
+
+
+async def plan_one(drive: Any, member_id: str, target: str | None, root: str) -> dict[str, Any]:
     current = await tagged(drive, member_id)
+    if target is None:
+        stale = await outside(drive, current, root)
+        return record(member_id, "would_untag" if stale else "no_target", None, stale)
     untag = [f for f in current if f != target]
     outcome = "in_place" if current == [target] else "would_tag"
     return record(member_id, outcome, target, untag)
 
 
-async def apply_one(pool: Any, drive: Any, member_id: str, target: str) -> dict[str, Any]:
+async def apply_one(
+    pool: Any, drive: Any, member_id: str, target: str | None, pair: str | None, root: str
+) -> dict[str, Any]:
+    """Under the door's member lock: re-read the card and re-derive (a door commit is either
+    before, and seen here, or after, and then sees the new tag), re-check the target, tag it
+    first, untag the others, re-read."""
     try:
         async with pool.acquire() as conn, conn.transaction():
             await conn.execute(f"SET LOCAL lock_timeout = {int(CARD_EDIT_LOCK_TIMEOUT_MS)}")
             await conn.execute(_LOCK_SQL, member_id)
+            profile = await conn.fetchval(_CARD_SQL, member_id)
+            if profile is None or await target_of(drive, str(profile), pair) != target:
+                raise Fail("conflict")
             current = await tagged(drive, member_id)
-            if current == [target]:
-                return record(member_id, "in_place", target)
-            untag = [f for f in current if f != target]
+            if target is None:
+                untag = await outside(drive, current, root)
+                expected = sorted(set(current) - set(untag))
+            else:
+                await check_target(drive, target, member_id, root)
+                if current == [target]:
+                    return record(member_id, "in_place", target)
+                untag = [f for f in current if f != target]
+                expected = [target]
             try:
-                if target not in current:
+                if target is not None and target not in current:
                     await drive.set_app_properties(target, {hd.MEMBER_PROP: member_id})
                 for old in untag:
                     await drive.set_app_properties(old, {hd.MEMBER_PROP: None})
             except Exception:
                 raise Fail("drive_error") from None
-            after = await tagged(drive, member_id)
-            outcome = "tagged" if after == [target] else "verify_failed"
-            return record(member_id, outcome, target, untag)
+            if await tagged(drive, member_id) != expected:
+                return record(member_id, "verify_failed", target, untag)
+            if target is None:
+                return record(member_id, "untagged" if untag else "no_target", None, untag)
+            return record(member_id, "tagged", target, untag)
     except Fail:
         raise
     except _LOCK_ERRORS:
         raise Fail("lock_timeout") from None
     except Exception:
         raise Fail("db_error") from None
+
+
+async def _execute(
+    pool: Any, drive: Any, root: str, pairs: dict[str, str], apply: bool
+) -> dict[str, dict[str, Any]]:
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(_CARDS_SQL)
+    cards = {str(r["m"]): str(r["p"]) for r in rows}
+    results: dict[str, dict[str, Any]] = {
+        m: record(m, "unknown_member", f) for m, f in pairs.items() if m not in cards
+    }
+    targets: dict[str, str | None] = {}
+    for member_id, profile in cards.items():
+        pair = pairs.get(member_id)
+        try:
+            target = await target_of(drive, profile, pair)
+            if target is not None:
+                await check_target(drive, target, member_id, root)
+            targets[member_id] = target
+        except Fail as exc:
+            results[member_id] = record(member_id, exc.code, pair)
+    claims = Counter(t for t in targets.values() if t is not None)
+    for member_id, target in list(targets.items()):
+        if target is not None and claims[target] > 1:
+            results[member_id] = record(member_id, "shared", target)
+            del targets[member_id]
+    planned: dict[str, dict[str, Any]] = {}
+    for member_id, target in targets.items():
+        try:
+            planned[member_id] = await plan_one(drive, member_id, target, root)
+        except Fail as exc:
+            results[member_id] = record(member_id, exc.code, target)
+    if not apply:
+        return {**results, **planned}
+    if any(r["outcome"] in ERRORS for r in results.values()):
+        # An incomplete or inconsistent inventory writes NOTHING: a failed card may own a target.
+        held = {m: record(m, "held", p["folder"], p["untag"]) for m, p in planned.items()}
+        return {**results, **held}
+    for member_id, plan in planned.items():
+        if plan["outcome"] in ("in_place", "no_target"):
+            results[member_id] = plan
+            continue
+        try:
+            results[member_id] = await apply_one(
+                pool, drive, member_id, targets[member_id], pairs.get(member_id), root
+            )
+        except Fail as exc:
+            results[member_id] = record(member_id, exc.code, targets[member_id])
+    return results
 
 
 async def run(
@@ -198,40 +299,17 @@ async def run(
     out: Callable[[dict[str, Any]], None],
 ) -> int:
     try:
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(_CARDS_SQL)
+        if apply:
+            async with pool.acquire() as guard, guard.transaction():
+                if not await guard.fetchval(_JOB_LOCK_SQL):
+                    out({"failed": "busy"})
+                    return 1
+                results = await _execute(pool, drive, root, pairs, apply)
+        else:
+            results = await _execute(pool, drive, root, pairs, apply)
     except Exception:
         out({"failed": "db_error"})
         return 1
-    cards = {str(r["m"]): str(r["p"]) for r in rows}
-    results: dict[str, dict[str, Any]] = {
-        m: record(m, "unknown_member", f) for m, f in pairs.items() if m not in cards
-    }
-    targets: dict[str, str] = {}
-    for member_id, profile in cards.items():
-        pair = pairs.get(member_id)
-        try:
-            derived = await derive(drive, verified_files(profile))
-            if pair is not None and derived is not None and pair != derived:
-                raise Fail("conflict")
-            target = pair or derived
-            if target is None:
-                results[member_id] = record(member_id, "no_target")
-                continue
-            await check_target(drive, target, member_id, root)
-            targets[member_id] = target
-        except Fail as exc:
-            results[member_id] = record(member_id, exc.code, pair)
-    claims = Counter(targets.values())
-    step = apply_one if apply else plan_one
-    for member_id, target in targets.items():
-        if claims[target] > 1:
-            results[member_id] = record(member_id, "shared", target)
-            continue
-        try:
-            results[member_id] = await step(pool, drive, member_id, target)
-        except Fail as exc:
-            results[member_id] = record(member_id, exc.code, target)
     for member_id in sorted(results):
         out(results[member_id])
     summary = Counter(r["outcome"] for r in results.values())

@@ -25,6 +25,8 @@ class Drive:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail_set_on: str | None = None
         self.ignore_sets = False
+        self.strict_flags: list[bool] = []
+        self.events: list[str] | None = None
 
     def add(self, fid: str, parent: str | None, *, folder: bool = True, tag: str | None = None):
         self.items[fid] = {
@@ -44,6 +46,7 @@ class Drive:
         return meta
 
     async def find_folders_by_app_property(self, key, value, strict=False):
+        self.strict_flags.append(strict)
         return [
             {"id": i["id"], "parents": list(i["parents"])}
             for i in self.items.values()
@@ -52,6 +55,8 @@ class Drive:
 
     async def set_app_properties(self, file_id, props):
         self.calls.append((file_id, dict(props)))
+        if self.events is not None:
+            self.events.append(f"set:{file_id}")
         if self.fail_set_on == file_id:
             raise RuntimeError("drive says no")
         if self.ignore_sets:
@@ -90,9 +95,19 @@ class Conn:
             raise RuntimeError("db down")
         return [{"m": m, "p": p} for m, p in self.pool.cards.items()]
 
+    async def fetchval(self, sql: str, *a: Any) -> Any:
+        if "hr_docs_tag_job" in sql:
+            self.pool.events.append("job_lock")
+            return self.pool.job_lock_free
+        cards = self.pool.cards_at_apply or self.pool.cards
+        return cards.get(a[0])
+
     async def execute(self, sql: str, *a: Any) -> None:
         if "hr_docs_folder" in sql:
             self.pool.locks.append(a[0])
+            self.pool.events.append(f"lock:{a[0]}")
+            if self.pool.on_member_lock:
+                self.pool.on_member_lock(a[0])
 
     @asynccontextmanager
     async def transaction(self):
@@ -102,8 +117,12 @@ class Conn:
 class Pool:
     def __init__(self, cards: dict[str, str]) -> None:
         self.cards = cards
+        self.cards_at_apply: dict[str, str] | None = None
         self.locks: list[str] = []
+        self.events: list[str] = []
         self.fail_fetch = False
+        self.job_lock_free = True
+        self.on_member_lock: Any = None
 
     @asynccontextmanager
     async def acquire(self):
@@ -153,9 +172,14 @@ async def test_the_dry_run_derives_the_folder_from_verified_papers_and_writes_no
         "folder": "personA00001",
         "untag": ["oldA00000001"],
     }
-    assert res[B]["outcome"] == "no_target"
-    assert last == {"summary": {"no_target": 1, "would_tag": 1}}
-    assert d.calls == [] and pool.locks == []
+    assert res[B] == {  # no paper, no pair: only the retired tree's tag goes
+        "member": B,
+        "outcome": "would_untag",
+        "folder": None,
+        "untag": ["oldB00000001"],
+    }
+    assert last == {"summary": {"would_tag": 1, "would_untag": 1}}
+    assert d.calls == [] and pool.locks == [] and pool.events == []
 
 
 @pytest.mark.asyncio
@@ -261,6 +285,96 @@ async def test_a_database_failure_is_one_failed_line():
     lines: list[dict[str, Any]] = []
     assert await job.run(pool, d, root=ROOT, pairs={}, apply=True, out=lines.append) == 1
     assert lines == [{"failed": "db_error"}] and d.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_inventory_writes_nothing_at_all():
+    """A's papers cannot be read, so nothing proves personA00001 is A's: B's pair to it must not
+    be applied (it would hand B the folder holding A's papers)."""
+    d, pool = _world()
+    del d.items["fileConA0001"]
+    code, res, _ = await _run(d, pool, pairs={B: "personA00001"}, apply=True)
+    assert code == 1 and res[A]["outcome"] == "drive_error" and res[B]["outcome"] == "held"
+    assert d.calls == [] and d.tagged(B) == ["oldB00000001"]
+
+
+@pytest.mark.asyncio
+async def test_a_second_apply_run_is_busy_and_reads_nothing():
+    d, pool = _world()
+    pool.job_lock_free = False
+    lines: list[dict[str, Any]] = []
+    assert await job.run(pool, d, root=ROOT, pairs={}, apply=True, out=lines.append) == 1
+    assert lines == [{"failed": "busy"}] and d.calls == [] and d.strict_flags == []
+
+
+@pytest.mark.asyncio
+async def test_the_job_lock_comes_first_and_each_write_follows_its_member_lock():
+    d, pool = _world()
+    d.events = pool.events
+    await _run(d, pool, pairs={B: "personB00001"}, apply=True)
+    assert pool.events[0] == "job_lock"
+    owner = {"personA00001": A, "oldA00000001": A, "personB00001": B, "oldB00000001": B}
+    for i, event in enumerate(pool.events):
+        if event.startswith("set:"):
+            last_lock = [e for e in pool.events[:i] if e.startswith("lock:")][-1]
+            assert last_lock == f"lock:{owner[event[4:]]}"
+
+
+@pytest.mark.asyncio
+async def test_a_card_that_changed_since_the_plan_is_a_conflict_under_the_lock():
+    d, pool = _world()
+    d.add("subX01000001", "personB00001")
+    d.add("fileNewA0001", "subX01000001", folder=False)
+    pool.cards_at_apply = {
+        A: _profile(ktp="fileNewA0001"),  # a door commit landed a paper elsewhere meanwhile
+        B: pool.cards[B],
+    }
+    code, res, _ = await _run(d, pool, apply=True)
+    assert code == 1 and res[A]["outcome"] == "conflict"
+    assert [c for c in d.calls if c[0] in ("personA00001", "oldA00000001")] == []
+
+
+@pytest.mark.asyncio
+async def test_a_target_tagged_for_someone_else_since_the_plan_is_taken_under_the_lock():
+    d, pool = _world()
+
+    def someone_tags_it(member: str) -> None:
+        if member == A:
+            d.items["personA00001"]["appProperties"] = {hd.MEMBER_PROP: "someone-else"}
+
+    pool.on_member_lock = someone_tags_it
+    code, res, _ = await _run(d, pool, apply=True)
+    assert code == 1 and res[A]["outcome"] == "taken" and d.tagged(A) == ["oldA00000001"]
+
+
+@pytest.mark.asyncio
+async def test_without_a_target_only_tags_outside_the_root_are_removed():
+    d, pool = _world()
+    code, res, _ = await _run(d, pool, apply=True)
+    assert code == 0 and res[B]["outcome"] == "untagged" and res[B]["untag"] == ["oldB00000001"]
+    assert d.tagged(B) == []  # the door creates B's folder in the HR tree on the next upload
+    d.items["personB00001"]["appProperties"] = {hd.MEMBER_PROP: B}  # HR tree tag: kept
+    code, res, _ = await _run(d, pool, apply=True)
+    assert code == 0 and res[B]["outcome"] == "no_target" and d.tagged(B) == ["personB00001"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("depth,ok", [(4, True), (5, False)])
+async def test_the_root_must_be_at_most_four_levels_up(depth, ok):
+    d, pool = _world()
+    parent = ROOT
+    for level in range(1, depth + 1):
+        d.add(f"level{level}000001", parent)
+        parent = f"level{level}000001"
+    code, res, _ = await _run(d, pool, pairs={B: parent})
+    assert res[B]["outcome"] == ("would_tag" if ok else "outside_root")
+
+
+@pytest.mark.asyncio
+async def test_every_tag_lookup_refuses_a_truncated_listing():
+    d, pool = _world()
+    await _run(d, pool, pairs={B: "personB00001"}, apply=True)
+    assert d.strict_flags and all(d.strict_flags)
 
 
 @pytest.mark.parametrize(

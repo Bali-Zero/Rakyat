@@ -333,6 +333,7 @@ class HRDocumentService:
         slot: str,
         new_id: str | None,
         state: dict[str, Any] | None = None,
+        folder_check: str | None = None,
     ) -> tuple[str | None, dict[str, Any]]:
         """One transaction touching ONLY `hr_employees` (and the row lock on `team_members`): member
         lock, visibility lock, read the previous state, ONE UPDATE of the slot and its proof.
@@ -341,7 +342,12 @@ class HRDocumentService:
         previous value is returned ONLY when it was verified (R2/R6); an unverified one never
         leaves this function. Raises HRDocError. An error BEFORE the commit is a certain rollback;
         one at or after COMMIT (or a connection lost then) is COMMIT_UNKNOWN: the caller must
-        reconcile, not assume. `state["verified"]` is set as soon as it is read."""
+        reconcile, not assume. `state["verified"]` is set as soon as it is read.
+
+        With `folder_check` (an upload) the slot's folder is looked up again under the member lock
+        and must still be the one the file went into: a tagging run may have re-tagged the person
+        folder since the folder step. Otherwise DRIVE_UNAVAILABLE, before any write (the caller
+        trashes the upload and the writer retries into the new folder)."""
         service = HRService(self.db_pool)
         phase = "before"  # before -> committing -> done
         result: tuple[str | None, dict[str, Any]] | None = None
@@ -356,6 +362,10 @@ class HRDocumentService:
                     )
                     if not await service.lock_visible_person(conn, member_id, email):
                         raise HRDocError(HRDocCode.NOT_FOUND)
+                    if folder_check is not None and (
+                        await self._our_folder(member_id, slot) != folder_check
+                    ):  # the person folder was re-tagged since the folder step: retry the upload
+                        raise HRDocError(HRDocCode.DRIVE_UNAVAILABLE)
                     prev_row = await conn.fetchrow(_PREVIOUS_SQL, member_id, slot)
                     if prev_row is None:
                         raise HRDocError(HRDocCode.HR_RECORD_REQUIRED)
@@ -517,6 +527,7 @@ class HRDocumentService:
                 slot=slot,
                 new_id=new_id,
                 state=state,
+                folder_check=folder_id,
             )
         except HRDocError as exc:
             if exc.code is HRDocCode.COMMIT_UNKNOWN:
