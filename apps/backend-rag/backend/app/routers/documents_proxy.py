@@ -97,7 +97,11 @@ def _parse_positive_int(raw_value: Any) -> int | None:
 def _checked_drive_file_id(file_id: Any) -> str | None:
     """Return `file_id` when it is a bare Drive file ID, and None otherwise.
 
-    The one definition of the shape check. Each test is made on the variable
+    The strict rule for a Drive file id: bare, ten characters or more.
+    `_assert_file_id_shape` below and `crm_enhanced._download_drive_file` call
+    it. It is not the only rule in the codebase: the Drive services use
+    `google_drive_service._drive_id_segment`, where a short id and an alias
+    such as "root" pass too. Each test is made on the variable
     itself and the checked value is the one returned, so a caller that builds
     its Drive URL from the return value builds it from a string this function
     saw match. The code scanner follows that (CodeQL py/partial-ssrf); it does

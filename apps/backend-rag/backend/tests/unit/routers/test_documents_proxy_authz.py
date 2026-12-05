@@ -156,6 +156,31 @@ def test_no_caller_throws_the_checked_id_away(mod):
     assert src.count("_assert_file_id_shape(") == 5  # the four calls and the definition
 
 
+def test_each_helper_hands_back_the_id_it_checked(mod):
+    """The chain the handlers rebind from: the check returns the variable it
+    matched, the assert returns what the check returned, and the twin in
+    crm_enhanced rebinds to it before it builds either Drive URL."""
+    import inspect
+
+    from backend.app.routers import crm_enhanced
+
+    check = inspect.getsource(mod._checked_drive_file_id)
+    assert "    if not _DRIVE_FILE_ID_RE.match(file_id):\n        return None\n" in check
+    assert check.endswith("    return file_id\n")
+
+    asserted = inspect.getsource(mod._assert_file_id_shape)
+    assert "    checked = _checked_drive_file_id(file_id)\n" in asserted
+    assert asserted.endswith("    return checked\n")
+
+    twin = inspect.getsource(crm_enhanced._download_drive_file)
+    url = "googleapis.com/drive/v3/files/{file_id}"
+    assert twin.count(url) == 2
+    assert twin.count("/drive/v3/files/{") == 2
+    checked = twin.index("    checked_id = _checked_drive_file_id(file_id)\n")
+    rebound = twin.index("    file_id = checked_id\n")
+    assert checked < rebound < twin.index(url)
+
+
 @pytest.mark.asyncio
 async def test_the_handler_refuses_a_malformed_id_before_minting_a_token(mod, monkeypatch):
     """The helper being correct is not the claim; the ORDER inside the handler

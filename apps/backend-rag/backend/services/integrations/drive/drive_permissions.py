@@ -6,6 +6,11 @@ import httpx
 # Import del decoratore di audit e metriche
 from backend.services.integrations.drive.drive_audit import drive_operation
 
+# A file id and a permission id go into the path of a Drive URL. Each method
+# passes them through this check first, before it asks for a token, and
+# builds the URL from the values the check returned.
+from backend.services.integrations.google_drive_service import _drive_id_segment
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -34,6 +39,7 @@ class DrivePermissionsManager:
         Recupera la lista dei permessi per un file o cartella.
         Mappa automaticamente i campi Google Drive nel modello PermissionItem.
         """
+        file_id = _drive_id_segment(file_id)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
             raise PermissionError(f"Impossibile ottenere il token di accesso per {user_email}")
@@ -69,6 +75,7 @@ class DrivePermissionsManager:
         """
         Aggiunge un permesso (condivisione) a un file o cartella e invia opzionalmente un'email.
         """
+        file_id = _drive_id_segment(file_id)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
             raise PermissionError("Autenticazione fallita durante l'aggiunta dei permessi.")
@@ -119,6 +126,8 @@ class DrivePermissionsManager:
         """
         Aggiorna il ruolo di un permesso esistente (es. da 'reader' a 'writer').
         """
+        file_id = _drive_id_segment(file_id)
+        permission_id = _drive_id_segment(permission_id)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
             raise PermissionError("Autenticazione fallita durante l'aggiornamento dei permessi.")
@@ -157,6 +166,8 @@ class DrivePermissionsManager:
         """
         Rimuove / revoca un permesso di accesso a un file o cartella.
         """
+        file_id = _drive_id_segment(file_id)
+        permission_id = _drive_id_segment(permission_id)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
             raise PermissionError("Autenticazione fallita durante la revoca dei permessi.")
