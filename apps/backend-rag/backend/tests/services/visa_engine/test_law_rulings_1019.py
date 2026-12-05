@@ -36,7 +36,8 @@ CHANGED = {
 def test_every_family_is_checked_against_its_latest_migration() -> None:
     assert importer.BUNDLES[BUNDLE][0] == FAMILIES
     for family in FAMILIES:
-        assert importer.latest_migration(family) == BUNDLE
+        expected_latest = "457_visa_types_d12_extension_2026_12_05.sql" if family == "D" else BUNDLE
+        assert importer.latest_migration(family) == expected_latest
         assert importer.main(["--family", family, "--check", str(MIGRATIONS / BUNDLE)]) == 0
     for family in UNCHANGED:
         assert importer.latest_migration(family) != BUNDLE
@@ -62,6 +63,22 @@ def test_bundle_drift_is_detected(tmp_path: Path) -> None:
     assert importer.main(["--family", "D", "--check", str(drifted)]) == 1
 
 
+def test_check_latest_rejects_current_card_drift_from_344(monkeypatch) -> None:
+    original = importer.build_rows
+
+    def altered(family: str) -> list[dict]:
+        rows = [dict(row) for row in original(family)]
+        if family == "E33":
+            rows[0]["max_total_days"] = 999
+        return rows
+
+    monkeypatch.setattr(importer, "build_rows", altered)
+    assert importer.historic_bundle_drift(BUNDLE) == (
+        f"{BUNDLE}: E33.max_total_days differs from its immutable projection"
+    )
+    assert importer.main(["--check-latest"]) == 1
+
+
 def test_bundle_forward_is_each_family_and_rollback_restores_only_changed_literals() -> None:
     text = (MIGRATIONS / BUNDLE).read_text()
     assert text.count("-- === ROLLBACK ===") == 1
@@ -70,6 +87,8 @@ def test_bundle_forward_is_each_family_and_rollback_restores_only_changed_litera
     forward, rollback = text.split("-- === ROLLBACK ===", 1)
     assert runner_forward.strip() == forward.strip() and runner_rollback.strip() == rollback.strip()
     for family in FAMILIES:
+        if family == "D":
+            continue
         body = importer._family_body(family)
         assert f"\n-- ---- family {family} ----\n{body}" in forward
     assert forward.count("INSERT INTO visa_types") == sum(
@@ -84,12 +103,11 @@ def test_bundle_forward_is_each_family_and_rollback_restores_only_changed_litera
         if ": restore " in line
     }
     assert restored == CHANGED
-    previous = {f: importer.FAMILY_MIGRATIONS[f][-2] for f in FAMILIES}
+    previous = {f: importer.FAMILY_MIGRATIONS[f][-2] for f in FAMILIES if f != "D"}
     assert previous == {
         "BRIDGING": "342_visa_types_law_family_bridging.sql",
         "E33": "336_visa_types_law_family_e33.sql",
         "E31": "337_visa_types_law_family_e31.sql",
-        "D": "341_visa_types_law_family_d.sql",
         "A": "339_visa_types_law_family_a.sql",
         "B": "340_visa_types_law_family_b.sql",
     }
@@ -98,7 +116,9 @@ def test_bundle_forward_is_each_family_and_rollback_restores_only_changed_litera
 def test_ruled_values_in_the_projection() -> None:
     rows = {r["code"]: r for f in FAMILIES for r in importer.build_rows(f)}
     assert rows["BRIDGING"]["extendable"] is False
-    assert rows["D12"]["max_total_days"] == 180 and rows["D12"]["max_total_months"] is None
+    historic_d12 = importer.literals_in_migration((MIGRATIONS / BUNDLE).read_text())["D12"]
+    assert historic_d12["max_total_days"] == "180"
+    assert historic_d12["max_total_months"] == "NULL"
     for code in ("E31C", "E31D", "E31F", "E31G"):
         assert rows[code]["is_sold"] is True
         assert rows[code]["price_keys"] == rows["E31E"]["price_keys"]
@@ -140,6 +160,9 @@ def test_330_to_344_forward_twice_rollback_restores_342_state_and_reapply(pg: Cl
     for family in FAMILIES:
         for expected in importer.build_rows(family):
             row = actual[expected["code"]]
+            if expected["code"] == "D12":
+                assert row["max_total_days"] == 180
+                continue
             for column in (*importer.LAW_COLUMNS, "stay_options"):
                 if column == "retrieved_at":
                     assert datetime.fromisoformat(row[column]) == datetime.fromisoformat(
@@ -150,6 +173,33 @@ def test_330_to_344_forward_twice_rollback_restores_342_state_and_reapply(pg: Cl
     assert actual["BRIDGING"]["extendable"] is False
     assert actual["D12"]["max_total_days"] == 180
     assert actual["E31C"]["price_keys"] and actual["E31C"]["is_sold"] is True
+    pg.sql(rollback)
+    assert pg.sql(everything) == before
+    pg.sql(forward)
+    assert pg.sql(everything) == projected
+
+
+def test_d12_457_forward_twice_rollback_and_reapply(pg: Cluster) -> None:
+    files = sorted(
+        (p.name for p in MIGRATIONS.glob("*_visa_types_*.sql")),
+        key=lambda n: int(n.split("_", 1)[0]),
+    )
+    files = [n for n in files if 330 <= int(n.split("_", 1)[0]) <= 344]
+    pg.sql(_forward(files[0]).split("ALTER TABLE visa_types", 1)[0])
+    for name in files[1:]:
+        pg.sql(_forward(name))
+    everything = "SELECT jsonb_agg(to_jsonb(v) ORDER BY code) FROM visa_types v;"
+    before = pg.sql(everything)
+    migration = MIGRATIONS / "457_visa_types_d12_extension_2026_12_05.sql"
+    forward, rollback = split_migration_sql(migration.read_text())
+    pg.sql(forward)
+    pg.sql(forward)
+    projected = pg.sql(everything)
+    d12 = next(row for row in json.loads(projected) if row["code"] == "D12")
+    expected = next(row for row in importer.build_rows("D") if row["code"] == "D12")
+    assert d12["max_total_days"] == 360
+    assert d12["law_card"] == expected["law_card"]
+    assert d12["card_sha256"] == expected["card_sha256"]
     pg.sql(rollback)
     assert pg.sql(everything) == before
     pg.sql(forward)

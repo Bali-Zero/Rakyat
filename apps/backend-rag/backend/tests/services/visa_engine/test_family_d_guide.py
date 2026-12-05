@@ -25,13 +25,13 @@ PATHS = {
     "company_branch_audit_inspection": "D17",
 }
 # Expected values read from the official cards, not from the configuration under test.
-# D12's total is the owner ruling of 2026-10-19: 180 days per entry (the card's passages conflict).
+# D12 has 180 days per entry and one approved extension of up to 180 days.
 LIMITS = {
     "D1": (60, 180),
     "D2": (60, 180),
     "D3": (60, 180),
     "D7": (30, 30),
-    "D12": (180, 180),
+    "D12": (180, 360),
     "D14": (60, 180),
     "D17": (60, 180),
 }
@@ -135,7 +135,7 @@ def test_structured_fields_match_verbatim_law(activity: str, code: str) -> None:
     assert visa["max_total_days"] == total
     assert visa["sponsor_required"] is source["sponsor_required"]["as_stated_boolean"]
     if code == "D12":
-        assert visa["max_total_days"] == visa["stay_days"] == 180  # owner ruling, per entry
+        assert visa["max_total_days"] == visa["stay_days"] + 180 == 360
     assert source["entry"].upper() == DATA["entry_type"]
     assert visa["extendable"] is (FAMILY != "A" and code != "D7")
     assert "max_total_months" not in visa
@@ -189,14 +189,21 @@ def test_agency_sponsor_ruling_is_config_and_keeps_the_law_sponsor_column() -> N
     assert "Kecuali" in " ".join(card("D1")["sponsor_required"]["verbatim"])
 
 
-def test_d12_owner_ruling_caps_each_entry_at_180_days() -> None:
+def test_d12_owner_ruling_preserves_initial_and_extended_boundaries() -> None:
     base = {"activity": "pre_investment_surveys"}
     assert resolve(FAMILY, {**base, "stay_days": 180}) == {
         "code": "D12",
         "verdict": OK,
         "stay_option": {"value": 180, "unit": "DAY"},
     }
-    for days in (181, 200, 365):
+    for days in (181, 200, 360):
+        assert resolve(FAMILY, {**base, "stay_days": days}) == {
+            "code": "D12",
+            "verdict": OK_WITH_EXTENSION,
+            "stay_option": {"value": 180, "unit": "DAY"},
+            "total_max_known": True,
+        }
+    for days in (361, 365):
         assert resolve(FAMILY, {**base, "stay_days": days}) == {
             "code": "D12",
             "verdict": STAY_TOO_LONG,
@@ -205,9 +212,12 @@ def test_d12_owner_ruling_caps_each_entry_at_180_days() -> None:
     assert "180 hari berikutnya" in card("D12")["jenis_visa_verbatim"]
     assert "12 bulan (1 tahun) atau 2 tahun" in " ".join(card("D12")["total_max_verbatim"])
     assert len(card("D12")["conflicts"]) == 2
-    assert DATA["visas"]["D12"]["max_total_days"] == 180
-    assert any("maximum stay is 180 days per entry" in n for n in DATA["notes"])
-    (ruling,) = card("D12")["owner_rulings"]
+    assert DATA["visas"]["D12"]["max_total_days"] == 360
+    assert any("once approved" in n and "360 consecutive days" in n for n in DATA["notes"])
+    ruling, current = card("D12")["owner_rulings"]
+    assert current["date"] == "2026-12-05" and current["topic"] == "max_stay_per_entry"
+    assert "180-day extension" in current["ruling"] and "360 consecutive days" in current["ruling"]
+    assert "supersedes" in current["history"]
     assert ruling["date"] == "2026-10-19" and ruling["topic"] == "max_stay_per_entry"
     assert "180 days per entry" in ruling["ruling"]
     assert "Pasal 95 ayat (4)" in ruling["history"] and "PLAUSIBLE" in ruling["history"]

@@ -220,7 +220,7 @@ describe("E28A company sponsorship routing", () => {
   const branches: OracleFacts[] = [
     { category: "invest", investment_vehicle: "pt_pma" },
     { category: "invest", investment_vehicle: "capital_market" },
-    { category: "business", business_activity: "exploring", stay_days: "181" },
+    { category: "business", business_activity: "exploring", stay_days: "361" },
   ];
   const disqualifyingAnswers: OracleFacts[] = [
     { investment_pt_pma: "no" },

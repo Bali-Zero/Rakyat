@@ -1404,7 +1404,9 @@ export function enumerateScenarios(): Scenario[] {
         },
       ],
     ),
-    ...(["180", "181"] as const).map(
+    // Retain the initial-entry boundary and exercise the investor branch
+    // one day beyond the full D12 stay with an approved extension.
+    ...(["180", "361"] as const).map(
       (days): [string, Record<string, string>] => [
         `offshore/business/exploring/offshore_application/stay_${days}`,
         {
