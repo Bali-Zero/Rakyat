@@ -570,8 +570,9 @@ export function OutgoingsView() {
               when, to whom, what the bank wrote and the action. Every class added for that
               starts with max-sm:, so from 640 px it is the table it was. The roles are written
               out for the browsers that stop reading a table as one when its display changes.
-              `relative` keeps the hidden label of the last column inside this box: outside
-              it, that label made the whole page wider than a phone's screen. */}
+              `relative` keeps the hidden label of the last column inside this box where the
+              table is wider than the box: outside it, that label made the whole page wider
+              than the screen. */}
           <div className="relative overflow-x-auto rounded-lg border border-[var(--bz-border)]">
             <table role="table" className="w-full text-sm max-sm:block">
               <thead
