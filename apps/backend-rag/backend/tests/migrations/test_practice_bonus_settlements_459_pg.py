@@ -236,7 +236,47 @@ async def test_rollback_drops_only_its_own_rows_and_refuses_a_foreign_one(env: E
         await c.execute("DELETE FROM hr_practice_bonus_settlements WHERE practice_id = 77")
         await c.execute(ROLLBACK)
         assert await c.fetchval("SELECT to_regclass('hr_practice_bonus_settlements') IS NULL")
+        assert not await c.fetchval(
+            "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_hr_bonus_settled_practice'"
+        )
+        assert await c.fetchval("SELECT to_regproc('hr_refuse_settled_practice_bonus') IS NULL")
+        # Practice bonuses book again: no trigger is left reading the dropped table.
+        await c.execute(
+            "INSERT INTO hr_bonus_ledger (practice_id, employee_id, practice_type_code, amount_idr, status, awarded_at)"
+            " VALUES ($1, 4, 'company_dissolving', 350000, 'pending', '2026-11-23 04:00+00')",
+            77,
+        )
         await c.execute(ROLLBACK)  # a second rollback is a no-op
+
+
+@pytest.mark.asyncio
+async def test_the_ledger_refuses_a_practice_bonus_for_a_settled_practice(env: Env):  # noqa: F811
+    """Old code serving during the deploy (or after a rollback) would book the full rate: the ledger refuses it."""
+    await seed(env.pool)
+    await forward(env.pool, FORWARD)
+    async with env.pool.acquire() as c:
+        with pytest.raises(asyncpg.RaiseError, match="already paid the bonus of practice 1032"):
+            await c.execute(
+                "INSERT INTO hr_bonus_ledger (practice_id, employee_id, practice_type_code, amount_idr, status, awarded_at)"
+                " VALUES ($1, 4, 'company_dissolving', 350000, 'pending', '2026-11-23 04:00+00')",
+                1032,
+            )
+        # An unsettled practice still books, and cannot be moved onto a settled one.
+        await c.execute("INSERT INTO practices (id, status) VALUES (77, 'completed')")
+        await c.execute(
+            "INSERT INTO hr_bonus_ledger (practice_id, employee_id, practice_type_code, amount_idr, status, awarded_at)"
+            " VALUES ($1, 4, 'company_dissolving', 350000, 'pending', '2026-11-23 04:00+00')",
+            77,
+        )
+        with pytest.raises(asyncpg.RaiseError, match="already paid the bonus of practice 1032"):
+            await c.execute("UPDATE hr_bonus_ledger SET practice_id = 1032 WHERE practice_id = 77")
+    assert (
+        await env.pool.fetchval(
+            "SELECT count(*) FROM hr_bonus_ledger WHERE practice_id = ANY($1::int[])",
+            [*SETTLED, 77],
+        )
+        == 1
+    )
 
 
 def test_it_depends_on_the_receipts_and_on_the_paid_manual_bonuses():
@@ -245,15 +285,12 @@ def test_it_depends_on_the_receipts_and_on_the_paid_manual_bonuses():
 
 @pytest.mark.asyncio
 async def test_the_desk_names_a_settled_receipt_and_counts_no_money(db):  # noqa: F811
-    paid_by = await db.fetchval(
-        "INSERT INTO hr_bonus_ledger (employee_id, practice_type_code, amount_idr, status, awarded_at, source,"
-        " reason) VALUES (1, 'manual', 125000, 'approved', '2026-10-15 04:00+00', 'manual', 'why') RETURNING id"
-    )
-    await db.execute(
-        "INSERT INTO hr_practice_bonus_settlements (practice_id, bonus_id, reason) VALUES (2, $1, 'paid')",
-        paid_by,
-    )
+    assert not (await delivery_desk(db, "tm-1"))["next_case"]["settled"]
+    await settle_practice_2(db)
     before = (await delivery_desk(db, "tm-1"))["totals"]
+    # The next case to deliver promises no bonus for work a manual bonus already paid.
+    case = (await delivery_desk(db, "tm-1"))["next_case"]
+    assert case["practice_id"] == 2 and case["settled"]
     receipt = await record_delivery_bonus(
         db, 2, "visa_demo", "consultant@example.invalid", "service_delivered"
     )
@@ -266,4 +303,37 @@ async def test_the_desk_names_a_settled_receipt_and_counts_no_money(db):  # noqa
     assert {r["practice_id"]: r["status"] for r in desk["recent"]}[2] == "settled"
     assert desk["totals"]["awaiting_rate"] == 0 and desk["totals"]["payroll_locked"] == 0
     assert desk["totals"]["pending"] == before["pending"]  # the fixture's own rows only
+    assert not await db.fetchval("SELECT count(*) FROM hr_bonus_ledger WHERE practice_id = 2")
+
+
+async def settle_practice_2(db) -> None:
+    paid_by = await db.fetchval(
+        "INSERT INTO hr_bonus_ledger (employee_id, practice_type_code, amount_idr, status, awarded_at, source,"
+        " reason) VALUES (1, 'manual', 125000, 'approved', '2026-10-15 04:00+00', 'manual', 'why') RETURNING id"
+    )
+    await db.execute(
+        "INSERT INTO hr_practice_bonus_settlements (practice_id, bonus_id, reason) VALUES (2, $1, 'paid')",
+        paid_by,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_settled_practice_with_an_ineligible_assignee_records_the_ineligible_receipt(db):  # noqa: F811
+    # The receipt's own CHECK wants an ineligible receipt without an amount: ineligibility is judged before 0.
+    await settle_practice_2(db)
+    await db.execute("UPDATE practices SET status='completed' WHERE id=2")
+    await db.execute(
+        "INSERT INTO team_members(id,email,role,active) VALUES('excluded','excluded@example.invalid','consultant',TRUE)"
+    )
+    await db.execute(
+        """INSERT INTO hr_employees(team_member_id, profile) VALUES('excluded', '{"on_payroll":false}')"""
+    )
+    receipt = await record_delivery_bonus(
+        db, 2, "visa_demo", "excluded@example.invalid", "service_delivered"
+    )
+    assert receipt["status"] == "settled"
+    claim = await db.fetchrow("SELECT * FROM hr_delivery_bonus_events WHERE practice_id=2")
+    assert (
+        claim["payroll_ineligible"] and claim["amount_idr"] is None and claim["ledger_id"] is None
+    )
     assert not await db.fetchval("SELECT count(*) FROM hr_bonus_ledger WHERE practice_id = 2")

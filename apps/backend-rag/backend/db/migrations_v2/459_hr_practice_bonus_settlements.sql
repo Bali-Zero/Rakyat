@@ -14,21 +14,27 @@
 -- but at 0, so it never books a ledger row; the receipt reader and the delivery desk report it as 'settled', the
 -- practice card says a manual bonus already paid the work, and HR's valuation (resolve_delivery_bonus) refuses it.
 --
+-- The ledger itself refuses a practice bonus for a settled practice, whoever writes it (trigger
+-- trg_hr_bonus_settled_practice, 384's pattern): release_command applies this file in the new image while the old
+-- machines still serve, and a failed release or a rollback runs old code after it; the old writer would book the
+-- full rate. There an upload for one of the six fails loudly instead of paying twice.
+--
 -- A settlement row is written only for a practice that has no receipt and no ledger row: a practice that already has
 -- one is HR's to decide in the bonus screen. Each row is ASSERTED against the production measurement of 2026-12-05
 -- (read-only, scripts/pg.sh): the practice exists with that service, its assignee resolves to the bonus's employee
 -- (the writer's own email match), and the bonus is that employee's manual row, paid, of that amount. A fact that
 -- differs skips its row with a NOTICE: a failing release_command would block every later deploy.
 --
--- THIS MIGRATION NEVER WAITS. The receipt writer records under the practice row lock, so the six practice rows are
+-- THE ROW LOCKS NEVER WAIT. The receipt writer records under the practice row lock, so the six practice rows are
 -- locked FOR UPDATE NOWAIT (a receipt being recorded either committed before, and its row is skipped, or the
--- migration raises 55P03), then the two bonus rows FOR SHARE NOWAIT; run_with_lock_retry retries the whole file.
+-- migration raises 55P03), then the two bonus rows FOR SHARE NOWAIT. Creating the trigger takes the ledger's
+-- table lock under the runner's short lock_timeout. run_with_lock_retry retries the whole file on 55P03.
 -- Do not add an EXCEPTION handler: it could swallow the 55P03.
 --
 -- Idempotent: a practice that is already settled is left as it is.
 --
 -- ROLLBACK, exactly: revert the code that reads the table first (it would fail on a missing table), then drop the
--- table, refused when it holds a row this migration did not write.
+-- trigger, its function and the table, refused when the table holds a row this migration did not write.
 CREATE TABLE IF NOT EXISTS hr_practice_bonus_settlements (
     practice_id integer PRIMARY KEY REFERENCES practices(id) ON DELETE RESTRICT,
     bonus_id bigint NOT NULL REFERENCES hr_bonus_ledger(id) ON DELETE RESTRICT,
@@ -37,6 +43,25 @@ CREATE TABLE IF NOT EXISTS hr_practice_bonus_settlements (
 );
 COMMENT ON TABLE hr_practice_bonus_settlements IS
     'A practice whose bonus the named ledger row already paid: its receipt records 0 and books no second bonus.';
+
+CREATE OR REPLACE FUNCTION hr_refuse_settled_practice_bonus() RETURNS trigger AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM hr_practice_bonus_settlements WHERE practice_id = NEW.practice_id) THEN
+        RAISE EXCEPTION 'A manual bonus already paid the bonus of practice %', NEW.practice_id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_hr_bonus_settled_practice'
+                   AND tgrelid = 'hr_bonus_ledger'::regclass) THEN
+        CREATE TRIGGER trg_hr_bonus_settled_practice
+            BEFORE INSERT OR UPDATE OF practice_id ON hr_bonus_ledger
+            FOR EACH ROW WHEN (NEW.practice_id IS NOT NULL)
+            EXECUTE FUNCTION hr_refuse_settled_practice_bonus();
+    END IF;
+END $$;
 
 DO $$
 DECLARE
@@ -103,12 +128,16 @@ BEGIN
 END $$;
 
 -- === ROLLBACK ===
--- The code that reads the table is reverted first. Only this migration's rows may go with the table.
+-- The code that reads the table is reverted first. Only this migration's rows may go with the table; the trigger and
+-- its function go first, or every practice bonus would fail on the missing table.
 DO $$
 BEGIN
-    IF to_regclass('hr_practice_bonus_settlements') IS NULL THEN RETURN; END IF;
-    IF EXISTS (SELECT 1 FROM hr_practice_bonus_settlements WHERE reason NOT LIKE '%recorded by migration 459 (owner 2026-12-05)') THEN
-        RAISE EXCEPTION 'hr_practice_bonus_settlements holds rows migration 459 did not write: roll forward instead';
+    IF to_regclass('hr_practice_bonus_settlements') IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM hr_practice_bonus_settlements WHERE reason NOT LIKE '%recorded by migration 459 (owner 2026-12-05)') THEN
+            RAISE EXCEPTION 'hr_practice_bonus_settlements holds rows migration 459 did not write: roll forward instead';
+        END IF;
     END IF;
-    DROP TABLE hr_practice_bonus_settlements;
+    DROP TRIGGER IF EXISTS trg_hr_bonus_settled_practice ON hr_bonus_ledger;
+    DROP FUNCTION IF EXISTS hr_refuse_settled_practice_bonus();
+    DROP TABLE IF EXISTS hr_practice_bonus_settlements;
 END $$;

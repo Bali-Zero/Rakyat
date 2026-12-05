@@ -393,10 +393,11 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
     )
     next_case = await conn.fetchrow(
         """SELECT p.id AS practice_id, pt.name AS service, rate.amount_idr,
-                  event.practice_id IS NOT NULL AS already_earned,
+                  event.practice_id IS NOT NULL AS already_earned, s.practice_id IS NOT NULL AS settled,
                   COALESCE(hr_practice_paid_below(p.id, rate.forfeit_below_idr), FALSE) AS forfeits
            FROM practices p JOIN practice_types pt ON pt.id=p.practice_type_id
            LEFT JOIN hr_delivery_bonus_events event ON event.practice_id=p.id
+           LEFT JOIN hr_practice_bonus_settlements s ON s.practice_id=p.id
            LEFT JOIN hr_bonus_rates rate ON rate.practice_type_code=pt.code AND rate.is_active
                 AND rate.effective_from<=$2 AND (rate.effective_to IS NULL OR rate.effective_to>=$2)
            WHERE lower(trim(p.assigned_to))=lower(trim($1)) AND p.status='on_process'
