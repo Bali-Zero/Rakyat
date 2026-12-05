@@ -566,21 +566,31 @@ export function OutgoingsView() {
               Showing the newest {data.items.length} of {shownCount}.
             </p>
           )}
-          <div className="overflow-x-auto rounded-lg border border-[var(--bz-border)]">
-            <table className="w-full text-sm">
-              <thead className="bg-[var(--bz-surface-2)] text-left text-xs uppercase text-[var(--bz-text-2)]">
-                <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">What</th>
-                  <th className="px-3 py-2">Paid to</th>
-                  <th className="px-3 py-2">Detail</th>
-                  <th className="px-3 py-2 text-right">Amount</th>
-                  <th className="px-3 py-2">
+          {/* Below 640 px each payment is a block of its own: what it is and how much, then
+              when, to whom, what the bank wrote and the action. Every class added for that
+              starts with max-sm:, so from 640 px it is the table it was. The roles are written
+              out for the browsers that stop reading a table as one when its display changes.
+              `relative` keeps the hidden label of the last column inside this box where the
+              table is wider than the box: outside it, that label made the whole page wider
+              than the screen. */}
+          <div className="relative overflow-x-auto rounded-lg border border-[var(--bz-border)]">
+            <table role="table" className="w-full text-sm max-sm:block">
+              <thead
+                role="rowgroup"
+                className="bg-[var(--bz-surface-2)] text-left text-xs uppercase text-[var(--bz-text-2)] max-sm:sr-only"
+              >
+                <tr role="row">
+                  <th role="columnheader" className="px-3 py-2">Date</th>
+                  <th role="columnheader" className="px-3 py-2">What</th>
+                  <th role="columnheader" className="px-3 py-2">Paid to</th>
+                  <th role="columnheader" className="px-3 py-2">Detail</th>
+                  <th role="columnheader" className="px-3 py-2 text-right">Amount</th>
+                  <th role="columnheader" className="px-3 py-2">
                     <span className="sr-only">Action</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="max-sm:block">
                 {rows.map((i) => {
                   const followsTransfer =
                     i.kind === "transfer_fee" && i.fee_of_txn_id !== null;
@@ -591,13 +601,20 @@ export function OutgoingsView() {
                   return (
                     <tr
                       key={i.id}
+                      role="row"
                       data-testid={`outgoing-${i.id}`}
-                      className="border-t border-[var(--bz-border)]"
+                      className="border-t border-[var(--bz-border)] max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-0.5 max-sm:px-3 max-sm:py-2.5 max-sm:first:border-t-0"
                     >
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)]">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)] max-sm:order-3 max-sm:col-span-2 max-sm:block max-sm:p-0 max-sm:text-xs"
+                      >
                         {ccShort(i.txn_date)} {timeOf(i.posted_at)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-medium">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 font-medium max-sm:order-1 max-sm:block max-sm:min-w-0 max-sm:whitespace-normal max-sm:p-0"
+                      >
                         {i.reading.label}
                         {(i.reading.code_debits ?? 0) > 1 && (
                           <span
@@ -608,17 +625,35 @@ export function OutgoingsView() {
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2">{i.reading.payee || "—"}</td>
-                      <td className="px-3 py-2 text-[var(--bz-text-2)]">
+                      <td
+                        role="cell"
+                        className={`px-3 py-2 ${
+                          i.reading.payee
+                            ? "max-sm:order-4 max-sm:col-span-2 max-sm:block max-sm:p-0 max-sm:before:text-[var(--bz-text-2)] max-sm:before:content-['Paid_to_']"
+                            : "max-sm:sr-only"
+                        }`}
+                      >
+                        {i.reading.payee || "—"}
+                      </td>
+                      <td
+                        role="cell"
+                        className="px-3 py-2 text-[var(--bz-text-2)] max-sm:order-5 max-sm:col-span-2 max-sm:block max-sm:break-words max-sm:p-0"
+                      >
                         {i.reading.detail}
                         {i.state === "justified" && (
                           <JustificationBlock item={i} />
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 text-right tabular-nums max-sm:order-2 max-sm:block max-sm:p-0"
+                      >
                         <Money value={i.amount_idr} />
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 max-sm:order-6 max-sm:col-span-2 max-sm:block max-sm:whitespace-normal max-sm:p-0 max-sm:pt-1"
+                      >
                         {i.state === "to_justify" && !followsTransfer && (
                           <button
                             type="button"
@@ -627,7 +662,7 @@ export function OutgoingsView() {
                               dismissUndoToasts();
                               setJustifying(i);
                             }}
-                            className="text-xs font-semibold underline underline-offset-4"
+                            className="text-xs font-semibold underline underline-offset-4 max-sm:py-2"
                           >
                             Justify
                           </button>
@@ -643,7 +678,7 @@ export function OutgoingsView() {
                             data-testid={`undo-${i.id}`}
                             disabled={undoing}
                             onClick={() => void undo(i.id)}
-                            className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50"
+                            className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50 max-sm:py-2"
                           >
                             Undo
                           </button>
