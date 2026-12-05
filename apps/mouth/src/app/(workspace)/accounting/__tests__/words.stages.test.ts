@@ -8,21 +8,19 @@ import {
 } from "../_components/accountingMessages";
 
 /**
- * What a confirmation does to a case is said in her words: the case starts, or does not start.
+ * What a confirmation does to a case is said in her words: the case starts, or keeps waiting.
  * The names of the stages of the case board ("Sending Invoice", "On Process" and the others) are
  * the team's pipeline words; she does not need them to decide. This reads the source of every
- * screen of the route (page, error, loading and the components) and fails on a stage name in a
+ * screen file of the route, at any depth, its tests left out, and fails on a stage name in a
  * sentence; comments may still name a stage.
  */
 const ROOT = join(process.cwd(), "src/app/(workspace)/accounting");
-const SCREENS = [
-  ...readdirSync(ROOT)
-    .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => join(ROOT, name)),
-  ...readdirSync(join(ROOT, "_components"))
-    .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => join(ROOT, "_components", name)),
-];
+const SCREENS = (readdirSync(ROOT, { recursive: true }) as string[])
+  .filter(
+    (name) =>
+      /\.tsx?$/.test(name) && !name.split(/[\\/]/).includes("__tests__"),
+  )
+  .map((name) => join(ROOT, name));
 
 const withoutComments = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
@@ -36,10 +34,10 @@ const named = (source: string) =>
   );
 
 describe("the accounting screens say what happens to a case without its stage name", () => {
-  it("the two case notes say starts or does not start", () => {
+  it("the two case notes say starts or keeps waiting", () => {
     expect(CASE_STARTS_NOTE).toBe("A case waiting for this payment starts.");
     expect(CASE_STAYS_NOTE).toBe(
-      "A case waiting for this payment does not start: to start it, choose Yes, which sends the emails.",
+      "A case waiting for this payment keeps waiting: to start it, choose Yes, which sends the emails.",
     );
   });
 
@@ -48,6 +46,8 @@ describe("the accounting screens say what happens to a case without its stage na
     for (const file of ["page.tsx", "error.tsx", "loading.tsx"]) {
       expect(SCREENS).toContain(join(ROOT, file));
     }
+    expect(SCREENS).toContain(join(ROOT, "_components", "PaymentReview.tsx"));
+    expect(SCREENS.filter((path) => path.includes("__tests__"))).toEqual([]);
     const found = SCREENS.flatMap((path) =>
       named(readFileSync(path, "utf8")).map(
         (words) => `${path.slice(ROOT.length + 1)}: ${words}`,
