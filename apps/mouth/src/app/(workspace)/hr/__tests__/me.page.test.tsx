@@ -676,7 +676,7 @@ describe("My HR page (/hr/me)", () => {
     expect(screen.getByText(/No HR record is linked/)).toBeInTheDocument();
   });
 
-  it("shows a legacy paper as exactly 'On file — not yet in DOKUMEN KARYAWAN', no link, no value", async () => {
+  it("shows a legacy paper as exactly 'On file — not yet in the HR folder', no link, no value", async () => {
     const base = overview("A");
     const legacy: MyHrOverview = {
       ...base,
@@ -691,7 +691,7 @@ describe("My HR page (/hr/me)", () => {
     await loaded("A", legacy);
     fireEvent.click(screen.getByRole("button", { name: /^Me/ }));
     expect(
-      screen.getByText("ID card (KTP) · On file — not yet in DOKUMEN KARYAWAN"),
+      screen.getByText("ID card (KTP) · On file — not yet in the HR folder"),
     ).toBeInTheDocument();
     expect(document.querySelector('a[href*="drive.google.com"]')).toBeNull();
   });

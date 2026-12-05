@@ -1092,6 +1092,20 @@ class ServiceAccountDriveService:
         logger.info("Replaced Drive file content %s (%s bytes)", file_id, len(file_content))
         return updated
 
+    async def set_app_properties(
+        self, file_id: str, props: dict[str, str | None]
+    ) -> dict[str, Any]:
+        """files.update of appProperties only: each key set, a None value DELETES that key (Drive
+        v3 clears null entries). Nothing else of the file changes. Caller: the HR person folder
+        tagging job (backend/scripts/tag_hr_person_folders.py)."""
+        request = self.service.files().update(
+            fileId=file_id,
+            body={"appProperties": dict(props)},
+            fields="id, appProperties",
+            supportsAllDrives=True,
+        )
+        return await asyncio.to_thread(request.execute)
+
     async def trash_file(self, file_id: str) -> None:
         """Move one file to the Drive trash (recoverable). Never a permanent delete."""
         request = self.service.files().update(

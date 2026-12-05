@@ -147,7 +147,7 @@ export const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
-export const UNVERIFIED = "On file — not yet in DOKUMEN KARYAWAN";
+export const UNVERIFIED = "On file — not yet in the HR folder";
 export const driveUrl = (id: string | null | undefined) =>
   id && /^[A-Za-z0-9_-]{10,200}$/.test(id)
     ? `https://drive.google.com/file/d/${id}/view`
