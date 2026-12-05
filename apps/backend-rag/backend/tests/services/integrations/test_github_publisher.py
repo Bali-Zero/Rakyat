@@ -673,3 +673,154 @@ def test_default_settings_target_bali_zero_rakyat(monkeypatch):
     cfg = Settings(_env_file=None)
     assert cfg.github_owner == "Bali-Zero"
     assert cfg.github_repo == "Rakyat"
+
+
+# ---------------------------------------------------------------------------
+# A path or a branch name that goes into a URL
+# ---------------------------------------------------------------------------
+
+_PATHS_A_URL_KEEPS = [
+    "apps/mouth/src/content/articles/business/a-story.mdx",
+    "apps/mouth/src/content/homepage-layout.json",
+    "apps/mouth/public/static/news/My Cover (1).jpg",
+    "apps/mouth/public/static/news/caffè.jpg",
+    "a",
+]
+_PATHS_A_URL_REWRITES = [
+    "content/a?ref=other",
+    "content/a#b",
+    "content/%2e%2e/secrets",
+    "content/a%2Fb",
+    "content\\a",
+    "content//a",
+    "content/./a",
+    "./a",
+    "content/a/",
+    "content/a\x7f",
+]
+_BRANCHES = ["main", "auto-publish/0123456789ab", "auto-publish/news_zz.story-0a1b2c", "a"]
+_NOT_BRANCHES = [
+    "",
+    "main?x=1",
+    "main#x",
+    "main%2F..",
+    "a b",
+    "a\\b",
+    "a//b",
+    "/a",
+    "a/",
+    "a/../b",
+    "..",
+    ".a",
+    "a/.b",
+    "main\n",
+]
+_ONE_FILE = [{"path": "a.mdx", "content": "x"}]
+
+
+def _publisher_with_a_recording_client() -> GitHubPublisher:
+    pub = _make_publisher()
+    pub._client = AsyncMock()
+    pub._client.is_closed = False
+    return pub
+
+
+class TestAPathOrABranchInAUrl:
+    @pytest.mark.parametrize("path", _PATHS_A_URL_KEEPS)
+    def test_a_path_a_url_keeps_is_returned_as_it_is(self, path):
+        assert GitHubPublisher._contents_path(path) == path
+
+    def test_the_leading_slash_is_still_dropped(self):
+        assert GitHubPublisher._contents_path("/content/a.mdx") == "content/a.mdx"
+
+    @pytest.mark.parametrize("path", _PATHS_A_URL_REWRITES)
+    def test_a_path_a_url_rewrites_is_refused(self, path):
+        with pytest.raises(ValueError, match="not one URL path"):
+            GitHubPublisher._contents_path(path)
+
+    def test_the_older_refusals_keep_their_words(self):
+        with pytest.raises(ValueError, match="traversal"):
+            GitHubPublisher._contents_path("content/../a")
+        with pytest.raises(ValueError, match="control characters"):
+            GitHubPublisher._contents_path("content/a\nb")
+        with pytest.raises(ValueError, match="must not be empty"):
+            GitHubPublisher._contents_path("/")
+
+    @pytest.mark.parametrize("path", ["static/news/cover #2.jpg", "static/news/50%.jpg", "a?b.jpg"])
+    def test_a_path_of_the_tree_keeps_its_own_rule(self, path):
+        # A tree path travels in a JSON body, never in a URL.
+        assert GitHubPublisher._validate_path(path) == path
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("path", _PATHS_A_URL_REWRITES)
+    async def test_no_request_is_made_for_a_path_a_url_rewrites(self, path):
+        pub = _publisher_with_a_recording_client()
+        for call in (
+            lambda: pub.check_file_exists(path),
+            lambda: pub.get_file_content(path),
+            lambda: pub.get_file_sha(path),
+            lambda: pub.upload_file(path, "x", "msg"),
+            lambda: pub.create_commit_with_files(_ONE_FILE, "msg", must_not_exist_paths=[path]),
+            lambda: pub.create_commit_with_files(
+                _ONE_FILE, "msg", json_object_updates={path: {"k": "v"}}
+            ),
+        ):
+            with pytest.raises(ValueError, match="not one URL path"):
+                await call()
+        assert pub._client.mock_calls == []
+
+    @pytest.mark.asyncio
+    async def test_a_path_with_a_space_is_still_asked_for(self):
+        pub = _publisher_with_a_recording_client()
+        pub._client.get.return_value = MagicMock(status_code=200)
+        assert await pub.check_file_exists("static/news/My Cover.jpg") is True
+        url = pub._client.get.await_args.args[0]
+        assert url.endswith("/contents/static/news/My Cover.jpg")
+
+    @pytest.mark.parametrize("branch", _BRANCHES)
+    def test_a_branch_name_is_returned_as_it_is(self, branch):
+        assert GitHubPublisher._branch_name(branch) == branch
+
+    @pytest.mark.parametrize("branch", _NOT_BRANCHES)
+    def test_what_is_not_a_branch_name_is_refused(self, branch):
+        with pytest.raises(ValueError, match="Invalid branch name"):
+            GitHubPublisher._branch_name(branch)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("branch", _NOT_BRANCHES)
+    async def test_no_request_is_made_for_what_is_not_a_branch_name(self, branch):
+        pub = _publisher_with_a_recording_client()
+        with pytest.raises(ValueError, match="Invalid branch name"):
+            await pub._get_branch_commit_sha(branch)
+        with pytest.raises(ValueError, match="Invalid branch name"):
+            await pub.create_commit_with_files(_ONE_FILE, "msg", branch=branch)
+        assert pub._client.mock_calls == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "key", ["news_zz_story", "a/../../b", "x?y#z%2F", " spaced key ", ".hidden", "k" * 128]
+    )
+    async def test_the_branch_made_from_a_key_is_a_branch_name(self, key):
+        pub = _make_publisher()
+        pub._resume_publication_pull_request = AsyncMock(return_value={"success": True})
+        await pub.create_commit_with_files(
+            _ONE_FILE, "msg", pull_request=True, idempotency_key=key
+        )
+        head = pub._resume_publication_pull_request.await_args.kwargs["head_branch"]
+        assert GitHubPublisher._branch_name(head) == head
+
+    def test_every_checked_value_is_the_one_the_address_is_built_from(self):
+        """A check whose result is dropped, or kept under another name, still
+        refuses, but the URL is then built from the caller's string."""
+        import inspect
+        import re
+
+        from backend.services.integrations import github_publisher
+
+        src = inspect.getsource(github_publisher)
+        assert len(re.findall(r"\bpath = self\._contents_path\(path\)", src)) == 4
+        assert len(re.findall(r"\bbranch = self\._branch_name\(branch\)", src)) == 2
+        assert src.count("_contents_path(") == 7  # six calls and the definition
+        assert src.count("_branch_name(") == 3  # two calls and the definition
+        # The files of the tree are the only paths left on the older rule.
+        assert src.count("self._validate_path(") == 1

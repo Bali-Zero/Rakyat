@@ -39,6 +39,18 @@ from backend.app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# A repository path that still names that path once it stands in a URL: segments
+# separated by "/", none of them empty, "." or "..", and no character that ends
+# the path of a URL ("?", "#"), escapes one ("%") or may be read as a separator
+# (a backslash). A space or an accent is fine: the HTTP client encodes it.
+_URL_SEGMENT = r"(?!\.{1,2}(?:/|\Z))[^/?#%\\\x00-\x1f\x7f]+"
+_URL_PATH_RE = re.compile(rf"^{_URL_SEGMENT}(?:/{_URL_SEGMENT})*\Z")
+
+# A branch this publisher reads or writes ("main", "auto-publish/<key>-<digest>"):
+# segments of URL-safe characters, none of them starting with a dot.
+_BRANCH_SEGMENT = r"[A-Za-z0-9_-][A-Za-z0-9._-]*"
+_BRANCH_NAME_RE = re.compile(rf"^{_BRANCH_SEGMENT}(?:/{_BRANCH_SEGMENT})*\Z")
+
 
 class GitHubPublisherError(Exception):
     """Custom exception for GitHub Publisher errors"""
@@ -125,8 +137,10 @@ class GitHubPublisher:
             The original path, stripped of any leading slash.
 
         Raises:
-            ValueError: If the path contains traversal sequences or invalid
-                characters that could be exploited in the GitHub API URL.
+            ValueError: If the path contains traversal sequences or control
+                characters. This is the rule for a path of the git tree, which
+                travels in a JSON body; a path that goes into a URL takes
+                _contents_path.
         """
         # Strip accidental leading slash
         normalized = path.lstrip("/")
@@ -144,6 +158,34 @@ class GitHubPublisher:
 
         return normalized
 
+    @staticmethod
+    def _contents_path(path: str) -> str:
+        """
+        Validate a repository path that goes into the URL of a contents request.
+
+        On top of _validate_path: with "?", "#", "%", a backslash or an empty or
+        "." segment in it, the request would reach something other than that file.
+
+        Raises:
+            ValueError: If the path does not stay one path inside a URL.
+        """
+        path = GitHubPublisher._validate_path(path)
+        if not _URL_PATH_RE.match(path):
+            raise ValueError(f"Invalid repository path (not one URL path): {path!r}")
+        return path
+
+    @staticmethod
+    def _branch_name(branch: str) -> str:
+        """
+        Validate a branch name that goes into the URL of a ref request.
+
+        Raises:
+            ValueError: If the name is not one this publisher reads or writes.
+        """
+        if not _BRANCH_NAME_RE.match(branch):
+            raise ValueError(f"Invalid branch name: {branch!r}")
+        return branch
+
     async def check_file_exists(self, path: str, branch: str = "main") -> bool:
         """
         Check if a file exists in the repository.
@@ -158,7 +200,7 @@ class GitHubPublisher:
         if not self.is_configured:
             raise GitHubPublisherError("GitHub API not configured")
 
-        path = self._validate_path(path)
+        path = self._contents_path(path)
         url = f"{self.BASE_URL}/repos/{self.owner}/{self.repo}/contents/{path}"
         params = {"ref": branch}
 
@@ -182,7 +224,7 @@ class GitHubPublisher:
         if not self.is_configured:
             raise GitHubPublisherError("GitHub API not configured")
 
-        path = self._validate_path(path)
+        path = self._contents_path(path)
         url = f"{self.BASE_URL}/repos/{self.owner}/{self.repo}/contents/{path}"
         response = await self._get_client().get(
             url,
@@ -219,7 +261,7 @@ class GitHubPublisher:
         if not self.is_configured:
             raise GitHubPublisherError("GitHub API not configured")
 
-        path = self._validate_path(path)
+        path = self._contents_path(path)
         url = f"{self.BASE_URL}/repos/{self.owner}/{self.repo}/contents/{path}"
         params = {"ref": branch}
 
@@ -263,7 +305,7 @@ class GitHubPublisher:
         if not self.is_configured:
             raise GitHubPublisherError("GitHub API not configured")
 
-        path = self._validate_path(path)
+        path = self._contents_path(path)
         start_time = time.time()
         url = f"{self.BASE_URL}/repos/{self.owner}/{self.repo}/contents/{path}"
 
@@ -461,6 +503,7 @@ class GitHubPublisher:
     async def _get_branch_commit_sha(self, branch: str) -> str | None:
         """Return the current commit for a branch, or ``None`` when absent."""
 
+        branch = self._branch_name(branch)
         response = await self._get_client().get(
             f"{self.BASE_URL}/repos/{self.owner}/{self.repo}/git/ref/heads/{branch}",
             headers=self._get_headers(),
@@ -728,14 +771,15 @@ class GitHubPublisher:
         if not self.is_configured:
             raise GitHubPublisherError("GitHub API not configured")
 
-        # Validate all paths up front before touching the GitHub API.
+        # Validate the branch and all paths up front before touching the GitHub API.
+        branch = self._branch_name(branch)
         for file_info in files:
             file_info["path"] = self._validate_path(file_info["path"])
         absent_paths = [
-            self._validate_path(path) for path in (must_not_exist_paths or [])
+            self._contents_path(path) for path in (must_not_exist_paths or [])
         ]
         normalized_json_updates = {
-            self._validate_path(path): updates
+            self._contents_path(path): updates
             for path, updates in (json_object_updates or {}).items()
         }
         if any(not isinstance(updates, dict) for updates in normalized_json_updates.values()):
