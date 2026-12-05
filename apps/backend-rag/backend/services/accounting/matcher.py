@@ -276,9 +276,12 @@ _CIMB_MARK = re.compile(r"\bBFS\s+FR\b", re.I)
 # "<channel> TRF FR <NAME> <account> <bank> ...": ATM Prima, ATM Bersama, OCTO Mobile, BizChannel
 # and the API channel write the same field right after their opening word, and only there: a "TRF FR"
 # later on the line is the sender's note. Measured 2026-12-06 on production lines (read-only,
-# counts only): 57 lines hold "TRF FR", every one right after one of these five openings.
-_TRF_FR_CHANNELS = r"(?i:ATM\s+Prima|AtmBersama|OCTOmobile|BizChannel|API)"
-_ATM_PRIMA = re.compile(r"^" + _TRF_FR_CHANNELS + r"\s+TRF FR\s+" + _NAME + r"\s+\d{8,}\b")
+# counts only): 57 lines hold "TRF FR", every one right after one of these five openings, written
+# "ATM Prima", "AtmBersama", "OCTOmobile", "BizChannel" and "API". The channel words are read in any
+# case and with or without the space inside them, after any leading space, so a variant of an
+# opening keeps its payer rather than falling to the whole-line score.
+_TRF_FR_CHANNELS = r"(?i:ATM\s*Prima|ATM\s*Bersama|OCTO\s*Mobile|Biz\s*Channel|API)"
+_ATM_PRIMA = re.compile(r"^\s*" + _TRF_FR_CHANNELS + r"\s+TRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The
 # widths measured 2026-12-04 on production incoming lines (read-only, counts only): CIMB BI-FAST
 # 14, Permata "TRF DARI .. ATM" 16, ATM Prima 20, Bank Mandiri interbank 31; the other shapes
@@ -291,8 +294,8 @@ _PAYER_PATTERNS = (
     *_PERMATA_PATTERNS,
     _ATM_PRIMA,
     # SKN and SWIFT open their line with their own words; the same words later on are a note.
-    re.compile(r"^INCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
-    re.compile(r"^INCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
+    re.compile(r"^\s*INCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
+    re.compile(r"^\s*INCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Limit bank-pattern backtracking for inbox display and payer history.

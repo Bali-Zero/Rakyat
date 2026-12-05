@@ -159,7 +159,7 @@ BOTH_BANKS = [
         (SKN, "MARIO ROSSINELLI"),
         (SWIFT, "MARIO ROSSINELLI"),
         ("AtmBersama TRF FR 9999999999999999 BRI", ""),
-        ("API TRF FR 803777000900 API_TXN ref", ""),
+        ("API TRF FR 800000000017 API_TXN ref", ""),
         ("", ""),
         (MANDIRI, "MARIO ROSSINELLI"),
         (
@@ -175,8 +175,16 @@ BOTH_BANKS = [
         ("AtmBersama  TRF FR ANA SARI 9999999999999999    BANK DEMO", "ANA SARI"),
         ("OCTOmobile TRF FR ANA SARI 999999999999 BANK DEMO", "ANA SARI"),
         ("BizChannel TRF FR ANA SARI 9999999999999999 BANK DEMO", "ANA SARI"),
+        # A variant of an opening (a leading space, a space inside the channel word) keeps its payer.
+        (" ATM Prima TRF FR ANA SARI 12345678 note LUMO NIVARI", "ANA SARI"),
+        ("ATM Bersama TRF FR ANA SARI 9999999999999999 BANK DEMO", "ANA SARI"),
+        ("OCTO Mobile TRF FR ANA SARI 999999999999 BANK DEMO", "ANA SARI"),
+        ("Biz Channel TRF FR ANA SARI 9999999999999999 BANK DEMO", "ANA SARI"),
+        ("atm prima TRF FR ANA SARI 12345678 BANK DEMO", "ANA SARI"),
+        ("  INCOMING SKN NISPIDJA/AP. 1/ANA SARI K012345678901 /PURP/x", "ANA SARI"),
+        (" INCOMING SWIFT 2026111300000017 ANA SARI /ROC/x", "ANA SARI"),
         # A note that types a bank's field later on a line is never read as its payer.
-        ("API TRF FR 803777000900 note TRF FR LUMO NIVARI 12345678", ""),
+        ("API TRF FR 800000000017 note TRF FR LUMO NIVARI 12345678", ""),
         ("ATMB trf note ATM Prima TRF FR LUMO NIVARI 12345678", ""),
         ("X TRF FR LUMO NIVARI 12345678", ""),
         ("PRMA CR Transf note INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K012345678901 /PURP", ""),
