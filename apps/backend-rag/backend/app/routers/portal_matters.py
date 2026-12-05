@@ -10,12 +10,15 @@ from a verified empty matter list so the client can present a truthful retry.
 
 Matter shape matches @balizero/core MatterCardProps:
   { id, title, type, progress, pending_docs, next_deadline, next_step }
+plus `filing`: while an On Process practice waits for the authority's answer, the day it was filed
+and the day the answer usually comes by (V4c); `null` otherwise.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from typing import Any
 
 import asyncpg
@@ -25,6 +28,7 @@ from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
+from backend.services.crm.practice_state_machine import normalize_state
 
 logger = get_logger(__name__)
 
@@ -79,6 +83,45 @@ _NEXT_STEP_COPY = {
     "completed": "Completed",
 }
 
+# The statements of the two routes, module-level constants so the PostgreSQL test runs the very
+# text the routes send. The LEFT JOIN reads the practice's filing that waits for the authority's
+# answer: at most one per practice (a partial unique index of migration 459), so it cannot double
+# a matter. Only its two days are read; its reference, follow-ups and recorders stay with staff.
+_MATTER_FROM = """
+    SELECT p.id,
+           pt.name AS title,
+           pt.category,
+           p.status,
+           p.missing_documents,
+           p.expiry_date,
+           p.updated_at,
+           f.filed_on AS filing_filed_on,
+           f.expected_by AS filing_expected_by
+    FROM practices p
+    JOIN practice_types pt ON pt.id = p.practice_type_id
+    LEFT JOIN practice_filings f ON f.practice_id = p.id AND f.answer IS NULL
+"""
+MATTERS_SQL = (
+    _MATTER_FROM
+    + """
+    WHERE p.client_id = $1
+      AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+      AND p.status NOT IN ('cancelled', 'rejected')
+    ORDER BY p.updated_at DESC NULLS LAST
+"""
+)
+MATTER_SQL = (
+    _MATTER_FROM
+    + """
+    WHERE p.id = $1
+      AND p.client_id = $2
+      AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+      AND p.status NOT IN ('cancelled', 'rejected')
+"""
+)
+
+_FILED_NEXT_STEP = "Wait for the authority's answer"
+
 _URL_RE = re.compile(r"(?:https?://|www\.|(?:drive|docs)\.google\.com/)\S+", re.IGNORECASE)
 _RAW_EVIDENCE_RE = re.compile(
     r"\b(?:[A-Za-z0-9_-]{24,}|drive\.google|docs\.google|"
@@ -101,6 +144,23 @@ def _empty_client_safe_intelligence() -> dict[str, Any]:
     }
 
 
+def _day(day: date) -> str:
+    return f"{day.day} {day:%b %Y}"
+
+
+def _filing(row: asyncpg.Record) -> dict[str, Any] | None:
+    """The filing the client sees: only while the practice is On Process and a filing waits for
+    the authority's answer, and only its two days."""
+    filed_on = row.get("filing_filed_on")
+    if filed_on is None or normalize_state(row["status"] or "") != "on_process":
+        return None
+    expected = row.get("filing_expected_by")
+    return {
+        "filed_on": filed_on.isoformat(),
+        "expected_by": expected.isoformat() if expected else None,
+    }
+
+
 def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
     category = (row["category"] or "").lower()
     matter_type = _CATEGORY_TO_MATTER_TYPE.get(category, "other")
@@ -116,6 +176,7 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
         elif isinstance(missing, list):
             pending = [str(s) for s in missing]
 
+    filing = _filing(row)
     return {
         "id": row["id"],
         "title": row["title"],
@@ -124,7 +185,10 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
         "progress": _STATUS_TO_PROGRESS.get(status, 50),
         "pending_docs": pending,
         "next_deadline": row["expiry_date"].isoformat() if row["expiry_date"] else None,
-        "next_step": _NEXT_STEP_COPY.get(status, "Wait for the next update"),
+        "next_step": (
+            _FILED_NEXT_STEP if filing else _NEXT_STEP_COPY.get(status, "Wait for the next update")
+        ),
+        "filing": filing,
     }
 
 
@@ -140,11 +204,16 @@ def _shape_matter_detail(row: asyncpg.Record, wording: str | None = None) -> dic
     )
     if status == "completed" and wording == PARTIAL:
         description = _PARTIAL_COMPLETE
+    filing = matter["filing"]
+    if filing:
+        description = f"Submitted to the authority on {_day(row['filing_filed_on'])}."
+        if row["filing_expected_by"]:
+            description += f" An answer usually comes by {_day(row['filing_expected_by'])}."
     return {
         **matter,
         "status_label": status_label,
         "description": description,
-        "next_step": _NEXT_STEP_COPY.get(status, "Wait for the next update"),
+        "next_step": matter["next_step"],
         "approved_intelligence": _empty_client_safe_intelligence(),
     }
 
@@ -310,24 +379,7 @@ async def list_matters(
     client_id = client["client_id"]
     try:
         async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT p.id,
-                       pt.name AS title,
-                       pt.category,
-                       p.status,
-                       p.missing_documents,
-                       p.expiry_date,
-                       p.updated_at
-                FROM practices p
-                JOIN practice_types pt ON pt.id = p.practice_type_id
-                WHERE p.client_id = $1
-                  AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-                  AND p.status NOT IN ('cancelled', 'rejected')
-                ORDER BY p.updated_at DESC NULLS LAST
-                """,
-                client_id,
-            )
+            rows = await conn.fetch(MATTERS_SQL, client_id)
     except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
         logger.error("matters list fetch failed", exc_info=True)
         raise HTTPException(
@@ -347,25 +399,7 @@ async def get_matter_detail(
     client_id = client["client_id"]
     try:
         async with pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT p.id,
-                       pt.name AS title,
-                       pt.category,
-                       p.status,
-                       p.missing_documents,
-                       p.expiry_date,
-                       p.updated_at
-                FROM practices p
-                JOIN practice_types pt ON pt.id = p.practice_type_id
-                WHERE p.id = $1
-                  AND p.client_id = $2
-                  AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-                  AND p.status NOT IN ('cancelled', 'rejected')
-                """,
-                matter_id,
-                client_id,
-            )
+            row = await conn.fetchrow(MATTER_SQL, matter_id, client_id)
 
             if row is None:
                 raise HTTPException(status_code=404, detail="Matter not found")

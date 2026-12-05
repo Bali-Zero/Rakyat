@@ -978,6 +978,46 @@ function CandidateCard({
   );
 }
 
+function referralPreparation(facts: OracleFacts): I18nKey {
+  switch (facts.category) {
+    case "business":
+      return "outcome.prepare_business_activity";
+    case "invest":
+      return "outcome.prepare_investment";
+    case "diaspora":
+      return "outcome.prepare_diaspora";
+    default:
+      return "outcome.prepare_activity";
+  }
+}
+
+function bridgingAnswer(
+  check: ReturnType<typeof transitionalPermitCheck>,
+  facts: OracleFacts,
+) {
+  switch (check) {
+    case "bridge.check_location":
+      if (facts.in_indonesia !== "yes") return "in_indonesia";
+      if (facts.wants_onshore_conversion !== "yes")
+        return "wants_onshore_conversion";
+      return "application_channel";
+    case "bridge.check_origin":
+      if (facts.holds_stay_permit === "yes") return "stay_permit_code";
+      if (facts.holds_stay_permit === "no") return "current_status_code";
+      return "holds_stay_permit";
+    case "bridge.check_expiry":
+      return "permit_expiry";
+    case "bridge.check_receipt":
+      return "bridge_filing_receipt";
+    case "bridge.check_duration":
+      return "stay_days";
+    case "bridge.check_destination":
+      return "bridge_destination";
+    case null:
+      return null;
+  }
+}
+
 export function OutcomeSheet({
   language,
   outcome,
@@ -997,6 +1037,11 @@ export function OutcomeSheet({
             : new Date(),
         )
       : null;
+  const bridgeQuestion = bridgingAnswer(bridgeCheck, facts);
+  const channelConflict =
+    bridgeQuestion === "application_channel" &&
+    facts.application_channel === "ONSHORE_CONVERSION";
+  const noPathWithoutAlternative = isNoPathWithoutDoors(outcome);
   // Collapse repeated fallback copy only in this view. The adapter retains
   // every missing fact code for SHADOW parity; each editable row stays distinct.
   const fallbackMessages = new Set<string>();
@@ -1082,6 +1127,58 @@ export function OutcomeSheet({
     });
   };
 
+  const bridgeGuidance = facts.category === "other" &&
+    facts.other_purpose === "permit_transition" && (
+      <section
+        aria-label={translate(
+          language,
+          "q.other_purpose.opt.permit_transition",
+        )}
+      >
+        {bridgeCheck && (
+          <p>
+            {translate(
+              language,
+              channelConflict ? "bridge.channel_conflict" : bridgeCheck,
+            )}
+          </p>
+        )}
+        {noPathWithoutAlternative &&
+          bridgeQuestion &&
+          facts[bridgeQuestion] !== undefined &&
+          onEditMissingInput && (
+            <button
+              type="button"
+              className="oracle-confirmation__edit"
+              onClick={() => onEditMissingInput(bridgeQuestion)}
+            >
+              {translate(language, "outcome.review_named_answer", {
+                question: translate(
+                  language,
+                  questionPromptI18nKey(
+                    QUESTIONS[bridgeQuestion],
+                    facts,
+                  ) as I18nKey,
+                ),
+              })}
+            </button>
+          )}
+        <p>{translate(language, "bridge.documents")}</p>
+        <ul className="oracle-source-list">
+          <li>
+            <a
+              href="https://depok.imigrasi.go.id/direktorat-jenderal-imigrasi-berlakukan-bridging-visa/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {translate(language, "bridge.source")}{" "}
+              <ExternalLink aria-hidden="true" size={14} />
+            </a>
+          </li>
+        </ul>
+      </section>
+    );
+
   // F1 fix (ORACLE-PROD-20260927 delta, gate finding 1): a closed
   // `<details>` hides its content through the browser's own UA "details
   // content" slot, not through each child's `display` — the print CSS
@@ -1159,6 +1256,102 @@ export function OutcomeSheet({
             </div>
           </section>
         )}
+
+      {outcome.state === "NO_SUPPORTED_PATH" && (
+        <section>
+          {noPathWithoutAlternative && bridgeGuidance}
+          {noPathWithoutAlternative && social && (
+            <SocialActivityReview language={language} check={social} />
+          )}
+          {noPathWithoutAlternative &&
+            !bridgeGuidance &&
+            !social &&
+            outcome.noPathReasons.some(
+              (reason) => reason.code === "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH",
+            ) && <p>{translate(language, referralPreparation(facts))}</p>}
+          {!noPathWithoutAlternative && (
+            <p>{translate(language, "outcome.no_path_body")}</p>
+          )}
+          {/* ENDING-ROUND E5 (extended): `noPathReasons` is built by the SAME
+              `reason()`/`reasonMessage()` pipeline as a candidate's support
+              reasons (engine-adapter.ts) and falls back to the identical raw
+              "Verified reason: CODE" text for an unmapped code — verified on
+              screen (a live NO_SUPPORTED_PATH render showed "Verified
+              reason: NO_SUPPORTED_PATH"). Same filter, same reason. */}
+          <ReasonList
+            language={language}
+            reasons={outcome.noPathReasons}
+            causeFacts={facts}
+            onEditMissingInput={onEditMissingInput}
+            variant="no_path"
+          />
+          {social && !noPathWithoutAlternative && (
+            <SocialActivityReview language={language} check={social} />
+          )}
+          {outcome.alternatives.length > 0 && (
+            <>
+              <h2 className="oracle-outcome__section-title">
+                {translate(language, "outcome.alternatives_title")}
+              </h2>
+              <p>{translate(language, "outcome.alternatives_intro")}</p>
+              <ul className="oracle-action-list oracle-no-print">
+                {outcome.alternatives.map((alternative) => {
+                  // The product code is the headline when the door names one:
+                  // "Tourist Visit Visa (C1)" is the answer a dead end owes
+                  // the visitor, and the tile name alone never was.
+                  const title = alternative.productName
+                    ? localized(alternative.productName, language)
+                    : translate(
+                        language,
+                        `q.category.opt.${alternative.category}` as I18nKey,
+                      );
+                  const body = alternative.message
+                    ? localized(alternative.message, language)
+                    : undefined;
+                  const key = `${alternative.category}:${alternative.productCode ?? ""}`;
+                  // A door nothing answerable opens is a SENTENCE, never a
+                  // button: the button would restart an interview that ends
+                  // in exactly the same place.
+                  // `oracle.css` is READ-ONLY by ruling, so the two-line
+                  // shape (product name, then why that door is open) is set
+                  // inline here rather than by a new class.
+                  const lines = (
+                    <span>
+                      <strong>{title}</strong>
+                      {body && (
+                        <span
+                          style={{ display: "block", marginTop: "0.35rem" }}
+                        >
+                          {body}
+                        </span>
+                      )}
+                    </span>
+                  );
+                  if (alternative.actionable === false) {
+                    return (
+                      <li key={key} style={{ padding: "0.5rem 0" }}>
+                        {lines}
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        className="oracle-option-card"
+                        onClick={() => onSelectCategory?.(alternative.category)}
+                      >
+                        {lines}
+                        <ArrowRight aria-hidden="true" size={18} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
 
       {/* Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, R-SEQ): `notices[]`
           rendered with the verdict, never behind a disclosure glyph — one
@@ -1322,90 +1515,6 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {outcome.state === "NO_SUPPORTED_PATH" && (
-        <section>
-          <p>{translate(language, "outcome.no_path_body")}</p>
-          {/* ENDING-ROUND E5 (extended): `noPathReasons` is built by the SAME
-              `reason()`/`reasonMessage()` pipeline as a candidate's support
-              reasons (engine-adapter.ts) and falls back to the identical raw
-              "Verified reason: CODE" text for an unmapped code — verified on
-              screen (a live NO_SUPPORTED_PATH render showed "Verified
-              reason: NO_SUPPORTED_PATH"). Same filter, same reason. */}
-          <ReasonList
-            language={language}
-            reasons={outcome.noPathReasons}
-            causeFacts={facts}
-            onEditMissingInput={onEditMissingInput}
-            variant="no_path"
-          />
-          {social && (
-            <SocialActivityReview language={language} check={social} />
-          )}
-          {outcome.alternatives.length > 0 && (
-            <>
-              <h2 className="oracle-outcome__section-title">
-                {translate(language, "outcome.alternatives_title")}
-              </h2>
-              <p>{translate(language, "outcome.alternatives_intro")}</p>
-              <ul className="oracle-action-list oracle-no-print">
-                {outcome.alternatives.map((alternative) => {
-                  // The product code is the headline when the door names one:
-                  // "Tourist Visit Visa (C1)" is the answer a dead end owes
-                  // the visitor, and the tile name alone never was.
-                  const title = alternative.productName
-                    ? localized(alternative.productName, language)
-                    : translate(
-                        language,
-                        `q.category.opt.${alternative.category}` as I18nKey,
-                      );
-                  const body = alternative.message
-                    ? localized(alternative.message, language)
-                    : undefined;
-                  const key = `${alternative.category}:${alternative.productCode ?? ""}`;
-                  // A door nothing answerable opens is a SENTENCE, never a
-                  // button: the button would restart an interview that ends
-                  // in exactly the same place.
-                  // `oracle.css` is READ-ONLY by ruling, so the two-line
-                  // shape (product name, then why that door is open) is set
-                  // inline here rather than by a new class.
-                  const lines = (
-                    <span>
-                      <strong>{title}</strong>
-                      {body && (
-                        <span
-                          style={{ display: "block", marginTop: "0.35rem" }}
-                        >
-                          {body}
-                        </span>
-                      )}
-                    </span>
-                  );
-                  if (alternative.actionable === false) {
-                    return (
-                      <li key={key} style={{ padding: "0.5rem 0" }}>
-                        {lines}
-                      </li>
-                    );
-                  }
-                  return (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        className="oracle-option-card"
-                        onClick={() => onSelectCategory?.(alternative.category)}
-                      >
-                        {lines}
-                        <ArrowRight aria-hidden="true" size={18} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
       {outcome.state === "TEMPORARILY_UNAVAILABLE" && (
         <section>
           <p>{localized(outcome.outage.message, language)}</p>
@@ -1420,30 +1529,7 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {facts.category === "other" &&
-        facts.other_purpose === "permit_transition" && (
-          <section
-            aria-label={translate(
-              language,
-              "q.other_purpose.opt.permit_transition",
-            )}
-          >
-            {bridgeCheck && <p>{translate(language, bridgeCheck)}</p>}
-            <p>{translate(language, "bridge.documents")}</p>
-            <ul className="oracle-source-list">
-              <li>
-                <a
-                  href="https://depok.imigrasi.go.id/direktorat-jenderal-imigrasi-berlakukan-bridging-visa/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {translate(language, "bridge.source")}{" "}
-                  <ExternalLink aria-hidden="true" size={14} />
-                </a>
-              </li>
-            </ul>
-          </section>
-        )}
+      {!noPathWithoutAlternative && bridgeGuidance}
       <EducationDocumentReview language={language} presentation={study} />
 
       {social && outcome.state !== "NO_SUPPORTED_PATH" && (

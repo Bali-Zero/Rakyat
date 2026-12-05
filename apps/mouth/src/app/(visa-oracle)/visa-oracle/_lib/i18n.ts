@@ -769,6 +769,17 @@ const en = {
   "bridge.documents":
     "Keep your current permit, the new permit application receipt and dated proof of filing and payment for the transitional permit. Immigration issues it from within Indonesia for up to 60 days. It ends if you leave. Ask Immigration to check your dates and status before relying on it.",
   "bridge.source": "Immigration guidance for transitional stay permits",
+  "bridge.channel_conflict":
+    "You selected an ordinary change of status and then a transitional stay permit. Which procedure is shown on your filing receipt?",
+  "outcome.review_named_answer": "Review your answer: {{question}}",
+  "outcome.prepare_business_activity":
+    "To have the activity assessed, bring the invitation or agenda and explain your duties and who would pay you.",
+  "outcome.prepare_investment":
+    "Bring the offer or agreement that describes your investment. An advisor can check which route covers that type of investment.",
+  "outcome.prepare_diaspora":
+    "For a review, describe your connection to Indonesia and bring any records you already have of nationality or family ties.",
+  "outcome.prepare_activity":
+    "For a review, describe what you will do, where and for whom. Bring any invitation or itinerary you already have.",
   "bridge.check_location":
     "Check the application channel with Immigration. A transitional stay permit is available only from within Indonesia.",
   "bridge.check_origin":
@@ -1023,7 +1034,7 @@ const en = {
   "verdict.state_description.NO_SUPPORTED_PATH":
     "We won’t force a fit that isn’t there — here is what your answers do open.",
   "verdict.state_description.NO_SUPPORTED_PATH_NO_DOOR":
-    "We won’t force a fit that isn’t there. A Bali Zero advisor can review details this tool does not cover.",
+    "The details below explain what prevented a match. Use them to check your answers or prepare for a review.",
   "verdict.state_description.TEMPORARILY_UNAVAILABLE":
     "We can’t check your options right now. Your answers are still on this page.",
   "verdict.state_description.NEEDS_INPUT":
@@ -2009,6 +2020,17 @@ const id: Record<Keys, string> = {
   "bridge.documents":
     "Siapkan izin tinggal saat ini, tanda terima permohonan izin baru, serta bukti pengajuan dan pembayaran izin peralihan yang mencantumkan tanggal. Imigrasi menerbitkannya dari dalam Indonesia untuk paling lama 60 hari. Izin berakhir jika Anda keluar dari Indonesia. Mintalah Imigrasi memeriksa tanggal dan status Anda sebelum mengandalkan izin ini.",
   "bridge.source": "Panduan Imigrasi tentang izin tinggal peralihan",
+  "bridge.channel_conflict":
+    "Anda memilih alih status biasa, lalu izin tinggal peralihan. Prosedur mana yang tercantum pada tanda terima permohonan Anda?",
+  "outcome.review_named_answer": "Periksa jawaban Anda: {{question}}",
+  "outcome.prepare_business_activity":
+    "Untuk menilai kegiatan Anda, siapkan undangan atau agenda dan jelaskan tugas Anda serta siapa yang akan membayar Anda.",
+  "outcome.prepare_investment":
+    "Siapkan penawaran atau perjanjian yang menjelaskan investasi Anda. Konsultan dapat memeriksa jalur yang sesuai untuk jenis investasi tersebut.",
+  "outcome.prepare_diaspora":
+    "Untuk konsultasi, jelaskan hubungan Anda dengan Indonesia dan siapkan dokumen kewarganegaraan atau hubungan keluarga yang Anda miliki.",
+  "outcome.prepare_activity":
+    "Untuk konsultasi, jelaskan kegiatan Anda, lokasi dan pihak yang terlibat. Siapkan undangan atau rencana perjalanan jika ada.",
   "bridge.check_location":
     "Periksa jalur permohonan dengan Imigrasi. Izin tinggal peralihan hanya dapat diajukan dari dalam wilayah Indonesia.",
   "bridge.check_origin":
@@ -2236,7 +2258,7 @@ const id: Record<Keys, string> = {
   "verdict.state_description.NO_SUPPORTED_PATH":
     "Kami tidak akan memaksakan jalur yang tidak cocok — inilah yang dibuka oleh jawaban Anda.",
   "verdict.state_description.NO_SUPPORTED_PATH_NO_DOOR":
-    "Kami tidak akan memaksakan jalur yang tidak cocok. Konsultan Bali Zero dapat meninjau informasi tambahan yang tidak dicakup oleh alat ini.",
+    "Rincian di bawah menjelaskan mengapa belum ada visa yang cocok. Gunakan rincian itu untuk memeriksa jawaban Anda atau mempersiapkan konsultasi.",
   "verdict.state_description.TEMPORARILY_UNAVAILABLE":
     "Kami belum bisa memeriksa opsi Anda saat ini. Jawaban Anda masih ada di halaman ini.",
   "verdict.state_description.NEEDS_INPUT":
