@@ -165,8 +165,14 @@
     {
       "date": "2026-10-19",
       "topic": "max_stay_per_entry",
-      "ruling": "Maximum stay 180 days per entry; visa validity 1 or 2 years. max_total_days 180 (per entry).",
+      "ruling": "Maximum stay 180 days per entry; visa validity 1 or 2 years. max_total_days 180 (per entry). Superseded by the 2026-12-05 D12 extension ruling.",
       "history": "The page's conflicting passages (Jenis visa: another 180 days; Masa tinggal: total 12 months or 2 years) stay quoted and the conflicts entry stays in to_verify. NB-2 reads Permenkumham 22/2023 jo. 11/2024 Pasal 95 ayat (4) as extensions of 180 days each up to 12 months total: PLAUSIBLE dissent, the owner ruling decides."
+    },
+    {
+      "date": "2026-12-05",
+      "topic": "max_stay_per_entry",
+      "ruling": "Original stay is 180 days per entry; once approved, one further 180-day extension makes max_total_days 360 consecutive days. The separate 1- or 2-year visa validity is not an uninterrupted-stay entitlement.",
+      "history": "This supersedes the 2026-10-19 owner ruling while preserving the official excerpts and their source conflict. Approval is not guaranteed."
     }
   ]
 }

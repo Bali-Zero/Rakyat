@@ -7,7 +7,7 @@ import pytest
 from backend.services.crm.waits_for import waits_for_practice
 
 
-def candidate(practice, rank, visible=True, status="inquiry"):
+def candidate(practice, rank, visible=True, status="inquiry", to_follow=False):
     return {
         "slot_id": 1,
         "document_type": "zz_paper",
@@ -19,6 +19,7 @@ def candidate(practice, rank, visible=True, status="inquiry"):
         "from_is_client": False,
         "rank": rank,
         "visible": visible,
+        "to_follow": to_follow,
     }
 
 
@@ -38,7 +39,19 @@ async def test_a_hidden_practice_is_no_candidate_and_ties_do_not_guess():
     conn.fetch.return_value = [candidate(2, 0, status="completed"), candidate(3, 1)]
     slots = (await waits_for_practice(conn, 1, None))["slots"]
     assert slots[0]["from_practice_id"] == 3
-    assert "visible" not in slots[0] and "rank" not in slots[0]
+    assert "visible" not in slots[0] and "rank" not in slots[0] and "to_follow" not in slots[0]
+    conn.fetch.return_value = [
+        candidate(2, 0, status=" Completed ", to_follow=True),
+        candidate(3, 1),
+    ]
+    assert [s["from_practice_id"] for s in (await waits_for_practice(conn, 1, None))["slots"]] == [
+        2
+    ]
+    conn.fetch.return_value = [
+        candidate(2, 1, status="completed", to_follow=True),
+        candidate(3, 1),
+    ]
+    assert (await waits_for_practice(conn, 1, None))["slots"] == []
 
 
 @pytest.mark.asyncio

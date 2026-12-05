@@ -20,10 +20,13 @@ from backend.services.crm import visa_activities as va
 from backend.tests.db.test_practice_facts_pg import MARK, _practice, _vt
 from backend.tests.db.test_practice_summary_pg import PRD_DDL, Spy
 
-COMMITTED = va.MIGRATIONS_DIR / va.MIGRATIONS[-1][0]
-FORWARD = COMMITTED.read_text().split(f"\n{va.ROLLBACK_MARKER}\n", 1)[0]
+INITIAL, REBIND = [
+    (va.MIGRATIONS_DIR / name).read_text().split(f"\n{va.ROLLBACK_MARKER}\n", 1)
+    for name, _ in va.MIGRATIONS[:2]
+]
+FORWARD = INITIAL[0] + "\n" + REBIND[0]
 #: Everything before the first UPDATE: lock settings, the column and the CHECK.
-DDL = FORWARD.split("\n-- B1\n", 1)[0]
+DDL = INITIAL[0].split("\n-- B1\n", 1)[0]
 STATEMENTS = va.forward_statements()
 MASTER = va.load_master()
 SHA = "a" * 64
@@ -64,6 +67,30 @@ def _stored(code: str, sha: str = SHA) -> dict:
 async def prd(db_tx):
     await db_tx.execute(PRD_DDL)
     return db_tx
+
+
+@pytest.mark.asyncio
+async def test_d12_house_texts_survive_the_law_change_and_reverse_in_order(db_tx):
+    law = (va.MIGRATIONS_DIR / "457_visa_types_d12_extension_2026_12_05.sql").read_text()
+    law_forward, law_rollback = law.split(f"\n{va.ROLLBACK_MARKER}\n")
+    await db_tx.execute(law_rollback)
+    await db_tx.execute(INITIAL[0])
+    prior = await _house(db_tx, "D12")
+    assert prior["allowed"] and prior["not_allowed"]
+    await db_tx.execute(law_forward)
+    expected = {**prior, "card_sha256": va.card_sha256("D", "D12")}
+    assert expected != prior
+    for _ in range(2):
+        await db_tx.execute(REBIND[0])
+        assert await _house(db_tx, "D12") == expected
+    for _ in range(2):
+        await db_tx.execute(REBIND[1])
+        assert await _house(db_tx, "D12") == prior
+    await db_tx.execute(law_rollback)
+    assert (
+        await db_tx.fetchval("SELECT card_sha256 FROM visa_types WHERE code='D12'")
+        == prior["card_sha256"]
+    )
 
 
 @pytest.mark.asyncio

@@ -34,6 +34,48 @@ describe("D12 pre-investment visit option", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
+  it("keeps the educational alternative above 360 days but says D12 cannot cover that stay", () => {
+    render(
+      <D12VisitOption
+        facts={{ category: "study", stay_days: "361" }}
+        language="en"
+      />,
+    );
+    expect(screen.getByRole("link", { name: /D12/ }).getAttribute("href")).toBe(
+      source,
+    );
+    expect(
+      screen.getByText(/cannot cover your full requested duration/i),
+    ).toBeVisible();
+  });
+
+  it("explains the continuous-stay limit for long business visits too", () => {
+    render(
+      <D12VisitOption
+        facts={{ category: "business", stay_days: "361" }}
+        language="en"
+      />,
+    );
+    expect(
+      screen.getByText(/cannot cover your full requested duration/i),
+    ).toBeVisible();
+  });
+
+  it.each([180, 181, 360])(
+    "offers D12 for an eligible non-tourism visit of %i days",
+    (stay_days) => {
+      render(
+        <D12VisitOption
+          facts={{ ...facts, stay_days: String(stay_days) }}
+          language="en"
+        />,
+      );
+      expect(
+        screen.getByRole("link", { name: /D12/ }).getAttribute("href"),
+      ).toBe(source);
+    },
+  );
+
   it("links the Indonesian confirmation to the official requirements", () => {
     render(
       <ConfirmationCard

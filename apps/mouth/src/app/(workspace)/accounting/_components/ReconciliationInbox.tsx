@@ -150,7 +150,8 @@ export function ReconciliationInbox({
     retry: retryDone,
   } = useDoneToday(doneVersion);
   // The day the Done tab shows: null is today. An earlier day loads on its own, so the count on
-  // the tab and the calm screen keep reading today.
+  // the tab and the calm screen keep reading today; while an earlier day is shown the tab drops
+  // "today" and the count from its name.
   const [doneDay, setDoneDay] = useState<string | null>(null);
   const earlierDone = useDoneToday(doneVersion, {
     day: doneDay ?? undefined,
@@ -665,7 +666,10 @@ export function ReconciliationInbox({
               className={CC_SECONDARY}
               onClick={onRecordCash}
             >
-              Record cash received
+              <span aria-hidden="true" className="md:hidden">
+                + Cash
+              </span>
+              <span className="max-md:sr-only">Record cash received</span>
             </button>
           )
         }
@@ -697,6 +701,7 @@ export function ReconciliationInbox({
           loaded={items.length > 0 || loadStatus === "ok"}
           done={done}
           doneUnavailable={unavailable}
+          otherDay={earlierShown}
           agentLabel={setAsideLabel}
           agentCount={
             agent.data
@@ -705,6 +710,14 @@ export function ReconciliationInbox({
           }
           onSelect={(tab) => {
             if (opened) setSelectedTxn(opened.txn_id);
+            // "Done today" opens on today: leaving the tab puts the day back, and a refusal
+            // shown on the day she leaves goes with it (a refusal is kept by its row's key, and
+            // one transfer can have a row on both days). Not under a running write, whose
+            // answer belongs to the day it was asked on.
+            if (tab !== "done" && !lock.locked && doneDay !== null) {
+              setUndoError(null);
+              setDoneDay(null);
+            }
             setSelectedTab(tab);
           }}
           onOpenMoneyOut={onOpenOutgoings}

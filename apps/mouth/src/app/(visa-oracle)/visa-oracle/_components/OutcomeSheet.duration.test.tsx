@@ -25,6 +25,7 @@ function outcomeWith(
   const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
   const candidate = response.display.candidates[0];
   Object.assign(candidate, extra);
+  response.decision.candidates[0].product_code = candidate.product_code;
   candidate.pricing = {
     status: "AVAILABLE",
     reason_code: "PRICE_AVAILABLE",
@@ -44,7 +45,10 @@ function outcomeWith(
       status: "AVAILABLE",
       currency: "IDR",
       amount: chosen?.amount_idr ?? 15_000_000,
-      pricing_key: chosen?.pricing_key ?? { category: "visa", item_key: "C1" },
+      pricing_key: chosen?.pricing_key ?? {
+        category: "visa",
+        item_key: candidate.product_code,
+      },
       catalog_version: "2026.08",
       catalog_sha256: "b".repeat(64),
       row_sha256: "c".repeat(64),
@@ -132,6 +136,106 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
       extension_required: true,
     });
     expect(text).toContain("ask your advisor about renewal");
+  });
+
+  it.each([
+    ["en", /If Immigration approves one extension.*360 consecutive days/],
+    [
+      "id",
+      /Jika Imigrasi menyetujui satu kali perpanjangan.*360 hari berturut-turut/,
+    ],
+  ] as const)(
+    "shows the verified D12 extension without needing a price in %s",
+    (language, message) => {
+      const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
+      response.decision.candidates[0].product_code = "D12";
+      const candidate = response.display.candidates[0];
+      candidate.product_code = "D12";
+      candidate.stay_policy = {
+        stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+        extension: {
+          status: "VERIFIED",
+          reason_code: null,
+          allowed: true,
+          maximum_extensions: 1,
+          days_per_extension: 180,
+        },
+      };
+      const facts = { category: "business", stay_days: "181" };
+      const view = () => (
+        <OutcomeSheet
+          language={language}
+          facts={facts}
+          outcome={buildEngineOutcome(response, { facts })}
+        />
+      );
+      const { rerender } = render(view());
+      expect(screen.getByText(message)).toBeVisible();
+      candidate.stay_policy.extension = {
+        status: "VERIFIED",
+        reason_code: null,
+        allowed: false,
+        maximum_extensions: 0,
+        days_per_extension: null,
+      };
+      rerender(view());
+      expect(screen.queryByText(message)).toBeNull();
+    },
+  );
+
+  it.each(["en", "id"] as const)(
+    "keeps an approved D12 extension conditional beside a real quote in %s",
+    (language) => {
+      const facts = { category: "business", stay_days: "181" };
+      const outcome = outcomeWith(
+        {
+          product_code: "D12",
+          stay_policy: {
+            stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+            extension: {
+              status: "VERIFIED",
+              reason_code: null,
+              allowed: true,
+              maximum_extensions: 1,
+              days_per_extension: 180,
+            },
+          },
+        },
+        true,
+        facts,
+      );
+      const { container } = render(
+        <OutcomeSheet language={language} facts={facts} outcome={outcome} />,
+      );
+      expect(container.querySelector(".oracle-price")?.textContent).toMatch(
+        /180/,
+      );
+      expect(container.textContent).toMatch(
+        /Immigration approves|Imigrasi menyetujui/,
+      );
+      expect(container.textContent).not.toMatch(
+        /your stay can continue by renewal|masa tinggal Anda dapat dilanjutkan dengan perpanjangan/i,
+      );
+    },
+  );
+
+  it("keeps the D12 approval condition in a copied decision summary", async () => {
+    const summary = await copiedSummary({
+      product_code: "D12",
+      stay_policy: {
+        stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+        extension: {
+          status: "VERIFIED",
+          reason_code: null,
+          allowed: true,
+          maximum_extensions: 1,
+          days_per_extension: 180,
+        },
+      },
+    });
+    expect(summary).toMatch(
+      /If Immigration approves one extension.*360 consecutive days/,
+    );
   });
 
   it("reads in Indonesian", () => {

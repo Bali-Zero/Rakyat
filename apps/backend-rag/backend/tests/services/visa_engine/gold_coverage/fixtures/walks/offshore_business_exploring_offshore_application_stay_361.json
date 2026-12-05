@@ -1,5 +1,5 @@
 {
-  "label": "offshore/business/exploring/offshore_application/stay_181",
+  "label": "offshore/business/exploring/offshore_application/stay_361",
   "asked": [
     "in_indonesia",
     "holds_stay_permit",
@@ -45,7 +45,7 @@
     "immigration.renewal_paid": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "person.guardian_consent": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "intent.purposes": { "status": "KNOWN", "value": ["INVESTMENT"] },
-    "intent.stay_days": { "status": "KNOWN", "value": 181 },
+    "intent.stay_days": { "status": "KNOWN", "value": 361 },
     "intent.desired_entry_date": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "intent.entry_pattern": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "intent.requested_product_code": {

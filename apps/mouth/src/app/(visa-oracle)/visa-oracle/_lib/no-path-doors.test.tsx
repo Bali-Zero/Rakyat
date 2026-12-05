@@ -247,7 +247,7 @@ describe("no-path doors — the evidence behind every named alternative", () => 
       state: "NEEDS_INPUT",
       missing_facts: ["family.sponsor_confirmed"],
     });
-    expect(replay.pack.file).toBe("rulepack-prod-035.signed.json");
+    expect(replay.pack.file).toBe("rulepack-prod-036.signed.json");
   });
 
   for (const walk of replay.walks.filter(

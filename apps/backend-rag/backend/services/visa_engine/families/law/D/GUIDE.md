@@ -21,13 +21,13 @@ Every path has two questions. D1/D2's **nationality sponsor exception** stays in
 | ---------------- | ---------------------- | ----------------------------------------------------------------- |
 | D1/D2/D3/D14/D17 | 60 DAY                 | Extendable up to 180 days.                                        |
 | D7               | 30 DAY                 | Not extendable; maximum 30 days.                                  |
-| D12              | 180 DAY                | Owner ruling: maximum 180 days per entry (`max_total_days: 180`). |
+| D12              | 180 DAY                | Once approved, one 180-day extension; maximum 360 consecutive days per entry (`max_total_days: 360`). |
 
-Duration is a positive whole number of **days per entry**. Initial options remain DAY. A visa valid for one, two or five years is not permission for an uninterrupted stay of that length, and those validity terms never become YEAR stay options. Up to the initial stay returns `OK`; within a known extension ceiling, `OK_WITH_EXTENSION` and `total_max_known: true`; above it, `STAY_TOO_LONG`.
+Duration is a positive whole number of **days per entry**. Initial options remain DAY. A visa valid for one, two or five years is not permission for an uninterrupted stay of that length, and those validity terms never become YEAR stay options. Up to the initial stay returns `OK`; within a known extension ceiling, `OK_WITH_EXTENSION` and `total_max_known: true`; above it, `STAY_TOO_LONG`. For D12, 181–360 days requires approval of its single extension; 361 days is too long.
 
 **Owner ruling, 2026-10-19 (not verbatim Law): D1 and D2 with one-year validity allow 60 days per entry, extended up to two times by 60 days per entry, 180 days total.** The official cards say `beberapa kali hingga maksimal 180 hari`; their text is untouched. This ruling's extension count is not silently extended to other validity terms or codes.
 
-D12's `jenis_visa_verbatim` says extension for another 180 days, while `total_max_verbatim` says one extension with a total of 12 months or two years depending on the chosen visa duration. Both passages stay quoted in the card. **Owner ruling, 2026-10-19 (not verbatim Law): D12's maximum stay is 180 days per entry; the visa is valid 1 or 2 years.** `max_total_days` is 180 (per entry) and `max_total_months` stays NULL. Up to 180 days the Guide returns `OK` with the `180 DAY` option; above 180 days per entry it returns `STAY_TOO_LONG`. The ruling is also in the D12 card's `owner_rulings`. NB-2 reads Permenkumham 22/2023 jo. 11/2024 Pasal 95 ayat (4) as 180-day extensions up to 12 months total; that reading is recorded as PLAUSIBLE dissent and the owner ruling decides.
+The D12 card preserves both official passages on duration. The December 5, 2026 ruling supersedes the October 19 per-entry cap. Each arrival grants up to 180 days initially. One approved extension adds up to 180 days. The Guide therefore returns `OK_WITH_EXTENSION` for 181–360 days and `STAY_TOO_LONG` above 360. The visa validity is one or two years. See Article 95(4) of Permenkumham 22/2023 as amended by Permenkumham 11/2024 and the dated `owner_rulings` in the card.
 
 | Guide condition           | Verbatim Law location                                                                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -35,7 +35,7 @@ D12's `jenis_visa_verbatim` says extension for another 180 days, while `total_ma
 | D1/D2 conditional sponsor | `sponsor_required.verbatim`: no sponsor, except nationals in the linked list. Not asked: agency-sponsor ruling.           |
 | D3/D7/D14/D17 sponsor     | `sponsor_required`: `Anda membutuhkan penjamin/sponsor`. Not asked: agency-sponsor ruling.                                |
 | D12 sponsor               | `sponsor_required`: `Anda tidak membutuhkan penjamin/sponsor`.                                                            |
-| Stay / extension          | `stay_days`, `extendable`, `total_max_verbatim`. D12's two inconsistent passages stay quoted; the 180-day ruling decides. |
+| Stay / extension          | `stay_days`, `extendable`, `total_max_verbatim`. D12's two passages stay quoted. The December 5 ruling permits one approved extension of up to 180 days. |
 
 Documents remain the complete `requirements_verbatim` checklist, including passport, funds, photograph, CV and itinerary where stated, application/sponsor/relationship support, and these special requirements: D1/D2 institutional correspondence **or** Indonesian spouse/parent family support; D3 medical-purpose statement; D7 event invitation **or** impresariat request and performer agreement for music/support roles; D12 institutional correspondence; D14 location/filming authorisation; D17 organiser invitation. Non-national-document holders retain the return-entry-permission and onward-ticket conditions and crew exception. No document possession becomes a question.
 

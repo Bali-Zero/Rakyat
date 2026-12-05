@@ -43,7 +43,9 @@ CREATE TABLE documents (
     file_name text,
     status varchar(20),
     expiry_date date,
-    deleted_at timestamptz
+    deleted_at timestamptz,
+    family_member_id integer,
+    is_archived boolean DEFAULT false
 );
 """
 CODES = ("zz_holder_permit", "zz_dependent_permit", "zz_tax_number", "zz_company", "zz_venue")
@@ -84,10 +86,11 @@ async def slot(conn, p, document_type, status="pending", file_id=None) -> int:
 
 async def deliver(conn, w, q, kind="itas", *, key="document_2", complete=True, of=None) -> int:
     """A delivered document of practice ``q`` in its delivery slot ``key``; ``of`` is the practice
-    the document row names (``q`` unless a test says otherwise)."""
+    the document row names (``q`` unless a test says otherwise), and the document is of its person."""
     doc = await conn.fetchval(
-        "INSERT INTO documents (client_id, practice_id, document_type, file_name, status)"
-        " VALUES ($1, $2, $3, 'zz_result.pdf', 'active') RETURNING id",
+        "INSERT INTO documents (client_id, practice_id, document_type, file_name, status,"
+        " family_member_id) SELECT $1, $2, $3, 'zz_result.pdf', 'active', family_member_id"
+        " FROM practices WHERE id = $2 RETURNING id",
         w["client"],
         of or q,
         kind,
@@ -191,8 +194,9 @@ async def test_the_sponsors_delivered_permit_is_proposed_to_the_dependent(db_tx,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["itas", "itap"])
 async def test_a_stay_permit_is_the_holders_own_and_a_sponsors_permit_is_someone_elses(
-    db_tx, monkeypatch
+    db_tx, monkeypatch, kind
 ):
     w = await world(db_tx, monkeypatch)
     tax = await practice(db_tx, w, w["zz_tax_number"], person=w["child"])
@@ -201,7 +205,7 @@ async def test_a_stay_permit_is_the_holders_own_and_a_sponsors_permit_is_someone
     assert await sources(db_tx, tax) == []
     own = await practice(db_tx, w, w["zz_holder_permit"], person=w["child"], status="completed")
     await join(db_tx, w["case"], own)
-    own_doc = await deliver(db_tx, w, own)
+    own_doc = await deliver(db_tx, w, own, kind)
     assert await sources(db_tx, tax) == [(own, own_doc)]
     assert await sources(db_tx, w["dependent"]) == [(w["holder"], w["doc"])]
 
@@ -232,6 +236,8 @@ async def test_a_company_paper_is_proposed_whoever_the_practice_is_for(db_tx, mo
         "UPDATE documents SET deleted_at = now() WHERE id = {doc}",
         "UPDATE documents SET status = 'deleted' WHERE id = {doc}",
         "UPDATE documents SET expiry_date = CURRENT_DATE - 1 WHERE id = {doc}",
+        "UPDATE documents SET is_archived = true WHERE id = {doc}",
+        "UPDATE documents SET family_member_id = {child} WHERE id = {doc}",
         "UPDATE documents SET practice_id = {dependent} WHERE id = {doc}",
         "UPDATE documents SET client_id = {client} + 1 WHERE id = {doc}",
         "UPDATE documents SET document_type = 'itk' WHERE id = {doc}",
@@ -382,3 +388,65 @@ async def test_the_header_lists_it_as_the_practice_read_does(db_tx, monkeypatch)
             "from_service": "Zz Holder Permit",
         }
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opening", ["inactive link", "link for another paper", "other practice"])
+async def test_an_opening_that_does_not_lead_to_the_slot_breaks_no_tie(db_tx, monkeypatch, opening):
+    w = await world(db_tx, monkeypatch)
+    second = await practice(db_tx, w, w["zz_holder_permit"], status="completed")
+    await join(db_tx, w["case"], second)
+    await deliver(db_tx, w, second)
+    await group(db_tx, "zz_holder_b", w["zz_holder_permit"])
+    link, opened = w["sponsor_link"], w["dependent"]
+    if opening == "inactive link":
+        link = await needs(db_tx, "zz_holder_b", "zz_dependent_permit", SPONSOR, active=False)
+    elif opening == "link for another paper":
+        link = await needs(db_tx, "zz_holder_b", "zz_dependent_permit", "zz_letter")
+    else:
+        opened = await practice(db_tx, w, w["zz_dependent_permit"], person=w["child"])
+    await db_tx.execute(
+        "INSERT INTO practice_link_openings (practice_id, link_id, request_id, opened_practice_id,"
+        " opened_by) VALUES ($1, $2, gen_random_uuid(), $3, $4)",
+        second,
+        link,
+        opened,
+        WHO,
+    )
+    assert await sources(db_tx, w["dependent"]) == []
+
+
+@pytest.mark.asyncio
+async def test_of_two_delivery_slots_updated_together_the_higher_document_is_read(
+    db_tx, monkeypatch
+):
+    w = await world(db_tx, monkeypatch)
+    second = await deliver(db_tx, w, w["holder"], key="document_2#9")
+    assert second > w["doc"]
+    assert await sources(db_tx, w["dependent"]) == [(w["holder"], second)]
+
+
+@pytest.mark.asyncio
+async def test_a_decline_for_another_paper_leaves_the_proposal(db_tx, monkeypatch):
+    w = await world(db_tx, monkeypatch)
+    await db_tx.execute(
+        "INSERT INTO practice_document_reuse_decisions (practice_id, document_type,"
+        " from_practice_id, state, decided_by) VALUES ($1, $2, $3, 'declined', $4)",
+        w["dependent"],
+        STAY,
+        w["holder"],
+        WHO,
+    )
+    assert await sources(db_tx, w["dependent"]) == [(w["holder"], w["doc"])]
+
+
+@pytest.mark.asyncio
+async def test_a_practice_does_not_propose_its_own_result_to_itself(db_tx, monkeypatch):
+    w = await world(db_tx, monkeypatch)
+    await group(db_tx, "zz_tax_b", w["zz_tax_number"])
+    await needs(db_tx, "zz_tax_number", "zz_tax_b", STAY)
+    tax = await practice(db_tx, w, w["zz_tax_number"], person=w["child"])
+    await join(db_tx, w["case"], tax)
+    await slot(db_tx, tax, STAY)
+    await deliver(db_tx, w, tax)
+    assert await sources(db_tx, tax) == []

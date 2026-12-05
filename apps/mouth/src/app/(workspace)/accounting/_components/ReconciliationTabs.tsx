@@ -45,6 +45,7 @@ export function ReconciliationTabs({
   loaded,
   done,
   doneUnavailable,
+  otherDay = false,
   agentLabel = null,
   agentCount = null,
   onSelect,
@@ -55,6 +56,9 @@ export function ReconciliationTabs({
   loaded: boolean;
   done: DoneTodayResponse | null;
   doneUnavailable: boolean;
+  /** The Done tab is showing a day that is not today: it is then "Done", with no number,
+   *  because the number is today's and the panel under it names its own day. */
+  otherDay?: boolean;
   /** The agent's label: with none there is no agent tab. */
   agentLabel?: string | null;
   /** Set-aside transfers plus invoices of the period; null until loaded. */
@@ -105,8 +109,8 @@ export function ReconciliationTabs({
           onClick={() => onSelect("done")}
           className={`${TAB_BASE} shrink-0 text-[var(--cc-tx-2)] ${active === "done" ? DONE_ACTIVE : ""}`}
         >
-          Done today
-          {done !== null && (
+          {otherDay ? "Done" : "Done today"}
+          {done !== null && !otherDay && (
             <span
               data-testid="cc-count-done"
               className="font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"

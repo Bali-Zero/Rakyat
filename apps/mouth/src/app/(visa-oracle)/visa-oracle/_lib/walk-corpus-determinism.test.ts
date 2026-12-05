@@ -165,7 +165,9 @@ import { DEFAULT_OUT_DIR } from "../../../../../scripts/visa-oracle/generate-wal
  * Seq-32 (E30 level bands, D12 180 days per entry): +1, 182 -> 183 — the
  * `offshore/study/undergraduate/education_sponsor` walk that keeps E30B
  * reachable; and the D12 explorer boundary pair moves 360/361 -> 180/181
- * (`D12_MAX_STAY_DAYS` is 180), so two fixtures are renamed, not added.
+ * (the seq-32 bound was 180), so two fixtures were renamed, not added.
+ * Seq-36 retains the 180-day initial-allowance witness and moves the first
+ * beyond-maximum witness to 361 after the approved 180-day extension.
  */
 const EXPECTED_WALK_COUNT = 183;
 

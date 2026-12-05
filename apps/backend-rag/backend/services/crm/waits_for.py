@@ -10,6 +10,13 @@ also put together by hand.
 Slot ``r`` of practice ``P`` waits for practice ``Q`` when ``P`` is open and in a case, ``r`` is
 pending with no file, ``Q`` is another open member of the case for the same client, and an active
 link from a group holding ``Q``'s type to a group holding ``P``'s type needs ``r``'s document type.
+A completed ``Q`` still counts while its result is to follow (D4d4): a visa follow-up of ``Q`` is
+open (``practice_visa_followups.fulfilled_at`` is null, as for a stay permit issued after entry),
+``r``'s paper is one ``document_reuse.DELIVERED_ANSWERS`` names, and no delivered document of ``Q``
+answers it (``document_reuse.delivered_answers_sql``). Once one does, the slot no longer waits for
+``Q``, and that document can be proposed for it instead (D4d3). The same table says whose the paper
+is: when it is the holder's own stay permit, only a practice of ``P``'s person counts; when it is
+the permit of the spouse or parent the applicant follows, only a practice of another person.
 Several candidates are ranked: ``Q`` opened ``P`` through such a link (0), ``Q`` is of the same person
 as ``P`` (1), ``Q`` is of the client in person (2), any other member (3). The best rank wins only if
 no other candidate shares it; a tie leaves the slot waiting for nobody. As for a reuse proposal
@@ -22,7 +29,14 @@ from itertools import groupby
 import asyncpg
 
 from backend.app.deps.process_access import assignment_clause
+from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.card_documents import _is_closed
+from backend.services.crm.document_reuse import DELIVERED_ANSWERS, delivered_answers_sql
+
+_WHOSE = {slot: whose for slot, _, whose in DELIVERED_ANSWERS}
+_ANSWERED = ", ".join(f"'{slot}'" for slot in _WHOSE)
+_SAME = ", ".join(f"'{slot}'" for slot, whose in _WHOSE.items() if whose == "same")
+_OTHER = ", ".join(f"'{slot}'" for slot, whose in _WHOSE.items() if whose == "other")
 
 
 async def waits_for_practice(
@@ -46,6 +60,7 @@ async def waits_for_practice(
         return {"available": False, "slots": []}
     params = [practice_id]
     scope = assignment_clause(owners, params, "q.assigned_to")
+    live = admin_document_not_deleted_clause("d")
     rows = await conn.fetch(
         f"""
         SELECT r.id AS slot_id, r.document_type, r.document_label,
@@ -65,7 +80,14 @@ async def waits_for_practice(
                ) THEN 0
                WHEN q.family_member_id IS NOT DISTINCT FROM p.family_member_id THEN 1
                WHEN q.family_member_id IS NULL THEN 2 ELSE 3 END AS rank,
-               (TRUE{scope}) AS visible
+               (TRUE{scope}) AS visible,
+               (LOWER(BTRIM(q.status)) = 'completed'
+                AND r.document_type IN ({_ANSWERED})
+                AND EXISTS (
+                    SELECT 1 FROM practice_visa_followups f
+                    WHERE f.practice_id = q.id AND f.fulfilled_at IS NULL
+                )
+                AND NOT EXISTS ({delivered_answers_sql(live)})) AS to_follow
         FROM practices p
         JOIN practice_case_members member ON member.practice_id = p.id
         JOIN practice_required_documents r ON r.practice_id = p.id
@@ -77,6 +99,10 @@ async def waits_for_practice(
         LEFT JOIN client_family_members fm ON fm.id = q.family_member_id
                                          AND fm.client_id = q.client_id
         WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
+          AND NOT (r.document_type IN ({_SAME})
+                   AND q.family_member_id IS DISTINCT FROM p.family_member_id)
+          AND NOT (r.document_type IN ({_OTHER})
+                   AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id)
           AND EXISTS (
               SELECT 1 FROM service_links l
               JOIN service_group_members src ON src.group_key = l.from_group
@@ -91,11 +117,17 @@ async def waits_for_practice(
     )
     slots = []
     for _, group in groupby(rows, key=lambda row: row["slot_id"]):
-        candidates = [row for row in group if row["visible"] and not _is_closed(row["from_status"])]
+        candidates = [
+            row
+            for row in group
+            if row["visible"] and (not _is_closed(row["from_status"]) or row["to_follow"])
+        ]
         if not candidates:
             continue
         winner = candidates[0]
         if len(candidates) > 1 and candidates[1]["rank"] == winner["rank"]:
             continue
-        slots.append({k: v for k, v in dict(winner).items() if k not in ("rank", "visible")})
+        slots.append(
+            {k: v for k, v in dict(winner).items() if k not in ("rank", "visible", "to_follow")}
+        )
     return {"available": True, "slots": slots}

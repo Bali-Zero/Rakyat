@@ -250,6 +250,24 @@ const cells = (id: number) =>
     .getAllByRole("cell")
     .map((c) => c.textContent?.replace(/\s+/g, " ").trim());
 
+/**
+ * The texts of the view that hold a shortened amount ("Rp 24M", "Rp 1,3 jt"). Text node by text
+ * node: a formatter's output is one node, and the joined text of the view has no word boundary
+ * between an amount and what follows it ("Rp 17MTransfer").
+ */
+const shortenedAmounts = () => {
+  const found: string[] = [];
+  const walker = document.createTreeWalker(
+    screen.getByTestId("outgoings"),
+    NodeFilter.SHOW_TEXT,
+  );
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const said = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (/Rp ?[\d.,]+ ?(K|M|B|T|jt|rb|juta|ribu|miliar)\b/i.test(said)) found.push(said);
+  }
+  return found;
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   api.getCompanies.mockResolvedValue([
@@ -1025,6 +1043,11 @@ describe("OutgoingsView", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
       const today = await screen.findByTestId("batch-b-today");
       expect(today.textContent).toMatch(/^2 PNBP justified together ·/);
+      // the two debits of the set, Rp 1.000.000 and Rp 2.000.000, in whole rupiah
+      expect(today.textContent?.replace(/\s+/g, " ")).toMatch(
+        /^2 PNBP justified together · Rp 3\.000\.000(?!\d)/,
+      );
+      expect(shortenedAmounts()).toEqual([]);
       expect(today.textContent).not.toMatch(/today/i);
       const old = screen.getByTestId("batch-b-old");
       expect(within(old).getByRole("button", { name: "Undo" })).toBeTruthy();
@@ -1045,5 +1068,78 @@ describe("OutgoingsView", () => {
         expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-old"),
       );
     });
+  });
+});
+
+describe("the guard of shortened amounts", () => {
+  it("sees one beside other text, in each spelling, and no whole amount, date or count", () => {
+    render(
+      <section data-testid="outgoings">
+        <button>
+          All · 3 · <span>Rp 17M</span>
+        </button>
+        <button>
+          Transfer · 1 · <span>Rp 1,3 jt</span>
+        </button>
+        <p>
+          3 justified · <span>Rp 2.5k</span>
+        </p>
+        <span>Rp 17.002.500</span>
+        <span>19 Nov</span>
+        <span>2 PNBP justified together · </span>
+        <span>Rp 5.000.000</span>
+        <span>Transfer fee</span>
+      </section>,
+    );
+    expect(shortenedAmounts()).toEqual(["Rp 17M", "Rp 1,3 jt", "Rp 2.5k"]);
+  });
+});
+
+describe("OutgoingsView: totals are written in whole rupiah", () => {
+  // "Rp 24M" is 24 million in English and 24 miliar in Indonesian: she reads the second.
+  const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  it("each kind chip says its count and its total in full", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const group = screen.getByRole("group", { name: "Filter by kind" });
+    expect(within(group).getAllByRole("button").map(text)).toEqual([
+      "All · 3 · Rp 17.002.500",
+      "Transfer · 1 · Rp 12.000.000",
+      "PNBP · 1 · Rp 5.000.000",
+      "Transfer fee · 1 · Rp 2.500",
+    ]);
+    expect(shortenedAmounts()).toEqual([]);
+  });
+
+  it("the Justified tab says its total in full", async () => {
+    api.getOutgoings.mockImplementation(async (opts) =>
+      opts?.state === "justified" ? JUSTIFIED : DATA,
+    );
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
+    expect(await screen.findByText(/^3 justified ·/)).toHaveTextContent(
+      /^3 justified · Rp 1\.302\.500$/,
+    );
+    expect(shortenedAmounts()).toEqual([]);
+  });
+
+  it("a total of billions is written in full too", async () => {
+    // On purpose not a state the server sends (the kinds do not add up to the total): the view
+    // writes each number as it is given, and a chip that added them up itself would show here.
+    api.getOutgoings.mockResolvedValue({
+      ...DATA,
+      total_idr: 24000000000,
+      by_kind: [{ kind: "government_fee", label: "PNBP", n: 1, total_idr: 24000000 }],
+    });
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const group = screen.getByRole("group", { name: "Filter by kind" });
+    expect(within(group).getAllByRole("button").map(text)).toEqual([
+      "All · 3 · Rp 24.000.000.000",
+      "PNBP · 1 · Rp 24.000.000",
+    ]);
   });
 });

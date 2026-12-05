@@ -5,6 +5,7 @@ The shared policy is `JWT_DECODE_OPTIONS`; the last tests keep every production
 call site on it and keep python-joti out of the tree.
 """
 
+import ast
 import re
 import time
 from pathlib import Path
@@ -222,12 +223,27 @@ def test_every_decode_call_site_pins_algorithms_and_uses_the_shared_decoder():
             continue
         text = path.read_text()
         assert not re.search(r"\b_?(?:py)?jwt\.decode\(", text), f"{path}: bypasses decode_jwt"
-        for match in re.finditer(r"\bdecode_jwt\((.*?)\n\s*\)", text, re.DOTALL):
-            body = match.group(1)
+        # Inspect the keyword expression itself. A one-line call followed by
+        # another statement (e.g. "raise ... from None") is not a JWT policy.
+        if "decode_jwt" not in text:
+            continue
+        for call in ast.walk(ast.parse(text)):
+            if (
+                not isinstance(call, ast.Call)
+                or not isinstance(call.func, ast.Name)
+                or call.func.id != "decode_jwt"
+            ):
+                continue
             checked += 1
-            assert "algorithms=" in body, f"{path}: decode without algorithms"
-            assert "none" not in body.lower(), f"{path}: decode admits alg none"
-    assert checked == 11
+            algorithms = next((kw.value for kw in call.keywords if kw.arg == "algorithms"), None)
+            assert algorithms is not None, f"{path}:{call.lineno}: missing algorithms"
+            assert ast.unparse(algorithms) in {
+                "['HS256']",
+                "[JWT_ALGORITHM]",
+                "[settings.jwt_algorithm]",
+                "[_settings.jwt_algorithm]",
+            }, f"{path}:{call.lineno}: algorithms must be pinned independently of the token"
+    assert checked == 12
 
 
 def test_shared_options_are_explicit_and_use_pyjwt_spelling():

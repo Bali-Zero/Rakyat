@@ -175,7 +175,7 @@ export const REPRESENTATIVE_VALUES: Readonly<
   // default ("2026-12-31", in neither arm of this table).
   permit_expiry: ["2099-12-31", "2020-01-01"],
   // Gates the business-explorer investor sub-branch — `flow.ts`'s
-  // `businessExplorerQuestionIds`: `Number(stay_days) > D12_MAX_STAY_DAYS` (180 since seq-32).
+  // `businessExplorerQuestionIds`: `Number(stay_days) > D12_MAX_STAY_DAYS` (360).
   stay_days: ["121", "361"],
   // Gates the family-reunification permit-code sub-branch — `flow.ts`'s
   // `familyQuestionIds`: `!sponsorCodes.includes("ID")` (Permenkumham
