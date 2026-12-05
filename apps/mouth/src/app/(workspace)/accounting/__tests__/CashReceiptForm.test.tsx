@@ -28,6 +28,8 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: { getCashInvoices: vi.fn(), createCashReceipt: vi.fn() },
 }));
 const api = vi.mocked(accountingApi);
+const UNSURE =
+  'We could not confirm that the receipt was recorded. Stay on this form and do not reload the page. Press "Record cash receipt" again, then "Record cash", without changing anything: the same receipt is not recorded twice.';
 let ids = 0;
 
 beforeEach(() => {
@@ -145,16 +147,16 @@ describe("CashReceiptForm", () => {
     // no answer came: it may be recorded, so she is told to stay and send the same receipt again
     expect(toast.error).toHaveBeenCalledWith(
       "Check cash receipt",
-      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+      UNSURE,
     );
     expect(toast.error.mock.calls[0][1]).not.toMatch(/reload the page and try again/i);
     // the toast goes after eight seconds: the same words stay above the button, tied to it
     const record = screen.getByRole("button", { name: "Record cash receipt" });
     expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(
-      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+      UNSURE,
     );
     expect(record).toHaveAccessibleDescription(
-      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+      UNSURE,
     );
     expect(record).toBeEnabled();
     step();
@@ -187,7 +189,7 @@ describe("CashReceiptForm", () => {
     expect(await screen.findByTestId("cc-cash-unsure")).toBeInTheDocument();
     expect(toast.error).toHaveBeenLastCalledWith(
       "Check cash receipt",
-      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+      UNSURE,
     );
     api.createCashReceipt.mockImplementationOnce(() => new Promise(() => {}) as never);
     step();
@@ -199,7 +201,7 @@ describe("CashReceiptForm", () => {
   it("a refusal the page knows keeps its own words, with where to try again", async () => {
     await ready();
     api.createCashReceipt.mockRejectedValueOnce(
-      new Error("The amount exceeds the current invoice balance. Refresh the invoice list."),
+      Object.assign(new Error("The amount exceeds the current invoice balance. Refresh the invoice list."), { statusCode: 422 }),
     );
     step();
     confirmStep();
@@ -223,6 +225,82 @@ describe("CashReceiptForm", () => {
     expect(toast.error).toHaveBeenLastCalledWith("Check cash receipt", GENERIC_ERROR);
     expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
     expect(screen.getByRole("button", { name: "Record cash receipt" })).toBeEnabled();
+  });
+
+  it("the browser's own deadline is a write with no answer: the status decides, not the words", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("Request timeout"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith("Check cash receipt", UNSURE);
+    expect(toast.error.mock.calls[0][1]).not.toMatch(/took too long/i);
+    expect(toast.error.mock.calls[0][1]).not.toMatch(/reload the page to see/i);
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+    const record = screen.getByRole("button", { name: "Record cash receipt" });
+    expect(record).toHaveAccessibleDescription(UNSURE);
+    expect(record).toBeEnabled();
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[0][0].request_id).toBe(
+      api.createCashReceipt.mock.calls[1][0].request_id,
+    );
+  });
+
+  it.each([500, 502, 504])("a failure of the server itself (%i) is no answer", async (statusCode) => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("Internal server error"), { statusCode }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith("Check cash receipt", UNSURE);
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+  });
+
+  it("a 5xx whose words the page knows is still no answer", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("The amount exceeds the current invoice balance. Refresh the invoice list."), { statusCode: 502 }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith("Check cash receipt", UNSURE);
+    expect(toast.error.mock.calls[0][1]).not.toContain("The amount exceeds");
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+  });
+
+  it.each([400, 499])("a refusal (%i) in words the page does not know is the general sentence", async (statusCode) => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("Some words the page does not know"), { statusCode }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith("Check cash receipt", GENERIC_ERROR);
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+    expect(screen.getByRole("button", { name: "Record cash receipt" })).toBeEnabled();
+  });
+
+  it("choosing the company already chosen changes nothing", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("Failed to fetch"));
+    step();
+    confirmStep();
+    expect(await screen.findByTestId("cc-cash-unsure")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "BNK" }));
+    expect(screen.getByTestId("cc-cash-unsure")).toBeInTheDocument();
+    expect(screen.getByTestId("cc-cash-chosen")).toBeInTheDocument();
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[0][0].request_id).toBe(
+      api.createCashReceipt.mock.calls[1][0].request_id,
+    );
   });
 
   it("generates a fresh UUID after a payload edit and prevents rapid duplicate submits", async () => {
@@ -321,9 +399,14 @@ describe("CashReceiptForm", () => {
     expect(note()).toBeNull();
     expect(day).toHaveAccessibleDescription("");
     expect(record).toBeEnabled();
+    const live = document.getElementById(day.getAttribute("aria-describedby") as string) as HTMLElement;
+    expect(live).not.toBeNull();
+    expect(live).toBeEmptyDOMElement();
+    expect(live).toHaveAttribute("aria-live", "polite");
 
     fireEvent.change(day, { target: { value: "" } });
     expect(note()).toHaveTextContent(/^Choose the day the cash was received\.$/);
+    expect(live).toContainElement(note());
     expect(day).toHaveAccessibleDescription("Choose the day the cash was received.");
     expect(record).toBeDisabled();
 

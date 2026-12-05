@@ -17,11 +17,12 @@ import {
   GENERIC_ERROR,
 } from "./accountingMessages";
 
-// A write whose answer never came may have been recorded. Reloading the page would start a new
-// receipt for the same cash; trying again from this form sends the same one. Said in the toast
-// and, because a toast goes after eight seconds, in a line above the button that stays.
+// A write whose answer never came may have been recorded. Reloading the page or leaving the form
+// loses the request id and starts a new receipt for the same cash; trying again from this form
+// sends the same one. Said in the toast and, because a toast goes after eight seconds, in a line
+// above the button that stays.
 const CASH_UNSURE =
-  'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.';
+  'We could not confirm that the receipt was recorded. Stay on this form and do not reload the page. Press "Record cash receipt" again, then "Record cash", without changing anything: the same receipt is not recorded twice.';
 const CASH_RETRY =
   "If you try again from this form, the same receipt is not recorded twice.";
 // A status from 400 to 499 is the server saying no: nothing was recorded, whatever its words.
@@ -169,17 +170,18 @@ export function CashReceiptForm({
       onDone();
     } catch (cause) {
       setConfirming(false);
-      // A refusal the page knows says its own next step; one it does not know is still a
-      // refusal. Anything else (no answer, a server failure) may have been recorded.
-      const known = accountingMessage(cause, "");
-      const noAnswer = !known && !refused(cause);
+      // The status decides, never the words. A status from 400 to 499 is the server saying no:
+      // nothing was recorded. Anything else (no answer at all, the browser's own deadline, a
+      // failure of the server itself) may have been recorded, whatever its words say.
+      const noAnswer = !refused(cause);
+      const known = noAnswer ? "" : accountingMessage(cause, "");
       setUnsure(noAnswer);
       error(
         "Check cash receipt",
-        known
-          ? `${known} ${CASH_RETRY}`
-          : noAnswer
-            ? CASH_UNSURE
+        noAnswer
+          ? CASH_UNSURE
+          : known
+            ? `${known} ${CASH_RETRY}`
             : GENERIC_ERROR,
       );
     } finally {
@@ -204,6 +206,8 @@ export function CashReceiptForm({
         labelledBy={companyQuestionId}
         locked={saving}
         onSelect={(key) => {
+          // The same company again changes nothing, so the request id and the line stay.
+          if (key === company) return;
           newRequest();
           setCompany(key);
         }}
