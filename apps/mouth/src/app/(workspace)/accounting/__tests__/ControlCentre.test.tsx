@@ -1101,12 +1101,15 @@ describe("Accounting control centre", () => {
     expect(screen.queryByTestId("cc-count-todo")).toBeNull();
   });
 
-  it("lets the page scroll and stacks footer controls until desktop", async () => {
+  it("lets the page scroll and gives the main button its own line until desktop", async () => {
     renderCentre(); await ready(); await screen.findByRole("button",{name:"Choose a different invoice"});
     expect(opened().className).not.toMatch(/overflow-hidden|max-h-|h-\[/);
     expect(screen.getByTestId("cc-work").className).not.toContain("550px");
     expect(screen.queryByTestId("cc-scroll")).toBeNull();
-    expect(screen.getByTestId("cc-foot").firstElementChild).toHaveClass("flex-col","md:flex-row","md:flex-wrap","md:justify-end");
+    expect(screen.getByTestId("cc-foot").firstElementChild).toHaveClass("flex","flex-wrap","md:justify-end");
+    expect(
+      within(screen.getByTestId("cc-foot")).getAllByRole("button").pop(),
+    ).toHaveClass("max-md:basis-full");
   });
 
   it("pins calm and day-one art and button classes", async () => {

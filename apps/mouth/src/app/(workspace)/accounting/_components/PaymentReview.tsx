@@ -351,6 +351,13 @@ export function OtherCompanyQuestion({
   );
 }
 
+/** Whether PaymentDifference has a line to show for this review. */
+export const hasDifferenceLines = (review: Review): boolean =>
+  review.paid > 0 ||
+  !!review.candidate.likely_withheld ||
+  review.kind !== null ||
+  review.excess > 0;
+
 export function PaymentDifference({
   review,
   locked,

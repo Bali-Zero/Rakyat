@@ -34,7 +34,9 @@ function renderPanel({
   pick = null,
   pair = false,
   company,
+  rowError = null,
 }: {
+  rowError?: string | null;
   situation?: "confirm" | "link" | "choose" | "nomatch";
   item?: ReturnType<typeof inboxItem>;
   candidates?: Candidate[];
@@ -72,7 +74,7 @@ function renderPanel({
       nothing={situation === "nomatch"}
       pick={pick}
       locked={false}
-      rowError={null}
+      rowError={rowError}
       onRetry={noop}
       onChooseAnother={noop}
       onPick={noop}
@@ -380,5 +382,133 @@ describe("opened transfer payment panel", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.click(screen.getByRole("radio", { name: /payment for a case/i }));
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+});
+
+describe("the answer sits next to the choice", () => {
+  const short = candidate({
+    invoice_id: 31,
+    invoice_number: "INV-031",
+    invoice_amount_idr: 3_700_000,
+    amount_delta_idr: -400_000,
+    reasons: ["Less than the invoice"],
+  });
+  const longer = candidate({
+    invoice_id: 32,
+    invoice_number: "INV-032",
+    invoice_amount_idr: 3_800_000,
+    amount_delta_idr: -500_000,
+    reasons: ["Less than the invoice"],
+  });
+  const same = candidate({
+    invoice_id: 33,
+    invoice_amount_idr: 3_300_000,
+    reasons: ["Same amount"],
+  });
+
+  it("asks about a difference right under the picked invoice, before the next one", () => {
+    renderPanel({
+      candidates: [short, longer],
+      pick: { txnId: 1, candidate: short, group: "open" },
+    });
+    const answer = screen.getByTestId("cc-answer");
+    expect(screen.getByTestId("cc-cand-31").nextElementSibling).toBe(answer);
+    expect(answer.nextElementSibling).toBe(screen.getByTestId("cc-cand-32"));
+    expect(answer).toHaveTextContent(/400\.000 less than the invoice/);
+    expect(answer).toHaveClass("bg-[var(--cc-sel)]");
+    expect(screen.getByTestId("cc-cand-31")).not.toHaveClass("border-b");
+    expect(screen.getByTestId("cc-cand-32")).toHaveClass("border-b");
+  });
+
+  it("moves the question with the pick", () => {
+    renderPanel({
+      candidates: [short, longer],
+      pick: { txnId: 1, candidate: longer, group: "open" },
+    });
+    expect(screen.getByTestId("cc-cand-31").nextElementSibling).toBe(
+      screen.getByTestId("cc-cand-32"),
+    );
+    expect(screen.getByTestId("cc-cand-32").nextElementSibling).toBe(
+      screen.getByTestId("cc-answer"),
+    );
+    expect(screen.getByTestId("cc-answer")).toHaveTextContent(
+      /500\.000 less than the invoice/,
+    );
+  });
+
+  it("asks the email question of an old payment under the pick; the foot keeps the buttons and the note", () => {
+    renderPanel({
+      candidates: [same],
+      pick: { txnId: 1, candidate: same, group: "open" },
+    });
+    const answer = screen.getByTestId("cc-answer");
+    expect(screen.getByTestId("cc-cand-33").nextElementSibling).toBe(answer);
+    expect(within(answer).getAllByRole("radio")).toHaveLength(2);
+    expect(
+      within(answer).getByTestId("confirm-email-note"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("cc-foot")).queryByRole("radio"),
+    ).toBeNull();
+  });
+
+  it("adds nothing under a pick that asks nothing", () => {
+    renderPanel({
+      item: inboxItem({
+        amount_idr: 3_300_000,
+        txn_date: "2026-12-05",
+        company_key: "contoh",
+        open_candidates: 1,
+      }),
+      candidates: [same],
+      pick: { txnId: 1, candidate: same, group: "open" },
+    });
+    expect(screen.queryByTestId("cc-answer")).toBeNull();
+    expect(screen.getByTestId("cc-cand-33")).toHaveClass("border-b");
+  });
+
+  it("asks under the sure card, before the link to choose another", () => {
+    renderPanel({
+      situation: "confirm",
+      candidates: [same],
+      pick: { txnId: 1, candidate: same, group: "open" },
+      pair: true,
+    });
+    const answer = screen.getByTestId("cc-answer");
+    expect(answer.previousElementSibling).toHaveClass("rounded-xl");
+    expect(answer.nextElementSibling).toBe(
+      screen.getByRole("button", { name: /choose a different invoice/i }),
+    );
+    expect(answer).not.toHaveClass("bg-[var(--cc-sel)]");
+  });
+
+  it("keeps the question just above the foot when no list shows the pick", () => {
+    renderPanel({
+      candidates: [longer],
+      pick: { txnId: 1, candidate: short, group: "open" },
+    });
+    const answer = screen.getByTestId("cc-answer");
+    expect(answer.nextElementSibling).toBe(screen.getByTestId("cc-foot"));
+    expect(screen.getByTestId("cc-cand-32").nextElementSibling).toBeNull();
+    expect(answer).toHaveTextContent(/400\.000 less than the invoice/);
+  });
+
+  it("keeps the foot in reach: it sticks to the bottom of the screen and carries the errors", () => {
+    renderPanel({ rowError: "Could not save. Try again." });
+    const foot = screen.getByTestId("cc-foot");
+    expect(foot).toHaveClass(
+      "sticky",
+      "bottom-0",
+      "z-10",
+      "bg-[var(--cc-card)]",
+    );
+    expect(within(foot).getByRole("alert")).toHaveTextContent(
+      "Could not save. Try again.",
+    );
+    expect(foot.nextElementSibling).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirm payment" })).toHaveClass(
+      "max-md:basis-full",
+    );
+    expect(screen.getByTestId("cc-opened")).toHaveAttribute("id", "cc-opened");
   });
 });
