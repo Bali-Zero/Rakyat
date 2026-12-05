@@ -4,6 +4,7 @@ Extended debugger for Qdrant collections with health analysis and query performa
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,6 +13,30 @@ import httpx
 from backend.app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+# A collection name as one segment of a Qdrant URL path. With `/`, `?`, `#`, `%`
+# or `.` in it the string does not name a collection: put into
+# `/collections/{name}` it rewrites the path and reaches another Qdrant endpoint
+# with this service's API key (CodeQL py/partial-ssrf).
+_COLLECTION_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,255}\Z")
+
+
+def checked_collection_name(name: Any) -> str | None:
+    """Return `name` when it can be one segment of a Qdrant URL path, and None otherwise."""
+    if not isinstance(name, str):
+        return None
+    if not _COLLECTION_SEGMENT_RE.match(name):
+        return None
+    return name
+
+
+def _collection_segment(name: Any) -> str:
+    """The checked name, or ValueError: inside the methods below that is one more
+    failure their `except` turns into the error answer they already give."""
+    checked = checked_collection_name(name)
+    if checked is None:
+        raise ValueError("Malformed collection name")
+    return checked
 
 
 @dataclass
@@ -71,6 +96,7 @@ class QdrantDebugger:
             CollectionHealth object
         """
         try:
+            collection_name = _collection_segment(collection_name)
             async with httpx.AsyncClient(
                 base_url=self.qdrant_url,
                 headers=self.headers,
@@ -156,6 +182,7 @@ class QdrantDebugger:
         start_time = time.time()
 
         try:
+            collection = _collection_segment(collection)
             async with httpx.AsyncClient(
                 base_url=self.qdrant_url,
                 headers=self.headers,
@@ -207,6 +234,7 @@ class QdrantDebugger:
             Collection statistics
         """
         try:
+            collection_name = _collection_segment(collection_name)
             async with httpx.AsyncClient(
                 base_url=self.qdrant_url,
                 headers=self.headers,
@@ -247,6 +275,7 @@ class QdrantDebugger:
             Document data or None if not found
         """
         try:
+            collection = _collection_segment(collection)
             async with httpx.AsyncClient(
                 base_url=self.qdrant_url,
                 headers=self.headers,

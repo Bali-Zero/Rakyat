@@ -197,6 +197,13 @@ async def get_qdrant_points(
     import httpx
 
     from backend.app.core.config import settings
+    from backend.app.utils.qdrant_debugger import checked_collection_name
+
+    # The name goes into the URL path below: only one path segment names a collection.
+    checked = checked_collection_name(collection)
+    if checked is None:
+        raise HTTPException(status_code=400, detail="Malformed collection name")
+    collection = checked
 
     try:
         # Using scroll API
