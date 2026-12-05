@@ -50,7 +50,7 @@ OPEN_POOL = [_inv(11, None, STRANGER), _inv(12, DEFAULT, STRANGER), _inv(13, OTH
 RECORDED_POOL = [_inv(21, None), _inv(22, DEFAULT), _inv(23, OTHER)]
 
 
-BANK_LINE = "TRF FR Contoh Klien 12345678901"
+BANK_LINE = "ATM Prima TRF FR Contoh Klien 12345678901"
 
 
 def _txn(account: str | None, description: str = BANK_LINE) -> dict:
@@ -228,7 +228,7 @@ def test_the_other_companys_invoice_never_changes_the_light_nor_the_suggestion(m
     assert (item["light"], item["open_candidates"], item["suggestion"]) == ("red", 0, None)
 
 
-ANA_LINE = "TRF FR Ana Putri 12345678901"
+ANA_LINE = "ATM Prima TRF FR Ana Putri 12345678901"
 
 
 def _ana(invoice_id: int, issuer: str, client: str = "Ana Putri", **over) -> dict:
@@ -251,10 +251,10 @@ def test_an_undated_invoice_of_the_other_company_is_not_promoted(mock_db_pool) -
 @pytest.mark.parametrize(
     "line",
     [
-        "TRF FR Ana Put 12345678901",
-        "TRF FR Ana 12345678901",
-        "TRF FR Put Ana 12345678901",
-        "TRF FR Ana Putri Wij 12345678901",
+        "ATM Prima TRF FR Ana Put 12345678901",
+        "ATM Prima TRF FR Ana 12345678901",
+        "ATM Prima TRF FR Put Ana 12345678901",
+        "ATM Prima TRF FR Ana Putri Wij 12345678901",
     ],
 )
 def test_a_cut_missing_extra_or_reordered_word_is_not_promoted(mock_db_pool, line) -> None:
