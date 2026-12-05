@@ -852,16 +852,12 @@ export function OpenedTransfer({
       );
   }
 
-  // On a phone the tap on a transfer scrolls the panel's top to 16 px under the 48 px header
-  // (scroll-mt-16). The panel is at least a screen tall there, so that place can be reached even
-  // while the panel of the transfer just tapped is still loading and the page is short. It sets
-  // a least height only: the panel never scrolls inside itself.
-  return (
+  const card = (
     <section
       id="cc-opened"
       data-testid="cc-opened"
       aria-label="Opened transfer"
-      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-16 space-y-5 max-md:min-h-lvh rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
+      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-16 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
     >
       <header className="space-y-1 border-b border-[var(--cc-hair)] pb-4">
         <h2 className="text-xs font-semibold text-[var(--cc-tx-2)]">
@@ -1060,5 +1056,15 @@ export function OpenedTransfer({
       )}
       {place !== "row" && foot}
     </section>
+  );
+  // On a phone the tap on a transfer scrolls the card's top to 16 px under the 48 px header
+  // (scroll-mt-16). The room is at least a screen tall there, so that place can be reached even
+  // while the page is short: the scroll starts before the tapped transfer's card replaces the
+  // previous one, and that card is short while it loads. The card keeps the height of its
+  // content and never scrolls inside itself.
+  return (
+    <div data-testid="cc-opened-room" className="min-w-0 max-md:min-h-lvh">
+      {card}
+    </div>
   );
 }

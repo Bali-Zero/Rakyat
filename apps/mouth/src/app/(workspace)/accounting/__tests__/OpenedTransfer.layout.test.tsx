@@ -550,11 +550,13 @@ describe("the answer sits next to the choice", () => {
     expect(screen.getByTestId("cc-opened")).toHaveClass("scroll-mt-16");
   });
 
-  it("is at least a screen tall on a phone, so the tap can bring its top under the header while it loads", () => {
+  it("stands in a screen-tall room on a phone, so the tap can bring its top under the header while it loads", () => {
     renderPanel();
-    expect(screen.getByTestId("cc-opened")).toHaveClass(
-      "scroll-mt-16",
-      "max-md:min-h-lvh",
-    );
+    const panel = screen.getByTestId("cc-opened");
+    expect(panel).toHaveClass("scroll-mt-16");
+    // the card keeps the height of its content
+    expect(panel.className).not.toMatch(/min-h-/);
+    expect(panel.parentElement).toBe(screen.getByTestId("cc-opened-room"));
+    expect(panel.parentElement).toHaveClass("min-w-0", "max-md:min-h-lvh");
   });
 });
