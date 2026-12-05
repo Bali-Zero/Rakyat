@@ -14,6 +14,7 @@ import { useDialogFocus } from "./useDialogFocus";
 import {
   accountingMessage,
   CASH_EMAIL_NOTE,
+  GENERIC_ERROR,
 } from "./accountingMessages";
 
 // A write whose answer never came may have been recorded. Reloading the page would start a new
@@ -23,6 +24,11 @@ const CASH_UNSURE =
   'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.';
 const CASH_RETRY =
   "If you try again from this form, the same receipt is not recorded twice.";
+// A status from 400 to 499 is the server saying no: nothing was recorded, whatever its words.
+const refused = (cause: unknown) => {
+  const status = (cause as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === "number" && status >= 400 && status < 500;
+};
 
 const witaToday = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(
@@ -163,12 +169,18 @@ export function CashReceiptForm({
       onDone();
     } catch (cause) {
       setConfirming(false);
-      // A refusal the page knows says its own next step. Anything else may have been recorded.
+      // A refusal the page knows says its own next step; one it does not know is still a
+      // refusal. Anything else (no answer, a server failure) may have been recorded.
       const known = accountingMessage(cause, "");
-      setUnsure(!known);
+      const noAnswer = !known && !refused(cause);
+      setUnsure(noAnswer);
       error(
         "Check cash receipt",
-        known ? `${known} ${CASH_RETRY}` : CASH_UNSURE,
+        known
+          ? `${known} ${CASH_RETRY}`
+          : noAnswer
+            ? CASH_UNSURE
+            : GENERIC_ERROR,
       );
     } finally {
       pending.current = false;

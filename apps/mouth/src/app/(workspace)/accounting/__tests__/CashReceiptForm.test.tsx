@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CashReceiptForm } from "../_components/CashReceiptForm";
-import { CASH_EMAIL_NOTE } from "../_components/accountingMessages";
+import { CASH_EMAIL_NOTE, GENERIC_ERROR } from "../_components/accountingMessages";
 import { ccFull } from "../_components/ccFormat";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
@@ -177,11 +177,18 @@ describe("CashReceiptForm", () => {
     fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "50" } });
     expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
     expect(screen.getByRole("button", { name: "Record cash receipt" })).toHaveAccessibleDescription("");
-    // and a write still on its way shows the status line, not the old warning
-    api.createCashReceipt.mockRejectedValueOnce(new Error("Failed to fetch"));
+    // a failure of the server itself is no answer either; and a write still on its way shows
+    // the status line, not the old warning
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("Bad Gateway"), { statusCode: 502 }),
+    );
     step();
     confirmStep();
     expect(await screen.findByTestId("cc-cash-unsure")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Check cash receipt",
+      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+    );
     api.createCashReceipt.mockImplementationOnce(() => new Promise(() => {}) as never);
     step();
     confirmStep();
@@ -203,6 +210,17 @@ describe("CashReceiptForm", () => {
     );
     // the confirmation is gone and the form is hers again; a refusal is an answer, so no warning line
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+
+    // a refusal in words the page does not know is still a refusal: nothing was recorded, so
+    // the general sentence (a reload is safe here) and no warning line
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("Validation error: body.amount_idr: nope"), { statusCode: 422 }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+    expect(toast.error).toHaveBeenLastCalledWith("Check cash receipt", GENERIC_ERROR);
     expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
     expect(screen.getByRole("button", { name: "Record cash receipt" })).toBeEnabled();
   });
