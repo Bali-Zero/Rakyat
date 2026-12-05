@@ -111,7 +111,7 @@ export function ReconciliationTabs({
               data-testid="cc-count-done"
               className="font-serif text-sm font-semibold tabular-nums text-[var(--cc-tx)]"
             >
-              {done.counts.total}
+              {done.counts.total + (done.cash_receipts?.length ?? 0)}
             </span>
           )}
         </button>
