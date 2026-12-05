@@ -152,6 +152,9 @@ export const driveUrl = (id: string | null | undefined) =>
   id && /^[A-Za-z0-9_-]{10,200}$/.test(id)
     ? `https://drive.google.com/file/d/${id}/view`
     : null;
+// The own view opens a paper through kita (STAFF_CARD.md C14): staff have no Drive access.
+export const ownPaperUrl = (slot: string, id: string | null | undefined) =>
+  id ? `/api/hr/me/documents/${encodeURIComponent(slot)}/file` : null;
 export const s = (c: Card, k: keyof Card) => {
   const v = c[k];
   return typeof v === "string" && v.trim() ? v : null;
@@ -824,11 +827,16 @@ export function MeDetail({
   const c = me.card;
   const tone = TONE.me;
   const none = { present: false, file_id: null };
-  const papers: [string, { present: boolean; file_id: string | null }][] = [
-    ["Contract", c.documents?.contract ?? none],
+  const papers: [
+    string,
+    string,
+    { present: boolean; file_id: string | null },
+  ][] = [
+    ["contract", "Contract", c.documents?.contract ?? none],
     ...SLOTS.map(
       ([k, l]) =>
-        [l, c.documents?.[k as keyof typeof c.documents] ?? none] as [
+        [k, l, c.documents?.[k as keyof typeof c.documents] ?? none] as [
+          string,
           string,
           { present: boolean; file_id: string | null },
         ],
@@ -882,8 +890,10 @@ export function MeDetail({
             tone={tone}
           >
             <div className="flex flex-wrap gap-2">
-              {papers.map(([label, doc]) => {
-                const url = driveUrl(doc.file_id);
+              {papers.map(([slot, label, doc]) => {
+                const url = you
+                  ? ownPaperUrl(slot, doc.file_id)
+                  : driveUrl(doc.file_id);
                 return url ? (
                   <a
                     key={label}

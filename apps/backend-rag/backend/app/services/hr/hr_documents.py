@@ -65,6 +65,10 @@ class HRDocCode(str, Enum):
     LOCK_TIMEOUT = "lock_timeout"
     DB_ERROR = "db_error"
     COMMIT_UNKNOWN = "commit_unknown"  # failed at or after COMMIT: the write may have landed
+    # The own read (C14) only:
+    NOT_ON_FILE = "not_on_file"  # no verified file, gone from Drive, or not this member's slot file
+    NOT_VIEWABLE = "not_viewable"  # not a PDF/JPEG/PNG by Drive's type AND by its magic bytes
+    TOO_LARGE = "too_large"  # over MAX_BYTES: more than kita's proxy can carry
 
 
 class HRDocError(Exception):
@@ -536,6 +540,60 @@ class HRDocumentService:
                 member_id, slot, verified, None, await self._our_folder(member_id)
             )
         return {"slot": slot, "documents": documents}
+
+
+def _drive_gone(exc: Exception) -> bool:
+    """True when Drive answered 404/410: the file is gone, not Drive broken."""
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if status is None:
+        status = getattr(exc, "status_code", None)
+    return status in (404, 410)
+
+
+async def read_own_document(
+    drive: Any, *, member_id: str, slot: str, file_id: str
+) -> tuple[bytes, str, str]:
+    """C14: (bytes, mime, extension) of the caller's own VERIFIED slot file, or an HRDocError.
+
+    `file_id` must be the verified value of `slot` on `member_id`'s own card (the route checks
+    that; an unverified value never reaches here). Drive then has to agree: the file is live, carries
+    the door's appProperties for THIS member and THIS slot, is a PDF/JPEG/PNG by Drive's type and by
+    its magic bytes, and fits MAX_BYTES. Logs carry the class or the code only, never the id."""
+    try:
+        meta = await drive.get_file_metadata(file_id, app_properties=True)
+    except Exception as exc:
+        if _drive_gone(exc):
+            raise HRDocError(HRDocCode.NOT_ON_FILE) from None
+        logger.error("hr own document metadata failed (%s)", type(exc).__name__)
+        raise HRDocError(HRDocCode.DRIVE_UNAVAILABLE) from None
+    if not isinstance(meta, dict) or meta.get("trashed") is not False:
+        raise HRDocError(HRDocCode.NOT_ON_FILE)
+    props = meta.get("appProperties")
+    props = props if isinstance(props, dict) else {}
+    if props.get(MEMBER_PROP) != member_id or props.get(SLOT_PROP) != slot:
+        logger.warning("hr own document refused (not_this_member_slot)")
+        raise HRDocError(HRDocCode.NOT_ON_FILE)
+    mime = meta.get("mimeType")
+    size = meta.get("size")
+    if mime not in DOC_MIMES or not (isinstance(size, str) and size.isascii() and size.isdigit()):
+        raise HRDocError(HRDocCode.NOT_VIEWABLE)
+    if int(size) > MAX_BYTES:
+        raise HRDocError(HRDocCode.TOO_LARGE)
+    try:
+        data = await drive.download_file_content(file_id)
+    except Exception as exc:
+        if _drive_gone(exc):
+            raise HRDocError(HRDocCode.NOT_ON_FILE) from None
+        logger.error("hr own document download failed (%s)", type(exc).__name__)
+        raise HRDocError(HRDocCode.DRIVE_UNAVAILABLE) from None
+    if not isinstance(data, (bytes, bytearray)):
+        raise HRDocError(HRDocCode.DRIVE_UNAVAILABLE)
+    if len(data) > MAX_BYTES:
+        raise HRDocError(HRDocCode.TOO_LARGE)
+    found = detect_type(bytes(data))
+    if found is None or found[0] != mime:
+        raise HRDocError(HRDocCode.NOT_VIEWABLE)
+    return bytes(data), found[0], found[1]
 
 
 async def get_hr_drive_service() -> Any:

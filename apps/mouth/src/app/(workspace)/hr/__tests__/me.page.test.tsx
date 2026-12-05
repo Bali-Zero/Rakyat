@@ -695,6 +695,32 @@ describe("My HR page (/hr/me)", () => {
     ).toBeInTheDocument();
     expect(document.querySelector('a[href*="drive.google.com"]')).toBeNull();
   });
+  it("opens the member's own verified papers through kita, never through Drive", async () => {
+    const base = overview("A");
+    const verified: MyHrOverview = {
+      ...base,
+      card: {
+        ...base.card,
+        documents: {
+          ...base.card.documents,
+          ktp: { present: true, file_id: "fakeFileIdKtp0000000001" },
+          contract: { present: true, file_id: "fakeFileIdContract00001" },
+        },
+      },
+    };
+    await loaded("A", verified);
+    fireEvent.click(screen.getByRole("button", { name: /^Me/ }));
+    const ktp = screen.getByRole("link", { name: /ID card \(KTP\)/ });
+    expect(ktp).toHaveAttribute("href", "/api/hr/me/documents/ktp/file");
+    expect(ktp).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: /^Contract/ })).toHaveAttribute(
+      "href",
+      "/api/hr/me/documents/contract/file",
+    );
+    expect(document.querySelector('a[href*="drive.google.com"]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain("fakeFileIdKtp0000000001");
+    expect(screen.getByText("Family card (KK) · missing")).toBeInTheDocument();
+  });
   it("groups bonuses by month and source, and the Pay card shows the month still waiting", async () => {
     const mk = (
       id: number,

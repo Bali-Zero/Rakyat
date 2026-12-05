@@ -13,7 +13,7 @@ from datetime import date
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
@@ -25,6 +25,13 @@ from backend.app.services.hr.delivery_bonus import (
     resolve_delivery_bonus,
 )
 from backend.app.services.hr.hr_card_models import StaffCard, member_card
+from backend.app.services.hr.hr_documents import (
+    ALL_SLOTS,
+    HRDocCode,
+    HRDocError,
+    get_hr_drive_service,
+    read_own_document,
+)
 from backend.app.services.hr.hr_leave_notifier import (
     notify_leave_request_pending,
     notify_leave_request_reviewed,
@@ -270,6 +277,87 @@ async def get_my_card(
     if not own.on_payroll:  # no personal payroll for an off-payroll member
         own = own.model_copy(update={"base_salary_idr": None})
     return own
+
+
+# ─── OWN DOCUMENT FILE (STAFF_CARD.md C14) ───
+
+_OWN_DOC_ERRORS: dict[HRDocCode, tuple[int, dict[str, str]]] = {
+    HRDocCode.NOT_ON_FILE: (404, {"code": "not_on_file", "message": "This paper is not on file"}),
+    HRDocCode.NOT_VIEWABLE: (
+        415,
+        {"code": "not_viewable", "message": "This paper cannot be opened here, ask HR"},
+    ),
+    HRDocCode.TOO_LARGE: (
+        413,
+        {"code": "too_large", "message": "This paper is too large to open here, ask HR"},
+    ),
+    HRDocCode.DRIVE_UNAVAILABLE: (
+        502,
+        {"code": "drive_unavailable", "message": "Document storage is unavailable, try again"},
+    ),
+}
+
+
+def _own_doc_error(code: HRDocCode) -> JSONResponse:
+    status, detail = _OWN_DOC_ERRORS.get(code, (500, {"code": "failed", "message": "Failed"}))
+    return JSONResponse(status_code=status, content={"detail": detail})
+
+
+@router.get("/me/documents/{slot}/file", response_class=Response)
+async def get_my_document_file(
+    slot: str,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Response:
+    """The bytes of one of the caller's OWN HR papers (C14), so staff open it inside kita.
+
+    No identity parameter: the member is the token's id, the row is C1's (PK, stored role,
+    active), and the file is the slot's VERIFIED id from the card projection (C13). Drive must
+    then confirm the door's appProperties for this member and slot, a PDF/JPEG/PNG type and the
+    size cap (`read_own_document`). An unknown slot, a client or a missing record never reaches
+    Drive. The answer names the slot, never the person.
+    """
+    if (current_user.get("role") or "") == "client":
+        raise HTTPException(status_code=403, detail="Staff access required")
+    if slot not in ALL_SLOTS:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {"field": "slot", "code": "unknown_slot", "message": "Unknown document slot"}
+                ]
+            },
+        )
+    member_id = _get_user_id(current_user)
+    try:
+        card = await _get_hr_service(db_pool).get_card_for_member(member_id)
+    except HRCardError:
+        raise HTTPException(status_code=500, detail="Card operation failed") from None
+    if not card:
+        raise HTTPException(status_code=404, detail="No HR employee record found for your account")
+    file_id = getattr(member_card(card).documents, slot).file_id
+    if not file_id:
+        return _own_doc_error(HRDocCode.NOT_ON_FILE)
+    try:
+        drive = await get_hr_drive_service()
+    except Exception as exc:
+        logger.error("hr own document drive client failed (%s)", type(exc).__name__)
+        return _own_doc_error(HRDocCode.DRIVE_UNAVAILABLE)
+    try:
+        data, mime, ext = await read_own_document(
+            drive, member_id=member_id, slot=slot, file_id=file_id
+        )
+    except HRDocError as exc:
+        return _own_doc_error(exc.code)
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={
+            "Content-Disposition": f'inline; filename="{slot}.{ext}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/me/overview", response_model=MyHrOverview)

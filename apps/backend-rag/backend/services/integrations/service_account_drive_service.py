@@ -277,15 +277,20 @@ class ServiceAccountDriveService:
         logger.info("✅ Created folder (ID: %s)", folder["id"])
         return folder
 
-    async def get_file_metadata(self, file_id: str, *, checksums: bool = False) -> dict[str, Any]:
+    async def get_file_metadata(
+        self, file_id: str, *, checksums: bool = False, app_properties: bool = False
+    ) -> dict[str, Any]:
         """Fetch file/folder metadata via Drive API v3.
 
         Returns the dict from Drive API (name, parents, mimeType, size, ...).
-        Caller paths: backend/services/crm/drive_poll_service.py:266 + :314.
+        Caller paths: backend/services/crm/drive_poll_service.py:266 + :314, and the HR own
+        document read (hr_documents.read_own_document, with `app_properties`).
         """
         fields = "id, name, mimeType, parents, trashed, size, modifiedTime, webViewLink"
         if checksums:
             fields += ", md5Checksum, sha256Checksum, headRevisionId, owners(emailAddress)"
+        if app_properties:
+            fields += ", appProperties"
         request = self.service.files().get(
             fileId=file_id,
             fields=fields,
