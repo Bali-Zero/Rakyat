@@ -92,6 +92,12 @@ export async function loadConversations(): Promise<{
 export async function deleteConversation(
   id: number,
 ): Promise<{ success: boolean }> {
+  // A server action is an endpoint: `id` is whatever the caller sent, whatever
+  // its declared type, and it goes into the address of a backend request.
+  if (!Number.isSafeInteger(id) || id < 1) {
+    return { success: false };
+  }
+
   const token = await getAuthToken();
 
   if (!token) {
@@ -100,7 +106,8 @@ export async function deleteConversation(
 
   try {
     const response = await fetch(
-      `${BACKEND_URL}/api/bali-zero/conversations/${id}`,
+      // encodeURIComponent is what the code scanner reads as "one path segment".
+      `${BACKEND_URL}/api/bali-zero/conversations/${encodeURIComponent(id)}`,
       {
         method: "DELETE",
         headers: {
