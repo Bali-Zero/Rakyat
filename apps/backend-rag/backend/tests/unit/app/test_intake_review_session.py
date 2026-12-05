@@ -141,3 +141,22 @@ def test_cookie_precedence_csrf_and_health(reader):
         == 503
     )
     conn.fetchrow.assert_not_awaited()
+
+
+def test_bad_signature_and_duplicate_authorization_are_rejected_locally(reader):
+    _, client, token, requests, _ = reader
+    good = token()
+    header, payload, _ = good.split(".")
+    assert (
+        client.get(
+            PATH, headers={"Authorization": f"Bearer {header}.{payload}.notasignature"}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            PATH, headers=[("Authorization", f"Bearer {good}"), ("Authorization", f"Bearer {good}")]
+        ).status_code
+        == 401
+    )
+    assert not requests
