@@ -119,7 +119,7 @@ def call():
         return res, service, drive, factory
 
     yield _call
-    for p in patchers:
+    for p in reversed(patchers):  # LIFO: patches of one attribute must unwind in order
         p.stop()
 
 
