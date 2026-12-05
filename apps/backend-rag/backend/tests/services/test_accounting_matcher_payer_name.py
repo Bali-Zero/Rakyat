@@ -159,7 +159,7 @@ BOTH_BANKS = [
         (SKN, "MARIO ROSSINELLI"),
         (SWIFT, "MARIO ROSSINELLI"),
         ("AtmBersama TRF FR 9999999999999999 BRI", ""),
-        ("API TRF FR 803777000900 API_TXN ref", ""),
+        ("API TRF FR 800000000017 API_TXN ref", ""),
         ("", ""),
         (MANDIRI, "MARIO ROSSINELLI"),
         (
@@ -171,6 +171,28 @@ BOTH_BANKS = [
         ("ATMB trf Credt OM000001 /0020000000/ATB-0000000000028 16000000000099105", ""),
         ("PRMA CR Transf 1230004567890 6010000000000001 S1ACIR0000/000001 /PRM-IR-BCA99105", ""),
         ("Bunga 17506", ""),
+        # The other channels that open with "TRF FR" read their own field, right after the opening.
+        ("AtmBersama  TRF FR ANA SARI 9999999999999999    BANK DEMO", "ANA SARI"),
+        ("OCTOmobile TRF FR ANA SARI 999999999999 BANK DEMO", "ANA SARI"),
+        ("BizChannel TRF FR ANA SARI 9999999999999999 BANK DEMO", "ANA SARI"),
+        # A variant of an opening (a leading space, a space inside the channel word) keeps its payer.
+        (" ATM Prima TRF FR ANA SARI 12345678 note LUMO NIVARI", "ANA SARI"),
+        ("ATM Bersama TRF FR ANA SARI 9999999999999999 BANK DEMO", "ANA SARI"),
+        ("OCTO Mobile TRF FR ANA SARI 999999999999 BANK DEMO", "ANA SARI"),
+        ("Biz Channel TRF FR ANA SARI 9999999999999999 BANK DEMO", "ANA SARI"),
+        ("atm prima TRF FR ANA SARI 12345678 BANK DEMO", "ANA SARI"),
+        ("  INCOMING SKN NISPIDJA/AP. 1/ANA SARI K012345678901 /PURP/x", "ANA SARI"),
+        (" INCOMING SWIFT 2026111300000017 ANA SARI /ROC/x", "ANA SARI"),
+        # A note that types a bank's field later on a line is never read as its payer.
+        ("API TRF FR 800000000017 note TRF FR LUMO NIVARI 12345678", ""),
+        ("ATMB trf note ATM Prima TRF FR LUMO NIVARI 12345678", ""),
+        ("X TRF FR LUMO NIVARI 12345678", ""),
+        ("PRMA CR Transf note INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K012345678901 /PURP", ""),
+        ("Bunga note INCOMING SWIFT 2026111300000017 LUMO NIVARI /ROC/x", ""),
+        # A line with the CIMB mark that does not open with the envelope never reads the CIMB words:
+        # its own bank's field names the payer, or nothing does.
+        ("ATM Prima TRF FR ANA SARI 99999999 BANK PERMATA note BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"),
+        ("note X TRF FR LUMO NIVARI 12345678 BFS FR DEMOIDJA UN ANA SARI", ""),
         # CIMB: only the bank's own field at the end of the line, never a note that imitates it
         (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
         (_cimb_noted("PAID BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
@@ -279,6 +301,10 @@ def test_a_long_run_of_spaces_costs_the_other_banks_patterns_nothing() -> None:
         ("TRF INCOMING BIFAST DARI A" + spaces + "X", ""),
         ("ATM Prima TRF FR A" + spaces + "X", ""),
         ("X TRF FR A" + spaces + "X", ""),
+        # A channel word repeated along the line (quadratic when the pattern was read anywhere).
+        ("X TRF FR A " * 6_000, ""),
+        ("TRF FR A " * 7_000, ""),
+        ("ATM Prima " + "TRF FR A " * 7_000, ""),
         ("INCOMING SKN NISPIDJA/AP. 1/A" + spaces + "X", ""),
         ("INCOMING SWIFT 2026110000000009 A" + spaces + "X", ""),
         # The same runs inside a line that names its payer.
@@ -552,7 +578,7 @@ def test_atm_transfer_for_billed_company_is_a_suggestion_until_reconciled():
 
 
 def _line(name: str) -> str:
-    return f"TRF FR {name} 12345678901"
+    return f"ATM Prima TRF FR {name} 12345678901"
 
 
 def _cimb(name: str) -> str:

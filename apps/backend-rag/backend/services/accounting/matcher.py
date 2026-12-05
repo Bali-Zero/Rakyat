@@ -273,7 +273,15 @@ _MANDIRI_UN = re.compile(
 # and close with the field, none holds the field twice and 183 carry a note before it; the 9
 # Mandiri lines hold no mark and end at the account number; no line is both.
 _CIMB_MARK = re.compile(r"\bBFS\s+FR\b", re.I)
-_ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
+# "<channel> TRF FR <NAME> <account> <bank> ...": ATM Prima, ATM Bersama, OCTO Mobile, BizChannel
+# and the API channel write the same field right after their opening word, and only there: a "TRF FR"
+# later on the line is the sender's note. Measured 2026-12-06 on production lines (read-only,
+# counts only): 57 lines hold "TRF FR", every one right after one of these five openings, written
+# "ATM Prima", "AtmBersama", "OCTOmobile", "BizChannel" and "API". The channel words are read in any
+# case and with or without the space inside them, after any leading space, so a variant of an
+# opening keeps its payer rather than falling to the whole-line score.
+_TRF_FR_CHANNELS = r"(?i:ATM\s*Prima|ATM\s*Bersama|OCTO\s*Mobile|Biz\s*Channel|API)"
+_ATM_PRIMA = re.compile(r"^\s*" + _TRF_FR_CHANNELS + r"\s+TRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The
 # widths measured 2026-12-04 on production incoming lines (read-only, counts only): CIMB BI-FAST
 # 14, Permata "TRF DARI .. ATM" 16, ATM Prima 20, Bank Mandiri interbank 31; the other shapes
@@ -285,8 +293,9 @@ MAX_WHOLE_NAME_CHARS = 12
 _PAYER_PATTERNS = (
     *_PERMATA_PATTERNS,
     _ATM_PRIMA,
-    re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
-    re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
+    # SKN and SWIFT open their line with their own words; the same words later on are a note.
+    re.compile(r"^\s*INCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
+    re.compile(r"^\s*INCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Limit bank-pattern backtracking for inbox display and payer history.
@@ -404,10 +413,10 @@ def statement_sender(memo: str) -> str:
     if _ENVELOPE_LINE.match(line):
         found = _envelope_field(line)
         return " ".join(found.group(1).split()) if found and found.re is _MANDIRI_UN else ""
-    if re.match(r"^ATM Prima\s+TRF FR\s+", line, re.I):
-        line = re.sub(r"^ATM Prima\s+", "", line, count=1, flags=re.I)
-    elif not re.match(
-        r"^(?:TRF DARI |TRF INCOMING BIFAST DARI |PB DARI |INCOMING (?:SKN|SWIFT) )", line, re.I
+    if not re.match(
+        r"^(?:ATM Prima\s+TRF FR\s|TRF DARI |TRF INCOMING BIFAST DARI |PB DARI |INCOMING (?:SKN|SWIFT) )",
+        line,
+        re.I,
     ):
         return ""
     for pattern in _PAYER_PATTERNS:

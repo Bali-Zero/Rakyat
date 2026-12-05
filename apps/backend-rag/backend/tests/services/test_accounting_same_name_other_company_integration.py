@@ -21,7 +21,7 @@ from backend.tests.services.test_accounting_reconcile_integration import _drop_d
 
 WHO = "accountant@example.test"
 OTHER_KEY = next(k for k in ENTITIES if k != DEFAULT_ENTITY_KEY)
-PAYER_LINE = "TRF FR Ana Putri 12345678901"
+PAYER_LINE = "ATM Prima TRF FR Ana Putri 12345678901"
 
 
 class _Pool:
