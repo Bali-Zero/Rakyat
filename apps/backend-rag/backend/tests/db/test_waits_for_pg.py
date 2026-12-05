@@ -309,6 +309,11 @@ def _link_between_the_same_types(needs_paper, active):
     return make
 
 
+async def _link_towards_a_group_without_the_target_type(conn, w):
+    """From the holder's group and needing the paper, but towards a group the tax number is not in."""
+    return await needs(conn, "zz_holder", "zz_other", STAY)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "opening_link",
@@ -316,6 +321,7 @@ def _link_between_the_same_types(needs_paper, active):
         _sponsor_link,
         _link_between_the_same_types("zz_else", True),
         _link_between_the_same_types(STAY, False),
+        _link_towards_a_group_without_the_target_type,
     ],
     ids=lambda make: make.__name__.lstrip("_"),
 )

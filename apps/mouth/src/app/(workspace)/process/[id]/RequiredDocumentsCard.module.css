@@ -442,3 +442,9 @@
 .row > .reuse {
   grid-column: 2 / -1;
 }
+
+.reuse a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

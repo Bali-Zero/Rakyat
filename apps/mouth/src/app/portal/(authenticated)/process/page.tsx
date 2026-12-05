@@ -28,7 +28,13 @@ import {
 } from "@/components/ui/dialog";
 import type { ClientRequiredDocument } from "@/lib/types/required-documents";
 import { dayMonth } from "@/lib/document-request-format";
-import { isAskedOfClient, isOnFile } from "./documentAsk";
+import {
+  comesFromCase,
+  comesFromText,
+  isAskedOfClient,
+  isOnFile,
+  waitingText,
+} from "./documentAsk";
 
 // Lazy: FileUploadField only renders when user clicks upload (not first paint)
 const FileUploadField = dynamic(
@@ -164,13 +170,16 @@ const StatusBadge = memo(
   ({
     status,
     onFile,
+    coming = false,
   }: {
     status: keyof typeof STATUS_CONFIG;
     onFile: boolean;
+    coming?: boolean;
   }) => {
-    const config = onFile
-      ? STATUS_CONFIG.uploaded
-      : STATUS_CONFIG[status] || STATUS_CONFIG.pending;
+    const config =
+      onFile || coming
+        ? STATUS_CONFIG.uploaded
+        : STATUS_CONFIG[status] || STATUS_CONFIG.pending;
     return (
       <Badge
         variant="secondary"
@@ -178,7 +187,7 @@ const StatusBadge = memo(
         style={chipStyle(config.fg)}
       >
         {config.icon}
-        {onFile ? "On file" : config.label}
+        {onFile ? "On file" : coming ? "On its way" : config.label}
       </Badge>
     );
   },
@@ -364,6 +373,12 @@ function ProcessCard({
     process.processStatus === "waiting_documents" &&
     !firstAsked &&
     process.documents.some(isOnFile);
+  // Every paper still missing comes out of another practice of the case: ours to wait for.
+  // A paper on file is named first in the chip.
+  const waitingOnCase =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(comesFromCase);
   const uploadedCount = process.documents.filter(
     (d) => d.status === "uploaded",
   ).length;
@@ -416,7 +431,7 @@ function ProcessCard({
               The single signal that tells the client whether THEY must act. */}
           <PracticeBaton
             status={process.processStatus}
-            baton={checkingOnFile ? "our_turn" : undefined}
+            baton={checkingOnFile || waitingOnCase ? "our_turn" : undefined}
             compact
             className="hidden sm:flex"
           />
@@ -499,14 +514,17 @@ function ProcessCard({
               (the first document asked of the client) so they know exactly what to do.
               A practice waiting only on papers we already have is ours to check. */}
           {(() => {
-            const baton = checkingOnFile
-              ? "our_turn"
-              : statusToBaton(process.processStatus);
+            const baton =
+              checkingOnFile || waitingOnCase
+                ? "our_turn"
+                : statusToBaton(process.processStatus);
             const firstPending = firstAsked;
             const statusLabel = checkingOnFile
               ? "We are checking papers we already have"
-              : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
-                process.processStatus;
+              : waitingOnCase
+                ? waitingText(process.documents)
+                : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
+                  process.processStatus;
             return (
               <div
                 className="p-4"
@@ -514,7 +532,9 @@ function ProcessCard({
               >
                 <PracticeBaton
                   status={process.processStatus}
-                  baton={checkingOnFile ? "our_turn" : undefined}
+                  baton={
+                    checkingOnFile || waitingOnCase ? "our_turn" : undefined
+                  }
                   statusLabel={statusLabel}
                   nextActionLabel={
                     baton === "your_turn"
@@ -604,10 +624,20 @@ function ProcessCard({
                       . We are checking it.
                     </p>
                   )}
+                  {comesFromCase(doc) && (
+                    <p
+                      data-testid="comes-from-line"
+                      className="text-xs mt-1"
+                      style={{ color: "var(--bz-text-2)" }}
+                    >
+                      {`This comes out of ${comesFromText(doc)}. We add it when it is ready.`}
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 mt-2">
                     <StatusBadge
                       status={doc.status as keyof typeof STATUS_CONFIG}
                       onFile={isOnFile(doc)}
+                      coming={comesFromCase(doc)}
                     />
                   </div>
                 </div>
@@ -626,6 +656,16 @@ function ProcessCard({
                     onClick={() => onUploadClick(doc)}
                   >
                     Send a newer one
+                  </Button>
+                )}
+                {comesFromCase(doc) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Send it yourself: ${doc.document_label}`}
+                    onClick={() => onUploadClick(doc)}
+                  >
+                    Send it yourself
                   </Button>
                 )}
                 {doc.status === "uploaded" && (

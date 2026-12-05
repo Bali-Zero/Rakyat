@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ClientRequiredDocument } from "@/lib/types/required-documents";
-import { isAskedOfClient, isOnFile } from "./documentAsk";
+import {
+  comesFromCase,
+  comesFromText,
+  isAskedOfClient,
+  isOnFile,
+  waitingText,
+} from "./documentAsk";
 const doc: ClientRequiredDocument = {
   id: 1,
   practice_id: 1,
@@ -32,5 +38,54 @@ describe("document predicates", () => {
     };
     expect(isOnFile(item)).toBe(onFile);
     expect(isAskedOfClient(item)).toBe(asked);
+  });
+});
+describe("papers that come out of the case", () => {
+  const from = { service: "Zz Permit", person: "Zz Client", is_client: true };
+  it.each([
+    ["pending", null, true, true, false],
+    ["pending", { from_service: null }, true, false, false],
+    ["rejected", null, true, false, true],
+    ["uploaded", null, true, false, false],
+    ["verified", null, true, false, false],
+    ["pending", null, false, false, true],
+  ] as const)(
+    "%s, on file %o, waiting %s",
+    (status, on_file, waiting, comes, asked) => {
+      const item = {
+        ...doc,
+        status,
+        on_file,
+        comes_from: waiting ? from : null,
+      };
+      expect(comesFromCase(item)).toBe(comes);
+      expect(isAskedOfClient(item)).toBe(asked);
+    },
+  );
+  it.each([
+    [from, "your Zz Permit"],
+    [
+      { ...from, is_client: false, person: "Zz Spouse" },
+      "Zz Spouse's Zz Permit",
+    ],
+    [{ ...from, is_client: false, person: null }, "the Zz Permit in your case"],
+    [{ ...from, service: null }, "another service in your case"],
+  ])("names %o as %s", (comes_from, words) => {
+    expect(comesFromText({ ...doc, comes_from })).toBe(words);
+  });
+  it("names one source, or says other services", () => {
+    const one = { ...doc, comes_from: from };
+    const other = {
+      ...doc,
+      id: 2,
+      comes_from: { ...from, service: "Zz Stay Permit" },
+    };
+    const asked = { ...doc, id: 3 };
+    expect(waitingText([one, { ...one, id: 4 }, asked])).toBe(
+      "Waiting for your Zz Permit",
+    );
+    expect(waitingText([one, other])).toBe(
+      "Waiting for other services in your case",
+    );
   });
 });

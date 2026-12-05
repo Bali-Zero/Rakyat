@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, memo } from "react";
+import Link from "next/link";
 import {
   FileText,
   Plus,
@@ -47,6 +48,7 @@ import {
   CardDocumentOffer,
   ReuseProposal,
   RequiredDocument,
+  WaitingSlot,
   DocumentRequestCreate,
   DocumentRequestState,
   DocumentStatus,
@@ -372,7 +374,37 @@ function ReuseProposalLine({
   );
 }
 
+/** The practice of the case whose result is the paper of this slot; a link to it. */
+function ComesFromLine({
+  slot,
+  cockpit,
+}: {
+  slot: WaitingSlot;
+  cockpit: boolean;
+}) {
+  return (
+    <div
+      className={
+        cockpit
+          ? styles.reuse
+          : "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+      }
+      data-testid="comes-from"
+    >
+      {"Comes from "}
+      <Link
+        href={`/process/${slot.from_practice_id}`}
+        className={cockpit ? undefined : "underline underline-offset-2"}
+      >
+        {slot.from_service?.trim() || "another practice of this case"}
+      </Link>
+      {slot.from_person?.trim() ? ` of ${slot.from_person.trim()}` : ""}
+    </div>
+  );
+}
+
 const NO_REUSE_PROPOSALS: ReuseProposal[] = [];
+const NO_WAITING_SLOTS: WaitingSlot[] = [];
 const NO_OFFERS: CardDocumentOffer[] = [];
 const NO_QUESTIONS: SituationQuestion[] = [];
 
@@ -773,6 +805,7 @@ export function RequiredDocumentsCard({
     reuseProposals: reuseProposalsOrAbsent,
     confirmReuse: confirmReuseOrAbsent,
     declineReuse: declineReuseOrAbsent,
+    waitingSlots: waitingSlotsOrAbsent,
     situationQuestions: situationQuestionsOrAbsent,
     answerSituation: answerSituationOrAbsent,
     refetch,
@@ -799,6 +832,7 @@ export function RequiredDocumentsCard({
     typeof confirmReuseOrAbsent | undefined;
   const declineReuse = declineReuseOrAbsent as
     typeof declineReuseOrAbsent | undefined;
+  const waitingSlots = waitingSlotsOrAbsent ?? NO_WAITING_SLOTS;
   const [decidingSlot, setDecidingSlot] = useState<number | null>(null);
   const [decision, setDecision] = useState<"confirm" | "decline" | null>(null);
   const reuseBusy = useRef(false);
@@ -830,21 +864,24 @@ export function RequiredDocumentsCard({
     }
   };
   // A proposal is drawn on the row of its slot, and only while that row is pending.
-  const reuseLine = (doc: RequiredDocument) => {
-    const proposal =
-      doc.status === "pending"
-        ? reuseProposals.find((p) => p.slot_id === doc.id)
-        : undefined;
-    return proposal ? (
-      <ReuseProposalLine
-        proposal={proposal}
-        cockpit={cockpit}
-        canDecide={!readOnly && !!confirmReuse && !!declineReuse}
-        decidingSlot={decidingSlot}
-        decision={decision}
-        onDecision={decideReuse}
-      />
-    ) : null;
+  // Without one, a pending slot whose paper comes out of another practice of the case
+  // names that practice: a proposed paper is checked before anything is waited for.
+  const slotLine = (doc: RequiredDocument) => {
+    if (doc.status !== "pending") return null;
+    const proposal = reuseProposals.find((p) => p.slot_id === doc.id);
+    if (proposal)
+      return (
+        <ReuseProposalLine
+          proposal={proposal}
+          cockpit={cockpit}
+          canDecide={!readOnly && !!confirmReuse && !!declineReuse}
+          decidingSlot={decidingSlot}
+          decision={decision}
+          onDecision={decideReuse}
+        />
+      );
+    const waiting = waitingSlots.find((s) => s.slot_id === doc.id);
+    return waiting ? <ComesFromLine slot={waiting} cockpit={cockpit} /> : null;
   };
   const offerButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusPlan = useRef<FocusPlan | null>(null);
@@ -1111,7 +1148,7 @@ export function RequiredDocumentsCard({
                       </div>
                     )}
                   </div>
-                  {reuseLine(doc)}
+                  {slotLine(doc)}
                 </div>
               );
             })}
@@ -1388,7 +1425,7 @@ export function RequiredDocumentsCard({
                     </div>
                   )}
                 </div>
-                {reuseLine(doc)}
+                {slotLine(doc)}
               </div>
             );
           })
