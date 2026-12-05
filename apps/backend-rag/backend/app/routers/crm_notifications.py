@@ -114,7 +114,8 @@ async def get_reuse_proposals_to_confirm(
     pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> dict[str, Any]:
-    """List the papers already verified in a case and proposed for another practice of it."""
+    """List the papers already in a case (verified, or delivered by another practice of it) that
+    are proposed for a practice of that case."""
     try:
         async with pool.acquire() as conn:
             owners = await process_assignees(conn, current_user)

@@ -11,6 +11,16 @@ untouched slot (pending, no file) whose card row says ``reuse = 'client_file'`` 
 
 The file is whatever the verified slot links: the statement trusts that link and does not compare
 the file's own ``client_id`` or ``practice_id`` with the source practice.
+
+A second source comes first (D4d3): the delivered result of another practice ``Q`` of the case, the
+practice a slot waits for while it is open (``waits_for``). ``Q`` is of the same client and not
+cancelled, its delivery is recorded (``practice_delivery_completions``), an active link from a group
+holding ``Q``'s type to a group holding the slot's practice type needs the slot's paper, and one of
+``Q``'s delivery slots holds a live, unexpired document of ``Q`` whose type answers the slot
+(``DELIVERED_ANSWERS``, which also says whose it must be). Per ``Q`` the most recently updated
+delivery slot is read; among several ``Q`` the rank of ``waits_for`` chooses, and a tie at the best
+rank gives no delivered source. A practice the caller may not see, or one declined for the slot, is
+not a candidate. Without a delivered source, the verified slot is proposed as before.
 """
 
 from __future__ import annotations
@@ -39,28 +49,116 @@ def _changed() -> DocumentReuseRefused:
     )
 
 
+# What a delivered result answers (D4d3): the slot's type, the type of the delivered file
+# (``practice_delivery.document_type`` of its delivery slot), and whose the file must be. A stay
+# permit asked as the holder's own is of the same person; the permit of the spouse or parent an
+# applicant follows is another person's; a company paper is anyone's.
+DELIVERED_ANSWERS = (
+    ("current_stay_permit", "itas", "same"),
+    ("current_stay_permit", "itap", "same"),
+    ("family_member_permit", "itas", "other"),
+    ("family_member_permit", "itap", "other"),
+    ("establishment_decree", "sk_decree", "any"),
+    ("company_nib", "nib", "any"),
+)
+_ANSWERS = ", ".join(
+    f"('{slot}', '{result}', '{whose}')" for slot, result, whose in DELIVERED_ANSWERS
+)
+
+
 def _source_lateral(live: str, scope: str) -> str:
+    """The source of one slot: the delivered result of another practice of the case first, else a
+    verified slot of the same paper (see the module docstring and ``DELIVERED_ANSWERS``)."""
     return f"""JOIN LATERAL (
-            SELECT q.id AS from_practice_id, qt.name AS from_service,
-                   s.uploaded_file_id AS document_id, d.file_name
-            FROM practice_case_members other
-            JOIN practices q ON q.id = other.practice_id
-            LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
-            JOIN practice_required_documents s ON s.practice_id = q.id
-            LEFT JOIN documents d ON d.id = s.uploaded_file_id
-            WHERE other.case_id = member.case_id AND q.id <> p.id
-              AND q.client_id = p.client_id
-              AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
-              AND s.document_type = r.document_type AND s.status = 'verified'
-              AND (s.uploaded_file_id IS NULL OR
-                   (d.id IS NOT NULL AND {live}
-                    AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)))
-              AND NOT EXISTS (
-                  SELECT 1 FROM practice_document_reuse_decisions decision
-                  WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
-                    AND decision.from_practice_id = q.id AND decision.state = 'declined'
-              ){scope}
-            ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
+            SELECT both_kinds.from_practice_id, both_kinds.from_service,
+                   both_kinds.document_id, both_kinds.file_name
+            FROM (
+                (SELECT pick.from_practice_id, pick.from_service, pick.document_id,
+                        pick.file_name, 0 AS kind
+                 FROM (
+                     SELECT candidate.*,
+                            count(*) OVER (PARTITION BY candidate.rank) AS sharing,
+                            row_number() OVER (ORDER BY candidate.rank, candidate.from_practice_id)
+                                AS place
+                     FROM (
+                         SELECT DISTINCT ON (q.id) q.id AS from_practice_id,
+                                qt.name AS from_service, d.id AS document_id, d.file_name,
+                                CASE WHEN EXISTS (
+                                    SELECT 1 FROM practice_link_openings o
+                                    JOIN service_links ol ON ol.id = o.link_id AND ol.active
+                                      AND ol.needs_document_type = r.document_type
+                                    JOIN service_group_members ofm ON ofm.group_key = ol.from_group
+                                      AND ofm.practice_type_id = q.practice_type_id
+                                    JOIN service_group_members otm ON otm.group_key = ol.to_group
+                                      AND otm.practice_type_id = p.practice_type_id
+                                    WHERE o.practice_id = q.id AND o.opened_practice_id = p.id
+                                ) THEN 0
+                                WHEN q.family_member_id IS NOT DISTINCT FROM p.family_member_id
+                                    THEN 1
+                                WHEN q.family_member_id IS NULL THEN 2 ELSE 3 END AS rank
+                         FROM practice_case_members other
+                         JOIN practices q ON q.id = other.practice_id
+                         LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
+                         JOIN practice_delivery_slots delivered ON delivered.practice_id = q.id
+                         JOIN documents d ON d.id = delivered.document_id
+                           AND d.practice_id = q.id AND d.client_id = q.client_id
+                         JOIN (VALUES {_ANSWERS}) answer (slot_type, result_type, whose)
+                           ON answer.slot_type = r.document_type
+                          AND answer.result_type = d.document_type
+                         WHERE other.case_id = member.case_id AND q.id <> p.id
+                           AND q.client_id = p.client_id
+                           AND LOWER(BTRIM(q.status)) NOT IN ('cancelled', 'canceled')
+                           AND (answer.whose = 'any' OR (answer.whose = 'same') =
+                                (q.family_member_id IS NOT DISTINCT FROM p.family_member_id))
+                           AND EXISTS (
+                               SELECT 1 FROM practice_delivery_completions done
+                               WHERE done.practice_id = q.id
+                           )
+                           AND {live}
+                           AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
+                           AND EXISTS (
+                               SELECT 1 FROM service_links l
+                               JOIN service_group_members src ON src.group_key = l.from_group
+                                 AND src.practice_type_id = q.practice_type_id
+                               JOIN service_group_members dst ON dst.group_key = l.to_group
+                                 AND dst.practice_type_id = p.practice_type_id
+                               WHERE l.active AND l.needs_document_type = r.document_type
+                           )
+                           AND NOT EXISTS (
+                               SELECT 1 FROM practice_document_reuse_decisions decision
+                               WHERE decision.practice_id = p.id
+                                 AND decision.document_type = r.document_type
+                                 AND decision.from_practice_id = q.id
+                                 AND decision.state = 'declined'
+                           ){scope}
+                         ORDER BY q.id, delivered.updated_at DESC, d.id DESC
+                     ) candidate
+                 ) pick
+                 WHERE pick.place = 1 AND pick.sharing = 1)
+                UNION ALL
+                (SELECT q.id AS from_practice_id, qt.name AS from_service,
+                        s.uploaded_file_id AS document_id, d.file_name, 1 AS kind
+                 FROM practice_case_members other
+                 JOIN practices q ON q.id = other.practice_id
+                 LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
+                 JOIN practice_required_documents s ON s.practice_id = q.id
+                 LEFT JOIN documents d ON d.id = s.uploaded_file_id
+                 WHERE other.case_id = member.case_id AND q.id <> p.id
+                   AND q.client_id = p.client_id
+                   AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
+                   AND s.document_type = r.document_type AND s.status = 'verified'
+                   AND (s.uploaded_file_id IS NULL OR
+                        (d.id IS NOT NULL AND {live}
+                         AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)))
+                   AND NOT EXISTS (
+                       SELECT 1 FROM practice_document_reuse_decisions decision
+                       WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
+                         AND decision.from_practice_id = q.id AND decision.state = 'declined'
+                   ){scope}
+                 ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
+                 LIMIT 1)
+            ) both_kinds
+            ORDER BY both_kinds.kind
             LIMIT 1
         ) source ON true"""
 
@@ -68,7 +166,8 @@ def _source_lateral(live: str, scope: str) -> str:
 async def reuse_proposals_for_practice(
     conn: asyncpg.Connection, practice_id: int, owners: list[str] | None
 ) -> dict | None:
-    """One proposal at most per open slot, in slot order: the source most recently updated.
+    """One proposal at most per open slot, in slot order: a delivered result first, else the
+    verified source most recently updated.
 
     None when the practice does not exist. ``available`` is false (and the list empty) when the
     practice is closed, its type has no usable card or it is in no case. ``owners`` is the caller's
