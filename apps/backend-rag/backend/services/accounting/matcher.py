@@ -188,12 +188,29 @@ def _date_in_window(transfer_date: date, inv: OpenInvoice) -> bool:
     return abs((transfer_date - inv.generated_at).days) <= DATE_WINDOW_DAYS
 
 
-_NAME = r"([A-Za-z][A-Za-z .'-]*?)"
-_PERMATA_NAME = r"([A-Za-z0-9][A-Za-z0-9 .&'/-]*?)"
+# A name ends on a character that is not a space, and is tried shortest first, as before. A name
+# that could end in spaces made a long run of spaces quadratic: each length tried re-read the whole
+# run as the separator after it. Since the separator after every name opens with a space, or with
+# "/" after optional spaces, a name ending in a space was never the shortest that matched, so the
+# names read do not change.
+_NAME = r"([A-Za-z](?:[A-Za-z .'-]*?[A-Za-z.'-])??)"
+_PERMATA_NAME = r"([A-Za-z0-9](?:[A-Za-z0-9 .&'/-]*?[A-Za-z0-9.&'/-])??)"
 # A Bank Mandiri name ends on a non-space character, so the spaces after it are consumed by one
 # quantifier only (a name that could end in spaces made long runs of spaces quadratic).
 _MANDIRI_PERSON = r"([A-Za-z](?:[A-Za-z .'-]*[A-Za-z.'-])?)"
-_PERMATA_ATM = re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I)
+# "TRF DARI <NAME> BANK <bank> ATM ...". The name runs to the first "BANK" that a space follows and
+# is fixed there (an atomic group): after it the line must hold, as before, one or more characters
+# that are not a line break between spaces, then "ATM". Read in one pass: either the text between
+# the spaces holds a character that is not a space (A), or it is all spaces and one of them inside
+# is not a line break (B). Before, each name and each length of the bank text re-read the rest of
+# the line. A later "BANK" could be read only past a line break inside the bank text, which names
+# nobody now: 0 production lines hold a break.
+_PERMATA_ATM = re.compile(
+    r"^TRF DARI\s+(?>"
+    + _PERMATA_NAME
+    + r"\s+BANK(?=\s))(?:\s+\S(?:[^\n]*?\S)?\s+ATM\b|\s(?=\s*?[^\S\n]\s)\s*ATM\b)",
+    re.I,
+)
 # The hour that closes the sender field of a Permata book transfer, after its channel.
 _PB_HOUR = r"\s*\d{2}:\d{2}:\d{2}\b"
 _PERMATA_PATTERNS = (

@@ -263,6 +263,65 @@ def test_a_long_run_of_spaces_costs_the_cimb_pattern_nothing() -> None:
     assert time.process_time() - started < 5.0
 
 
+def test_a_long_run_of_spaces_costs_the_other_banks_patterns_nothing() -> None:
+    import time
+
+    spaces = " " * 30_000
+    lines = [
+        ("PB DARI A" + spaces + "X", ""),
+        ("PB DARI A" + spaces + "PeB", ""),
+        ("PB DARI A New" + spaces + "X", ""),
+        ("TRF DARI A" + spaces + "X", ""),
+        ("TRF DARI A BANK X" + spaces + "Y", ""),
+        ("TRF DARI " + "A BANK " * 5_000 + "X", ""),
+        ("TRF DARI A BANK " + "X " * 15_000, ""),
+        ("TRF DARI A BANK" + " \n" * 15_000 + "X", ""),
+        ("TRF INCOMING BIFAST DARI A" + spaces + "X", ""),
+        ("ATM Prima TRF FR A" + spaces + "X", ""),
+        ("X TRF FR A" + spaces + "X", ""),
+        ("INCOMING SKN NISPIDJA/AP. 1/A" + spaces + "X", ""),
+        ("INCOMING SWIFT 2026110000000009 A" + spaces + "X", ""),
+        # The same runs inside a line that names its payer.
+        ("PB DARI ANA SARI" + spaces + "New PeB 10:00:00", "ANA SARI"),
+        ("TRF DARI ANA SARI BANK DEMO" + spaces + "ATM PRIMA", "ANA SARI"),
+        ("ATM Prima TRF FR ANA SARI" + spaces + "99999999 BANK PERMATA", "ANA SARI"),
+        ("INCOMING SWIFT 2026110000000009 ANA SARI" + spaces + "/ROC/x", "ANA SARI"),
+    ]
+    started = time.process_time()
+    assert [extract_payer_name(line) for line, _ in lines] == [name for _, name in lines]
+    # Processor time: each line is read in milliseconds; read quadratically, in seconds each.
+    assert time.process_time() - started < 5.0
+
+
+# "TRF DARI <NAME> BANK <bank> ATM": the name runs to the first "BANK" that a space follows, and
+# the bank text holds no line break (a break around it is a space like any other).
+PERMATA_ATM_LINES = [
+    ("TRF DARI ANA SARI BANK DEMO ATM PRIMA (BANK PERMATA TBK) 11:39:38", "ANA SARI"),
+    ("TRF DARI ANA BANKS LTD BANK DEMO ATM", "ANA BANKS LTD"),
+    ("TRF DARI ANA SARI BANK\nDEMO ATM", "ANA SARI"),
+    ("TRF DARI ANA SARI BANK DEMO\nATM", "ANA SARI"),
+    ("TRF DARI ANA SARI BANK   ATM", "ANA SARI"),
+    ("TRF DARI ANA SARI BANK \n\t ATM", "ANA SARI"),
+    ("TRF DARI ANA SARI BANK \n ATM", ""),
+    ("TRF DARI ANA SARI BANK DEMO\nX ATM", ""),
+    ("TRF DARI ANA BANK X\nBANK DEMO ATM", ""),
+    ("TRF DARI ANA BANK X BANK\nDEMO ATM", ""),
+    ("TRF DARI ANA SARI BANK DEMO", ""),
+]
+
+
+@pytest.mark.parametrize(("line", "name"), PERMATA_ATM_LINES)
+def test_a_permata_atm_line_names_the_sender_before_its_first_bank(line: str, name: str) -> None:
+    assert extract_payer_name(line) == name
+    assert is_permata_transfer(line) is bool(name)
+
+
+def test_a_permata_name_is_the_shortest_before_its_closing_field() -> None:
+    # A Permata name may hold digits: the shortest is read, and one letter is no name.
+    assert extract_payer_name("TRF INCOMING BIFAST DARI A 1234567 BANK X 7654321 BANK") == ""
+    assert extract_payer_name("TRF INCOMING BIFAST DARI ANA 1234567 BANK X 7654321 BANK") == "ANA"
+
+
 # The field is read after the LAST mark and must fill the rest of the line, on that line.
 TERMINAL_MARKS = [
     _cimb_noted("NOTE", "LUMO NIVARI BFS FR"),
