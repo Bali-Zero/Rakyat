@@ -12,6 +12,7 @@ Features:
 """
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -23,6 +24,25 @@ from backend.app.core.config import settings
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
+
+# One segment of a Drive API path: an opaque file or folder id, or an alias such
+# as "root". Anything else (`/`, `?`, `#`, `%`, `.`) does not name a file: put
+# into `{API_BASE}/files/{id}` it rewrites the path and reaches another Drive
+# endpoint with this service's token (CodeQL py/partial-ssrf).
+_DRIVE_ID_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}\Z")
+
+
+def _drive_id_segment(value: Any) -> str:
+    """Return `value` when it can be one segment of a Drive API path.
+
+    Raises ValueError otherwise: the error this service already raises for a
+    file it cannot get, so a caller handles it the way it handles that one.
+    """
+    if not isinstance(value, str):
+        raise ValueError("Malformed Drive id")
+    if not _DRIVE_ID_SEGMENT_RE.match(value):
+        raise ValueError("Malformed Drive id")
+    return value
 
 
 class GoogleDriveService:
@@ -406,6 +426,7 @@ class GoogleDriveService:
         Returns:
             File metadata
         """
+        file_id = _drive_id_segment(file_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -448,6 +469,9 @@ class GoogleDriveService:
 
         client = self._get_client()
         while current_id and current_id != "root":
+            # Every hop is checked: the first id is the caller's, the next ones
+            # are the parents Drive answered with.
+            current_id = _drive_id_segment(current_id)
             response = await client.get(
                 f"{self.API_BASE}/files/{current_id}",
                 params={"fields": "id, name, parents"},
