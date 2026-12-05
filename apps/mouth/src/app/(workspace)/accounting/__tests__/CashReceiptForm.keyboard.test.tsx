@@ -407,73 +407,69 @@ describe("CashReceiptForm: the confirmation holds the keyboard, over what it cov
     }
   });
 
-  it("the focus left on nothing comes back to it at the next key or click", async () => {
+  it("a focus left on nothing is not taken: the keys that follow may be for a surface that is still open", async () => {
     const user = userEvent.setup();
     await search({ onCancel: vi.fn() }, Main);
     press(result(2));
     press(trigger());
-    const nowhere = () => {
-      (document.activeElement as HTMLElement).blur();
+    const left = () => {
+      expect(here()).toBe("nowhere");
+      // no key press, key release or click brings the focus to the confirmation
+      fireEvent.keyUp(document.body, { key: "Enter" });
+      fireEvent.keyDown(document.body, { key: "a" });
+      fireEvent.click(document.body);
+      expect(here()).toBe("nowhere");
+      // and Tab is left to the browser: it is never answered with Back or Record cash
+      expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true })).toBe(true);
       expect(here()).toBe("nowhere");
     };
-    // a surface above closes under the focus: the focus falls to the body, and no event says so
-    const above = render(
+    // A surface above switches off its own focused control and stays open (the assistant while
+    // its answer comes). A browser drops that focus to the body; jsdom leaves it on the
+    // control, so the two halves are done by hand, the drop first.
+    const assistant = render(
+      <div role="dialog" aria-modal="true" aria-label="Assistant">
+        <input aria-label="Ask" />
+        <button>Close</button>
+      </div>,
+    );
+    const ask = screen.getByLabelText("Ask");
+    ask.focus();
+    ask.blur();
+    ask.setAttribute("disabled", "");
+    left();
+    assistant.unmount();
+    // A panel of the shell takes its own focused control away and stays open (a list's "Mark
+    // all read" once nothing is unread).
+    const panel = (withButton: boolean) => (
+      <header>
+        <div aria-label="Notifications">
+          {withButton && <button>Mark all read</button>}
+          <a href="#one">Notification 1</a>
+        </div>
+      </header>
+    );
+    const shell = render(panel(true));
+    screen.getByRole("button", { name: "Mark all read" }).focus();
+    shell.rerender(panel(false));
+    left();
+    shell.unmount();
+    // A surface above that closes under the focus leaves it on the body as well, and nothing
+    // tells that from the two above: it is not taken either.
+    const guide = render(
       <div role="dialog" aria-modal="true" aria-label="Guide">
         <input aria-label="Note" />
       </div>,
     );
     screen.getByLabelText("Note").focus();
-    above.unmount();
-    expect(here()).toBe("nowhere");
-    // the release of the key that closed it
-    fireEvent.keyUp(document.body, { key: "Escape" });
-    expect(here()).toBe("the dialog");
-    // She leaves a surface that is still open (Tab past its last control): that focus is hers.
-    const palette = render(
-      <div role="dialog" aria-label="Command palette">
-        <input aria-label="Type a command" />
-        <button>Run</button>
-      </div>,
-    );
-    const field = screen.getByLabelText("Type a command");
-    field.focus();
-    field.blur();
-    expect(here()).toBe("nowhere");
-    fireEvent.keyUp(document.body, { key: "Tab" });
-    expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
-    fireEvent.click(document.body);
-    expect(here()).toBe("nowhere");
-    // A control switched off under the focus: a browser drops the focus to the body. jsdom
-    // leaves it on the button, so the two halves are done by hand, the drop first.
-    const run = screen.getByRole("button", { name: "Run" });
-    run.focus();
-    run.blur();
-    run.setAttribute("disabled", "");
-    expect(here()).toBe("nowhere");
-    fireEvent.keyUp(document.body, { key: "Enter" });
-    expect(here()).toBe("the dialog");
-    palette.unmount();
-    nowhere();
-    fireEvent.click(document.body);
-    expect(here()).toBe("the dialog");
-    nowhere();
-    // Tab pressed on nothing is answered here, not left to the browser's own order of stops
-    expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(false);
-    expect(here()).toBe("Back");
-    nowhere();
-    expect(fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true })).toBe(false);
-    expect(here()).toBe("Record cash");
-    nowhere();
-    // a key that is not Tab brings the focus back and does nothing else
+    guide.unmount();
+    left();
     await user.keyboard("{Enter}");
-    expect(here()).toBe("the dialog");
-    expect(dialog()).not.toBeNull();
     expect(api.createCashReceipt).not.toHaveBeenCalled();
-    await user.keyboard("{Escape}");
-    expect(dialog()).toBeNull();
+    expect(dialog()).not.toBeNull();
   });
 
-  it("a key or a click while the focus is in the shell leaves it there, and nothing listens once it is closed", async () => {
+  it("listens for the focus only, never for keys or clicks on the document, and for nothing once it is closed", async () => {
     await search({ onCancel: vi.fn() }, Main);
     press(result(2));
     const on = vi.spyOn(document, "addEventListener");
@@ -496,7 +492,7 @@ describe("CashReceiptForm: the confirmation holds the keyboard, over what it cov
       const mine = on.mock.calls.filter(([type]) =>
         ["focusin", "keydown", "keyup", "click"].includes(type),
       );
-      expect(mine.map(([type]) => type).sort()).toEqual(["click", "focusin", "keydown", "keyup"]);
+      expect(mine.map(([type]) => type)).toEqual(["focusin"]);
       for (const [type, listener] of mine) {
         expect(off.mock.calls.some(([t, l]) => t === type && l === listener)).toBe(true);
       }
