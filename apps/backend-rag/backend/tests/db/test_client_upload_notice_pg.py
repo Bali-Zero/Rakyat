@@ -245,3 +245,20 @@ async def test_every_spelling_of_a_closed_practice_is_left_out(world, status):
     await world.execute("UPDATE practices SET status = $1 WHERE id = 2", status)
     listed = await notice.list_client_uploads_to_check(world, owner_filter=None)
     assert [p["practice_id"] for p in listed["practices"]] == [1]
+
+
+@pytest.mark.asyncio
+async def test_an_unassigned_practice_is_listed_for_the_unrestricted_caller_only(world):
+    await world.execute("UPDATE practices SET assigned_to = NULL WHERE id = 2")
+    everyone = await notice.list_client_uploads_to_check(world, owner_filter=None)
+    assert [p["practice_id"] for p in everyone["practices"]] == [2, 1]
+    assert everyone["total_slots"] == 3
+    consultant = await notice.list_client_uploads_to_check(
+        world, owner_filter=["practice-owner@example.test"]
+    )
+    assert [p["practice_id"] for p in consultant["practices"]] == [1]
+    assert consultant["total_slots"] == 1
+    assert await notice.list_client_uploads_to_check(world, owner_filter=[]) == {
+        "practices": [],
+        "total_slots": 0,
+    }

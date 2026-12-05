@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  ClientUploadsToCheck,
-  ReuseProposalsToConfirm,
+import {
+  CrmApi,
+  type ClientUploadsToCheck,
+  type ReuseProposalsToConfirm,
 } from "@/lib/api/crm/crm.api";
+import type { ApiClientBase } from "@/lib/api/client";
 import { ClientUploadAlerts } from "./ClientUploadAlerts";
 
 const state = vi.hoisted(() => ({
@@ -140,6 +142,14 @@ describe("client upload alerts", () => {
       name: "Client uploads unavailable",
     });
     expect(neutral).not.toHaveClass("bg-[var(--bz-accent-warm)]");
+    expect(neutral).toHaveClass(
+      "border-[var(--bz-border)]",
+      "text-[var(--tx-secondary)]",
+    );
+    expect(neutral).not.toHaveClass(
+      "border-[var(--bz-copper-text)]",
+      "text-[var(--bz-on-warm)]",
+    );
     expect(neutral.querySelector("svg")).not.toHaveClass(
       "motion-safe:animate-pulse",
     );
@@ -158,6 +168,12 @@ describe("client upload alerts", () => {
         "A paper leaves this list once you verify or reject it.",
       ),
     ).toBeInTheDocument();
+    expect(document.getElementById("client-uploads-to-check")).toHaveClass(
+      "fixed",
+      "inset-x-3",
+      "sm:absolute",
+      "sm:inset-x-auto",
+    );
     const first = screen.getByRole("link", { name: /Zz Alpha/ });
     expect(first).toHaveAttribute("href", "/process/12");
     expect(first).toHaveTextContent("Zz Visit · Zz Passport, Zz Photo +1 more");
@@ -179,6 +195,7 @@ describe("client upload alerts", () => {
     ["2026-12-02T12:00:00Z", "2 d ago"],
     ["2026-12-03T12:00:01Z", "23 h ago"],
     ["2026-12-03T12:00:00Z", "1 d ago"],
+    ["2026-12-02T13:00:00Z", "1 d ago"],
     ["2026-12-04T11:30:00+00:00", "30 min ago"],
     ["2026-12-04T11:59:01Z", "just now"],
     ["2026-12-04T11:59:00Z", "1 min ago"],
@@ -250,14 +267,14 @@ describe("client upload alerts", () => {
     expect(badge).toHaveClass("absolute", "xl:hidden");
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/^120 to check$/);
-    expect(status).toHaveClass("sr-only");
+    expect(status.className).toBe("sr-only");
     expect(status.className).not.toContain("not-sr-only");
     const words = within(trigger)
       .getAllByText(/^120 to check$/)
       .filter((node) => node !== status);
     expect(words).toHaveLength(1);
     expect(words[0]).toHaveAttribute("aria-hidden", "true");
-    expect(words[0]).toHaveClass("hidden", "xl:inline");
+    expect(words[0].className).toBe("hidden xl:inline");
     expect(screen.getByText("client papers")).toHaveClass(
       "hidden",
       "2xl:inline",
@@ -286,20 +303,17 @@ describe("client upload alerts", () => {
     expect(trigger.querySelector("span.absolute")).toBeNull();
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/^Uploads unavailable$/);
-    expect(status).toHaveClass("sr-only");
+    expect(status.className).toBe("sr-only");
     const words = within(trigger)
       .getAllByText(/^Uploads unavailable$/)
       .filter((node) => node !== status);
     expect(words).toHaveLength(1);
     expect(words[0]).toHaveAttribute("aria-hidden", "true");
-    expect(words[0]).toHaveClass("hidden", "xl:inline");
+    expect(words[0].className).toBe("hidden xl:inline");
     expect(screen.queryByText("client papers")).toBeNull();
   });
   it("never undoes sr-only with a utility, which the app's !important rule would beat", () => {
-    const css = readFileSync(
-      join(process.cwd(), "src/app/globals.css"),
-      "utf8",
-    );
+    const css = readFileSync(join(__dirname, "../../app/globals.css"), "utf8");
     const rule = css.slice(css.indexOf(".sr-only {"));
     expect(rule.slice(0, rule.indexOf("}"))).toMatch(
       /position:\s*absolute\s*!important/,
@@ -342,10 +356,13 @@ describe("client upload alerts", () => {
     const trigger = screen.getByRole("button", {
       name: "3 client papers to check",
     });
+    expect(trigger).not.toHaveAttribute("aria-controls");
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveAttribute("aria-controls", "client-uploads-to-check");
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).not.toHaveAttribute("aria-controls");
     expect(screen.queryByRole("heading")).toBeNull();
   });
   it("closes on Escape, outside click and link click", () => {
@@ -527,4 +544,88 @@ describe("client upload alerts", () => {
       trigger.querySelector('span.absolute[aria-hidden="true"]')?.textContent,
     ).toBe(badge);
   });
+  it("draws no proposals section for an empty proposals answer beside counted uploads", () => {
+    state.data = answer;
+    proposalsState.data = { practices: [], total_proposals: 0 };
+    render(<ClientUploadAlerts />);
+    const trigger = screen.getByRole("button", {
+      name: "3 client papers to check",
+    });
+    expect(screen.getByText("client papers")).toHaveClass(
+      "hidden",
+      "2xl:inline",
+    );
+    fireEvent.click(trigger);
+    const sections = screen.getAllByRole("region");
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toHaveAccessibleName("Papers from clients");
+    expect(screen.queryByText("Proposed by Kita")).toBeNull();
+  });
+  it.each([
+    ["uploads", "3 papers proposed by Kita to check"],
+    ["proposals", "3 client papers to check"],
+  ])(
+    "keeps the %s Retry enabled while only the other read fetches",
+    (failed, name) => {
+      const uploadsFailed = failed === "uploads";
+      state.isError = uploadsFailed;
+      state.isFetching = !uploadsFailed;
+      state.data = uploadsFailed ? undefined : answer;
+      proposalsState.isError = !uploadsFailed;
+      proposalsState.isFetching = uploadsFailed;
+      proposalsState.data = uploadsFailed ? proposalsAnswer : undefined;
+      render(<ClientUploadAlerts />);
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    },
+  );
+  it("names in both overflow lines the number of practices the api asks for by default", async () => {
+    const request = vi.fn().mockResolvedValue({});
+    const crm = new CrmApi({ request } as Pick<
+      ApiClientBase,
+      "request"
+    > as ApiClientBase);
+    await crm.getClientUploadsToCheck();
+    await crm.getReuseProposalsToConfirm();
+    const [uploadsLimit, proposalsLimit] = request.mock.calls.map((call) =>
+      new URL(String(call[0]), "https://zz.example.test").searchParams.get(
+        "limit",
+      ),
+    );
+    state.data = { ...answer, total_slots: 4 };
+    proposalsState.data = { ...proposalsAnswer, total_proposals: 4 };
+    render(<ClientUploadAlerts />);
+    fireEvent.click(screen.getByRole("button", { name: /to check$/ }));
+    expect(
+      screen.getByText(
+        `Showing the ${uploadsLimit} practices with the newest papers.`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Showing the ${proposalsLimit} newest practices with proposals.`,
+      ),
+    ).toBeInTheDocument();
+  });
+  it.each([null, ""])(
+    "draws no leading separator in either section for the service %j",
+    (service) => {
+      state.data = {
+        ...answer,
+        practices: [{ ...answer.practices[0], service }],
+      };
+      proposalsState.data = {
+        ...proposalsAnswer,
+        practices: [{ ...proposalsAnswer.practices[0], service }],
+      };
+      render(<ClientUploadAlerts />);
+      fireEvent.click(screen.getByRole("button", { name: /to check$/ }));
+      expect(screen.getByRole("link", { name: /Zz Alpha/ }).textContent).toBe(
+        "Zz AlphaZz Passport, Zz Photo +1 more30 min ago →",
+      );
+      expect(screen.getByRole("link", { name: /Zz Gamma/ }).textContent).toBe(
+        "Zz GammaZz Passport, Zz Photo +1 more→",
+      );
+    },
+  );
 });

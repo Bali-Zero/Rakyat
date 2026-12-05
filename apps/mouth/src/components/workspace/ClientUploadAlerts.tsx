@@ -245,9 +245,7 @@ export function ClientUploadAlerts() {
                     <span className="min-w-0 break-words">
                       {practice.client_name}
                       <span className="block text-xs text-[var(--tx-secondary)]">
-                        {practice.service !== null
-                          ? `${practice.service} · `
-                          : ""}
+                        {practice.service ? `${practice.service} · ` : ""}
                         {labels}
                         {more > 0 ? ` +${more} more` : ""}
                       </span>

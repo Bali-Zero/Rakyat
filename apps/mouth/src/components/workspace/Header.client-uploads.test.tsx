@@ -15,7 +15,9 @@ vi.mock("@/hooks/useCrmNotifications", () => ({
     markAllAsRead: vi.fn(),
   }),
 }));
-vi.mock("@/components/ui/ThemeToggle", () => ({ ThemeToggle: () => null }));
+vi.mock("@/components/ui/ThemeToggle", () => ({
+  ThemeToggle: () => <span data-testid="zz-theme" />,
+}));
 vi.mock("./ClientUploadAlerts", () => ({
   ClientUploadAlerts: () => <span data-testid="zz-uploads" />,
 }));
@@ -33,8 +35,11 @@ const header = () =>
   );
 
 describe("the workspace header", () => {
-  it("mounts the client-papers pill right before the portal-messages pill", () => {
+  it("mounts the client-papers pill right after the theme toggle and right before the portal-messages pill", () => {
     header();
+    expect(screen.getByTestId("zz-theme").nextElementSibling).toBe(
+      screen.getByTestId("zz-uploads"),
+    );
     expect(screen.getByTestId("zz-uploads").nextElementSibling).toBe(
       screen.getByTestId("zz-messages"),
     );

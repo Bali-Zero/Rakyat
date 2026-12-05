@@ -347,3 +347,88 @@ async def test_a_source_of_another_service_with_a_live_file(db_tx, monkeypatch):
     assert [(p["from_practice_id"], p["from_service"]) for p in practice["proposals"]] == [
         (sources[0], "Zz Service zz_one")
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_receiving_practice_outside_the_scope_whose_source_is_inside(db_tx, monkeypatch):
+    _, _, targets, sources, _ = await world(db_tx, monkeypatch)
+    await db_tx.execute(
+        "UPDATE practices SET assigned_to = 'one@example.test' WHERE id = $1", sources[1]
+    )
+    assert targets[1] not in ids(await inbox(db_tx, ["one@example.test"]))
+    assert targets[1] not in ids(await inbox(db_tx, ["two@example.test"]))
+    assert targets[1] in ids(await inbox(db_tx, ["one@example.test", "two@example.test"]))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owners", [None, ["one@example.test"], ["two@example.test"], []])
+async def test_parity_with_a_family_member_a_closed_practice_a_deleted_client_and_a_tie(
+    db_tx, monkeypatch, owners
+):
+    clients, types, targets, sources, cases = await world(db_tx, monkeypatch)
+    member = await db_tx.fetchval(
+        "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, 'Zz Member') RETURNING id",
+        clients[0],
+    )
+    added = {}
+    for name, status, family in (
+        ("member_pending", "pending", member),
+        ("member_verified", "verified", member),
+        ("tied", "verified", None),
+    ):
+        practice = await db_tx.fetchval(
+            """INSERT INTO practices (client_id, practice_type_id, family_member_id, assigned_to)
+               VALUES ($1, $2, $3, 'one@example.test') RETURNING id""",
+            clients[0],
+            types[0],
+            family,
+        )
+        await db_tx.execute(
+            """INSERT INTO practice_case_members (case_id, practice_id, added_by)
+               VALUES ($1, $2, 'one@example.test')""",
+            cases[0],
+            practice,
+        )
+        await db_tx.execute(
+            """INSERT INTO practice_required_documents (practice_id, document_type, document_label, status)
+               VALUES ($1, 'zz_paper', 'Zz Paper', $2)""",
+            practice,
+            status,
+        )
+        added[name] = practice
+    tie = await db_tx.fetch(
+        "SELECT DISTINCT updated_at FROM practice_required_documents WHERE practice_id = ANY($1::int[])",
+        [sources[0], added["tied"]],
+    )
+    assert len(tie) == 1
+    await db_tx.execute("UPDATE practices SET status = 'Completed ' WHERE id = $1", targets[2])
+    await db_tx.execute("UPDATE clients SET deleted_at = now() WHERE id = $1", clients[1])
+    result = await inbox(db_tx, owners)
+    listed = {p["practice_id"]: p["proposals"] for p in result["practices"]}
+    keys = ("slot_id", "document_type", "from_practice_id", "from_service")
+    for practice in targets + sources + list(added.values()):
+        row = await db_tx.fetchrow(
+            """SELECT p.assigned_to, c.deleted_at FROM practices p
+               JOIN clients c ON c.id = p.client_id WHERE p.id = $1""",
+            practice,
+        )
+        expected = (await reuse_proposals_for_practice(db_tx, practice, owners))["proposals"]
+        if row["deleted_at"] is not None or (
+            owners is not None and row["assigned_to"] not in owners
+        ):
+            expected = []
+        assert [{k: p[k] for k in keys} for p in listed.get(practice, [])] == [
+            {k: p[k] for k in keys} for p in expected
+        ]
+    assert result["total_proposals"] == sum(len(p) for p in listed.values())
+    if owners is None:
+        assert (await reuse_proposals_for_practice(db_tx, targets[1], None))["proposals"]
+        assert targets[1] not in listed
+    if owners is None or "one@example.test" in owners:
+        assert [p["from_practice_id"] for p in listed[targets[0]]] == [added["tied"]]
+        assert [p["from_practice_id"] for p in listed[added["member_pending"]]] == [
+            added["member_verified"]
+        ]
+        assert result["total_proposals"] == 2
+    else:
+        assert result == {"practices": [], "total_proposals": 0}
