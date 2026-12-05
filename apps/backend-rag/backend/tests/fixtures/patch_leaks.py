@@ -10,10 +10,12 @@ last: the mock stayed in the router module for the rest of the worker, and every
 that called the real route was answered by a fake service.
 
 Patches of one attribute unwind last in, first out, like the context managers they are.
-`mocked_attributes` is what a guard fixture compares before and after a test, so the test
-that leaves a mock behind fails itself instead of a stranger in another file.
+`mocked_attributes` is what a guard compares before and after a test (the two hooks in
+`backend/tests/unit/app/routers/conftest.py`), so the test that leaves a mock behind fails
+itself instead of a stranger in another file.
 
-WHAT IT DOES NOT SEE: a leaked replacement that is not a mock (`patch.object(m, "f", plain)`).
+WHAT IT DOES NOT SEE: a leaked replacement that is not a mock, that is
+`patch.object(m, "f", plain)` and an `autospec` of a function (a plain function object).
 """
 
 from __future__ import annotations
