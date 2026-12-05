@@ -141,7 +141,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [/is not unmatched/i, BY_CODE.not_unmatched],
   [
     /is not manual or ignored/i,
-    "This transfer is already back in the inbox. Reload the page to see it.",
+    "This transfer is already back in your to-do list. Reload the page to see it.",
   ],
   [
     /has confirmations: undo its confirmations first/i,

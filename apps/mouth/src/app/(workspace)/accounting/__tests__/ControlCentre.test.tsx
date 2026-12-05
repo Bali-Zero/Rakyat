@@ -982,10 +982,10 @@ describe("Accounting control centre", () => {
     const load = deferred<ReturnType<typeof rows>>();
     api.getReconciliationInbox.mockReturnValueOnce(load.promise);
     const view = renderCentre();
-    expect(screen.getByText("Loading inbox…")).toBeInTheDocument();
+    expect(screen.getByText("Loading your to-do list…")).toBeInTheDocument();
     view.onOpenCashout.mockClear();
     await act(async () => load.reject(new Error("failed")));
-    expect(screen.getByText("Could not load the inbox.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load your to-do list.")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Try again" }),
     ).toBeInTheDocument();

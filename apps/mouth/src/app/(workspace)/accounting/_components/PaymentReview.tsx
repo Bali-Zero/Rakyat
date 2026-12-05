@@ -429,14 +429,14 @@ export function PaymentDifference({
                   "another",
                   <>
                     The extra is for another invoice: <Money value={gap} />{" "}
-                    stays in the inbox to be matched.
+                    stays in your to-do list to be matched.
                   </>,
                 ],
                 [
                   "keep",
                   <>
-                    Keep the extra with this payment: nothing stays in the
-                    inbox.
+                    Keep the extra with this payment: nothing stays in your
+                    to-do list.
                   </>,
                 ],
               ] as const)
@@ -462,7 +462,7 @@ export function PaymentDifference({
           data-testid="inbox-excess"
         >
           Applied here: <Money value={applied} />. <Money value={excess} />{" "}
-          stays in the inbox to be matched.
+          stays in your to-do list to be matched.
         </p>
       )}
     </>
