@@ -10,7 +10,7 @@ import { oracleInternalHref } from "../_lib/oracle-locale";
 const COPY = {
   en: {
     back: "Back to Visa Oracle",
-    eyebrow: "Privacy Policy V1 · approved 6 August 2026",
+    eyebrow: "Visa Oracle privacy notice",
     title: "Your Visa Oracle data",
     intro:
       "Visa Oracle is a private decision-support tool. You can obtain a result without creating an account or giving us your name, phone, email, or passport number.",
@@ -19,13 +19,13 @@ const COPY = {
       "We process the structured answers you choose to provide to return the evaluation you requested. The legal basis is taking steps at your request before a possible service contract; it is not marketing consent.",
     retentionTitle: "Retention",
     retention:
-      "A durable decision is retained for 30 days from evaluation. A safe-retry/idempotency record is retained for 24 hours. PII-free operational telemetry is retained for 90 days. An active, documented legal hold may suspend deletion for the affected record only.",
+      "A durable decision is retained for 30 days from evaluation. A safe-retry/idempotency record is retained for 24 hours. The retention limit for product analytics without personal data is 365 days. An active, documented legal hold may suspend deletion for the affected record only.",
     telemetryTitle: "What telemetry excludes",
     telemetry:
-      "Telemetry may contain an event name, terminal state, time, and a hash of a random opaque reference. It must never contain raw answers, nationality, passport or family data, free text, or request/response payloads.",
+      "When referral counts are enabled, Bali Zero counts how often visitors see an advisor referral, correct the filing channel, reach a supported result or open the WhatsApp link. Nuzantara stores daily totals by broad reason for up to 365 days. Opening the link does not tell us whether you sent a message. Telemetry may contain an event name, terminal state, time, and a hash of a random opaque reference. It must never contain raw answers, nationality, passport or family data, free text, or request/response payloads.",
     consentTitle: "WhatsApp and CRM are separate choices",
     consent:
-      "Opening WhatsApp requires its own unticked opt-in and sends only the result state and, when available, an opaque assessment reference. It does not create a CRM record. Any future CRM creation or contact requires a separate explicit opt-in.",
+      "You choose whether to open WhatsApp. For an assessment, the link and QR code open a draft with the result state and, when available, an assessment reference. To share interview answers, select each detail you want to share. The selection starts empty. You can copy the preview, paste it into the chat and review it before you send it. Creating a CRM record or contacting you through the CRM requires separate consent.",
     minorsTitle: "Protection for minors",
     minors:
       "A case involving a minor requires confirmed parent or guardian involvement. Without that confirmation, Visa Oracle sends the case to human review and does not automate a supported recommendation or handoff.",
@@ -39,7 +39,7 @@ const COPY = {
   },
   id: {
     back: "Kembali ke Visa Oracle",
-    eyebrow: "Kebijakan Privasi V1 · disetujui 6 Agustus 2026",
+    eyebrow: "Pemberitahuan privasi Visa Oracle",
     title: "Data Visa Oracle Anda",
     intro:
       "Visa Oracle adalah alat bantu keputusan privat. Anda dapat memperoleh hasil tanpa membuat akun atau memberikan nama, nomor telepon, email, maupun nomor paspor.",
@@ -48,13 +48,13 @@ const COPY = {
       "Kami memproses jawaban terstruktur yang Anda pilih untuk memberikan evaluasi yang Anda minta. Dasar pemrosesannya adalah langkah atas permintaan Anda sebelum kemungkinan kontrak layanan; ini bukan persetujuan pemasaran.",
     retentionTitle: "Retensi",
     retention:
-      "Keputusan yang tersimpan dipertahankan selama 30 hari sejak evaluasi. Catatan idempotensi untuk percobaan ulang yang aman dipertahankan selama 24 jam. Telemetri operasional tanpa PII dipertahankan selama 90 hari. Legal hold yang aktif dan terdokumentasi hanya dapat menunda penghapusan catatan terkait.",
+      "Keputusan disimpan selama 30 hari sejak evaluasi. Catatan idempotensi untuk percobaan ulang yang aman disimpan selama 24 jam. Batas penyimpanan data analitik produk tanpa data pribadi adalah 365 hari. Legal hold yang aktif dan terdokumentasi hanya dapat menunda penghapusan catatan terkait.",
     telemetryTitle: "Data yang dilarang dalam telemetri",
     telemetry:
-      "Telemetri hanya dapat memuat nama peristiwa, status akhir, waktu, dan hash dari referensi acak yang tidak bermakna. Telemetri tidak boleh memuat jawaban mentah, kewarganegaraan, data paspor atau keluarga, teks bebas, maupun payload permintaan/hasil.",
+      "Saat penghitungan rujukan aktif, Bali Zero menghitung seberapa sering pengunjung melihat rujukan ke konsultan, memperbaiki jalur pengajuan, memperoleh hasil yang didukung, atau membuka tautan WhatsApp. Nuzantara menyimpan total harian berdasarkan alasan umum hingga 365 hari. Membuka tautan tidak memberi tahu kami apakah Anda mengirim pesan. Telemetri hanya dapat memuat nama peristiwa, status akhir, waktu, dan hash dari referensi acak yang tidak bermakna. Telemetri tidak boleh memuat jawaban mentah, kewarganegaraan, data paspor atau keluarga, teks bebas, maupun payload permintaan/hasil.",
     consentTitle: "WhatsApp dan CRM adalah pilihan terpisah",
     consent:
-      "Membuka WhatsApp memerlukan pilihan persetujuan tersendiri yang tidak dicentang sebelumnya dan hanya mengirim status hasil serta, jika tersedia, referensi asesmen yang tidak bermakna. Tindakan ini tidak membuat catatan CRM. Pembuatan atau kontak CRM di masa depan memerlukan persetujuan eksplisit yang terpisah.",
+      "Anda memilih sendiri apakah ingin membuka WhatsApp. Untuk hasil asesmen, tautan dan kode QR membuka draf berisi status hasil dan, jika tersedia, referensi asesmen. Jika ingin membagikan jawaban wawancara, pilih sendiri setiap rincian. Awalnya semua pilihan kosong. Anda dapat menyalin pratinjau, menempelkannya ke percakapan, lalu memeriksanya sebelum mengirim. Pembuatan catatan CRM atau kontak melalui CRM memerlukan persetujuan terpisah.",
     minorsTitle: "Perlindungan anak",
     minors:
       "Kasus yang melibatkan anak memerlukan keterlibatan orang tua atau wali yang terkonfirmasi. Tanpa konfirmasi tersebut, Visa Oracle mengirim kasus ke peninjauan manusia dan tidak mengotomatiskan rekomendasi yang didukung maupun pengalihan.",

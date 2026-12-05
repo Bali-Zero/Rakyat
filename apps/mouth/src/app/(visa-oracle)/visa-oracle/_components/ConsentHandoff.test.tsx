@@ -30,6 +30,143 @@ describe("ConsentHandoff", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [
+      "en",
+      "Choose answers to share with my advisor",
+      "Copy selected answers",
+      "Which nationalities appear on your passports? — Japan (JP)",
+      "A past overstay",
+    ],
+    [
+      "id",
+      "Pilih jawaban untuk dibagikan kepada konsultan saya",
+      "Salin jawaban yang dipilih",
+      "Kewarganegaraan apa yang tercantum di paspor Anda? — Jepang (JP)",
+      "Riwayat overstay",
+    ],
+  ] as const)(
+    "copies only checked answers in %s and resets them on revocation",
+    async (language, choose, copy, expected, excluded) => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal(
+        "navigator",
+        Object.create(window.navigator, {
+          clipboard: { value: { writeText } },
+        }),
+      );
+      render(
+        <ConsentHandoff
+          language={language}
+          state="NEEDS_INPUT"
+          whatsappNumber="628400022000"
+          facts={{
+            nationalities: "JP,FR",
+            review_gate: "overstay,health_flag",
+            stay_days: "unsure",
+            internal_only: "unknown-field",
+          }}
+        />,
+      );
+      const consent = screen.getByRole("checkbox");
+      expect(screen.queryByText(choose)).toBeNull();
+      fireEvent.click(consent);
+      fireEvent.click(screen.getByText(choose));
+      const receiptUrl = screen.getByRole("link").getAttribute("href");
+      const storedReceipt = window.sessionStorage.getItem(
+        VISA_ORACLE_CONSENT_KEY,
+      );
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByText(/unknown-field|unsure/)).toBeNull();
+      const overstay = screen.getByRole("checkbox", {
+        name: new RegExp(excluded),
+      });
+      fireEvent.click(overstay);
+      fireEvent.click(screen.getByRole("checkbox", { name: expected }));
+      expect(
+        (screen.getByRole("textbox") as HTMLTextAreaElement).value,
+      ).toContain(excluded);
+      fireEvent.click(overstay);
+      expect(screen.getByRole("textbox")).toHaveValue(expected);
+      fireEvent.click(screen.getByRole("button", { name: copy }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(expected));
+      expect(screen.getByRole("link")).toHaveAttribute("href", receiptUrl);
+      expect(screen.getByRole("img")).toHaveAttribute(
+        "data-qr-value",
+        receiptUrl,
+      );
+      expect(decodeURIComponent(receiptUrl!)).not.toMatch(
+        /Japan|Jepang|overstay|health_flag/i,
+      );
+      expect(window.sessionStorage.getItem(VISA_ORACLE_CONSENT_KEY)).toBe(
+        storedReceipt,
+      );
+      expect(
+        emitVisaOracleTelemetry.mock.calls.map(([payload]) =>
+          Object.keys(payload).sort(),
+        ),
+      ).toEqual([["correlationHash", "event", "state"]]);
+      fireEvent.click(consent);
+      expect(screen.queryByText(choose)).toBeNull();
+      expect(screen.queryByRole("link")).toBeNull();
+      fireEvent.click(consent);
+      fireEvent.click(screen.getByText(choose));
+      expect(
+        screen.getByRole("checkbox", { name: expected }),
+      ).not.toBeChecked();
+      expect(screen.queryByRole("textbox")).toBeNull();
+    },
+  );
+
+  it("requires guardian confirmation and keeps the manual preview available when clipboard access fails", async () => {
+    const writeText = vi
+      .fn()
+      .mockRejectedValue(new Error("Clipboard access denied"));
+    vi.stubGlobal(
+      "navigator",
+      Object.create(window.navigator, { clipboard: { value: { writeText } } }),
+    );
+    render(
+      <ConsentHandoff
+        language="en"
+        state="HUMAN_REVIEW_REQUIRED"
+        guardianConsentRequired
+        whatsappNumber="628400022000"
+        facts={{ nationalities: "JP" }}
+      />,
+    );
+    const guardian = screen.getByRole("checkbox", {
+      name: /parent or legal guardian/,
+    });
+    const consent = screen.getByRole("checkbox", { name: /I consent to open/ });
+    expect(consent).toBeDisabled();
+    fireEvent.click(guardian);
+    expect(
+      screen.queryByText("Choose answers to share with my advisor"),
+    ).toBeNull();
+    fireEvent.click(consent);
+    fireEvent.click(
+      screen.getByText("Choose answers to share with my advisor"),
+    );
+    const answer = screen.getByRole("checkbox", { name: /Japan/ });
+    fireEvent.click(answer);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy selected answers" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Select and copy the text",
+    );
+    expect(screen.getByRole("textbox")).toHaveValue(
+      "Which nationalities appear on your passports? — Japan (JP)",
+    );
+    fireEvent.click(guardian);
+    expect(consent).toBeDisabled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(window.sessionStorage.getItem(VISA_ORACLE_CONSENT_KEY)).toBeNull();
   });
 
   it("renders no WhatsApp link or QR until consent is explicit", () => {
@@ -385,19 +522,25 @@ describe("ConsentHandoff", () => {
   });
 
   it("records only hashed consent/open telemetry", async () => {
+    const onWhatsAppOpen = vi.fn();
     render(
       <ConsentHandoff
         language="id"
         state="HUMAN_REVIEW_REQUIRED"
         whatsappNumber="628400022000"
         createReceiptId={() => "receipt-sensitive"}
+        onWhatsAppOpen={onWhatsAppOpen}
       />,
     );
 
     fireEvent.click(screen.getByRole("checkbox"));
     await act(async () => Promise.resolve());
+    fireEvent.click(screen.getByRole("img"));
+    expect(onWhatsAppOpen).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: "Buka WhatsApp" }));
     await act(async () => Promise.resolve());
+
+    expect(onWhatsAppOpen).toHaveBeenCalledTimes(1);
 
     expect(nonReversibleHash).toHaveBeenCalledWith("receipt-sensitive");
     expect(emitVisaOracleTelemetry).toHaveBeenNthCalledWith(1, {

@@ -21,6 +21,7 @@ import {
   formatIsoDateForDisplay,
   questionPromptI18nKey,
   transitionalPermitCheck,
+  transitionalPermitQuestion,
   type OracleFacts,
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
@@ -991,33 +992,6 @@ function referralPreparation(facts: OracleFacts): I18nKey {
   }
 }
 
-function bridgingAnswer(
-  check: ReturnType<typeof transitionalPermitCheck>,
-  facts: OracleFacts,
-) {
-  switch (check) {
-    case "bridge.check_location":
-      if (facts.in_indonesia !== "yes") return "in_indonesia";
-      if (facts.wants_onshore_conversion !== "yes")
-        return "wants_onshore_conversion";
-      return "application_channel";
-    case "bridge.check_origin":
-      if (facts.holds_stay_permit === "yes") return "stay_permit_code";
-      if (facts.holds_stay_permit === "no") return "current_status_code";
-      return "holds_stay_permit";
-    case "bridge.check_expiry":
-      return "permit_expiry";
-    case "bridge.check_receipt":
-      return "bridge_filing_receipt";
-    case "bridge.check_duration":
-      return "stay_days";
-    case "bridge.check_destination":
-      return "bridge_destination";
-    case null:
-      return null;
-  }
-}
-
 export function OutcomeSheet({
   language,
   outcome,
@@ -1037,7 +1011,7 @@ export function OutcomeSheet({
             : new Date(),
         )
       : null;
-  const bridgeQuestion = bridgingAnswer(bridgeCheck, facts);
+  const bridgeQuestion = transitionalPermitQuestion(bridgeCheck, facts);
   const channelConflict =
     bridgeQuestion === "application_channel" &&
     facts.application_channel === "ONSHORE_CONVERSION";

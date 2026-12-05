@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const emitVisaOracleTelemetry = vi.hoisted(() => vi.fn());
+const sendReferralMetric = vi.hoisted(() => vi.fn());
 const nonReversibleHash = vi.hoisted(() =>
   vi.fn(async (value: string) =>
     value.startsWith("{") ? "e".repeat(64) : "i".repeat(64),
@@ -20,6 +21,7 @@ vi.mock("../_lib/telemetry", async (importOriginal) => {
   const original = await importOriginal<typeof import("../_lib/telemetry")>();
   return { ...original, emitVisaOracleTelemetry, nonReversibleHash };
 });
+vi.mock("../_lib/referral-metrics", () => ({ sendReferralMetric }));
 
 import {
   createInterviewSnapshot,
@@ -185,6 +187,72 @@ describe("OracleShell authoritative evaluate integration", () => {
     global.fetch = originalFetch;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    sendReferralMetric.mockReset();
+  });
+
+  it("attributes a committed bridge correction, later support and WhatsApp activation to the first referral", async () => {
+    installVerdictResume([
+      ["in_indonesia", "yes"],
+      ["permit_expiry", "2099-12-31"],
+      ["holds_stay_permit", "yes"],
+      ["stay_permit_code", "E23"],
+      ["overstay_days", "0"],
+      ["wants_onshore_conversion", "yes"],
+      ["application_channel", "ONSHORE_CONVERSION"],
+      ["nationalities", "IT"],
+      ["birth_date", "1990-01-01"],
+      ["category", "other"],
+      ["trip_scope", "single"],
+      ["other_purpose", "permit_transition"],
+      ["bridge_destination", "E23"],
+      ["bridge_filing_receipt", "yes"],
+      ["stay_days", "121"],
+      ["review_gate", "none"],
+    ]);
+    const requests: string[] = [];
+    global.fetch = vi.fn<typeof fetch>(async (_url, init) => {
+      requests.push(new Headers(init?.headers).get("Idempotency-Key")!);
+      const response = makeVisaOracleResponse(requests.length === 1 ? "NO_SUPPORTED_PATH" : "SUPPORTED_CANDIDATES");
+      if (requests.length === 1) {
+        response.decision.no_path_reasons[0].code = "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH";
+      }
+      return Response.json(response);
+    });
+    vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER", "6284000030000");
+    render(<OracleShell />);
+    await expectStateHeading("NO_SUPPORTED_PATH");
+    const origin = { reason: "filing_channel", referralKey: requests[0] };
+    expect(requests[0]).toBeTruthy();
+    expect(sendReferralMetric.mock.calls).toEqual([[{ event: "displayed", ...origin }]]);
+    fireEvent.click(screen.getByRole("button", { name: /review.*application channel/i }));
+    expect(sendReferralMetric).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: translate("en", "q.application_channel.opt.STATUS_BRIDGING") }));
+    expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "channel_corrected", ...origin });
+
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "IT" } });
+    fireEvent.click(screen.getByRole("button", { name: /^add country$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="date"]')!, { target: { value: "1990-01-01" } });
+    fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
+    for (const name of [
+      /volunteering or another activity/i, /one main purpose/i,
+      /stay in Indonesia while a new stay permit/i, /^E23 — Working Visa$/i, /^yes$/i,
+    ]) fireEvent.click(await screen.findByRole("button", { name }));
+    fireEvent.change(await screen.findByRole("spinbutton"), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /none of these apply/i }));
+    fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
+    fireEvent.click(await screen.findByRole("button", { name: translate("en", "confirmation.cta") }));
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(requests[1]).toBeTruthy();
+    expect(requests[1]).not.toBe(requests[0]);
+    expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "supported", ...origin, outcomeKey: requests[1] });
+    fireEvent.click(screen.getByRole("checkbox", { name: /minimal Visa Oracle receipt/i }));
+    fireEvent.click(screen.getByRole("img", { name: /QR code for the consented WhatsApp/i }));
+    expect(sendReferralMetric).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("link", { name: "Open WhatsApp" }));
+    expect(sendReferralMetric).toHaveBeenCalledTimes(4);
+    expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "whatsapp_opened", ...origin });
   });
 
   it.each([
@@ -963,6 +1031,12 @@ describe("OracleShell persistent consultant contact", () => {
     expect(whatsappMessage()).toContain("Result state: SUPPORTED_CANDIDATES");
     expect(whatsappMessage()).toContain("Assessment reference:");
     expect(whatsappMessage()).not.toMatch(/1990-01-01|nationalities|stay_days/);
+    fireEvent.click(
+      screen.getByText("Choose answers to share with my advisor"),
+    );
+    expect(
+      screen.getByRole("checkbox", { name: /Which nationalities appear/ }),
+    ).not.toBeChecked();
     expect(document.querySelectorAll("#oracle-handoff-title")).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit answers" }));
@@ -978,6 +1052,9 @@ describe("OracleShell persistent consultant contact", () => {
     expect(genericConsent).not.toBeChecked();
     expect(screen.queryByRole("link", { name: "Open WhatsApp" })).toBeNull();
     fireEvent.click(genericConsent);
+    expect(
+      screen.queryByText("Choose answers to share with my advisor"),
+    ).toBeNull();
     expect(whatsappMessage()).not.toMatch(/Result state|Assessment reference/);
     expect(global.fetch).toHaveBeenCalledOnce();
   });

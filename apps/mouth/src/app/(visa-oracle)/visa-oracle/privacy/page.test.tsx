@@ -3,13 +3,18 @@ import userEvent from "@testing-library/user-event";
 import VisaOraclePrivacyPage from "./page";
 import { VisaOraclePrivacyClient } from "./VisaOraclePrivacyClient";
 
-describe("Visa Oracle Privacy Policy V1", () => {
+describe("Visa Oracle privacy notice", () => {
   it("publishes the approved durations, separate consent and ENFORCE gate", () => {
     render(<VisaOraclePrivacyClient initialLanguage="en" />);
 
     expect(screen.getByText(/retained for 30 days/)).toBeInTheDocument();
     expect(screen.getByText(/retained for 24 hours/)).toBeInTheDocument();
-    expect(screen.getByText(/retained for 90 days/)).toBeInTheDocument();
+    expect(screen.getByText(/retention limit .*365 days/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /paste it into the chat and review it before you send it/,
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
         name: "WhatsApp and CRM are separate choices",
@@ -57,6 +62,14 @@ describe("Visa Oracle Privacy Policy V1", () => {
     render(<VisaOraclePrivacyClient initialLanguage="en" />);
 
     await user.click(screen.getByRole("button", { name: /bahasa indonesia/i }));
+    expect(
+      screen.getByText(/Batas penyimpanan .*365 hari/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /menempelkannya ke percakapan, lalu memeriksanya sebelum mengirim/,
+      ),
+    ).toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", { name: "Data Visa Oracle Anda" }),
