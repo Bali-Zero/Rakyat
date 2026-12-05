@@ -1064,7 +1064,7 @@ const en = {
   "outcome.stay_permit_renewal.365_5":
     "This permit is renewable 1 year at a time, up to 5 times.",
   "outcome.stay_permit_renewal.d12":
-    "Each entry allows up to 180 days. If Immigration approves one extension of up to 180 more days, you can stay up to 360 consecutive days. For this extension, a sponsor can apply through their registered eVisa account. The visa is valid for one or two years. This visit permit cannot be converted into a limited stay permit (ITAS).",
+    "Each entry allows up to 180 days. If Immigration approves one extension of up to 180 more days, you can stay up to 360 consecutive days. For this extension, a sponsor can apply online through their registered eVisa account. The visa’s one- or two-year validity is separate from your stay allowance. This visit permit cannot be converted into a limited stay permit (ITAS).",
   "outcome.stay_permit_renewal.60_2":
     "This stay can be extended up to 2 times, 60 days each, for up to 180 days in total.",
   "outcome.stay_permit_renewal.per_entry_60_2":
@@ -2277,7 +2277,7 @@ const id: Record<Keys, string> = {
   "outcome.stay_permit_renewal.365_5":
     "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
   "outcome.stay_permit_renewal.d12":
-    "Setiap kedatangan mengizinkan Anda tinggal hingga 180 hari. Jika Imigrasi menyetujui satu kali perpanjangan hingga 180 hari lagi, Anda dapat tinggal hingga 360 hari berturut-turut. Sponsor dapat mengajukan perpanjangan izin tinggal melalui akun eVisa yang telah terdaftar. Visa ini berlaku selama satu atau dua tahun. Izin tinggal kunjungan ini tidak dapat dialihkan menjadi izin tinggal terbatas (ITAS).",
+    "Setiap kedatangan mengizinkan Anda tinggal hingga 180 hari. Jika Imigrasi menyetujui satu kali perpanjangan hingga 180 hari lagi, Anda dapat tinggal hingga 360 hari berturut-turut. Sponsor dapat mengajukan perpanjangan izin tinggal secara daring melalui akun eVisa yang telah terdaftar. Masa berlaku visa satu atau dua tahun terpisah dari batas izin tinggal Anda. Izin tinggal kunjungan ini tidak dapat dialihkan menjadi izin tinggal terbatas (ITAS).",
   "outcome.stay_permit_renewal.60_2":
     "Masa tinggal ini dapat diperpanjang hingga 2 kali, masing-masing 60 hari, dengan total maksimal 180 hari.",
   "outcome.stay_permit_renewal.per_entry_60_2":

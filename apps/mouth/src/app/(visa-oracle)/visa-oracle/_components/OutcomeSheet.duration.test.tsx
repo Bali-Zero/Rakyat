@@ -25,6 +25,7 @@ function outcomeWith(
   const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
   const candidate = response.display.candidates[0];
   Object.assign(candidate, extra);
+  response.decision.candidates[0].product_code = candidate.product_code;
   candidate.pricing = {
     status: "AVAILABLE",
     reason_code: "PRICE_AVAILABLE",
@@ -44,7 +45,10 @@ function outcomeWith(
       status: "AVAILABLE",
       currency: "IDR",
       amount: chosen?.amount_idr ?? 15_000_000,
-      pricing_key: chosen?.pricing_key ?? { category: "visa", item_key: "C1" },
+      pricing_key: chosen?.pricing_key ?? {
+        category: "visa",
+        item_key: candidate.product_code,
+      },
       catalog_version: "2026.08",
       catalog_sha256: "b".repeat(64),
       row_sha256: "c".repeat(64),
@@ -176,6 +180,42 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
       };
       rerender(view());
       expect(screen.queryByText(message)).toBeNull();
+    },
+  );
+
+  it.each(["en", "id"] as const)(
+    "keeps an approved D12 extension conditional beside a real quote in %s",
+    (language) => {
+      const facts = { category: "business", stay_days: "181" };
+      const outcome = outcomeWith(
+        {
+          product_code: "D12",
+          stay_policy: {
+            stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+            extension: {
+              status: "VERIFIED",
+              reason_code: null,
+              allowed: true,
+              maximum_extensions: 1,
+              days_per_extension: 180,
+            },
+          },
+        },
+        true,
+        facts,
+      );
+      const { container } = render(
+        <OutcomeSheet language={language} facts={facts} outcome={outcome} />,
+      );
+      expect(container.querySelector(".oracle-price")?.textContent).toMatch(
+        /180/,
+      );
+      expect(container.textContent).toMatch(
+        /Immigration approves|Imigrasi menyetujui/,
+      );
+      expect(container.textContent).not.toMatch(
+        /your stay can continue by renewal|masa tinggal Anda dapat dilanjutkan dengan perpanjangan/i,
+      );
     },
   );
 

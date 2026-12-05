@@ -66,20 +66,22 @@ def compiled():
 
 
 @pytest.mark.parametrize(
-    ("days", "purpose", "conversion", "eligible"),
+    ("days", "purpose", "conversion", "overstay_days", "eligible"),
     [
-        (180, "INVESTMENT", False, True),
-        (181, "INVESTMENT", False, True),
-        (360, "INVESTMENT", False, True),
-        (361, "INVESTMENT", False, False),
-        (181, "TOURISM", False, False),
-        (181, "BUSINESS_MEETINGS", False, False),
-        (181, "INVESTMENT", True, False),
+        (180, "INVESTMENT", False, 0, True),
+        (181, "INVESTMENT", False, 0, True),
+        (360, "INVESTMENT", False, 0, True),
+        (361, "INVESTMENT", False, 0, False),
+        (181, "TOURISM", False, 0, False),
+        (181, "BUSINESS_MEETINGS", False, 0, False),
+        (181, "INVESTMENT", True, 0, False),
+        (181, "INVESTMENT", False, 1, False),
     ],
 )
-def test_public_decision(compiled, monkeypatch, days, purpose, conversion, eligible):
+def test_public_decision(compiled, monkeypatch, days, purpose, conversion, overstay_days, eligible):
     facts = json.loads(WALK.read_bytes())["overrides"]
     facts["intent.stay_days"] = {"status": "KNOWN", "value": days}
+    facts["immigration.overstay_days"] = {"status": "KNOWN", "value": overstay_days}
     facts["intent.purposes"] = {"status": "KNOWN", "value": [purpose]}
     facts["process.wants_onshore_conversion"] = {"status": "KNOWN", "value": conversion}
     monkeypatch.setattr(replay, "_verified_compiled_pack", lambda _: (SOURCE, compiled))
