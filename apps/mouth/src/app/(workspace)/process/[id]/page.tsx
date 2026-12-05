@@ -58,6 +58,7 @@ import {
 import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { BeneficiaryDocuments } from "./BeneficiaryDocuments";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
+import { FilingCard } from "./FilingCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
 import { PracticeGroupStrip } from "./PracticeGroupStrip";
@@ -1419,6 +1420,14 @@ function StaffProcessDetail({
             onSaved={(saved) => applyPracticeUpdate(saved, { service: true })}
           />
         )}
+
+      {caseId && getStatusColumn(practice.status) === "on_process" && (
+        <FilingCard
+          practiceId={caseId}
+          canEdit={canEdit}
+          onChanged={refreshPracticeSummary}
+        />
+      )}
 
       {caseId &&
         (getStatusColumn(practice.status) === "completed" ||

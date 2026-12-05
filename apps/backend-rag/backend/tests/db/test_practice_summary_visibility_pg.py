@@ -18,7 +18,7 @@ from backend.app.routers import crm_practice_summary
 
 pytestmark = pytest.mark.asyncio
 
-KEYS = {"practice_id", "status", "stage", "turn", "counts", "facts"}
+KEYS = {"practice_id", "status", "stage", "turn", "counts", "facts", "filing"}
 
 
 class Pool:

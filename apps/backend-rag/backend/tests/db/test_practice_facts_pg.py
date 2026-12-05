@@ -184,7 +184,7 @@ async def test_the_cases_that_give_null(prd):
     for name, practice in cases.items():
         assert await _facts(prd, practice) is None, name
     got = await module.practice_summary(prd, cases["to verify"], "staff")
-    assert set(got) == {"practice_id", "status", "stage", "turn", "counts", "facts"}
+    assert set(got) == {"practice_id", "status", "stage", "turn", "counts", "facts", "filing"}
 
 
 @pytest.mark.asyncio
