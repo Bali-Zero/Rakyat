@@ -95,9 +95,9 @@ def _persona_spec(code: str) -> dict:
     return json.loads((CORPUS_DIR / f"{code}.json").read_text(encoding="utf-8"))
 
 
-def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_35() -> None:
+def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_36() -> None:
     """The carve-out set is derived from the pack and pinned: it may not grow silently."""
-    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] == 35
+    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] == 36
     assert set(_route_not_assessed_codes()) == {"E30E", "E30F"}
 
 
