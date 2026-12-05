@@ -1,12 +1,13 @@
-"""Staff read of whose turn a practice is (the first reader of ``practice_summary``), and the
-practice at the authority: its filing, follow-ups and answer (V4, ``practice_filings``)."""
+"""Staff read of whose turn a practice is (the first reader of ``practice_summary``), the
+practice at the authority: its filing, follow-ups and answer (V4, ``practice_filings``), and the
+clock after delivery: the entry day and the extension (V5, ``practice_stay_dates``)."""
 
 import logging
 from datetime import date
 from typing import Annotated, Any, Literal
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from backend.app.dependencies import get_database_pool
@@ -16,7 +17,9 @@ from backend.app.deps.process_access import (
     require_visible_process,
 )
 from backend.app.utils.error_handlers import handle_database_error
+from backend.core.cache import invalidate_cache
 from backend.services.crm import practice_filings as filings
+from backend.services.crm import practice_stay as stays
 from backend.services.crm.document_reuse import reuse_proposals_for_practice
 from backend.services.crm.practice_summary import practice_summary
 from backend.services.crm.waits_for import waits_for_practice
@@ -113,3 +116,60 @@ async def record_filing_answer(
     practice_id: PracticeId, request: FilingAnswer, user: Staff, pool: Pool
 ) -> dict[str, Any]:
     return await filings.record_answer(pool, practice_id, user, request.answered_on, request.answer)
+
+
+class StayEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entry_date: date
+
+
+class StayConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class StayExtension(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: Literal["open", "not_needed"]
+
+
+@router.get("/{practice_id}/stay")
+async def get_stay(practice_id: PracticeId, user: Staff, pool: Pool) -> dict[str, Any]:
+    """The clock of a practice the caller may see, or null before Final delivery."""
+    async with pool.acquire() as conn:
+        await require_visible_process(conn, practice_id, user)
+        return {"stay": await stays.stay_of(conn, practice_id)}
+
+
+@router.post("/{practice_id}/stay/entry")
+async def record_stay_entry(
+    practice_id: PracticeId, request: StayEntry, user: Staff, pool: Pool
+) -> dict[str, Any]:
+    return await stays.record_entry(pool, practice_id, user, request.entry_date)
+
+
+@router.post("/{practice_id}/stay/entry/confirm")
+async def confirm_stay_entry(
+    practice_id: PracticeId, request: StayConfirm, user: Staff, pool: Pool
+) -> dict[str, Any]:
+    return await stays.confirm_entry(pool, practice_id, user)
+
+
+@router.post("/{practice_id}/stay/extension")
+async def answer_stay_extension(
+    practice_id: PracticeId, request: StayExtension, user: Staff, pool: Pool, response: Response
+) -> dict[str, Any]:
+    """Open the extension in Inquiry (201 when this request created it) or record it is not
+    needed."""
+    got = await stays.answer_extension(pool, practice_id, user, request.answer)
+    if got["created"] is not None:
+        response.status_code = 201
+        for pattern in ("zantara:crm_practices_stats:*", "zantara:crm_clients_stats:*"):
+            try:
+                await invalidate_cache(pattern)
+            except Exception as cache_error:
+                logger.warning(
+                    "Opened extension %s: stats cache not invalidated (%s)",
+                    got["created"],
+                    type(cache_error).__name__,
+                )
+    return got
