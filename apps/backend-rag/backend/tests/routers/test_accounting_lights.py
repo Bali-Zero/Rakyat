@@ -310,11 +310,21 @@ def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
 
 
 def test_the_payer_bound_leaves_matching_on_a_long_line_as_it_was(mock_db_pool) -> None:
-    line = "BFS FR CENAIDJA UN CONTOH KLIEN" + " " * 256 + "UNRELATED " * 20
+    envelope = "20261204CENAIDJA010O0000000001 "
+    line = envelope + "BFS FR CENAIDJA UN CONTOH KLIEN" + " " * 256 + "UNRELATED " * 20
     _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [_inv(11, "Contoh Klien")], [])
     item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
     assert (item["light"], item["open_strong"], item["suggestion"]) == ("yellow", 0, None)
     assert item["description"] == line
+
+
+def test_a_longer_envelope_line_shows_no_payer_typed_in_its_note(mock_db_pool) -> None:
+    # Cut where the inbox cuts, the line would keep the note and lose the CIMB field that closes it.
+    note = "CENAIDJA/LUMO NIVARI 7700" + "9" * 256
+    line = f"20261204CENAIDJA010O0000000001 {note} BFS FR CENAIDJA UN ANA SARI"
+    _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [_inv(11, "Contoh Klien")], [])
+    item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
+    assert item["payer_name"] == ""
 
 
 def test_a_payment_code_in_the_name_slot_is_not_shown_as_the_payer(mock_db_pool) -> None:

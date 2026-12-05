@@ -11,12 +11,15 @@ from rapidfuzz import fuzz
 from backend.services.accounting.lights import GREEN, YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     NAME_HINT_FLOOR,
+    PAYER_LINE_CHARS,
     OpenInvoice,
+    _envelope_field,
     _name_score,
     extract_payer_name,
     is_permata_transfer,
     name_tokens,
     payer_and_raw_length,
+    payer_line,
     payer_line_names_client,
     payer_memory_key,
     rank_candidates,
@@ -122,6 +125,32 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
     assert [c.invoice_id for c in single.recorded_ranked] == [1]
 
 
+def _cimb_noted(note: str, name: str) -> str:
+    return f"20261204CENAIDJA010O0000000001 {note} BFS FR CENAIDJA UN {name}"
+
+
+# A CIMB sender's note can type another bank's field, right after the envelope.
+NOTE_FIELDS = [
+    "X TRF FR LUMO NIVARI 12345678",  # ATM Prima
+    "BNINIDJA/ INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K036404079240",  # SKN
+    "BNINIDJA/ INCOMING SWIFT 2026111300218668 LUMO NIVARI /",  # SWIFT
+    "CENAIDJA/LUMO",  # a bank code alone
+]
+# A line with the CIMB mark that opens with the whole Bank Mandiri field: nothing tells which bank
+# wrote it, so it names nobody, however its last field reads.
+_BOTH = "20261204CENAIDJA010O0000000001 CENAIDJA/LUMO NIVARI 999999999 BFS FR CENAIDJA UN "
+BOTH_BANKS = [
+    _cimb_noted("CENAIDJA/LUMO NIVARI 770000000099102", "ANA SARI"),
+    _cimb_noted("CENAIDJA/X TRF FR LUMO NIVARI 12345678", "ANA SARI"),
+    "20261204CENAIDJA010O0000000001 CENAIDJA/ANA SARI 999999999 BFS FR CENAIDJA UN LUMO NIVARI",
+    _BOTH,  # an empty last field
+    _BOTH + "\nANA SARI",
+    _BOTH + "\rANA SARI",
+    _BOTH.replace("BFS FR", "bfs FR") + "ANA SARI",
+    _BOTH.replace("CENAIDJA010O", "cenaidja010o") + "ANA SARI",
+]
+
+
 @pytest.mark.parametrize(
     "line, expected",
     [
@@ -142,6 +171,45 @@ def test_permata_keeps_ambiguous_and_later_invoices_for_manual_choice() -> None:
         ("ATMB trf Credt OM000001 /0020000000/ATB-0000000000028 16000000000099105", ""),
         ("PRMA CR Transf 1230004567890 6010000000000001 S1ACIR0000/000001 /PRM-IR-BCA99105", ""),
         ("Bunga 17506", ""),
+        # CIMB: only the bank's own field at the end of the line, never a note that imitates it
+        (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
+        (_cimb_noted("PAID BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
+        ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", ""),
+        ("TRANSFER BFS FR CENAIDJA UN LUMO NIVARI", ""),
+        # a note at the start of a line that carries no envelope (an overbooking, a same-bank line)
+        ("BFS FR DEMOIDJA UN LUMO NIVARI", ""),
+        ("BFS FR DEMOIDJA UN LUMO NIVARI MCM InhouseTrf DARI EXAMPLE BASE GROUP Transfer Fee", ""),
+        # an empty last field does not hand its place to a field typed in the note
+        (_cimb_noted("BFS FR DEMOIDJA UN LUMO NIVARI", ""), ""),
+        # a note that types another bank's field: the CIMB field that closes the line reads it
+        *[(_cimb_noted(note, "ANA SARI"), "ANA SARI") for note in NOTE_FIELDS],
+        # a last field whose name holds no letters names nobody
+        (_cimb_noted(NOTE_FIELDS[0], "12345"), ""),
+        # a line that is CIMB and Mandiri at once names nobody
+        *[(line, "") for line in BOTH_BANKS],
+        # the envelope and the CIMB field are read in any case
+        (_cimb_noted("NOTE", "ANA SARI").replace("CENAIDJA010O", "cenaidja010o"), "ANA SARI"),
+        (_cimb_noted("NOTE", "ANA SARI").replace("BFS FR", "bfs fr"), "ANA SARI"),
+        (_cimb_noted("NOTE", "ANA SARI").replace("CENAIDJA UN", "cenaidja un"), "ANA SARI"),
+        # an envelope line with no field of its own gives no payer, whatever its note types
+        ("20261204CENAIDJA010O0000000001 X TRF FR LUMO NIVARI 12345678", ""),
+        ("20261204CENAIDJA010O0000000001 INCOMING SWIFT 2026111300218668 LUMO NIVARI /", ""),
+        # the Mandiri field is read right after the envelope only
+        ("TRANSFER " + MANDIRI, ""),
+        # a note may span lines
+        (_cimb_noted("line one\nline two", "ANA SARI"), "ANA SARI"),
+        # the name stands on the line of its field
+        (_cimb_noted("NOTE", "") + "\nANA SARI", ""),
+        (_cimb_noted("NOTE", "") + "\rANA SARI", ""),
+        # an envelope that does not open the line is a note
+        ("TRANSFER 20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN LUMO NIVARI", ""),
+        # an empty field typed in the note just before the bank's own
+        (_cimb_noted("BFS FR DEMOIDJA UN", "ANA SARI"), "ANA SARI"),
+        (_cimb_noted("BFS FR DEMOIDJA UN", ""), ""),
+        # a name may hold "BFS" when no "FR" follows
+        (_cimb_noted("NOTE", "PT BFS BALI"), "PT BFS BALI"),
+        # a Mandiri line keeps its payer with more than one space after the envelope
+        (MANDIRI.replace("01 CENAIDJA/", "01   CENAIDJA/"), "MARIO ROSSINELLI"),
     ],
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
@@ -172,6 +240,161 @@ def test_a_long_run_of_spaces_costs_the_bank_mandiri_patterns_nothing() -> None:
     assert [extract_payer_name(line) for line in lines] == ["", "", ""]
     # Processor time, not wall time: linear work takes milliseconds, quadratic work half a minute.
     assert time.process_time() - started < 5.0
+
+
+def test_a_long_run_of_spaces_costs_the_cimb_pattern_nothing() -> None:
+    import time
+
+    envelope = "20261204CENAIDJA010O0000000001 "
+    lines = [
+        envelope + " " * 60_000 + "X",
+        envelope + "BFS " * 15_000 + "X",
+        envelope + "BFS FR CENAIDJA UN" + " " * 60_000,
+        envelope + "BFS FR CENAIDJA UN" + " " * 60_000 + "A\nB",
+        envelope + "BFS FR CENAIDJA UN A\nB " * 4_000,
+        envelope + "CENAIDJA/" + "A " * 30_000 + "X",
+        envelope + "CENAIDJA/A" + " " * 60_000 + "1234567X BFS FR CENAIDJA UN",
+        envelope + "BFS FR " * 20_000,
+        envelope + "BFS" + " " * 60_000 + "FRX",
+        envelope + "BFS FR CENAIDJA UN A" + " " * 60_000 + "\rX",
+    ]
+    started = time.process_time()
+    assert [extract_payer_name(line) for line in lines] == [""] * 10
+    assert time.process_time() - started < 5.0
+
+
+# The field is read after the LAST mark and must fill the rest of the line, on that line.
+TERMINAL_MARKS = [
+    _cimb_noted("NOTE", "LUMO NIVARI BFS FR"),
+    _cimb_noted("NOTE", "LUMO NIVARI BFS fr"),
+    _cimb_noted("NOTE", "LUMO NIVARI BFS\tFR"),
+    _cimb_noted("NOTE", "LUMO NIVARI BFS FR "),
+    _cimb_noted("NOTE", "LUMO NIVARI BFS FR\n"),
+]
+BROKEN_FIELDS = [
+    "20261204CENAIDJA010O0000000001 NOTE BFS\nFR CENAIDJA UN LUMO NIVARI",
+    "20261204CENAIDJA010O0000000001 NOTE BFS FR\nCENAIDJA UN LUMO NIVARI",
+    "20261204CENAIDJA010O0000000001 NOTE BFS FR CENAIDJA\nUN LUMO NIVARI",
+    "20261204CENAIDJA010O0000000001 NOTE BFS FR CENAIDJA\u2028UN LUMO NIVARI",
+    _cimb_noted("NOTE", "LUMO NIVARI\nTHANKS"),
+]
+
+
+@pytest.mark.parametrize("line", TERMINAL_MARKS + BROKEN_FIELDS)
+def test_a_field_that_does_not_fill_the_line_after_its_last_mark_names_nobody(line: str) -> None:
+    assert payer_and_raw_length(line) == ("", 0)
+    assert shown_payer_name(line) == payer_memory_key(line) == statement_sender(line) == ""
+    assert _name_score(line, "Lumo Nivari") == 0.0
+    assert not payer_line_names_client(line, "Lumo Nivari")
+    light = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=line,
+        open_invoices=[_inv(1, "Lumo Nivari")],
+        recorded_invoices=[],
+    )
+    assert light.light != GREEN
+
+
+def test_the_field_after_the_last_mark_is_read_whatever_the_note_types_before_it() -> None:
+    noted = _cimb_noted("X BFS FR CENAIDJA UN LUMO NIVARI BFS FR", "ANA SARI")
+    assert payer_and_raw_length(noted) == ("ANA SARI", 8)
+    tabbed = "20261204CENAIDJA010O0000000001 BFS\tFR\tCENAIDJA\tUN\tANA SARI"
+    assert payer_and_raw_length(tabbed) == ("ANA SARI", 8)
+
+
+def test_no_field_is_read_on_a_line_that_does_not_open_with_the_envelope() -> None:
+    assert _envelope_field("TRANSFER " + _cimb_noted("NOTE", "ANA SARI")) is None
+    assert _envelope_field("TRANSFER " + MANDIRI) is None
+    found = _envelope_field(_cimb_noted("NOTE", "ANA SARI"))
+    assert found is not None and found.group(1) == "ANA SARI"
+
+
+def test_a_cimb_line_gives_no_statement_sender_as_before() -> None:
+    # The CIMB name follows the sender's note: it is never the leading field the sender rule reads.
+    assert statement_sender(_cimb_noted("PT CONTOH JAYA", "PT CONTOH JAYA")) == ""
+    assert extract_payer_name(_cimb_noted("PT CONTOH JAYA", "PT CONTOH JAYA")) == "PT CONTOH JAYA"
+
+
+@pytest.mark.parametrize("note", NOTE_FIELDS)
+def test_a_note_that_types_another_banks_field_never_suggests_its_name(note: str) -> None:
+    line = _cimb_noted(note, "ANA SARI")
+    light = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=line,
+        open_invoices=[_inv(1, "Ana Sari"), _inv(2, "Lumo Nivari")],
+        recorded_invoices=[],
+    )
+    assert (light.light, light.suggestion.client_name) == (GREEN, "Ana Sari")
+    assert (statement_sender(line), payer_memory_key(line)) == ("", "ana sari")
+
+
+@pytest.mark.parametrize("line", BOTH_BANKS)
+def test_a_line_of_both_banks_names_nobody_and_lights_no_one(line: str) -> None:
+    assert extract_payer_name(line) == statement_sender(line) == payer_memory_key(line) == ""
+    assert _name_score(line, "Lumo Nivari") == _name_score(line, "Ana Sari") == 0.0
+    for invoices in ([_inv(2, "Lumo Nivari")], [_inv(1, "Ana Sari"), _inv(2, "Lumo Nivari")]):
+        light = classify_transfer(
+            transfer_amount_idr=5_000_000,
+            transfer_date=DAY,
+            payer_memo=line,
+            open_invoices=invoices,
+            recorded_invoices=[],
+        )
+        assert light.light != GREEN
+
+
+# What Python reads as a line break (str.splitlines): a CIMB name never spans one, and the gap
+# after UN never crosses one.
+LINE_BREAKS = ["\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("brk", LINE_BREAKS)
+@pytest.mark.parametrize("name", ["ANA{}SARI", "{}ANA SARI", "ANA SARI{}X"])
+def test_a_cimb_name_broken_by_a_line_break_names_nobody(brk: str, name: str) -> None:
+    line = _cimb_noted("NOTE", name.format(brk))
+    assert payer_and_raw_length(line) == ("", 0)
+    assert shown_payer_name(line) == payer_memory_key(line) == ""
+    assert _name_score(line, "Ana Sari") == 0.0
+    assert not payer_line_names_client(line, "Ana Sari")
+    light = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=line,
+        open_invoices=[_inv(1, "Ana Sari")],
+        recorded_invoices=[],
+    )
+    assert light.light != GREEN
+
+
+@pytest.mark.parametrize("end", ["\r", "\r\n", "\n"])
+def test_a_cimb_name_that_ends_its_line_keeps_its_payer(end: str) -> None:
+    line = _cimb_noted("NOTE", "ANA SARI") + end
+    assert payer_and_raw_length(line) == ("ANA SARI", 8)
+    assert payer_memory_key(line) == "ana sari"
+
+
+def test_an_envelope_line_that_names_nobody_gives_no_name_score() -> None:
+    # Its payer stands in its own field or nowhere: the rest is the sender's note.
+    assert _name_score("20261204CENAIDJA010O0000000001 LUMO NIVARI THANKS", "Lumo Nivari") == 0.0
+    assert _name_score("LUMO NIVARI THANKS", "Lumo Nivari") == 100.0
+
+
+def test_the_mandiri_field_is_the_sender_only_on_a_line_without_the_cimb_mark() -> None:
+    assert statement_sender(MANDIRI) == "MARIO ROSSINELLI"
+    noted = _cimb_noted("CENAIDJA/PT LUMO NIVARI 770000000099102", "ANA SARI")
+    assert statement_sender(noted) == ""
+
+
+def test_a_longer_envelope_line_is_read_whole_or_not_at_all() -> None:
+    # Cut at PAYER_LINE_CHARS it would lose the CIMB field that closes it and keep the note.
+    line = _cimb_noted("CENAIDJA/LUMO NIVARI 7700" + "9" * PAYER_LINE_CHARS, "ANA SARI")
+    assert (payer_line(line), payer_memory_key(line), statement_sender(line)) == ("", "", "")
+    long_cimb = _cimb_noted("NOTE " * 60, "ANA SARI")
+    assert (payer_line(long_cimb), extract_payer_name(long_cimb)) == ("", "ANA SARI")
+    other = "PB DARI ANA SARI PeB 11:04:03 " + "X" * PAYER_LINE_CHARS
+    assert payer_line(other) == other[:PAYER_LINE_CHARS]
 
 
 def test_a_bank_mandiri_interbank_line_is_judged_by_its_payer() -> None:
@@ -389,6 +612,7 @@ def test_the_raw_length_counts_internal_spaces_and_swallowed_leading_spaces() ->
         (_mandiri("ANA DA SILVA"), "Ana Da Silva"),  # Bank Mandiri interbank
         ("PB DARI ANA DA SILVA PeB 11:04:03", "Ana Da Silva"),  # Permata, channel "PeB"
         ("PB DARI ANA DA SILVA NewPeB 11:04:03", "Ana Da Silva"),  # Permata, "NewPeB"
+        (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "Ana Sari"),  # CIMB, after a note
     ],
 )
 def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> None:
@@ -429,6 +653,12 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         ("PB DARI ANA SARINew PeB 11:04:03", "Ana Sari"),  # glued to its channel: shown only
         ("PB DARI ANA SARIPermataME06:50:04", "Ana Sari"),  # glued
         ("PB DARI ANA SARI RENEW PeB 11:04:03", "Ana Sari Re"),  # ends in "new": shown only
+        ("PB DARI ANA SARIPeB 11:04:03", "Ana Sari"),  # glued to a bare "PeB": no payer
+        ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note
+        ("BFS FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note with no envelope
+        *[(_cimb_noted(note, "ANA SARI"), "Lumo Nivari") for note in NOTE_FIELDS],  # a note
+        *[(line, "Lumo Nivari") for line in BOTH_BANKS],
+        ("TRANSFER 20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN LUMO NIVARI", "Lumo Nivari"),
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
     ],
