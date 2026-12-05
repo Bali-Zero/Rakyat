@@ -180,7 +180,7 @@ export function ReconciliationInbox({
     } catch (err) {
       if (loadReq.current !== token) return;
       setLoadStatus("failed");
-      error("Failed to load reconciliation inbox", "Please try again");
+      error("Could not load your to-do list", "Please try again");
       logger.error("accounting inbox load failed", {}, err as Error);
     }
   }, [error, period]);

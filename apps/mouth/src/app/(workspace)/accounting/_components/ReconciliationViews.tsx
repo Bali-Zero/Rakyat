@@ -56,7 +56,7 @@ export function ReconciliationBody({
     return (
       <div className={EMPTY_CARD}>
         <p className="flex items-center">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading inbox…
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading your to-do list…
         </p>
       </div>
     );
@@ -64,7 +64,7 @@ export function ReconciliationBody({
   if (view === "failed") {
     return (
       <div className={EMPTY_CARD}>
-        <p>Could not load the inbox.</p>
+        <p>Could not load your to-do list.</p>
         <button
           type="button"
           className={`${CC_SECONDARY} mt-3`}

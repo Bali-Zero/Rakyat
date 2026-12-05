@@ -169,9 +169,9 @@ describe("Inline difference choice", () => {
     expect(screen.queryByTestId("inbox-excess")).toBeNull();
   });
 
-  it("over: the extra is for another invoice, it stays in the inbox", async () => {
+  it("over: the extra is for another invoice, it stays in your to-do list", async () => {
     render2(1_600_000);
-    pick(/another invoice: .*130\.000.* stays in the inbox/);
+    pick(/another invoice: .*130\.000.* stays in your to-do list/);
     expect(screen.getByTestId("inbox-excess")).toHaveTextContent("Rp 130.000");
     expect(await send()).toMatchObject({
       amount_applied_idr: INVOICE,

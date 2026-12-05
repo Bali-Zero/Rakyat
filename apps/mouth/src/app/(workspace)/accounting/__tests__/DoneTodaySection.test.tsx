@@ -632,7 +632,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     list(u);
     fireEvent.click(screen.getByTestId("done-today-undo-1"));
     const ask = screen.getByRole("group", { name: "Undo this confirmation" });
-    expect(ask).toHaveTextContent("The transfer goes back to the inbox");
+    expect(ask).toHaveTextContent("The transfer goes back to your to-do list");
     expect(ask).toHaveTextContent("that email is not taken back");
     fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
     expect(screen.queryByRole("group")).toBeNull();
@@ -697,7 +697,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     fireEvent.click(screen.getByTestId("done-today-undo-8"));
     const ask = screen.getByRole("group", { name: "Put this transfer back" });
     expect(ask).toHaveTextContent(
-      "The transfer goes back to the inbox. No money moves.",
+      "The transfer goes back to your to-do list. No money moves.",
     );
     fireEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
     expect(undo.onUndo).toHaveBeenCalledWith({
@@ -714,7 +714,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     fireEvent.click(screen.getByTestId("done-today-undo-2"));
     const ask = screen.getByRole("group", { name: "Undo this link" });
     expect(ask).toHaveTextContent(
-      "The transfer goes back to the inbox and the link's cash-out row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
+      "The transfer goes back to your to-do list and the link's cash-out row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
     );
     // a link sent no email and took no payment: neither line is said
     expect(ask).not.toHaveTextContent("email");
@@ -735,7 +735,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     fireEvent.click(screen.getByTestId("done-today-undo-3"));
     const ask = screen.getByRole("group", { name: "Put this transfer back" });
     expect(ask).toHaveTextContent(
-      "The transfer goes back to the inbox. No money moves.",
+      "The transfer goes back to your to-do list. No money moves.",
     );
     expect(ask).not.toHaveTextContent("email");
     fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));

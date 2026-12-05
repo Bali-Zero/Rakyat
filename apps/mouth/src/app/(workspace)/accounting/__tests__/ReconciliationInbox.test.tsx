@@ -781,7 +781,7 @@ describe("ported reconciliation contract", () => {
     await waitFor(() => expect(screen.queryByTestId("inbox-row-1")).toBeNull());
     expect(row(5)).toHaveAttribute("aria-current", "true");
     expect(screen.getAllByText("ROW GREEN TWO").length).toBeGreaterThan(0);
-    expect(screen.queryByText("Loading inbox…")).toBeNull();
+    expect(screen.queryByText("Loading your to-do list…")).toBeNull();
     await openTransfer("choose", "ROW YELLOW");
     await openTransfer("confirm", "ROW GREEN TWO");
     await act(async () =>
@@ -857,7 +857,7 @@ describe("ported reconciliation contract", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(tab("todo")).toBeEnabled();
     expect(toast.error).toHaveBeenCalledWith(
-      "Failed to load reconciliation inbox",
+      "Could not load your to-do list",
       "Please try again",
     );
     await openTransfer("link", "ROW RECORDED");
@@ -1353,7 +1353,7 @@ describe("ported reconciliation contract", () => {
         />,
       );
       expect(
-        await screen.findByText("Could not load the inbox."),
+        await screen.findByText("Could not load your to-do list."),
       ).toBeInTheDocument();
       expect(screen.queryByText("All done for today")).toBeNull();
       fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
@@ -1365,7 +1365,7 @@ describe("ported reconciliation contract", () => {
         expect(await screen.findByTestId("cc-dayone")).toBeInTheDocument();
         expect(screen.queryByTestId("cc-calm")).toBeNull();
       }
-      expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+      expect(screen.queryByText("Could not load your to-do list.")).toBeNull();
       unmount();
     }
   });
@@ -1378,7 +1378,7 @@ describe("ported reconciliation contract", () => {
     api.previewBankStatement.mockResolvedValue(previewFixture());
     api.importBankStatement.mockResolvedValue(importFixture());
     renderInbox();
-    expect(screen.getByText("Loading inbox…")).toBeInTheDocument();
+    expect(screen.getByText("Loading your to-do list…")).toBeInTheDocument();
     fireEvent.change(screen.getByTestId("bank-statement-input"), {
       target: { files: [new File(["x"], "statement.csv")] },
     });
@@ -1386,10 +1386,10 @@ describe("ported reconciliation contract", () => {
       await screen.findByRole("button", { name: /Import 3 transactions/i }),
     );
     expect(
-      await screen.findByText("Could not load the inbox."),
+      await screen.findByText("Could not load your to-do list."),
     ).toBeInTheDocument();
     await act(async () => held.resolve([]));
-    expect(screen.getByText("Could not load the inbox.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load your to-do list.")).toBeInTheDocument();
     expect(screen.queryByText("All done for today")).toBeNull();
   });
 
@@ -1404,7 +1404,7 @@ describe("ported reconciliation contract", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(tab("todo")).toBeEnabled();
     await openTransfer("choose", "ROW YELLOW");
-    expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+    expect(screen.queryByText("Could not load your to-do list.")).toBeNull();
   });
 
   it("48: when the last row leaves, a held reload shows loading", async () => {
@@ -1416,9 +1416,9 @@ describe("ported reconciliation contract", () => {
     await ready();
     fireEvent.change(await openIgnore(), { target: { value: "valid reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Loading inbox…")).toBeInTheDocument();
+    expect(await screen.findByText("Loading your to-do list…")).toBeInTheDocument();
     expect(screen.queryByText("All done for today")).toBeNull();
-    expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+    expect(screen.queryByText("Could not load your to-do list.")).toBeNull();
     await act(async () => held.resolve([]));
     expect(await screen.findByTestId("cc-calm")).toHaveTextContent(
       "All done for today",
@@ -1434,10 +1434,10 @@ describe("ported reconciliation contract", () => {
     await ready();
     fireEvent.change(await openIgnore(), { target: { value: "valid reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Loading inbox…")).toBeInTheDocument();
+    expect(await screen.findByText("Loading your to-do list…")).toBeInTheDocument();
     await act(async () => reload.reject(new Error("reload failed")));
     expect(
-      await screen.findByText("Could not load the inbox."),
+      await screen.findByText("Could not load your to-do list."),
     ).toBeInTheDocument();
   });
 
@@ -1456,8 +1456,8 @@ describe("ported reconciliation contract", () => {
     await openTransfer("confirm", "ROW GREEN");
     fireEvent.change(await openIgnore(), { target: { value: "valid reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Loading inbox…")).toBeInTheDocument();
-    expect(screen.queryByText("Could not load the inbox.")).toBeNull();
+    expect(await screen.findByText("Loading your to-do list…")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load your to-do list.")).toBeNull();
     await act(async () => held.resolve([]));
   });
 
@@ -2090,7 +2090,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
       bank_txn_id: 103,
       practice_id: 21_032,
       invoice_id: 11_032,
-      // the invoice balance: the excess of the 1,000,103 transfer stays in the inbox
+      // the invoice balance: the excess of the 1,000,103 transfer stays in your to-do list
       amount_applied_idr: 501_032,
       seen_balance_idr: 501_032,
       new_status: "paid",
@@ -2332,7 +2332,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
       bank_txn_id: 103,
       practice_id: 21_032,
       invoice_id: 11_032,
-      // the invoice balance: the excess of the 1,000,103 transfer stays in the inbox
+      // the invoice balance: the excess of the 1,000,103 transfer stays in your to-do list
       amount_applied_idr: 501_032,
       seen_balance_idr: 501_032,
       new_status: "paid",
@@ -2931,7 +2931,7 @@ describe("plain words before and after every action", () => {
     expect(await screen.findByText(CHANGED_SENTENCE)).toBeInTheDocument();
     await waitFor(() => expect(reads()).toBe(before + 1));
     expect(toast.error).toHaveBeenCalledWith(
-      "Failed to load reconciliation inbox",
+      "Could not load your to-do list",
       "Please try again",
     );
     expect(await confirmButton()).toBeEnabled();
@@ -3050,7 +3050,7 @@ describe("plain words before and after every action", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Undo failed",
-        "This transfer is already back in the inbox. Reload the page to see it.",
+        "This transfer is already back in your to-do list. Reload the page to see it.",
       ),
     );
     expect(toast.success).not.toHaveBeenCalledWith("Transfer reopened");

@@ -280,13 +280,13 @@ describe("an instalment against what is still owed", () => {
 describe("an overpayment applies at most the balance", () => {
   const invoice = { invoice_amount_idr: 10000000 };
 
-  it("a 25M transfer against a 10M invoice applies 10M and says what stays in the inbox", async () => {
+  it("a 25M transfer against a 10M invoice applies 10M and says what stays in your to-do list", async () => {
     renderPanel(invoice, 25000000);
     choose(/another invoice/);
     expect(confirmButton()).toHaveTextContent("Confirm payment");
     expect(opened()).toHaveTextContent("Applied here: Rp 10.000.000");
     expect(screen.getByTestId("inbox-excess")).toHaveTextContent(
-      "Rp 15.000.000 stays in the inbox to be matched.",
+      "Rp 15.000.000 stays in your to-do list to be matched.",
     );
     expect(screen.getByTestId("inbox-excess").className).toContain(
       "text-[var(--state-warning)]",
@@ -320,7 +320,7 @@ describe("an overpayment applies at most the balance", () => {
 
   it("a transfer within the 1000 tolerance above the balance is applied whole, no excess", async () => {
     renderPanel(invoice, 10000500);
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     expect(opened()).not.toHaveTextContent("Applied here");
     fireEvent.click(confirmButton());
     await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalled());
@@ -331,7 +331,7 @@ describe("an overpayment applies at most the balance", () => {
 
   it("an exact transfer enables payment and shows no difference or excess line", () => {
     renderPanel(invoice, 10000000);
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     expect(screen.queryByTestId("cc-fx-line")).toBeNull();
     expect(confirmButton()).toBeEnabled();
   });
@@ -340,7 +340,7 @@ describe("an overpayment applies at most the balance", () => {
     renderPanel(invoice, 3000000);
     choose(/Part payment/);
     expectPartialNote();
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalled());
     expect(accountingApi.confirm).toHaveBeenCalledWith(

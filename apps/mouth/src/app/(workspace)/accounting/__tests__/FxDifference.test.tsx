@@ -65,7 +65,7 @@ describe("PaymentPanelFixture inside the FX band", () => {
     renderPanel({}, INVOICE + 1_459);
     expect(status()).toHaveTextContent("Marks the invoice paid");
     expect(fxRow()).toHaveTextContent("+Rp 1.459");
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     const body = await send();
     expect(body).toMatchObject({
       amount_applied_idr: INVOICE + 1_459,
