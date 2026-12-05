@@ -167,9 +167,9 @@
     "secondaryHref": "/property/eligibility",
     "secondaryLabel": "Check Plot Eligibility",
     "whatsappGreeting": "Hi Bali Zero, I watched the 2026 Bali PT PMA Playbook briefing and want to verify our KBLI 2025 codes and setup scope.",
-    "videoPath": "shorts/pilot/V1_pt-pma-playbook-2026_16x9_1080p.mp4",
-    "posterPath": "shorts/pilot/V1_pt-pma-playbook-2026_poster.webp",
-    "captionsPath": "shorts/pilot/V1_pt-pma-playbook-2026.vtt",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
     "citations": [
       "Permen BKPM 5/2025 Pasal 26(10)",
       "KBLI 2025 (OSS RBA)",
@@ -199,7 +199,7 @@
     ],
     "transcript": [
       "Setting up a foreign-owned PT PMA in Bali starts with Permen BKPM 5/2025 Pasal 26(10) and your actual operating scope.",
-      "Every revenue stream needs a matching KBLI 2025 code registered through OSS RBA before the notary deed is signed.",
+      "Every revenue stream needs a matching KBLI 2025 code in the notary deed, registered through OSS RBA after the notary deed and Kemenkumham AHU approval.",
       "Confirm plot zoning compatibility before committing to a commercial lease, then maintain quarterly LKPM filings from day one."
     ]
   },
@@ -221,9 +221,9 @@
     "secondaryHref": "/property/eligibility",
     "secondaryLabel": "Cek Zonasi Lokasi",
     "whatsappGreeting": "Halo Bali Zero, saya menonton briefing SLHS & Perizinan F&B dan ingin cek kesiapan izin sebelum grand opening.",
-    "videoPath": "shorts/pilot/V2_slhs-grand-opening-id_9x16_1080p.mp4",
-    "posterPath": "shorts/pilot/V2_slhs-grand-opening-id_poster.webp",
-    "captionsPath": "shorts/pilot/V2_slhs-grand-opening-id.vtt",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
     "citations": [
       "Permenkes 11/2025 (SLHS)",
       "KBLI 2025 — Jasa Penyediaan Makanan & Minuman"
@@ -269,9 +269,9 @@
     "secondaryHref": "/partner-program",
     "secondaryLabel": "B2B Partner Co-Sell Program",
     "whatsappGreeting": "Hi Bali Zero, I watched the Yellow Zone vs Pink Zone villa briefing and want to verify a Bali plot before making an offer.",
-    "videoPath": "shorts/pilot/V3_yellow-vs-pink-zone-villa_9x16_1080p.mp4",
-    "posterPath": "shorts/pilot/V3_yellow-vs-pink-zone-villa_poster.webp",
-    "captionsPath": "shorts/pilot/V3_yellow-vs-pink-zone-villa.vtt",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
     "citations": [
       "Bali RDTR Spatial Zoning Map",
       "Perda Bali 4/2026"
@@ -317,9 +317,9 @@
     "secondaryHref": "/property/eligibility",
     "secondaryLabel": "Cek Kelayakan Properti",
     "whatsappGreeting": "Halo Bali Zero, saya menonton briefing PPh Final Sewa 10% Bruto dan ingin memastikan kepatuhan PP 34/2017 dan PPh Pasal 26.",
-    "videoPath": "shorts/pilot/V4_pph-final-sewa-10-bruto_9x16_1080p.mp4",
-    "posterPath": "shorts/pilot/V4_pph-final-sewa-10-bruto_poster.webp",
-    "captionsPath": "shorts/pilot/V4_pph-final-sewa-10-bruto.vtt",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
     "citations": [
       "PP 34/2017 — PPh Final Sewa Tanah & Bangunan (10% Bruto)",
       "UU PPh Pasal 26 — Pemotongan Subjek Pajak Luar Negeri"

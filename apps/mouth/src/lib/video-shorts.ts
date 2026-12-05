@@ -60,6 +60,7 @@ export function resolveMediaUrl(
   relativePath: string,
   cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
 ): string | null {
+  if (relativePath.startsWith("/static/") && !relativePath.includes("..")) return relativePath;
   const cleanRel = relativePath.replace(/^\/+/, "");
   if (!cleanRel || !cdnBase?.trim()) return null;
   const trimmed = cdnBase.trim().replace(/\/+$/, "");
@@ -129,7 +130,7 @@ export function buildVideoJsonLd(
     url: pageUrl,
     ...(short.videoUrl ? { contentUrl: short.videoUrl } : {}),
     ...(short.embedUrl ? { embedUrl: short.embedUrl } : {}),
-    ...(short.posterUrl ? { thumbnailUrl: [short.posterUrl] } : {}),
+    ...(short.posterUrl ? { thumbnailUrl: [short.posterUrl.startsWith("/") ? `${origin}${short.posterUrl}` : short.posterUrl] } : {}),
     transcript: short.transcript.join(" "),
     ...(short.chapters.length > 0
       ? {

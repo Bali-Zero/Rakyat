@@ -32,8 +32,8 @@ const WORKFLOW_STEPS = [
   },
   {
     step: "03",
-    title: "Track referrals in Partner Portal",
-    body: "Sign in to the authenticated Partner Portal to monitor active client handoffs, regulatory milestones, and desk status updates.",
+    title: "Access your Partner Portal",
+    body: "Existing approved partners sign in to manage referrals and desk status updates.",
     href: "/portal/login",
     cta: "Open Partner Portal Login",
   },
@@ -107,9 +107,8 @@ export default function PartnerProgramPage() {
           <Link href="/property/eligibility" className="min-h-[44px] inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold bg-[var(--r19-copper)] text-[var(--r19-cta-ink)]">
             Run Pre-Offer Plot Check
           </Link>
-          <Link href="/portal/login" prefetch={false} className="min-h-[44px] inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">
-            Partner Portal Login
-          </Link>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- cross-domain 301 to portal host */}
+          <a href="/portal/login" className="min-h-[44px] inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">Partner Portal Login</a>
           <a href={waHref} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold text-[var(--r19-ink)] border border-[var(--r19-line)]">
             Onboard via WhatsApp
           </a>
@@ -126,9 +125,11 @@ export default function PartnerProgramPage() {
                 <h3 className="text-lg leading-snug text-[var(--r19-ink)]">{item.title}</h3>
                 <p className="text-sm leading-relaxed text-[var(--r19-muted)]">{item.body}</p>
               </div>
-              <Link href={item.href} prefetch={item.href.startsWith("/portal") ? false : undefined} className="text-sm font-semibold underline underline-offset-4 text-[var(--r19-copper)]">
-                {item.cta} →
-              </Link>
+              {item.href.startsWith("/portal") ? (
+                <a href={item.href} className="text-sm font-semibold underline underline-offset-4 text-[var(--r19-copper)]">{item.cta} →</a>
+              ) : (
+                <Link href={item.href} className="text-sm font-semibold underline underline-offset-4 text-[var(--r19-copper)]">{item.cta} →</Link>
+              )}
             </li>
           ))}
         </ol>
@@ -176,13 +177,9 @@ export default function PartnerProgramPage() {
             <code data-testid="generated-cosell-url" className="flex-1 break-all rounded-lg px-3 py-2.5 text-sm font-mono bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line)]">{generatedUrl}</code>
             <div className="flex items-center gap-2 shrink-0">
               <button type="button" onClick={handleCopy} data-copied={copyState === "copied" ? "" : undefined} data-failed={copyState === "failed" ? "" : undefined} className="min-h-[44px] inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold cursor-pointer bg-[var(--r19-copper)] text-[var(--r19-cta-ink)]">
-                {copyState === "copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-                <span>{copyState === "copied" ? "Copied" : "Copy Link"}</span>
+                {copyState === "copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}<span>{copyState === "copied" ? "Copied" : "Copy Link"}</span>
               </button>
-              <Link href={relativePath} className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">
-                <span>Preview</span>
-                <ExternalLink size={14} aria-hidden="true" />
-              </Link>
+              <Link href={relativePath} className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">Preview <ExternalLink size={14} aria-hidden="true" /></Link>
             </div>
           </div>
           <span role="status" aria-live="polite" className={`block min-h-[1.25rem] text-xs font-medium ${copyState === "failed" ? "text-[#B42318]" : "text-[var(--r19-ink)]"} ${statusMessage ? "opacity-100" : "opacity-0"}`}>

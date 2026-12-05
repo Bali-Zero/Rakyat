@@ -49,7 +49,13 @@ export async function generateMetadata({
       title: `${short.title} | Bali Zero`,
       description: short.description,
       ...(short.posterUrl
-        ? { images: [{ url: short.posterUrl, width: isWide ? 1920 : 1080, height: isWide ? 1080 : 1920 }] }
+        ? {
+            images: [{
+              url: short.posterUrl.startsWith("/") ? `${ORIGIN}${short.posterUrl}` : short.posterUrl,
+              width: short.posterUrl.startsWith("/static/") ? 1200 : isWide ? 1920 : 1080,
+              height: short.posterUrl.startsWith("/static/") ? 630 : isWide ? 1080 : 1920,
+            }],
+          }
         : {}),
     },
   };
@@ -88,13 +94,8 @@ export default async function VideoShortPage({
       />
 
       {partnerRef ? (
-        <div
-          role="note"
-          className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-full border border-current/20 bg-current/[0.04] px-4 py-1.5 text-xs font-semibold tracking-wide"
-        >
-          <span>Shared via Bali Zero Partner Desk</span>
-          <span aria-hidden="true">·</span>
-          <span>Ref: {partnerRef}</span>
+        <div role="note" className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-xl border border-current/20 bg-current/[0.04] px-4 py-2 text-xs font-medium">
+          <span>Referral code attached: {partnerRef} — verify all payment details directly with Bali Zero.</span>
         </div>
       ) : null}
 

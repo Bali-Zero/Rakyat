@@ -169,11 +169,19 @@ describe("Partner referral helpers and VideoObject JSON-LD", () => {
   });
 
   it("builds valid Schema.org VideoObject + Clip hasPart JSON-LD with XSS-safe serialization", () => {
-    const pilot = getVideoShortBySlug("pt-pma-playbook-2026")!;
+    const pilot = getVideoShortBySlug(
+      "pt-pma-playbook-2026",
+      "https://storage.googleapis.com/bz-media",
+    )!;
+    expect(pilot.videoUrl).toBeNull();
+    expect(pilot.captionsUrl).toBeNull();
+    expect(pilot.posterUrl).toBe("/static/og-image.jpg");
     const jsonLd = buildVideoJsonLd(pilot);
     expect(jsonLd["@type"]).toBe("VideoObject");
     expect(jsonLd.inLanguage).toBe("en");
     expect(jsonLd.url).toBe("https://balizero.com/v/pt-pma-playbook-2026");
+    expect(jsonLd.contentUrl).toBeUndefined();
+    expect(jsonLd.thumbnailUrl).toEqual(["https://balizero.com/static/og-image.jpg"]);
 
     const clips = jsonLd.hasPart as Array<Record<string, unknown>>;
     expect(clips).toHaveLength(4);
@@ -201,8 +209,11 @@ describe("VideoShortPage render", () => {
     });
     const { container } = render(ui);
 
-    expect(screen.getByText(/Shared via Bali Zero Partner Desk/i)).toBeDefined();
-    expect(screen.getByText(/Ref: BALIAGENT/i)).toBeDefined();
+    expect(
+      screen.getByText(
+        /Referral code attached: BALIAGENT — verify all payment details directly with Bali Zero\./i,
+      ),
+    ).toBeDefined();
     expect(screen.getByText("Perda Bali 4/2026")).toBeDefined();
     expect(screen.getByText("Yellow Zone (Residential) Limits")).toBeDefined();
 
@@ -227,7 +238,7 @@ describe("VideoShortPage render", () => {
     });
     render(ui);
 
-    expect(screen.queryByText(/Shared via Bali Zero Partner Desk/i)).toBeNull();
+    expect(screen.queryByText(/Referral code attached:/i)).toBeNull();
     const eligibilityLink = screen.getByRole("link", { name: /Check Plot Eligibility/i });
     expect(eligibilityLink.getAttribute("href")).toBe("/property/eligibility");
   });
@@ -277,10 +288,7 @@ describe("ZeroVideoPlayer", () => {
   });
 
   it("renders 16:9 widescreen dimensions for mini-doc briefings", () => {
-    const short = getVideoShortBySlug(
-      "pt-pma-playbook-2026",
-      "https://storage.googleapis.com/bz-media",
-    )!;
+    const short = getVideoShortBySlug("pt-pma-playbook-2026")!;
     const { container } = render(
       <ZeroVideoPlayer
         priority
@@ -289,7 +297,7 @@ describe("ZeroVideoPlayer", () => {
         headline={short.headline}
         actionCue={short.actionCue}
         durationSec={short.durationSec}
-        videoUrl={short.videoUrl}
+        videoUrl="https://storage.googleapis.com/bz-media/shorts/pilot/V1.mp4"
         posterUrl={short.posterUrl}
         captionsUrl={short.captionsUrl}
         transcript={short.transcript}
