@@ -238,6 +238,7 @@ class TestHelperFunctions:
             endpoint.prefix for endpoint in PUBLIC_ENDPOINTS if endpoint.requires_route_auth
         }
         assert route_auth_prefixes == {
+            "/api/crm/clients/resolve-kitas-holder",
             "/api/workspace-marketing/capabilities",
             "/api/workspace-marketing/news/pending",
             "/api/workspace-marketing/news/{item_id}",

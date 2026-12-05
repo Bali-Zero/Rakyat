@@ -36,6 +36,7 @@ import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/error-handler";
 import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
 import { logger } from "@/lib/logger";
@@ -718,6 +719,14 @@ export default function ReviewPage() {
           setReadOnlyReason(null);
           setSelectedClient(null);
           await loadQueue();
+        } else if (
+          action === "approve" &&
+          e instanceof ApiError &&
+          (e.code === "kitas_holder_conflict" ||
+            e.code === "kitas_holder_lookup_unavailable") &&
+          e.detail
+        ) {
+          setError(e.detail);
         } else {
           setError(`Action "${action}" failed. Please retry.`);
           logger.error(

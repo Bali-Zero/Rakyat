@@ -1,0 +1,46 @@
+# KITAS holder matching
+
+Drive and WhatsApp use the same extraction and routing stages. A labeled passport
+number is routing evidence when the same page identifies the holder and there is
+a single consistent pair across the document. In the immigration portal layout,
+the passport expiry has its own field. An empty permit validity stays empty.
+
+The Pro worker sends per-request keyed proofs of the exact holder name and passport
+in an authenticated POST to Kita. The original name and passport stay on Pro
+during routing. Kita compares the proofs against its own records. Only a unique, verified passport on a non-deleted
+record with the same full name returns a canonical client ID and UUID. Both
+duplicates and conflicting identity evidence require review. When Kita has no
+matching passport, existing independent permit and sender routing still apply.
+A temporary lookup failure retries through the worker. A production-only identity
+is recorded in the proposal's reason for reconciliation with the local client
+table. A local candidate must agree by UUID before it can become the routing
+target. Delivery revalidates the identity and uses the existing upload checks.
+
+Rollout covers new extractions. Historical proposals retain their original evidence
+until explicitly reprocessed. Deploy Fly first and verify that the lookup rejects anonymous requests and resolves
+a known holder with the Pro credential. Then roll out the Pro approval API and workers
+together. Check a new arrival from each source.
+
+A signed-off local document can have a pending Fly delivery. The audit status
+`holder_lookup_unavailable` means the lookup failed during delivery. After Fly
+recovers, an authorized operator can retry the delivery leg with
+`crm_delivery.deliver_committed_to_crm` on Pro, passing the original queue ID,
+approved commit plan and commit result, including the original idempotency key
+and local document ID. The service checks for an existing Drive link and
+revalidates the holder and local UUID before uploading. The audit records the
+outcome. A changed identity instead produces `identity_unresolved` and requires
+reconciliation before delivery.
+
+On a mixed portal and card PDF, a portal page with blank permit validity can leave
+the permit expiry empty. A reviewer can verify the date on the issued card.
+
+## Approval when the selected client differs
+
+When a unique KITAS holder exists in Kita, approval checks the reviewed name and
+passport against Kita and the selected local client's UUID in the filing
+transaction. Selecting another client or clearing the confirmed identity returns
+HTTP 409. Select the holder's record or reconcile the identity, then retry the
+same claim. An unavailable lookup returns HTTP 503. Both responses leave the
+proposal claimed and record the blocked attempt without filing a document. The
+same rule applies to automatic and batch approvals. Delivery checks the identity
+again before uploading.

@@ -559,3 +559,24 @@ async def test_uuid_upload_fails_closed_on_old_integer_server(mock_client, blob)
     assert result.status == "rejected"
     assert len(requests) == 2
     assert uploads == []
+
+
+async def test_confirmed_kitas_holder_upload_uses_canonical_id_without_lead_upsert(
+    mock_client, blob
+):
+    """The existing phone-owner guard remains on the upload for the matched Kita identity."""
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        assert json.loads(request.content)["expected_phone_core"]
+        return httpx.Response(
+            200, json={"success": True, "document_id": 123, "file_url": DRIVE_URL}
+        )
+
+    mock_client(handler)
+    result = await crm_push.push_committed_document(
+        **_push_kwargs(blob, bearer_token=None, confirmed_kita_client_id=723, document_type="kitas")
+    )
+    assert result.ok
+    assert seen == ["/api/crm/internal/clients/723/documents/upload"]

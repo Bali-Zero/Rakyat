@@ -995,6 +995,87 @@ def _classify_decision(
     }
 
 
+async def _corroborate_kitas_holder(conn, name, number, strong, decision, candidates, reason):
+    from backend.services.intake import crm_push, kitas_holder
+    from backend.services.intake.worker import TransientStageError
+
+    canonical = await crm_push.lookup_kitas_holder(name, number)
+    state = canonical["state"]
+    if state == "unavailable":
+        raise TransientStageError("canonical KITAS lookup unavailable")
+    if state == "not_found":
+        # No new evidence from Kita. Preserve the independent pre-existing route.
+        return decision, candidates, {**reason, "kita_holder": canonical}
+    if state != "exact":
+        return (
+            DECISION_AMBIGUOUS,
+            candidates,
+            {
+                "reason": "canonical holder evidence requires review",
+                "kita_holder": canonical,
+            },
+        )
+
+    # Resolve Fly's UUID in the LOCAL namespace. Also detect any other local row
+    # claiming the passport, even if the UUID row has a missing/older passport.
+    rows = await conn.fetch(
+        r"""SELECT id, full_name, uuid, passport_number,
+            coalesce((custom_fields #>> '{identity_backfill,passport_number,verified}')::boolean,true) AS id_verified
+            FROM clients WHERE deleted_at IS NULL AND (uuid=$2::uuid OR
+              upper(regexp_replace(passport_number,'[\s./-]','','g'))=$1) LIMIT 2""",
+        number,
+        canonical["uuid"],
+    )
+    if len(rows) == 1:
+        row = rows[0]
+        local_pp = _normalize_passport(row["passport_number"])
+        if (
+            str(row["uuid"]) == canonical["uuid"]
+            and kitas_holder.name_key(row["full_name"] or "") == kitas_holder.name_key(name)
+            and local_pp in (None, number)
+            and all(c["table"] == "clients" and c["id"] == row["id"] for c in strong)
+        ):
+            if local_pp == number:
+                hit = {
+                    "table": "clients",
+                    "id": row["id"],
+                    "name": row["full_name"],
+                    "method": "passport_number",
+                    "score": CONF_STRONG_EXACT,
+                    "matched_value": number,
+                    "id_verified": row["id_verified"],
+                }
+                decision, candidates, reason = _classify_decision([hit, *strong], [])
+            elif (
+                len(candidates) != 1
+                or candidates[0]["table"] != "clients"
+                or candidates[0]["id"] != row["id"]
+            ):
+                decision, candidates, reason = (
+                    DECISION_LINK_CANDIDATE,
+                    [
+                        {
+                            "table": "clients",
+                            "id": row["id"],
+                            "name": row["full_name"],
+                            "method": "canonical_holder_uuid",
+                            "score": CONF_STRONG_EXACT,
+                        }
+                    ],
+                    {"reason": "exact Kita holder, local passport missing; review required"},
+                )
+            return decision, candidates, {**reason, "kita_holder": canonical}
+    # Never hand a Fly primary key to a local writer.
+    return (
+        DECISION_LINK_CANDIDATE,
+        [],
+        {
+            "reason": "exact Kita holder; local identity needs reconciliation",
+            "kita_holder": canonical,
+        },
+    )
+
+
 async def resolve_entity(
     extracted_fields: dict[str, Any],
     doc_type: str | None,
@@ -1041,6 +1122,10 @@ async def resolve_entity(
     """
     dt = (doc_type or "").strip().lower()
 
+    kitas_pair = dt in {"kitas", "itas", "kitas_card"} and _field_value(
+        extracted_fields, "passport_no"
+    )
+
     async def _run(conn: asyncpg.Connection) -> dict[str, Any]:
         strong: list[dict[str, Any]] = []
         fuzzy: list[dict[str, Any]] = []
@@ -1059,7 +1144,17 @@ async def resolve_entity(
 
         # PERSON-side identifiers (passport/kitas/npwp).
         if not strong and (dt in _PERSON_DOC_TYPES or dt == "npwp" or dt == "unknown"):
-            strong += await _match_person_strong(conn, extracted_fields)
+            # First compute the previously available routes independently of the new pair.
+            identifiers = (
+                {
+                    k: v
+                    for k, v in extracted_fields.items()
+                    if k not in {"passport_no", "passport_number"}
+                }
+                if kitas_pair
+                else extracted_fields
+            )
+            strong += await _match_person_strong(conn, identifiers)
             if strong:
                 subject_kind = "person"
         elif strong and subject_kind == "company":
@@ -1198,6 +1293,18 @@ async def resolve_entity(
         decision, candidates, reason = _classify_decision(
             strong, fuzzy, phone, subject_name=subject_name
         )
+        if kitas_pair:
+            decision, candidates, reason = await _corroborate_kitas_holder(
+                conn,
+                str(_field_value(extracted_fields, "name") or ""),
+                _normalize_passport(kitas_pair) or "",
+                strong,
+                decision,
+                candidates,
+                reason,
+            )
+            if reason["kita_holder"]["state"] == "exact":
+                subject_kind = "person"
         if sender_is_internal:
             reason = {**reason, "sender_phone": SENDER_PHONE_INTERNAL_IGNORED}
         return {
@@ -1227,7 +1334,7 @@ async def _resolve_routing_target(
     * company doc → the company's PRIMARY linked client via client_company_links.
     Then look up the most recent open practice for that client as a routing hint.
     """
-    if entity["decision"] not in (DECISION_AUTO_ATTACH, DECISION_LINK_CANDIDATE):
+    if not entity["candidates"] or entity["decision"] not in (DECISION_AUTO_ATTACH, DECISION_LINK_CANDIDATE):
         return {"client_id": None, "company_id": None, "practice_id": None,
                 "practice_hint": None}
 

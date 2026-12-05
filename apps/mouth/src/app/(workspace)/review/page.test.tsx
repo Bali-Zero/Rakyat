@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api/error-handler";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -326,6 +327,29 @@ describe("ReviewPage", () => {
     routing: {},
   };
   const PENDING_DETAIL = { ...ROUTED_DETAIL, status: "review_pending" };
+
+  it("keeps the claimed document open and explains the KITAS target conflict", async () => {
+    const baseGet = apiMock.get.getMockImplementation()!;
+    apiMock.get.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/api/intake/review/1") return PENDING_DETAIL;
+      if (/^\/api\/intake\/review\/clients\//.test(endpoint))
+        return { items: [] };
+      return baseGet(endpoint);
+    });
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    const detail = "Select the client identified by this KITAS.";
+    apiMock.post.mockRejectedValueOnce(
+      new ApiError(detail, 409, { code: "kitas_holder_conflict", detail }),
+    );
+    fireEvent.click(approve);
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
 
   it("opens a terminal (routed) proposal READ-ONLY without an error and without claiming", async () => {
     // The detail GET for proposal 1 reports a terminal status (it turned
