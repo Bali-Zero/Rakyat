@@ -3,20 +3,31 @@ import path from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({
-  notFound: vi.fn(() => {
+const { mockNotFound } = vi.hoisted(() => ({
+  mockNotFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
 }));
 
+vi.mock("next/navigation", () => ({
+  notFound: mockNotFound,
+}));
+
 import { ZeroVideoPlayer } from "@/components/video/ZeroVideoPlayer";
 import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import {
+  appendPartnerRef,
+  buildPartnerWhatsAppGreeting,
+  buildVideoJsonLd,
+  formatTimestamp,
   getAllVideoShorts,
   getVideoShortBySlug,
+  resolveEmbedUrl,
   resolveMediaUrl,
+  sanitizePartnerRef,
 } from "@/lib/video-shorts";
-import { generateMetadata, generateStaticParams } from "./page";
+import VideoShortPage, { generateMetadata, generateStaticParams } from "./page";
 
 const EXPECTED_SLUGS = [
   "activity-code-trap",
@@ -25,10 +36,14 @@ const EXPECTED_SLUGS = [
   "family-retirement-permit",
   "zoning-before-price",
   "permit-ending-exit",
+  "pt-pma-playbook-2026",
+  "slhs-grand-opening-id",
+  "yellow-vs-pink-zone-villa",
+  "pph-final-sewa-10-bruto",
 ];
 
-describe("Wave 0 video shorts manifest and /v/[slug] metadata", () => {
-  it("exposes all 6 canonical Wave 0 slugs in generateStaticParams", () => {
+describe("Video briefings manifest and /v/[slug] metadata", () => {
+  it("exposes all 10 canonical slugs (6 Wave 0 + 4 Pilot) in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
     for (const slug of EXPECTED_SLUGS) {
@@ -71,23 +86,23 @@ describe("Wave 0 video shorts manifest and /v/[slug] metadata", () => {
     expect(resolveMediaUrl("shorts/wave0/P1.mp4", "/media")).toBe(
       "/media/shorts/wave0/P1.mp4",
     );
-    expect(
-      resolveMediaUrl("shorts/wave0/P1.mp4", "https://evil.example.com"),
-    ).toBeNull();
-    expect(
-      resolveMediaUrl("shorts/wave0/P1.mp4", "//evil.example.com"),
-    ).toBeNull();
-    expect(
-      resolveMediaUrl("shorts/wave0/P1.mp4", "/\\evil.example.com"),
-    ).toBeNull();
+    expect(resolveMediaUrl("shorts/wave0/P1.mp4", "https://evil.example.com")).toBeNull();
+    expect(resolveMediaUrl("shorts/wave0/P1.mp4", "//evil.example.com")).toBeNull();
+    expect(resolveMediaUrl("shorts/wave0/P1.mp4", "/\\evil.example.com")).toBeNull();
     expect(resolveMediaUrl("shorts/wave0/P1.mp4", "")).toBeNull();
   });
 
-  it("keeps video-manifest.json free of staff personal names (Rakyat PII boundary)", () => {
-    const manifestPath = path.resolve(
-      __dirname,
-      "../../../../data/video-manifest.json",
+  it("allows only YouTube embed URLs and rejects unsafe or untrusted embed origins", () => {
+    expect(resolveEmbedUrl("https://www.youtube-nocookie.com/embed/abc123")).toBe(
+      "https://www.youtube-nocookie.com/embed/abc123",
     );
+    expect(resolveEmbedUrl("https://www.youtube.com/watch?v=abc123")).toBeNull();
+    expect(resolveEmbedUrl("javascript:alert(1)")).toBeNull();
+    expect(resolveEmbedUrl("https://evil.example.com/embed/abc123")).toBeNull();
+  });
+
+  it("keeps video-manifest.json free of staff personal names and agency pricing", () => {
+    const manifestPath = path.resolve(__dirname, "../../../../data/video-manifest.json");
     const raw = fs.readFileSync(manifestPath, "utf8").toLowerCase();
     for (const forbidden of [
       "adit",
@@ -99,10 +114,142 @@ describe("Wave 0 video shorts manifest and /v/[slug] metadata", () => {
       "ruslana",
       "rina",
       "angel",
+      "idr ",
+      "usd ",
+      "rp ",
     ]) {
       expect(raw).not.toContain(forbidden);
     }
-    expect(getAllVideoShorts()).toHaveLength(6);
+    expect(getAllVideoShorts()).toHaveLength(10);
+  });
+});
+
+describe("Partner referral helpers and VideoObject JSON-LD", () => {
+  it("sanitizes valid partner refs to uppercase and rejects scripts/whitespace/oversized input", () => {
+    expect(sanitizePartnerRef("baliAgent_01")).toBe("BALIAGENT_01");
+    expect(sanitizePartnerRef("  villa-desk-2  ")).toBe("VILLA-DESK-2");
+    expect(sanitizePartnerRef(["agency_a", "ignored"])).toBe("AGENCY_A");
+
+    for (const bad of [
+      "",
+      " ",
+      "a",
+      "x".repeat(33),
+      "<script>alert(1)</script>",
+      "foo bar",
+      "ref&evil=1",
+      "../secret",
+      null,
+      undefined,
+    ]) {
+      expect(sanitizePartnerRef(bad)).toBeNull();
+    }
+  });
+
+  it("propagates ?ref= safely onto internal paths only and appends ref to WhatsApp greeting", () => {
+    expect(appendPartnerRef("/property/eligibility", "baliagent")).toBe(
+      "/property/eligibility?ref=BALIAGENT",
+    );
+    expect(appendPartnerRef("/property/eligibility?zone=pink", "baliagent")).toBe(
+      "/property/eligibility?zone=pink&ref=BALIAGENT",
+    );
+    expect(appendPartnerRef("/property/eligibility", "<script>")).toBe(
+      "/property/eligibility",
+    );
+    expect(appendPartnerRef("https://evil.example.com", "BALIAGENT")).toBe(
+      "https://evil.example.com",
+    );
+    expect(appendPartnerRef("//evil.example.com", "BALIAGENT")).toBe(
+      "//evil.example.com",
+    );
+    expect(buildPartnerWhatsAppGreeting("Hello", "baliagent")).toBe(
+      "Hello [Partner Ref: BALIAGENT]",
+    );
+    expect(formatTimestamp(105)).toBe("1:45");
+  });
+
+  it("builds valid Schema.org VideoObject + Clip hasPart JSON-LD with XSS-safe serialization", () => {
+    const pilot = getVideoShortBySlug(
+      "pt-pma-playbook-2026",
+      "https://storage.googleapis.com/bz-media",
+    )!;
+    expect(pilot.videoUrl).toBeNull();
+    expect(pilot.captionsUrl).toBeNull();
+    expect(pilot.posterUrl).toBe("/static/og-image.jpg");
+    const jsonLd = buildVideoJsonLd(pilot);
+    expect(jsonLd["@type"]).toBe("VideoObject");
+    expect(jsonLd.inLanguage).toBe("en");
+    expect(jsonLd.url).toBe("https://balizero.com/v/pt-pma-playbook-2026");
+    expect(jsonLd.contentUrl).toBeUndefined();
+    expect(jsonLd.thumbnailUrl).toEqual(["https://balizero.com/static/og-image.jpg"]);
+
+    const clips = jsonLd.hasPart as Array<Record<string, unknown>>;
+    expect(clips).toHaveLength(4);
+    expect(clips[0]).toMatchObject({
+      "@type": "Clip",
+      startOffset: 0,
+      endOffset: 105,
+      url: "https://balizero.com/v/pt-pma-playbook-2026?t=0",
+    });
+
+    const idBriefing = getVideoShortBySlug("pph-final-sewa-10-bruto")!;
+    expect(buildVideoJsonLd(idBriefing).inLanguage).toBe("id");
+
+    const xssPayload = serializeJsonLd({ ...jsonLd, name: "</script><img onerror=1>" });
+    expect(xssPayload).not.toContain("</script>");
+    expect(xssPayload).toContain("\\u003c/script\\u003e");
+  });
+});
+
+describe("VideoShortPage render", () => {
+  it("renders Partner Desk strip, chapters, statutory citations, and propagates ?ref= on /v/yellow-vs-pink-zone-villa", async () => {
+    const ui = await VideoShortPage({
+      params: Promise.resolve({ slug: "yellow-vs-pink-zone-villa" }),
+      searchParams: Promise.resolve({ ref: "baliagent" }),
+    });
+    const { container } = render(ui);
+
+    expect(
+      screen.getByText(
+        /Referral code attached: BALIAGENT — verify all payment details directly with Bali Zero\./i,
+      ),
+    ).toBeDefined();
+    expect(screen.getByText("Perda Bali 4/2026")).toBeDefined();
+    expect(screen.getByText("Yellow Zone (Residential) Limits")).toBeDefined();
+
+    const eligibilityLink = screen.getByRole("link", { name: /Check Plot Eligibility/i });
+    expect(eligibilityLink.getAttribute("href")).toBe("/property/eligibility?ref=BALIAGENT");
+
+    const partnerLink = screen.getByRole("link", { name: /B2B Partner Co-Sell Program/i });
+    expect(partnerLink.getAttribute("href")).toBe("/partner-program");
+
+    const waLink = screen.getByRole("link", { name: /Ask Our Team on WhatsApp/i });
+    expect(waLink.getAttribute("href")).toContain("Partner+Ref%3A+BALIAGENT");
+
+    const ldScript = container.querySelector('script[type="application/ld+json"]');
+    expect(ldScript?.textContent).toContain('"hasPart"');
+    expect(ldScript?.textContent).toContain('"@type":"Clip"');
+  });
+
+  it("drops unsafe ?ref= values without rendering a partner banner", async () => {
+    const ui = await VideoShortPage({
+      params: Promise.resolve({ slug: "pt-pma-playbook-2026" }),
+      searchParams: Promise.resolve({ ref: "<script>alert(1)</script>" }),
+    });
+    render(ui);
+
+    expect(screen.queryByText(/Referral code attached:/i)).toBeNull();
+    const eligibilityLink = screen.getByRole("link", { name: /Check Plot Eligibility/i });
+    expect(eligibilityLink.getAttribute("href")).toBe("/property/eligibility");
+  });
+
+  it("calls notFound() for unknown slugs", async () => {
+    await expect(
+      VideoShortPage({
+        params: Promise.resolve({ slug: "does-not-exist" }),
+      }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mockNotFound).toHaveBeenCalled();
   });
 });
 
@@ -134,12 +281,35 @@ describe("ZeroVideoPlayer", () => {
     expect(video?.getAttribute("loading")).toBeNull();
 
     const track = container.querySelector('track[kind="captions"]');
-    expect(track?.getAttribute("src")).toContain(
-      "P1_activity-code-trap.vtt",
-    );
+    expect(track?.getAttribute("src")).toContain("P1_activity-code-trap.vtt");
     expect(
       screen.getByText(/Lock your KBLI codes first, then the notary/i),
     ).toBeDefined();
+  });
+
+  it("renders 16:9 widescreen dimensions for mini-doc briefings", () => {
+    const short = getVideoShortBySlug("pt-pma-playbook-2026")!;
+    const { container } = render(
+      <ZeroVideoPlayer
+        priority
+        title={short.title}
+        tag={short.tag}
+        headline={short.headline}
+        actionCue={short.actionCue}
+        durationSec={short.durationSec}
+        videoUrl="https://storage.googleapis.com/bz-media/shorts/pilot/V1.mp4"
+        posterUrl={short.posterUrl}
+        captionsUrl={short.captionsUrl}
+        transcript={short.transcript}
+        aspectRatio={short.aspectRatio}
+        inLanguage={short.inLanguage}
+      />,
+    );
+
+    const video = container.querySelector("video");
+    expect(video?.getAttribute("width")).toBe("1920");
+    expect(video?.getAttribute("height")).toBe("1080");
+    expect(container.querySelector(".aspect-video")).not.toBeNull();
   });
 
   it("sets loading=lazy on offscreen players when priority is false", () => {
@@ -160,9 +330,7 @@ describe("ZeroVideoPlayer", () => {
         transcript={withCdn.transcript}
       />,
     );
-    expect(container.querySelector("video")?.getAttribute("loading")).toBe(
-      "lazy",
-    );
+    expect(container.querySelector("video")?.getAttribute("loading")).toBe("lazy");
   });
 
   it("renders the editorial fallback card and transcript when no CDN URL is configured", () => {
@@ -182,11 +350,7 @@ describe("ZeroVideoPlayer", () => {
     );
 
     expect(container.querySelector("video")).toBeNull();
-    expect(
-      screen.getByText("Check the colour before the contract."),
-    ).toBeDefined();
-    expect(
-      screen.getByText(/Foreigners can't own freehold land in Bali/i),
-    ).toBeDefined();
+    expect(screen.getByText("Check the colour before the contract.")).toBeDefined();
+    expect(screen.getByText(/Foreigners can't own freehold land in Bali/i)).toBeDefined();
   });
 });
