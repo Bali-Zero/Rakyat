@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import AsyncMock
 
 import pytest
@@ -42,8 +43,9 @@ def test_owners_are_passed_to_service(app, owners):
     assert service.await_args.kwargs == {"limit": 4}
 
 
-def test_limit_and_error(app):
+def test_limit_and_error(app, caplog):
     application, _, service = app
+    caplog.set_level(logging.WARNING, logger=route.logger.name)
     with TestClient(application) as client:
         assert client.get("/api/crm/notifications/reuse-proposals").status_code == 200
         assert service.await_args.kwargs["limit"] == 20
@@ -59,3 +61,7 @@ def test_limit_and_error(app):
         response = client.get("/api/crm/notifications/reuse-proposals")
         assert response.status_code == 500
         assert response.json() == {"detail": "Database error"}
+    assert [r.getMessage() for r in caplog.records if r.name == route.logger.name] == [
+        "Failed to list reuse proposals"
+    ]
+    assert "Zz private" not in caplog.text

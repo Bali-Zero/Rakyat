@@ -1,9 +1,11 @@
+import logging
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from backend.app.dependencies import get_current_user
 from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.routers import crm_notifications as route
 
@@ -51,12 +53,13 @@ def test_the_list_takes_the_practices_the_caller_may_open(app, email, role, owne
     assert spy.await_args.kwargs == {"owner_filter": owners, "limit": 4}
 
 
-def test_limit_and_error(app):
+def test_limit_and_error(app, caplog):
     application, spy = app
     application.dependency_overrides[route.process_session] = lambda: {
         "email": "zz@example.test",
         "role": "admin",
     }
+    caplog.set_level(logging.WARNING, logger=route.logger.name)
     with TestClient(application) as client:
         assert client.get("/api/crm/notifications/client-uploads").status_code == 200
         assert spy.await_args.kwargs["limit"] == 20
@@ -66,3 +69,49 @@ def test_limit_and_error(app):
         response = client.get("/api/crm/notifications/client-uploads")
         assert response.status_code == 500
         assert response.json() == {"detail": "Database error"}
+    assert [r.getMessage() for r in caplog.records if r.name == route.logger.name] == [
+        "Failed to list client uploads"
+    ]
+    assert "Zz private" not in caplog.text
+
+
+@pytest.mark.parametrize("channel,owners", [("api_key", []), ("jwt_cookie", None)])
+def test_an_owner_mailbox_on_a_machine_key_opens_nothing(app, channel, owners):
+    application, spy = app
+    application.dependency_overrides[get_current_user] = lambda: {
+        "email": sorted(OWNER_EMAILS)[0],
+        "role": "admin",
+    }
+
+    @application.middleware("http")
+    async def _channel(request: Request, call_next):
+        request.state.auth_type = channel
+        return await call_next(request)
+
+    with TestClient(application) as client:
+        assert client.get("/api/crm/notifications/client-uploads").status_code == 200
+    assert spy.await_args.kwargs["owner_filter"] == owners
+
+
+class Roster(Pool):
+    def __init__(self):
+        self.calls = []
+
+    async def fetch(self, sql, *args):
+        self.calls.append(args)
+        return [{"email": "zz@example.test"}, {"email": "two@example.test"}]
+
+
+def test_a_department_grant_lists_the_practices_of_the_department(app, monkeypatch):
+    application, spy = app
+    monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", '{"zz@example.test": "setup"}')
+    roster = Roster()
+    application.dependency_overrides[route.get_database_pool] = lambda: roster
+    application.dependency_overrides[route.process_session] = lambda: {
+        "email": " Zz@Example.test",
+        "role": "Junior Consultant",
+    }
+    with TestClient(application) as client:
+        assert client.get("/api/crm/notifications/client-uploads").status_code == 200
+    assert spy.await_args.kwargs["owner_filter"] == ["two@example.test", "zz@example.test"]
+    assert roster.calls[0][:2] == ("zz@example.test", "setup")
