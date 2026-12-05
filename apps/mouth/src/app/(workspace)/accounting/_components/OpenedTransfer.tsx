@@ -766,7 +766,7 @@ export function OpenedTransfer({
           ) : !ready ? (
             <p role="status" className="flex items-center text-sm">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Ranking candidates…
+              Looking for invoices…
             </p>
           ) : sure ? (
             <>
@@ -909,8 +909,8 @@ export function OpenedTransfer({
               data-testid="cc-fx-line"
               className="text-sm text-[var(--cc-tx-2)]"
             >
-              FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
-              {rp(100_000)}). The invoice counts as paid.
+              A small difference of {signedRp(fx)} is accepted (within 2%, at
+              most {rp(100_000)}). The invoice counts as paid.
             </p>
           )}
         </>

@@ -758,7 +758,7 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledWith(1));
-    expect(screen.getByText("Ranking candidates…")).toBeInTheDocument();
+    expect(screen.getByText("Looking for invoices…")).toBeInTheDocument();
     expect(screen.queryByTestId("cc-cand-12")).toBeNull();
   });
 
@@ -927,7 +927,7 @@ describe("ported reconciliation contract", () => {
     expect(
       await screen.findByText("Could not load the invoices for this transfer."),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Ranking candidates…")).toBeNull();
+    expect(screen.queryByText("Looking for invoices…")).toBeNull();
     api.getMatchCandidates.mockResolvedValueOnce(candidatesFor(1));
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() =>
@@ -3706,10 +3706,10 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     expect(heading("Same amount (2)")).not.toBeNull();
     expect(shown()).toEqual([2, 3, 1]);
     expect(within(opened()).getByTestId("cc-reasons-2")).toHaveTextContent(
-      "Same amount after the 2% tax the client withholds",
+      "Rp 10.000 less: the client kept the 2% tax (PPh 23)",
     );
     expect(within(opened()).getByTestId("cc-reasons-3")).toHaveTextContent(
-      "FX difference −2.900",
+      "Rp 2.900 less: a small difference",
     );
     expect(within(opened()).getByTestId("cc-reasons-1")).toHaveTextContent(
       "Less than the invoice",

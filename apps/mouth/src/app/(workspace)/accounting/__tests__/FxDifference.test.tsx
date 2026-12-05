@@ -198,11 +198,12 @@ describe("OpenedTransfer", () => {
   it("says the difference is accepted when the pick is inside the band, and renders the reason", () => {
     renderOpened(INVOICE + 1_459);
     expect(screen.getByTestId("cc-fx-line")).toHaveTextContent(
-      "FX difference: +Rp 1.459 — accepted (within 2%, max Rp 100.000). The invoice counts as paid.",
+      "A small difference of +Rp 1.459 is accepted (within 2%, at most Rp 100.000). The invoice counts as paid.",
     );
     expect(screen.getByTestId("cc-reasons-11")).toHaveTextContent(
-      "FX difference +1.459",
+      "Rp 1.459 more: a small difference",
     );
+    expect(screen.getByTestId("cc-opened")).not.toHaveTextContent("FX");
     expect(
       screen.getByRole("button", { name: "Confirm payment" }),
     ).toBeEnabled();
@@ -275,7 +276,7 @@ describe("OpenedTransfer, recorded group (the backend decides, the screen render
   it("allowed with an FX difference: the accepted line, Link enabled", () => {
     renderRecorded(1_301_459, { link_allowed: true, link_fx_idr: 1_459 });
     expect(screen.getByTestId("cc-fx-line")).toHaveTextContent(
-      "FX difference: +Rp 1.459 — accepted (within 2%, max Rp 100.000). The invoice counts as paid.",
+      "A small difference of +Rp 1.459 is accepted (within 2%, at most Rp 100.000). The invoice counts as paid.",
     );
     expect(screen.queryByTestId("cc-link-refused")).toBeNull();
     expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled();

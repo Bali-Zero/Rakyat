@@ -87,7 +87,9 @@ describe("classify the transfer", () => {
     );
     const view = render(waiting(1));
     expect(screen.getByTestId("cc-foot")).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent("Ranking candidates");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Looking for invoices",
+    );
     const skip = screen.getByRole("button", { name: "Not sure, skip" });
     skip.focus();
     view.rerender(waiting(2));

@@ -3,7 +3,7 @@ const reasons = [
   ["exact remaining balance", "Same amount as what is left on the invoice"],
   [
     "matches amount net of PPh23",
-    "Same amount after the 2% tax the client withholds",
+    "Same amount less the 2% tax the client keeps (PPh 23)",
   ],
   ["possible partial payment", "Less than the invoice"],
   ["transfer exceeds this invoice", "More than the invoice"],
@@ -22,12 +22,27 @@ const reasons = [
   ],
   [
     "invoice issued after the bank transfer",
-    "Invoice issued after the transfer",
+    "Invoice made after the money came",
   ],
-  ["outside 60-day date window", "More than 60 days apart"],
+  [
+    "outside 60-day date window",
+    "Invoice and transfer more than 60 days apart",
+  ],
 ] as const;
 
+// The matcher's band of a small difference, any cause (a bank fee, a rate): "FX difference −2.900".
+// Every statement is in rupiah, so the reason says the amount, never "FX".
+const SMALL_DIFFERENCE = /^FX difference ([+\u2212-])\s*(\d[\d.]*)/;
+// "matches amount net of PPh23 (withheld ~81,633 IDR)": the withheld tax, in Indonesian dots.
+const WITHHELD = /^matches amount net of PPh23 \(withheld ~(\d[\d,]*) IDR\)/;
+
 export function plainTransferReason(reason: string): string {
+  const small = SMALL_DIFFERENCE.exec(reason);
+  if (small)
+    return `Rp ${small[2]} ${small[1] === "+" ? "more" : "less"}: a small difference`;
+  const withheld = WITHHELD.exec(reason);
+  if (withheld)
+    return `Rp ${withheld[1].replace(/,/g, ".")} less: the client kept the 2% tax (PPh 23)`;
   return reasons.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? reason;
 }
 
