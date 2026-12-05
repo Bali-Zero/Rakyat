@@ -492,7 +492,7 @@ yet every layer treated it as a Drive id. So provenance comes before display.
   present-but-unverified slot as "On file - not yet in the HR folder" with no link and no value;
   Upload / Replace and Remove (when `present`) are for the HR writers.
   The retired tree "DOKUMEN KARYAWAN" is filed by the operator job `backend/scripts/file_retired_hr_tree.py`
-  (`python -I`, dry-run unless `--apply`): `--retired FOLDER_ID [--move FILE=MEMBER:personal|other ...]
+  (`PYTHONUSERBASE=/home/nuzantara/.local python`, never the isolated flag; dry-run unless `--apply`): `--retired FOLDER_ID [--move FILE=MEMBER:personal|other ...]
   [--trash FILE ...] [--trash-tree]`. It lists the tree, never guesses a person, and validates every pair before
   any write (FILE inside the tree, MEMBER with exactly one tagged folder outside it, the `01 Dokumen Pribadi` or
   `04 Lainnya` subfolder present once, never created); a move keeps the file id, under the member advisory lock;

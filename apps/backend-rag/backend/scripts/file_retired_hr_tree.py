@@ -1,6 +1,6 @@
 """File the retired HR tree into the person folders (STAFF_CARD.md C13).
 
-    python -I backend/scripts/file_retired_hr_tree.py --retired FOLDER_ID \
+    PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/file_retired_hr_tree.py --retired FOLDER_ID \
         [--move FILE=MEMBER:personal|other ...] [--trash FILE ...] [--trash-tree] [--apply]
 
 The old tree "DOKUMEN KARYAWAN" is retired: the HR document door files into ONE folder per person,
