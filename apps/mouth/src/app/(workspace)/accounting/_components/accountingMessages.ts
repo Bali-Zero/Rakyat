@@ -254,6 +254,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     `A PNBP debit without an e-billing code can't be justified together. ${BY_HAND}`,
   ],
   [
+    /tax or customs billing code is not a PNBP/i,
+    `A tax or customs payment is not a PNBP, so it can't be justified together. ${BY_HAND}`,
+  ],
+  [
     /e-billing code on more than one debit/i,
     `The same e-billing code is on more than one debit. ${BY_HAND}`,
   ],

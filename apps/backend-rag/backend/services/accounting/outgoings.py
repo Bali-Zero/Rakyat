@@ -2,10 +2,12 @@
 
 A reading is the bank's own text taken apart (payee and purpose of a transfer, the e-billing
 code of a PNBP payment, the cheque of a cash withdrawal) and the transfer a fee belongs to. It
-is shown and never stored. Each debit also carries its state: `justified` when an active
-justification stands (outgoing_justify.py writes it), or, for a transfer fee, when its paired
-transfer is justified; otherwise `to_justify`. A PNBP debit's reading also counts the debits
-that carry its e-billing code (`code_debits`): two or more is a possible double payment.
+is shown and never stored. A state payment is listed by what its billing code says it paid: a
+tax or a customs code is not a PNBP, though the import stores all three as one kind. Each debit
+also carries its state: `justified` when an active justification stands (outgoing_justify.py
+writes it), or, for a transfer fee, when its paired transfer is justified; otherwise
+`to_justify`. The reading of a debit paid with a billing code also counts the debits that carry
+that code (`code_debits`): two or more is a possible double payment.
 """
 
 from __future__ import annotations
@@ -21,7 +23,13 @@ from backend.services.accounting.companies import (
     account_key_for_account,
     company_key_for_account,
 )
-from backend.services.accounting.outgoing_justify import BILLING, PAIR_LATERAL, code_counts
+from backend.services.accounting.outgoing_justify import (
+    BILLING,
+    PAIR_LATERAL,
+    billing_code,
+    billing_system,
+    code_counts,
+)
 from backend.services.accounting.period import month_condition
 
 # "OCTO Biz TO <payee> IBI<reference> <BIC> <purpose>" — 60 of 60 transfers on 2026-11-21.
@@ -43,16 +51,37 @@ READING = {
 }
 
 
+def shown_kind(kind: str, description: str | None) -> str:
+    """The kind a debit is listed under, which is the stored one except for a state payment.
+
+    The import stores every payment made with a billing code as `government_fee`. The code's
+    first digit tells what was paid (outgoing_justify.billing_system): a tax is listed with the
+    taxes, a customs payment with "other", and only the rest is PNBP.
+    """
+    if kind == "government_fee":
+        system = billing_system(billing_code(description))
+        if system == "tax":
+            return "tax"
+        if system == "customs":
+            return "other"
+    return kind
+
+
 def read_outgoing(kind: str, description: str, payment_type: str | None) -> dict[str, Any]:
-    """What the bank's text says about one debit: a label and the parts worth showing."""
+    """What the bank's text says about one debit: a label and the parts worth showing.
+
+    `kind` is the stored kind; the label is the one of the kind the debit is listed under.
+    """
     text = (description or "").strip()
     out: dict[str, Any] = {
-        "label": READING.get(kind, "Other"),
+        "label": READING.get(shown_kind(kind, text), "Other"),
         "detail": text or payment_type or "",
     }
     if kind == "government_fee" and (m := BILLING.match(text)):
         out["billing_code"] = m["code"]
         out["detail"] = f"e-billing {m['code']}"
+        if billing_system(m["code"]) == "customs":
+            out["label"] = "Customs"
     elif kind == "transfer_out" and (m := _TRANSFER.match(text)):
         out["payee"] = m["payee"].strip()
         out["purpose"] = (m["purpose"] or "").strip()
@@ -139,11 +168,12 @@ async def load_outgoings(
     )
     totals = await conn.fetch(
         f"""
-        SELECT COALESCE(kind, 'other') AS kind, is_justified, count(*) AS n,
-               COALESCE(sum(amount_idr), 0) AS total
+        SELECT COALESCE(kind, 'other') AS kind, is_justified,
+               CASE WHEN kind = 'government_fee' THEN description END AS description,
+               count(*) AS n, COALESCE(sum(amount_idr), 0) AS total
         FROM ({_BASE}) b
         WHERE TRUE{total_filter}{total_period}
-        GROUP BY 1, 2
+        GROUP BY 1, 2, 3
         """,
         *total_params,
     )
@@ -151,8 +181,8 @@ async def load_outgoings(
     counts = await code_counts(conn)
     items: list[dict[str, Any]] = []
     for r in rows:
-        kind = r["kind"] or "other"
-        reading = read_outgoing(kind, r["description"] or "", r["payment_type"])
+        stored = r["kind"] or "other"
+        reading = read_outgoing(stored, r["description"] or "", r["payment_type"])
         if "billing_code" in reading:
             # 2 or more: the same e-billing code was debited again, a possible double payment.
             reading["code_debits"] = counts[reading["billing_code"]]
@@ -169,7 +199,7 @@ async def load_outgoings(
                 "txn_date": r["txn_date"],
                 "posted_at": r["posted_at"],
                 "amount_idr": int(r["amount_idr"]),
-                "kind": kind,
+                "kind": shown_kind(stored, r["description"]),
                 "description": r["description"] or "",
                 "company_key": company_key_for_account(r["account_number"])
                 or account_key_for_account(r["account_number"]),
@@ -186,11 +216,14 @@ async def load_outgoings(
             done_n += t["n"]
             done_total += int(t["total"])
         else:
+            # A state payment is counted under the kind it is listed under, read from its own
+            # text by the one reader of the code (never by a second reading in SQL).
+            kind = shown_kind(t["kind"], t["description"])
             slot = open_totals.setdefault(
-                t["kind"],
+                kind,
                 {
-                    "kind": t["kind"],
-                    "label": READING.get(t["kind"], "Other"),
+                    "kind": kind,
+                    "label": READING.get(kind, "Other"),
                     "n": 0,
                     "total_idr": 0,
                 },

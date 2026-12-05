@@ -342,7 +342,7 @@ export interface OutgoingReading {
   payee?: string | null;
   purpose?: string;
   billing_code?: string;
-  /** PNBP only: debits carrying the same e-billing code; 2 or more is a possible double payment. */
+  /** A payment made with a state billing code (PNBP, tax, customs): debits carrying the same code; 2 or more is a possible double payment. */
   code_debits?: number;
   cheque?: string;
 }

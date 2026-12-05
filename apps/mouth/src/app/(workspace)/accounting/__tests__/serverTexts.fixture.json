@@ -50,6 +50,7 @@
  "a statement row does not have one debit, credit and balance amount",
  "a statement row has a negative amount",
  "a statement row has no balance",
+ "a tax or customs billing code is not a PNBP: it is justified by hand",
  "a transfer fee follows its transfer: justify the transfer",
  "an e-billing code on more than one debit is justified by hand",
  "an opening balance line in the statement is unreadable",

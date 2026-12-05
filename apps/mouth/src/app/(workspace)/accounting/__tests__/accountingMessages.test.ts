@@ -66,6 +66,7 @@ const KNOWN_SERVER_TEXTS = [
   "at most 500 debits in one go",
   "only PNBP debits are justified in one go",
   "a PNBP debit without an e-billing code is justified by hand",
+  "a tax or customs billing code is not a PNBP: it is justified by hand",
   "an e-billing code on more than one debit is justified by hand",
   "a debit is already justified: reload the list",
   "this batch has nothing to undo",
@@ -102,6 +103,16 @@ const withCode = (code: string, message = "raw backend text 42") =>
   Object.assign(new Error(message), { code });
 
 describe("accountingMessage", () => {
+  it("says in plain words that a tax or customs payment is not swept with the PNBP", () => {
+    expect(
+      accountingMessage(
+        new Error("a tax or customs billing code is not a PNBP: it is justified by hand"),
+      ),
+    ).toBe(
+      "A tax or customs payment is not a PNBP, so it can't be justified together. Justify it by hand instead.",
+    );
+  });
+
   it.each([
     withCode("invoice_changed"),
     new Error("The invoice balance changed since you opened the list."),
