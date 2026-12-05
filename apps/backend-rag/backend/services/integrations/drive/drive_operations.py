@@ -70,6 +70,11 @@ class DriveOperationsManager:
         """
         Recupera la lista dei file in modo asincrono tramite l'API v3 di Google Drive.
         """
+        # The folder id is written between quotes into the Drive search string
+        # below: checked here, it holds no quote that could end that string
+        # and add a clause of the caller's own.
+        if folder_id:
+            folder_id = _drive_id_segment(folder_id)
         # 1. Recupero del token (gestisce in automatico il DB OAuth o il fallback Service Account)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
@@ -90,12 +95,15 @@ class DriveOperationsManager:
             "pageSize": page_size,
             "fields": _DRIVE_LIST_FIELDS,
         }
-        if folder_id:
+        if folder_id and not q:
             # Client folders live in a Shared Drive: without these two flags
             # Drive v3 answers `files: []` (no error) for a Shared Drive parent.
             # Only for a folder listing: a root listing / free-text query must
             # not widen to every Shared Drive (team_drive.py non-admin filter
             # only drops folders, so files would leak through).
+            # `q` is the caller's own search text and an `or` in it is not
+            # bound to the folder, so a listing that carries `q` is not
+            # widened either, with or without a folder.
             params["supportsAllDrives"] = True
             params["includeItemsFromAllDrives"] = True
         if page_token:

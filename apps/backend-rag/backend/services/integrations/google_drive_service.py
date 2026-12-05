@@ -381,6 +381,10 @@ class GoogleDriveService:
         Returns:
             Dict with files list and pagination info
         """
+        # The caller's folder id is written between quotes into the Drive
+        # search string below: it is checked before a token is asked for.
+        if folder_id:
+            folder_id = _drive_id_segment(folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")

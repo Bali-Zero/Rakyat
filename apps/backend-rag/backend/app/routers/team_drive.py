@@ -385,8 +385,18 @@ async def list_files(
 
     - If `folder_id` is provided, lists contents of that folder
     - If `q` is provided, searches for files matching the query
+    - `folder_id` and `q` together are refused (400)
     - Otherwise, lists root-level folders filtered by permissions
     """
+    if folder_id and q:
+        # A listing that carries `q` is never widened to Shared Drives
+        # (DriveOperationsManager.list_files), so for a folder that lives in
+        # one it would answer "no files". Said here, outside the catch-all
+        # below, which would turn it into a 500.
+        raise HTTPException(
+            status_code=400,
+            detail="q cannot be combined with folder_id: search by name at /api/drive/search",
+        )
     try:
         user_email = current_user.get("email", "")
 

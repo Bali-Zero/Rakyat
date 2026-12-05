@@ -47,7 +47,7 @@ Constraints (hard rules)
 - NO paid Anthropic API. NO new paid subscriptions.
 - Token file must be chmod 0400 — script aborts if owner write or world
   read is set.
-- Folder name validation: ``^[A-Za-z0-9_-]{1,128}$`` (path traversal
+- Folder name validation: ``FOLDER_NAME_RE`` below (path traversal
   defense).
 - All HTTP through ``urllib`` stdlib — no httpx/google-auth runtime
   dependency. Keeps the script standalone for cron.
@@ -105,14 +105,16 @@ NLM_CLI = "nlm"  # resolved via PATH; assumes existing Node CLI installed
 NLM_CLI_TIMEOUT_S = 60  # per subprocess call
 
 # Folder name regex (matches backup_roots_bootstrap.py for symmetry).
-FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+# Like every pattern below, it ends with \Z: $ also matches before a final
+# newline.
+FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}\Z")
 
 # UUID regex for NB ID validation (path-traversal defense).
-NB_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+NB_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 # Source IDs from NLM are also UUIDs but tolerate slightly looser format.
-SOURCE_ID_RE = re.compile(r"^[0-9a-fA-F][0-9a-fA-F-]{7,63}$")
+SOURCE_ID_RE = re.compile(r"^[0-9a-fA-F][0-9a-fA-F-]{7,63}\Z")
 # Drive folder/file IDs follow Google's URL-safe base64 alphabet.
-DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,128}$")
+DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,128}\Z")
 
 # Hard cap on notebook count to prevent unbounded loops if NLM CLI returns
 # a corrupted / cyclic list. Today's NB count is ~63; 200 gives 3× headroom.
@@ -348,6 +350,9 @@ def _drive_upload_json(token: str, parent_id: str, filename: str, payload: dict[
     if existing:
         # Update content of the existing file (PATCH /upload)
         file_id = existing[0]["id"]
+        # This id is Drive's answer, not ours, and it goes into the upload URL.
+        if not isinstance(file_id, str) or not DRIVE_ID_RE.match(file_id):
+            raise BackupError(f"Drive listed a malformed file id {file_id!r}")
 
         def _patch() -> dict[str, Any]:
             req = urllib.request.Request(

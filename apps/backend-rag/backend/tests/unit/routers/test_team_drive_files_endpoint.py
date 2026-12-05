@@ -96,3 +96,47 @@ async def test_list_files_endpoint_reproduces_bug_with_old_call_shape() -> None:
             page_token=None,
             query="report",  # the bug: real method has no 'query' param
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["member", "admin"])
+async def test_list_files_endpoint_refuses_q_inside_a_folder_before_asking_drive(role) -> None:
+    """A listing that carries `q` is not widened to Shared Drives, so inside a
+    folder that lives in one it would answer "no files": the route answers 400
+    instead of an empty folder."""
+    from fastapi import HTTPException
+
+    drive = RealSignatureDrive()
+
+    with pytest.raises(HTTPException) as refused:
+        await list_files(
+            current_user={"email": "team-member", "role": role},
+            drive=drive,
+            pool=AsyncMock(),
+            folder_id="FOLDER_123",
+            page_size=50,
+            page_token=None,
+            q="name contains 'report'",
+        )
+
+    assert refused.value.status_code == 400
+    assert "folder_id" in refused.value.detail
+    assert drive.received_kwargs is None
+
+
+@pytest.mark.asyncio
+async def test_list_files_endpoint_lists_a_folder_when_q_is_empty() -> None:
+    drive = RealSignatureDrive()
+
+    await list_files(
+        current_user={"email": "team-member", "role": "admin"},
+        drive=drive,
+        pool=AsyncMock(),
+        folder_id="FOLDER_123",
+        page_size=50,
+        page_token=None,
+        q="",
+    )
+
+    assert drive.received_kwargs is not None
+    assert drive.received_kwargs["folder_id"] == "FOLDER_123"

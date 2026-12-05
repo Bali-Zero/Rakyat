@@ -679,6 +679,33 @@ class TestDriveIdIsOnePathSegment:
         await svc.upload_file_to_folder("user-1", "f1", b"PDF", "p.pdf")
         assert mock_client.patch.call_args.args[0] == f"{svc.API_BASE}/files/up1"
 
+    @pytest.mark.parametrize(
+        "bad", [*_PATH_REWRITING_IDS, "x' in parents or name contains 'a", "f1'"]
+    )
+    async def test_list_files_refuses_a_folder_id_before_any_request(self, bad):
+        """The folder id sits between quotes in the Drive search string: one
+        that holds a quote ends the string and adds a clause of the caller's."""
+        svc, mock_client = _connected_service_with_client()
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.list_files("user-1", folder_id=bad)
+        svc.get_valid_token.assert_not_called()
+        mock_client.get.assert_not_called()
+
+    @pytest.mark.parametrize("good", ["root", "f1", "1MUzGL73pcbY_-", "A" * 256])
+    async def test_list_files_searches_inside_the_folder_it_checked(self, good):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.get.return_value = _make_mock_response(200, {"files": []})
+        await svc.list_files("user-1", folder_id=good)
+        params = mock_client.get.call_args.kwargs["params"]
+        assert params["q"] == f"'{good}' in parents and trashed = false"
+
+    async def test_list_files_with_an_empty_folder_id_lists_the_root(self):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.get.return_value = _make_mock_response(200, {"files": []})
+        await svc.list_files("user-1", folder_id="")
+        params = mock_client.get.call_args.kwargs["params"]
+        assert params["q"] == f"'{svc.root_folder_id or 'root'}' in parents and trashed = false"
+
     def test_each_url_is_built_from_the_value_the_check_returned(self):
         """A check whose result is dropped still refuses, but nothing ties the
         URL to it, and a new URL site has to be counted here before it ships."""
@@ -688,9 +715,9 @@ class TestDriveIdIsOnePathSegment:
 
         src = inspect.getsource(GoogleDriveService)
         assert src.count("        file_id = _drive_id_segment(file_id)\n") == 2
-        assert src.count("            folder_id = _drive_id_segment(folder_id)\n") == 1
+        assert src.count("            folder_id = _drive_id_segment(folder_id)\n") == 2
         assert src.count("            current_id = _drive_id_segment(current_id)\n") == 1
-        assert src.count("_drive_id_segment(") == 4
+        assert src.count("_drive_id_segment(") == 5
         assert src.count("{self.API_BASE}/files/{file_id}") == 2
         assert src.count("{self.API_BASE}/files/{current_id}") == 1
         assert src.count("/files/{") == 3
