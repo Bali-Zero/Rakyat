@@ -11,8 +11,9 @@ In: ONE read route, `GET /api/hr/me/card`, through which a staff member reads th
 import tool through which HR fills cards (JSON on stdin), and ONE write route,
 `PATCH /api/hr/people/{team_member_id}/card`, through which the HR writers (owner and accountant) edit, clear or create
 any person's card (C11), and the document door (`POST|DELETE /api/hr/people/{team_member_id}/documents/{slot}`),
-the only route that writes a file id (C13; same writers as C11). The read side is clauses C1-C4 and C9; the write side is
-C5-C8 and C10-C13.
+the only route that writes a file id (C13; same writers as C11), and the own-document read
+(`GET /api/hr/me/documents/{slot}/file`, C14) through which a staff member opens their own verified papers inside
+kita. The read side is clauses C1-C4, C9 and C14; the write side is C5-C8 and C10-C13.
 
 `GET /api/hr/me/overview` (`hr_overview_models.py`, `hr_overview_logic.py`) returns this same
 card plus the member's payslips, bonuses, leave and attendance for the "My HR" page. It takes no
@@ -23,12 +24,12 @@ page can check the owner of the answer against the bearer it sent.
 Explicitly out, on purpose:
 - **Any HTTP write of card data other than C11's route and C13's document door.** No other POST, no other PATCH. The legacy
   `POST /employees` is untouched (its response no longer carries `profile`).
-- **Any other new route with a path or query parameter** (C11's and C13's are the exceptions).
+- **Any other new route with a path or query parameter** (C11's, C13's and C14's are the exceptions).
 - **Deleting profile data outside C11.** The import and `merge_card_on` without `clear` only add or
   overwrite. C11 removes a key only when the caller names it under `clear`, from a closed list.
 - **Documents outside C13.** C10 and C11 never write `profile.docs`, `profile.contract.file_id` or
   `profile.doc_proof` (C10 refuses the whole card, C11 the request); only the
-  C13 door does. Bulk upload, OCR and an employee-facing viewing proxy are not part of it.
+  C13 door does. Bulk upload and OCR are not part of it; the employee-facing viewing proxy is C14 (read only).
 - **Case-insensitive or normalised identity matching** on the read path (see C1).
 
 ## Clauses
@@ -497,9 +498,34 @@ yet every layer treated it as a Drive id. So provenance comes before display.
   closed grammar of codes and integers, leaves on a private duplicate of stdout (the manifest
   builder seals them the same way); Sentry must not be bound; every log record is counted and never
   written; the identifier loggers sit at WARNING.
-- *Display.* The frontend links only `documents.<slot>.file_id`, counts `present`, and shows a
+- *Display.* The frontend links only `documents.<slot>.file_id` (the staff member's OWN view links the C14 route
+  for that slot instead of Drive), counts `present`, and shows a
   present-but-unverified slot as "On file - not yet in DOKUMEN KARYAWAN" with no link and no value;
   Upload / Replace and Remove (when `present`) are for the HR writers.
+
+**C14 The own-document read** (`GET /api/hr/me/documents/{slot}/file`, `routers/hr.py`,
+`hr_documents.read_own_document`; owner decision 2026-12-03: staff open their HR papers through kita, Drive
+sharing is never changed). The bytes of ONE of the caller's own papers, so a staff member opens it inside kita.
+- *Whose.* No identity parameter: the member is the token's id, resolved as C1 (`get_card_for_member`: primary
+  key, stored role, active). A client session is 403 and an unknown `slot` (not one of the six) is a fixed 422,
+  both before any read; no HR row is 404. No other person's paper is reachable through this route.
+- *Which file.* Only the slot's VERIFIED value from the card projection (C13, `member_card(...).documents`). An
+  absent or unverified slot is `404 not_on_file` with no Drive client built and no Drive call (R3 holds).
+- *Drive must agree.* Through the door's delegated client (`get_hr_drive_service`): metadata with appProperties
+  first. The file must be live (`trashed` exactly false), carry `nz_hr_member` = the caller's id AND
+  `nz_hr_slot` = this slot (else `404 not_on_file`, logged by code only), be PDF, JPEG or PNG by Drive's type
+  with a numeric size (else `415 not_viewable`), and fit 4 MB (else `413 too_large`, before the download). After
+  the download the bytes must fit 4 MB again and their MAGIC BYTES must give the same type (else 413 / 415). A
+  file gone from Drive (404/410) is `404 not_on_file`; any other Drive failure, the client's construction
+  included, is `502 drive_unavailable`. Refusals are `{"detail": {"code", "message"}}` with fixed text.
+- *The answer.* 200 with the bytes, `Content-Type` = the detected type, `Content-Disposition: inline;
+  filename="<slot>.<ext>"` (never the person's name), `Cache-Control: private, no-store` and
+  `X-Content-Type-Options: nosniff`. Nothing is served inline that is not PDF/JPEG/PNG: an HTML or Word file in
+  a slot stays unopenable here (stored-XSS guard on kita's origin). The 4 MB cap is the door's own and sits under
+  the ~4.5 MB body limit of kita's catch-all proxy, which returns the bytes unchanged.
+- *Logs.* Exception class or refusal code only: never the file id, a name or a byte.
+- *Display.* The own view ("Your papers") links a verified paper to this route in a new tab; the HR People view
+  keeps its Drive link.
 
 ## Clause-to-test index
 
@@ -520,3 +546,4 @@ Paths are under `backend/tests/` unless given.
 | C12 | `tests/migrations/test_hr_off_payroll.py` (real Postgres: calculate, stale slip, approved period, PATCH set and clear, manual bonus 409, my-dashboard, /me/overview); `tests/migrations/test_hr_card_edit_path.py::test_the_import_door_*`; `unit/app/services/hr/test_hr_card_models.py` (strict bool, read default) |
 | C11 | `unit/app/routers/test_hr_people_card_edit.py` (authz matrix, 404, 422 matrix, no echo, fixed failures, keys-only log); `unit/app/routers/test_hr_people_whatsapp.py` (DAI-153: writer 200 + stored, non-writer 403, client row 404, invalid 422, masked read for writers only); `unit/app/routers/test_hr_capabilities.py::test_card_write_is_for_the_global_admins_only`; `unit/app/services/hr/test_hr_card_service.py::test_edit_card_*`, `::test_merge_card_on_passes_the_cleared_keys_*`; `tests/migrations/test_hr_card_edit_path.py` (real Postgres: set, clear, nested clear, docs untouched, create, serialisation, no value in logs, deactivated / monitoring / partner after the lookup, lock probe); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK); `unit/app/routers/test_hr_staff_card.py::test_post_employees_is_for_the_global_admins_only` |
 | C13 | `unit/app/services/hr/test_hr_documents.py` (fake Drive: folders, move, title, appProperties, trash only a verified id the listing returns, no Drive call for an unverified one, compensation, commit unknown); `unit/app/routers/test_hr_people_documents.py` (authz incl. HR extra admin, scoped viewer and a global admin outside the writer set, 404, 422s, 4 MB edge, body cap before authz, parser holes, fixed 409 / 502); `unit/app/routers/test_hr_documents_projection.py` (every card response: closed six-key map, no stored value, no `docs` / `doc_proof` / `contract.file_id`); `unit/app/services/hr/test_hr_card_models.py`; `unit/scripts/test_import_staff_cards_worker.py` (`doc_keys_door_only`); `unit/app/routers/test_hr_people_card_edit.py` (C11 refuses the keys); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK: body not read before the 403, no slot value in an event); `tests/migrations/test_hr_document_door_path.py` (real Postgres with NO audit table: slot and proof in one UPDATE, per-slot proofs kept, `docs.contract` deleted, verified vs unverified previous, commit unknown and reconcile under the locks, unit interleavings, real googleapiclient with HttpMockSequence at DEBUG, import refusing the door keys, a NIK-like value absent from the card view); `tests/migrations/test_migrate_hr_legacy_documents.py` (R5 on real Postgres + fake Drive: a NIK-like value outside the manifest or failing the fence never reaches Drive, a door write between copy and CAS is a `conflict` with the copy trashed, an uncertain commit then a rerun reusing the copy by `nz_hr_src`, `docs.contract` dropped, dry-run writes nothing, a second run changes nothing, an unreadable source left in place, real googleapiclient request shape, Sentry bound refuses, `-I` required; the trash on a conflict runs under the member lock and a failed one is `copy_left`, a CAS-step database error compensates, a landed commit whose answer was lost is `done`, a slot verified after the scan gets no Drive call, no manifest source is ever reused or trashed and a person folder that is one is never moved, a resume after an uncertain commit reuses the copy even when the source became unreadable, a bad copy id is never written, prints and tracebacks never reach fd 1/2, a failed import is `import_failed`; SPEC v2.2: the boundary refuses a protected id in every position with no call reaching Drive, rejects an unusable returned id, exposes nothing else, is the one instance job and door hold, and stops a move when consecutive lookups disagree or the unit follow-up meets a source; an unidentified copy is reused; a signal while a copy, a conflict trash, a compensation, a lost commit, a follow-up or the audit is in flight lets it finish and starts nothing after; a real SIGINT / SIGTERM / SIGHUP to a subprocess on the real entry path drains with exit 130; a success is counted before the follow-up; a `BaseException` at the CAS step compensates; the audit sees a changed source and counts distinct sources; SPEC v2.2 rev 3: a request blocked in its worker past the slot deadline ends the process with exit 124 and a rerun reuses its copy, a deadline in the re-read is `deadline`, a fatal line keeps `copy_left` and a confirmed `done`, a signal in the baseline or a folder step and the folder-code precedence, the census counts held, reusable and residual copies and skips an ambiguous folder, each failing step counts exactly one outcome, `acceptance5` per run; round 4: a failed release after the outcome does not re-classify it, a deadline after it adds nothing, a fatal in the compensation keeps `db_error` and `copy_left`, a fatal in the reconcile keeps `uncertain`, a fatal in the conflict trash stays `conflict` and compensates, a present `trashed` must be a real bool, a truncated listing is census-skipped and never reused, the real client signals a listing cut at its page cap, a line the channel never takes still exits 124; round 5: a copy the slot holds is held whatever its proof, a truncated folder lookup is census-skipped, the real client signals a folder lookup cut at its page cap; round 6: the census deadline bounds a whole member) |
+| C14 | `unit/app/routers/test_hr_me_documents_file.py` (each of the six slots streams inline with a slot-only filename and the three headers, keyed by the session id; client 403 and unknown slot 422 before any read; no HR row 404; an absent, unverified, non-string or other-slot value 404 with no Drive client and no Drive call; appProperties of another member or slot, missing or not a dict 404 and never downloaded; trashed true, absent or not a bool 404; html, msword, svg, octet-stream or no type 415 and never downloaded; bytes whose magic does not match the type 415, empty included; missing or malformed size 415; the 4 MB cap inclusive by metadata and enforced again on the bytes; Drive 404/410 at metadata or download 404; any other Drive failure, the client's construction included, a fixed 502 whose log carries the class only; no refusal or log carries the file id; `get_file_metadata` asks for appProperties only when told); mouth `app/(workspace)/hr/__tests__/me.page.test.tsx` (the own view links the C14 route, never Drive) |
