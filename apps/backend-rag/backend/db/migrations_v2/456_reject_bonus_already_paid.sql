@@ -80,6 +80,7 @@ END $$;
 DO $$
 DECLARE
     marker CONSTANT text := 'Rejected by migration 456: this bonus had already been paid (owner 2026-12-04)';
+    restored integer;
 BEGIN
     IF to_regclass('hr_bonus_ledger') IS NULL OR to_regclass('hr_bonus_runs') IS NULL THEN RETURN; END IF;
     IF NOT pg_try_advisory_xact_lock_shared(hashtext('hr_bonus_payout_allocation')) THEN
@@ -96,4 +97,6 @@ BEGIN
     UPDATE hr_bonus_ledger SET status = 'approved', notes = NULL
      WHERE id = 669 AND status = 'rejected' AND notes = marker
        AND payroll_period_id IS NULL AND bonus_run_id IS NULL;
+    GET DIAGNOSTICS restored = ROW_COUNT;
+    RAISE NOTICE '456: % row restored to approved', restored;
 END $$;

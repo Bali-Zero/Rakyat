@@ -24,6 +24,7 @@ from backend.db.migration_base import (
 from backend.db.migration_manager import MigrationManager
 from backend.tests.migrations.test_close_pre_november_bonuses_400_pg import _hold, _row_held
 from backend.tests.migrations.test_hr_bonus_payroll_locks import (  # noqa: F401
+    SCHEMA,
     Env,
     _dsn,
     env,
@@ -47,6 +48,8 @@ APPROVED = datetime(2026, 12, 2, 2, 2, tzinfo=timezone.utc)
 # the month boundary in Bali time: 23:30 on Oct 31 is October, 00:30 on Nov 1 is November (UTC would invert)
 LAST_OCT = datetime(2026, 10, 31, 15, 30, tzinfo=timezone.utc)
 FIRST_NOV = datetime(2026, 10, 31, 16, 30, tzinfo=timezone.utc)
+LAST_NOV = datetime(2026, 11, 30, 15, 30, tzinfo=timezone.utc)  # Nov 30, 23:30 in Bali
+FIRST_DEC = datetime(2026, 11, 30, 16, 30, tzinfo=timezone.utc)  # Dec 1, 00:30 in Bali
 NOVEMBER = date(2026, 11, 1)
 RUN_DAY = date(2026, 12, 6)
 ALLOCATION_BUSY = "456: bonus payout allocation is busy"
@@ -141,10 +144,10 @@ async def _run(env: Env, sql: str) -> list[str]:
     return notices
 
 
-async def _refused(env: Env, sql: str, needle: str) -> None:
+async def _refused(sql: str, needle: str) -> None:
     """The refusal is a try-lock or NOWAIT (55P03 at once), never a wait: lock_timeout is far above BOUND."""
     conn = await asyncpg.connect(
-        _dsn(), server_settings={"search_path": "hrlock357", "lock_timeout": "60s"}
+        _dsn(), server_settings={"search_path": SCHEMA, "lock_timeout": "60s"}
     )
     try:
         with pytest.raises(asyncpg.exceptions.LockNotAvailableError) as busy:
@@ -152,7 +155,7 @@ async def _refused(env: Env, sql: str, needle: str) -> None:
         assert busy.value.sqlstate == "55P03"
         assert needle in str(busy.value), str(busy.value)
     finally:
-        await conn.close()
+        conn.terminate()  # immediate: a close() after a wait would sit out the lock_timeout
 
 
 async def _run_inputs(env: Env) -> list[int]:
@@ -199,7 +202,10 @@ async def test_1_the_measured_row_is_rejected_and_leaves_the_november_run(env: E
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("awarded, rejects", [(FIRST_NOV, True), (LAST_OCT, False)])
+@pytest.mark.parametrize(
+    "awarded, rejects",
+    [(FIRST_NOV, True), (LAST_OCT, False), (LAST_NOV, True), (FIRST_DEC, False)],
+)
 async def test_1b_november_is_counted_in_bali_time(
     env: Env, awarded: datetime, rejects: bool
 ) -> None:
@@ -324,8 +330,22 @@ async def test_4b_the_rollback_leaves_the_row_rejected_once_november_is_closed(e
 async def test_4c_the_rollback_touches_no_row_rejected_by_hand(env: Env) -> None:
     await _seed(env, status="rejected", notes="rejected in the app")
     before = await _snap(env)
-    await _run(env, _parts()[1])
+    notices = await _run(env, _parts()[1])
+    assert any("0 row restored to approved" in n for n in notices), notices
     assert await _snap(env) == before
+
+
+@pytest.mark.asyncio
+async def test_4d_forward_rollback_forward_rejects_the_row_again(env: Env) -> None:
+    await _seed(env)
+    forward, rollback = _parts()
+    await _run(env, forward)
+    notices = await _run(env, rollback)
+    assert any("1 row restored to approved" in n for n in notices), notices
+    await _run(env, forward)
+    row = await _row(env)
+    assert (row["status"], row["notes"]) == ("rejected", MARKER)
+    assert await _run_inputs(env) == [SIBLING]
 
 
 # ─── 5: it never waits ─────────────────────────────────────────────────────────────────────────
@@ -337,7 +357,7 @@ async def test_5a_the_allocation_lock_held_exclusive_gives_55p03_and_shared_does
 ) -> None:
     await _seed(env)
     async with _hold(env.pool, "hr_bonus_payout_allocation", exclusive=True):  # a run approval
-        await _refused(env, _parts()[0], ALLOCATION_BUSY)
+        await _refused(_parts()[0], ALLOCATION_BUSY)
     assert (await _row(env))["status"] == "approved"
     async with _hold(
         env.pool, "hr_bonus_payout_allocation", exclusive=False
@@ -351,7 +371,7 @@ async def test_5a_the_allocation_lock_held_exclusive_gives_55p03_and_shared_does
 async def test_5b_the_row_locked_elsewhere_gives_55p03_and_changes_nothing(env: Env) -> None:
     await _seed(env)
     async with _row_held(env.pool, ROW):
-        await _refused(env, _parts()[0], '"hr_bonus_ledger"')
+        await _refused(_parts()[0], '"hr_bonus_ledger"')
     assert (await _row(env))["status"] == "approved"
     await _no_stray_advisory_locks(env)
 
@@ -362,7 +382,7 @@ async def test_5c_the_november_bonus_month_held_exclusive_gives_55p03_and_shared
 ) -> None:
     await _seed(env)
     async with _hold(env.pool, "hr_bonus_month:2026-11", exclusive=True):  # the run approval
-        await _refused(env, _parts()[0], MONTH_BUSY)
+        await _refused(_parts()[0], MONTH_BUSY)
     assert (await _row(env))["status"] == "approved"
     async with _hold(
         env.pool, "hr_bonus_month:2026-11", exclusive=False
@@ -378,11 +398,11 @@ async def test_5d_the_rollback_never_waits_either(env: Env) -> None:
     forward, rollback = _parts()
     await _run(env, forward)
     async with _hold(env.pool, "hr_bonus_payout_allocation", exclusive=True):
-        await _refused(env, rollback, ALLOCATION_BUSY)
+        await _refused(rollback, ALLOCATION_BUSY)
     async with _hold(env.pool, "hr_bonus_month:2026-11", exclusive=True):
-        await _refused(env, rollback, MONTH_BUSY)
+        await _refused(rollback, MONTH_BUSY)
     async with _row_held(env.pool, ROW):
-        await _refused(env, rollback, '"hr_bonus_ledger"')
+        await _refused(rollback, '"hr_bonus_ledger"')
     assert (await _row(env))["status"] == "rejected"
     await _no_stray_advisory_locks(env)
 
