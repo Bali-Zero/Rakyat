@@ -65,11 +65,13 @@ interface Pending {
 let pendingOverview: Pending[];
 let pendingDesk: Pending[];
 let pendingPeople: Pending[];
+let pendingFolder: Pending[];
 
 function mockTransport() {
   pendingOverview = [];
   pendingDesk = [];
   pendingPeople = [];
+  pendingFolder = []; // "Your HR folder" (C15): never answered here, it shows its loading line
   vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = new URL(
       input instanceof Request ? input.url : String(input),
@@ -81,7 +83,9 @@ function mockTransport() {
         ? pendingDesk
         : url.pathname.endsWith("/hr/people")
           ? pendingPeople
-          : null;
+          : url.pathname.endsWith("/hr/me/folder")
+            ? pendingFolder
+            : null;
     if (!bucket) throw new Error(`Unexpected My HR request: ${url.pathname}`);
     const headers = (init as { headers: Record<string, string> }).headers;
     return new Promise<Response>((resolve) => {

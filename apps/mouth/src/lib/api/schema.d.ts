@@ -1001,6 +1001,43 @@ export interface components {
       /** Key Id */
       key_id: string;
     };
+    /** HrFolder */
+    HrFolder: {
+      /** Sections */
+      sections: components["schemas"]["HrFolderSection"][];
+      /** Team Member Id */
+      team_member_id: string;
+    };
+    /** HrFolderItem */
+    HrFolderItem: {
+      /** Id */
+      id: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "pdf" | "image" | "spreadsheet" | "document" | "folder" | "other";
+      /** Name */
+      name: string;
+      /** Openable */
+      openable: boolean;
+    };
+    /** HrFolderSection */
+    HrFolderSection: {
+      /** Items */
+      items: components["schemas"]["HrFolderItem"][];
+      /**
+       * Key
+       * @enum {string}
+       */
+      key: "personal" | "contract" | "payslips" | "other";
+      /** Present */
+      present: boolean;
+      /** Title */
+      title: string;
+      /** Truncated */
+      truncated: boolean;
+    };
     /** KnownApplicationChannel */
     KnownApplicationChannel: {
       /**

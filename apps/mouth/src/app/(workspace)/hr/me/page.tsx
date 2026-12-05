@@ -44,6 +44,7 @@ import {
   TONE,
   type Panel,
 } from "../_components/hr-panels";
+import { OwnHrFolder } from "../_components/own-hr-folder";
 import { PeopleConsole } from "../_components/people-console";
 
 type Me = MyHrOverview;
@@ -234,6 +235,7 @@ function OwnHr() {
         {open === "pay" && <PayDetail me={me} />}
         {open === "time" && <TimeDetail me={me} leave={leave} />}
         {open === "me" && <MeDetail me={me} />}
+        {open === "me" && <OwnHrFolder />}
         <p className={`mt-8 border-t ${HAIR} pt-4 text-[12px] ${SOFT}`}>
           You can see this, and so can the people authorised to manage HR at
           Bali Zero.

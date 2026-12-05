@@ -75,6 +75,7 @@ class HRDocCode(str, Enum):
     NOT_ON_FILE = "not_on_file"  # no verified file, gone from Drive, or not this member's slot file
     NOT_VIEWABLE = "not_viewable"  # not a PDF/JPEG/PNG by Drive's type AND by its magic bytes
     TOO_LARGE = "too_large"  # over MAX_BYTES: more than kita's proxy can carry
+    NO_FOLDER = "no_folder"  # the folder listing (C15) only: no HR folder for this member yet
 
 
 class HRDocError(Exception):
@@ -598,11 +599,28 @@ async def read_own_document(
     if props.get(MEMBER_PROP) != member_id or props.get(SLOT_PROP) != slot:
         logger.warning("hr own document refused (not_this_member_slot)")
         raise HRDocError(HRDocCode.NOT_ON_FILE)
+    return await read_checked_file(drive, file_id, meta)
+
+
+def viewable_size(mime: Any, size: Any) -> int | None:
+    """The byte size when Drive says PDF/JPEG/PNG with a numeric size, else None."""
+    if mime in DOC_MIMES and isinstance(size, str) and size.isascii() and size.isdigit():
+        return int(size)
+    return None
+
+
+async def read_checked_file(
+    drive: Any, file_id: str, meta: dict[str, Any]
+) -> tuple[bytes, str, str]:
+    """The type/size/download/magic tail shared by C14 and C15: (bytes, mime, extension) of a
+    file whose metadata `meta` the caller has already tied to the member. Drive's type must be
+    PDF/JPEG/PNG with a numeric size within MAX_BYTES; the bytes must fit again and their magic
+    must give the same type. Logs carry the class only."""
     mime = meta.get("mimeType")
-    size = meta.get("size")
-    if mime not in DOC_MIMES or not (isinstance(size, str) and size.isascii() and size.isdigit()):
+    size = viewable_size(mime, meta.get("size"))
+    if size is None:
         raise HRDocError(HRDocCode.NOT_VIEWABLE)
-    if int(size) > MAX_BYTES:
+    if size > MAX_BYTES:
         raise HRDocError(HRDocCode.TOO_LARGE)
     try:
         data = await drive.download_file_content(file_id)

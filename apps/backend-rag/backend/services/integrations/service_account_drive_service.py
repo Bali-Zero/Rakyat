@@ -1042,6 +1042,42 @@ class ServiceAccountDriveService:
             raise RuntimeError("listing truncated")
         return found
 
+    async def list_folder_items(
+        self, parent_id: str, limit: int = 500
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Live (not trashed) direct children of `parent_id` of any kind, shortcuts included:
+        id, name, mimeType, size and a shortcut's targetMimeType. At most `limit` items come
+        back; `truncated` says more existed. `parent_id` is one the caller resolved itself.
+        A repeated page token or too many pages raises instead of returning a part."""
+        esc = str(parent_id).replace("\\", "\\\\").replace("'", "\\'")
+        items: list[dict[str, Any]] = []
+        page_token = None
+        seen: set[str] = set()
+        for _ in range(20):
+            params: dict[str, Any] = {
+                "q": f"'{esc}' in parents and trashed = false",
+                "fields": (
+                    "nextPageToken, files(id, name, mimeType, size, "
+                    "shortcutDetails(targetMimeType))"
+                ),
+                "supportsAllDrives": True,
+                "includeItemsFromAllDrives": True,
+                "pageSize": 100,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            result = await asyncio.to_thread(self.service.files().list(**params).execute)
+            items.extend(result.get("files", []))
+            page_token = result.get("nextPageToken")
+            if len(items) > limit or (len(items) == limit and page_token):
+                return items[:limit], True
+            if not page_token:
+                return items, False
+            if page_token in seen:
+                raise RuntimeError("Invalid Drive listing pagination")
+            seen.add(page_token)
+        raise RuntimeError("Drive listing pagination limit exceeded")
+
     async def copy_file(
         self, file_id: str, parent_id: str, name: str, app_properties: dict[str, str]
     ) -> dict[str, Any]:

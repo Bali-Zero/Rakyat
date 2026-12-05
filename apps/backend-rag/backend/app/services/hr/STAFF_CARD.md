@@ -13,7 +13,9 @@ import tool through which HR fills cards (JSON on stdin), and ONE write route,
 any person's card (C11), and the document door (`POST|DELETE /api/hr/people/{team_member_id}/documents/{slot}`),
 the only route that writes a file id (C13; same writers as C11), and the own-document read
 (`GET /api/hr/me/documents/{slot}/file`, C14) through which a staff member opens their own verified papers inside
-kita. The read side is clauses C1-C4, C9 and C14; the write side is C5-C8 and C10-C13.
+kita, and the own-folder read (`GET /api/hr/me/folder` and `GET /api/hr/me/folder/{item_id}/file`, C15) through which
+the same staff member lists their whole HR folder and opens its direct PDF/JPEG/PNG files. The read side is clauses
+C1-C4, C9, C14 and C15; the write side is C5-C8 and C10-C13.
 
 `GET /api/hr/me/overview` (`hr_overview_models.py`, `hr_overview_logic.py`) returns this same
 card plus the member's payslips, bonuses, leave and attendance for the "My HR" page. It takes no
@@ -24,7 +26,7 @@ page can check the owner of the answer against the bearer it sent.
 Explicitly out, on purpose:
 - **Any HTTP write of card data other than C11's route and C13's document door.** No other POST, no other PATCH. The legacy
   `POST /employees` is untouched (its response no longer carries `profile`).
-- **Any other new route with a path or query parameter** (C11's, C13's and C14's are the exceptions).
+- **Any other new route with a path or query parameter** (C11's, C13's, C14's and C15's are the exceptions).
 - **Deleting profile data outside C11.** The import and `merge_card_on` without `clear` only add or
   overwrite. C11 removes a key only when the caller names it under `clear`, from a closed list.
 - **Documents outside C13.** C10 and C11 never write `profile.docs`, `profile.contract.file_id` or
@@ -510,6 +512,39 @@ sharing is never changed). The bytes of ONE of the caller's own papers, so a sta
 - *Display.* The own view ("Your papers") links a verified paper to this route in a new tab; the HR People view
   keeps its Drive link.
 
+**C15 The own-folder listing and read** (`GET /api/hr/me/folder` and `GET /api/hr/me/folder/{item_id}/file`,
+`routers/hr.py`, `hr_folder.py`, `ServiceAccountDriveService.list_folder_items`; owner decision 2026-12-03: staff see
+the WHOLE person folder, through kita, Drive sharing never changed). Read only; People (HR) keeps its Drive links.
+- *Whose.* No identity parameter: the member is the token's id, resolved as C1. A client session is 403 before any
+  read; no HR row is 404 (the supreme viewer has none: People is their view), a card failure a fixed 500, the
+  delegated client's construction a fixed 502. The file route's `item_id` must match `^[A-Za-z0-9_-]{10,200}$`, else a
+  fixed 422 before any read.
+- *Which folder, per request.* The member's ONE person folder (`find_folders_by_app_property(nz_hr_member, id, strict)`):
+  none is `404 no_folder` on the listing (`not_on_file` on the file route), more than one a `502 drive_unavailable`
+  (never a guess); then its four subfolders `01 Dokumen Pribadi`, `02 Kontrak`, `03 Slip Gaji`, `04 Lainnya` by exact
+  name (`find_folder`: an ambiguous or non-folder match is 502; a missing one is `present: false`). Nothing a client
+  sends names a folder.
+- *The listing.* Per subfolder the live children, at most 500 (more: the first 500 and `truncated: true`), read as id,
+  name, mimeType, size and a shortcut's targetMimeType. 200 `{team_member_id, sections: [{key: personal | contract |
+  payslips | other, title: the folder name, present, truncated, items: [{id, name, kind, openable}]}]}`, always the four
+  sections in that order. `kind` is pdf, image, spreadsheet, document, folder or other (a shortcut: its target's type).
+  `openable` is true only for a DIRECT file (not a shortcut, not a folder) that Drive types PDF/JPEG/PNG with a numeric
+  size <= 4 MB; `id` is the item's own Drive id and is present ONLY then, so a shortcut target's id never leaves the
+  server. Shortcuts (many are multi-person payroll files), sheets, Google Docs, Word, html and folders are list-only.
+  Names have control characters stripped and are capped at 200; payslips are name-descending (date-prefixed: newest
+  first), the others ascending (casefold).
+- *The file.* The item's metadata must say live (`trashed` exactly false) and a parent that is one of the four
+  subfolders just derived (else `404 not_on_file`, logged by code only; Drive 404/410 the same); a shortcut or folder is
+  `415 not_viewable`; then exactly C14's rules (`hr_documents.read_checked_file`, shared): PDF/JPEG/PNG with a numeric
+  size else 415, over 4 MB 413 before the download and again on the bytes, magic bytes equal to the type else 415, any
+  other Drive failure 502. Direct files are trusted by LOCATION: HR (or the C13 door) put them in this folder.
+  200: the bytes, `Content-Type` detected, `Content-Disposition: inline; filename="document.<ext>"` (never a name),
+  `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`. Refusals are C14's fixed `{detail: {code,
+  message}}` plus `no_folder`.
+- *Logs.* Exception class or refusal code only: never an id, a name or a byte.
+- *Display.* Mouth's own view (`own-hr-folder.tsx`, "Your HR folder") shows each section, links only openable items to
+  the file route in a new tab, and marks the rest "ask HR for a copy".
+
 ## Clause-to-test index
 
 Paths are under `backend/tests/` unless given.
@@ -530,3 +565,4 @@ Paths are under `backend/tests/` unless given.
 | C11 | `unit/app/routers/test_hr_people_card_edit.py` (authz matrix, 404, 422 matrix, no echo, fixed failures, keys-only log); `unit/app/routers/test_hr_people_whatsapp.py` (DAI-153: writer 200 + stored, non-writer 403, client row 404, invalid 422, masked read for writers only); `unit/app/routers/test_hr_capabilities.py::test_card_write_is_for_the_global_admins_only`; `unit/app/services/hr/test_hr_card_service.py::test_edit_card_*`, `::test_merge_card_on_passes_the_cleared_keys_*`; `tests/migrations/test_hr_card_edit_path.py` (real Postgres: set, clear, nested clear, docs untouched, create, serialisation, no value in logs, deactivated / monitoring / partner after the lookup, lock probe); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK); `unit/app/routers/test_hr_staff_card.py::test_post_employees_is_for_the_global_admins_only` |
 | C13 | `unit/app/services/hr/test_hr_documents.py` (fake Drive: the tagged person folder used where HR keeps it and never moved, the 01 / 02 subfolder found or created, a new folder in the entity folder or `_PT BELUM JELAS` and never a new entity folder, the tree lock only to create, title, appProperties, trash only a verified id the listing returns, no Drive call for an unverified one, compensation, commit unknown); `unit/app/routers/test_hr_people_documents.py` (authz incl. HR extra admin, scoped viewer and a global admin outside the writer set, 404, 422s, 4 MB edge, body cap before authz, parser holes, fixed 409 / 502); `unit/app/routers/test_hr_documents_projection.py` (every card response: closed six-key map, no stored value, no `docs` / `doc_proof` / `contract.file_id`); `unit/app/services/hr/test_hr_card_models.py`; `unit/scripts/test_import_staff_cards_worker.py` (`doc_keys_door_only`); `unit/app/routers/test_hr_people_card_edit.py` (C11 refuses the keys); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK: body not read before the 403, no slot value in an event); `tests/migrations/test_hr_document_door_path.py` (real Postgres with NO audit table: slot and proof in one UPDATE, per-slot proofs kept, `docs.contract` deleted, verified vs unverified previous, commit unknown and reconcile under the locks, an entity change after the folder step moving nothing, an upload whose person folder was re-tagged meanwhile trashed with 502 and its retry landing in the new folder (and, in `unit/app/services/hr/test_hr_documents.py`, the commit step reading the slot only when the upload folder is still the member's), a card PATCH waiting for the folder step, real googleapiclient with HttpMockSequence at DEBUG, import refusing the door keys, a NIK-like value absent from the card view); `unit/app/services/hr/test_tag_hr_person_folders.py` (the tagging job with a fake Drive and pool: the folder derived from verified papers, a pair checked before any write, `conflict` / `outside_root` / `not_folder` / `taken` / `shared` / `unknown_member`, an incomplete inventory writing nothing (`held`), a second run `busy`, the job lock first and each write after its member lock, a card or a target changed since the plan refused under the lock, a card with no target keeping every tag, the four-level bound, every tag lookup strict, the tag set before the untag, a cut run leaves two tags never zero, `verify_failed`, an idempotent rerun, refused arguments, the real client's PATCH carries only appProperties with a null to clear) |
 | C14 | `unit/app/routers/test_hr_me_documents_file.py` (each of the six slots streams inline with a slot-only filename and the three headers, keyed by the session id; client 403 and unknown slot 422 before any read; no HR row 404; an absent, unverified, non-string or other-slot value 404 with no Drive client and no Drive call; appProperties of another member or slot, missing or not a dict 404 and never downloaded; trashed true, absent or not a bool 404; html, msword, svg, octet-stream or no type 415 and never downloaded; bytes whose magic does not match the type 415, empty included; missing or malformed size 415; the 4 MB cap inclusive by metadata and enforced again on the bytes; Drive 404/410 at metadata or download 404; any other Drive failure, the client's construction included, a fixed 502 whose log carries the class only; no refusal or log carries the file id; `get_file_metadata` asks for appProperties only when told); mouth `app/(workspace)/hr/__tests__/me.page.test.tsx` (the own view links the C14 route, never Drive) |
+| C15 | `unit/app/routers/test_hr_me_folder.py` (four sections in order with exact titles, keyed by the session id and a strict person lookup; a missing subfolder `present: false`; openable only for a direct PDF/JPEG/PNG with a numeric size within 4 MB, shortcuts, folders, sheets, Word and html list-only with no id and no target id anywhere; ordering, name cleaning and cap, truncation at 500; client 403 and bad `item_id` 422 before any read; no HR row 404, card failure 500; no person folder 404 `no_folder` (`not_on_file` on the file route); two person folders or an ambiguous subfolder 502; an item whose parent is not one of the four subfolders (another folder, the person folder, a subfolder id, no or non-list parents) 404 and never downloaded; shortcut or folder 415; trashed or unknown state 404; Drive 404/410 404; html, Word, xlsx 415; magic mismatch 415; the 4 MB cap inclusive and enforced twice; headers exact; any Drive failure a fixed 502 whose log carries the class only; no id or name in any app log; `list_folder_items` pagination, fields, limit and truncation); `unit/app/services/hr/test_hr_documents.py` and `test_hr_me_documents_file.py` (C14's tail shared, unchanged); mouth `app/(workspace)/hr/__tests__/own-hr-folder.test.tsx` (identity binding drops a foreign answer, links only openable items to the route, no Drive URL, no_folder text, show all) |
