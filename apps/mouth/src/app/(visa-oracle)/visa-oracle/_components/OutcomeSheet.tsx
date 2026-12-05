@@ -245,6 +245,10 @@ function buildShareSummary(
         timing,
       ].filter((part): part is string => part !== null);
       lines.push(parts.length > 0 ? `${name}: ${parts.join(" · ")}` : name);
+      const extension = candidate.notes?.find(
+        (note) => note.code === "D12_VISIT_EXTENSION",
+      );
+      if (extension) lines.push(localized(extension.message, language));
     }
   }
   const reasons =

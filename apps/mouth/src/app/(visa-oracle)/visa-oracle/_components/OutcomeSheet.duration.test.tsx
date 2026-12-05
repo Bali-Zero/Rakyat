@@ -219,6 +219,25 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
     },
   );
 
+  it("keeps the D12 approval condition in a copied decision summary", async () => {
+    const summary = await copiedSummary({
+      product_code: "D12",
+      stay_policy: {
+        stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+        extension: {
+          status: "VERIFIED",
+          reason_code: null,
+          allowed: true,
+          maximum_extensions: 1,
+          days_per_extension: 180,
+        },
+      },
+    });
+    expect(summary).toMatch(
+      /If Immigration approves one extension.*360 consecutive days/,
+    );
+  });
+
   it("reads in Indonesian", () => {
     const text = priceText(
       {

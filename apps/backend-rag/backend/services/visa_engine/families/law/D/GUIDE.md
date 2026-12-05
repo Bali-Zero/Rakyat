@@ -35,7 +35,7 @@ The D12 card preserves both official passages on duration. The December 5, 2026 
 | D1/D2 conditional sponsor | `sponsor_required.verbatim`: no sponsor, except nationals in the linked list. Not asked: agency-sponsor ruling.           |
 | D3/D7/D14/D17 sponsor     | `sponsor_required`: `Anda membutuhkan penjamin/sponsor`. Not asked: agency-sponsor ruling.                                |
 | D12 sponsor               | `sponsor_required`: `Anda tidak membutuhkan penjamin/sponsor`.                                                            |
-| Stay / extension          | `stay_days`, `extendable`, `total_max_verbatim`. D12's two inconsistent passages stay quoted; the 180-day ruling decides. |
+| Stay / extension          | `stay_days`, `extendable`, `total_max_verbatim`. D12's two passages stay quoted. The December 5 ruling permits one approved extension of up to 180 days. |
 
 Documents remain the complete `requirements_verbatim` checklist, including passport, funds, photograph, CV and itinerary where stated, application/sponsor/relationship support, and these special requirements: D1/D2 institutional correspondence **or** Indonesian spouse/parent family support; D3 medical-purpose statement; D7 event invitation **or** impresariat request and performer agreement for music/support roles; D12 institutional correspondence; D14 location/filming authorisation; D17 organiser invitation. Non-national-document holders retain the return-entry-permission and onward-ticket conditions and crew exception. No document possession becomes a question.
 
