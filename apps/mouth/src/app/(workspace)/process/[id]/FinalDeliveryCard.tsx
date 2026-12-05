@@ -609,9 +609,14 @@ function StaffDeliveryCard({
                       )}
                       {slot.key === data.bonus_slot &&
                         data.bonus_event &&
-                        !["ineligible", "forfeited", "no_bonus"].includes(
-                          data.bonus_status ?? "",
-                        ) && <p className={styles.saved}>Bonus recorded</p>}
+                        ![
+                          "ineligible",
+                          "forfeited",
+                          "no_bonus",
+                          "settled",
+                        ].includes(data.bonus_status ?? "") && (
+                          <p className={styles.saved}>Bonus recorded</p>
+                        )}
                       {slot.key === data.bonus_slot && slot.issued_on && (
                         <p className={styles.hint}>
                           Issued{" "}
@@ -765,6 +770,11 @@ function StaffDeliveryCard({
           {data.bonus_status === "forfeited" && (
             <p className={styles.hint}>
               No bonus: the client paid less than the service price.
+            </p>
+          )}
+          {data.bonus_status === "settled" && (
+            <p className={styles.hint}>
+              No bonus here: a manual bonus already paid this work.
             </p>
           )}
           {writable && !practice.family_member_id && (

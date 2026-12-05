@@ -72,17 +72,26 @@ def employee_lateral_sql(email_sql: str) -> str:
 
 
 async def get_delivery_bonus(conn: asyncpg.Connection, practice_id: int) -> dict | None:
+    """The practice's receipt and its bonus status; None when it has neither a receipt nor a settlement.
+
+    A settled practice (hr_practice_bonus_settlements, migration 459: a manual bonus already paid its work)
+    reads 'settled', before its receipt too (event_kind None); its receipt records 0 and books nothing.
+    """
     row = await conn.fetchrow(
         """
         SELECT e.event_kind, e.earned_at, e.recorded_at, e.evidence_issued_on, e.awarded_at, e.amount_idr,
-               COALESCE(b.status, CASE WHEN e.payroll_ineligible THEN 'ineligible'
+               COALESCE(b.status, CASE WHEN s.practice_id IS NOT NULL THEN 'settled'
+                                      WHEN e.payroll_ineligible THEN 'ineligible'
                                       WHEN e.forfeited THEN 'forfeited'
                                       WHEN e.amount_idr = 0 THEN 'no_bonus'
                                       WHEN e.employee_id IS NULL THEN 'awaiting_employee'
                                       WHEN e.amount_idr IS NULL THEN 'awaiting_rate'
                                       ELSE 'payroll_locked' END) AS status
-        FROM hr_delivery_bonus_events e LEFT JOIN hr_bonus_ledger b ON b.id = e.ledger_id
-        WHERE e.practice_id = $1
+        FROM (SELECT $1::int AS practice_id) q
+        LEFT JOIN hr_delivery_bonus_events e ON e.practice_id = q.practice_id
+        LEFT JOIN hr_bonus_ledger b ON b.id = e.ledger_id
+        LEFT JOIN hr_practice_bonus_settlements s ON s.practice_id = q.practice_id
+        WHERE e.practice_id IS NOT NULL OR s.practice_id IS NOT NULL
         """,
         practice_id,
     )
@@ -133,7 +142,7 @@ async def record_delivery_bonus(
     that is earlier than now (it dates the receipt, its bonus month and its rate; recorded_at stays now).
     """
     previous = await get_delivery_bonus(conn, practice_id)
-    if previous:
+    if previous and previous["event_kind"] is not None:
         return previous
     recorded = datetime.now(WITA)
     earned = earned_at or recorded
@@ -157,20 +166,24 @@ async def record_delivery_bonus(
                CASE WHEN old.id IS NOT NULL THEN old.bonus_rate_id WHEN NOT employee.ineligible THEN rate.id END,
                CASE WHEN old.id IS NOT NULL THEN old.amount_idr
                     WHEN employee.ineligible THEN NULL
+                    WHEN settled.practice_id IS NOT NULL THEN 0
                     WHEN rate.forfeit_below_idr IS NULL OR paid.below IS FALSE THEN rate.amount_idr END,
                old.id, $9, $8, CASE WHEN old.id IS NULL THEN employee.member_id END,
                old.id IS NULL AND employee.ineligible,
-               old.id IS NULL AND NOT employee.ineligible AND COALESCE(paid.below, FALSE)
+               old.id IS NULL AND NOT employee.ineligible AND settled.practice_id IS NULL
+                   AND COALESCE(paid.below, FALSE)
         FROM (SELECT 1) seed
         LEFT JOIN LATERAL (
             SELECT id, employee_id, awarded_at, bonus_rate_id, amount_idr FROM hr_bonus_ledger
              WHERE practice_id = $1 ORDER BY id LIMIT 1
         ) old ON TRUE
-        {employee_lateral_sql('$3::text')}
+        {employee_lateral_sql("$3::text")}
         LEFT JOIN hr_bonus_rates rate ON rate.practice_type_code = $2 AND rate.is_active
             AND rate.effective_from <= $7 AND (rate.effective_to IS NULL OR rate.effective_to >= $7)
         -- A visa extension paid below its price forfeits the bonus; unknown payment goes to HR.
         LEFT JOIN LATERAL (SELECT hr_practice_paid_below($1, rate.forfeit_below_idr) AS below) paid ON TRUE
+        -- A manual bonus already paid this practice's work (migration 459): the receipt records 0, never a ledger row.
+        LEFT JOIN hr_practice_bonus_settlements settled ON settled.practice_id = $1
         ON CONFLICT (practice_id) DO NOTHING RETURNING *
         """,
         practice_id,
@@ -210,13 +223,17 @@ async def resolve_delivery_bonus(
     """Record HR's valuation for the original beneficiary. The caller owns a transaction."""
 
     event = await conn.fetchrow(
-        "SELECT * FROM hr_delivery_bonus_events WHERE practice_id=$1 FOR UPDATE",
+        """SELECT e.*, EXISTS (SELECT 1 FROM hr_practice_bonus_settlements s WHERE s.practice_id = e.practice_id)
+                  AS settled
+           FROM hr_delivery_bonus_events e WHERE e.practice_id=$1 FOR UPDATE OF e""",
         practice_id,
     )
     if not event:
         raise LookupError("Delivery bonus not found")
     if event["ledger_id"] is not None:
         return await get_delivery_bonus(conn, practice_id)
+    if event.get("settled"):
+        raise ValueError("A manual bonus already paid this practice's bonus")
     if event["payroll_ineligible"]:
         raise ValueError("The original assignee was outside payroll at delivery")
     if event["forfeited"]:
@@ -363,21 +380,24 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
     recent = await conn.fetch(
         """SELECT e.practice_id, COALESCE(pt.name,e.service_code) AS service,
                   e.event_kind, e.earned_at, e.awarded_at, e.amount_idr,
-                  COALESCE(b.status, CASE WHEN e.forfeited THEN 'forfeited'
+                  COALESCE(b.status, CASE WHEN s.practice_id IS NOT NULL THEN 'settled'
+                                         WHEN e.forfeited THEN 'forfeited'
                                          WHEN e.amount_idr = 0 THEN 'no_bonus'
                                          WHEN e.amount_idr IS NULL THEN 'awaiting_rate'
                                          ELSE 'payroll_locked' END) AS status
            FROM hr_delivery_bonus_events e LEFT JOIN hr_bonus_ledger b ON b.id=e.ledger_id
+           LEFT JOIN hr_practice_bonus_settlements s ON s.practice_id=e.practice_id
            LEFT JOIN practice_types pt ON pt.code=e.service_code
            WHERE e.employee_id=$1 ORDER BY e.recorded_at DESC, e.practice_id DESC LIMIT 5""",
         emp_id,
     )
     next_case = await conn.fetchrow(
         """SELECT p.id AS practice_id, pt.name AS service, rate.amount_idr,
-                  event.practice_id IS NOT NULL AS already_earned,
+                  event.practice_id IS NOT NULL AS already_earned, s.practice_id IS NOT NULL AS settled,
                   COALESCE(hr_practice_paid_below(p.id, rate.forfeit_below_idr), FALSE) AS forfeits
            FROM practices p JOIN practice_types pt ON pt.id=p.practice_type_id
            LEFT JOIN hr_delivery_bonus_events event ON event.practice_id=p.id
+           LEFT JOIN hr_practice_bonus_settlements s ON s.practice_id=p.id
            LEFT JOIN hr_bonus_rates rate ON rate.practice_type_code=pt.code AND rate.is_active
                 AND rate.effective_from<=$2 AND (rate.effective_to IS NULL OR rate.effective_to>=$2)
            WHERE lower(trim(p.assigned_to))=lower(trim($1)) AND p.status='on_process'

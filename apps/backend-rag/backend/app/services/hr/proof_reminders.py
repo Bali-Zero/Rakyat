@@ -82,8 +82,9 @@ async def reminder_practices(
     conn: asyncpg.Connection, month: date, on_date: date, employee_id: int | None = None
 ) -> list[asyncpg.Record]:
     """R6 (r2): practices that can still earn by a proof upload. SQL narrows (state, month, no receipt or
-    ledger row, bonus rate > 0 and not forfeit-bound, assignee); the delivery helpers decide the rest (the
-    upload gate or the legacy cohort, no proof held). employee_id NULL in a row = unresolved, skipped."""
+    ledger row, not settled by a manual bonus (459), bonus rate > 0 and not forfeit-bound, assignee); the
+    delivery helpers decide the rest (the upload gate or the legacy cohort, no proof held). employee_id NULL in a
+    row = unresolved, skipped."""
     from backend.services.crm.delivery_proof_sweep import _OPEN_STATES, _has_proof
     from backend.services.crm.practice_delivery import legacy_cohort
     from backend.services.crm.practice_state_machine import normalize_state
@@ -101,6 +102,7 @@ async def reminder_practices(
         WHERE p.status = ANY($4::text[]) AND p.created_at < $1
           AND NOT EXISTS (SELECT 1 FROM hr_delivery_bonus_events ev WHERE ev.practice_id = p.id)
           AND NOT EXISTS (SELECT 1 FROM hr_bonus_ledger l WHERE l.practice_id = p.id)
+          AND NOT EXISTS (SELECT 1 FROM hr_practice_bonus_settlements s WHERE s.practice_id = p.id)
           AND EXISTS (SELECT 1 FROM hr_bonus_rates r WHERE r.practice_type_code = pt.code AND r.is_active
                       AND r.amount_idr > 0 AND r.effective_from <= $2
                       AND (r.effective_to IS NULL OR r.effective_to >= $2)
