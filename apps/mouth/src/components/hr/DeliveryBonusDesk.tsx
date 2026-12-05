@@ -122,6 +122,7 @@ const statusNames: Record<string, string> = {
   payroll_locked: "Month closed · HR review",
   forfeited: "No bonus · paid below price",
   no_bonus: "No bonus for this service",
+  settled: "Paid by a manual bonus",
   reversed: "Reversed",
   rejected: "Rejected",
 };
@@ -796,8 +797,11 @@ function RecentBonus({ row }: { row: Earned }) {
       : row.event_kind === "kitas_imk_uploaded"
         ? "Renewed IMK uploaded"
         : "Delivered";
-  // A receipt that carries no bonus or was forfeited never reaches a payroll.
-  const noPayroll = row.status === "no_bonus" || row.status === "forfeited";
+  // A receipt that carries no bonus, was forfeited or a manual bonus paid never reaches a payroll.
+  const noPayroll =
+    row.status === "no_bonus" ||
+    row.status === "forfeited" ||
+    row.status === "settled";
   return (
     <div className={styles.entry}>
       <time className={styles.dateStamp} dateTime={row.earned_at}>
