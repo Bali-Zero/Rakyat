@@ -121,6 +121,7 @@ _NOT_A_FOLDER_NAME = [
     "2026 12 05",
     "2026/12/05",
     "2026-12-05'",
+    "2026-12-05" + chr(92),
     "2026-12-05\n",
     "",
     "a" * 129,
@@ -135,7 +136,7 @@ def test_a_folder_name_outside_the_rule_is_refused_before_any_request(monkeypatc
         mod._drive_find_or_create_folder("tok", PARENT_ID, bad)
 
 
-@pytest.mark.parametrize("name", ["2026-12-05", "Day_1", "a", "a" * 128])
+@pytest.mark.parametrize("name", ["2026-12-05", "2029-09-19", "Day_1", "AZaz09_-", "a", "a" * 128])
 def test_a_folder_name_inside_the_rule_is_searched_under_its_parent(monkeypatch, name):
     asked = []
 
@@ -163,7 +164,9 @@ def test_the_bootstrap_refuses_a_folder_name_outside_the_rule(bad):
 
 
 def test_the_bootstrap_accepts_its_own_folder_names_the_shortest_and_the_longest():
-    bootstrap._validate_folder_names((*bootstrap.FOLDER_NAMES, "Day_1", "a", "a" * 128))
+    bootstrap._validate_folder_names(
+        (*bootstrap.FOLDER_NAMES, "2029-09-19", "Day_1", "AZaz09_-", "a", "a" * 128)
+    )
 
 
 NB_ID = "01234567-89ab-cdef-0123-456789abcdef"
@@ -187,7 +190,9 @@ _NOT_A_NOTEBOOK_ID = [
     *(_resized(group, longer) for group in range(5) for longer in (True, False)),
     *(_starting(group, "g") for group in range(5)),
     *(_starting(group, "A") for group in range(5)),
+    *(_starting(group, "-") for group in range(5)),
     *(NB_ID[:i] + NB_ID[i + 1 :] for i in _DASHES),
+    *(NB_ID[:i] + "_" + NB_ID[i + 1 :] for i in _DASHES),
     NB_ID.upper(),
     NB_ID.replace("-", ""),
     "../" + NB_ID,
@@ -206,7 +211,9 @@ def test_a_notebook_id_that_is_not_a_lowercase_uuid_starts_no_subprocess(monkeyp
         mod._nlm_get_source_content(bad, NB_ID)
 
 
-@pytest.mark.parametrize("good", ["0123abcd", "a" * 64, "ABCDEF01-23", NB_ID])
+@pytest.mark.parametrize(
+    "good", ["0123abcd", "a" * 64, "ABCDEF01-23", "9fF0aA-9", "f9999999", "F9999999", NB_ID]
+)
 def test_a_source_id_inside_the_rule_is_the_one_id_the_cli_gets(monkeypatch, good):
     asked = []
 
@@ -245,3 +252,76 @@ def test_a_source_id_outside_the_rule_starts_no_subprocess(monkeypatch, bad):
     monkeypatch.setattr(mod, "_nlm_call", _no_subprocess)
     with pytest.raises(mod.BackupError, match="SOURCE_ID_RE"):
         mod._nlm_get_source_content(NB_ID, bad)
+
+
+_NOTEBOOK_IDS = [NB_ID, *("-".join(char * n for n in (8, 4, 4, 4, 12)) for char in "09af")]
+
+
+@pytest.mark.parametrize("bad", _NOT_A_NOTEBOOK_ID)
+def test_a_notebook_listed_with_a_malformed_id_is_reported_and_starts_no_subprocess(
+    monkeypatch, bad
+):
+    """The notebook id is an argument of `nlm notebook describe` and of
+    `nlm source list`: this is the check in front of both."""
+    monkeypatch.setattr(mod, "_nlm_call", _no_subprocess)
+
+    result = mod.backup_one_notebook({"id": bad, "title": "t"}, "tok", PARENT_ID, apply=False)
+
+    assert result["upload_status"] == "error"
+    assert result["error"] == "invalid nb_id format"
+
+
+@pytest.mark.parametrize("good", _NOTEBOOK_IDS)
+def test_a_wellformed_notebook_id_is_the_id_both_cli_calls_get(monkeypatch, good):
+    asked = []
+
+    def nlm_call(args, *rest, **kwargs):
+        asked.append(args)
+        return "[]" if args[:2] == ["source", "list"] else "{}"
+
+    monkeypatch.setattr(mod, "_nlm_call", nlm_call)
+
+    result = mod.backup_one_notebook({"id": good, "title": "t"}, "tok", PARENT_ID, apply=False)
+
+    assert asked == [["notebook", "describe", good, "--json"], ["source", "list", good, "--json"]]
+    assert result["upload_status"] == "skipped-dry-run"
+    assert result["error"] is None
+
+
+def test_a_source_listed_with_a_malformed_id_is_recorded_and_not_asked_for(monkeypatch):
+    asked = []
+    uploaded = []
+
+    def nlm_call(args, *rest, **kwargs):
+        asked.append(args)
+        if args[:2] == ["source", "list"]:
+            return json.dumps([{"id": "--help"}, {"id": "0123abcd"}])
+        return '{"content": "x"}'
+
+    def upload(token, folder_id, name, payload):
+        uploaded.append((folder_id, name, payload["sources"]))
+        return FILE_ID
+
+    monkeypatch.setattr(mod, "_nlm_call", nlm_call)
+    monkeypatch.setattr(mod, "_drive_upload_json", upload)
+    monkeypatch.setattr(mod, "PER_SOURCE_SLEEP_S", 0)
+
+    result = mod.backup_one_notebook({"id": NB_ID, "title": "t"}, "tok", PARENT_ID, apply=True)
+
+    assert asked == [
+        ["notebook", "describe", NB_ID, "--json"],
+        ["source", "list", NB_ID, "--json"],
+        ["source", "content", "0123abcd", "--json"],
+    ]
+    assert uploaded == [
+        (
+            PARENT_ID,
+            f"{NB_ID}.json",
+            [
+                {"meta": {"id": "--help"}, "content": {"_error": "invalid source id '--help'"}},
+                {"meta": {"id": "0123abcd"}, "content": {"content": "x"}},
+            ],
+        )
+    ]
+    assert result["upload_status"] == "applied"
+    assert result["source_count"] == 2

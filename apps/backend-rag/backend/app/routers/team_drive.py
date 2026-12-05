@@ -388,8 +388,9 @@ async def list_files(
     - If `q` is provided, it is passed to Drive as a search expression; a
       listing that carries `q` is not widened to Shared Drives
     - `folder_id` and `q` together are refused (400)
-    - Otherwise, lists what Drive answers with no folder and no query: every
-      item the Drive account sees that is not trashed, not only the root
+    - Otherwise, lists what Drive answers with no folder and no query: a page
+      of the items that are not trashed, not only the root; this listing is
+      not widened to Shared Drives either
     """
     if folder_id and q:
         # A listing that carries `q` is never widened to Shared Drives

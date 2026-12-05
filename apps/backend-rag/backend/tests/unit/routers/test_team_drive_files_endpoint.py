@@ -205,3 +205,26 @@ async def test_list_files_endpoint_lists_a_folder_when_q_is_omitted() -> None:
     assert drive.received_kwargs is not None
     assert drive.received_kwargs["folder_id"] == "FOLDER_123"
     assert drive.received_kwargs["q"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_files_endpoint_refuses_q_with_a_folder_id_of_spaces() -> None:
+    """A `folder_id` of spaces is not an empty one: with a `q` it is the pair
+    the route refuses."""
+    from fastapi import HTTPException
+
+    drive = RealSignatureDrive()
+
+    with pytest.raises(HTTPException) as refused:
+        await list_files(
+            current_user={"email": "team-member", "role": "member"},
+            drive=drive,
+            pool=AsyncMock(),
+            folder_id="   ",
+            page_size=50,
+            page_token=None,
+            q="report",
+        )
+
+    assert refused.value.status_code == 400
+    assert drive.received_kwargs is None
