@@ -6,7 +6,8 @@ import {
   stepPath,
   summarizeBonuses,
 } from "./bonus-hero";
-import type { BonusRow } from "./bonus-months";
+import { groupBonusMonths, type BonusRow } from "./bonus-months";
+import { bonusMonthLabel } from "./bonus-run-format";
 
 // Thursday 4 Dec 2026, 11:00 WITA. Synthetic rows only.
 const NOW = Date.UTC(2026, 11, 4, 3, 0);
@@ -166,6 +167,29 @@ describe("diffBonus", () => {
     });
     expect(diffBonus(small, base)).toMatchObject({ delta: -5_000, tag: null });
     expect(diffBonus(base, base)).toBeNull();
+  });
+});
+
+describe("a January view", () => {
+  it("shows last December with its waiting amount, not a year-less month", () => {
+    const jan = Date.UTC(2027, 0, 3, 3, 0); // 3 Jan 2027, 11:00 WITA
+    const s = summarizeBonuses(
+      [
+        row(1, "2026-12-10T04:00:00Z", 200_000, "approved"),
+        row(2, "2026-12-11T04:00:00Z", 50_000, "pending"),
+        row(3, "2027-01-02T04:00:00Z", 30_000),
+      ],
+      jan,
+    );
+    expect([s.month, s.year, s.total]).toEqual(["January", 2027, 30_000]);
+    expect(s.previous).toEqual({
+      paid: false,
+      line: "December · Rp 250.000 · awaiting the run, Rp 50.000 in review",
+    });
+    expect(
+      groupBonusMonths([row(4, "2026-12-10T04:00:00Z", 1)])[0].monthIso,
+    ).toBe("2026-12-01");
+    expect(bonusMonthLabel("2026-12-01")).toBe("December 2026");
   });
 });
 

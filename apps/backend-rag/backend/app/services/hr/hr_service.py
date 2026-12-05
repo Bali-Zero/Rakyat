@@ -2146,11 +2146,27 @@ class HRService:
 
     # ─── MY OVERVIEW (GET /api/hr/me/overview) ───────────────────────
 
+    # Every row of the current WITA year ($2), plus every row (all statuses, so the month block's
+    # totals stay right) of any WITA month of the PREVIOUS year that still holds a pending or approved
+    # row: on 1 January last December's bonuses are still owed (paid by the December run in early
+    # January) and must not vanish. bonus_totals still counts the current month / year only.
     _MY_BONUSES_SQL = """
         SELECT id, practice_type_code, awarded_at, status, amount_idr
         FROM hr_bonus_ledger
         WHERE employee_id = $1
-          AND EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2
+          AND (
+            EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2
+            OR (
+              EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2 - 1
+              AND date_trunc('month', awarded_at AT TIME ZONE 'Asia/Makassar') IN (
+                SELECT date_trunc('month', o.awarded_at AT TIME ZONE 'Asia/Makassar')
+                FROM hr_bonus_ledger o
+                WHERE o.employee_id = $1
+                  AND o.status IN ('pending', 'approved')
+                  AND EXTRACT(YEAR FROM (o.awarded_at AT TIME ZONE 'Asia/Makassar')) = $2 - 1
+              )
+            )
+          )
         ORDER BY awarded_at DESC
     """
 
