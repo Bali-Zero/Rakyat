@@ -51,7 +51,7 @@ import {
   ReconciliationMore,
   type CentreView,
 } from "./ReconciliationViews";
-import { TransferList } from "./TransferList";
+import { GROUP_TITLES, TransferList } from "./TransferList";
 import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
 import { useWriteLock } from "./useWriteLock";
@@ -263,7 +263,6 @@ export function ReconciliationInbox({
   }
   const rows = SITUATIONS.flatMap((situation) => groups[situation]);
   const readyCount = groups.confirm.length + groups.link.length;
-  const choiceCount = groups.choose.length + groups.nomatch.length;
 
   let activeTab: ReconciliationTab | null = rows.length ? "todo" : null;
   if (selectedTab === "done" && !unavailable) activeTab = "done";
@@ -698,9 +697,14 @@ export function ReconciliationInbox({
           data-testid="cc-todo-summary"
           className="my-2 text-sm text-[var(--cc-tx-2)]"
         >
+          {/* The list's own group headings, with their counts: on a phone the list scrolls inside
+              its box, so this line is where all three groups are seen at once. */}
           {[
-            readyCount > 0 && `Ready to confirm ${readyCount}`,
-            choiceCount > 0 && `Needs your choice ${choiceCount}`,
+            readyCount > 0 && `${GROUP_TITLES.ready} (${readyCount})`,
+            groups.choose.length > 0 &&
+              `${GROUP_TITLES.choose} (${groups.choose.length})`,
+            groups.nomatch.length > 0 &&
+              `${GROUP_TITLES.nomatch} (${groups.nomatch.length})`,
           ]
             .filter(Boolean)
             .join(" · ")}

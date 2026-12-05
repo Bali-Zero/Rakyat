@@ -140,7 +140,7 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.queryByTestId("cc-todo-summary")).toBeNull();
     fireEvent.click(screen.getByTestId("cc-tab-todo"));
     expect(screen.getByTestId("inbox-row-8")).toHaveAttribute("aria-current", "true");
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Pick the invoice \(2\)$/);
   });
 
   it("keeps the transfer that opened by itself when an undo in Done today brings back an earlier row", async () => {
@@ -394,11 +394,11 @@ describe("the agent's tab on the accounting page", () => {
       period === OCTOBER_PERIOD ? [red] : [green, red],
     );
     const { again } = renderInbox(SINCE_NOVEMBER);
-    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 1$/);
+    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(1\) · Look for the invoice \(1\)$/);
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(screen.queryByTestId("inbox-row-1")).toBeNull());
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^1$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 1$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Look for the invoice \(1\)$/);
   });
 
   it("a period change refetches the channel and the list with the period", async () => {
