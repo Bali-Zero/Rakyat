@@ -575,7 +575,7 @@ async def read_own_document(
         raise HRDocError(HRDocCode.NOT_ON_FILE)
     mime = meta.get("mimeType")
     size = meta.get("size")
-    if mime not in DOC_MIMES or not (isinstance(size, str) and size.isdigit()):
+    if mime not in DOC_MIMES or not (isinstance(size, str) and size.isascii() and size.isdigit()):
         raise HRDocError(HRDocCode.NOT_VIEWABLE)
     if int(size) > MAX_BYTES:
         raise HRDocError(HRDocCode.TOO_LARGE)

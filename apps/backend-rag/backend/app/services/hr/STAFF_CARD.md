@@ -517,12 +517,13 @@ sharing is never changed). The bytes of ONE of the caller's own papers, so a sta
   with a numeric size (else `415 not_viewable`), and fit 4 MB (else `413 too_large`, before the download). After
   the download the bytes must fit 4 MB again and their MAGIC BYTES must give the same type (else 413 / 415). A
   file gone from Drive (404/410) is `404 not_on_file`; any other Drive failure, the client's construction
-  included, is `502 drive_unavailable`. Refusals are `{"detail": {"code", "message"}}` with fixed text.
+  and a download that is not bytes included, is `502 drive_unavailable`. Refusals are `{"detail": {"code", "message"}}` with fixed text.
 - *The answer.* 200 with the bytes, `Content-Type` = the detected type, `Content-Disposition: inline;
   filename="<slot>.<ext>"` (never the person's name), `Cache-Control: private, no-store` and
   `X-Content-Type-Options: nosniff`. Nothing is served inline that is not PDF/JPEG/PNG: an HTML or Word file in
   a slot stays unopenable here (stored-XSS guard on kita's origin). The 4 MB cap is the door's own and sits under
-  the ~4.5 MB body limit of kita's catch-all proxy, which returns the bytes unchanged.
+  the ~4.5 MB body limit of kita's catch-all proxy, which returns the bytes unchanged (it replaces
+  `Cache-Control` with its own `no-store, no-transform`).
 - *Logs.* Exception class or refusal code only: never the file id, a name or a byte.
 - *Display.* The own view ("Your papers") links a verified paper to this route in a new tab; the HR People view
   keeps its Drive link.

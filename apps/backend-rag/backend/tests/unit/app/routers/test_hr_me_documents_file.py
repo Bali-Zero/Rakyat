@@ -266,7 +266,7 @@ def test_bytes_that_do_not_match_the_declared_type_are_415(call, data, mime):
     assert res.status_code == 415 and _code(res) == "not_viewable"
 
 
-@pytest.mark.parametrize("size", [None, ..., "", "12a", -1, 12])
+@pytest.mark.parametrize("size", [None, ..., "", "12a", "\u00b2", "\u0661\u0662", -1, 12])
 def test_a_missing_or_malformed_size_is_415_and_not_downloaded(call, size):
     drive = FakeDrive(size=size)
     res, *_ = call(drive=drive)
@@ -312,6 +312,20 @@ def test_a_drive_failure_is_a_fixed_502_and_logs_the_class_only(call, where, cap
     assert res.status_code == 502 and _code(res) == "drive_unavailable"
     assert FILE not in caplog.text and "secret-ish" not in caplog.text
     assert FILE not in res.text
+
+
+def test_metadata_that_is_not_an_object_is_404_and_not_downloaded(call):
+    drive = FakeDrive()
+    drive.get_file_metadata = AsyncMock(return_value=["not", "a", "dict"])
+    res, *_ = call(drive=drive)
+    assert res.status_code == 404 and _code(res) == "not_on_file"
+
+
+def test_a_bytearray_download_is_served(call):
+    drive = FakeDrive()
+    drive.download_file_content = AsyncMock(return_value=bytearray(PDF))
+    res, *_ = call(drive=drive)
+    assert res.status_code == 200 and res.content == PDF
 
 
 def test_a_non_bytes_download_is_502(call):
