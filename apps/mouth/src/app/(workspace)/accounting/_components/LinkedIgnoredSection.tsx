@@ -7,7 +7,7 @@
  * (no form). The row then leaves and a line says so.
  *
  * The list is newest first by the bank's date, and one box finds a row by a word of the bank
- * line or of the reason, by its amount or by its date.
+ * line or of the reason, by its amount or by its date, each in the ways she may write it.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -38,18 +38,52 @@ const newestFirst = (a: BankTransaction, b: BankTransaction) =>
 
 const dots = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
+const amountDigits = (r: BankTransaction) =>
+  String(Math.round(Math.abs(Number(r.amount_idr))));
+
+/** The month in full, as she may type it in English or in Indonesian. */
+const MONTH_NAMES = [
+  "january januari",
+  "february februari",
+  "march maret",
+  "april",
+  "may mei",
+  "june juni",
+  "july juli",
+  "august agustus",
+  "september",
+  "october oktober",
+  "november",
+  "december desember",
+];
+
+/** The bank's date in the other ways she may type it: the month in full, day/month/year. */
+function dateWords(value: string | null | undefined): string {
+  const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
+  if (!found) return "";
+  const [, year, month, day] = found;
+  return [
+    MONTH_NAMES[Number(month) - 1] ?? "",
+    `${day}/${month}/${year}`,
+    `${Number(day)}/${Number(month)}/${year}`,
+    `${day}-${month}-${year}`,
+  ].join(" ");
+}
+
 /**
  * Everything she can type to find a row, in lower case: the bank line, the reason, the status
- * word, the date as the row shows it and as the bank writes it, the amount bare and with dots.
+ * word, the date as the row shows it, as the bank writes it and as people write it, the amount
+ * bare and with dots.
  */
 function searchText(r: BankTransaction): string {
-  const amount = String(Math.round(Math.abs(Number(r.amount_idr))));
+  const amount = amountDigits(r);
   return [
     r.description,
     r.ignore_note,
     STATUS_WORD(r),
     ccFull(r.txn_date),
     r.txn_date,
+    dateWords(r.txn_date),
     amount,
     dots(amount),
   ]
@@ -58,16 +92,32 @@ function searchText(r: BankTransaction): string {
     .toLowerCase();
 }
 
-/** Every word typed must be in the row; "Rp" and a comma after an amount are not words. */
+/** "Rp" or "IDR" in front of an amount, or alone: never the start of another word. */
+const CURRENCY = /^(rp\.?|idr)(?=\d|$)/;
+const MONEY = /^\d[\d.,]*$/;
+/** "1,500,000.00", "1.500.000,00" and "1500000.00" in bare digits: two decimals off, separators out. */
+const bareAmount = (word: string) =>
+  word.replace(/[.,]\d{2}$/, "").replace(/[.,]/g, "");
+
+/**
+ * Every word typed must be in the row. An amount written as a bank file or another country
+ * writes it is read as its digits and looked for in the row's amount only.
+ */
 function matches(r: BankTransaction, typed: string): boolean {
   const words = typed
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(/^rp\.?/, "").replace(/[,;]+$/, ""))
+    .map((w) => w.replace(CURRENCY, "").replace(/[,;]+$/, ""))
     .filter(Boolean);
   if (words.length === 0) return true;
   const text = searchText(r);
-  return words.every((w) => text.includes(w));
+  const amount = amountDigits(r);
+  return words.every((w) => {
+    if (text.includes(w)) return true;
+    if (!MONEY.test(w)) return false;
+    const bare = bareAmount(w);
+    return bare.length >= 3 && amount.includes(bare);
+  });
 }
 
 export function LinkedIgnoredSection({
@@ -374,8 +424,10 @@ export function LinkedIgnoredSection({
                 <input
                   type="search"
                   data-testid="linked-find"
-                  className="mt-1 w-full rounded border p-2"
-                  placeholder="A word of the bank line, an amount or a date"
+                  // Not the "border" class: inside .cc-done that class is given the page's
+                  // hairline colour, which is no boundary for a field.
+                  className="mt-1 block h-10 w-full rounded-[10px] border-[1px] border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3"
+                  placeholder="A word, an amount or a date"
                   value={find}
                   maxLength={80}
                   onChange={(e) => setFind(e.target.value)}

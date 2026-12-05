@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { LinkedIgnoredSection } from "../_components/LinkedIgnoredSection";
@@ -52,13 +54,18 @@ function serve(rows: Row[]) {
 }
 
 async function openFold(extra: { exclusive?: (fn: () => Promise<unknown>) => Promise<unknown> } = {}) {
+  // as the page renders it: inside the Done card of the control centre
   render(
-    <LinkedIgnoredSection
-      version={0}
-      locked={false}
-      exclusive={extra.exclusive ?? vi.fn()}
-      onReopened={vi.fn()}
-    />,
+    <div className="cc-root">
+      <div className="cc-done">
+        <LinkedIgnoredSection
+          version={0}
+          locked={false}
+          exclusive={extra.exclusive ?? vi.fn()}
+          onReopened={vi.fn()}
+        />
+      </div>
+    </div>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
   await waitFor(() => expect(api.getBankTransactions).toHaveBeenCalledTimes(2));
@@ -79,8 +86,19 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
     serve([SATU, DUA, BUNGA, LAIN]);
     await openFold();
     await screen.findByText("TRF CONTOH SATU");
-    // 30 Nov twice (the later entry first), then 23 Nov, then 19 Nov
+    // 30 Nov twice, then 23 Nov, then 19 Nov
     expect(shownIds()).toEqual([3, 2, 9, 5]);
+  });
+
+  it("two rows of one day: the later entry first, whatever order the reads return", async () => {
+    // the linked read answers first, so without a rule of its own id 2 would stay before id 3
+    serve([
+      linked(2, "TRF CONTOH AWAL", "2026-11-30", 100000),
+      ignored(3, "TRF CONTOH AKHIR", "2026-11-30", 200000, "Bank fee given back"),
+    ]);
+    await openFold();
+    await screen.findByText("TRF CONTOH AWAL");
+    expect(shownIds()).toEqual([3, 2]);
   });
 
   it("says the date in words, and the year only when the list holds two years", async () => {
@@ -97,6 +115,10 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
     await openFold();
     expect(await screen.findByTestId("linked-row-3")).toHaveTextContent("Mon 30 Nov 2026 · Linked");
     expect(screen.getByTestId("linked-row-1")).toHaveTextContent("Tue 30 Dec 2025 · Linked");
+    // the year is the list's, not the shown rows': one year left on screen still says it
+    type("satu");
+    expect(shownIds()).toEqual([3]);
+    expect(screen.getByTestId("linked-row-3")).toHaveTextContent("Mon 30 Nov 2026 · Linked");
   });
 
   it("one box finds a row by a word, a reason, an amount, a date or its status", async () => {
@@ -119,6 +141,63 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
       ["linked", [3, 5]],
       ["contoh interest", []],
       ["   ", [3, 9, 5]],
+    ];
+    for (const [typed, ids] of cases) {
+      type(typed);
+      expect([typed, shownIds()]).toEqual([typed, ids]);
+    }
+  });
+
+  it("finds an amount as a bank file or another country writes it, and reads Rp and IDR only as money", async () => {
+    // a bank reference that holds the digits of SATU's amount, on a row of another amount
+    const REF = ignored(11, "TRF REF 9915000007", "2026-11-10", 40000, "Bank fee given back");
+    serve([SATU, DUA, BUNGA, REF]);
+    await openFold();
+    await screen.findByText("TRF CONTOH SATU");
+    const cases: [string, number[]][] = [
+      ["1500000.00", [3]],
+      ["1,500,000", [3]],
+      ["1,500,000.00", [3]],
+      ["1.500.000,00", [3]],
+      ["IDR 1.500.000", [3]],
+      ["Rp. 1,500,000.00", [3]],
+      // bare digits are looked for everywhere, a bank reference included; an amount written
+      // with separators or decimals is looked for in the amount only
+      ["idr1500000", [3, 11]],
+      ["1500000", [3, 11]],
+      ["750,000", [5]],
+      ["2,500.00", [9]],
+      // not an amount of the list
+      ["1,500,001", []],
+      // two decimals alone are not an amount to look for: "7" is in 750000
+      ["7.00", []],
+      // "rp" opens a word only before a number: this is not "contoh"
+      ["rpcontoh", []],
+      ["idrcontoh", []],
+    ];
+    for (const [typed, ids] of cases) {
+      type(typed);
+      expect([typed, shownIds()]).toEqual([typed, ids]);
+    }
+  });
+
+  it("finds a date as people write it: the month in full, day/month/year", async () => {
+    const OKT = linked(7, "TRF CONTOH OKT", "2026-10-05", 900000);
+    serve([SATU, OKT]);
+    await openFold();
+    await screen.findByText("TRF CONTOH SATU");
+    const cases: [string, number[]][] = [
+      ["November", [3]],
+      ["30 November", [3]],
+      ["october", [7]],
+      ["Oktober", [7]],
+      ["5 oktober 2026", [7]],
+      ["30/11", [3]],
+      ["30/11/2026", [3]],
+      ["05/10/2026", [7]],
+      ["5/10/2026", [7]],
+      ["30-11-2026", [3]],
+      ["desember", []],
     ];
     for (const [typed, ids] of cases) {
       type(typed);
@@ -170,5 +249,65 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
     await openFold();
     expect(await screen.findByText("Nothing linked or ignored yet.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Find a transfer")).toBeNull();
+  });
+});
+
+describe("LinkedIgnoredSection: the find box is drawn as a field", () => {
+  const css = readFileSync(
+    join(process.cwd(), "src/app/(workspace)/accounting/control-centre.css"),
+    "utf8",
+  );
+  // the rule that gives every ".border" inside the Done card the page's hairline colour
+  const hairline = /([^{}]+)\{\s*border-color:\s*var\(--cc-hair\);?\s*\}/.exec(css)?.[1].trim() ?? "";
+  const block = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    expect(at).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf("}", at));
+  };
+  const token = (within: string, name: string) =>
+    new RegExp(`${name}:\\s*([^;]+);`).exec(within)![1].trim();
+  /** A hex colour, or an rgba() laid over the colour under it. */
+  const rgb = (value: string, under: number[] = [255, 255, 255]): number[] => {
+    if (value.startsWith("#"))
+      return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+    const [r, g, b, a = 1] = value.match(/[\d.]+/g)!.map(Number);
+    return [r, g, b].map((c, i) => c * a + under[i] * (1 - a));
+  };
+  const luminance = (c: number[]) => {
+    const [r, g, b] = c.map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: number[], b: number[]) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it("its boundary is the control line, out of reach of the Done card's hairline rule", async () => {
+    serve([SATU, BUNGA]);
+    await openFold();
+    await screen.findByText("TRF CONTOH SATU");
+    const box = screen.getByLabelText("Find a transfer");
+    expect(hairline).toContain(".cc-done");
+    // the rule is live in this render: a row's card is under it
+    expect(screen.getByTestId("linked-row-3").matches(hairline)).toBe(true);
+    expect(box.matches(hairline)).toBe(false);
+    expect(box.classList.contains("border")).toBe(false);
+    expect(box.className).toContain("border-[1px]");
+    expect(box.className).toContain("border-[var(--cc-line-control)]");
+  });
+
+  it("the control line is a boundary against the card in both themes (3:1)", () => {
+    for (const selector of [".cc-root", '[data-theme="operative-dark"] .cc-root']) {
+      const tokens = block(selector);
+      const card = rgb(token(tokens, "--cc-card"));
+      const line = rgb(token(tokens, "--cc-line-control"), card);
+      const hair = rgb(token(tokens, "--cc-hair"), card);
+      expect([selector, contrast(line, card) >= 3]).toEqual([selector, true]);
+      // what the box had before: the hairline is not a boundary
+      expect([selector, contrast(hair, card) < 1.5]).toEqual([selector, true]);
+    }
   });
 });
