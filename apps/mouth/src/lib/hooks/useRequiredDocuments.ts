@@ -22,6 +22,8 @@ import {
   CardDocumentsResult,
   ReuseProposal,
   ReuseProposalsResult,
+  WaitingSlot,
+  WaitsForResult,
   SituationAnswerResult,
   SituationQuestion,
   SituationResult,
@@ -84,6 +86,33 @@ function parseReuseProposals(
 }
 
 const NO_PROPOSALS: ReuseProposal[] = [];
+
+function isWaitingSlot(entry: unknown): entry is WaitingSlot {
+  if (!isPlainObject(entry)) return false;
+  const positiveInteger = (value: unknown) =>
+    typeof value === "number" && Number.isInteger(value) && value > 0;
+  const nameOrNull = (value: unknown) =>
+    value === null || typeof value === "string";
+  return (
+    positiveInteger(entry.slot_id) &&
+    positiveInteger(entry.from_practice_id) &&
+    nameOrNull(entry.from_service) &&
+    nameOrNull(entry.from_person) &&
+    typeof entry.from_is_client === "boolean"
+  );
+}
+
+/** The waiting slots of a body, or none if any entry is invalid or a slot repeats. */
+function parseWaitingSlots(result: WaitsForResult | undefined): WaitingSlot[] {
+  if (result?.available !== true || !Array.isArray(result.slots)) return [];
+  if (!result.slots.every(isWaitingSlot)) return [];
+  return new Set(result.slots.map((s) => s.slot_id)).size ===
+    result.slots.length
+    ? result.slots
+    : [];
+}
+
+const NO_WAITS: WaitingSlot[] = [];
 
 /** What a writer says when it is called after the hook moved to another practice. */
 const PRACTICE_CHANGED = "The practice changed";
@@ -206,6 +235,12 @@ export function useRequiredDocuments(
     reuse !== null && reuse.practiceId === practiceId
       ? reuse.proposals
       : NO_PROPOSALS;
+  const [waits, setWaits] = useState<{
+    practiceId: number;
+    slots: WaitingSlot[];
+  } | null>(null);
+  const waitingSlots =
+    waits !== null && waits.practiceId === practiceId ? waits.slots : NO_WAITS;
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -213,12 +248,14 @@ export function useRequiredDocuments(
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
   const proposalsGeneration = useRef(0);
+  const waitsGeneration = useRef(0);
   const situationGeneration = useRef(0);
   const practiceEpoch = useRef(0);
   useEffect(
     () => () => {
       offersGeneration.current += 1;
       proposalsGeneration.current += 1;
+      waitsGeneration.current += 1;
       situationGeneration.current += 1;
       practiceEpoch.current += 1;
     },
@@ -290,6 +327,24 @@ export function useRequiredDocuments(
       setReuse({ practiceId, proposals });
   }, [practiceId]);
 
+  // The slots whose paper comes out of another practice of the case. Same rules as the
+  // offers: only the newest read sets them, and any failure or malformed body gives none.
+  const fetchWaitsFor = useCallback(async () => {
+    if (!practiceId || livePractice.current !== practiceId) return;
+    const generation = ++waitsGeneration.current;
+    let slots: WaitingSlot[] = [];
+    try {
+      slots = parseWaitingSlots(
+        await api.get<WaitsForResult>(
+          `/api/crm/practices/${practiceId}/waits-for`,
+        ),
+      );
+    } catch {
+      // A failed read leaves the documents visible.
+    }
+    if (generation === waitsGeneration.current) setWaits({ practiceId, slots });
+  }, [practiceId]);
+
   // The closed questions of the case. Same rules as the offers: only the newest read
   // sets them, and any failure or malformed body gives no questions and says nothing.
   const fetchSituation = useCallback(async () => {
@@ -332,12 +387,19 @@ export function useRequiredDocuments(
         const offersRead = fetchCardOffers();
         const situationRead = fetchSituation();
         const proposalsRead = fetchReuseProposals();
+        const waitsRead = fetchWaitsFor();
         if (settleOffers)
-          await Promise.all([offersRead, situationRead, proposalsRead]);
+          await Promise.all([
+            offersRead,
+            situationRead,
+            proposalsRead,
+            waitsRead,
+          ]);
         else {
           void offersRead;
           void situationRead;
           void proposalsRead;
+          void waitsRead;
         }
       } catch (err) {
         if (epoch !== practiceEpoch.current) return;
@@ -349,6 +411,7 @@ export function useRequiredDocuments(
             fetchCardOffers(),
             fetchSituation(),
             fetchReuseProposals(),
+            fetchWaitsFor(),
           ]);
       } finally {
         if (!quiet) setIsLoading(false);
@@ -360,6 +423,7 @@ export function useRequiredDocuments(
       fetchCardOffers,
       fetchSituation,
       fetchReuseProposals,
+      fetchWaitsFor,
     ],
   );
 
@@ -379,8 +443,9 @@ export function useRequiredDocuments(
       void fetchCardOffers();
       void fetchSituation();
       void fetchReuseProposals();
+      void fetchWaitsFor();
     },
-    [fetchCardOffers, fetchSituation, fetchReuseProposals],
+    [fetchCardOffers, fetchSituation, fetchReuseProposals, fetchWaitsFor],
   );
 
   // Fetch required documents for a practice (CRM view)
@@ -745,6 +810,7 @@ export function useRequiredDocuments(
     reuseProposals,
     confirmReuse,
     declineReuse,
+    waitingSlots,
     situationQuestions,
     answerSituation,
     refreshQuietly,

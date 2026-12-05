@@ -74,6 +74,24 @@ export interface ReuseProposal {
   file_name: string | null;
 }
 
+/** A slot whose paper comes out of another practice of the same case. */
+export interface WaitingSlot {
+  slot_id: number;
+  document_type: string;
+  document_label: string;
+  from_practice_id: number;
+  from_service: string | null;
+  from_status: string;
+  from_person: string | null;
+  from_is_client: boolean;
+}
+
+/** Availability and the slots of a practice that wait for another practice of its case. */
+export interface WaitsForResult {
+  available: boolean;
+  slots: WaitingSlot[];
+}
+
 /** Availability and current reusable papers for a practice. */
 export interface ReuseProposalsResult {
   available: boolean;
@@ -155,6 +173,12 @@ export interface ClientRequiredDocument {
   case_request?: { added_by: string | null; added_at: string } | null;
   /** Present only on a pending slot the team can fill with a paper already verified for another of the client's services. */
   on_file?: { from_service: string | null } | null;
+  /** Present only on a pending slot whose paper comes out of another open practice of the client's case. */
+  comes_from?: {
+    service: string | null;
+    person: string | null;
+    is_client: boolean;
+  } | null;
 }
 
 // Predefined document types for selection
