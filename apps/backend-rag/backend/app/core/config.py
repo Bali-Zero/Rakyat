@@ -1187,9 +1187,11 @@ class Settings(BaseSettings):
         None  # Set via GDRIVE_COMPANIES_FOLDER_ID env var (parent for company clients)
     )
 
-    # HR document door (STAFF_CARD.md C13): the owner's private tree HR&FINANCE/HR/DOKUMEN
-    # KARYAWAN and the Workspace user the service account impersonates to write into it (the
-    # service account itself is only a reader there).
+    # HR document door (STAFF_CARD.md C13): the owner's private HR staff tree, where each member's
+    # tagged person folder lives, and the Workspace user the service account impersonates to write
+    # into it (the service account itself is only a reader there). Production sets
+    # HR_DOCUMENTS_DRIVE_ROOT_ID to HR&FINANCE/HR/KARYAWAN; the default is the retired DOKUMEN
+    # KARYAWAN tree, used only to create a folder for a member who has no tagged one.
     hr_documents_drive_root_id: str = "1cihc-wQibnTrlJfbal4vPyJViS3CDsjX"
     hr_documents_drive_subject: str = "zero@balizero.com"
 

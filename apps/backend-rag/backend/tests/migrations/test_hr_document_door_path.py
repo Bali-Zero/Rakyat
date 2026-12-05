@@ -308,31 +308,33 @@ async def test_reconcile_waits_for_an_in_flight_commit_then_reads_its_outcome(  
         await pool.release(holder)
 
 
-# ── unit changes, with a real interleaving ──
+# ── the folder step against a real interleaving ──
 
 
 @pytest.mark.asyncio
-async def test_a_unit_change_between_the_folder_step_and_the_commit_ends_in_the_new_unit(  # noqa: F811
+async def test_an_entity_change_after_the_folder_step_moves_nothing(  # noqa: F811
     pool: asyncpg.Pool,
 ) -> None:
-    from backend.tests.unit.app.services.hr.test_hr_documents import ROOT, FakeDrive
+    from backend.tests.unit.app.services.hr.test_hr_documents import FakeDrive
 
     svc = await _prep(pool)
-    await _set(pool, {"unit": "Tax"})
+    await _set(pool, {"employer_entity": "PT Contoh"})
     drive = FakeDrive()
+    drive.seed_person_folder(member=A_ID)
     svc.drive = drive
     real_upload = drive.upload_file_to_folder
 
-    async def upload_then_unit_changes(*a: Any, **kw: Any) -> Any:
+    async def upload_then_entity_changes(*a: Any, **kw: Any) -> Any:
         res = await real_upload(*a, **kw)
         async with pool.acquire() as conn:  # the C11 PATCH lands after ensure_folder
             await conn.execute(
                 "UPDATE hr_employees SET profile = profile || $1 WHERE team_member_id = 'tm-a'",
-                {"unit": "Management"},
+                {"employer_entity": "PT Lain"},
             )
         return res
 
-    drive.upload_file_to_folder = upload_then_unit_changes  # type: ignore[method-assign]
+    drive.upload_file_to_folder = upload_then_entity_changes  # type: ignore[method-assign]
+    before = {k: dict(v) for k, v in drive.folders.items()}
     out = await svc.upload(
         actor_email=ACTOR,
         member_id=A_ID,
@@ -343,14 +345,12 @@ async def test_a_unit_change_between_the_folder_step_and_the_commit_ends_in_the_
         ext="pdf",
     )
     assert out["documents"]["ktp"]["present"] is True and set(out) == {"slot", "documents"}
-    person = next(f for f in drive.folders.values() if f["appProperties"])
-    unit_folder = drive.folders[person["parents"][0]]
-    assert unit_folder["name"] == "MANAGEMENT" and unit_folder["parents"] == [ROOT]
-    assert len(drive.moves) == 1
+    assert [f["parent"] for f in drive.files.values()] == ["p01"]
+    assert drive.folders == before  # nothing created, nothing moved
 
 
 @pytest.mark.asyncio
-async def test_a_card_patch_waits_for_the_doors_folder_move_and_the_next_move_matches(  # noqa: F811
+async def test_a_card_patch_waits_for_the_doors_folder_step(  # noqa: F811
     pool: asyncpg.Pool,
 ) -> None:
     from backend.app.services.hr.hr_service import HRService
@@ -360,48 +360,27 @@ async def test_a_card_patch_waits_for_the_doors_folder_move_and_the_next_move_ma
     await _set(pool, {"unit": "Tax"})
     drive = FakeDrive()
     svc.drive = drive
-    real_upload, real_move = drive.upload_file_to_folder, drive.move_file
+    real_create = drive.create_folder
     patch_task: list[asyncio.Task[Any]] = []
     waited: list[bool] = []
 
-    async def upload_then_patch_one(*a: Any, **kw: Any) -> Any:
-        res = await real_upload(*a, **kw)
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE hr_employees SET profile = profile || $1 WHERE team_member_id = 'tm-a'",
-                {"unit": "Management"},
+    async def create_while_a_patch_tries(*a: Any, **kw: Any) -> Any:
+        if not patch_task:
+            patch_task.append(
+                asyncio.create_task(
+                    HRService(pool).edit_card(A_ID, A_MAIL, {}, {"unit": "Marketing"}, [])
+                )
             )
-        return res
+            await asyncio.sleep(0.4)
+            waited.append(not patch_task[0].done())  # the door holds the member lock
+        return await real_create(*a, **kw)
 
-    async def move_while_a_second_patch_tries(*a: Any, **kw: Any) -> Any:
-        patch_task.append(
-            asyncio.create_task(
-                HRService(pool).edit_card(A_ID, A_MAIL, {}, {"unit": "Marketing"}, [])
-            )
-        )
-        await asyncio.sleep(0.4)
-        waited.append(not patch_task[0].done())  # the door holds the member lock during the move
-        return await real_move(*a, **kw)
-
-    drive.upload_file_to_folder = upload_then_patch_one  # type: ignore[method-assign]
-    drive.move_file = move_while_a_second_patch_tries  # type: ignore[method-assign]
-    await svc.upload(
-        actor_email=ACTOR,
-        member_id=A_ID,
-        email=A_MAIL,
-        slot="ktp",
-        data=b"%PDF-1.7",
-        mime="application/pdf",
-        ext="pdf",
-    )
+    drive.create_folder = create_while_a_patch_tries  # type: ignore[method-assign]
+    fid, _ = await svc.ensure_folder(A_ID, "ktp")
     assert waited == [True]
     assert await asyncio.wait_for(patch_task[0], 5) is not None
     assert (await _profile(pool))["unit"] == "Marketing"
-    person = next(f for f in drive.folders.values() if f["appProperties"])
-    assert drive.folders[person["parents"][0]]["name"] == "MANAGEMENT"  # what the door last saw
-    drive.move_file = real_move  # type: ignore[method-assign]
-    await svc.ensure_folder(A_ID)  # the next door call follows the final unit
-    assert drive.folders[person["parents"][0]]["name"] == "MARKETING"
+    assert drive.folders[fid]["name"] == "01 Dokumen Pribadi"
 
 
 # ── the real googleapiclient: a stored value is never in a request or a log (R3) ──
@@ -422,9 +401,20 @@ def _real_drive(responses: list[tuple[int, Any]]) -> tuple[Any, Any]:
     return drive, http
 
 
-PF = {"files": [{"id": "pf1", "name": "x", "parents": ["u1"]}]}
+PF = {"files": [{"id": "pf1", "name": "x", "parents": ["e1"]}]}
+SUB = {
+    "files": [
+        {
+            "id": "sub1",
+            "name": "01 Dokumen Pribadi",
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": ["pf1"],
+            "trashed": False,
+        }
+    ]
+}
 LISTING = {
-    "files": [{"id": "RealDriveFile12345", "mimeType": "application/pdf", "parents": ["pf1"]}]
+    "files": [{"id": "RealDriveFile12345", "mimeType": "application/pdf", "parents": ["sub1"]}]
 }
 
 
@@ -442,7 +432,7 @@ async def test_an_unverified_value_makes_no_drive_request_and_leaves_no_trace(  
             out = await svc.remove(actor_email=ACTOR, member_id=A_ID, email=A_MAIL, slot="ktp")
         else:
             verified, docs = await _step(svc, "ktp", "newfile1234567")
-            await svc._trash_if_ours(A_ID, "ktp", verified, "newfile1234567", "pf1")
+            await svc._trash_if_ours(A_ID, "ktp", verified, "newfile1234567", "sub1")
             out = {"documents": docs}
     assert http.request_sequence == []  # nothing was sent to Drive, not even a query
     assert NIK not in caplog.text and NIK not in json.dumps(out)
@@ -457,7 +447,7 @@ async def test_a_verified_previous_is_trashed_by_its_listing_id_only(  # noqa: F
     await _step(svc, "ktp", "RealDriveFile12345")  # verified: proof id == value
     seq: list[tuple[int, Any]] = []
     if op == "remove":
-        seq.append((200, PF))  # _our_folder
+        seq += [(200, PF), (200, SUB)]  # _our_folder: the person folder, then its 01
     seq += [(200, LISTING), (200, {"id": "RealDriveFile12345", "trashed": True})]
     drive, http = _real_drive(seq)
     svc.drive = drive
@@ -466,7 +456,7 @@ async def test_a_verified_previous_is_trashed_by_its_listing_id_only(  # noqa: F
             await svc.remove(actor_email=ACTOR, member_id=A_ID, email=A_MAIL, slot="ktp")
         else:
             verified, _ = await _step(svc, "ktp", "newfile1234567")
-            await svc._trash_if_ours(A_ID, "ktp", verified, "newfile1234567", "pf1")
+            await svc._trash_if_ours(A_ID, "ktp", verified, "newfile1234567", "sub1")
     patched = [r for r in http.request_sequence if r[1] == "PATCH"]
     assert len(patched) == 1 and "RealDriveFile12345" in patched[0][0]
 

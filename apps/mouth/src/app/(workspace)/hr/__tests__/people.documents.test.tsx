@@ -615,7 +615,7 @@ describe("People documents block in My HR (C13)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Me/ }));
     const li = rowOf(/Family card/);
     expect(
-      within(li).getByText("On file — not yet in DOKUMEN KARYAWAN"),
+      within(li).getByText("On file — not yet in the HR folder"),
     ).toBeInTheDocument();
     expect(within(li).queryByRole("link")).toBeNull();
     expect(within(li).queryByText("Present")).toBeNull();

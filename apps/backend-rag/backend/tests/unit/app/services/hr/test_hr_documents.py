@@ -17,7 +17,8 @@ from backend.app.services.hr.hr_documents import (
     HRDocumentService,
     detect_type,
     document_title,
-    unit_folder_name,
+    entity_folder_name,
+    slot_folder_name,
 )
 
 MEMBER = "11111111-1111-4111-8111-111111111111"
@@ -29,7 +30,6 @@ class FakeDrive:
         self.folders: dict[str, dict[str, Any]] = {}
         self.files: dict[str, dict[str, Any]] = {}
         self.trashed: list[str] = []
-        self.moves: list[tuple[str, str, str]] = []
         self.fail_upload = False
         self._n = 0
 
@@ -55,11 +55,6 @@ class FakeDrive:
 
     async def find_folders_by_app_property(self, key: str, value: str):
         return [f for f in self.folders.values() if f["appProperties"].get(key) == value]
-
-    async def move_file(self, file_id, from_parent_id, to_parent_id):
-        self.moves.append((file_id, from_parent_id, to_parent_id))
-        self.folders[file_id]["parents"] = [to_parent_id]
-        return {}
 
     async def upload_file_to_folder(
         self, folder_id, file_content, file_name, mime_type=None, user_id=None, app_properties=None
@@ -95,23 +90,30 @@ class FakeDrive:
             and all(f["appProperties"].get(k) == v for k, v in props.items())
         ]
 
-    def seed_person_folder(self, unit: str = "TAX") -> str:
-        """The unit folder and the member's person folder, as an earlier upload left them."""
-        self.folders["u-seed"] = {
-            "id": "u-seed",
-            "name": unit,
+    def seed_person_folder(self, entity: str = "PT CONTOH", member: str = MEMBER) -> str:
+        """HR's layout: an entity folder, the member's tagged person folder and its 01 / 02."""
+        self.folders["e-seed"] = {
+            "id": "e-seed",
+            "name": entity,
             "parents": [ROOT],
             "appProperties": {},
         }
         self.folders["pf-seed"] = {
             "id": "pf-seed",
             "name": "Made Contoh",
-            "parents": ["u-seed"],
-            "appProperties": {hd.MEMBER_PROP: MEMBER},
+            "parents": ["e-seed"],
+            "appProperties": {hd.MEMBER_PROP: member},
         }
+        for fid, name in (("p01", hd.PERSONAL_FOLDER), ("p02", hd.CONTRACT_FOLDER)):
+            self.folders[fid] = {
+                "id": fid,
+                "name": name,
+                "parents": ["pf-seed"],
+                "appProperties": {},
+            }
         return "pf-seed"
 
-    def add_file(self, fid, *, member=MEMBER, slot="kk", mime="application/pdf", parent="pf-seed"):
+    def add_file(self, fid, *, member=MEMBER, slot="kk", mime="application/pdf", parent="p01"):
         props = {}
         if member:
             props[hd.MEMBER_PROP] = member
@@ -131,8 +133,8 @@ class _Conn:
         self.pool.events.append(
             "lock:member"
             if "hr_docs_folder" in sql
-            else "lock:unit"
-            if "hr_docs_unit" in sql
+            else "lock:tree"
+            if "hr_docs_tree" in sql
             else "x"
         )
 
@@ -148,8 +150,8 @@ class _Conn:
 
 
 class _Pool:
-    def __init__(self, unit: str, name: str) -> None:
-        self.row: Any = {"full_name": name, "employee_id": 1, "unit": unit}
+    def __init__(self, entity: str, name: str) -> None:
+        self.row: Any = {"full_name": name, "employee_id": 1, "entity": entity}
         self.events: list[str] = []
         self.after_context = lambda: None
 
@@ -158,8 +160,10 @@ class _Pool:
         yield _Conn(self)
 
 
-def _svc(drive: FakeDrive, unit: str = "Tax", name: str = "Made Contoh") -> HRDocumentService:
-    return HRDocumentService(_Pool(unit, name), drive)
+def _svc(
+    drive: FakeDrive, entity: str = "PT Contoh", name: str = "Made Contoh"
+) -> HRDocumentService:
+    return HRDocumentService(_Pool(entity, name), drive)
 
 
 # ── magic bytes ──
@@ -189,11 +193,13 @@ def test_a_pdf_is_a_pdf_whatever_the_client_called_it():
 # ── names ──
 
 
-def test_unit_folder_name_upper_strip_and_fallback():
-    assert unit_folder_name("  tax ") == "TAX"
-    assert unit_folder_name(None) == "LAINNYA"
-    assert unit_folder_name("   ") == "LAINNYA"
-    assert unit_folder_name("a\nb") == "A B"
+def test_entity_and_slot_folder_names():
+    assert entity_folder_name("  PT Contoh Satu ") == "PT CONTOH SATU"
+    assert entity_folder_name(None) == "" and entity_folder_name("   ") == ""
+    assert entity_folder_name("a\nb") == "A B"
+    assert slot_folder_name("contract") == "02 Kontrak"
+    personal = {slot_folder_name(s) for s in ("ktp", "kk", "npwp", "bpjs_kes", "bpjs_tk")}
+    assert personal == {"01 Dokumen Pribadi"}
 
 
 def test_title():
@@ -208,44 +214,64 @@ def test_title():
 
 
 @pytest.mark.asyncio
-async def test_unit_folder_found_is_reused_not_created():
+async def test_the_tagged_person_folder_is_used_where_hr_keeps_it_and_never_moved():
     d = FakeDrive()
-    d.folders["u1"] = {"id": "u1", "name": "TAX", "parents": [ROOT], "appProperties": {}}
-    fid, _ = await _svc(d).ensure_folder(MEMBER)
-    assert not any(f["name"] == "TAX" and f["id"] != "u1" for f in d.folders.values())
-    assert d.folders[fid]["parents"] == ["u1"]
-    assert d.folders[fid]["name"] == "Made Contoh"
-    assert d.folders[fid]["appProperties"] == {hd.MEMBER_PROP: MEMBER}
+    pf = d.seed_person_folder()
+    before = {k: dict(v) for k, v in d.folders.items()}
+    svc = _svc(d, entity="PT Other")  # the card's entity no longer matches HR's folder
+    assert (await svc.ensure_folder(MEMBER, "kk"))[0] == "p01"
+    assert (await svc.ensure_folder(MEMBER, "contract"))[0] == "p02"
+    assert d.folders == before and d.folders[pf]["parents"] == ["e-seed"]
+    assert not hasattr(d, "move_file")  # the door has no move left to make
 
 
 @pytest.mark.asyncio
-async def test_unit_folder_missing_is_created_under_root():
+async def test_a_missing_subfolder_is_created_once_inside_the_person_folder():
     d = FakeDrive()
-    await _svc(d, unit="marketing").ensure_folder(MEMBER)
-    unit = [f for f in d.folders.values() if f["name"] == "MARKETING"]
-    assert len(unit) == 1 and unit[0]["parents"] == [ROOT]
+    d.seed_person_folder()
+    del d.folders["p02"]
+    svc = _svc(d)
+    first, _ = await svc.ensure_folder(MEMBER, "contract")
+    again, _ = await svc.ensure_folder(MEMBER, "contract")
+    assert first == again != "p02"
+    assert d.folders[first] == {
+        "id": first,
+        "name": "02 Kontrak",
+        "parents": ["pf-seed"],
+        "appProperties": {},
+    }
 
 
 @pytest.mark.asyncio
-async def test_missing_unit_goes_to_lainnya():
+async def test_a_member_without_a_folder_gets_one_in_their_entity_folder():
     d = FakeDrive()
-    await _svc(d, unit="").ensure_folder(MEMBER)
-    assert any(f["name"] == "LAINNYA" for f in d.folders.values())
+    d.folders["e1"] = {"id": "e1", "name": "PT CONTOH", "parents": [ROOT], "appProperties": {}}
+    fid, _ = await _svc(d, entity=" pt contoh ").ensure_folder(MEMBER, "ktp")
+    person = d.folders[fid]["parents"][0]
+    assert d.folders[fid]["name"] == "01 Dokumen Pribadi"
+    assert d.folders[person]["parents"] == ["e1"]
+    assert d.folders[person]["name"] == "Made Contoh"
+    assert d.folders[person]["appProperties"] == {hd.MEMBER_PROP: MEMBER}
 
 
 @pytest.mark.asyncio
-async def test_existing_person_folder_is_found_and_unit_change_moves_it():
+@pytest.mark.parametrize("entity", ["PT Belum Ada", "", "   "])
+@pytest.mark.parametrize("fallback_exists", [True, False])
+async def test_an_entity_hr_has_no_folder_for_goes_to_the_fallback_folder(entity, fallback_exists):
     d = FakeDrive()
-    svc = _svc(d, unit="Tax")
-    first, _ = await svc.ensure_folder(MEMBER)
-    assert d.moves == []
-    again, _ = await svc.ensure_folder(MEMBER)
-    assert again == first and d.moves == []  # no create, no move
-    moved, _ = await _svc(d, unit="Management").ensure_folder(MEMBER)
-    assert moved == first and len(d.moves) == 1
-    new_unit = d.folders[first]["parents"][0]
-    assert d.folders[new_unit]["name"] == "MANAGEMENT"
-    assert sum(1 for f in d.folders.values() if f["appProperties"]) == 1
+    if fallback_exists:
+        d.folders["fb"] = {
+            "id": "fb",
+            "name": "_PT BELUM JELAS",
+            "parents": [ROOT],
+            "appProperties": {},
+        }
+    fid, _ = await _svc(d, entity=entity).ensure_folder(MEMBER, "ktp")
+    person = d.folders[fid]["parents"][0]
+    fallback = [f for f in d.folders.values() if f["name"] == "_PT BELUM JELAS"]
+    assert len(fallback) == 1 and fallback[0]["parents"] == [ROOT]
+    assert d.folders[person]["parents"] == [fallback[0]["id"]]
+    assert not any(f["name"] == "PT BELUM ADA" for f in d.folders.values())  # never an entity
 
 
 @pytest.mark.asyncio
@@ -259,8 +285,9 @@ async def test_two_folders_for_one_member_is_a_drive_error_not_a_guess():
             "appProperties": {hd.MEMBER_PROP: MEMBER},
         }
     with pytest.raises(HRDocError) as exc:
-        await _svc(d).ensure_folder(MEMBER)
+        await _svc(d).ensure_folder(MEMBER, "ktp")
     assert exc.value.code is HRDocCode.DRIVE_UNAVAILABLE
+    assert len(d.folders) == 2  # nothing created beside them
 
 
 # ── upload flow ──
@@ -296,6 +323,7 @@ async def test_upload_title_properties_and_result():
     svc._db_step = _step(None)  # type: ignore[method-assign]
     res = await _up(svc)
     f = d.files[next(iter(d.files))]
+    assert d.folders[f["parent"]]["name"] == "01 Dokumen Pribadi"
     assert f["name"] == "KTP - Made Contoh - 2026-11-12.pdf"
     assert f["appProperties"] == {hd.MEMBER_PROP: MEMBER, hd.SLOT_PROP: "ktp"}
     assert f["mime"] == "application/pdf"
@@ -321,6 +349,7 @@ async def test_a_verified_previous_upload_of_the_same_slot_is_trashed_by_its_lis
     [
         "folder",
         "other_slot",
+        "other_subfolder",
         "other_folder",
         "foreign",
         "other_member",
@@ -341,12 +370,14 @@ async def test_a_verified_previous_that_the_listing_does_not_return_is_kept(kind
     if kind == "folder":  # a folder id as the proof id: it carries nz_hr_member too
         d.files["prevfile12345"] = {
             "name": "f",
-            "parent": "u-seed",
+            "parent": "p01",
             "mime": "application/vnd.google-apps.folder",
             "appProperties": {hd.MEMBER_PROP: MEMBER, hd.SLOT_PROP: "kk"},
         }
     elif kind == "other_slot":
         d.add_file("prevfile12345", slot="ktp")
+    elif kind == "other_subfolder":  # a kk file HR filed under 02 Kontrak stays where it is
+        d.add_file("prevfile12345", slot="kk", parent="p02")
     elif kind == "other_folder":
         d.add_file("prevfile12345", slot="kk", parent="other-folder")
     elif kind == "foreign":
@@ -415,37 +446,61 @@ async def test_remove_trashes_the_verified_file_only_and_an_unverified_one_touch
     assert d.trashed == [] and d.listed == []
 
 
+@pytest.mark.asyncio
+async def test_a_contract_upload_lands_in_02_and_trashes_only_the_previous_contract_there():
+    d = FakeDrive()
+    d.seed_person_folder()
+    d.add_file("oldcontract12", slot="contract", parent="p02")
+    svc = _svc(d)
+    svc._db_step = _step("oldcontract12")  # type: ignore[method-assign]
+    await _up(svc, slot="contract")
+    new = [f for fid, f in d.files.items() if fid != "oldcontract12"]
+    assert [f["parent"] for f in new] == ["p02"] and d.trashed == ["oldcontract12"]
+
+
+@pytest.mark.asyncio
+async def test_a_remove_without_the_slot_subfolder_trashes_nothing_and_creates_nothing():
+    d = FakeDrive()
+    d.seed_person_folder()
+    del d.folders["p01"]
+    d.add_file("fileid1234567", slot="kk", parent="pf-seed")
+    before = dict(d.folders)
+    svc = _svc(d)
+    svc._db_step = _step("fileid1234567")  # type: ignore[method-assign]
+    await svc.remove(actor_email=ACTOR, member_id=MEMBER, email="e", slot="kk")
+    assert d.trashed == [] and getattr(d, "listed", []) == [] and d.folders == before
+
+
 def test_slot_set_is_the_five_docs_plus_contract():
     assert hd.ALL_SLOTS == ("ktp", "kk", "npwp", "bpjs_kes", "bpjs_tk", "contract")
     assert set(hd.SLOT_LABELS) == set(hd.ALL_SLOTS)
 
 
-# ── lock order: member, then context (same transaction), then unit ──
+# ── lock order: member, then context (same transaction), then the tree lock to create ──
 
 
 @pytest.mark.asyncio
-async def test_member_lock_then_context_then_unit_lock():
+async def test_member_lock_then_context_then_tree_lock_only_to_create_a_person_folder():
     d = FakeDrive()
     svc = _svc(d)
-    await svc.ensure_folder(MEMBER)
-    ev = [e for e in svc.db_pool.events if e != "x"]
-    assert ev == ["lock:member", "context", "lock:unit"]
+    await svc.ensure_folder(MEMBER, "ktp")  # no folder yet: one is created
+    assert [e for e in svc.db_pool.events if e != "x"] == ["lock:member", "context", "lock:tree"]
+    svc.db_pool.events.clear()
+    await svc.ensure_folder(MEMBER, "kk")  # the tagged folder exists: no tree lock
+    assert [e for e in svc.db_pool.events if e != "x"] == ["lock:member", "context"]
 
 
 @pytest.mark.asyncio
-async def test_an_upload_that_resumes_after_a_unit_change_uses_the_new_unit():
+async def test_the_entity_is_the_one_read_after_the_member_lock():
     d = FakeDrive()
-    svc = _svc(d, unit="Tax")
-
-    def change_unit_while_waiting_for_the_lock() -> None:
-        pass
-
-    # the unit changes BEFORE this request gets the member lock: the context read (after the lock)
-    # must see it
-    svc.db_pool.row = {"full_name": "Made Contoh", "employee_id": 1, "unit": "Management"}
-    fid, ctx = await svc.ensure_folder(MEMBER)
-    assert ctx.unit == "Management"
-    assert d.folders[d.folders[fid]["parents"][0]]["name"] == "MANAGEMENT"
+    for fid, name in (("e1", "PT SATU"), ("e2", "PT DUA")):
+        d.folders[fid] = {"id": fid, "name": name, "parents": [ROOT], "appProperties": {}}
+    svc = _svc(d, entity="PT Satu")
+    # the entity changed BEFORE this request got the member lock: the read after it decides
+    svc.db_pool.row = {"full_name": "Made Contoh", "employee_id": 1, "entity": "PT Dua"}
+    fid, ctx = await svc.ensure_folder(MEMBER, "ktp")
+    assert ctx.entity == "PT Dua"
+    assert d.folders[d.folders[fid]["parents"][0]]["parents"] == ["e2"]
 
 
 @pytest.mark.asyncio
@@ -453,11 +508,11 @@ async def test_context_errors_surface_from_inside_the_lock():
     svc = _svc(FakeDrive())
     svc.db_pool.row = None
     with pytest.raises(HRDocError) as e1:
-        await svc.ensure_folder(MEMBER)
+        await svc.ensure_folder(MEMBER, "ktp")
     assert e1.value.code is HRDocCode.NOT_FOUND
-    svc.db_pool.row = {"full_name": "x", "employee_id": None, "unit": ""}
+    svc.db_pool.row = {"full_name": "x", "employee_id": None, "entity": ""}
     with pytest.raises(HRDocError) as e2:
-        await svc.ensure_folder(MEMBER)
+        await svc.ensure_folder(MEMBER, "ktp")
     assert e2.value.code is HRDocCode.HR_RECORD_REQUIRED
 
 
