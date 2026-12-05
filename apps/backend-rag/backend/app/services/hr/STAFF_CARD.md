@@ -432,7 +432,8 @@ yet every layer treated it as a Drive id. So provenance comes before display.
   field, a closing boundary, a boundary of at most 70 characters, every parser error a fixed 422. The
   body is declared in OpenAPI through `openapi_extra`.
 - *Where the file lives.* The person's folder in the owner's HR staff tree `HR&FINANCE/HR/KARYAWAN`
-  (`settings.hr_documents_drive_root_id`, set on the server as `HR_DOCUMENTS_DRIVE_ROOT_ID`). HR files
+  (`settings.hr_documents_drive_root_id`, set on the server as `HR_DOCUMENTS_DRIVE_ROOT_ID`; it has no
+  default: unset, C13, C14, C15 and the tagging job answer `drive_unavailable` with no Drive call). HR files
   people there as `<ENTITY>/[_EX KARYAWAN/]<person>/`, each with `01 Dokumen Pribadi`, `02 Kontrak`,
   `03 Slip Gaji` and `04 Lainnya`. The person folder is the ONE folder carrying the appProperty
   `nz_hr_member` = the member id, found by a global lookup wherever HR keeps it; two are a 502, never

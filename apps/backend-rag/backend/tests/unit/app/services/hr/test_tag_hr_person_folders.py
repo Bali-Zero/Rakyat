@@ -432,7 +432,7 @@ _RUN_LINE = re.compile(r"PYTHONUSERBASE=\S+ python backend/scripts/tag_hr_person
 
 
 def test_the_documented_run_line_is_the_one_the_image_runs_and_is_the_same_everywhere():
-    """The image keeps its packages in PYTHONUSERBASE, which `python -I` drops."""
+    """The image keeps its packages under /home/nuzantara/.local; `python -I` drops PYTHONPATH and the user site."""
     from pathlib import Path
 
     doc = Path(hd.__file__).with_name("STAFF_CARD.md").read_text()
