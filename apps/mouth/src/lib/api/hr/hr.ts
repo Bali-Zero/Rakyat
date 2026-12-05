@@ -187,6 +187,13 @@ export const getMyHrOverview = (): Promise<
   CredentialedResponse<MyHrOverview>
 > => api.requestWithCredential<MyHrOverview>(`${BASE}/me/overview`);
 
+// "Your HR folder" — STAFF_CARD.md C15. The listing names the bearer it was read for
+// (`team_member_id`) and the page binds it to the session (SESSION.md S4). An item's file
+// is opened through kita's own route (`/api/hr/me/folder/<id>/file`), never through Drive.
+export type HrFolder = components["schemas"]["HrFolder"];
+export const getMyHrFolder = (): Promise<CredentialedResponse<HrFolder>> =>
+  api.requestWithCredential<HrFolder>(`${BASE}/me/folder`);
+
 // People console (read side) — the roster and one person's overview. Both answers
 // name the bearer they were read for (`viewer_team_member_id`) and the page binds them
 // to the session (src/lib/auth/SESSION.md S4), so both read through requestWithCredential.
