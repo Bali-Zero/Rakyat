@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Loader2, CheckCircle2, X, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Money } from "@balizero/core";
@@ -70,9 +70,14 @@ export function JustifyDialog({
   /** Resolves when saved; rejects with the server's message, which the dialog shows. */
   onSave: (body: JustifyOutgoingRequest) => Promise<void>;
 }) {
-  const [category, setCategory] = useState<OutgoingCategory>(
-    FROM_KIND[item.kind] ?? "other",
+  // What the reading points to is offered, and said to be a suggestion. With no reading
+  // nothing is chosen for her: she is asked.
+  const suggested = FROM_KIND[item.kind] ?? null;
+  const [category, setCategory] = useState<OutgoingCategory | "">(
+    suggested ?? "",
   );
+  const offered = category !== "" && category === suggested;
+  const hintId = useId();
   const [picked, setPicked] = useState<PickedCase | null>(null);
   const [caseTyping, setCaseTyping] = useState(false);
   const [recipient, setRecipient] = useState("");
@@ -88,6 +93,7 @@ export function JustifyDialog({
   const remaining = item.amount_idr - sum;
 
   const problem = useMemo(() => {
+    if (!category) return "Choose a category.";
     if (caseTyping) return "Pick the case from the list, or clear the box.";
     if (category === "other" && !note.trim()) return "Other needs a note.";
     if (cash) {
@@ -109,7 +115,7 @@ export function JustifyDialog({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
   const save = async () => {
-    if (inFlight.current || problem) return;
+    if (inFlight.current || problem || !category) return;
     inFlight.current = true;
     setBusy(true);
     setFailure(null);
@@ -180,16 +186,28 @@ export function JustifyDialog({
             <span className="text-[var(--bz-text-2)]">Category</span>
             <select
               aria-label="Category"
+              aria-describedby={offered ? hintId : undefined}
               className={inputCls}
               value={category}
               onChange={(e) => setCategory(e.target.value as OutgoingCategory)}
             >
+              <option value="" disabled hidden>
+                Choose…
+              </option>
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {CATEGORY_LABELS[c]}
                 </option>
               ))}
             </select>
+            {offered && (
+              <span
+                id={hintId}
+                className="mt-1 block text-xs text-[var(--bz-text-2)]"
+              >
+                Suggested from the bank text. Change it if it is wrong.
+              </span>
+            )}
           </label>
           <div>
             <span className="text-[var(--bz-text-2)]">Case (optional)</span>
