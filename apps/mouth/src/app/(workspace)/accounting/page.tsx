@@ -346,17 +346,13 @@ function AccountingWorkspace({
         </select>
       </label>
       {view === "centre" ? (
-        <>
-          <div className="px-4 pt-3">
-            <Button variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
-          </div>
-          <ReconciliationInbox
-            onConfirmed={handleConfirmed}
-            doneVersion={doneVersion}
-            onOpenCashout={() => setView("cashout")}
-            onOpenOutgoings={() => setView("outgoings")}
-          />
-        </>
+        <ReconciliationInbox
+          onConfirmed={handleConfirmed}
+          doneVersion={doneVersion}
+          onOpenCashout={() => setView("cashout")}
+          onOpenOutgoings={() => setView("outgoings")}
+          onRecordCash={() => setView("cash-receipt")}
+        />
       ) : view === "cash-receipt" ? (
         <div className="space-y-6">
           <BackToCentre onClick={() => setView("centre")} />

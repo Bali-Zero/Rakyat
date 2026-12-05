@@ -229,12 +229,50 @@ describe("Accounting control centre", () => {
         .map((key) => screen.getByTestId(`cc-group-${key}`).textContent)
         .join(" · "),
     );
+    // Each group stays whole: the line breaks only between groups.
+    expect(
+      [
+        ...screen
+          .getByTestId("cc-todo-summary")
+          .querySelectorAll("span.whitespace-nowrap"),
+      ].map((part) => part.textContent),
+    ).toEqual([
+      "Ready (2)",
+      "Pick the invoice (2)",
+      "Look for the invoice (1)",
+    ]);
     for (const [id, situation] of ["confirm", "link", "choose", "nomatch", "choose"].entries()) {
       expect(transferRow(id + 1)).toHaveClass(`cc-s-${situation}`);
     }
     for (const [index, item] of rows().entries()) {
       expect(transferRow(index + 1)).toHaveTextContent(item.description || "(no memo)");
     }
+  });
+
+  it("Record cash received sits in the header beside Upload statement and opens the cash form", async () => {
+    const onRecordCash = vi.fn();
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={onRecordCash}
+      />,
+    );
+    await ready();
+    const button = within(screen.getByTestId("cc-header")).getByRole("button", {
+      name: "Record cash received",
+    });
+    expect(button.nextElementSibling).toHaveTextContent("Upload statement");
+    fireEvent.click(button);
+    expect(onRecordCash).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no cash button without a handler", async () => {
+    renderCentre();
+    await ready();
+    expect(screen.queryByTestId("cc-record-cash")).toBeNull();
   });
 
   it("selects To do and styles its active and inactive states", async () => {

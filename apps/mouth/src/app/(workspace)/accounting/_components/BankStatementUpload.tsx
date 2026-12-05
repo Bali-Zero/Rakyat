@@ -86,6 +86,7 @@ export function BankStatementUpload({
   exclusive,
   title,
   status,
+  action,
   hideTrigger = false,
 }: {
   onImported: (key: string | null | undefined) => void;
@@ -97,6 +98,8 @@ export function BankStatementUpload({
   exclusive?: (fn: () => Promise<unknown>) => Promise<unknown>;
   title?: string;
   status?: React.ReactNode;
+  /** A second button of the header, before Upload statement. */
+  action?: React.ReactNode;
   hideTrigger?: boolean;
 }) {
   const { error } = useToast();
@@ -214,6 +217,7 @@ export function BankStatementUpload({
         )}
         <div className="ml-auto flex flex-wrap items-center gap-3.5 max-md:ml-0">
           {status}
+          {action}
           {!hideTrigger && (
             <button
               type="button"
