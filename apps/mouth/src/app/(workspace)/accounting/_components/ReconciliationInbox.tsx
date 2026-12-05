@@ -665,7 +665,10 @@ export function ReconciliationInbox({
               className={CC_SECONDARY}
               onClick={onRecordCash}
             >
-              Record cash received
+              <span aria-hidden="true" className="md:hidden">
+                + Cash
+              </span>
+              <span className="max-md:sr-only">Record cash received</span>
             </button>
           )
         }
