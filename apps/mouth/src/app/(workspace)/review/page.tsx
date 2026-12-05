@@ -680,6 +680,7 @@ export default function ReviewPage() {
         /* best-effort release; lease expires on its own */
       }
     }
+    setError(null);
     setDetail(null);
     setClaimToken(null);
     setReadOnlyReason(null);
@@ -1025,7 +1026,7 @@ export default function ReviewPage() {
         className="mb-6"
       />
 
-      {error && (
+      {error && !detail && (
         // A load failure has no record to own — colour here reports a
         // FAILURE (urgency), never ownership, so this borrows
         // --state-warning via DeskNotice rather than copper.
@@ -1253,6 +1254,9 @@ export default function ReviewPage() {
           onClick={() => void closeDetail()}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Review document"
             className="max-h-[92vh] w-full max-w-5xl overflow-auto rounded-xl border p-5"
             style={CARD}
             onClick={(e) => e.stopPropagation()}
@@ -1790,6 +1794,11 @@ export default function ReviewPage() {
                   <strong>{destinationLabel}</strong>
                 </div>
 
+                {error && (
+                  <DeskNotice tone="warn" role="alert">
+                    {error}
+                  </DeskNotice>
+                )}
                 <div className="flex gap-3">
                   <button
                     type="button"

@@ -1,5 +1,11 @@
 import { ApiError } from "@/lib/api/error-handler";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ReviewPage from "./page";
@@ -460,7 +466,9 @@ describe("ReviewPage", () => {
       new ApiError(detail, 409, { code: "kitas_holder_conflict", detail }),
     );
     fireEvent.click(approve);
-    expect(await screen.findByText(detail)).toBeInTheDocument();
+    const panel = screen.getByRole("dialog", { name: "Review document" });
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(detail);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
