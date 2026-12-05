@@ -31,7 +31,9 @@ Explicitly out, on purpose:
   overwrite. C11 removes a key only when the caller names it under `clear`, from a closed list.
 - **Documents outside C13.** C10 and C11 never write `profile.docs`, `profile.contract.file_id` or
   `profile.doc_proof` (C10 refuses the whole card, C11 the request); only the
-  C13 door does. Bulk upload and OCR are not part of it; the employee-facing viewing proxy is C14 (read only).
+  C13 door does. Bulk upload and OCR are not part of it; the employee-facing viewing proxies are C14 (the
+  verified slot papers) and C15 (the direct PDF/JPEG/PNG files of the caller's own HR folder, trusted by
+  location), both read only.
 - **Case-insensitive or normalised identity matching** on the read path (see C1).
 
 ## Clauses

@@ -53,6 +53,7 @@ class FakeDrive:
         self.files = files or {}  # id -> (meta, bytes)
         self.errors = errors
         self.calls: list[tuple[str, ...]] = []
+        self.sub_parents: list[str] = []
 
     def _fail(self, where: str) -> None:
         if where in self.errors:
@@ -65,6 +66,7 @@ class FakeDrive:
 
     async def find_folder(self, name, parent):
         self.calls.append(("sub", name))
+        self.sub_parents.append(parent)
         self._fail("sub")
         if name in self.missing:
             return None
@@ -155,6 +157,9 @@ def test_four_sections_in_order_with_exact_titles_and_the_session_id(call):
     assert all(s["present"] and not s["truncated"] and s["items"] == [] for s in body["sections"])
     service.get_card_for_member.assert_awaited_once_with("tm-fake-7")
     assert drive.calls[0] == ("person", hd.MEMBER_PROP, "tm-fake-7", "True")
+    # the four subfolders are looked up under the tagged person folder, nowhere else
+    assert [c[1] for c in drive.calls if c[0] == "sub"] == [name for _, name in hf.SECTIONS]
+    assert drive.sub_parents == [PERSON] * 4
 
 
 def test_a_missing_subfolder_is_present_false_and_never_listed(call):
@@ -341,6 +346,7 @@ def test_a_direct_file_streams_inline_with_a_fixed_filename(call, parent, data, 
     assert res.headers["cache-control"] == "private, no-store"
     assert res.headers["x-content-type-options"] == "nosniff"
     assert drive.calls[0] == ("person", hd.MEMBER_PROP, "tm-fake-7", "True")
+    assert drive.sub_parents == [PERSON] * 4
     assert drive.calls[-2:] == [("meta", ITEM), ("get", ITEM)]
 
 
