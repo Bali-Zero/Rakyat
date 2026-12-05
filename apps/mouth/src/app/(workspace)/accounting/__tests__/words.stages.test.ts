@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,9 +11,9 @@ import {
 /**
  * What a confirmation does to a case is said in her words: the case starts, or keeps waiting.
  * The names of the stages of the case board ("Sending Invoice", "On Process" and the others) are
- * the team's pipeline words; she does not need them to decide. This reads the source of every
- * screen file of the route, at any depth, its tests left out, and fails on a stage name in a
- * sentence; comments may still name a stage.
+ * the team's pipeline words; she does not need them to decide. This parses every screen file of
+ * the route, at any depth, its tests left out, and fails on a stage name in what a screen can
+ * show: its strings, templates and JSX text. Comments are not read, whatever they hold.
  */
 const ROOT = join(process.cwd(), "src/app/(workspace)/accounting");
 const SCREENS = (readdirSync(ROOT, { recursive: true }) as string[])
@@ -22,14 +23,38 @@ const SCREENS = (readdirSync(ROOT, { recursive: true }) as string[])
   )
   .map((name) => join(ROOT, name));
 
-const withoutComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+/** The text of every string, template part and JSX text of a source, in order. */
+const sentences = (source: string, fileName = "screen.tsx") => {
+  const file = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const texts: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node)
+    ) {
+      texts.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return texts.join(" ");
+};
 
 /** The stage labels of the case board that are not plain words (STATUS_LABELS in lib/api/crm/state-machine.ts), in any case. */
 const STAGE = /\b(?:Sending Invoice|On Process|Waiting Documents?)\b/gi;
 
-const named = (source: string) =>
-  [...withoutComments(source).replace(/\s+/g, " ").matchAll(STAGE)].map(
+const named = (source: string, fileName?: string) =>
+  [...sentences(source, fileName).replace(/\s+/g, " ").matchAll(STAGE)].map(
     (m) => m[0],
   );
 
@@ -47,9 +72,12 @@ describe("the accounting screens say what happens to a case without its stage na
       expect(SCREENS).toContain(join(ROOT, file));
     }
     expect(SCREENS).toContain(join(ROOT, "_components", "PaymentReview.tsx"));
+    expect(SCREENS).toContain(
+      join(ROOT, "_components", "accountingMessages.ts"),
+    );
     expect(SCREENS.filter((path) => path.includes("__tests__"))).toEqual([]);
     const found = SCREENS.flatMap((path) =>
-      named(readFileSync(path, "utf8")).map(
+      named(readFileSync(path, "utf8"), path).map(
         (words) => `${path.slice(ROOT.length + 1)}: ${words}`,
       ),
     );
@@ -68,5 +96,18 @@ describe("the accounting screens say what happens to a case without its stage na
       named("// the case moves to On Process\n/** never Sending Invoice */"),
     ).toEqual([]);
     expect(named('const onProcess = status === "on_process";')).toEqual([]);
+  });
+
+  it("a comment mark inside a string hides no sentence, and JSX is read", () => {
+    expect(
+      named('const a = "a/*b"; const b = "On Process"; /* c */'),
+    ).toHaveLength(1);
+    expect(named('const note = "see it // On Process";')).toHaveLength(1);
+    expect(named("const n = `${count} cases On Process`;")).toHaveLength(1);
+    expect(named("const p = <p>Waiting Documents</p>;")).toHaveLength(1);
+    expect(named('const b = <Button title="Sending Invoice" />;')).toHaveLength(
+      1,
+    );
+    expect(named("const p = <p>{/* On Process */}Paid</p>;")).toEqual([]);
   });
 });
