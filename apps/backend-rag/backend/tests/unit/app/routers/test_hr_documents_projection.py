@@ -68,7 +68,7 @@ def _client() -> tuple[TestClient, list[Any]]:
         patch.object(hr_people, "_get_hr_service", return_value=service),
         patch.object(hr_people, "_get_people_service", return_value=people),
     ]
-    for p in reversed(patchers):  # LIFO: patches of one attribute must unwind in order
+    for p in patchers:
         p.start()
     return TestClient(app), patchers
 

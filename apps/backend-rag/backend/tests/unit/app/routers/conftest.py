@@ -13,6 +13,13 @@ undone after any fixture of this file would be, and a fixture here reported ever
 
 A fixture of a wider scope that keeps a mock in these modules across tests is reported too, at
 its first test. None exists; keep such patches function-scoped.
+
+WHAT THE GUARD DOES NOT SEE, beside what `patch_leaks.mocked_attributes` does not:
+  * a mock left in these modules by a test OUTSIDE this directory: the hooks of a conftest run
+    only for the tests below it, and other directories import the same routers;
+  * the leak of a test whose own teardown raises: that error is the one reported, and the next
+    test finds the mock already there and takes it for its starting state;
+  * a new mock on an attribute that already held a leaked one: names are compared, not objects.
 """
 
 from __future__ import annotations
