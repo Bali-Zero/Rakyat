@@ -275,6 +275,45 @@ describe("Accounting control centre", () => {
     expect(onRecordCash).toHaveBeenCalledTimes(1);
   });
 
+  it("on a phone the header is two lines, the buttons short, and the bank formats left for the computer", async () => {
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={vi.fn()}
+      />,
+    );
+    await ready();
+    const header = within(screen.getByTestId("cc-header"));
+    // line one: the title, then the buttons pushed to the right
+    expect(header.getByRole("heading", { name: "Accounting" })).toHaveClass(
+      "max-md:mr-auto",
+    );
+    // line two: the bank date, under them
+    expect(screen.getByTestId("cc-bank-date").parentElement).toHaveClass(
+      "max-md:order-last",
+      "max-md:basis-full",
+    );
+    // the cash button reads "+ Cash" on a phone and keeps its whole name for a screen reader
+    const cash = header.getByRole("button", { name: "Record cash received" });
+    const short = within(cash).getByText("+ Cash");
+    expect(short).toHaveAttribute("aria-hidden", "true");
+    expect(short).toHaveClass("md:hidden");
+    expect(within(cash).getByText("Record cash received")).toHaveClass(
+      "max-md:sr-only",
+    );
+    // the upload button is its icon on a phone, with the same name
+    const upload = header.getByRole("button", { name: "Upload statement" });
+    expect(upload.querySelector('[data-glyph="upload"]')).not.toBeNull();
+    expect(within(upload).getByText("Upload statement")).toHaveClass(
+      "max-md:sr-only",
+    );
+    // the list of bank formats is not on a phone's first screen
+    expect(screen.getByTestId("cc-bank-formats")).toHaveClass("max-md:hidden");
+  });
+
   it("keeps Record cash received on day one, where there is no Upload in the header", async () => {
     api.getReconciliationInbox.mockResolvedValue([]);
     api.getBankTransactions.mockResolvedValue([]);

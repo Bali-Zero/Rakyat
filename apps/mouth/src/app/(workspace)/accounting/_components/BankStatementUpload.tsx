@@ -208,15 +208,18 @@ export function BankStatementUpload({
     <>
       <div
         data-testid="cc-header"
-        className="flex min-h-11 flex-wrap items-center gap-x-[18px] gap-y-2 max-md:gap-2"
+        className="flex min-h-11 flex-wrap items-center gap-x-[18px] gap-y-2 max-md:gap-x-2 max-md:gap-y-1"
       >
+        {/* On a phone the header is two lines: the title with the buttons, then the bank date. */}
         {title && (
-          <h1 className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-[var(--cc-tx)]">
+          <h1 className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-[var(--cc-tx)] max-md:mr-auto">
             {title}
           </h1>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-3.5 max-md:ml-0">
-          {status}
+        <div className="ml-auto flex flex-wrap items-center gap-3.5 max-md:contents">
+          {status && (
+            <div className="max-md:order-last max-md:basis-full">{status}</div>
+          )}
           {action}
           {!hideTrigger && (
             <button
@@ -225,7 +228,8 @@ export function BankStatementUpload({
               onClick={() => inputRef.current?.click()}
               disabled={busy}
             >
-              <CcGlyph name="upload" className="h-4 w-4" /> Upload statement
+              <CcGlyph name="upload" className="h-4 w-4" />
+              <span className="max-md:sr-only">Upload statement</span>
             </button>
           )}
         </div>
@@ -247,7 +251,10 @@ export function BankStatementUpload({
       />
 
       {!panel && !hideTrigger && (
-        <p className="mt-2 text-xs text-[var(--bz-text-2)]">
+        <p
+          data-testid="cc-bank-formats"
+          className="mt-2 text-xs text-[var(--bz-text-2)] max-md:hidden"
+        >
           Reads CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri,
           BNI and Bank Permata PDF statements (IDR).
         </p>
