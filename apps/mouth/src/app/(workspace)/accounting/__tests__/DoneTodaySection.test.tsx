@@ -884,4 +884,61 @@ describe("DoneTodayList narrow-row leftovers", () => {
     );
     expect(screen.queryByText("bank date")).toBeNull();
   });
+
+  it("a date of another year than the day shown names its year; the same year does not", () => {
+    render(
+      <DoneTodayList
+        data={body(
+          [
+            item({ txn_id: 1, txn_date: "2025-10-01" }),
+            item({ txn_id: 2, txn_date: "2026-11-16" }),
+          ],
+          {
+            cash_receipts: [
+              {
+                log_id: 31,
+                action: "cash_received",
+                done_at: "2026-11-18T10:05:00+08:00",
+                txn_date: "2025-12-31",
+                amount_idr: 1500000,
+                description: "",
+                invoice_number: "INV-000000-00002",
+                client_name: "PT CONTOH DUA",
+              },
+            ],
+          },
+        )}
+        status="ok"
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("done-today-item-1").textContent).toContain(
+      "bank date Wed 1 Oct 2025",
+    );
+    expect(screen.getByTestId("done-today-item-2").textContent).toContain(
+      "bank date Mon 16 Nov",
+    );
+    expect(screen.getByTestId("done-today-item-2").textContent).not.toContain(
+      "2026",
+    );
+    expect(screen.getByTestId("done-today-cash-31").textContent).toContain(
+      "Cash received · Wed 31 Dec 2025",
+    );
+  });
+
+  it("lets the amount drop under the words on a narrow row instead of over them", () => {
+    show([item({ txn_id: 1, amount_idr: 12345678901 })]);
+    const row = screen.getByTestId("done-today-item-1");
+    const line = within(row).getByTestId("done-row-line");
+    expect(line.className).toContain("flex-wrap");
+    const words = within(row).getByTestId("done-headline").parentElement!;
+    expect(words.parentElement).toBe(line);
+    expect(words.className).toContain("flex-1");
+    expect(words.className).toContain("basis-40");
+    expect(words.className).toContain("min-w-0");
+    const amount = within(row).getByTestId("done-amount");
+    expect(amount.parentElement).toBe(line);
+    expect(amount.className).toContain("ml-auto");
+    expect(amount.className).toContain("shrink-0");
+  });
 });
