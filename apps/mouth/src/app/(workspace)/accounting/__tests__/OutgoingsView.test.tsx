@@ -270,6 +270,24 @@ describe("OutgoingsView", () => {
     expect(screen.getByTestId("cc-companies")).toHaveClass("cc-root");
   });
 
+  it("keeps the company picked when its card is clicked again", async () => {
+    window.sessionStorage.clear();
+    api.getCompanies.mockResolvedValue([
+      { key: "test", company_name: "Test company", bank_name: null, account_number: null, data_through: null, statements: 0, to_reconcile: 0 },
+      { key: "dua", company_name: "Second company", bank_name: null, account_number: null, data_through: null, statements: 0, to_reconcile: 0 },
+    ]);
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    fireEvent.click(await screen.findByTestId("cc-company-test"));
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByTestId("cc-company-test"));
+    expect(screen.getByTestId("cc-company-test")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("cc-company-dua")).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByText("Choose a company to see its payments out.")).toBeNull();
+    expect(screen.getByTestId("outgoing-1")).toBeInTheDocument();
+    window.sessionStorage.clear();
+  });
+
   it("lists every outgoing newest first with what the bank wrote", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     render(<OutgoingsView />);

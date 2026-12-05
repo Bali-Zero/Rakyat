@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   accountingApi,
   type CashInvoice,
@@ -21,6 +21,7 @@ const witaToday = () =>
 
 export function CashReceiptForm({ onDone }: { onDone: () => void }) {
   const companies = useCompanies();
+  const companyQuestionId = useId();
   const { success, error } = useToast();
   const [company, setCompany] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -105,7 +106,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">Record cash received</h1>
-      <p className="text-sm font-medium">Which company received the cash?</p>
+      <p id={companyQuestionId} className="text-sm font-medium">Which company received the cash?</p>
       <CompanyStrip
         companies={{
           ...companies,
@@ -116,7 +117,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
         selected={company}
         allowAll={false}
         namesOnly
-        label="Which company received the cash?"
+        labelledBy={companyQuestionId}
         locked={saving}
         onSelect={(key) => {
           newRequest();

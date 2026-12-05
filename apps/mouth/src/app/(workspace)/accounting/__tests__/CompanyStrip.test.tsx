@@ -54,9 +54,15 @@ describe("CompanyStrip card", () => {
     expect(card("satu")).not.toHaveTextContent("reconcile");
   });
 
-  it("says All done when nothing waits and a statement exists", () => {
+  it("says All done when every date is shown and nothing waits", () => {
     draw(state(row({ to_reconcile: 0 })));
     expect(count("satu")).toHaveTextContent(/^All done$/);
+  });
+
+  it("says nothing to do in a chosen period when nothing waits", () => {
+    draw(state(row({ to_reconcile: 0 })), {}, SINCE_NOVEMBER);
+    expect(count("satu")).toHaveTextContent(/^Nothing to do in this period$/);
+    expect(count("all")).toHaveTextContent(/^Nothing to do in this period$/);
   });
 
   it("shows the count and the no-statement line when transfers wait with no statement", () => {
@@ -102,17 +108,19 @@ describe("CompanyStrip All card", () => {
     expect(card("all")).toHaveTextContent("2 bank accounts");
   });
 
-  it("says All done when the sum is 0", () => {
+  it("says All done when every date is shown and the sum is 0", () => {
     draw(state(row({ to_reconcile: 0 })));
     expect(count("all")).toHaveTextContent(/^All done$/);
   });
 });
 
 describe("CompanyStrip pick", () => {
-  it("puts the tick in the selected card only", () => {
+  it("reserves a radio mark in every card and dots the selected card only", () => {
     draw(state(row({}), row({ key: "dua" })), { selected: "dua" });
-    expect(screen.getAllByTestId("cc-company-tick")).toHaveLength(1);
-    expect(within(card("dua")).getByTestId("cc-company-tick")).toBeInTheDocument();
+    expect(screen.getAllByTestId("cc-company-mark")).toHaveLength(3);
+    expect(screen.getAllByTestId("cc-company-dot")).toHaveLength(1);
+    expect(within(card("dua")).getByTestId("cc-company-dot")).toBeInTheDocument();
+    expect(screen.queryByTestId("cc-company-tick")).toBeNull();
     expect(card("dua")).toHaveAttribute("aria-checked", "true");
     expect(card("satu")).toHaveAttribute("aria-checked", "false");
   });
@@ -134,6 +142,30 @@ describe("CompanyStrip pick", () => {
     fireEvent.click(card("satu"));
     expect(onSelect).toHaveBeenCalledWith("satu");
   });
+
+  it("does not clear the selected company without an All card", () => {
+    const onSelect = vi.fn();
+    draw(state(row({})), { allowAll: false, selected: "satu", onSelect });
+    fireEvent.click(card("satu"));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("selects another company without an All card", () => {
+    const onSelect = vi.fn();
+    draw(
+      state(row({}), row({ key: "dua" })),
+      { allowAll: false, selected: "satu", onSelect },
+    );
+    fireEvent.click(card("dua"));
+    expect(onSelect).toHaveBeenCalledWith("dua");
+  });
+
+  it("clears the selected company when an All card is available", () => {
+    const onSelect = vi.fn();
+    draw(state(row({})), { selected: "satu", onSelect });
+    fireEvent.click(card("satu"));
+    expect(onSelect).toHaveBeenCalledWith(null);
+  });
 });
 
 describe("CompanyStrip options", () => {
@@ -152,23 +184,49 @@ describe("CompanyStrip options", () => {
     expect(card("dua").textContent).toBe("CV CONTOH DUA");
   });
 
-  it("names the radiogroup Company by default and by label when given", () => {
+  it("does not constrain the company name to one line", () => {
+    draw(state(row({ company_name: LONG })), { allowAll: false, namesOnly: true });
+    expect(screen.getByTestId("cc-company-satu-name").className).not.toMatch(
+      /truncate|whitespace-nowrap|text-ellipsis|overflow-hidden|line-clamp/,
+    );
+  });
+
+  it("names the radiogroup Company by default and by labelledBy when given", () => {
     const { unmount } = draw(state(row({})));
-    expect(screen.getByRole("radiogroup", { name: "Company" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Company" })).toHaveAttribute(
+      "aria-label",
+      "Company",
+    );
     unmount();
-    draw(state(row({})), { label: "Which company received the cash?" });
+    render(
+      <>
+        <p id="cash-company-question">Which company received the cash?</p>
+        <CompanyStrip
+          companies={state(row({}))}
+          selected={null}
+          labelledBy="cash-company-question"
+          onSelect={vi.fn()}
+        />
+      </>,
+    );
     expect(
       screen.getByRole("radiogroup", { name: "Which company received the cash?" }),
-    ).toBeInTheDocument();
+    ).not.toHaveAttribute("aria-label");
   });
 });
 
 describe("companyCount and companyCoverage", () => {
   it("follow the rules of the card", () => {
     expect(companyCount(row({}))).toBe("13 to do");
-    expect(companyCount(row({ to_reconcile: 0 }))).toBe("All done");
+    expect(companyCount(row({ to_reconcile: 0 }), SINCE_NOVEMBER)).toBe(
+      "Nothing to do in this period",
+    );
+    expect(companyCount(row({ to_reconcile: 0 }), OCTOBER_PERIOD)).toBe(
+      "Nothing to do in this period",
+    );
+    expect(companyCount(row({ to_reconcile: 0 }), undefined)).toBe("All done");
     expect(companyCount(row({ data_through: null }))).toBe("13 to do");
-    expect(companyCount(row({ data_through: null, to_reconcile: 0 }))).toBeNull();
+    expect(companyCount(row({ data_through: null, to_reconcile: 0 }), SINCE_NOVEMBER)).toBeNull();
     expect(companyCoverage(row({}), undefined)).toBe("Data through Thu 3 Dec");
     expect(companyCoverage(row({ data_through: null }), OCTOBER_PERIOD)).toBe(
       "No statement in this period",

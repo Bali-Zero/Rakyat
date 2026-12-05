@@ -1,7 +1,6 @@
 "use client";
 
 import { useAccountingPeriod } from "./accountingPeriod";
-import { CcGlyph } from "./CcGlyph";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   accountingApi,
@@ -87,14 +86,22 @@ function Card({
         >
           {title}
         </span>
-        {selected && (
-          <span data-testid="cc-company-tick" className="shrink-0">
-            <CcGlyph
-              name="tick"
-              className="h-4 w-4 shrink-0 text-[var(--cc-act)]"
+        <span
+          data-testid="cc-company-mark"
+          aria-hidden="true"
+          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+            selected
+              ? "border-[var(--cc-act)]"
+              : "border-[var(--cc-line-control)]"
+          }`}
+        >
+          {selected && (
+            <span
+              data-testid="cc-company-dot"
+              className="h-2 w-2 rounded-full bg-[var(--cc-act)]"
             />
-          </span>
-        )}
+          )}
+        </span>
       </span>
       {count && (
         <span
@@ -119,14 +126,18 @@ function Card({
   );
 }
 
-function todo(n: number): string {
-  return n > 0 ? `${n} to do` : "All done";
+function todo(n: number, period?: AccountingPeriod): string {
+  if (n > 0) return `${n} to do`;
+  return period ? "Nothing to do in this period" : "All done";
 }
 
 /** What waits on this company; null when nothing waits and no statement says so. */
-export function companyCount(row: AccountingCompany): string | null {
-  if (row.to_reconcile > 0) return todo(row.to_reconcile);
-  return row.data_through === null ? null : todo(0);
+export function companyCount(
+  row: AccountingCompany,
+  period?: AccountingPeriod,
+): string | null {
+  if (row.to_reconcile > 0) return todo(row.to_reconcile, period);
+  return row.data_through === null ? null : todo(0, period);
 }
 
 export function companyCoverage(
@@ -145,7 +156,7 @@ export function CompanyStrip({
   locked = false,
   count = true,
   namesOnly = false,
-  label = "Company",
+  labelledBy,
   onSelect,
 }: {
   companies: CompaniesState;
@@ -157,7 +168,7 @@ export function CompanyStrip({
   count?: boolean;
   /** Each card holds only the company name. */
   namesOnly?: boolean;
-  label?: string;
+  labelledBy?: string;
   onSelect: (key: string | null) => void;
 }) {
   const period = useAccountingPeriod();
@@ -175,7 +186,8 @@ export function CompanyStrip({
   return (
     <div
       role="radiogroup"
-      aria-label={label}
+      aria-label={labelledBy ? undefined : "Company"}
+      aria-labelledby={labelledBy}
       data-testid="cc-companies"
       className="cc-root mt-6 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3"
     >
@@ -185,7 +197,7 @@ export function CompanyStrip({
           selected={selected === null}
           disabled={locked}
           title="All companies"
-          count={count && !namesOnly ? todo(waiting) : null}
+          count={count && !namesOnly ? todo(waiting, period) : null}
           countTestId="cc-company-count-all"
           coverage={
             namesOnly ? undefined : `${companies.rows.length} bank accounts`
@@ -200,7 +212,7 @@ export function CompanyStrip({
           selected={selected === row.key}
           disabled={locked}
           title={row.company_name}
-          count={count && !namesOnly ? companyCount(row) : null}
+          count={count && !namesOnly ? companyCount(row, period) : null}
           countTestId={`cc-company-count-${row.key}`}
           coverage={namesOnly ? undefined : companyCoverage(row, period)}
           bank={
@@ -208,7 +220,13 @@ export function CompanyStrip({
               ? undefined
               : [row.bank_name, row.account_number].filter(Boolean).join(" · ")
           }
-          onClick={() => onSelect(selected === row.key ? null : row.key)}
+          onClick={() => {
+            if (selected === row.key) {
+              if (allowAll) onSelect(null);
+              return;
+            }
+            onSelect(row.key);
+          }}
         />
       ))}
     </div>
