@@ -37,6 +37,9 @@ def world(monkeypatch):
         "reuse_proposals_for_practice",
         AsyncMock(return_value={"available": False, "proposals": []}),
     )
+    monkeypatch.setattr(
+        module, "waits_for_practice", AsyncMock(return_value={"available": False, "slots": []})
+    )
     app = FastAPI()
     app.include_router(module.router)
     app.dependency_overrides[process_session] = lambda: dict(STAFF)
@@ -141,3 +144,18 @@ def test_a_hidden_practice_reads_no_proposals(world):
     assert client.get("/api/crm/practices/7/summary").status_code == 404
     module.reuse_proposals_for_practice.assert_not_awaited()
     summary.assert_not_awaited()
+
+
+def test_waits_use_the_same_owners_and_reach_the_summary(world, monkeypatch):
+    client, _conn, summary = world
+    owners = ["zz.staff@example.test"]
+    monkeypatch.setattr(module, "process_assignees", AsyncMock(return_value=owners))
+    waits = AsyncMock(
+        return_value={
+            "slots": [{"slot_id": 12, "from_practice_id": 21, "from_service": "Zz Service"}]
+        }
+    )
+    monkeypatch.setattr(module, "waits_for_practice", waits)
+    assert client.get("/api/crm/practices/7/summary").status_code == 200
+    assert waits.await_args.args[1:] == (7, owners)
+    assert summary.await_args.kwargs["waiting"] == {12: (21, "Zz Service")}

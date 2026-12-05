@@ -176,3 +176,20 @@ def test_the_answer_carries_five_counts_and_the_stage_keys_are_those_of_the_cont
         "completed": "done",
         "cancelled": "cancelled",
     }
+
+
+@pytest.mark.parametrize("view", ["staff", "client"])
+def test_waiting_turn_order_and_distinct_practices(view):
+    waiting = [(2, "Zz Service"), (3, "Zz Other")]
+    assert turn_of("waiting_documents", counts(to_send=1), view, waiting)["who"] == "client"
+    assert "check" in turn_of("waiting_documents", counts(to_check=1), view, waiting)["detail"]
+    assert (
+        turn_of("waiting_documents", counts(), view, waiting)["detail"] == "Waiting for 2 practices"
+    )
+    assert turn_of("waiting_documents", counts(), view, [(2, "Zz Service")])["detail"] == (
+        "Waiting for Zz Service"
+    )
+    if view == "staff":
+        assert (
+            "prepare" in turn_of("waiting_documents", counts(to_prepare=1), view, waiting)["detail"]
+        )

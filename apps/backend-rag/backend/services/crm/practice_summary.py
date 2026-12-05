@@ -19,7 +19,7 @@ caller may not see is not a source).
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 STAGE_KEYS = {
@@ -66,15 +66,15 @@ _COUNTS_TEMPLATE = """
         COUNT(*) FILTER (WHERE is_req) AS total,
         COUNT(*) FILTER (WHERE is_req AND status IN ('uploaded', 'verified')) AS ready,
         COUNT(*) FILTER (WHERE status = 'uploaded' OR proposed) AS to_check,
-        COUNT(*) FILTER (WHERE is_req AND is_open AND client_own AND NOT proposed) AS to_send,
+        COUNT(*) FILTER (WHERE is_req AND is_open AND client_own AND NOT proposed{not_waiting}) AS to_send,
         COUNT(*) FILTER (
-            WHERE is_req AND is_open AND client_own AND NOT proposed AND (asked OR status = 'rejected')
+            WHERE is_req AND is_open AND client_own AND NOT proposed{not_waiting} AND (asked OR status = 'rejected')
         ) AS to_send_live,
         COUNT(*) FILTER (
-            WHERE is_req AND is_open AND NOT proposed AND NOT asked AND provider IN ('us', 'sponsor')
-        ) AS to_prepare
+            WHERE is_req AND is_open AND NOT proposed{not_waiting} AND NOT asked AND provider IN ('us', 'sponsor')
+        ) AS to_prepare{waiting_ids}
     FROM (
-        SELECT prd.status,
+        SELECT prd.status,{waiting}
                {proposed} AS proposed,
                COALESCE(prd.is_required, FALSE) AS is_req,
                COALESCE(prd.status IN ('pending', 'rejected'), FALSE) AS is_open,
@@ -100,8 +100,29 @@ _COUNTS_TEMPLATE = """
 """
 
 
-COUNTS_SQL = _COUNTS_TEMPLATE.format(proposed="FALSE")
-COUNTS_WITH_PROPOSALS_SQL = _COUNTS_TEMPLATE.format(proposed="prd.id = ANY($2::int[])")
+_NO_WAIT = {"not_waiting": "", "waiting_ids": "", "waiting": ""}
+COUNTS_SQL = _COUNTS_TEMPLATE.format(proposed="FALSE", **_NO_WAIT)
+COUNTS_WITH_PROPOSALS_SQL = _COUNTS_TEMPLATE.format(proposed="prd.id = ANY($2::int[])", **_NO_WAIT)
+
+
+def _counts_with_waits_sql(proposed: bool) -> str:
+    """The counts when some slots wait for another practice of the case (D4d): a waiting slot is
+    neither the client's to send nor ours to prepare, and the ids of the required, open, waiting and
+    not proposed slots come back as ``waiting_ids``. The waiting ids are the last parameter."""
+    waiting_param = 3 if proposed else 2
+    return _COUNTS_TEMPLATE.format(
+        proposed="prd.id = ANY($2::int[])" if proposed else "FALSE",
+        not_waiting=" AND NOT waiting",
+        waiting_ids=(
+            ",\n        ARRAY_AGG(slot_id ORDER BY slot_id)"
+            " FILTER (WHERE is_req AND is_open AND waiting AND NOT proposed) AS waiting_ids"
+        ),
+        waiting=(
+            f"\n               prd.id AS slot_id,"
+            f"\n               prd.id = ANY(${waiting_param}::int[]) AS waiting,"
+        ),
+    )
+
 
 _UNITS = {"DAY": "day", "MONTH": "month", "YEAR": "year"}
 _ENTRY = {"SINGLE": "single", "MULTIPLE": "multiple"}
@@ -194,8 +215,21 @@ def _documents(n: int) -> str:
     return f"{n} document" if n == 1 else f"{n} documents"
 
 
-def turn_of(status: str | None, counts: dict[str, int], view: str) -> dict[str, Any] | None:
-    """First match of the table wins; a status outside the six has no turn."""
+def _practices(n: int) -> str:
+    return f"{n} practice" if n == 1 else f"{n} practices"
+
+
+def turn_of(
+    status: str | None,
+    counts: dict[str, int],
+    view: str,
+    waiting_for: Sequence[tuple[int, str | None]] = (),
+) -> dict[str, Any] | None:
+    """First match of the table wins; a status outside the six has no turn.
+
+    ``waiting_for`` holds ``(practice id, service name)`` for each required open slot that waits for
+    another practice of the case and is not proposed (D4d): after everything we can act on, the turn
+    is ours and says what it waits for."""
     if view not in ("staff", "client"):
         raise ValueError(f"unknown view {view!r}")
     staff = view == "staff"
@@ -231,18 +265,43 @@ def turn_of(status: str | None, counts: dict[str, int], view: str) -> dict[str, 
             "label": "Our turn",
             "detail": f"{_documents(counts['to_prepare'])} to prepare",
         }
+    if waiting_for:
+        services = {service for _, service in waiting_for}
+        only = next(iter(services)) if len(services) == 1 else None
+        detail = (
+            f"Waiting for {only}"
+            if only
+            else f"Waiting for {_practices(len({practice for practice, _ in waiting_for}))}"
+        )
+        return {"who": "ours", "label": "Our turn", "detail": detail}
     return {"who": "ours", "label": "Our turn", "detail": None}
 
 
 async def practice_summary(
-    conn: Any, practice_id: int, view: str, *, proposed_slot_ids: Sequence[int] = ()
+    conn: Any,
+    practice_id: int,
+    view: str,
+    *,
+    proposed_slot_ids: Sequence[int] = (),
+    waiting: Mapping[int, tuple[int, str | None]] | None = None,
 ) -> dict[str, Any] | None:
-    """The summary of one practice, or None when the practice row is not there."""
+    """The summary of one practice, or None when the practice row is not there.
+
+    ``waiting`` maps a slot id to ``(practice id, service name)`` of the practice of the case it
+    waits for (``waits_for_practice``); with none, the statements are those of before D4d."""
     row = await conn.fetchrow(PRACTICE_SQL, practice_id)
     if row is None:
         return None
     status = row["status"]
-    if proposed_slot_ids:
+    waiting_for: list[tuple[int, str | None]] = []
+    if waiting:
+        params: list[Any] = [practice_id]
+        if proposed_slot_ids:
+            params.append(list(proposed_slot_ids))
+        params.append(sorted(waiting))
+        agg = await conn.fetchrow(_counts_with_waits_sql(bool(proposed_slot_ids)), *params)
+        waiting_for = [waiting[slot_id] for slot_id in agg["waiting_ids"] or []]
+    elif proposed_slot_ids:
         agg = await conn.fetchrow(COUNTS_WITH_PROPOSALS_SQL, practice_id, list(proposed_slot_ids))
     else:
         agg = await conn.fetchrow(COUNTS_SQL, practice_id)
@@ -257,7 +316,7 @@ async def practice_summary(
             "since": since.isoformat() if since is not None else None,
             "days": row["days"] if since is not None else None,
         },
-        "turn": turn_of(status, counts, view),
+        "turn": turn_of(status, counts, view, waiting_for),
         "counts": {k: counts[k] for k in ANSWER_COUNTS},
         "facts": visa_facts(row),
     }

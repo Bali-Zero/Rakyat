@@ -1,0 +1,101 @@
+"""A slot waits for another practice of its case, the one whose result is that paper (D4d).
+
+A dependent's permit needs the sponsor's permit, a personal tax number needs the person's stay
+permit, a venue certificate needs the company's business number: the link between the two services
+names the paper (``service_links.needs_document_type``). When the practice that produces it is in
+the same case, the paper is not the client's to send. Like a reuse proposal (D4a), a wait is
+computed at every read and never stored: production records almost no link openings and cases are
+also put together by hand.
+
+Slot ``r`` of practice ``P`` waits for practice ``Q`` when ``P`` is open and in a case, ``r`` is
+pending with no file, ``Q`` is another open member of the case for the same client, and an active
+link from a group holding ``Q``'s type to a group holding ``P``'s type needs ``r``'s document type.
+Several candidates are ranked: ``Q`` opened ``P`` through such a link (0), ``Q`` is of the same person
+as ``P`` (1), ``Q`` is of the client in person (2), any other member (3). The best rank wins only if
+no other candidate shares it; a tie leaves the slot waiting for nobody. The choice is made over the
+whole case and only then is the chosen practice hidden from a caller who may not see it: the
+answer never depends on who asks, only whether it is shown.
+"""
+
+from itertools import groupby
+
+import asyncpg
+
+from backend.app.deps.process_access import assignment_clause
+from backend.services.crm.card_documents import _is_closed
+
+
+async def waits_for_practice(
+    conn: asyncpg.Connection, practice_id: int, owners: list[str] | None
+) -> dict | None:
+    """The slots of the practice that wait for another practice of its case, in slot order.
+
+    None when the practice does not exist; ``available`` false (and no slot) when it is closed or in
+    no case. ``owners`` are the caller's assignees (``process_assignees``; None sees everything).
+    Each slot names the practice it waits for, its service, its status and its person
+    (``from_person`` is the client's or the family member's name, null when blank;
+    ``from_is_client`` is true for the client in person)."""
+    practice = await conn.fetchrow(
+        """SELECT p.status, m.case_id FROM practices p
+           LEFT JOIN practice_case_members m ON m.practice_id = p.id WHERE p.id = $1""",
+        practice_id,
+    )
+    if practice is None:
+        return None
+    if _is_closed(practice["status"]) or practice["case_id"] is None:
+        return {"available": False, "slots": []}
+    params = [practice_id]
+    scope = assignment_clause(owners, params, "q.assigned_to")
+    rows = await conn.fetch(
+        f"""
+        SELECT r.id AS slot_id, r.document_type, r.document_label,
+               q.id AS from_practice_id, qt.name AS from_service, q.status AS from_status,
+               NULLIF(BTRIM(CASE WHEN q.family_member_id IS NULL THEN c.full_name
+                                 ELSE fm.full_name END), '') AS from_person,
+               q.family_member_id IS NULL AS from_is_client,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM practice_link_openings o
+                   JOIN service_links ol ON ol.id = o.link_id AND ol.active
+                     AND ol.needs_document_type = r.document_type
+                   JOIN service_group_members ofm ON ofm.group_key = ol.from_group
+                     AND ofm.practice_type_id = q.practice_type_id
+                   JOIN service_group_members otm ON otm.group_key = ol.to_group
+                     AND otm.practice_type_id = p.practice_type_id
+                   WHERE o.practice_id = q.id AND o.opened_practice_id = p.id
+               ) THEN 0
+               WHEN q.family_member_id IS NOT DISTINCT FROM p.family_member_id THEN 1
+               WHEN q.family_member_id IS NULL THEN 2 ELSE 3 END AS rank,
+               (TRUE{scope}) AS visible
+        FROM practices p
+        JOIN practice_case_members member ON member.practice_id = p.id
+        JOIN practice_required_documents r ON r.practice_id = p.id
+        JOIN practice_case_members other ON other.case_id = member.case_id
+        JOIN practices q ON q.id = other.practice_id AND q.id <> p.id
+                          AND q.client_id = p.client_id
+        LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
+        LEFT JOIN clients c ON c.id = q.client_id
+        LEFT JOIN client_family_members fm ON fm.id = q.family_member_id
+        WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM service_links l
+              JOIN service_group_members src ON src.group_key = l.from_group
+                  AND src.practice_type_id = q.practice_type_id
+              JOIN service_group_members dst ON dst.group_key = l.to_group
+                  AND dst.practice_type_id = p.practice_type_id
+              WHERE l.active AND l.needs_document_type = r.document_type
+          )
+        ORDER BY r.id, rank, q.id
+        """,
+        *params,
+    )
+    slots = []
+    for _, group in groupby(rows, key=lambda row: row["slot_id"]):
+        candidates = [row for row in group if not _is_closed(row["from_status"])]
+        if not candidates:
+            continue
+        winner = candidates[0]
+        if len(candidates) > 1 and candidates[1]["rank"] == winner["rank"]:
+            continue
+        if winner["visible"]:
+            slots.append({k: v for k, v in dict(winner).items() if k not in ("rank", "visible")})
+    return {"available": True, "slots": slots}
