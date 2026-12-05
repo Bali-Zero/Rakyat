@@ -19,6 +19,7 @@ import {
   type DoneTodayResponse,
 } from "@/lib/api/workspace/accounting.api";
 import { inboxItem } from "./fixtures";
+import { TRANSFER_REOPENED } from "../_components/accountingMessages";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -395,5 +396,100 @@ describe("DoneTodayList never renders rows under a day they are not of", () => {
     expect(screen.queryByTestId("done-today-item-9")).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.getByTestId("done-day-name")).toHaveTextContent("Tue 17 Nov");
+  });
+});
+
+describe("Done today: a link, an ignore or a set aside put back from its own day", () => {
+  it("an ignored row of today is reopened, never undone as a confirmation", async () => {
+    byDay[TODAY] = day(TODAY, [
+      item({
+        txn_id: 12,
+        log_id: 120,
+        action: "ignored",
+        done_at: `${TODAY}T09:30:00+08:00`,
+        invoice_number: null,
+        client_name: null,
+        description: "TRF IGNORED",
+      }),
+    ]);
+    api.reopenTransaction.mockResolvedValue({} as never);
+    await openDone();
+    fireEvent.click(await screen.findByTestId("done-today-undo-12"));
+    expect(
+      screen.getByRole("group", { name: "Put this transfer back" }),
+    ).toHaveTextContent("No money moves.");
+    byDay[TODAY] = day(TODAY, []); // what today reads once it is back in the inbox
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-12"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(TRANSFER_REOPENED),
+    );
+    expect(api.reopenTransaction).toHaveBeenCalledTimes(1);
+    expect(api.reopenTransaction).toHaveBeenCalledWith(12);
+    expect(api.undoConfirmation).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByTestId("done-today-item-12")).toBeNull(),
+    );
+  });
+
+  it("an earlier day's link is undone by a reopen, and that day reloads", async () => {
+    byDay[EARLIER] = day(
+      EARLIER,
+      [item({ txn_id: 6, log_id: 60, action: "linked" })],
+      [cash()],
+    );
+    api.reopenTransaction.mockResolvedValue({} as never);
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-6"));
+    const ask = screen.getByRole("group", { name: "Undo this link" });
+    expect(ask).toHaveTextContent("a case the link started stays started");
+    byDay[EARLIER] = day(EARLIER, [], [cash()]);
+    fireEvent.click(within(ask).getByRole("button", { name: "Undo link" }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(TRANSFER_REOPENED),
+    );
+    expect(api.reopenTransaction).toHaveBeenCalledWith(6);
+    expect(api.undoConfirmation).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        api.getDoneToday.mock.calls.filter((c) => c[1] === EARLIER).length,
+      ).toBe(2),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("done-today-item-6")).toBeNull(),
+    );
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Tue 17 Nov");
+  });
+
+  it("a refused reopen is shown under its own row and nothing reloads", async () => {
+    byDay[EARLIER] = day(
+      EARLIER,
+      [
+        item(),
+        item({
+          txn_id: 8,
+          log_id: 80,
+          action: "set_aside",
+          invoice_number: null,
+          client_name: null,
+        }),
+      ],
+      [cash()],
+    );
+    api.reopenTransaction.mockRejectedValue(new Error("refused"));
+    await openDone();
+    await previous();
+    fireEvent.click(screen.getByTestId("done-today-undo-8"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-8"));
+    const alert = await screen.findByRole("alert");
+    expect(screen.getByTestId("done-today-item-8")).toContainElement(alert);
+    expect(
+      within(screen.getByTestId("done-today-item-5")).queryByRole("alert"),
+    ).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith("Undo failed", expect.any(String));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(
+      api.getDoneToday.mock.calls.filter((c) => c[1] === EARLIER),
+    ).toHaveLength(1);
   });
 });

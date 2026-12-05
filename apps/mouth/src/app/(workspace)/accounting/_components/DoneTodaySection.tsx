@@ -2,9 +2,10 @@
 
 /**
  * What was confirmed, linked or ignored on a WITA day: today, or an earlier day picked with the
- * day control. A confirmation or a cash receipt of any day can be undone (owner decision
- * 2026-12-01): two steps, the second says what goes back and what does not. The service decides
- * what may be undone; its refusals are shown in plain words.
+ * day control. Every entry of any day can be undone (owner decision 2026-12-01): a confirmation
+ * or a cash receipt through its log row, a link, an ignore or a set-aside by putting the
+ * transfer back in the inbox. Two steps, the second says what goes back and what does not. The
+ * service decides what may be undone; its refusals are shown in plain words.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -168,9 +169,16 @@ export interface DoneUndoRef {
   key: string;
   logId?: number;
   txnId?: number;
+  /** A linked, ignored or set-aside transfer: the page reopens it instead of undoing a confirmation. */
+  reopen?: boolean;
+  /** The reopened entry was a link: only a link held money on an invoice. */
+  linked?: boolean;
 }
 
-/** Undo for one confirmed entry or cash receipt; absent when the page gives no way to undo. */
+/** The entries that go back to the inbox by a reopen. */
+const REOPENED = new Set(["linked", "ignored", "set_aside"]);
+
+/** Undo for one entry of the day; absent when the page gives no way to undo. */
 export interface DoneTodayUndo {
   onUndo: (ref: DoneUndoRef) => void;
   locked: boolean;
@@ -235,13 +243,54 @@ type Entry =
 const refOf = (entry: Entry): DoneUndoRef =>
   entry.kind === "cash"
     ? { key: `cash-${entry.item.log_id}`, logId: entry.item.log_id }
-    : {
-        key: `txn-${entry.item.txn_id}`,
-        txnId: entry.item.txn_id,
-        ...(typeof entry.item.log_id === "number"
-          ? { logId: entry.item.log_id }
-          : {}),
-      };
+    : REOPENED.has(entry.item.action)
+      ? {
+          key: `txn-${entry.item.txn_id}`,
+          txnId: entry.item.txn_id,
+          reopen: true,
+          linked: entry.item.action === "linked",
+        }
+      : {
+          key: `txn-${entry.item.txn_id}`,
+          txnId: entry.item.txn_id,
+          ...(typeof entry.item.log_id === "number"
+            ? { logId: entry.item.log_id }
+            : {}),
+        };
+
+/** What each Undo asks and says. `money`: a payment is taken back, so the case and email lines follow. */
+const UNDO_WORDS = {
+  cash: {
+    question: "Undo this cash receipt",
+    what: "The cash receipt is taken back: its cash-out row is cancelled and the invoice's paid amount goes back to what it was before.",
+    button: "Undo cash receipt",
+    money: true,
+  },
+  confirmed: {
+    question: "Undo this confirmation",
+    what: "The transfer goes back to the inbox, and the payment, the cash-out row and the invoice's paid amount are taken back.",
+    button: "Undo confirmation",
+    money: true,
+  },
+  linked: {
+    question: "Undo this link",
+    what: "The transfer goes back to the inbox and the link's cash-out row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
+    button: "Undo link",
+    money: false,
+  },
+  ignored: {
+    question: "Put this transfer back",
+    what: "The transfer goes back to the inbox. No money moves.",
+    button: "Put it back",
+    money: false,
+  },
+  set_aside: {
+    question: "Put this transfer back",
+    what: "The transfer goes back to the inbox. No money moves.",
+    button: "Put it back",
+    money: false,
+  },
+} as const;
 
 function UndoControl({
   entry,
@@ -254,6 +303,9 @@ function UndoControl({
 }) {
   const [asking, setAsking] = useState(false);
   const ref = refOf(entry);
+  const what = entry.kind === "cash" ? "cash" : entry.item.action;
+  const words =
+    UNDO_WORDS[what as keyof typeof UNDO_WORDS] ?? UNDO_WORDS.confirmed;
   const id = entry.kind === "cash" ? `cash-${entry.item.log_id}` : String(entry.item.txn_id);
   const failed = undo.error?.key === ref.key ? undo.error.message : null;
   if (!asking) {
@@ -279,23 +331,25 @@ function UndoControl({
   return (
     <div
       role="group"
-      aria-label={
-        entry.kind === "cash" ? "Undo this cash receipt" : "Undo this confirmation"
-      }
+      aria-label={words.question}
       className="mt-2 space-y-2 rounded-md border border-[var(--state-danger)] p-2 text-xs"
     >
-      <p>
-        {entry.kind === "cash"
-          ? "The cash receipt is taken back: its cash-out row is cancelled and the invoice's paid amount goes back to what it was before."
-          : "The transfer goes back to the inbox, and the payment, the cash-out row and the invoice's paid amount are taken back."}{" "}
-        {earlier
-          ? "The case itself is left as it is."
-          : "A case this payment started goes back to waiting for payment."}
-      </p>
-      <p>
-        If this {entry.kind === "cash" ? "receipt" : "confirmation"} emailed the
-        client that the payment arrived, that email is not taken back.
-      </p>
+      {words.money ? (
+        <>
+          <p>
+            {words.what}{" "}
+            {earlier
+              ? "The case itself is left as it is."
+              : "A case this payment started goes back to waiting for payment."}
+          </p>
+          <p>
+            If this {entry.kind === "cash" ? "receipt" : "confirmation"} emailed
+            the client that the payment arrived, that email is not taken back.
+          </p>
+        </>
+      ) : (
+        <p>{words.what}</p>
+      )}
       <div className="flex gap-3">
         <button
           type="button"
@@ -307,7 +361,7 @@ function UndoControl({
           }}
           className="rounded-md border border-[var(--state-danger)] px-2 py-1 font-semibold disabled:opacity-50"
         >
-          {entry.kind === "cash" ? "Undo cash receipt" : "Undo confirmation"}
+          {words.button}
         </button>
         <button
           type="button"
@@ -399,9 +453,12 @@ function DoneTodayEntry({
           <Money value={item.amount_idr} />
         </span>
       </div>
-      {undo && (entry.kind === "cash" || item.action === "confirmed") && (
-        <UndoControl entry={entry} undo={undo} earlier={earlier} />
-      )}
+      {undo &&
+        (entry.kind === "cash" ||
+          item.action === "confirmed" ||
+          REOPENED.has(item.action)) && (
+          <UndoControl entry={entry} undo={undo} earlier={earlier} />
+        )}
     </li>
   );
 }
