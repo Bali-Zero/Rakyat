@@ -311,6 +311,8 @@ THRESHOLDS_BEFORE = [
     ("/api/knowledge/visa/x", (120, 60)),
     ("/api/knowledge/visa-sibling", (120, 60)),
     ("/api/visa-oracle/evaluate", (30, 60)),
+    ("/api/visa-oracle/referral-events", (30, 60)),
+    ("/api/visa-oracle/referral-events-sibling", (120, 60)),
     ("/api/visa-oracle/evaluate/", (120, 60)),
     ("/api/visa-oracle/evaluate/x", (120, 60)),
     ("/api/visa-oracle/evaluate-sibling", (120, 60)),
