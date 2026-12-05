@@ -269,4 +269,85 @@ describe("CashReceiptForm", () => {
     await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("cc-cash-cancel")).toBeDisabled();
   });
+
+  describe("after an invoice is chosen", () => {
+    const three = () =>
+      api.getCashInvoices.mockResolvedValue({
+        items: [1, 2, 3].map((n) => ({
+          invoice_id: n,
+          invoice_number: `INV-${n}`,
+          practice_id: 10 + n,
+          client_name: `Client ${n}`,
+          service_name: `Layanan ${n}`,
+          amount_idr: 1000 * n,
+          outstanding_idr: 100 * n,
+        })),
+      });
+    const results = () =>
+      screen
+        .queryAllByRole("button")
+        .map((b) => b.textContent ?? "")
+        .filter((text) => /^INV-\d/.test(text));
+    async function search() {
+      render(<CashReceiptForm onDone={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: "BNK" }));
+      fireEvent.change(screen.getByLabelText("Find invoice"), { target: { value: "INV" } });
+      await screen.findByText(/INV-3/);
+    }
+
+    it("the results give way to the chosen invoice, with what to fill in right under it", async () => {
+      three();
+      await search();
+      expect(results()).toHaveLength(3);
+      expect(screen.queryByTestId("cc-cash-chosen")).toBeNull();
+      fireEvent.click(screen.getByText(/INV-2/));
+      expect(results()).toEqual([]);
+      const chosen = screen.getByTestId("cc-cash-chosen");
+      expect(chosen).toHaveTextContent(/^INV-2 · Client 2 · Layanan 2 · Outstanding Rp\s?200\s*Change invoice$/);
+      expect(screen.getByLabelText("Amount IDR")).toHaveValue("200");
+      // the chosen invoice comes before the amount in the page
+      expect(
+        chosen.compareDocumentPosition(screen.getByLabelText("Amount IDR")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("Change invoice brings the results back and sends nothing; another choice sets its own amount", async () => {
+      three();
+      await search();
+      fireEvent.click(screen.getByText(/INV-2/));
+      fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "150" } });
+      fireEvent.click(screen.getByRole("button", { name: "Change invoice" }));
+      expect(results()).toHaveLength(3);
+      expect(screen.queryByTestId("cc-cash-chosen")).toBeNull();
+      expect(screen.queryByLabelText("Amount IDR")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Record cash receipt" })).toBeNull();
+      // no new search: the results are the ones she already had
+      expect(api.getCashInvoices).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByText(/INV-3/));
+      expect(screen.getByTestId("cc-cash-chosen")).toHaveTextContent("INV-3 · Client 3");
+      expect(screen.getByLabelText("Amount IDR")).toHaveValue("300");
+      api.createCashReceipt.mockResolvedValueOnce({
+        cashout_id: 9,
+        status_after: "paid",
+        outstanding_idr: 0,
+      });
+      step();
+      confirmStep();
+      await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+      expect(api.createCashReceipt.mock.calls[0][0]).toMatchObject({
+        invoice_id: 3,
+        amount_idr: 300,
+      });
+    });
+
+    it("typing a new search drops the choice, as before", async () => {
+      three();
+      await search();
+      fireEvent.click(screen.getByText(/INV-2/));
+      fireEvent.change(screen.getByLabelText("Find invoice"), { target: { value: "INV-" } });
+      expect(screen.queryByTestId("cc-cash-chosen")).toBeNull();
+      await waitFor(() => expect(results()).toHaveLength(3));
+    });
+  });
 });
