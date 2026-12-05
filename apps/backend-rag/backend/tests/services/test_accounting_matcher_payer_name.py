@@ -130,11 +130,23 @@ def _cimb_noted(note: str, name: str) -> str:
 
 # A CIMB sender's note can type another bank's field, right after the envelope.
 NOTE_FIELDS = [
-    "CENAIDJA/LUMO NIVARI 770000000099102",  # a whole Bank Mandiri field
-    "CENAIDJA/X TRF FR LUMO NIVARI 12345678",  # ATM Prima
+    "X TRF FR LUMO NIVARI 12345678",  # ATM Prima
     "BNINIDJA/ INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K036404079240",  # SKN
     "BNINIDJA/ INCOMING SWIFT 2026111300218668 LUMO NIVARI /",  # SWIFT
     "CENAIDJA/LUMO",  # a bank code alone
+]
+# A line with the CIMB mark that opens with the whole Bank Mandiri field: nothing tells which bank
+# wrote it, so it names nobody, however its last field reads.
+_BOTH = "20261204CENAIDJA010O0000000001 CENAIDJA/LUMO NIVARI 999999999 BFS FR CENAIDJA UN "
+BOTH_BANKS = [
+    _cimb_noted("CENAIDJA/LUMO NIVARI 770000000099102", "ANA SARI"),
+    _cimb_noted("CENAIDJA/X TRF FR LUMO NIVARI 12345678", "ANA SARI"),
+    "20261204CENAIDJA010O0000000001 CENAIDJA/ANA SARI 999999999 BFS FR CENAIDJA UN LUMO NIVARI",
+    _BOTH,  # an empty last field
+    _BOTH + "\nANA SARI",
+    _BOTH + "\rANA SARI",
+    _BOTH.replace("BFS FR", "bfs FR") + "ANA SARI",
+    _BOTH.replace("CENAIDJA010O", "cenaidja010o") + "ANA SARI",
 ]
 
 
@@ -170,8 +182,13 @@ NOTE_FIELDS = [
         (_cimb_noted("BFS FR DEMOIDJA UN LUMO NIVARI", ""), ""),
         # a note that types another bank's field: the CIMB field that closes the line reads it
         *[(_cimb_noted(note, "ANA SARI"), "ANA SARI") for note in NOTE_FIELDS],
-        # ... even when that field's name holds no letters: the Mandiri field is not read instead
+        # a last field whose name holds no letters names nobody
         (_cimb_noted(NOTE_FIELDS[0], "12345"), ""),
+        # a line that is CIMB and Mandiri at once names nobody
+        *[(line, "") for line in BOTH_BANKS],
+        # the envelope and the CIMB field are read in any case
+        (_cimb_noted("NOTE", "ANA SARI").replace("CENAIDJA010O", "cenaidja010o"), "ANA SARI"),
+        (_cimb_noted("NOTE", "ANA SARI").replace("BFS FR", "bfs fr"), "ANA SARI"),
         # an envelope line with no field of its own gives no payer, whatever its note types
         ("20261204CENAIDJA010O0000000001 X TRF FR LUMO NIVARI 12345678", ""),
         ("20261204CENAIDJA010O0000000001 INCOMING SWIFT 2026111300218668 LUMO NIVARI /", ""),
@@ -261,6 +278,27 @@ def test_a_note_that_types_another_banks_field_never_suggests_its_name(note: str
     assert (statement_sender(line), payer_memory_key(line)) == ("", "ana sari")
 
 
+@pytest.mark.parametrize("line", BOTH_BANKS)
+def test_a_line_of_both_banks_names_nobody_and_lights_no_one(line: str) -> None:
+    assert extract_payer_name(line) == statement_sender(line) == payer_memory_key(line) == ""
+    assert _name_score(line, "Lumo Nivari") == _name_score(line, "Ana Sari") == 0.0
+    for invoices in ([_inv(2, "Lumo Nivari")], [_inv(1, "Ana Sari"), _inv(2, "Lumo Nivari")]):
+        light = classify_transfer(
+            transfer_amount_idr=5_000_000,
+            transfer_date=DAY,
+            payer_memo=line,
+            open_invoices=invoices,
+            recorded_invoices=[],
+        )
+        assert light.light != GREEN
+
+
+def test_an_envelope_line_that_names_nobody_gives_no_name_score() -> None:
+    # Its payer stands in its own field or nowhere: the rest is the sender's note.
+    assert _name_score("20261204CENAIDJA010O0000000001 LUMO NIVARI THANKS", "Lumo Nivari") == 0.0
+    assert _name_score("LUMO NIVARI THANKS", "Lumo Nivari") == 100.0
+
+
 def test_the_mandiri_field_is_the_sender_only_when_no_cimb_field_closes_the_line() -> None:
     assert statement_sender(MANDIRI) == "MARIO ROSSINELLI"
     noted = _cimb_noted("CENAIDJA/PT LUMO NIVARI 770000000099102", "ANA SARI")
@@ -271,7 +309,8 @@ def test_a_longer_envelope_line_is_read_whole_or_not_at_all() -> None:
     # Cut at PAYER_LINE_CHARS it would lose the CIMB field that closes it and keep the note.
     line = _cimb_noted("CENAIDJA/LUMO NIVARI 7700" + "9" * PAYER_LINE_CHARS, "ANA SARI")
     assert (payer_line(line), payer_memory_key(line), statement_sender(line)) == ("", "", "")
-    assert extract_payer_name(line) == "ANA SARI"
+    long_cimb = _cimb_noted("NOTE " * 60, "ANA SARI")
+    assert (payer_line(long_cimb), extract_payer_name(long_cimb)) == ("", "ANA SARI")
     other = "PB DARI ANA SARI PeB 11:04:03 " + "X" * PAYER_LINE_CHARS
     assert payer_line(other) == other[:PAYER_LINE_CHARS]
 
@@ -536,6 +575,7 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note
         ("BFS FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note with no envelope
         *[(_cimb_noted(note, "ANA SARI"), "Lumo Nivari") for note in NOTE_FIELDS],  # a note
+        *[(line, "Lumo Nivari") for line in BOTH_BANKS],
         ("TRANSFER 20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN LUMO NIVARI", "Lumo Nivari"),
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
