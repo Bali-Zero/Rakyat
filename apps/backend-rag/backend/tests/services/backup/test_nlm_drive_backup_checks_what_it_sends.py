@@ -13,8 +13,8 @@ import pytest
 from backend.services.backup import backup_roots_bootstrap as bootstrap
 from backend.services.backup import nlm_drive_backup as mod
 
-PARENT_ID = "parent-folder-0001"
-FILE_ID = "file-000000000001"
+PARENT_ID = "Parent_Folder-0001"
+FILE_ID = "File_000000000001-A"
 
 _NOT_A_DRIVE_ID = [
     "../about",
@@ -107,10 +107,60 @@ _FOLDER_ID_CALLS = {
 
 
 @pytest.mark.parametrize("call", list(_FOLDER_ID_CALLS), ids=list(_FOLDER_ID_CALLS))
-@pytest.mark.parametrize("bad", [PARENT_ID + "\n", "../about", "parent'folder-0001", "short"])
+@pytest.mark.parametrize("bad", [PARENT_ID + "\n", "../about", "Parent'Folder-0001", "short"])
 def test_a_folder_id_is_refused_before_any_request(monkeypatch, call, bad):
     monkeypatch.setattr(mod, "_drive_get", _no_request)
     monkeypatch.setattr(mod, "_drive_post_json", _no_request)
     monkeypatch.setattr(mod.urllib.request, "urlopen", _no_request)
     with pytest.raises(mod.BackupError):
         _FOLDER_ID_CALLS[call](bad)
+
+
+_NOT_A_FOLDER_NAME = [
+    "2026.12.05",
+    "2026 12 05",
+    "2026/12/05",
+    "2026-12-05'",
+    "2026-12-05\n",
+    "",
+    "a" * 129,
+]
+
+
+@pytest.mark.parametrize("bad", _NOT_A_FOLDER_NAME)
+def test_a_folder_name_outside_the_rule_is_refused_before_any_request(monkeypatch, bad):
+    monkeypatch.setattr(mod, "_drive_get", _no_request)
+    monkeypatch.setattr(mod, "_drive_post_json", _no_request)
+    with pytest.raises(mod.BackupError, match="Invalid folder name"):
+        mod._drive_find_or_create_folder("tok", PARENT_ID, bad)
+
+
+@pytest.mark.parametrize("name", ["2026-12-05", "Day_1", "a" * 128])
+def test_a_folder_name_inside_the_rule_is_searched_under_its_parent(monkeypatch, name):
+    asked = []
+
+    def drive_get(token, path, query=None):
+        asked.append((path, query["q"]))
+        return {"files": [{"id": FILE_ID}]}
+
+    monkeypatch.setattr(mod, "_drive_get", drive_get)
+    monkeypatch.setattr(mod, "_drive_post_json", _no_request)
+
+    assert mod._drive_find_or_create_folder("tok", PARENT_ID, name) == FILE_ID
+    assert asked == [
+        (
+            "/files",
+            f"name = '{name}' and '{PARENT_ID}' in parents and "
+            "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        )
+    ]
+
+
+@pytest.mark.parametrize("bad", _NOT_A_FOLDER_NAME)
+def test_the_bootstrap_refuses_a_folder_name_outside_the_rule(bad):
+    with pytest.raises(bootstrap.DriveSetupError, match="Invalid folder name"):
+        bootstrap._validate_folder_names((bad,))
+
+
+def test_the_bootstrap_accepts_its_own_folder_names_and_the_longest_allowed():
+    bootstrap._validate_folder_names((*bootstrap.FOLDER_NAMES, "Day_1", "a" * 128))

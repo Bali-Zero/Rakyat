@@ -116,3 +116,36 @@ async def test_list_files_with_free_text_is_not_widened_inside_a_folder_either()
     assert params["q"] == f"trashed=false and '{FOLDER_ID}' in parents and {q}"
     assert "includeItemsFromAllDrives" not in params
     assert "supportsAllDrives" not in params
+
+
+async def test_list_files_with_an_empty_folder_id_is_the_root_listing():
+    """`GET /api/drive/files?folder_id=` names no folder: it is not refused,
+    not scoped and not widened."""
+    mgr, http = _manager()
+    await mgr.list_files(USER, folder_id="")
+
+    params = http.get.call_args.kwargs["params"]
+    assert params["q"] == "trashed=false"
+    assert "includeItemsFromAllDrives" not in params
+    assert "supportsAllDrives" not in params
+
+
+async def test_list_files_with_an_empty_q_is_a_plain_folder_listing():
+    mgr, http = _manager()
+    await mgr.list_files(USER, folder_id=FOLDER_ID, q="")
+
+    params = http.get.call_args.kwargs["params"]
+    assert params["q"] == f"trashed=false and '{FOLDER_ID}' in parents"
+    assert params.get("includeItemsFromAllDrives") is True
+    assert params.get("supportsAllDrives") is True
+
+
+async def test_list_files_with_a_blank_q_is_not_widened():
+    """A `q` of spaces is still text the caller sent: it is not read as "no
+    q", which would widen the listing."""
+    mgr, http = _manager()
+    await mgr.list_files(USER, folder_id=FOLDER_ID, q="   ")
+
+    params = http.get.call_args.kwargs["params"]
+    assert "includeItemsFromAllDrives" not in params
+    assert "supportsAllDrives" not in params

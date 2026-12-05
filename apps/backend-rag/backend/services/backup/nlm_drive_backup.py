@@ -47,7 +47,7 @@ Constraints (hard rules)
 - NO paid Anthropic API. NO new paid subscriptions.
 - Token file must be chmod 0400 — script aborts if owner write or world
   read is set.
-- Folder name validation: ``^[A-Za-z0-9_-]{1,128}$`` (path traversal
+- Folder name validation: ``FOLDER_NAME_RE`` below (path traversal
   defense).
 - All HTTP through ``urllib`` stdlib — no httpx/google-auth runtime
   dependency. Keeps the script standalone for cron.
