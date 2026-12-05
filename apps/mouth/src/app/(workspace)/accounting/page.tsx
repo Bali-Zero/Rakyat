@@ -356,7 +356,10 @@ function AccountingWorkspace({
       ) : view === "cash-receipt" ? (
         <div className="space-y-6">
           <BackToCentre onClick={() => setView("centre")} />
-          <CashReceiptForm onDone={() => { void loadCashout(); setView("cashout"); }} />
+          <CashReceiptForm
+            onDone={() => { void loadCashout(); setView("cashout"); }}
+            onCancel={() => setView("centre")}
+          />
         </div>
       ) : view === "outgoings" ? (
         <div className="space-y-6">

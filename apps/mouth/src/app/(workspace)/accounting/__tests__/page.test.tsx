@@ -189,6 +189,25 @@ describe("AccountingPage", () => {
     expect(screen.queryByTestId("cc-header")).toBeNull();
   });
 
+  it("Cancel in the cash form goes back to the transfers with nothing recorded", async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(
+      within(screen.getByTestId("cc-header")).getByRole("button", {
+        name: "Record cash received",
+      }),
+    );
+    await screen.findByRole("heading", { name: "Record cash received" });
+    const cashoutLoads = api.getCashout.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      await screen.findByRole("heading", { name: "CONTOH TRANSFER" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Record cash received" })).toBeNull();
+    // Cancel is not "done": the cash-out register is not reloaded and not shown
+    expect(api.getCashout).toHaveBeenCalledTimes(cashoutLoads);
+  });
+
   it("the cashout Process column names the case's service before the raw type", async () => {
     const row = cashoutRow;
     api.getCashout.mockResolvedValue([
