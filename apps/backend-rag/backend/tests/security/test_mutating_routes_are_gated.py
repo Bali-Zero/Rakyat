@@ -323,6 +323,12 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/crm/clients/resolve-kitas-holder",
+        "Read-only exact-pair lookup uses POST to keep identifiers out of the URL; "
+        "verify_crm_write_key enforces the scoped service credential and enable flag.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/crm/related-subjects/register",
         "related-subject registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED "
         "checked in-router (crm_related_subjects.py); flag off = 503.",

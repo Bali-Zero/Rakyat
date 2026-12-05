@@ -27,7 +27,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import RedirectResponse, Response
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
@@ -1450,6 +1450,27 @@ class ClientUpsertByPhone(BaseModel):
         if not v.isdigit() or not (6 <= len(v) <= 20):
             raise ValueError("phone_normalized must be 6-20 digits with no '+'")
         return v
+
+
+class KitasHolderLookup(BaseModel):
+    nonce: str = Field(pattern=r"^[0-9a-f]{32}$", repr=False)
+    passport_tag: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
+    holder_tag: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
+
+
+@router.post("/resolve-kitas-holder")
+async def resolve_kitas_holder(
+    payload: KitasHolderLookup,
+    request: Request,
+    actor: str = Depends(verify_crm_write_key),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    from backend.services.intake.kitas_holder import canonical_match
+
+    service_key = request.headers["X-CRM-Write-Key"].strip()  # validated by the dependency
+    return await canonical_match(
+        db_pool, service_key, payload.nonce, payload.passport_tag, payload.holder_tag
+    )
 
 
 @router.post("/upsert-by-phone")

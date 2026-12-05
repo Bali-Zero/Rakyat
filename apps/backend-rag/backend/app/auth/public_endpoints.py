@@ -350,6 +350,14 @@ _INFRA = (
         "wa-mirror CRM lead upsert — X-CRM-Write-Key + WA_MIRROR_CRM_WRITE_ENABLED auth in-router",
         match="exact",
     ),
+    PublicEndpoint(
+        "/api/crm/clients/resolve-kitas-holder",
+        Category.INFRA,
+        "read-only exact holder lookup, scoped X-CRM-Write-Key enforced in-router",
+        match="exact",
+        methods=("POST",),
+        requires_route_auth=True,
+    ),
     # Related-subject registry (slice 1): the registry's own flag
     # RELATED_SUBJECT_REGISTRY_ENABLED (default off, 503) plus the same scoped
     # X-CRM-Write-Key, checked in-router (verify_related_subject_write). Public to

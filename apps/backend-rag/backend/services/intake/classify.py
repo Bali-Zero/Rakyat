@@ -77,7 +77,7 @@ from typing import Any
 import asyncpg
 import httpx
 
-from backend.services.intake import apple_vision_ocr
+from backend.services.intake import apple_vision_ocr, kitas_holder
 from backend.services.intake.inference_runtime import (
     ollama_inference_slot,
     ollama_keep_alive,
@@ -398,7 +398,10 @@ async def _apple_vision_text(png: bytes, idx: int) -> str:
         result = await apple_vision_ocr.recognize(png, _apple_vision_timeout())
         # Reading the answer is part of the engine's work: a malformed one falls through to
         # Ollama like any other failure (CancelledError is a BaseException and still propagates).
-        observations = result["observations"]
+        observations = await kitas_holder.recheck_portal_passport(
+            png, result["observations"],
+            lambda crop: apple_vision_ocr.recognize(crop, _apple_vision_timeout()),
+        )
         text = apple_vision_ocr.group_rows(observations)
         count = len(observations)
     except (apple_vision_ocr.AppleVisionUnavailable, apple_vision_ocr.AppleVisionError) as exc:
