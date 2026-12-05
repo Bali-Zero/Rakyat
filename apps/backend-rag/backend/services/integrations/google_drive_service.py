@@ -26,17 +26,23 @@ from backend.security.pii_log_identifier import redact_identifier_for_log
 logger = logging.getLogger(__name__)
 
 # One segment of a Drive API path: an opaque file or folder id, or an alias such
-# as "root". Anything else (`/`, `?`, `#`, `%`, `.`) does not name a file: put
-# into `{API_BASE}/files/{id}` it rewrites the path and reaches another Drive
-# endpoint with this service's token (CodeQL py/partial-ssrf).
+# as "root". Nothing else names a file, and some of it (`/`, `?`, `#`, `%`, a
+# `..` segment) put into `{API_BASE}/files/{id}` rewrites the path and reaches
+# another Drive endpoint with this service's token (CodeQL py/partial-ssrf).
 _DRIVE_ID_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}\Z")
 
 
 def _drive_id_segment(value: Any) -> str:
     """Return `value` when it can be one segment of a Drive API path.
 
-    Raises ValueError otherwise: the error this service already raises for a
-    file it cannot get, so a caller handles it the way it handles that one.
+    Raises ValueError otherwise; a caller builds its URL from the value this
+    returned. What that ValueError stands in for depends on the caller.
+    `get_file` and `upload_file_to_folder` already raise ValueError for a file
+    they cannot get or create, so their callers handle this one the same way.
+    `get_folder_path` used to stop at an id Drive would not answer for and
+    return the path so far; for a malformed id it raises. The Team Drive
+    managers (`drive/drive_operations.py`, `drive/drive_permissions.py`) used
+    to ask Drive and raise httpx's HTTPStatusError on its answer.
     """
     if not isinstance(value, str):
         raise ValueError("Malformed Drive id")
@@ -460,6 +466,10 @@ class GoogleDriveService:
         Returns:
             List of {id, name} dicts from root to folder
         """
+        # The caller's id is checked before a token is asked for. The loop
+        # checks every id again, the parents Drive answers with included.
+        if folder_id:
+            folder_id = _drive_id_segment(folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -1037,6 +1047,9 @@ class GoogleDriveService:
         file_id = metadata_response.json().get("id")
         if not file_id:
             raise ValueError("Failed to get file ID from upload")
+        # The id Drive answered with is checked like a caller's before it
+        # enters the URL of the content upload.
+        file_id = _drive_id_segment(file_id)
 
         # Then upload file content
         upload_response = await client.patch(

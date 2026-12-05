@@ -616,6 +616,7 @@ _PATH_REWRITING_IDS = [
     "abc%2Fpermissions",
     "a b",
     "abc.def",
+    "abc\n",
     "a" * 257,
 ]
 
@@ -644,6 +645,7 @@ class TestDriveIdIsOnePathSegment:
         svc, mock_client = _connected_service_with_client()
         with pytest.raises(ValueError, match="Malformed Drive id"):
             await svc.get_folder_path("user-1", bad)
+        svc.get_valid_token.assert_not_called()
         mock_client.get.assert_not_called()
 
     async def test_get_folder_path_checks_the_parent_drive_answered_with(self):
@@ -661,6 +663,37 @@ class TestDriveIdIsOnePathSegment:
         mock_client.get.return_value = _make_mock_response(200, {"id": good, "name": "x"})
         assert (await svc.get_file("user-1", good))["id"] == good
         assert mock_client.get.call_args.args[0] == f"{svc.API_BASE}/files/{good}"
+
+    @pytest.mark.parametrize("bad", _PATH_REWRITING_IDS)
+    async def test_upload_checks_the_id_drive_answered_with(self, bad):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.post.return_value = _make_mock_response(200, {"id": bad, "name": "p.pdf"})
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.upload_file_to_folder("user-1", "f1", b"PDF", "p.pdf")
+        mock_client.patch.assert_not_called()
+
+    async def test_upload_sends_the_content_to_the_id_drive_answered_with(self):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.post.return_value = _make_mock_response(200, {"id": "up1", "name": "p.pdf"})
+        mock_client.patch.return_value = _make_mock_response(200, {})
+        await svc.upload_file_to_folder("user-1", "f1", b"PDF", "p.pdf")
+        assert mock_client.patch.call_args.args[0] == f"{svc.API_BASE}/files/up1"
+
+    def test_each_url_is_built_from_the_value_the_check_returned(self):
+        """A check whose result is dropped still refuses, but nothing ties the
+        URL to it, and a new URL site has to be counted here before it ships."""
+        import inspect
+
+        from backend.services.integrations.google_drive_service import GoogleDriveService
+
+        src = inspect.getsource(GoogleDriveService)
+        assert src.count("        file_id = _drive_id_segment(file_id)\n") == 2
+        assert src.count("            folder_id = _drive_id_segment(folder_id)\n") == 1
+        assert src.count("            current_id = _drive_id_segment(current_id)\n") == 1
+        assert src.count("_drive_id_segment(") == 4
+        assert src.count("{self.API_BASE}/files/{file_id}") == 2
+        assert src.count("{self.API_BASE}/files/{current_id}") == 1
+        assert src.count("/files/{") == 3
 
     async def test_the_root_alias_and_an_empty_id_ask_drive_nothing(self):
         svc, mock_client = _connected_service_with_client()

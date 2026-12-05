@@ -461,6 +461,43 @@ async def test_stream_hashing_is_bounded_and_measures_actual_bytes(monkeypatch):
         await reader.content("file000001A")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "../../../about",
+        "file000001A/permissions",
+        "file000001A?alt=media",
+        "file000001A%2F",
+        "file000001A\n",
+        "short",
+        "",
+        None,
+        12,
+        1234567890123,
+    ],
+)
+async def test_content_refuses_an_id_that_is_not_a_bare_drive_id_before_any_request(
+    monkeypatch, bad
+):
+    def no_request(**kwargs):
+        raise AssertionError("no request for a malformed id")
+
+    monkeypatch.setattr(mod.httpx, "AsyncClient", no_request)
+    # No drive attached: the id is refused before the credentials are read.
+    reader = object.__new__(mod.ReadOnlyDrive)
+    with pytest.raises(mod.RepairRejected, match="MANIFEST_ID"):
+        await reader.content(bad)
+
+
+@pytest.mark.parametrize("key", ["file_id", "root_id", "source_parent_id", "target_folder_id"])
+@pytest.mark.parametrize("bad", ["../../../about", "file000001A/x", "file000001A\n", "short", 12])
+def test_manifest_rejects_an_id_that_is_not_a_bare_drive_id(manifest, key, bad):
+    manifest["records"][0][key] = bad
+    with pytest.raises(mod.RepairRejected, match="MANIFEST_ID"):
+        mod.validate_manifest(manifest)
+
+
 def test_cli_defaults_to_plan_and_errors_are_safe(monkeypatch, capsys):
     from backend.scripts import crm_drive_import as cli
 

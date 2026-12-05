@@ -7,6 +7,11 @@ import httpx
 # Import del decoratore di audit e metriche (estratto precedentemente)
 from backend.services.integrations.drive.drive_audit import drive_operation
 
+# A file id goes into the path of a Drive URL. Each method that builds one
+# passes the id through this check first, before it asks for a token, and
+# builds the URL from the value the check returned.
+from backend.services.integrations.google_drive_service import _drive_id_segment
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -252,6 +257,7 @@ class DriveOperationsManager:
         """
         Recupera i metadati di un singolo file usando httpx.
         """
+        file_id = _drive_id_segment(file_id)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
             raise PermissionError("Autenticazione fallita durante il recupero dei metadati.")
@@ -284,6 +290,7 @@ class DriveOperationsManager:
         ``permanent=True``  → ``DELETE`` (irreversible). Mirrors the httpx pattern of
         the read methods above. Returns a small status dict the router surfaces.
         """
+        file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}"}
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
@@ -315,6 +322,7 @@ class DriveOperationsManager:
         When ``old_parent_id`` is omitted the current parent is looked up first so the
         file is not left multi-homed (Drive allows multiple parents; we keep exactly one).
         """
+        file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}"}
 
@@ -354,6 +362,7 @@ class DriveOperationsManager:
         parent_folder_id: str | None = None,
     ) -> dict[str, Any]:
         """Copy a file (Drive API v3 files.copy). Optionally rename + place in a folder."""
+        file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
