@@ -6,12 +6,23 @@ import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
-vi.mock("../_components/CompanyStrip", () => ({
-  useCompanies: () => ({ status: "ok", rows: [] }),
-  CompanyStrip: ({ onSelect }: { onSelect: (key: string) => void }) => (
-    <button onClick={() => onSelect("bnk")}>BNK</button>
-  ),
-}));
+const strip = vi.hoisted(() => ({ real: false }));
+vi.mock("../_components/CompanyStrip", async (importActual) => {
+  const actual = await importActual<typeof import("../_components/CompanyStrip")>();
+  const rows = [
+    { key: "bnk", company_name: "PT CONTOH BNK", bank_name: "BANK BNK", account_number: "1", data_through: "2026-12-03", statements: 1, to_reconcile: 4 },
+    { key: "lain", company_name: "CV CONTOH LAIN", bank_name: null, account_number: null, data_through: null, statements: 0, to_reconcile: 0 },
+  ];
+  return {
+    useCompanies: () => ({ status: "ok", rows: strip.real ? rows : [] }),
+    CompanyStrip: (props: Parameters<typeof actual.CompanyStrip>[0]) =>
+      strip.real ? (
+        <actual.CompanyStrip {...props} />
+      ) : (
+        <button onClick={() => props.onSelect("bnk")}>BNK</button>
+      ),
+  };
+});
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: { getCashInvoices: vi.fn(), createCashReceipt: vi.fn() },
 }));
@@ -20,6 +31,7 @@ let ids = 0;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  strip.real = false;
   ids = 0;
   vi.stubGlobal("crypto", { randomUUID: () => `uuid-${++ids}` });
   api.getCashInvoices.mockResolvedValue({
@@ -53,6 +65,22 @@ const confirmStep = () =>
   fireEvent.click(screen.getByRole("button", { name: "Record cash" }));
 
 describe("CashReceiptForm", () => {
+  it("asks which company received the cash and shows names only, one tick after a click", () => {
+    strip.real = true;
+    render(<CashReceiptForm onDone={vi.fn()} />);
+    expect(screen.getByText("Which company received the cash?")).toBeInTheDocument();
+    expect(
+      screen.getByRole("radiogroup", { name: "Which company received the cash?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("cc-company-bnk").textContent).toBe("PT CONTOH BNK");
+    expect(screen.getByTestId("cc-company-lain").textContent).toBe("CV CONTOH LAIN");
+    expect(screen.queryByTestId("cc-company-tick")).toBeNull();
+    fireEvent.click(screen.getByTestId("cc-company-bnk"));
+    expect(screen.getAllByTestId("cc-company-tick")).toHaveLength(1);
+    expect(screen.getByTestId("cc-company-bnk")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("cc-company-lain")).toHaveAttribute("aria-checked", "false");
+  });
+
   it("asks first: nothing is sent until Record cash, Back sends nothing", async () => {
     await ready();
     step();

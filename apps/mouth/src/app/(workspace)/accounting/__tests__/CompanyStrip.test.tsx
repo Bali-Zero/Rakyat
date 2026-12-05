@@ -1,0 +1,180 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { AccountingCompany } from "@/lib/api/workspace/accounting.api";
+import {
+  AccountingPeriodContext,
+  OCTOBER_PERIOD,
+  SINCE_NOVEMBER,
+} from "../_components/accountingPeriod";
+import {
+  companyCount,
+  companyCoverage,
+  CompanyStrip,
+  type CompaniesState,
+} from "../_components/CompanyStrip";
+
+const row = (over: Partial<AccountingCompany>): AccountingCompany => ({
+  key: "satu",
+  company_name: "PT CONTOH SATU",
+  bank_name: "BANK SATU",
+  account_number: "000111",
+  data_through: "2026-12-03",
+  statements: 1,
+  to_reconcile: 13,
+  ...over,
+});
+const LONG = "PT CONTOH NAMA PERUSAHAAN YANG SANGAT PANJANG SEKALI INDONESIA";
+const state = (...rows: AccountingCompany[]): CompaniesState => ({
+  status: "ok",
+  rows,
+});
+const draw = (
+  companies: CompaniesState,
+  props: Partial<Parameters<typeof CompanyStrip>[0]> = {},
+  period?: typeof SINCE_NOVEMBER,
+) =>
+  render(
+    <AccountingPeriodContext.Provider value={period}>
+      <CompanyStrip
+        companies={companies}
+        selected={null}
+        onSelect={vi.fn()}
+        {...props}
+      />
+    </AccountingPeriodContext.Provider>,
+  );
+const card = (key: string) => screen.getByTestId(`cc-company-${key}`);
+const count = (key: string) => screen.queryByTestId(`cc-company-count-${key}`);
+
+describe("CompanyStrip card", () => {
+  it("shows the count and the day for a company with data and work", () => {
+    draw(state(row({})), {}, SINCE_NOVEMBER);
+    expect(count("satu")).toHaveTextContent(/^13 to do$/);
+    expect(card("satu")).toHaveTextContent("Data through Thu 3 Dec");
+    expect(card("satu")).not.toHaveTextContent("reconcile");
+  });
+
+  it("says All done when nothing waits and a statement exists", () => {
+    draw(state(row({ to_reconcile: 0 })));
+    expect(count("satu")).toHaveTextContent(/^All done$/);
+  });
+
+  it("shows the count and the no-statement line when transfers wait with no statement", () => {
+    draw(state(row({ data_through: null })), {}, OCTOBER_PERIOD);
+    expect(count("satu")).toHaveTextContent(/^13 to do$/);
+    expect(card("satu")).toHaveTextContent("No statement in this period");
+  });
+
+  it("names the period when one is chosen and has no count when nothing waits", () => {
+    draw(state(row({ data_through: null, to_reconcile: 0 })), {}, OCTOBER_PERIOD);
+    expect(card("satu")).toHaveTextContent("No statement in this period");
+    expect(count("satu")).toBeNull();
+  });
+
+  it("says No statement yet when every date is shown", () => {
+    draw(state(row({ data_through: null, to_reconcile: 0 })));
+    expect(card("satu")).toHaveTextContent("No statement yet");
+    expect(count("satu")).toBeNull();
+  });
+
+  it("never cuts the name and cuts only the bank line", () => {
+    draw(state(row({ company_name: LONG })));
+    const name = screen.getByTestId("cc-company-satu-name");
+    expect(name).toHaveTextContent(LONG);
+    expect(name.className).not.toMatch(/truncate/);
+    const bank = within(card("satu")).getByTitle("BANK SATU · 000111");
+    expect(bank).toHaveTextContent("BANK SATU · 000111");
+    expect(bank.className).toMatch(/truncate/);
+    expect(count("satu")?.className).not.toMatch(/truncate/);
+  });
+
+  it("has no bank line when bank and account are missing", () => {
+    draw(state(row({ bank_name: null, account_number: null })));
+    expect(card("satu").querySelector("[title]")).toBeNull();
+  });
+});
+
+describe("CompanyStrip All card", () => {
+  it("shows the name, the sum and the number of accounts", () => {
+    draw(state(row({}), row({ key: "dua", to_reconcile: 2 })));
+    expect(card("all")).toHaveTextContent("All companies");
+    expect(count("all")).toHaveTextContent(/^15 to do$/);
+    expect(card("all")).toHaveTextContent("2 bank accounts");
+  });
+
+  it("says All done when the sum is 0", () => {
+    draw(state(row({ to_reconcile: 0 })));
+    expect(count("all")).toHaveTextContent(/^All done$/);
+  });
+});
+
+describe("CompanyStrip pick", () => {
+  it("puts the tick in the selected card only", () => {
+    draw(state(row({}), row({ key: "dua" })), { selected: "dua" });
+    expect(screen.getAllByTestId("cc-company-tick")).toHaveLength(1);
+    expect(within(card("dua")).getByTestId("cc-company-tick")).toBeInTheDocument();
+    expect(card("dua")).toHaveAttribute("aria-checked", "true");
+    expect(card("satu")).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("carries the palette class on its root", () => {
+    draw(state(row({})));
+    expect(screen.getByTestId("cc-companies")).toHaveClass("cc-root");
+  });
+
+  it("disables every card while locked", () => {
+    draw(state(row({})), { locked: true });
+    expect(card("all")).toBeDisabled();
+    expect(card("satu")).toBeDisabled();
+  });
+
+  it("passes the key on a click", () => {
+    const onSelect = vi.fn();
+    draw(state(row({})), { onSelect });
+    fireEvent.click(card("satu"));
+    expect(onSelect).toHaveBeenCalledWith("satu");
+  });
+});
+
+describe("CompanyStrip options", () => {
+  it("count false leaves no count element", () => {
+    draw(state(row({})), { count: false });
+    expect(count("satu")).toBeNull();
+    expect(count("all")).toBeNull();
+  });
+
+  it("namesOnly leaves the company name as each card's text", () => {
+    draw(state(row({}), row({ key: "dua", company_name: "CV CONTOH DUA" })), {
+      namesOnly: true,
+      allowAll: false,
+    });
+    expect(card("satu").textContent).toBe("PT CONTOH SATU");
+    expect(card("dua").textContent).toBe("CV CONTOH DUA");
+  });
+
+  it("names the radiogroup Company by default and by label when given", () => {
+    const { unmount } = draw(state(row({})));
+    expect(screen.getByRole("radiogroup", { name: "Company" })).toBeInTheDocument();
+    unmount();
+    draw(state(row({})), { label: "Which company received the cash?" });
+    expect(
+      screen.getByRole("radiogroup", { name: "Which company received the cash?" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("companyCount and companyCoverage", () => {
+  it("follow the rules of the card", () => {
+    expect(companyCount(row({}))).toBe("13 to do");
+    expect(companyCount(row({ to_reconcile: 0 }))).toBe("All done");
+    expect(companyCount(row({ data_through: null }))).toBe("13 to do");
+    expect(companyCount(row({ data_through: null, to_reconcile: 0 }))).toBeNull();
+    expect(companyCoverage(row({}), undefined)).toBe("Data through Thu 3 Dec");
+    expect(companyCoverage(row({ data_through: null }), OCTOBER_PERIOD)).toBe(
+      "No statement in this period",
+    );
+    expect(companyCoverage(row({ data_through: null }), undefined)).toBe(
+      "No statement yet",
+    );
+  });
+});
