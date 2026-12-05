@@ -29,9 +29,9 @@ from backend.services.accounting.matcher import (
 
 CIMB = "20261104BBBAIDJA010O0290704618 BFS        FR BBBAIDJA UN MARIO ROSSINELL"
 ATM = "ATM Prima TRF FR MARIO ROSSINELLI 9999999999979803 BANK PERMATA TRANSFER RINTIS"
-SKN = "INCOMING SKN NISPIDJA/AP. 1/MARIO ROSSINELLI K036404079240 /PURP/IVPT///ROC/x"
-SWIFT = "INCOMING SWIFT 2026111300218668 MARIO ROSSINELLI /ROC/ref/URI/x"
-GATEWAY = "20261102SAHMIDJA010O0223071847 INV-202611-01382 BFS FR SAHMIDJA UN INV-202611-013"
+SKN = "INCOMING SKN NISPIDJA/AP. 1/MARIO ROSSINELLI K012345678901 /PURP/IVPT///ROC/x"
+SWIFT = "INCOMING SWIFT 2026111300000017 MARIO ROSSINELLI /ROC/ref/URI/x"
+GATEWAY = "20261102SAHMIDJA010O0200000003 INV-202611-90001 BFS FR SAHMIDJA UN INV-202611-900"
 MANDIRI = "20261118CENAIDJA010O0200000001 CENAIDJA/MARIO ROSSINELLI 770000000099102"
 MANDIRI_INHOUSE = (
     "Working Permit Working Permit MCM InhouseTrf DARI EXAMPLE BASE GROUP"
@@ -132,8 +132,8 @@ def _cimb_noted(note: str, name: str) -> str:
 # A CIMB sender's note can type another bank's field, right after the envelope.
 NOTE_FIELDS = [
     "X TRF FR LUMO NIVARI 12345678",  # ATM Prima
-    "BNINIDJA/ INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K036404079240",  # SKN
-    "BNINIDJA/ INCOMING SWIFT 2026111300218668 LUMO NIVARI /",  # SWIFT
+    "BNINIDJA/ INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K012345678901",  # SKN
+    "BNINIDJA/ INCOMING SWIFT 2026111300000017 LUMO NIVARI /",  # SWIFT
     "CENAIDJA/LUMO",  # a bank code alone
 ]
 # A line with the CIMB mark that opens with the whole Bank Mandiri field: nothing tells which bank
@@ -193,7 +193,7 @@ BOTH_BANKS = [
         (_cimb_noted("NOTE", "ANA SARI").replace("CENAIDJA UN", "cenaidja un"), "ANA SARI"),
         # an envelope line with no field of its own gives no payer, whatever its note types
         ("20261204CENAIDJA010O0000000001 X TRF FR LUMO NIVARI 12345678", ""),
-        ("20261204CENAIDJA010O0000000001 INCOMING SWIFT 2026111300218668 LUMO NIVARI /", ""),
+        ("20261204CENAIDJA010O0000000001 INCOMING SWIFT 2026111300000017 LUMO NIVARI /", ""),
         # the Mandiri field is read right after the envelope only
         ("TRANSFER " + MANDIRI, ""),
         # a note may span lines
@@ -225,7 +225,7 @@ def test_a_bank_code_inside_a_note_or_another_shape_is_not_a_bank_mandiri_payer(
     assert extract_payer_name(quoting) == ""
     assert extract_payer_name(MANDIRI + " MCM InhouseTrf DARI AL LI Transfer Fee") == "MARIO ROSSINELLI"
     # Another bank's line that carries "<bank code>/" keeps giving no name.
-    assert extract_payer_name("INCOMING SKN NISPIDJA/AP. 123456/INV-202611-01382 K036404079240 x") == ""
+    assert extract_payer_name("INCOMING SKN NISPIDJA/AP. 123456/INV-202611-90001 K012345678901 x") == ""
 
 
 def test_a_long_run_of_spaces_costs_the_bank_mandiri_patterns_nothing() -> None:
@@ -490,7 +490,7 @@ def test_a_different_person_with_the_same_first_name_stays_below_the_floor() -> 
 
 
 def test_a_misspelt_surname_on_two_words_still_reaches_the_floor() -> None:
-    line = "20261028SAHMIDJA010O0222355481 BFS FR SAHMIDJA UN Paolo Brambila"
+    line = "20261028SAHMIDJA010O0200000004 BFS FR SAHMIDJA UN Paolo Brambila"
     assert _name_score(line, "Paolo Brambilla") >= NAME_HINT_FLOOR
 
 
@@ -507,14 +507,14 @@ def test_a_line_without_a_name_keeps_the_whole_line_score() -> None:
 
 
 def test_invoice_number_exact_makes_the_only_candidate_green() -> None:
-    res = _classify(GATEWAY, _inv(1, "Unrelated Client", number="INV-202611-01382"))
+    res = _classify(GATEWAY, _inv(1, "Unrelated Client", number="INV-202611-90001"))
     assert res.light == GREEN
     assert REASON in res.suggestion.reasons
 
 
 def test_a_truncated_invoice_number_matches_nothing() -> None:
-    inv = _inv(1, "Unrelated Client", number="INV-202611-01382")
-    memo = "20261102SAHMIDJA010O0223071847 BFS FR SAHMIDJA UN INV-202611-013"
+    inv = _inv(1, "Unrelated Client", number="INV-202611-90001")
+    memo = "20261102SAHMIDJA010O0200000003 BFS FR SAHMIDJA UN INV-202611-900"
     assert _classify(memo, inv).light == YELLOW
     (c,) = rank_candidates(
         transfer_amount_idr=5_000_000, transfer_date=DAY, payer_memo=memo, open_invoices=[inv]

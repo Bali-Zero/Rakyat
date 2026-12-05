@@ -243,6 +243,9 @@ const type = (name: string, value: string) =>
   fireEvent.change(field(name), { target: { value } });
 const addLine = () =>
   fireEvent.click(within(dialog()).getByRole("button", { name: /Add a line/ }));
+const choose = (category: string) =>
+  fireEvent.change(field("Category"), { target: { value: category } });
+const SUGGESTED = "Suggested from the bank text. Change it if it is wrong.";
 
 const row = (id: number) => screen.getByTestId(`outgoing-${id}`);
 const cells = (id: number) =>
@@ -454,6 +457,8 @@ describe("OutgoingsView", () => {
     await screen.findByTestId("outgoing-1");
     fireEvent.click(screen.getByTestId("justify-1"));
     expect(field("Category")).toHaveValue("pnbp_case");
+    // offered because the reading points to it, and said to be a suggestion
+    expect(field("Category")).toHaveAccessibleDescription(SUGGESTED);
     expect(save()).toBeEnabled();
     practices.mockResolvedValue([
       practice(44, "Klien Lain", "Contoh Layanan"),
@@ -499,7 +504,7 @@ describe("OutgoingsView", () => {
     expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
   });
 
-  it("needs a note for Other before Save is enabled", async () => {
+  it("asks for the category where the reading names none, and Other needs its note", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     api.justifyOutgoing.mockResolvedValue({
       txn_id: 2,
@@ -509,8 +514,27 @@ describe("OutgoingsView", () => {
     render(<OutgoingsView />);
     await screen.findByTestId("outgoing-2");
     fireEvent.click(screen.getByTestId("justify-2"));
-    expect(field("Category")).toHaveValue("other");
+    // nothing is chosen for her, and nothing says "suggested"
+    expect(field("Category")).toHaveValue("");
+    expect(field("Category")).toHaveDisplayValue("Choose…");
+    expect(field("Category")).not.toHaveAccessibleDescription();
+    expect(within(dialog()).queryByText(SUGGESTED)).toBeNull();
+    // the placeholder is not a choice: it cannot be picked back
+    const placeholder = (field("Category") as HTMLSelectElement).options[0];
+    expect(placeholder).toHaveTextContent("Choose…");
+    expect(placeholder).toBeDisabled();
     expect(save()).toBeDisabled();
+    expect(dialog()).toHaveTextContent("Choose a category.");
+    // a note alone does not open Save: no category is chosen yet
+    type("Note", "  Office water  ");
+    expect(save()).toBeDisabled();
+    expect(dialog()).not.toHaveTextContent("Other needs a note.");
+    choose("other");
+    expect(dialog()).not.toHaveTextContent("Choose a category.");
+    expect(save()).toBeEnabled();
+    type("Note", " ");
+    expect(save()).toBeDisabled();
+    expect(dialog()).toHaveTextContent("Other needs a note.");
     type("Note", "  Office water  ");
     expect(save()).toBeEnabled();
     fireEvent.click(save());
@@ -519,6 +543,29 @@ describe("OutgoingsView", () => {
         category: "other",
         note: "Office water",
       }),
+    );
+  });
+
+  it("says the category is a suggestion only while it is the one the reading points to", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    api.justifyOutgoing.mockResolvedValue({
+      txn_id: 1,
+      justification_id: 1,
+      state: "justified",
+    });
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByTestId("justify-1"));
+    expect(within(dialog()).getByText(SUGGESTED)).toBeInTheDocument();
+    choose("tax");
+    expect(within(dialog()).queryByText(SUGGESTED)).toBeNull();
+    expect(field("Category")).not.toHaveAccessibleDescription();
+    choose("pnbp_case");
+    expect(field("Category")).toHaveAccessibleDescription(SUGGESTED);
+    choose("tax");
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(api.justifyOutgoing).toHaveBeenCalledWith(1, { category: "tax" }),
     );
   });
 

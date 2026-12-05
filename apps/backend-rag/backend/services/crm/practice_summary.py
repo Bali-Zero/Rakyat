@@ -19,12 +19,17 @@ caller may not see is not a source).
 A slot that waits for another practice of its case (D4d) is neither the client's to send nor ours to
 prepare. The caller reads the waits with ``waits_for_practice`` in its own scope and passes them;
 only then does the counts statement change, and the turn says what the slots wait for.
+
+A filing with no answer (V4, ``practice_filings``) puts the practice at the authority: the turn is
+ours, says so, and gives the day an answer is expected when there is one. The first statement reads
+the filing, so the summary stays two statements.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
 
 STAGE_KEYS = {
@@ -54,7 +59,8 @@ PRACTICE_SQL = """
            vt.sponsor AS vt_sponsor, vt.processing_time_normal AS vt_usual_time,
            to_jsonb(vt) -> 'house_activities' AS vt_house_activities,
            ((to_jsonb(vt) -> 'house_activities') ->> 'card_sha256' = vt.card_sha256)
-               IS TRUE AS vt_house_current
+               IS TRUE AS vt_house_current,
+           filing.filed_on AS filing_filed_on, filing.expected_by AS filing_expected_by
     FROM practices p
     LEFT JOIN LATERAL (
         SELECT MAX(l.changed_at) AS since
@@ -63,6 +69,7 @@ PRACTICE_SQL = """
     ) s ON TRUE
     LEFT JOIN service_cards sc ON sc.practice_type_id = p.practice_type_id
     LEFT JOIN visa_types vt ON vt.code = sc.visa_type_code
+    LEFT JOIN practice_filings filing ON filing.practice_id = p.id AND filing.answer IS NULL
     WHERE p.id = $1
 """
 
@@ -224,17 +231,24 @@ def _practices(n: int) -> str:
     return f"{n} practice" if n == 1 else f"{n} practices"
 
 
+def _day(day: date) -> str:
+    return f"{day.day} {day:%b %Y}"
+
+
 def turn_of(
     status: str | None,
     counts: dict[str, int],
     view: str,
     waiting_for: Sequence[tuple[int, str | None]] = (),
+    filing: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """First match of the table wins; a status outside the six has no turn.
 
     ``waiting_for`` holds ``(practice id, service name)`` for each required open slot that waits for
     another practice of the case and is not proposed (D4d): after everything we can act on, the turn
-    is ours and says what it waits for."""
+    is ours and says what it waits for. ``filing`` is the filing with no answer (V4), with its
+    ``expected_by`` day or None: right after a closed practice, a status of the table is our turn at
+    the authority."""
     if view not in ("staff", "client"):
         raise ValueError(f"unknown view {view!r}")
     staff = view == "staff"
@@ -242,6 +256,12 @@ def turn_of(
         return {"who": "done", "label": "Done", "detail": None}
     if status == "cancelled":
         return {"who": "done", "label": "Cancelled", "detail": None}
+    if filing is not None and status in STAGE_KEYS:
+        expected = filing.get("expected_by")
+        detail = "Filed with the authority"
+        if expected is not None:
+            detail += f" · expected by {_day(expected)}"
+        return {"who": "ours", "label": "Our turn", "detail": detail}
     if status == "sending_invoice":
         who, label = ("accounting", "Accounting's turn") if staff else ("ours", "Our turn")
         return {"who": who, "label": label, "detail": None}
@@ -311,6 +331,12 @@ async def practice_summary(
     else:
         agg = await conn.fetchrow(COUNTS_SQL, practice_id)
     counts = {k: int(agg[k] or 0) for k in (*ANSWER_COUNTS, "to_send_live")}
+    filed_on = row.get("filing_filed_on")
+    filing = (
+        None
+        if filed_on is None
+        else {"filed_on": filed_on, "expected_by": row.get("filing_expected_by")}
+    )
     key = STAGE_KEYS.get(status) if isinstance(status, str) else None
     since = row["since"] if key is not None else None
     return {
@@ -321,7 +347,13 @@ async def practice_summary(
             "since": since.isoformat() if since is not None else None,
             "days": row["days"] if since is not None else None,
         },
-        "turn": turn_of(status, counts, view, waiting_for),
+        "turn": turn_of(status, counts, view, waiting_for, filing),
         "counts": {k: counts[k] for k in ANSWER_COUNTS},
         "facts": visa_facts(row),
+        "filing": None
+        if filing is None
+        else {
+            "filed_on": filing["filed_on"].isoformat(),
+            "expected_by": filing["expected_by"].isoformat() if filing["expected_by"] else None,
+        },
     }

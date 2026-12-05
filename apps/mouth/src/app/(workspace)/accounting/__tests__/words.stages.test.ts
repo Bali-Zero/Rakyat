@@ -10,16 +10,17 @@ import {
 /**
  * What a confirmation does to a case is said in her words: the case starts, or keeps waiting.
  * The names of the stages of the case board ("Sending Invoice", "On Process" and the others) are
- * the team's pipeline words; she does not need them to decide. This reads the screens' source and
- * fails on a stage name in a sentence; comments may still name a stage.
+ * the team's pipeline words; she does not need them to decide. This reads the source of every
+ * screen file of the route, at any depth, its tests left out, and fails on a stage name in a
+ * sentence; comments may still name a stage.
  */
 const ROOT = join(process.cwd(), "src/app/(workspace)/accounting");
-const SCREENS = [
-  join(ROOT, "page.tsx"),
-  ...readdirSync(join(ROOT, "_components"))
-    .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => join(ROOT, "_components", name)),
-];
+const SCREENS = (readdirSync(ROOT, { recursive: true }) as string[])
+  .filter(
+    (name) =>
+      /\.tsx?$/.test(name) && !name.split(/[\\/]/).includes("__tests__"),
+  )
+  .map((name) => join(ROOT, name));
 
 const withoutComments = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
@@ -42,6 +43,11 @@ describe("the accounting screens say what happens to a case without its stage na
 
   it("no sentence on a screen names a stage of the case board", () => {
     expect(SCREENS.length).toBeGreaterThan(20);
+    for (const file of ["page.tsx", "error.tsx", "loading.tsx"]) {
+      expect(SCREENS).toContain(join(ROOT, file));
+    }
+    expect(SCREENS).toContain(join(ROOT, "_components", "PaymentReview.tsx"));
+    expect(SCREENS.filter((path) => path.includes("__tests__"))).toEqual([]);
     const found = SCREENS.flatMap((path) =>
       named(readFileSync(path, "utf8")).map(
         (words) => `${path.slice(ROOT.length + 1)}: ${words}`,

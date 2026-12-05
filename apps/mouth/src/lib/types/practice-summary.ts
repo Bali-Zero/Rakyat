@@ -56,4 +56,6 @@ export interface PracticeSummary {
     to_prepare: number;
   };
   facts?: PracticeFacts | null;
+  // The filing waiting for an answer from the authority (V4); absent is treated as null.
+  filing?: { filed_on: string; expected_by: string | null } | null;
 }

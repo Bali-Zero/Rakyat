@@ -24,11 +24,12 @@ export const NO_EMAIL_NOTE = "No email will be sent.";
 
 /**
  * What a confirmation paid in full does to a case waiting for the payment, said for both answers
- * to the old-payment question: only a live confirmation starts the case; an old payment moves no
- * case (reconcile_service `starts`), and no screen can start it afterwards (the CRM refuses
- * on_process by hand, practice_state_machine `require_editable_status`), so the only way on,
- * Yes, is said before the click. Said in her words: the case starts or keeps waiting, never the
- * name of a stage of the case board.
+ * to the old-payment question: a live confirmation starts the case; an old payment moves no case
+ * (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
+ * `require_editable_status`), so Yes, the way to start it with this click, is said before it;
+ * the case keeps waiting, and a later transfer linked to the same invoice can still start it (with
+ * no email). Said in her words: the case starts or keeps waiting, never the name of a stage of the
+ * case board.
  */
 export const CASE_STARTS_NOTE = "A case waiting for this payment starts.";
 export const CASE_STAYS_NOTE =
