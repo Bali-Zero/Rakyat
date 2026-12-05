@@ -846,8 +846,8 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "Bebas Visa Kunjungan hanya terbuka untuk paspor yang tercantum dalam daftar resmi Imigrasi (https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan), dan paspor yang Anda berikan tidak termasuk dalam daftar tersebut.",
   ),
   D12_CUMULATIVE_STAY_ADVISOR_CHECK: text(
-    "Long or repeated stays are counted cumulatively. A Bali Zero advisor can check your total against the limit with you.",
-    "Masa tinggal panjang atau berulang dihitung secara kumulatif. Konsultan Bali Zero dapat memeriksa total Anda terhadap batasnya bersama Anda.",
+    "A D12 starts with up to 180 days and needs approval for its one extension of up to 180 more days. One continuous D12 stay cannot exceed 360 days; an advisor can check the applicable limit with you.",
+    "D12 dimulai hingga 180 hari dan memerlukan persetujuan untuk satu perpanjangan hingga 180 hari lagi. Satu masa tinggal D12 berkelanjutan tidak dapat melebihi 360 hari; konsultan dapat memeriksa batas yang berlaku bersama Anda.",
   ),
   BRIDGING_T3_WINDOW_ADVISOR_CHECK: text(
     "The filing window for this bridging route is tight. A Bali Zero advisor can check your dates with you.",
@@ -2725,6 +2725,38 @@ function renewalCopyFor(
   ];
 }
 
+/** The D12 entry and extension are legal conditions even when pricing is pending. */
+function d12ExtensionNote(
+  candidate: VisaOracleCandidateDisplay,
+  sourceIds: readonly string[],
+): { notes?: readonly OutcomeReason[] } {
+  const stay = candidate.stay_policy?.stay;
+  const extension = candidate.stay_policy?.extension;
+  if (
+    candidate.product_code !== "D12" ||
+    stay?.kind !== "FIXED_DAYS" ||
+    stay.minimum_days !== 180 ||
+    stay.maximum_days !== 180 ||
+    extension?.status !== "VERIFIED" ||
+    extension.allowed !== true ||
+    extension.maximum_extensions !== 1 ||
+    extension.days_per_extension !== 180
+  )
+    return {};
+  return {
+    notes: [
+      {
+        code: "D12_VISIT_EXTENSION",
+        message: text(
+          translate("en", "outcome.stay_permit_renewal.d12"),
+          translate("id", "outcome.stay_permit_renewal.d12"),
+        ),
+        sourceIds,
+      },
+    ],
+  };
+}
+
 /**
  * Known engine `StayPolicyKind` values (`backend/services/visa_engine/enums.py`).
  */
@@ -3233,6 +3265,7 @@ function buildValidatedOutcome(
             : {}),
           timeline: timeline(projected),
           price: price(projected, response),
+          ...d12ExtensionNote(projected, decisionCandidate.source_refs),
           ...duration(projected, response, options.facts),
           documents: documents(projected),
           prohibitedActivities: prohibitedActivitiesFor(

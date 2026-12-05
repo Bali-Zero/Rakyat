@@ -656,6 +656,7 @@ WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[32] = WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[31
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[33] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[32])
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[34] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[33])
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[35] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[34])
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[36] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[35])
 #: PR-12: the three unsure work walks. Both questions ARE asked in each walk
 #: and the mapper refuses to certify "unsure" (`ANSWER_NEVER_CERTIFIED`), so
 #: the fact stays open; the sponsor-confirmation walk is the same shape as the
@@ -1413,7 +1414,7 @@ _SEQ32_OUTCOME_CHANGES: dict[str, tuple[str, tuple[str, ...]]] = {
         "SUPPORTED_CANDIDATES",
         ("C2", "D12"),
     ),
-    "offshore/business/exploring/offshore_application/stay_181": (
+    "offshore/business/exploring/offshore_application/stay_361": (
         "SUPPORTED_CANDIDATES",
         ("E28B", "E28D", "E28F"),
     ),
@@ -1467,8 +1468,8 @@ _PR12_WORK_OUTCOMES_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
 #: `other_purpose` answers no walk gave. Every row is the engine's own replay on
 #: seq-20..29, then read against the rule it exercises: A1 (SG, <= 30), B1 (<= 60),
 #: C1 (<= 180), D2 (<= 180), D1 (MULTIPLE, <= 180), C6 (OTHER, <= 180), D12 (<= 360 up to
-#: seq-31, <= 180 from seq-32; the explorer walks sit at 180/181 since seq-32).
-#: Only the explorer's 181-day walk differs by sequence: seq-20 has no investor
+#: seq-31, <= 180 from seq-32; the current explorer walks cover the original 180 and the out-of-range 361 days).
+#: Only the explorer's 361-day walk differs by sequence: seq-20 has no investor
 #: route question, seq-21+ names the E28 products. The six `other_purpose` walks
 #: and the two non-meeting `business_activity` walks raise ACTIVITY_BOUNDARY, so
 #: they are engine-supported and funnel-held (see the flag table).
@@ -1493,9 +1494,9 @@ _T06_VISIT_OUTCOMES: dict[str, tuple[str, tuple[str, ...]]] = {
         "SUPPORTED_CANDIDATES",
         ("C2", "D12"),
     ),
-    "offshore/business/exploring/offshore_application/stay_181": (
+    "offshore/business/exploring/offshore_application/stay_361": (
         "SUPPORTED_CANDIDATES",
-        ("D12", "E28B", "E28D", "E28F"),
+        ("E28B", "E28D", "E28F"),
     ),
     "offshore/other/transit/multiple": ("SUPPORTED_CANDIDATES", ("D1",)),
     "offshore/other/medical/stay_180": ("SUPPORTED_CANDIDATES", ("C6",)),
@@ -1507,7 +1508,7 @@ _T06_VISIT_OUTCOMES: dict[str, tuple[str, tuple[str, ...]]] = {
     "offshore/other/crew": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/other": ("SUPPORTED_CANDIDATES", ("C6",)),
 }
-_T06_EXPLORER_361 = "offshore/business/exploring/offshore_application/stay_181"
+_T06_EXPLORER_361 = "offshore/business/exploring/offshore_application/stay_361"
 _T06_EXPLORER_361_SEQ20_REASONS = ("E28A_PAID_CAPITAL_BELOW_MIN", "E28A_TOTAL_INVESTMENT_BELOW_MIN")
 #: The stay and nationality each boundary walk is NAMED for, read back from the
 #: committed fixture: a regenerated corpus that moved a witness off its bound
@@ -1525,16 +1526,16 @@ _T06_BOUNDS: dict[str, tuple[int, tuple[str, ...]]] = {
     "offshore/business/no_local_compensation/stay_180": (180, ("IT",)),
     "offshore/business/no_local_compensation/stay_181": (181, ("IT",)),
     "offshore/business/exploring/offshore_application/stay_180": (180, ("IT",)),
-    "offshore/business/exploring/offshore_application/stay_181": (181, ("IT",)),
+    "offshore/business/exploring/offshore_application/stay_361": (361, ("IT",)),
     "offshore/other/medical/stay_180": (180, ("IT",)),
     "offshore/other/medical/stay_181": (181, ("IT",)),
 }
 _T06_VISIT_OUTCOMES_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
     **_T06_VISIT_OUTCOMES,
-    _T06_EXPLORER_361: ("SUPPORTED_CANDIDATES", ("D12",)),
+    _T06_EXPLORER_361: ("NO_SUPPORTED_PATH", ()),
 }
 #: Seq-32 moves 7 of the T06 walks (the 5 single-entry business visitors swap D2 for C2, the
-#: `/multiple` one gains C2, the 181-day explorer loses D12 to the 180-day bound); the other 20
+#: `/multiple` one gains C2, the 361-day explorer remains outside D12); the other 20
 #: keep the table above.  Sourced from `_SEQ32_OUTCOME_CHANGES` so the two cannot disagree.
 _T06_VISIT_OUTCOMES_SEQ32: dict[str, tuple[str, tuple[str, ...]]] = {
     label: _SEQ32_OUTCOME_CHANGES.get(label, row) for label, row in _T06_VISIT_OUTCOMES.items()
@@ -1653,6 +1654,7 @@ EXPECTED_OUTCOME_BY_SEQUENCE[33] = {
 EXPECTED_OUTCOME_BY_SEQUENCE[34] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[33])
 # All 183 confirmed interviews preserve the sequence 34 decision, candidates and reasons.
 EXPECTED_OUTCOME_BY_SEQUENCE[35] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[34])
+EXPECTED_OUTCOME_BY_SEQUENCE[36] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[35])
 
 EXPECTED_OUTCOME_BY_SEQUENCE = {
     _seq: {
@@ -1807,6 +1809,7 @@ EXPECTED_REASONS_BY_SEQUENCE: dict[int, dict[str, ReasonPin]] = {
     33: dict(_EXPECTED_REASONS_ON_SEQ32),
     34: dict(_EXPECTED_REASONS_ON_SEQ32),
     35: dict(_EXPECTED_REASONS_ON_SEQ32),
+    36: dict(_EXPECTED_REASONS_ON_SEQ32),
 }
 EXPECTED_REASONS: dict[str, ReasonPin] = EXPECTED_REASONS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, {})
 
@@ -1950,6 +1953,7 @@ _T06_STATE_DELTA_SEQ20 = Counter(state for state, _c in _T06_VISIT_OUTCOMES_SEQ2
 EXPECTED_STATE_CENSUS_BY_SEQUENCE[33] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[32])
 EXPECTED_STATE_CENSUS_BY_SEQUENCE[34] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[33])
 EXPECTED_STATE_CENSUS_BY_SEQUENCE[35] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[34])
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[36] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[35])
 
 EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
     _seq: {
@@ -2037,6 +2041,7 @@ EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[32] = EXPECTED_DEAD_END_FACT_CENSUS_BY
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[33] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[32])
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[34] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[33])
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[35] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[34])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[36] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[35])
 
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE = {
     _seq: {
@@ -2217,6 +2222,7 @@ STUDIO_HELD_WALKS_BY_SEQUENCE[32] = STUDIO_HELD_WALKS_BY_SEQUENCE[31]
 STUDIO_HELD_WALKS_BY_SEQUENCE[33] = STUDIO_HELD_WALKS_BY_SEQUENCE[32]
 STUDIO_HELD_WALKS_BY_SEQUENCE[34] = STUDIO_HELD_WALKS_BY_SEQUENCE[33]
 STUDIO_HELD_WALKS_BY_SEQUENCE[35] = STUDIO_HELD_WALKS_BY_SEQUENCE[34]
+STUDIO_HELD_WALKS_BY_SEQUENCE[36] = STUDIO_HELD_WALKS_BY_SEQUENCE[35]
 STUDIO_HELD_WALKS: frozenset[str] = STUDIO_HELD_WALKS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, frozenset())
 STUDIO_REVIEW_REASON = "SECOND_HOME_BELOW_THRESHOLD_STUDIO"
 
@@ -3679,7 +3685,7 @@ def test_the_t06_visit_walks_replay_to_their_pins_on_every_pinned_sequence(
     pack (seq-20..29), never trusted from the signed sequence's table alone, and
     every no-path walk must name its measured cause on EVERY sequence: seq-20..27
     share the seq-27 table (measured, not assumed), seq-28..29 their own, and the
-    stay-181 explorer on seq-20 names the two E28A capital causes."""
+    stay-361 explorer on seq-20 names the two E28A capital causes."""
 
     path = PACKS_DIR / f"rulepack-prod-{sequence:03d}.source.json"
     replayed = _outcomes_on(walks, _pack_from_source(path))

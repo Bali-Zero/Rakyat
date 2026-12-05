@@ -1063,6 +1063,8 @@ const en = {
     "Your planned stay is longer than the longest permit here — ask your advisor about renewal before it expires.",
   "outcome.stay_permit_renewal.365_5":
     "This permit is renewable 1 year at a time, up to 5 times.",
+  "outcome.stay_permit_renewal.d12":
+    "Each entry allows up to 180 days. If Immigration approves one extension of up to 180 more days, you can stay up to 360 consecutive days. Your sponsor can apply online through their registered eVisa account. The visa itself is valid for one or two years.",
   "outcome.stay_permit_renewal.60_2":
     "This stay can be extended up to 2 times, 60 days each, for up to 180 days in total.",
   "outcome.stay_permit_renewal.per_entry_60_2":
@@ -1085,7 +1087,9 @@ const en = {
   "outcome.next_steps_title": "What to do next",
   "d12_visit.title": "Considering a pre-investment visit?",
   "d12_visit.scope":
-    "If you plan to visit Indonesia to survey investment opportunities or assess starting a business, the D12 offers an initial stay of up to 180 days per entry. It does not authorize employment.",
+    "If you plan to visit Indonesia to survey investment opportunities or assess starting a business, the D12 offers an initial stay of up to 180 days and may be extended once for up to 180 more days, for a maximum continuous stay of 360 days. It does not authorize employment.",
+  "d12_visit.over_max":
+    "A single D12 stay cannot cover your full requested duration. This is not an eligible D12 route for a stay above 360 continuous days.",
   "d12_visit.link": "Check the D12 requirements with Indonesian Immigration",
   "d12_visit.reassess": "Reassess my trip as a business visit",
   "outcome.whatsapp_cta": "Continue on WhatsApp",
@@ -2272,6 +2276,8 @@ const id: Record<Keys, string> = {
     "Rencana tinggal Anda lebih lama dari izin terpanjang di sini — tanyakan perpanjangan kepada konsultan Anda sebelum izin berakhir.",
   "outcome.stay_permit_renewal.365_5":
     "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
+  "outcome.stay_permit_renewal.d12":
+    "Setiap kedatangan mengizinkan Anda tinggal hingga 180 hari. Jika Imigrasi menyetujui satu kali perpanjangan hingga 180 hari lagi, Anda dapat tinggal hingga 360 hari berturut-turut. Sponsor Anda dapat mengajukan perpanjangan melalui akun eVisa yang telah terdaftar. Visa ini berlaku selama satu atau dua tahun.",
   "outcome.stay_permit_renewal.60_2":
     "Masa tinggal ini dapat diperpanjang hingga 2 kali, masing-masing 60 hari, dengan total maksimal 180 hari.",
   "outcome.stay_permit_renewal.per_entry_60_2":
@@ -2290,7 +2296,9 @@ const id: Record<Keys, string> = {
   "outcome.next_steps_title": "Langkah berikutnya",
   "d12_visit.title": "Sedang mempertimbangkan kunjungan prainvestasi?",
   "d12_visit.scope":
-    "Jika Anda berencana mengunjungi Indonesia untuk melakukan survei peluang investasi atau studi kelayakan usaha, visa D12 memberikan izin tinggal awal hingga 180 hari setiap kali masuk. Visa ini tidak memberikan izin untuk bekerja.",
+    "Jika Anda berencana mengunjungi Indonesia untuk melakukan survei peluang investasi atau studi kelayakan usaha, visa D12 memberikan izin tinggal awal hingga 180 hari dan dapat diperpanjang satu kali hingga 180 hari lagi, dengan masa tinggal berkelanjutan maksimum 360 hari. Visa ini tidak memberikan izin untuk bekerja.",
+  "d12_visit.over_max":
+    "Satu masa tinggal D12 tidak dapat mencakup seluruh durasi yang Anda minta. D12 bukan jalur yang memenuhi syarat untuk masa tinggal berkelanjutan di atas 360 hari.",
   "d12_visit.link": "Lihat persyaratan D12 di situs Imigrasi Indonesia",
   "d12_visit.reassess":
     "Periksa kembali perjalanan saya sebagai kunjungan bisnis",

@@ -134,6 +134,51 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
     expect(text).toContain("ask your advisor about renewal");
   });
 
+  it.each([
+    ["en", /If Immigration approves one extension.*360 consecutive days/],
+    [
+      "id",
+      /Jika Imigrasi menyetujui satu kali perpanjangan.*360 hari berturut-turut/,
+    ],
+  ] as const)(
+    "shows the verified D12 extension without needing a price in %s",
+    (language, message) => {
+      const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
+      response.decision.candidates[0].product_code = "D12";
+      const candidate = response.display.candidates[0];
+      candidate.product_code = "D12";
+      candidate.stay_policy = {
+        stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+        extension: {
+          status: "VERIFIED",
+          reason_code: null,
+          allowed: true,
+          maximum_extensions: 1,
+          days_per_extension: 180,
+        },
+      };
+      const facts = { category: "business", stay_days: "181" };
+      const view = () => (
+        <OutcomeSheet
+          language={language}
+          facts={facts}
+          outcome={buildEngineOutcome(response, { facts })}
+        />
+      );
+      const { rerender } = render(view());
+      expect(screen.getByText(message)).toBeVisible();
+      candidate.stay_policy.extension = {
+        status: "VERIFIED",
+        reason_code: null,
+        allowed: false,
+        maximum_extensions: 0,
+        days_per_extension: null,
+      };
+      rerender(view());
+      expect(screen.queryByText(message)).toBeNull();
+    },
+  );
+
   it("reads in Indonesian", () => {
     const text = priceText(
       {

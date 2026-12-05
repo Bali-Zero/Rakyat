@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { mapStayDays } from "../_lib/fact-mapper";
-import type { Language } from "../_lib/flow";
+import { D12_MAX_STAY_DAYS, type Language } from "../_lib/flow";
 import { translate } from "../_lib/i18n";
 import { CATEGORY_KEYS, type OracleFacts } from "../_lib/tree";
 
@@ -28,6 +28,9 @@ export function D12VisitOption({
         {translate(language, "d12_visit.title")}
       </h2>
       <p>{translate(language, "d12_visit.scope")}</p>
+      {stay.value > D12_MAX_STAY_DAYS && (
+        <p>{translate(language, "d12_visit.over_max")}</p>
+      )}
       <ul className="oracle-source-list">
         <li>
           <a
