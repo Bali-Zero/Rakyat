@@ -3095,7 +3095,7 @@ describe("plain words before and after every action", () => {
     }
   });
 
-  it("caps the scrolling list on mobile and desktop and gives the main button its own line on a phone", async () => {
+  it("caps the scrolling list on mobile and desktop and stacks the mobile footer", async () => {
     renderInbox();
     await ready();
     expect(screen.getByTestId("cc-work")).toHaveClass("grid-cols-1", "md:grid-cols-[344px_minmax(0,1fr)]");
@@ -3104,7 +3104,7 @@ describe("plain words before and after every action", () => {
       "max-md:max-h-72",
       "cc-list",
     );
-    expect(screen.getByRole("button",{name:"Not sure, skip"}).parentElement).toHaveClass("flex-wrap","md:justify-end");
+    expect(screen.getByRole("button",{name:"Not sure, skip"}).parentElement).toHaveClass("flex-col","md:flex-row");
   });
 });
 

@@ -665,6 +665,87 @@ export function OpenedTransfer({
     results?.filter((invoice) => invoice.other_company) ?? [];
   const searchBox =
     ownInvoices.length && otherInvoices.length ? PICK_BOX_PAIR : PICK_BOX;
+  const foot = (
+    <footer
+      data-testid="cc-foot"
+      className="space-y-2 border-t border-[var(--cc-hair)] pt-4"
+    >
+      {rowError && (
+        <p role="alert" className="text-sm text-[var(--state-danger)]">
+          {rowError}
+        </p>
+      )}
+      {!formOpen && review && payment.failure?.question === review.question && (
+        <p role="alert" className="text-sm text-[var(--state-danger)]">
+          {payment.failure.message}
+        </p>
+      )}
+      <div className="flex flex-col items-stretch gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
+        <button
+          type="button"
+          className={CC_TEXT}
+          disabled={locked || rowsCount <= 1}
+          onClick={() => {
+            if (live()) onSkip();
+          }}
+        >
+          Not sure, skip
+        </button>
+        {!formOpen && (
+          <button
+            type="button"
+            className={CC_TEXT}
+            disabled={locked || !ready}
+            onClick={() => {
+              if (!isFree() || !live()) return;
+              dismissUndoToasts();
+              setManualQuestion(true);
+            }}
+          >
+            Not a client payment
+          </button>
+        )}
+        <button
+          type="button"
+          className={
+            setAside
+              ? `${CC_PRIMARY} !h-auto min-h-11 max-w-full !whitespace-normal py-2`
+              : CC_PRIMARY
+          }
+          disabled={disabled}
+          onClick={(event) => {
+            if (event.detail > 1) return;
+            submit();
+          }}
+        >
+          {primary}
+        </button>
+      </div>
+      <p
+        data-testid="cc-note"
+        className="text-sm text-[var(--cc-tx-2)] md:text-right"
+      >
+        {formOpen ? (
+          setAside && setAsideLabel ? (
+            setAsideNote(setAsideLabel)
+          ) : (
+            IGNORE_NOTE
+          )
+        ) : activePick?.group === "recorded" ? (
+          LINK_NOTE
+        ) : (
+          <>
+            <PaymentNote
+              review={review}
+              historical={historical}
+              showEmailNote={!asksOldPaymentEmails}
+            />
+            {approved && " It is marked as paid on another company's account."}
+          </>
+        )}
+      </p>
+    </footer>
+  );
   // What the pick asks before Confirm sits right under the picked invoice, where her eyes already
   // are; only a pick that no list shows keeps it below the lists.
   const asksOldEmails = !formOpen && review !== null && asksOldPaymentEmails;
@@ -678,16 +759,16 @@ export function OpenedTransfer({
   const pickId = activePick?.candidate.invoice_id;
   const listed = (rows?: MatchCandidate[]) =>
     !!rows?.some((row) => row.invoice_id === pickId);
-  const pickListed = searching
-    ? activePick?.group === "open" && listed(results)
-    : listed(
-        activePick?.group === "recorded"
-          ? candidates?.recorded_candidates
-          : candidates?.candidates,
-      );
-  const place =
-    !asks || !ready ? "end" : sure ? "card" : pickListed ? "row" : "end";
-  const answerBlock = asks && (
+  const pickListed = listed(
+    activePick?.group === "recorded"
+      ? candidates?.recorded_candidates
+      : candidates?.candidates,
+  );
+  // A pick in the lists takes its questions and the foot, Confirm with it, right under its row. A
+  // search result keeps them under the results, whose box scrolls; a sure card, under the card.
+  const inRow = ready && !formOpen && !sure && !searching && pickListed;
+  const place = inRow ? "row" : asks && ready && sure ? "card" : "end";
+  const answerBlock = (asks || place === "row") && (
     <div
       data-testid="cc-answer"
       className={
@@ -741,6 +822,7 @@ export function OpenedTransfer({
           }}
         />
       )}
+      {place === "row" && foot}
     </div>
   );
   const groupProps = {
@@ -775,7 +857,7 @@ export function OpenedTransfer({
       id="cc-opened"
       data-testid="cc-opened"
       aria-label="Opened transfer"
-      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-4 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
+      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-16 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
     >
       <header className="space-y-1 border-b border-[var(--cc-hair)] pb-4">
         <h2 className="text-xs font-semibold text-[var(--cc-tx-2)]">
@@ -972,89 +1054,7 @@ export function OpenedTransfer({
       ) : (
         place === "end" && answerBlock
       )}
-      {/* The answer stays in reach: the foot sticks to the bottom of the screen while the panel scrolls under it. */}
-      <footer
-        data-testid="cc-foot"
-        className="sticky bottom-0 z-10 -mx-4 -mb-4 space-y-2 rounded-b-[13px] border-t border-[var(--cc-hair)] bg-[var(--cc-card)] p-4 md:-mx-7 md:-mb-7 md:px-7 md:pb-7"
-      >
-        {rowError && (
-          <p role="alert" className="text-sm text-[var(--state-danger)]">
-            {rowError}
-          </p>
-        )}
-        {!formOpen &&
-          review &&
-          payment.failure?.question === review.question && (
-            <p role="alert" className="text-sm text-[var(--state-danger)]">
-              {payment.failure.message}
-            </p>
-          )}
-        <div className="flex flex-wrap items-center gap-2 md:justify-end">
-          <button
-            type="button"
-            className={CC_TEXT}
-            disabled={locked || rowsCount <= 1}
-            onClick={() => {
-              if (live()) onSkip();
-            }}
-          >
-            Not sure, skip
-          </button>
-          {!formOpen && (
-            <button
-              type="button"
-              className={CC_TEXT}
-              disabled={locked || !ready}
-              onClick={() => {
-                if (!isFree() || !live()) return;
-                dismissUndoToasts();
-                setManualQuestion(true);
-              }}
-            >
-              Not a client payment
-            </button>
-          )}
-          <button
-            type="button"
-            className={`${
-              setAside
-                ? `${CC_PRIMARY} !h-auto min-h-11 max-w-full !whitespace-normal py-2`
-                : CC_PRIMARY
-            } max-md:basis-full`}
-            disabled={disabled}
-            onClick={(event) => {
-              if (event.detail > 1) return;
-              submit();
-            }}
-          >
-            {primary}
-          </button>
-        </div>
-        <p
-          data-testid="cc-note"
-          className="text-sm text-[var(--cc-tx-2)] md:text-right"
-        >
-          {formOpen ? (
-            setAside && setAsideLabel ? (
-              setAsideNote(setAsideLabel)
-            ) : (
-              IGNORE_NOTE
-            )
-          ) : activePick?.group === "recorded" ? (
-            LINK_NOTE
-          ) : (
-            <>
-              <PaymentNote
-                review={review}
-                historical={historical}
-                showEmailNote={!asksOldPaymentEmails}
-              />
-              {approved &&
-                " It is marked as paid on another company's account."}
-            </>
-          )}
-        </p>
-      </footer>
+      {place !== "row" && foot}
     </section>
   );
 }
