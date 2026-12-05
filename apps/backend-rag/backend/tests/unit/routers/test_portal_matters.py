@@ -11,6 +11,7 @@ import pytest
 
 from backend.app.routers.portal_matters import (
     _client_safe_intelligence_from_rows,
+    _client_stay,
     _sanitize_client_label,
     _sanitize_client_text,
     _shape_matter,
@@ -636,3 +637,176 @@ def test_matter_detail_route_sends_the_shared_statement_and_the_filing(monkeypat
         "Submitted to the authority on 20 Nov 2026."
     )
     assert r.json()["matter"]["filing"] == {"filed_on": "2026-11-20", "expected_by": "2026-12-02"}
+
+
+STAFF_STAY = {
+    "entry_date": "2026-12-12",
+    "entry_source": "proposed",
+    "stay_days": 60,
+    "end_of_stay": "2027-02-09",
+    "extension": {
+        "from": "2027-01-26",
+        "service": {"code": "zz_c1_ext", "name": "Zz C1 Extension"},
+        "answer": "opened",
+        "practice_id": 77,
+    },
+}
+
+
+def test_client_stay_of_nothing_is_nothing() -> None:
+    assert _client_stay(None) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "confirmed"),
+    [("proposed", False), ("confirmed", True)],
+    ids=["proposed", "confirmed"],
+)
+def test_client_stay_says_whether_the_entry_day_is_confirmed(source, confirmed) -> None:
+    stay = _client_stay({**STAFF_STAY, "entry_source": source})
+
+    assert stay["entry_date"] == "2026-12-12"
+    assert stay["entry_confirmed"] is confirmed
+
+
+def test_client_stay_without_an_entry_day_has_nothing_to_confirm() -> None:
+    staff = {**STAFF_STAY, "entry_date": None, "entry_source": None, "end_of_stay": None}
+
+    assert _client_stay(staff)["entry_confirmed"] is None
+
+
+def test_client_stay_keeps_the_service_name_only_and_drops_the_code_and_the_practice() -> None:
+    stay = _client_stay(STAFF_STAY)
+
+    assert stay == {
+        "entry_date": "2026-12-12",
+        "entry_confirmed": False,
+        "stay_days": 60,
+        "end_of_stay": "2027-02-09",
+        "extension": {"from": "2027-01-26", "service": "Zz C1 Extension", "answer": "opened"},
+    }
+    assert "zz_c1_ext" not in str(stay)
+    assert "77" not in str(stay)
+
+
+def test_client_stay_without_an_extension() -> None:
+    assert _client_stay({**STAFF_STAY, "extension": None})["extension"] is None
+
+
+def _list_client(monkeypatch, rows, stay_of):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.app.dependencies import get_database_pool
+    from backend.app.routers import portal_matters
+    from backend.app.routers.portal import get_current_client
+
+    app = FastAPI()
+    app.include_router(portal_matters.router)
+    conn = AsyncMock()
+    conn.fetch.return_value = rows
+
+    class _Pool:
+        def acquire(self):
+            ctx = AsyncMock()
+            ctx.__aenter__.return_value = conn
+            ctx.__aexit__.return_value = False
+            return ctx
+
+    monkeypatch.setattr(portal_matters, "stay_of", stay_of)
+    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_database_pool] = lambda: _Pool()
+    return TestClient(app).get("/api/portal/matters"), conn
+
+
+def test_list_matters_reads_the_clock_of_the_completed_ones_only(monkeypatch) -> None:
+    stay_of = AsyncMock(return_value=STAFF_STAY)
+    rows = [
+        _row(id=5, status="completed"),
+        _row(id=6, status="in_progress"),
+        _row(id=7, status="on_process", **FILED),
+        _row(id=8, status="completed"),
+    ]
+
+    r, conn = _list_client(monkeypatch, rows, stay_of)
+
+    assert r.status_code == 200
+    assert [c.args for c in stay_of.await_args_list] == [(conn, 5), (conn, 8)]
+    stays = {m["id"]: m["stay"] for m in r.json()["matters"]}
+    assert stays[5] == _client_stay(STAFF_STAY)
+    assert stays[8] == _client_stay(STAFF_STAY)
+    assert stays[6] is None
+    assert stays[7] is None
+
+
+def test_list_matters_keeps_every_other_key_and_the_order(monkeypatch) -> None:
+    rows = [_row(id=5, status="completed"), _row(id=6, status="in_progress")]
+
+    r, _ = _list_client(monkeypatch, rows, AsyncMock(return_value=STAFF_STAY))
+
+    got = r.json()["matters"]
+    assert [m["id"] for m in got] == [5, 6]
+    for m, row in zip(got, rows, strict=True):
+        assert {k: v for k, v in m.items() if k != "stay"} == json.loads(
+            json.dumps(_shape_matter(row))
+        )
+
+
+def test_list_matters_a_failed_clock_costs_that_matter_its_clock_only(monkeypatch, caplog) -> None:
+    async def stay_of(_conn, practice_id):
+        if practice_id == 5:
+            raise RuntimeError("zz secret detail")
+        return STAFF_STAY
+
+    rows = [_row(id=5, status="completed"), _row(id=8, status="completed")]
+
+    r, _ = _list_client(monkeypatch, rows, stay_of)
+
+    assert r.status_code == 200
+    stays = {m["id"]: m["stay"] for m in r.json()["matters"]}
+    assert stays[5] is None
+    assert stays[8] == _client_stay(STAFF_STAY)
+    assert "matter 5 stay read failed" in caplog.text
+
+
+def test_matter_detail_route_carries_the_clock_of_a_completed_matter(monkeypatch) -> None:
+    from backend.app.routers import portal_matters
+
+    stay_of = AsyncMock(return_value=STAFF_STAY)
+    monkeypatch.setattr(portal_matters, "stay_of", stay_of)
+    conn = AsyncMock()
+
+    r = _detail_client(monkeypatch, status="completed", helper=AsyncMock(), conn=conn)
+
+    assert r.status_code == 200
+    stay_of.assert_awaited_once_with(conn, 11)
+    matter = r.json()["matter"]
+    assert matter["stay"] == _client_stay(STAFF_STAY)
+    expected = _shape_matter_detail(_row(id=11, title="Visa", category="visa", status="completed"))
+    assert {k: v for k, v in matter.items() if k != "stay"} == json.loads(json.dumps(expected))
+
+
+def test_matter_detail_route_asks_no_clock_of_an_open_matter(monkeypatch) -> None:
+    from backend.app.routers import portal_matters
+
+    stay_of = AsyncMock(side_effect=AssertionError("asked"))
+    monkeypatch.setattr(portal_matters, "stay_of", stay_of)
+
+    r = _detail_client(monkeypatch, status="in_progress", helper=AsyncMock())
+
+    assert r.status_code == 200
+    assert r.json()["matter"]["stay"] is None
+    stay_of.assert_not_awaited()
+
+
+def test_matter_detail_route_a_failed_clock_leaves_stay_null_and_200(monkeypatch, caplog) -> None:
+    from backend.app.routers import portal_matters
+
+    monkeypatch.setattr(portal_matters, "stay_of", AsyncMock(side_effect=RuntimeError("zz gone")))
+
+    r = _detail_client(monkeypatch, status="completed", helper=AsyncMock())
+
+    assert r.status_code == 200
+    assert r.json()["matter"]["stay"] is None
+    assert r.json()["matter"]["description"] == "This matter is complete."
+    assert "matter 11 stay read failed" in caplog.text
