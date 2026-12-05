@@ -216,15 +216,16 @@ _PERMATA_PB_GLUED = re.compile(
 # CIMB BI-FAST: "<yyyymmdd><bank code><nnn>O<ref> <the sender's note> BFS FR <bank code> UN <NAME>".
 # The name is read from the bank's own field only: the line must open with that envelope, and the
 # last "BFS FR .. UN" wins, because the sender's note comes before it and can type the same words
-# (a note may span lines). The name runs to the end of its line and never holds another " BFS ",
-# so an empty last field never hands its place to a field typed in the note. A Bank Mandiri line
-# opens with the same envelope followed by "<bank code>/<name>": that line is never read here.
-# Measured 2026-12-05 on production lines (read-only, counts only): all 293 lines with the field
-# open with this envelope, none holds it twice and none is a Mandiri line; 9 Mandiri lines carry
-# the envelope and none of them holds "BFS FR".
+# (a note may span lines). The name stays on the field's line, never starts or holds another
+# "BFS FR", so an empty last field never hands its place to a field typed in the note, and only
+# the last field can match. A Bank Mandiri line opens with the same envelope followed by
+# "<bank code>/<name>": that line is never read here. Measured 2026-12-05 on production lines
+# (read-only, counts only): all 293 lines with the field open with this envelope, none holds it
+# twice, none holds "BFS" after it and none is a Mandiri line; 9 Mandiri lines carry the envelope
+# and none of them holds "BFS FR".
 _CIMB_UN = re.compile(
-    r"^\d{8}[A-Z]{4}ID[A-Z0-9]{2}\d{3}O\d+\s(?![A-Z]{4}ID[A-Z0-9]{2}/)(?:(?s:.*)\s)?"
-    r"BFS\s+FR\s+[A-Za-z]{4}IDJA\s+UN[^\S\n]+(\S(?:(?!\sBFS\s)[^\n])*)$"
+    r"^\d{8}[A-Z]{4}ID[A-Z0-9]{2}\d{3}O\d+\s(?!\s*[A-Z]{4}ID[A-Z0-9]{2}/)(?:(?s:.*)\s)?"
+    r"BFS\s+FR\s+[A-Za-z]{4}IDJA\s+UN[^\S\r\n]+(?!BFS\s+FR\s)(\S(?:(?!\sBFS\s+FR\s)[^\n])*)$"
 )
 _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The

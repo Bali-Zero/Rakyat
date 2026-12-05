@@ -158,12 +158,12 @@ def test_remembered_clients_own_name_keeps_its_name_reason():
 
 
 def test_shared_gateway_invoice_prefix_keeps_equal_amounts_to_choose():
-    prefix = "20261204CENAIDJA010O0000000001 BFS FR DEMOIDJA UN INV-202606-012"
-    memory = build_payer_memory(
-        [(51, "INV-202606-01231 " + prefix, 17), (52, "INV-202606-01232 " + prefix, 17)]
-    )
+    envelope = "20261204CENAIDJA010O0000000001 "
+    prefix = "BFS FR DEMOIDJA UN INV-202606-012"
+    rows = [(51, "INV-202606-01231 "), (52, "INV-202606-01232 ")]
+    memory = build_payer_memory([(tx, envelope + ref + prefix, 17) for tx, ref in rows])
     light = classify_transfer(
-        **_transfer(prefix),
+        **_transfer(envelope + prefix),
         open_invoices=[replace(INVOICE, client_id=17), replace(OTHER, client_id=18)],
         recorded_invoices=[],
         payer_memory=memory,

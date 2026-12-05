@@ -169,6 +169,16 @@ MANDIRI_NOTED = (
         (_cimb_noted("line one\nline two", "ANA SARI"), "ANA SARI"),
         # the name stands on the line of its field
         (_cimb_noted("NOTE", "") + "\nANA SARI", ""),
+        (_cimb_noted("NOTE", "") + "\rANA SARI", ""),
+        # an envelope that does not open the line is a note
+        ("TRANSFER 20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN LUMO NIVARI", ""),
+        # an empty field typed in the note just before the bank's own
+        (_cimb_noted("BFS FR DEMOIDJA UN", "ANA SARI"), "ANA SARI"),
+        (_cimb_noted("BFS FR DEMOIDJA UN", ""), ""),
+        # a name may hold "BFS" when no "FR" follows
+        (_cimb_noted("NOTE", "PT BFS BALI"), "PT BFS BALI"),
+        # a Mandiri line keeps its sender with more than one space after the envelope
+        (MANDIRI_NOTED.replace("01 CENAIDJA/", "01   CENAIDJA/"), "ANA SARI"),
     ],
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
@@ -483,6 +493,8 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         ("PB DARI ANA LINew PeB 10:00:00 FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note
         ("BFS FR DEMOIDJA UN LUMO NIVARI", "Lumo Nivari"),  # a note with no envelope
         (MANDIRI_NOTED, "Lumo Nivari"),  # a note in a Mandiri line
+        (MANDIRI_NOTED.replace("01 CENAIDJA/", "01   CENAIDJA/"), "Lumo Nivari"),
+        ("TRANSFER 20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN LUMO NIVARI", "Lumo Nivari"),
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
     ],
