@@ -604,7 +604,13 @@ async def read_own_document(
 
 def viewable_size(mime: Any, size: Any) -> int | None:
     """The byte size when Drive says PDF/JPEG/PNG with a numeric size, else None."""
-    if mime in DOC_MIMES and isinstance(size, str) and size.isascii() and size.isdigit():
+    if (
+        isinstance(mime, str)
+        and mime in DOC_MIMES
+        and isinstance(size, str)
+        and size.isascii()
+        and size.isdigit()
+    ):
         return int(size)
     return None
 
