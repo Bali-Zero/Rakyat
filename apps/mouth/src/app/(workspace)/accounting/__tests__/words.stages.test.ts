@@ -8,14 +8,17 @@ import {
 } from "../_components/accountingMessages";
 
 /**
- * What a confirmation does to a case is said in her words: the case starts, or keeps waiting.
+ * What a confirmation does to a case is said in her words: the case starts, or does not start.
  * The names of the stages of the case board ("Sending Invoice", "On Process" and the others) are
- * the team's pipeline words; she does not need them to decide. This reads the screens' source and
- * fails on a stage name in a sentence; comments may still name a stage.
+ * the team's pipeline words; she does not need them to decide. This reads the source of every
+ * screen of the route (page, error, loading and the components) and fails on a stage name in a
+ * sentence; comments may still name a stage.
  */
 const ROOT = join(process.cwd(), "src/app/(workspace)/accounting");
 const SCREENS = [
-  join(ROOT, "page.tsx"),
+  ...readdirSync(ROOT)
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => join(ROOT, name)),
   ...readdirSync(join(ROOT, "_components"))
     .filter((name) => /\.tsx?$/.test(name))
     .map((name) => join(ROOT, "_components", name)),
@@ -33,15 +36,18 @@ const named = (source: string) =>
   );
 
 describe("the accounting screens say what happens to a case without its stage name", () => {
-  it("the two case notes say starts or keeps waiting", () => {
+  it("the two case notes say starts or does not start", () => {
     expect(CASE_STARTS_NOTE).toBe("A case waiting for this payment starts.");
     expect(CASE_STAYS_NOTE).toBe(
-      "A case waiting for this payment keeps waiting: to start it, choose Yes, which sends the emails.",
+      "A case waiting for this payment does not start: to start it, choose Yes, which sends the emails.",
     );
   });
 
   it("no sentence on a screen names a stage of the case board", () => {
     expect(SCREENS.length).toBeGreaterThan(20);
+    for (const file of ["page.tsx", "error.tsx", "loading.tsx"]) {
+      expect(SCREENS).toContain(join(ROOT, file));
+    }
     const found = SCREENS.flatMap((path) =>
       named(readFileSync(path, "utf8")).map(
         (words) => `${path.slice(ROOT.length + 1)}: ${words}`,
