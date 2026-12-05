@@ -314,8 +314,10 @@ function TableGroups({
   const showPaid = paidOpen || pick?.group === "recorded";
   const shownDifferent = allOpen ? different : different.slice(0, room);
   const hidden = different.length - shownDifferent.length;
-  // Two or more invoices of this amount and nothing on the transfer that tells them apart.
+  // Two or more invoices of this amount and nothing on the transfer that points to one client.
   const untold = same.length > 1 && !same.some((c) => tiesToClient(c.reasons));
+  // A full list may have been cut by the server: "none fits" is said only of a list that was not.
+  const full = open.length === LIST_LIMIT;
   // A list that arrived full may have been cut by the server, and the page says so.
   const openCut = open.length === LIST_LIMIT && hidden === 0;
   const paidCut = recorded.length === LIST_LIMIT && showPaid;
@@ -345,8 +347,8 @@ function TableGroups({
           note={
             untold && (
               <p data-testid="cc-same-untold" className={CUT_NOTE}>
-                Nothing on the transfer tells these invoices apart. Check the
-                client before you confirm.
+                Nothing on the transfer points to one of these clients. Check
+                the client before you confirm.
               </p>
             )
           }
@@ -355,6 +357,24 @@ function TableGroups({
           group="open"
           {...shared}
         />
+      ) : full ? (
+        <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+          None of the 20 likeliest invoices has this amount.{" "}
+          {onSearch ? (
+            <button
+              type="button"
+              data-testid="cc-no-same-search"
+              className="py-1 text-left font-semibold text-[var(--cc-tx)] underline decoration-1 underline-offset-4"
+              onClick={() => {
+                if (live()) onSearch();
+              }}
+            >
+              Search by name for the others.
+            </button>
+          ) : (
+            "Search by name for the others."
+          )}
+        </p>
       ) : (
         <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
           No open invoice fits this amount.

@@ -3633,7 +3633,7 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
   const heading = (name: string) =>
     within(opened()).queryByRole("heading", { name });
   const UNTOLD =
-    "Nothing on the transfer tells these invoices apart. Check the client before you confirm.";
+    "Nothing on the transfer points to one of these clients. Check the client before you confirm.";
 
   it("the invoices of the amount come first and whole; the others follow, five rows in all", async () => {
     await mount([
@@ -3743,5 +3743,56 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       within(opened()).getByTestId("cc-cand-6").querySelector("input"),
     ).toBeChecked();
     expect(shown()).toContain(6);
+  });
+
+  it("a full list of twenty with none of the amount says only what the twenty show, and points to the search", async () => {
+    await mount(Array.from({ length: 20 }, (_, i) => less(i + 1)));
+    const line = within(opened()).getByTestId("cc-no-same-amount");
+    expect(line.textContent).toBe(
+      "None of the 20 likeliest invoices has this amount. Search by name for the others.",
+    );
+    expect(line).not.toHaveTextContent("No open invoice fits");
+    const field = screen.getByRole("searchbox", {
+      name: "Search a client, a company or an invoice number",
+    });
+    fireEvent.click(within(line).getByTestId("cc-no-same-search"));
+    expect(field).toHaveFocus();
+  });
+
+  it("nineteen with none of the amount: the server cut nothing, so none fits", async () => {
+    await mount(Array.from({ length: 19 }, (_, i) => less(i + 1)));
+    expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice fits this amount.",
+    );
+    expect(within(opened()).queryByTestId("cc-no-same-search")).toBeNull();
+  });
+
+  it("the matcher's eight strings: four of the amount, four that tie it to the client first", async () => {
+    await mount([
+      less(9),
+      row(1, ["exact amount match"]),
+      row(2, ["exact remaining balance (Rp 1,000,000 already paid)"]),
+      row(3, ["matches amount net of PPh23 (withheld ~10,000 IDR)"]),
+      row(4, ["FX difference +1.459"]),
+      exact(5, "invoice number in bank memo"),
+      exact(6, "payer matches the company on the invoice"),
+      exact(7, "payer name ~ client (92%)"),
+      exact(8, "payer paid for this client before"),
+    ]);
+    expect(heading("Same amount (8)")).not.toBeNull();
+    expect(heading("Different amount (1)")).not.toBeNull();
+    // eight of the amount fill the room: the one of another amount waits behind Show more
+    expect(shown()).toEqual([5, 6, 7, 8, 1, 2, 3, 4]);
+    expect(within(opened()).getByTestId("cc-more-open")).toHaveTextContent(
+      "Show 1 more invoice",
+    );
+    expect(within(opened()).queryByTestId("cc-same-untold")).toBeNull();
+  });
+
+  it("a date that differs does not point to a client: the line still shows", async () => {
+    await mount([exact(1), exact(2, "outside 60-day date window"), less(3)]);
+    expect(within(opened()).getByTestId("cc-same-untold").textContent).toBe(
+      UNTOLD,
+    );
   });
 });
