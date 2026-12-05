@@ -22,7 +22,12 @@ from backend.app.services.hr.hr_documents import (
 )
 
 MEMBER = "11111111-1111-4111-8111-111111111111"
-ROOT = hd.settings.hr_documents_drive_root_id
+ROOT = "rootKaryawan01"
+
+
+@pytest.fixture(autouse=True)
+def _root(monkeypatch):
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", ROOT)
 
 
 class FakeDrive:
@@ -471,6 +476,65 @@ async def test_a_remove_without_the_slot_subfolder_trashes_nothing_and_creates_n
     svc._db_step = _step("fileid1234567")  # type: ignore[method-assign]
     await svc.remove(actor_email=ACTOR, member_id=MEMBER, email="e", slot="kk")
     assert d.trashed == [] and getattr(d, "listed", []) == [] and d.folders == before
+
+
+@pytest.mark.asyncio
+async def test_a_remove_with_two_tagged_folders_picks_neither_and_writes_into_neither():
+    d = FakeDrive()
+    d.seed_person_folder()
+    d.folders["pf-two"] = {
+        "id": "pf-two",
+        "name": "x",
+        "parents": [ROOT],
+        "appProperties": {hd.MEMBER_PROP: MEMBER},
+    }
+    d.folders["q01"] = {
+        "id": "q01",
+        "name": hd.PERSONAL_FOLDER,
+        "parents": ["pf-two"],
+        "appProperties": {},
+    }
+    d.add_file("fileid1234567", slot="kk")
+    before = dict(d.folders)
+    svc = _svc(d)
+    svc._db_step = _step("fileid1234567")  # type: ignore[method-assign]
+    await svc.remove(actor_email=ACTOR, member_id=MEMBER, email="e", slot="kk")
+    assert d.trashed == [] and getattr(d, "listed", []) == [] and d.folders == before
+    assert list(d.files) == ["fileid1234567"]
+
+
+@pytest.mark.asyncio
+async def test_with_no_root_configured_the_door_is_unavailable_and_makes_no_drive_call(
+    monkeypatch,
+):
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", "")
+    d = FakeDrive()
+    calls: list[str] = []
+    for name in ("find_folder", "create_folder"):
+        real = getattr(d, name)
+
+        async def spy(*a, _n=name, _r=real, **k):
+            calls.append(_n)
+            return await _r(*a, **k)
+
+        setattr(d, name, spy)
+    with pytest.raises(HRDocError) as exc:
+        await _svc(d).ensure_folder(MEMBER, "ktp")  # no tagged folder: needs the root
+    assert exc.value.code is HRDocCode.DRIVE_UNAVAILABLE
+    assert calls == [] and d.folders == {}
+
+
+@pytest.mark.asyncio
+async def test_with_no_root_configured_the_drive_client_is_never_built(monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", "")
+    with patch(
+        "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService"
+    ) as built:
+        with pytest.raises(RuntimeError):
+            await hd.get_hr_drive_service()
+    built.assert_not_called()
 
 
 def test_slot_set_is_the_five_docs_plus_contract():

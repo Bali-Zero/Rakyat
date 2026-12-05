@@ -19,6 +19,13 @@ from backend.app.services.hr import hr_documents as hd
 from backend.app.services.hr.hr_documents import HRDocCode, HRDocError, HRDocumentService
 from backend.tests.migrations.test_hr_card_write_path import pool  # noqa: F401  (fixture)
 
+
+@pytest.fixture(autouse=True)
+def _root(monkeypatch):
+    """The root has no default (config.py): a synthetic one, as the unit tests of the door use."""
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", "rootKaryawan01")
+
+
 pytestmark = pytest.mark.integration
 
 A_ID, A_MAIL = "tm-a", "fake.a@balizero.com"

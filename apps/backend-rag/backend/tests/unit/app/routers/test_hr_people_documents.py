@@ -295,9 +295,12 @@ def test_each_request_builds_its_own_drive_client():
             assert kw["validate_folders"] is False
             made.append(self)
 
-    with patch(
-        "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
-        _Fake,
+    with (
+        patch.object(hd.settings, "hr_documents_drive_root_id", "rootKaryawan01"),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            _Fake,
+        ),
     ):
         a = asyncio.run(hd.get_hr_drive_service())
         b = asyncio.run(hd.get_hr_drive_service())
