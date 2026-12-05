@@ -4,6 +4,7 @@ with a fake Drive and a fake pool. Synthetic ids only."""
 from __future__ import annotations
 
 import json
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -425,3 +426,24 @@ def test_set_app_properties_sends_only_app_properties_and_a_null_clears_a_key():
     (uri, method, body, _headers) = http.request_sequence[0]
     assert method == "PATCH" and "/files/f1" in uri and "supportsAllDrives=true" in uri
     assert json.loads(body) == {"appProperties": {hd.MEMBER_PROP: None}}
+
+
+_RUN_LINE = re.compile(r"PYTHONUSERBASE=\S+ python backend/scripts/tag_hr_person_folders\.py")
+
+
+def test_the_documented_run_line_is_the_one_the_image_runs_and_is_the_same_everywhere():
+    """The image keeps its packages in PYTHONUSERBASE, which `python -I` drops."""
+    from pathlib import Path
+
+    doc = Path(hd.__file__).with_name("STAFF_CARD.md").read_text()
+    lines = []
+    for text in (job.__doc__ or "", doc):
+        assert "python -I backend/scripts/tag_hr_person_folders" not in text
+        found = _RUN_LINE.search(text)
+        assert found is not None
+        lines.append(found.group(0))
+    assert (
+        lines[0]
+        == lines[1]
+        == ("PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/tag_hr_person_folders.py")
+    )

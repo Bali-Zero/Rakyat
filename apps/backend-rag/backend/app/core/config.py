@@ -1190,9 +1190,9 @@ class Settings(BaseSettings):
     # HR document door (STAFF_CARD.md C13): the owner's private HR staff tree, where each member's
     # tagged person folder lives, and the Workspace user the service account impersonates to write
     # into it (the service account itself is only a reader there). Production sets
-    # HR_DOCUMENTS_DRIVE_ROOT_ID to HR&FINANCE/HR/KARYAWAN; the default is the retired DOKUMEN
-    # KARYAWAN tree, used only to create a folder for a member who has no tagged one.
-    hr_documents_drive_root_id: str = "1cihc-wQibnTrlJfbal4vPyJViS3CDsjX"
+    # HR_DOCUMENTS_DRIVE_ROOT_ID to HR&FINANCE/HR/KARYAWAN. There is no default: unset, the HR document
+    # door and the own reads answer drive_unavailable and make no Drive call.
+    hr_documents_drive_root_id: str = ""
     hr_documents_drive_subject: str = "zero@balizero.com"
 
     # Shared secret used by Pro-side `wa-mirror-auto-promote-leads.py` (and similar

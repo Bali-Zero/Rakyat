@@ -442,8 +442,8 @@ yet every layer treated it as a Drive id. So provenance comes before display.
   created there when absent. A member with no tagged folder gets a new one, tagged and named after
   the person, in the root's folder whose name is the card's `employer_entity` upper-cased when HR has
   one, else in `_PT BELUM JELAS` (created only when absent); the door never creates an entity folder.
-  The tags are set by the operator job `backend/scripts/tag_hr_person_folders.py` (`python -I`,
-  dry-run unless `--apply`): each card's folder is derived from its verified papers (file, its
+  The tags are set by the operator job `backend/scripts/tag_hr_person_folders.py` (`PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/tag_hr_person_folders.py`, never the isolated flag: it drops the
+  image packages; dry-run unless `--apply`): each card's folder is derived from its verified papers (file, its
   subfolder, that subfolder's parent; all must agree) or given with `--pair` for a card with none; it
   must be a live folder under `--root` and nobody else's. A card with no target (no verified paper
   and no `--pair`) is `no_target` and keeps every tag it has. `--apply` runs one at a time (a

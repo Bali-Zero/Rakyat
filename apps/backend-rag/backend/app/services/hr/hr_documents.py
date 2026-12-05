@@ -238,6 +238,8 @@ class HRDocumentService:
         when HR has one, else the fallback folder (created only when absent). The door never
         creates an entity folder: the entity layer is HR's."""
         root = settings.hr_documents_drive_root_id
+        if not root:
+            raise HRDocError(HRDocCode.DRIVE_UNAVAILABLE)
         name = entity_folder_name(entity)
         if name:
             found = await self.drive.find_folder(name, root)
@@ -651,6 +653,9 @@ async def get_hr_drive_service() -> Any:
     `asyncio.to_thread`, so one is never shared across requests. The constructor does blocking
     work (credential parsing), hence the thread; `build()` reads the bundled discovery document."""
     import asyncio
+
+    if not settings.hr_documents_drive_root_id:
+        raise RuntimeError("HR_DOCUMENTS_DRIVE_ROOT_ID is not set")
 
     from backend.services.integrations.service_account_drive_service import (
         ServiceAccountDriveService,

@@ -1,7 +1,7 @@
 """Point each staff member's `nz_hr_member` tag at their HR person folder (STAFF_CARD.md C13).
 
-    python -I backend/scripts/tag_hr_person_folders.py --root FOLDER_ID [--pair MEMBER=FOLDER ...]
-    python -I backend/scripts/tag_hr_person_folders.py --root FOLDER_ID [--pair ...] --apply
+    PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/tag_hr_person_folders.py --root FOLDER_ID [--pair MEMBER=FOLDER ...]
+    PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/tag_hr_person_folders.py --root FOLDER_ID [--pair ...] --apply
 
 The HR document door finds a member's person folder by the appProperty `nz_hr_member`, a global
 lookup that must return exactly one folder. This job puts that tag on the person folder HR keeps
