@@ -549,4 +549,14 @@ describe("the answer sits next to the choice", () => {
     expect(foot.nextElementSibling).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveClass("scroll-mt-16");
   });
+
+  it("stands in a screen-tall room on a phone, so the tap can bring its top under the header while it loads", () => {
+    renderPanel();
+    const panel = screen.getByTestId("cc-opened");
+    expect(panel).toHaveClass("scroll-mt-16");
+    // the card keeps the height of its content
+    expect(panel.className).not.toMatch(/min-h-/);
+    expect(panel.parentElement).toBe(screen.getByTestId("cc-opened-room"));
+    expect(panel.parentElement).toHaveClass("min-w-0", "max-md:min-h-lvh");
+  });
 });

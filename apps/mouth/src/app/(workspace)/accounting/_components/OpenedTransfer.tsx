@@ -852,7 +852,7 @@ export function OpenedTransfer({
       );
   }
 
-  return (
+  const card = (
     <section
       id="cc-opened"
       data-testid="cc-opened"
@@ -1056,5 +1056,15 @@ export function OpenedTransfer({
       )}
       {place !== "row" && foot}
     </section>
+  );
+  // On a phone the tap on a transfer scrolls the card's top to 16 px under the 48 px header
+  // (scroll-mt-16). The room is at least a screen tall there, so that place can be reached even
+  // while the page is short: the scroll starts before the tapped transfer's card replaces the
+  // previous one, and that card is short while it loads. The card keeps the height of its
+  // content and never scrolls inside itself.
+  return (
+    <div data-testid="cc-opened-room" className="min-w-0 max-md:min-h-lvh">
+      {card}
+    </div>
   );
 }
