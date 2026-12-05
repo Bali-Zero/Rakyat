@@ -33,6 +33,12 @@ const reasons = [
   ],
 ] as const;
 
+// The matcher measures a part payment or an excess on what is still owed (matcher.py, due).
+const LEFT = [
+  ["possible partial payment", "Less than what is left on the invoice"],
+  ["transfer exceeds this invoice", "More than what is left on the invoice"],
+] as const;
+
 // The matcher's band of a small difference, any cause (a bank fee, a rate): "FX difference −2.900".
 // Every statement is in rupiah, so the reason says the amount, never "FX".
 const SMALL_DIFFERENCE = /^FX difference ([+\u2212-])\s*(\d[\d.]*)/;
@@ -40,8 +46,8 @@ const NET_OF_TAX = "matches amount net of PPh23";
 
 /**
  * The matcher's reason in plain words. With the candidate, the tax reason says the transfer's own
- * difference (what Confirm records as withheld tax), never the matcher's estimate, and a small
- * difference on a partly paid invoice says it is measured on what is left.
+ * difference (what Confirm records as withheld tax), never the matcher's estimate, and on a partly
+ * paid invoice a small difference, a part payment or an excess says it is measured on what is left.
  */
 export function plainTransferReason(
   reason: string,
@@ -61,7 +67,9 @@ export function plainTransferReason(
     delta < 0
   )
     return `${rp(-delta)} less: the tax the client keeps (PPh)`;
-  return reasons.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? reason;
+  const table =
+    (candidate?.paid_idr ?? 0) > 0 ? [...LEFT, ...reasons] : reasons;
+  return table.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? reason;
 }
 
 /** The matcher's reasons that read the transfer as the invoice's amount: exact, net of PPh23, or inside the FX band (applied whole). */

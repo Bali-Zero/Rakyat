@@ -83,3 +83,27 @@ it.each([
 it("preserves an unrecognised reason verbatim", () => {
   expect(plainTransferReason("Manual reference")).toBe("Manual reference");
 });
+
+it.each([
+  [
+    "possible partial payment (transfer < invoice)",
+    "Less than what is left on the invoice",
+    "Less than the invoice",
+  ],
+  [
+    "transfer exceeds this invoice (overpayment or covers several)",
+    "More than what is left on the invoice",
+    "More than the invoice",
+  ],
+])(
+  "measures %s on what is left of a partly paid invoice",
+  (reason, partlyPaid, unpaid) => {
+    expect(
+      plainTransferReason(reason, { amount_delta_idr: 0, paid_idr: 4_000_000 }),
+    ).toBe(partlyPaid);
+    expect(
+      plainTransferReason(reason, { amount_delta_idr: 0, paid_idr: 0 }),
+    ).toBe(unpaid);
+    expect(plainTransferReason(reason)).toBe(unpaid);
+  },
+);
