@@ -77,6 +77,15 @@ export function dayInWords(day: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** A row's date in words, with its year when that is not the year of the day shown ("All dates"). */
+export function rowDayInWords(day: string, shownDay: string): string {
+  const words = dayInWords(day);
+  const year = DAY_PATTERN.exec(day)?.[1];
+  return year && year !== DAY_PATTERN.exec(shownDay)?.[1]
+    ? `${words} ${year}`
+    : words;
+}
+
 /**
  * Owns the load, the data, the status, "older backend" and the retry. `day` (YYYY-MM-DD, a WITA
  * day) asks for an earlier day; `enabled: false` loads nothing. Changing the day drops what was
@@ -379,10 +388,13 @@ function DoneTodayEntry({
   entry,
   undo,
   earlier,
+  shownDay,
 }: {
   entry: Entry;
   undo?: DoneTodayUndo;
   earlier: boolean;
+  /** The day the list shows (YYYY-MM-DD): a row of another year names its year. */
+  shownDay: string;
 }) {
   const item = entry.item;
   const time = timeOf(item.done_at);
@@ -407,11 +419,15 @@ function DoneTodayEntry({
         ? `${item.client_name} · ${invoice}`
         : `${item.client_name} · ${NO_INVOICE_NUMBER}`
       : (invoice ?? NO_INVOICE_NUMBER);
-  const date = dayInWords(item.txn_date);
+  const date = rowDayInWords(item.txn_date, shownDay);
   return (
     <li data-testid={testId} className="rounded-md border p-2">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
+      {/* On a narrow phone or with enlarged text the amount drops under the words, never over them. */}
+      <div
+        data-testid="done-row-line"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+      >
+        <div className="min-w-0 flex-1 basis-40">
           <p
             data-testid="done-headline"
             className={
@@ -449,7 +465,10 @@ function DoneTodayEntry({
             </p>
           )}
         </div>
-        <span className="shrink-0 text-sm tabular-nums">
+        <span
+          data-testid="done-amount"
+          className="ml-auto shrink-0 text-sm tabular-nums"
+        >
           <Money value={item.amount_idr} />
         </span>
       </div>
@@ -562,6 +581,7 @@ export function DoneTodayList({
               entry={entry}
               undo={undo}
               earlier={earlier}
+              shownDay={data.day}
             />
           ))}
         </ul>
