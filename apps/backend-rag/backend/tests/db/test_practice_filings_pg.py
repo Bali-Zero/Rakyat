@@ -267,6 +267,20 @@ async def test_the_filing_waiting_is_read_before_a_later_answered_one(pool):
 
 
 @pytest.mark.asyncio
+async def test_a_new_filing_reads_only_its_own_follow_ups(pool):
+    await module.record_filing(pool, 7, STAFF, date(2026, 12, 8), None)
+    await module.add_followup(pool, 7, STAFF, date(2026, 12, 8), "First filing call")
+    await module.record_answer(pool, 7, STAFF, date(2026, 12, 9), "more_documents")
+    await module.record_filing(pool, 8, STAFF, date(2026, 12, 9), None)
+    await module.add_followup(pool, 8, STAFF, date(2026, 12, 9), "Another practice call")
+
+    got = (await module.record_filing(pool, 7, STAFF, TODAY, None))["filing"]
+    assert got["followups"] == []
+    got = (await module.add_followup(pool, 7, STAFF, TODAY, "Second filing call"))["filing"]
+    assert got["followups"] == [{"noted_on": "2026-12-10", "note": "Second filing call"}]
+
+
+@pytest.mark.asyncio
 async def test_a_practice_with_no_filing_reads_none(pool):
     assert await read(pool, 7) is None
 

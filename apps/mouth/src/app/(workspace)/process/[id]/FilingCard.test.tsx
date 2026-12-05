@@ -262,6 +262,16 @@ describe("At the authority", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it("reads an answer without a filing key as no filing", async () => {
+    requests.get.mockResolvedValue({});
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <FilingCard practiceId={12} canEdit onChanged={vi.fn()} />
+      </SWRConfig>,
+    );
+    expect(await screen.findByText("Not filed yet.")).toBeTruthy();
+  });
+
   it("says when the filing cannot be read", async () => {
     requests.get.mockRejectedValue(new ApiError("Not found", 404));
     render(

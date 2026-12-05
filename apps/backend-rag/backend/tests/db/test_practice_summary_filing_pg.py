@@ -103,3 +103,4 @@ async def test_a_completed_practice_is_done_with_a_filing_left_waiting(db_tx):
     got = await module.practice_summary(db_tx, w["mine"], "staff")
 
     assert got["turn"] == {"who": "done", "label": "Done", "detail": None}
+    assert got["filing"] == {"filed_on": "2026-12-10", "expected_by": None}

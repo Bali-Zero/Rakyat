@@ -1424,7 +1424,7 @@ function StaffProcessDetail({
       {caseId && getStatusColumn(practice.status) === "on_process" && (
         <FilingCard
           practiceId={caseId}
-          canEdit={canEdit}
+          canEdit={practice.can_manage_delivery === true}
           onChanged={refreshPracticeSummary}
         />
       )}

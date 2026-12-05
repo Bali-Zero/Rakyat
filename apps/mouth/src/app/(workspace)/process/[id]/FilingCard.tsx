@@ -116,7 +116,7 @@ function StaffFilingCard({
     );
   if (!data) return null;
 
-  const filing = data.filing;
+  const filing = data.filing ?? null;
   const waiting = filing !== null && filing.answer === null;
   const today = workDayOf();
   const earliest = draft === "filing" ? undefined : filing?.filed_on;
