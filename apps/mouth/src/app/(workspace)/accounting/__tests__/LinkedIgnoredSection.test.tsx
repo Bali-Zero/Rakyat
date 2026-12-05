@@ -536,7 +536,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       expect(api.getBankTransactions.mock.calls.map((c) => c[0]?.reconciledStatus).sort()).toEqual(["ignored", "manual"]);
     });
 
-    it("an ignored row moves to set aside in one tap: the row leaves and a line names the tab", async () => {
+    it("an ignored row moves to set aside after one question: the row leaves and a line names the tab", async () => {
       rowsBy();
       api.setAsideTransaction.mockImplementation(async () => {
         api.getBankTransactions.mockResolvedValue([]);
@@ -549,7 +549,12 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       expect(move.className).toContain("underline");
       expect(move.className).toContain("[overflow-wrap:anywhere]");
       fireEvent.click(move);
+      expect(api.setAsideTransaction).not.toHaveBeenCalled();
+      const ask = within(ignored).getByRole("group", { name: "Set this transfer aside for AGENT" });
+      expect(ask).toHaveTextContent("It moves to the AGENT tab. No money moves. You can undo it from there.");
+      fireEvent.click(within(ask).getByRole("button", { name: "Set aside" }));
       await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
+      expect(api.setAsideTransaction).toHaveBeenCalledTimes(1);
       expect(toast.success).toHaveBeenCalledWith("Set aside for AGENT");
       expect(await screen.findByTestId("moved-to-agent")).toHaveTextContent("Moved to the AGENT tab.");
       expect(screen.queryByText("ROW IGNORED")).toBeNull();
@@ -569,6 +574,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
       const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
       fireEvent.click(within(ignored).getByRole("button", { name: "Set aside for AGENT" }));
+      fireEvent.click(within(ignored).getByTestId("set-aside-confirm-3"));
       await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
       expect(await screen.findByTestId("moved-to-agent")).toBeInTheDocument();
       await waitFor(() => expect(toast.error).toHaveBeenCalled());
@@ -582,6 +588,7 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
       const ignored = (await screen.findByText("ROW IGNORED")).closest("div.rounded-md") as HTMLElement;
       fireEvent.click(within(ignored).getByRole("button", { name: "Set aside for AGENT" }));
+      fireEvent.click(within(ignored).getByTestId("set-aside-confirm-3"));
       expect(await within(ignored).findByRole("alert")).toHaveTextContent(
         "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.",
       );
@@ -692,6 +699,7 @@ describe("LinkedIgnoredSection: the set-aside control is quiet", () => {
       reason.compareDocumentPosition(move) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     fireEvent.click(move);
+    fireEvent.click(within(row).getByTestId("set-aside-confirm-3"));
     await waitFor(() =>
       expect(api.setAsideTransaction).toHaveBeenCalledWith(
         3,
@@ -743,6 +751,35 @@ describe("LinkedIgnoredSection narrow-row leftovers", () => {
     render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} locked />);
     fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
     expect(await screen.findByRole("button", { name: "Set aside for AGENT" })).toBeDisabled();
+  });
+
+  it("Keep it closes the question, sends nothing and brings the control back", async () => {
+    loadIgnored();
+    render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const row = await screen.findByTestId("linked-row-3");
+    fireEvent.click(within(row).getByRole("button", { name: "Set aside for AGENT" }));
+    const ask = within(row).getByRole("group", { name: "Set this transfer aside for AGENT" });
+    // the row's Undo stays where it was, outside the question
+    expect(ask.contains(within(row).getByRole("button", { name: "Undo" }))).toBe(false);
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
+    expect(within(row).queryByRole("group")).toBeNull();
+    expect(within(row).getByRole("button", { name: "Set aside for AGENT" })).toBeEnabled();
+    expect(api.setAsideTransaction).not.toHaveBeenCalled();
+    expect(baseProps.exclusive).not.toHaveBeenCalled();
+  });
+
+  it("the question's Set aside is disabled while another write runs", async () => {
+    loadIgnored();
+    const { rerender } = render(
+      <LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const row = await screen.findByTestId("linked-row-3");
+    fireEvent.click(within(row).getByRole("button", { name: "Set aside for AGENT" }));
+    rerender(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} locked />);
+    expect(within(row).getByTestId("set-aside-confirm-3")).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "Keep it" })).toBeEnabled();
   });
 
   it("keeps the Undo wrapper at the right on a wrapped row", async () => {

@@ -2,8 +2,9 @@
 
 /**
  * Collapsed list of transfers linked or ignored, each with an Undo button. The set-aside
- * transfers live in the agent's tab. An ignored row can move there in one tap with the reason
- * "Client of <label>" (no form: Undo is one tap too); the row then leaves and a line says so.
+ * transfers live in the agent's tab. An ignored row can move there with the reason
+ * "Client of <label>": a first tap asks, in one line, what the move does; the second moves it
+ * (no form). The row then leaves and a line says so.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -130,6 +131,9 @@ export function LinkedIgnoredSection({
       }
     });
 
+  // The ignored row whose move to the agent's tab is being asked about.
+  const [asking, setAsking] = useState<number | null>(null);
+
   const moveToSetAside = (id: number) =>
     exclusive(async () => {
       if (setAsideLabel === null) return;
@@ -180,16 +184,47 @@ export function LinkedIgnoredSection({
                   Reason: {r.ignore_note}
                 </p>
               )}
-            {r.reconciled_status === "ignored" && setAsideLabel !== null && (
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => moveToSetAside(r.id)}
-                className="block max-w-full py-2 text-left text-xs text-[var(--bz-text-2)] underline underline-offset-4 disabled:opacity-50 [overflow-wrap:anywhere]"
-              >
-                Set aside for {setAsideLabel}
-              </button>
-            )}
+            {r.reconciled_status === "ignored" &&
+              setAsideLabel !== null &&
+              (asking === r.id ? (
+                <div
+                  role="group"
+                  aria-label={`Set this transfer aside for ${setAsideLabel}`}
+                  className="mt-1 space-y-2 rounded-md border p-2 text-xs [overflow-wrap:anywhere]"
+                >
+                  <p>{`It moves to the ${setAsideLabel} tab. No money moves. You can undo it from there.`}</p>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      data-testid={`set-aside-confirm-${r.id}`}
+                      disabled={locked}
+                      onClick={() => {
+                        setAsking(null);
+                        moveToSetAside(r.id);
+                      }}
+                      className="rounded-md border px-3 py-2 font-semibold disabled:opacity-50"
+                    >
+                      Set aside
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAsking(null)}
+                      className="px-3 py-2 underline underline-offset-4"
+                    >
+                      Keep it
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => setAsking(r.id)}
+                  className="block max-w-full py-2 text-left text-xs text-[var(--bz-text-2)] underline underline-offset-4 disabled:opacity-50 [overflow-wrap:anywhere]"
+                >
+                  Set aside for {setAsideLabel}
+                </button>
+              ))}
           </div>
           <div className="ml-auto flex flex-wrap gap-2">
             <Button
