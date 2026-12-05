@@ -5,6 +5,9 @@
  * transfers live in the agent's tab. An ignored row can move there with the reason
  * "Client of <label>": a first tap asks, in one line, what the move does; the second moves it
  * (no form). The row then leaves and a line says so.
+ *
+ * The list is newest first by the bank's date, and one box finds a row by a word of the bank
+ * line or of the reason, by its amount or by its date.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -19,11 +22,53 @@ import {
   UNDO_FAILED,
 } from "./accountingMessages";
 import { setAsideReason } from "./useSetAsideLabel";
+import { ccDayDate, ccFull } from "./ccFormat";
 import { Money } from "@balizero/core";
 import {
   accountingApi,
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
+
+const STATUS_WORD = (r: BankTransaction) =>
+  r.reconciled_status === "ignored" ? "Ignored" : "Linked";
+
+/** Newest first by the bank's date; two rows of one day keep the later entry first. */
+const newestFirst = (a: BankTransaction, b: BankTransaction) =>
+  (b.txn_date ?? "").localeCompare(a.txn_date ?? "") || b.id - a.id;
+
+const dots = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+/**
+ * Everything she can type to find a row, in lower case: the bank line, the reason, the status
+ * word, the date as the row shows it and as the bank writes it, the amount bare and with dots.
+ */
+function searchText(r: BankTransaction): string {
+  const amount = String(Math.round(Math.abs(Number(r.amount_idr))));
+  return [
+    r.description,
+    r.ignore_note,
+    STATUS_WORD(r),
+    ccFull(r.txn_date),
+    r.txn_date,
+    amount,
+    dots(amount),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+/** Every word typed must be in the row; "Rp" and a comma after an amount are not words. */
+function matches(r: BankTransaction, typed: string): boolean {
+  const words = typed
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/^rp\.?/, "").replace(/[,;]+$/, ""))
+    .filter(Boolean);
+  if (words.length === 0) return true;
+  const text = searchText(r);
+  return words.every((w) => text.includes(w));
+}
 
 export function LinkedIgnoredSection({
   version,
@@ -82,7 +127,7 @@ export function LinkedIgnoredSection({
         }),
       ]);
       if (loadReq.current !== token) return;
-      setRows([...linked, ...ignored].sort((a, b) => b.id - a.id));
+      setRows([...linked, ...ignored].sort(newestFirst));
       setLoadStatus("ok");
     } catch (err) {
       if (loadReq.current !== token) return;
@@ -112,6 +157,14 @@ export function LinkedIgnoredSection({
 
   // The ignored row whose move to the agent's tab is being asked about.
   const [asking, setAsking] = useState<number | null>(null);
+
+  // What she typed to find a row. It hides rows, it never changes the counts on the header.
+  const [find, setFind] = useState("");
+  const shown = rows.filter((r) => matches(r, find));
+  // The year is said only when the list holds more than one.
+  const years = new Set(rows.map((r) => (r.txn_date ?? "").slice(0, 4)));
+  const day = (value: string) =>
+    years.size > 1 ? ccFull(value) : ccDayDate(value);
 
   const reopen = (id: number, linked: boolean) =>
     exclusive(async () => {
@@ -163,7 +216,7 @@ export function LinkedIgnoredSection({
     });
 
   const card = (r: BankTransaction) => {
-    const status = r.reconciled_status === "ignored" ? "Ignored" : "Linked";
+    const status = STATUS_WORD(r);
     return (
       <div
         key={r.id}
@@ -176,7 +229,7 @@ export function LinkedIgnoredSection({
               {r.description ?? "(no memo)"}
             </p>
             <p className="text-xs text-[var(--bz-text-2)] tabular-nums">
-              {r.txn_date} · {status} · <Money value={r.amount_idr} />
+              {day(r.txn_date)} · {status} · <Money value={r.amount_idr} />
             </p>
             {r.reconciled_status === "ignored" && r.ignore_note && (
                 <p
@@ -315,7 +368,32 @@ export function LinkedIgnoredSection({
               Nothing linked or ignored yet.
             </p>
           ) : (
-            rows.map(card)
+            <>
+              <label className="block text-sm">
+                <span className="font-medium">Find a transfer</span>
+                <input
+                  type="search"
+                  data-testid="linked-find"
+                  className="mt-1 w-full rounded border p-2"
+                  placeholder="A word of the bank line, an amount or a date"
+                  value={find}
+                  maxLength={80}
+                  onChange={(e) => setFind(e.target.value)}
+                />
+              </label>
+              {find.trim() !== "" && (
+                <p
+                  role="status"
+                  data-testid="linked-find-count"
+                  className="text-sm text-[var(--bz-text-2)]"
+                >
+                  {shown.length === 0
+                    ? "Nothing here matches. Try one word, or the amount."
+                    : `${shown.length} of ${rows.length} shown`}
+                </p>
+              )}
+              {shown.map(card)}
+            </>
           )}
         </div>
       )}
