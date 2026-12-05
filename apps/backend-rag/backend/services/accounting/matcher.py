@@ -194,12 +194,24 @@ _PERMATA_NAME = r"([A-Za-z0-9][A-Za-z0-9 .&'/-]*?)"
 # quantifier only (a name that could end in spaces made long runs of spaces quadratic).
 _MANDIRI_PERSON = r"([A-Za-z](?:[A-Za-z .'-]*[A-Za-z.'-])?)"
 _PERMATA_ATM = re.compile(r"^TRF DARI\s+" + _PERMATA_NAME + r"\s+BANK\s+.+?\s+ATM\b", re.I)
+# The hour that closes the sender field of a Permata book transfer, after its channel.
+_PB_HOUR = r"\s*\d{2}:\d{2}:\d{2}\b"
 _PERMATA_PATTERNS = (
     _PERMATA_ATM,
     re.compile(r"^TRF INCOMING BIFAST DARI\s+" + _PERMATA_NAME + r"\s+\d{6,}\s+BANK\b", re.I),
-    re.compile(
-        r"^PB DARI\s+" + _PERMATA_NAME + r"\s+(?:NEW PEB|PERMATA\s*ME)\s*\d{2}:\d{2}:\d{2}\b", re.I
-    ),
+    # A book transfer, "PB DARI <NAME> <channel> hh:mm:ss". The statements write the channel
+    # "New PeB", "NewPeB", "PeB", "Permata ME" or "PermataME".
+    re.compile(r"^PB DARI\s+" + _PERMATA_NAME + r"\s+(?:NEW\s*PEB|PERMATA\s*ME)" + _PB_HOUR, re.I),
+    # "PeB" alone. A name that ends in "new" is not read here: "...BALINew PeB" is a name glued
+    # to "New PeB" (_PERMATA_PB_GLUED).
+    re.compile(r"^PB DARI\s+" + _PERMATA_NAME + r"(?<!\s)(?<!NEW)\s+PEB" + _PB_HOUR, re.I),
+)
+# A name with no space before its channel ("PB DARI PT CONTOH USAHA BALINew PeB 14:11:36"): where
+# the name ends is a guess, not something the bank wrote, and a name that ends in "new" before
+# "PeB" reads the same way. shown_payer_name shows it and no rule reads it: the matcher gives the
+# line no payer, no memory key, no statement sender and no Permata transfer, as before.
+_PERMATA_PB_GLUED = re.compile(
+    r"^PB DARI\s+" + _PERMATA_NAME + r"(?<!\s)(?:NEW\s*PEB|PERMATA\s*ME)" + _PB_HOUR, re.I
 )
 _CIMB_UN = re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$")
 _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
@@ -254,6 +266,23 @@ def payer_and_raw_length(description: str) -> tuple[str, int]:
 def extract_payer_name(description: str) -> str:
     """The payer name inside a bank description line, or "" when it carries none."""
     return payer_and_raw_length(description)[0]
+
+
+def shown_payer_name(description: str) -> str:
+    """The payer name a list shows for a bank line, or "" when it has none to show.
+
+    The name the matcher reads or, on a Permata book transfer whose name is glued to its channel
+    (_PERMATA_PB_GLUED), the name up to that channel. For display only: the second is a guess, so
+    the name score, the payer memory, the whole-name check and the sender never read it."""
+    name = extract_payer_name(description)
+    if name:
+        return name
+    found = _PERMATA_PB_GLUED.search(description or "")
+    if found:
+        name = " ".join(found.group(1).split())
+        if re.search(r"[A-Za-z]{2}", name):
+            return name
+    return ""
 
 
 def _words(text: str) -> list[str]:

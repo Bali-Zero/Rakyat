@@ -293,6 +293,14 @@ def test_inbox_names_the_payer_the_bank_line_carries(mock_db_pool) -> None:
     assert [i["payer_name"] for i in items] == ["CONTOH KLIEN", ""]
 
 
+def test_inbox_shows_a_permata_name_in_every_spelling_of_its_channel(mock_db_pool) -> None:
+    glued = "PB DARI PT CONTOH USAHA BALINew PeB 14:11:36 laporan 0805000000000002"
+    spaced = "PB DARI PT CONTOH USAHA BALI PeB 09:00:43 laporan 0897000000000001"
+    _inbox_conn(mock_db_pool, [_tx(2, 4_000_000, glued), _tx(1, 4_000_000, spaced)], [], [])
+    items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert [i["payer_name"] for i in items] == ["PT CONTOH USAHA BALI", "PT CONTOH USAHA BALI"]
+
+
 def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
     _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "INCOMING SKN x/y/A" + " " * 16000 + "!")], [], [])
     started = time.perf_counter()
