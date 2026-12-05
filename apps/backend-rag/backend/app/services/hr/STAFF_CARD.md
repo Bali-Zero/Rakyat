@@ -21,7 +21,9 @@ C1-C4, C9, C14 and C15; the write side is C5-C8 and C10-C13.
 card plus the member's payslips, bonuses, leave and attendance for the "My HR" page. It takes no
 parameter either, resolves the member exactly as C1 does (the token's `sub`), reuses
 `get_card_for_member` and `member_card` unchanged, and echoes the `sub` as `team_member_id` so the
-page can check the owner of the answer against the bearer it sent.
+page can check the owner of the answer against the bearer it sent. Its `bonuses` are the current WITA year plus
+every WITA month of the previous year that still holds a pending or approved row (the whole month, so a December still
+owed in January stays on the page); `bonus_totals` count the current month and year only.
 
 Explicitly out, on purpose:
 - **Any HTTP write of card data other than C11's route and C13's document door.** No other POST, no other PATCH. The legacy
