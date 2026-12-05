@@ -380,13 +380,17 @@ async def list_files(
     q: str | None = Query(None, description="Search query"),
 ) -> FileListResponse:
     """
-    List files in a folder or search across all shared files.
-    Files are filtered based on user's folder_access_rules permissions.
+    List the files of a folder, or the files a search query matches.
+    For a caller who is not an admin, the folders in the answer are filtered
+    by the caller's folder_access_rules; files are returned as Drive lists them.
 
     - If `folder_id` is provided, lists contents of that folder
-    - If `q` is provided, searches for files matching the query
+    - If `q` is provided, it is passed to Drive as a search expression; a
+      listing that carries `q` is not widened to Shared Drives
     - `folder_id` and `q` together are refused (400)
-    - Otherwise, lists root-level folders filtered by permissions
+    - Otherwise, lists what Drive answers with no folder and no query: a page
+      of the items that are not trashed, not only the root; this listing is
+      not widened to Shared Drives either
     """
     if folder_id and q:
         # A listing that carries `q` is never widened to Shared Drives
