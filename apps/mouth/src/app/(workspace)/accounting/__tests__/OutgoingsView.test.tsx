@@ -338,6 +338,88 @@ describe("OutgoingsView", () => {
     expect(screen.queryByText(/Showing the newest/)).toBeNull();
   });
 
+  it("stacks each payment below 640 px and leaves the table as it was from there", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const table = screen.getByRole("table");
+    const classes = (el: Element) => el.className.split(/\s+/).filter(Boolean);
+    // From 640 px: the classes the table had, to the letter. All that was added starts with max-sm:.
+    const wide = (el: Element) =>
+      classes(el).filter((c) => !c.startsWith("max-sm:")).join(" ");
+    const phone = (el: Element) =>
+      classes(el).filter((c) => c.startsWith("max-sm:")).map((c) => c.slice("max-sm:".length));
+    const all = within(row(2)).getAllByRole("cell");
+    const [date, what, paidTo, detail, amount, action] = all;
+    expect(wide(table)).toBe("w-full text-sm");
+    expect(wide(table.querySelector("thead")!)).toBe(
+      "bg-[var(--bz-surface-2)] text-left text-xs uppercase text-[var(--bz-text-2)]",
+    );
+    expect(wide(table.querySelector("tbody")!)).toBe("");
+    expect(wide(row(2))).toBe("border-t border-[var(--bz-border)]");
+    expect(all.map(wide)).toEqual([
+      "whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)]",
+      "whitespace-nowrap px-3 py-2 font-medium",
+      "px-3 py-2",
+      "px-3 py-2 text-[var(--bz-text-2)]",
+      "whitespace-nowrap px-3 py-2 text-right tabular-nums",
+      "whitespace-nowrap px-3 py-2",
+    ]);
+    expect(wide(screen.getByTestId("justify-2"))).toBe(
+      "text-xs font-semibold underline underline-offset-4",
+    );
+    // Below it: the table, its body and every cell are blocks, the header is read but not seen,
+    // and a row is two columns: what it is, and how much.
+    expect(phone(table)).toEqual(["block"]);
+    expect(phone(table.querySelector("tbody")!)).toEqual(["block"]);
+    expect(phone(table.querySelector("thead")!)).toEqual(["sr-only"]);
+    expect(phone(row(2))).toEqual(
+      expect.arrayContaining(["grid", "grid-cols-[minmax(0,1fr)_auto]"]),
+    );
+    for (const cell of all) {
+      expect(phone(cell)).toEqual(expect.arrayContaining(["block", "p-0"]));
+    }
+    // What and how much first, then when, to whom, the bank's words and the action, each on a
+    // line of its own.
+    const place = (cell: Element) => phone(cell).find((c) => c.startsWith("order-"));
+    expect([what, amount, date, paidTo, detail, action].map(place)).toEqual([
+      "order-1",
+      "order-2",
+      "order-3",
+      "order-4",
+      "order-5",
+      "order-6",
+    ]);
+    for (const cell of [date, paidTo, detail, action]) {
+      expect(phone(cell)).toContain("col-span-2");
+    }
+    for (const cell of [what, amount]) {
+      expect(phone(cell)).not.toContain("col-span-2");
+    }
+    // A long bank text breaks inside the screen, and the name of a kind may wrap.
+    expect(phone(detail)).toContain("break-words");
+    expect(phone(what)).toEqual(expect.arrayContaining(["min-w-0", "whitespace-normal"]));
+    // The header is not seen there, so the payee says what it is; a payment with no payee
+    // shows no dash, and a screen reader still gets the cell.
+    expect(phone(paidTo)).toContain("before:content-['Paid_to_']");
+    const noPayee = within(row(1)).getAllByRole("cell")[2];
+    expect(noPayee).toHaveTextContent("—");
+    expect(phone(noPayee)).toEqual(["sr-only"]);
+    // The hidden label of the last column stays inside the list's box.
+    expect(table.parentElement).toHaveClass("relative", "overflow-x-auto");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(6);
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    // A table whose rows are no longer table rows on the screen is still read as a table: the
+    // roles are written out.
+    expect(table).toHaveAttribute("role", "table");
+    expect(table.querySelectorAll('thead[role="rowgroup"], tbody[role="rowgroup"]')).toHaveLength(2);
+    expect(table.querySelectorAll('th[role="columnheader"]')).toHaveLength(6);
+    expect(table.querySelectorAll('tr[role="row"]')).toHaveLength(4);
+    expect(table.querySelectorAll('td[role="cell"]')).toHaveLength(18);
+    // The action is tall enough for a finger.
+    expect(phone(screen.getByTestId("justify-2"))).toEqual(["py-2"]);
+  });
+
   it("filters by kind with the totals of every kind and back to all", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     render(<OutgoingsView />);
@@ -719,6 +801,7 @@ describe("OutgoingsView", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Justified/ }));
     await screen.findByTestId("outgoing-6");
     expect(screen.getByTestId("undo-6")).toBeInTheDocument();
+    expect(screen.getByTestId("undo-6")).toHaveClass("max-sm:py-2");
     expect(screen.queryByTestId("undo-7")).toBeNull(); // fee follows its transfer
     expect(screen.getByTestId("undo-5")).toBeInTheDocument(); // justified on an earlier day
     fireEvent.click(screen.getByTestId("undo-5"));
