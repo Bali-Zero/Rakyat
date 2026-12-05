@@ -135,7 +135,7 @@ def test_a_folder_name_outside_the_rule_is_refused_before_any_request(monkeypatc
         mod._drive_find_or_create_folder("tok", PARENT_ID, bad)
 
 
-@pytest.mark.parametrize("name", ["2026-12-05", "Day_1", "a" * 128])
+@pytest.mark.parametrize("name", ["2026-12-05", "Day_1", "a", "a" * 128])
 def test_a_folder_name_inside_the_rule_is_searched_under_its_parent(monkeypatch, name):
     asked = []
 
@@ -162,5 +162,60 @@ def test_the_bootstrap_refuses_a_folder_name_outside_the_rule(bad):
         bootstrap._validate_folder_names((bad,))
 
 
-def test_the_bootstrap_accepts_its_own_folder_names_and_the_longest_allowed():
-    bootstrap._validate_folder_names((*bootstrap.FOLDER_NAMES, "Day_1", "a" * 128))
+def test_the_bootstrap_accepts_its_own_folder_names_the_shortest_and_the_longest():
+    bootstrap._validate_folder_names((*bootstrap.FOLDER_NAMES, "Day_1", "a", "a" * 128))
+
+
+NB_ID = "01234567-89ab-cdef-0123-456789abcdef"
+
+
+def _resized(group, longer):
+    parts = NB_ID.split("-")
+    parts[group] = parts[group] + "0" if longer else parts[group][:-1]
+    return "-".join(parts)
+
+
+_NOT_A_NOTEBOOK_ID = [
+    *(_resized(group, longer) for group in range(5) for longer in (True, False)),
+    NB_ID.upper(),
+    NB_ID.replace("-", ""),
+    "../" + NB_ID,
+    "",
+]
+
+
+def _no_subprocess(*args, **kwargs):
+    raise AssertionError("no subprocess for a malformed id")
+
+
+@pytest.mark.parametrize("bad", _NOT_A_NOTEBOOK_ID)
+def test_a_notebook_id_that_is_not_a_lowercase_uuid_starts_no_subprocess(monkeypatch, bad):
+    monkeypatch.setattr(mod, "_nlm_call", _no_subprocess)
+    with pytest.raises(mod.BackupError, match="NB_ID_RE"):
+        mod._nlm_get_source_content(bad, NB_ID)
+
+
+@pytest.mark.parametrize("good", ["0123abcd", "a" * 64, "ABCDEF01-23", NB_ID])
+def test_a_source_id_inside_the_rule_is_the_one_id_the_cli_gets(monkeypatch, good):
+    asked = []
+
+    def nlm_call(args, *rest, **kwargs):
+        asked.append(args)
+        return '{"content": "x"}'
+
+    monkeypatch.setattr(mod, "_nlm_call", nlm_call)
+
+    assert mod._nlm_get_source_content(NB_ID, good) == {"content": "x"}
+    assert asked == [["source", "content", good, "--json"]]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["0123abc", "a" * 65, "-0123abcd", "--help", "0123abcg", "0123abcd/..", "0123 abcd", ""],
+)
+def test_a_source_id_outside_the_rule_starts_no_subprocess(monkeypatch, bad):
+    """The source id is an argument of the CLI: eight to sixty-four characters,
+    hex and dashes, and never a dash first."""
+    monkeypatch.setattr(mod, "_nlm_call", _no_subprocess)
+    with pytest.raises(mod.BackupError, match="SOURCE_ID_RE"):
+        mod._nlm_get_source_content(NB_ID, bad)
