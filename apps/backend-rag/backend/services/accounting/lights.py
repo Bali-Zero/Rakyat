@@ -9,10 +9,13 @@ already marked paid), and gives the transfer exactly one of four lights:
   red       no invoice of either pool is a CANDIDATE
   yellow    every other case
 
-A CANDIDATE is an invoice whose amount agrees with the transfer exactly or net of PPh23; a
-STRONG one is a candidate with payer-name evidence, inside the date window. All three rules
-are the matcher's own, read from the structured fields it puts on its candidates, so the two
-cannot drift apart. A light is advice: nothing here confirms, links or ignores anything.
+A CANDIDATE is an invoice whose amount agrees with the transfer exactly or net of PPh23, or,
+in the OPEN pool only, inside the FX band (the matcher's "FX difference": the panel lists such
+an invoice under "Same amount", so its transfer is not "no match"). A STRONG one is an exact
+or net candidate with payer-name evidence, inside the date window: an FX-band invoice is never
+strong, so it can turn red into yellow and never makes a light green or recorded. All these
+rules are the matcher's own, read from the structured fields it puts on its candidates, so the
+two cannot drift apart. A light is advice: nothing here confirms, links or ignores anything.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from backend.services.accounting.matcher import (
     MatchCandidate,
     OpenInvoice,
     _amount_signals,
+    _within_fx_band,
     is_permata_transfer,
     rank_candidates,
 )
@@ -36,6 +40,7 @@ RED = "red"
 LIGHTS = (GREEN, RECORDED, YELLOW, RED)
 
 _CANDIDATE_RELATIONS = ("exact", "net")
+_FX_RELATIONS = ("partial", "over")
 
 
 @dataclass(frozen=True)
@@ -56,14 +61,15 @@ def _candidates(
     day: date,
     memo: str,
     payer_memory: dict[str, int] | None,
+    fx: bool,
 ) -> list[MatchCandidate]:
-    """Every invoice of the pool whose amount is exact or net (the matcher's own rules).
+    """Every invoice of the pool whose amount is exact or net, or in the FX band when `fx`.
 
     The matcher's amount rule runs first, alone, so the fuzzy name comparison is paid only
     for invoices that can be candidates; ranking a subset ranks each member exactly as
     ranking the whole pool would.
     """
-    fits = [inv for inv in pool if _amount_signals(amount, inv)[4] in _CANDIDATE_RELATIONS]
+    fits = [inv for inv in pool if _fits(amount, inv, fx=fx)]
     if not fits:
         return []
     return rank_candidates(
@@ -76,8 +82,19 @@ def _candidates(
     )
 
 
+def _fits(amount: int, inv: OpenInvoice, *, fx: bool) -> bool:
+    _score, _reasons, delta, _withheld, relation = _amount_signals(amount, inv)
+    if relation in _CANDIDATE_RELATIONS:
+        return True
+    return fx and relation in _FX_RELATIONS and _within_fx_band(delta, inv.amount_idr)
+
+
 def _is_strong(c: MatchCandidate) -> bool:
-    return c.name_score >= NAME_HINT_FLOOR and c.in_window
+    return (
+        c.amount_relation in _CANDIDATE_RELATIONS
+        and c.name_score >= NAME_HINT_FLOOR
+        and c.in_window
+    )
 
 
 def classify_transfer(
@@ -96,6 +113,7 @@ def classify_transfer(
         day=transfer_date,
         memo=payer_memo,
         payer_memory=payer_memory,
+        fx=True,
     )
     rec_c = _candidates(
         recorded_invoices,
@@ -103,6 +121,7 @@ def classify_transfer(
         day=transfer_date,
         memo=payer_memo,
         payer_memory=payer_memory,
+        fx=False,
     )
     open_s = [c for c in open_c if _is_strong(c)]
     rec_s = [c for c in rec_c if _is_strong(c)]
