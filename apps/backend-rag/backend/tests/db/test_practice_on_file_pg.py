@@ -53,7 +53,9 @@ CREATE TABLE documents (
     file_name text,
     status varchar(20),
     expiry_date date,
-    deleted_at timestamptz
+    deleted_at timestamptz,
+    family_member_id integer,
+    is_archived boolean DEFAULT false
 );
 CREATE TABLE practice_required_documents (
     id serial PRIMARY KEY,

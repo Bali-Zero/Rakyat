@@ -23,7 +23,8 @@ CREATE TABLE practices (
 );
 CREATE TABLE documents (
     id serial PRIMARY KEY, client_id integer, practice_id integer, document_type varchar(50),
-    file_name text, status varchar(20), expiry_date date, deleted_at timestamptz
+    file_name text, status varchar(20), expiry_date date, deleted_at timestamptz,
+    family_member_id integer, is_archived boolean DEFAULT false
 );
 CREATE TABLE practice_required_documents (
     id serial PRIMARY KEY, practice_id integer NOT NULL REFERENCES practices(id) ON DELETE CASCADE,

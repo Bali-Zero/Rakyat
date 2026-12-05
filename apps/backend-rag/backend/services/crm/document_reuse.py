@@ -13,14 +13,16 @@ The file is whatever the verified slot links: the statement trusts that link and
 the file's own ``client_id`` or ``practice_id`` with the source practice.
 
 A second source comes first (D4d3): the delivered result of another practice ``Q`` of the case, the
-practice a slot waits for while it is open (``waits_for``). ``Q`` is of the same client and not
+practice a slot waits for (``waits_for``). ``Q`` is of the same client and not
 cancelled, its delivery is recorded (``practice_delivery_completions``), an active link from a group
 holding ``Q``'s type to a group holding the slot's practice type needs the slot's paper, and one of
-``Q``'s delivery slots holds a live, unexpired document of ``Q`` whose type answers the slot
-(``DELIVERED_ANSWERS``, which also says whose it must be). Per ``Q`` the most recently updated
-delivery slot is read; among several ``Q`` the rank of ``waits_for`` chooses, and a tie at the best
-rank gives no delivered source. A practice the caller may not see, or one declined for the slot, is
-not a candidate. Without a delivered source, the verified slot is proposed as before.
+``Q``'s delivery slots holds a document of ``Q``, of its client and of its person, live, not
+archived and not expired, whose type answers the slot (``DELIVERED_ANSWERS``, which also says whose
+it must be; ``delivered_answers_sql``, which ``waits_for`` reads too). Per ``Q`` the most recently
+updated of its delivery slots holding such a document is read (then the highest document id);
+among several ``Q`` the rank of ``waits_for`` chooses, and a tie at the best rank gives no
+delivered source. A practice the caller may not see, or one declined for the slot, is not a
+candidate. Without a delivered source, the verified slot is proposed as before.
 """
 
 from __future__ import annotations
@@ -66,6 +68,24 @@ _ANSWERS = ", ".join(
 )
 
 
+def delivered_answers_sql(live: str) -> str:
+    """The delivered documents of practice ``q`` that answer slot ``r``, as a subquery: in a
+    delivery slot of ``q``, a document of ``q``, of its client and of its person, live (``live``, on
+    alias ``d``), not archived and not expired, whose type ``DELIVERED_ANSWERS`` gives for the
+    slot's paper. The proposal reads it, and so does ``waits_for``: a wait for a result still to
+    follow ends once such a document is there."""
+    return f"""SELECT d.id AS document_id, d.file_name, answer.whose,
+                   delivered.updated_at AS delivered_at
+            FROM practice_delivery_slots delivered
+            JOIN documents d ON d.id = delivered.document_id
+              AND d.practice_id = q.id AND d.client_id = q.client_id
+              AND d.family_member_id IS NOT DISTINCT FROM q.family_member_id
+            JOIN (VALUES {_ANSWERS}) answer (slot_type, result_type, whose)
+              ON answer.slot_type = r.document_type AND answer.result_type = d.document_type
+            WHERE delivered.practice_id = q.id AND {live} AND NOT COALESCE(d.is_archived, FALSE)
+              AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)"""
+
+
 def _source_lateral(live: str, scope: str) -> str:
     """The source of one slot: the delivered result of another practice of the case first, else a
     verified slot of the same paper (see the module docstring and ``DELIVERED_ANSWERS``)."""
@@ -82,7 +102,7 @@ def _source_lateral(live: str, scope: str) -> str:
                                 AS place
                      FROM (
                          SELECT DISTINCT ON (q.id) q.id AS from_practice_id,
-                                qt.name AS from_service, d.id AS document_id, d.file_name,
+                                qt.name AS from_service, answer.document_id, answer.file_name,
                                 CASE WHEN EXISTS (
                                     SELECT 1 FROM practice_link_openings o
                                     JOIN service_links ol ON ol.id = o.link_id AND ol.active
@@ -99,12 +119,7 @@ def _source_lateral(live: str, scope: str) -> str:
                          FROM practice_case_members other
                          JOIN practices q ON q.id = other.practice_id
                          LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
-                         JOIN practice_delivery_slots delivered ON delivered.practice_id = q.id
-                         JOIN documents d ON d.id = delivered.document_id
-                           AND d.practice_id = q.id AND d.client_id = q.client_id
-                         JOIN (VALUES {_ANSWERS}) answer (slot_type, result_type, whose)
-                           ON answer.slot_type = r.document_type
-                          AND answer.result_type = d.document_type
+                         JOIN LATERAL ({delivered_answers_sql(live)}) answer ON true
                          WHERE other.case_id = member.case_id AND q.id <> p.id
                            AND q.client_id = p.client_id
                            AND LOWER(BTRIM(q.status)) NOT IN ('cancelled', 'canceled')
@@ -114,8 +129,6 @@ def _source_lateral(live: str, scope: str) -> str:
                                SELECT 1 FROM practice_delivery_completions done
                                WHERE done.practice_id = q.id
                            )
-                           AND {live}
-                           AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
                            AND EXISTS (
                                SELECT 1 FROM service_links l
                                JOIN service_group_members src ON src.group_key = l.from_group
@@ -131,7 +144,7 @@ def _source_lateral(live: str, scope: str) -> str:
                                  AND decision.from_practice_id = q.id
                                  AND decision.state = 'declined'
                            ){scope}
-                         ORDER BY q.id, delivered.updated_at DESC, d.id DESC
+                         ORDER BY q.id, answer.delivered_at DESC, answer.document_id DESC
                      ) candidate
                  ) pick
                  WHERE pick.place = 1 AND pick.sharing = 1)
