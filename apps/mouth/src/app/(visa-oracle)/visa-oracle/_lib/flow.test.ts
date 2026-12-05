@@ -2503,6 +2503,46 @@ describe("business explorer — the D12 sequence", () => {
     state = answer(state, "stay_days", "90");
     expectQuestion(state, "review_gate");
   });
+
+  it.each([180, 181, 360])(
+    "keeps an offshore, unsponsored explorer on the D12-compatible route at %i days",
+    (stay_days) => {
+      expect(
+        getCategoryQuestionIds({
+          category: "business",
+          business_activity: "exploring",
+          in_indonesia: "no",
+          business_sponsor_confirmed: "no",
+          wants_onshore_conversion: "no",
+          stay_days: String(stay_days),
+        }),
+      ).toEqual([
+        "business_activity",
+        "business_sponsor_confirmed",
+        "wants_onshore_conversion",
+        "stay_days",
+      ]);
+    },
+  );
+
+  it("routes an offshore, unsponsored explorer above 360 days to investment facts", () => {
+    expect(
+      getCategoryQuestionIds({
+        category: "business",
+        business_activity: "exploring",
+        in_indonesia: "no",
+        business_sponsor_confirmed: "no",
+        wants_onshore_conversion: "no",
+        stay_days: "361",
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        "stay_days",
+        "sponsor_category",
+        "investment_pt_pma",
+      ]),
+    );
+  });
 });
 
 describe("R2 · the retirement-age notice (owner decision 2026-10-11)", () => {

@@ -887,15 +887,14 @@ function ptPmaCommitmentQuestionIds(facts: OracleFacts): readonly string[] {
 }
 
 /**
- * The stay bound of the six `el.d12-*` rules (`intent.stay_days <= 180`,
- * seq-32; owner ruling 2026-10-19: D12 is 180 days PER ENTRY, and the card's
- * "another 180 days / 12 months / 2 years" passages are visa validity, not the
- * stay). Seq 1-31 carried 360. Read by the explorer
+ * The stay bound of the six `el.d12-*` rules (`intent.stay_days <= 360`): the
+ * initial stay is up to 180 days, followed by at most one approved extension
+ * of up to 180 days. The maximum continuous stay is 360 days. Read by the explorer
  * sequence below only to decide whether D12 can still answer the walk; a
  * second copy of a number the pack owns, so `flow.test.ts` pins it to the
  * rule in the highest-sequence pack on disk.
  */
-export const D12_MAX_STAY_DAYS = 180;
+export const D12_MAX_STAY_DAYS = 360;
 
 /**
  * W-VO-Q item 7 (owner ruling 2026-09-14): the business visitor exploring
