@@ -212,6 +212,25 @@ def test_openable_only_for_a_direct_pdf_jpeg_png_with_a_numeric_size_within_4mb(
     assert "secretTarget001" not in res.text
 
 
+def test_odd_drive_rows_list_as_other_never_openable_and_never_fail(call):
+    rows = [
+        {"id": "oddMimeInt0001", "name": "a", "mimeType": 123, "size": "100"},
+        {"id": "oddMimeNone001", "name": "b", "mimeType": None, "size": "100"},
+        {"id": "oddMimeDict001", "name": "c", "mimeType": {}, "size": "100"},
+        {"id": "oddShortcut001", "name": "d", "mimeType": SHORTCUT, "shortcutDetails": "x"},
+        {"id": "oddName0000001", "name": 42, "mimeType": PDF_MIME, "size": "100"},
+        {"id": 99, "name": "e", "mimeType": PDF_MIME, "size": "100"},
+        "not a row",
+    ]
+    res, *_ = call(drive=FakeDrive(items={"other": rows}))
+    assert res.status_code == 200
+    items = {i["name"]: i for i in _sections(res)["other"]["items"]}
+    assert set(items) == {"a", "b", "c", "d", ""}
+    for name in ("a", "b", "c", "d"):
+        assert items[name] == {"id": None, "name": name, "kind": "other", "openable": False}
+    assert items[""] == {"id": "oddName0000001", "name": "", "kind": "pdf", "openable": True}
+
+
 def test_ordering_payslips_newest_first_others_ascending_casefold(call):
     names = ["2024-01 - Slip.pdf", "2026-11 - Slip.pdf", "2025 - THR.pdf"]
     drive = FakeDrive(
