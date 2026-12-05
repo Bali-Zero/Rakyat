@@ -105,6 +105,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">Record cash received</h1>
+      <p className="text-sm font-medium">Which company received the cash?</p>
       <CompanyStrip
         companies={{
           ...companies,
@@ -114,6 +115,8 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
         }}
         selected={company}
         allowAll={false}
+        namesOnly
+        label="Which company received the cash?"
         locked={saving}
         onSelect={(key) => {
           newRequest();

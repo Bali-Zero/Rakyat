@@ -1,10 +1,12 @@
 "use client";
 
 import { useAccountingPeriod } from "./accountingPeriod";
+import { CcGlyph } from "./CcGlyph";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   accountingApi,
   type AccountingCompany,
+  type AccountingPeriod,
 } from "@/lib/api/workspace/accounting.api";
 import { logger } from "@/lib/logger";
 import { ccDayDate } from "./ccFormat";
@@ -52,16 +54,20 @@ function Card({
   selected,
   disabled,
   title,
-  detail,
-  status,
+  count,
+  countTestId,
+  coverage,
+  bank,
   onClick,
 }: {
   testId: string;
   selected: boolean;
   disabled: boolean;
   title: string;
-  detail: string;
-  status: string;
+  count?: string | null;
+  countTestId?: string;
+  coverage?: string;
+  bank?: string;
   onClick: () => void;
 }) {
   return (
@@ -74,25 +80,62 @@ function Card({
       onClick={onClick}
       className={selected ? CARD_ON : CARD_OFF}
     >
-      <span className="w-full truncate text-sm font-semibold text-[var(--cc-tx)]">
-        {title}
+      <span className="flex w-full items-start gap-2">
+        <span
+          data-testid={`${testId}-name`}
+          className="min-w-0 flex-1 break-words text-sm font-semibold text-[var(--cc-tx)]"
+        >
+          {title}
+        </span>
+        {selected && (
+          <span data-testid="cc-company-tick" className="shrink-0">
+            <CcGlyph
+              name="tick"
+              className="h-4 w-4 shrink-0 text-[var(--cc-act)]"
+            />
+          </span>
+        )}
       </span>
-      <span className="w-full truncate text-xs text-[var(--cc-tx-2)]">
-        {detail}
-      </span>
-      <span className="w-full truncate text-xs font-medium text-[var(--cc-tx)]">
-        {status}
-      </span>
+      {count && (
+        <span
+          data-testid={countTestId}
+          className="w-full text-sm font-medium text-[var(--cc-tx)]"
+        >
+          {count}
+        </span>
+      )}
+      {coverage && (
+        <span className="w-full text-xs text-[var(--cc-tx-2)]">{coverage}</span>
+      )}
+      {bank && (
+        <span
+          title={bank}
+          className="w-full truncate text-xs text-[var(--cc-tx-2)]"
+        >
+          {bank}
+        </span>
+      )}
     </button>
   );
 }
 
-export function companyStatus(row: AccountingCompany): string {
-  if (row.data_through === null) return "No statement yet";
-  const through = `Data through ${ccDayDate(row.data_through)}`;
-  return row.to_reconcile > 0
-    ? `${through} · ${row.to_reconcile} to reconcile`
-    : `${through} · all reconciled`;
+function todo(n: number): string {
+  return n > 0 ? `${n} to do` : "All done";
+}
+
+/** What waits on this company; null when nothing waits and no statement says so. */
+export function companyCount(row: AccountingCompany): string | null {
+  if (row.to_reconcile > 0) return todo(row.to_reconcile);
+  return row.data_through === null ? null : todo(0);
+}
+
+export function companyCoverage(
+  row: AccountingCompany,
+  period: AccountingPeriod | undefined,
+): string {
+  if (row.data_through !== null)
+    return `Data through ${ccDayDate(row.data_through)}`;
+  return period ? "No statement in this period" : "No statement yet";
 }
 
 export function CompanyStrip({
@@ -100,6 +143,9 @@ export function CompanyStrip({
   selected,
   allowAll = true,
   locked = false,
+  count = true,
+  namesOnly = false,
+  label = "Company",
   onSelect,
 }: {
   companies: CompaniesState;
@@ -107,8 +153,14 @@ export function CompanyStrip({
   allowAll?: boolean;
   /** A write is pending or a dialog is open: the company cannot change under it. */
   locked?: boolean;
+  /** Show the count line on each card. */
+  count?: boolean;
+  /** Each card holds only the company name. */
+  namesOnly?: boolean;
+  label?: string;
   onSelect: (key: string | null) => void;
 }) {
+  const period = useAccountingPeriod();
   if (companies.status === "failed" && companies.rows.length === 0)
     return (
       <p
@@ -123,19 +175,24 @@ export function CompanyStrip({
   return (
     <div
       role="radiogroup"
-      aria-label="Company"
+      aria-label={label}
       data-testid="cc-companies"
-      className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3"
+      className="cc-root mt-6 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3"
     >
-      {allowAll && <Card
-        testId="cc-company-all"
-        selected={selected === null}
-        disabled={locked}
-        title="All companies"
-        detail={`${companies.rows.length} bank accounts`}
-        status={`${waiting} to reconcile`}
-        onClick={() => onSelect(null)}
-      />}
+      {allowAll && (
+        <Card
+          testId="cc-company-all"
+          selected={selected === null}
+          disabled={locked}
+          title="All companies"
+          count={count && !namesOnly ? todo(waiting) : null}
+          countTestId="cc-company-count-all"
+          coverage={
+            namesOnly ? undefined : `${companies.rows.length} bank accounts`
+          }
+          onClick={() => onSelect(null)}
+        />
+      )}
       {companies.rows.map((row) => (
         <Card
           key={row.key}
@@ -143,10 +200,14 @@ export function CompanyStrip({
           selected={selected === row.key}
           disabled={locked}
           title={row.company_name}
-          detail={[row.bank_name, row.account_number]
-            .filter(Boolean)
-            .join(" · ")}
-          status={companyStatus(row)}
+          count={count && !namesOnly ? companyCount(row) : null}
+          countTestId={`cc-company-count-${row.key}`}
+          coverage={namesOnly ? undefined : companyCoverage(row, period)}
+          bank={
+            namesOnly
+              ? undefined
+              : [row.bank_name, row.account_number].filter(Boolean).join(" · ")
+          }
           onClick={() => onSelect(selected === row.key ? null : row.key)}
         />
       ))}

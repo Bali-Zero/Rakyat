@@ -384,6 +384,7 @@ export function OutgoingsView() {
         companies={companies}
         selected={company}
         allowAll={false}
+        count={false}
         locked={Boolean(justifying) || undoing || batchBusy}
         onSelect={selectCompany}
       />

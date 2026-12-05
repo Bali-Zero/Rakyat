@@ -10,7 +10,7 @@ import {
   accountingApi,
   type AccountingCompany,
 } from "@/lib/api/workspace/accounting.api";
-import { companyStatus } from "../_components/CompanyStrip";
+import { companyCount, companyCoverage } from "../_components/CompanyStrip";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
 import { candidate, inboxItem, previewFixture, importFixture, classifyButton, confirmButton } from "./fixtures";
 
@@ -190,12 +190,13 @@ describe("the companies strip", () => {
     renderInbox();
     await screen.findByTestId("cc-companies");
     expect(card("all")).toHaveTextContent("All companies");
-    expect(card("all")).toHaveTextContent("3 to reconcile");
+    expect(card("all")).toHaveTextContent("3 to do");
     expect(card("co_satu")).toHaveTextContent("PT CONTOH SATU");
     expect(card("co_satu")).toHaveTextContent("BANK SATU · 000111");
-    expect(card("co_satu")).toHaveTextContent("2 to reconcile");
+    expect(card("co_satu")).toHaveTextContent("2 to do");
     expect(card("co_dua")).toHaveTextContent("BANK DUA · 000-222");
     expect(card("co_tiga")).toHaveTextContent("No statement yet");
+    expect(card("co_tiga")).not.toHaveTextContent("to do");
     expect(card("all")).toHaveAttribute("aria-checked", "true");
   });
 
@@ -424,14 +425,12 @@ describe("the companies strip, corrections of the gate on the spec", () => {
   });
 });
 
-describe("companyStatus", () => {
-  it("names the date and what waits, or that nothing is imported", () => {
-    expect(companyStatus(COMPANIES[0])).toMatch(
-      /^Data through .+ · 2 to reconcile$/,
-    );
-    expect(companyStatus({ ...COMPANIES[0], to_reconcile: 0 })).toMatch(
-      /· all reconciled$/,
-    );
-    expect(companyStatus(COMPANIES[2])).toBe("No statement yet");
+describe("companyCount and companyCoverage", () => {
+  it("name what waits and the date, or that nothing is imported", () => {
+    expect(companyCount(COMPANIES[0])).toBe("2 to do");
+    expect(companyCoverage(COMPANIES[0], undefined)).toMatch(/^Data through .+$/);
+    expect(companyCount({ ...COMPANIES[0], to_reconcile: 0 })).toBe("All done");
+    expect(companyCount(COMPANIES[2])).toBeNull();
+    expect(companyCoverage(COMPANIES[2], undefined)).toBe("No statement yet");
   });
 });

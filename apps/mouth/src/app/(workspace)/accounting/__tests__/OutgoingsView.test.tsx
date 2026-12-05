@@ -258,6 +258,18 @@ beforeEach(() => {
 });
 
 describe("OutgoingsView", () => {
+  it("shows no count on the company card", async () => {
+    api.getCompanies.mockResolvedValue([
+      { key: "test", company_name: "Test company", bank_name: null, account_number: null, data_through: "2026-12-03", statements: 1, to_reconcile: 5 },
+    ]);
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    expect(screen.getByTestId("cc-company-test")).toHaveTextContent("Test company");
+    expect(screen.queryByTestId("cc-company-count-test")).toBeNull();
+    expect(screen.getByTestId("cc-companies")).toHaveClass("cc-root");
+  });
+
   it("lists every outgoing newest first with what the bank wrote", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     render(<OutgoingsView />);
