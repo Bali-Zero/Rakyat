@@ -42,7 +42,7 @@ PAIR_LATERAL = """
     ) pair ON true
 """
 
-# "EMPN BILLING  <code>" — 245 of 245 PNBP payments. The ONE reader of the code: the list shows
+# "EMPN BILLING  <code>" — every state payment seen so far. The ONE reader of the code: the list shows
 # it and counts it, the batch checks it, so the two can never read a description differently.
 BILLING = re.compile(r"^EMPN BILLING\s+(?P<code>\d+)")
 
@@ -59,8 +59,9 @@ def billing_system(code: str | None) -> str | None:
     A billing code has 15 digits and its first one names the system: 0 to 3 the tax office (DJP),
     4 to 6 customs (DJBC), 8 the budget office (DJA), which is where PNBP is paid. The bank
     prints them all as "EMPN BILLING", so the digit is the only thing that tells a tax from a
-    PNBP. Only a tax and a customs code are told apart: any other first digit (7 and 9 were not
-    confirmed) reads as PNBP, as every code did before. A code of another length is not read.
+    PNBP. Only a tax and a customs code are told apart: any other first digit reads as PNBP, as
+    every code did before (public pages differ on 7 and 9: the treasury's own billing, or the
+    budget office's). A code of another length is not read.
     """
     if not code or len(code) != 15:
         return None
@@ -72,9 +73,10 @@ def billing_system(code: str | None) -> str | None:
 
 
 async def code_counts(conn: asyncpg.Connection) -> Counter[str]:
-    """How many PNBP debits carry each e-billing code, whatever their state.
+    """How many debits carry each state billing code, whatever their state and whatever was paid.
 
-    Two or more is a possible double payment (one code was debited twice on 2026-10-19).
+    Two or more is a possible double payment (one code was debited twice on 2026-10-19); a tax
+    code debited twice is one as much as a PNBP code.
     """
     rows = await conn.fetch(
         "SELECT description FROM bank_transactions"

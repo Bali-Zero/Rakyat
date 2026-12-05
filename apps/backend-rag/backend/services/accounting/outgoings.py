@@ -3,10 +3,11 @@
 A reading is the bank's own text taken apart (payee and purpose of a transfer, the e-billing
 code of a PNBP payment, the cheque of a cash withdrawal) and the transfer a fee belongs to. It
 is shown and never stored. A state payment is listed by what its billing code says it paid: a
-tax or a customs code is not a PNBP, though the import stores all three as one kind. Each debit also carries its state: `justified` when an active
-justification stands (outgoing_justify.py writes it), or, for a transfer fee, when its paired
-transfer is justified; otherwise `to_justify`. A PNBP debit's reading also counts the debits
-that carry its e-billing code (`code_debits`): two or more is a possible double payment.
+tax or a customs code is not a PNBP, though the import stores all three as one kind. Each debit
+also carries its state: `justified` when an active justification stands (outgoing_justify.py
+writes it), or, for a transfer fee, when its paired transfer is justified; otherwise
+`to_justify`. The reading of a debit paid with a billing code also counts the debits that carry
+that code (`code_debits`): two or more is a possible double payment.
 """
 
 from __future__ import annotations

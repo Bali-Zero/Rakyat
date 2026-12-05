@@ -204,19 +204,20 @@ async def test_a_tax_or_customs_billing_code_is_not_listed_as_pnbp(db) -> None:
     sid = await _statement(db)
     at = datetime(2026, 10, 6, 9, 0, 0)
 
-    async def paid(code: str, amount: int, hour: int) -> int:
+    async def paid(code: str, amount: int, hour: int, pad: str = "") -> int:
         return await _row(
             db,
             sid,
             "government_fee",
             amount,
-            f"EMPN BILLING  {code}",
+            f"{pad}EMPN BILLING  {code}{pad}",
             at.replace(hour=hour),
             payment_type="BILL PAYMENT",
         )
 
     pnbp = await paid("820261006000001", 500_000, 9)
-    tax = await paid("020261006000001", 90_000, 10)
+    # spaces around the bank's text: the row, its kind and the totals read the same trimmed code
+    tax = await paid("020261006000001", 90_000, 10, pad="  ")
     customs = await paid("420261006000001", 40_000, 11)
     withheld = await _row(
         db, sid, "tax", 10_000, "x", at.replace(hour=12), payment_type="WITHHOLDING TAX"
