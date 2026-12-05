@@ -12,10 +12,13 @@ const OPENED_ROW = "bg-[var(--cc-sel)]";
 
 type GroupKey = "ready" | "choose" | "nomatch";
 
+// The red heading is an instruction and claims nothing about amounts: red means no invoice of
+// the company has the amount, yet the panel can still offer one (a small difference it accepts,
+// an invoice of another company).
 const GROUPS: { key: GroupKey; situation: Situation; title: string }[] = [
   { key: "ready", situation: "confirm", title: "Ready" },
   { key: "choose", situation: "choose", title: "Pick the invoice" },
-  { key: "nomatch", situation: "nomatch", title: "No invoice fits the amount" },
+  { key: "nomatch", situation: "nomatch", title: "Look for the invoice" },
 ];
 
 const groupKeyFor = (light: string): GroupKey => {
@@ -35,7 +38,7 @@ export function TransferList({
   return (
     <ul
       aria-label="Transfers"
-      className="min-h-0 overflow-y-auto rounded-[14px] max-md:max-h-72 cc-list border border-[var(--cc-edge)] bg-[var(--cc-card)]"
+      className="min-h-0 scroll-pt-9 overflow-y-auto rounded-[14px] max-md:max-h-72 cc-list border border-[var(--cc-edge)] bg-[var(--cc-card)]"
     >
       {GROUPS.map(({ key, situation, title }) => {
         const items = rows.filter((item) => groupKeyFor(item.light) === key);

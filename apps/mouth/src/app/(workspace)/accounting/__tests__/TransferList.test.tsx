@@ -38,7 +38,7 @@ describe("TransferList headings", () => {
       screen.getByRole("heading", { name: "Pick the invoice (2)" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "No invoice fits the amount (1)" }),
+      screen.getByRole("heading", { name: "Look for the invoice (1)" }),
     ).toBeInTheDocument();
   });
 
@@ -111,14 +111,32 @@ describe("TransferList headings", () => {
     for (const [id, cls] of Object.entries(expected)) {
       const li = within(list).getByTestId(id);
       expect(li.tagName).toBe("LI");
-      expect(li).toHaveClass(cls, "sticky", "top-0");
-      expect(within(li).getByRole("heading")).toBeInTheDocument();
+      expect(li).toHaveClass(
+        cls,
+        "sticky",
+        "top-0",
+        "z-10",
+        "bg-[var(--cc-wash)]",
+      );
+      expect(within(li).getByRole("heading").tagName).toBe("H2");
       expect(within(li).queryByRole("button")).not.toBeInTheDocument();
       expect(li.querySelector('span[aria-hidden="true"]')).toHaveClass(
         "rounded-full",
         "bg-[var(--cc-mark)]",
       );
     }
+  });
+
+  it("words the red group as an instruction, with no claim about amounts", () => {
+    renderList([row(1, "red")]);
+    const heading = screen.getByRole("heading");
+    expect(heading).toHaveTextContent(/^Look for the invoice \(1\)$/);
+    expect(heading).not.toHaveTextContent(/amount|fits|no invoice/i);
+  });
+
+  it("leaves room under the sticky heading for a row that focus scrolls to", () => {
+    const { list } = renderList([row(1, "green"), row(2, "red")]);
+    expect(list).toHaveClass("scroll-pt-9", "overflow-y-auto");
   });
 
   it("still opens a row on click and marks the opened row", () => {
