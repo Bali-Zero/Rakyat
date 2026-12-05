@@ -59,9 +59,9 @@ from backend.services.accounting.matcher import (
     PAYER_LINE_CHARS,
     MatchCandidate,
     OpenInvoice,
-    extract_payer_name,
     payer_line_names_client,
     rank_candidates,
+    shown_payer_name,
 )
 from backend.services.accounting.outgoing_justify import (
     BATCH_LIMIT,
@@ -878,7 +878,7 @@ def _classify_inbox(
                 "description": tx["description"],
                 # The payer the bank line names ("" when it names none), for the list to show.
                 "payer_name": _display_payer(
-                    extract_payer_name((tx["description"] or "")[:PAYER_LINE_CHARS])
+                    shown_payer_name((tx["description"] or "")[:PAYER_LINE_CHARS])
                 ),
                 "company_key": tx["company_key"],
                 "light": res.light,

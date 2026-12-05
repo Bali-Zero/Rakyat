@@ -10,7 +10,6 @@ from rapidfuzz import fuzz
 
 from backend.services.accounting.lights import GREEN, YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
-    MAX_WHOLE_NAME_CHARS,
     NAME_HINT_FLOOR,
     OpenInvoice,
     _name_score,
@@ -21,6 +20,7 @@ from backend.services.accounting.matcher import (
     payer_line_names_client,
     payer_memory_key,
     rank_candidates,
+    shown_payer_name,
     statement_sender,
 )
 
@@ -296,24 +296,30 @@ def _permata(name: str) -> str:
 GLUED = "PB DARI PT EXAMPLE WORKSHOP BALINew PeB 14:11:36 report 0805000000000002"
 
 
-def test_a_name_glued_to_its_channel_is_a_name_to_show_and_nothing_more() -> None:
-    # A name to show, to score and to remember; long or short, never a whole name.
-    assert payer_and_raw_length(GLUED) == ("PT EXAMPLE WORKSHOP BALI", 24)
-    assert payer_and_raw_length("PB DARI ANA LINew PeB 10:00:00") == (
-        "ANA LI",
-        MAX_WHOLE_NAME_CHARS + 1,
-    )
-    assert extract_payer_name("PB DARI ANA SARIPermataME06:50:04 x") == "ANA SARI"
-    assert payer_memory_key(GLUED) == "pt example workshop bali"
-    # Nothing a Permata sender earns: no sender, no Permata transfer, no company match.
+def test_a_name_glued_to_its_channel_is_shown_and_read_by_no_rule() -> None:
+    assert shown_payer_name(GLUED) == "PT EXAMPLE WORKSHOP BALI"
+    assert shown_payer_name("PB DARI ANA SARIPermataME06:50:04 x") == "ANA SARI"
+    # Where the name ends is a guess: the matcher reads the line as it did before.
+    assert payer_and_raw_length(GLUED) == ("", 0)
+    assert payer_memory_key(GLUED) == ""
     assert statement_sender(GLUED) == ""
     assert is_permata_transfer(GLUED) is False
-    inv = replace(_inv(1, "Unrelated Person"), bill_to_company="PT Example Workshop Bali")
+    company = "PT Example Workshop Bali"
+    assert _name_score(GLUED, company) == float(fuzz.token_set_ratio(GLUED.lower(), company.lower()))
+    inv = replace(_inv(1, "Unrelated Person"), bill_to_company=company)
     assert _classify(GLUED, inv).suggestion is None
     spaced = GLUED.replace("BALINew PeB", "BALI NewPeB")
+    assert shown_payer_name(spaced) == extract_payer_name(spaced) == "PT EXAMPLE WORKSHOP BALI"
     assert statement_sender(spaced) == "PT EXAMPLE WORKSHOP BALI"
     assert is_permata_transfer(spaced) is True
     assert _classify(spaced, inv).light == GREEN
+
+
+def test_a_line_the_matcher_reads_is_shown_as_the_matcher_reads_it() -> None:
+    for line in (CIMB, ATM, SKN, SWIFT, MANDIRI, "PB DARI EXAMPLE WORKSHOP PeB 09:00:43 report"):
+        assert shown_payer_name(line) == extract_payer_name(line) != ""
+    for line in ("nothing here", "", "PB DARI EXAMPLE WORKSHOP PeB no hour here"):
+        assert shown_payer_name(line) == ""
 
 
 @pytest.mark.parametrize("channel", ["PeB", "NewPeB"])
@@ -342,10 +348,11 @@ def test_every_spelling_of_the_channel_gets_the_permata_rules(channel: str) -> N
 def test_peb_alone_is_a_channel_only_before_the_hour_and_not_after_new() -> None:
     assert extract_payer_name("PB DARI PT PEB EXAMPLE Permata ME 10:00:00") == "PT PEB EXAMPLE"
     assert extract_payer_name("PB DARI EXAMPLE WORKSHOP PeB no hour here") == ""
-    # A name that ends in "new" before "PeB" is read as glued: the name shown loses those
-    # letters, and nothing trusts it. One space or two.
+    # A name that ends in "new" before "PeB" cannot be told from a name glued to "New PeB": the
+    # matcher reads no payer, and the name shown loses those letters. One space or two.
     for line in ("PB DARI PT EXAMPLE RENEW PeB 10:00:00", "PB DARI PT EXAMPLE RENEW  PeB 10:00:00"):
-        assert extract_payer_name(line) == "PT EXAMPLE RE"
+        assert extract_payer_name(line) == ""
+        assert shown_payer_name(line) == "PT EXAMPLE RE"
         assert statement_sender(line) == ""
         assert is_permata_transfer(line) is False
 
@@ -419,9 +426,9 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         (_bifast("ANA DA SILVAS"), "Ana Da Silvas"),  # 13 on a shape with no fixed cut
         (_mandiri("AGUS SETIAWAN PUTRA WIDODO SARI"), "Agus Setiawan Putra Widodo Sari"),  # 31
         (_line("ANA SARI") + " X" * 150, "Ana Sari"),  # longer than the window read
-        ("PB DARI ANA SARINew PeB 11:04:03", "Ana Sari"),  # glued to its channel, 8 characters
+        ("PB DARI ANA SARINew PeB 11:04:03", "Ana Sari"),  # glued to its channel: shown only
         ("PB DARI ANA SARIPermataME06:50:04", "Ana Sari"),  # glued
-        ("PB DARI ANA SARI RENEW PeB 11:04:03", "Ana Sari Re"),  # ends in "new": read as glued
+        ("PB DARI ANA SARI RENEW PeB 11:04:03", "Ana Sari Re"),  # ends in "new": shown only
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
     ],

@@ -65,11 +65,20 @@ def test_history_requires_distinct_transfers_and_a_single_client():
     assert build_payer_memory([first, second, (43, MEMO, 18)]) == {}
 
 
-def test_a_spaced_and_a_glued_permata_name_share_a_key_and_two_clients_switch_it_off():
-    spaced = (51, "PB DARI PT Example Base PeB 09:00:43 note 0897000000000001", 17)
-    glued = (52, "PB DARI PT EXAMPLE BASENew PeB 14:11:36 note 0805000000000002", 17)
-    assert build_payer_memory([spaced, glued]) == MEMORY
-    assert build_payer_memory([spaced, glued, (53, glued[1], 18)]) == {}
+def test_a_guessed_permata_name_neither_builds_nor_borrows_payer_history():
+    ours = [(51, "PB DARI ANA RE New PeB 10:00:00", 17), (52, "PB DARI ANA RE PeB 11:00:00", 17)]
+    memory = build_payer_memory(ours)
+    assert memory == {"ana re": 17}
+    # "ANA RENEW" before "PeB" reads the same as "ANA RE" glued to "New PeB": neither has a key.
+    guessed = ["PB DARI ANA RENEW PeB 10:00:00", "PB DARI ANA RENew PeB 10:00:00"]
+    for line in guessed:
+        assert payer_memory_key(line) == ""
+        args = {**_transfer(line), "open_invoices": [replace(INVOICE, client_id=17)]}
+        assert rank_candidates(**args, payer_memory=memory) == rank_candidates(**args)
+        light = classify_transfer(**args, recorded_invoices=[], payer_memory=memory)
+        assert (light.open_strong, light.suggestion) == (0, None)
+    others = [(53 + i, line, 18) for i, line in enumerate(guessed)]
+    assert build_payer_memory([*ours, *others]) == memory
 
 
 def test_unique_memory_strengthens_only_that_clients_invoice():

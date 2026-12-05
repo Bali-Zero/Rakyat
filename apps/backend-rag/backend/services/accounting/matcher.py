@@ -207,9 +207,9 @@ _PERMATA_PATTERNS = (
     re.compile(r"^PB DARI\s+" + _PERMATA_NAME + r"(?<!\s)(?<!NEW)\s+PEB" + _PB_HOUR, re.I),
 )
 # A name with no space before its channel ("PB DARI PT CONTOH USAHA BALINew PeB 14:11:36"): where
-# the name ends is a reading, not something the bank wrote. payer_and_raw_length gives it as a
-# name to show, to score and to remember, never as a whole name. It is no statement sender, and
-# the line is no Permata transfer for is_permata_transfer: as when the line was not read at all.
+# the name ends is a guess, not something the bank wrote, and a name that ends in "new" before
+# "PeB" reads the same way. shown_payer_name shows it and no rule reads it: the matcher gives the
+# line no payer, no memory key, no statement sender and no Permata transfer, as before.
 _PERMATA_PB_GLUED = re.compile(
     r"^PB DARI\s+" + _PERMATA_NAME + r"(?<!\s)(?:NEW\s*PEB|PERMATA\s*ME)" + _PB_HOUR, re.I
 )
@@ -250,8 +250,7 @@ def payer_and_raw_length(description: str) -> tuple[str, int]:
 
     The shape that wins is the one extract_payer_name has always used. The raw length counts the
     internal spaces as they are and the extra leading spaces the separator swallowed (a bank pads
-    its field, then cuts it): ("", 0) when the line carries no payer. A name glued to its channel
-    (_PERMATA_PB_GLUED) is reported longer than MAX_WHOLE_NAME_CHARS, whatever its length."""
+    its field, then cuts it): ("", 0) when the line carries no payer."""
     text = description or ""
     for pattern in _PAYER_PATTERNS:
         found = pattern.search(text)
@@ -261,17 +260,29 @@ def payer_and_raw_length(description: str) -> tuple[str, int]:
                 before = text[: found.start(1)]
                 padding = len(before) - len(before.rstrip())
                 return name, len(found.group(1).rstrip()) + max(0, padding - 1)
-    found = _PERMATA_PB_GLUED.search(text)
-    if found:
-        name = " ".join(found.group(1).split())
-        if re.search(r"[A-Za-z]{2}", name):
-            return name, max(len(found.group(1)), MAX_WHOLE_NAME_CHARS + 1)
     return "", 0
 
 
 def extract_payer_name(description: str) -> str:
     """The payer name inside a bank description line, or "" when it carries none."""
     return payer_and_raw_length(description)[0]
+
+
+def shown_payer_name(description: str) -> str:
+    """The payer name a list shows for a bank line, or "" when it has none to show.
+
+    The name the matcher reads or, on a Permata book transfer whose name is glued to its channel
+    (_PERMATA_PB_GLUED), the name up to that channel. For display only: the second is a guess, so
+    the name score, the payer memory, the whole-name check and the sender never read it."""
+    name = extract_payer_name(description)
+    if name:
+        return name
+    found = _PERMATA_PB_GLUED.search(description or "")
+    if found:
+        name = " ".join(found.group(1).split())
+        if re.search(r"[A-Za-z]{2}", name):
+            return name
+    return ""
 
 
 def _words(text: str) -> list[str]:
