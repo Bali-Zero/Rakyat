@@ -549,4 +549,12 @@ describe("the answer sits next to the choice", () => {
     expect(foot.nextElementSibling).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveClass("scroll-mt-16");
   });
+
+  it("is at least a screen tall on a phone, so the tap can bring its top under the header while it loads", () => {
+    renderPanel();
+    expect(screen.getByTestId("cc-opened")).toHaveClass(
+      "scroll-mt-16",
+      "max-md:min-h-lvh",
+    );
+  });
 });

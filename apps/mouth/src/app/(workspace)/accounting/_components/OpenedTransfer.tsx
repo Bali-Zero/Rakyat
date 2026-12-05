@@ -852,12 +852,16 @@ export function OpenedTransfer({
       );
   }
 
+  // On a phone the tap on a transfer scrolls the panel's top to 16 px under the 48 px header
+  // (scroll-mt-16). The panel is at least a screen tall there, so that place can be reached even
+  // while the panel of the transfer just tapped is still loading and the page is short. It sets
+  // a least height only: the panel never scrolls inside itself.
   return (
     <section
       id="cc-opened"
       data-testid="cc-opened"
       aria-label="Opened transfer"
-      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-16 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
+      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-16 space-y-5 max-md:min-h-lvh rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
     >
       <header className="space-y-1 border-b border-[var(--cc-hair)] pb-4">
         <h2 className="text-xs font-semibold text-[var(--cc-tx-2)]">
