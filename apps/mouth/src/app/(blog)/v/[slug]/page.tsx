@@ -38,7 +38,9 @@ export async function generateMetadata({
   return {
     title: short.title,
     description: short.description,
-    alternates: { canonical: canonicalUrl },
+    alternates: {
+      canonical: canonicalUrl,
+    },
     openGraph: {
       type: "video.other",
       locale: short.inLanguage === "id" ? "id_ID" : "en_US",

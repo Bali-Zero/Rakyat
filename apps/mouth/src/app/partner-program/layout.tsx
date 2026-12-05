@@ -14,7 +14,9 @@ const DESCRIPTION =
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
-  alternates: { canonical: "https://balizero.com/partner-program" },
+  alternates: {
+    canonical: "https://balizero.com/partner-program",
+  },
   openGraph: {
     type: "website",
     locale: "en_US",
