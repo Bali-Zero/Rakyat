@@ -27,7 +27,7 @@ from backend.services.accounting.matcher import (
     statement_sender,
 )
 
-CIMB = "20261104BBBAIDJA010O0290704618 BFS        FR BBBAIDJA UN MARIO ROSSINELL"
+CIMB = "20261104BBBAIDJA010O0200000005 BFS        FR BBBAIDJA UN MARIO ROSSINELL"
 ATM = "ATM Prima TRF FR MARIO ROSSINELLI 9999999999979803 BANK PERMATA TRANSFER RINTIS"
 SKN = "INCOMING SKN NISPIDJA/AP. 1/MARIO ROSSINELLI K012345678901 /PURP/IVPT///ROC/x"
 SWIFT = "INCOMING SWIFT 2026111300000017 MARIO ROSSINELLI /ROC/ref/URI/x"
@@ -471,7 +471,7 @@ def test_a_cut_surname_reaches_the_floor_where_the_whole_line_did_not() -> None:
 
 
 def test_a_long_name_cut_by_the_bank_is_matched_by_its_words_not_by_fuzz() -> None:
-    line = "20261104BBBAIDJA010O0290704618 BFS FR BBBAIDJA UN ANNA DI ROSSET"
+    line = "20261104BBBAIDJA010O0200000005 BFS FR BBBAIDJA UN ANNA DI ROSSET"
     client = "Anna Di Rossetti Lombardini Montalcini"
     assert fuzz.token_sort_ratio("anna di rosset", client.lower()) < NAME_HINT_FLOOR
     assert _name_score(line, client) >= NAME_HINT_FLOOR
@@ -495,7 +495,7 @@ def test_a_misspelt_surname_on_two_words_still_reaches_the_floor() -> None:
 
 
 def test_a_two_word_payer_against_a_one_word_client_stays_below_the_floor() -> None:
-    line = "20261109BBBAIDJA010O0290704618 BFS FR BBBAIDJA UN GIULIANA BERTOL"
+    line = "20261109BBBAIDJA010O0200000005 BFS FR BBBAIDJA UN GIULIANA BERTOL"
     assert _name_score(line, "Giuliana") < NAME_HINT_FLOOR
 
 
