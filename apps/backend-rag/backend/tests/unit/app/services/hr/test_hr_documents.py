@@ -621,3 +621,66 @@ async def test_reconcile_failing_to_read_never_returns_a_null_map_as_success():
     svc.db_pool = _Broken()  # type: ignore[assignment]
     with pytest.raises(HRDocError):
         await _up(svc)
+
+
+class _TxConn:
+    """A connection whose transaction is driven by start/commit/rollback, as in _db_step."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def transaction(self) -> _TxConn:
+        return self
+
+    async def start(self) -> None:
+        self.calls.append("start")
+
+    async def commit(self) -> None:
+        self.calls.append("commit")
+
+    async def rollback(self) -> None:
+        self.calls.append("rollback")
+
+    async def execute(self, sql: str, *a: Any) -> None:
+        self.calls.append("lock:member" if "hr_docs_folder" in sql else "set")
+
+    async def fetchrow(self, sql: str, *a: Any) -> Any:
+        self.calls.append("read")
+        return None  # no HR record: the step stops right after reading the slot
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "folder_check,code,read",
+    [
+        ("p01", HRDocCode.HR_RECORD_REQUIRED, True),
+        ("elsewhere00", HRDocCode.DRIVE_UNAVAILABLE, False),
+    ],
+)
+async def test_the_commit_step_reads_the_slot_only_when_the_upload_folder_is_still_ours(
+    monkeypatch, folder_check, code, read
+):
+    d = FakeDrive()
+    d.seed_person_folder()
+    conn = _TxConn()
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield conn
+
+    monkeypatch.setattr(hd.HRService, "lock_visible_person", AsyncMock(return_value=True))
+    svc = HRDocumentService(Pool(), d)
+    with pytest.raises(HRDocError) as exc:
+        await svc._db_step(
+            actor_email=ACTOR,
+            member_id=MEMBER,
+            email="a@example.com",
+            slot="ktp",
+            new_id="newfile0001",
+            folder_check=folder_check,
+        )
+    assert exc.value.code is code
+    assert ("read" in conn.calls) is read
+    assert conn.calls[:3] == ["start", "set", "lock:member"]  # checked under the member lock
+    assert "commit" not in conn.calls and conn.calls[-1] == "rollback"

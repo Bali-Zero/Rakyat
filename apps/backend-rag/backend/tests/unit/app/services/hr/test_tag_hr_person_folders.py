@@ -89,6 +89,7 @@ def _profile(**slots: str) -> str:
 class Conn:
     def __init__(self, pool: Pool) -> None:
         self.pool = pool
+        self.job_lock = False
 
     async def fetch(self, sql: str) -> list[dict[str, str]]:
         if self.pool.fail_fetch:
@@ -98,6 +99,7 @@ class Conn:
     async def fetchval(self, sql: str, *a: Any) -> Any:
         if "hr_docs_tag_job" in sql:
             self.pool.events.append("job_lock")
+            self.job_lock = self.pool.job_lock_free
             return self.pool.job_lock_free
         cards = self.pool.cards_at_apply or self.pool.cards
         return cards.get(a[0])
@@ -111,7 +113,11 @@ class Conn:
 
     @asynccontextmanager
     async def transaction(self):
-        yield
+        try:
+            yield
+        finally:
+            if self.job_lock:  # a transaction-scoped advisory lock ends with its transaction
+                self.pool.events.append("job_unlock")
 
 
 class Pool:
@@ -172,13 +178,8 @@ async def test_the_dry_run_derives_the_folder_from_verified_papers_and_writes_no
         "folder": "personA00001",
         "untag": ["oldA00000001"],
     }
-    assert res[B] == {  # no paper, no pair: only the retired tree's tag goes
-        "member": B,
-        "outcome": "would_untag",
-        "folder": None,
-        "untag": ["oldB00000001"],
-    }
-    assert last == {"summary": {"would_tag": 1, "would_untag": 1}}
+    assert res[B] == {"member": B, "outcome": "no_target", "folder": None, "untag": []}
+    assert last == {"summary": {"no_target": 1, "would_tag": 1}}
     assert d.calls == [] and pool.locks == [] and pool.events == []
 
 
@@ -312,7 +313,8 @@ async def test_the_job_lock_comes_first_and_each_write_follows_its_member_lock()
     d, pool = _world()
     d.events = pool.events
     await _run(d, pool, pairs={B: "personB00001"}, apply=True)
-    assert pool.events[0] == "job_lock"
+    assert pool.events[0] == "job_lock" and pool.events[-1] == "job_unlock"  # held to the end
+    assert pool.events.count("job_unlock") == 1 and any(e.startswith("set:") for e in pool.events)
     owner = {"personA00001": A, "oldA00000001": A, "personB00001": B, "oldB00000001": B}
     for i, event in enumerate(pool.events):
         if event.startswith("set:"):
@@ -348,14 +350,22 @@ async def test_a_target_tagged_for_someone_else_since_the_plan_is_taken_under_th
 
 
 @pytest.mark.asyncio
-async def test_without_a_target_only_tags_outside_the_root_are_removed():
+async def test_a_card_without_a_target_keeps_every_tag_it_has():
     d, pool = _world()
+    d.add("deep10000001", ROOT)
+    d.add("deep20000001", "deep10000001")
+    d.add("deep30000001", "deep20000001")
+    d.add("deep40000001", "deep30000001")
+    d.add("deep50000001", "deep40000001", tag=B)  # five levels under the root
     code, res, _ = await _run(d, pool, apply=True)
-    assert code == 0 and res[B]["outcome"] == "untagged" and res[B]["untag"] == ["oldB00000001"]
-    assert d.tagged(B) == []  # the door creates B's folder in the HR tree on the next upload
-    d.items["personB00001"]["appProperties"] = {hd.MEMBER_PROP: B}  # HR tree tag: kept
-    code, res, _ = await _run(d, pool, apply=True)
-    assert code == 0 and res[B]["outcome"] == "no_target" and d.tagged(B) == ["personB00001"]
+    assert code == 0 and res[B] == {
+        "member": B,
+        "outcome": "no_target",
+        "folder": None,
+        "untag": [],
+    }
+    assert d.tagged(B) == ["deep50000001", "oldB00000001"]
+    assert [c for c in d.calls if c[0] in ("deep50000001", "oldB00000001")] == []
 
 
 @pytest.mark.asyncio

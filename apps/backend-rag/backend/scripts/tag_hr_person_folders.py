@@ -14,8 +14,8 @@ operator with `--pair` for a card with no verified paper. A pair that contradict
 folder is `conflict`. The target must be a live folder under `--root` (at most four levels down),
 not tagged for another member, and no other card's target (`shared`).
 
-A card with no target keeps a tag under `--root` and loses only tags outside it (a retired tree):
-with none left the door creates its folder in the HR staff tree on the next upload.
+A card with no target (no verified paper and no `--pair`) is reported `no_target` and left as it
+is: give it a `--pair` once HR has its folder.
 
 Dry-run by default: Drive and the database are only read. `--apply` runs one at a time (a
 transaction-scoped advisory lock held for the whole run; a second run is `busy`) and writes
@@ -60,7 +60,7 @@ from backend.app.services.hr.hr_service import (
     CARD_EDIT_LOCK_TIMEOUT_MS,
 )
 
-OK = frozenset({"tagged", "would_tag", "in_place", "no_target", "untagged", "would_untag"})
+OK = frozenset({"tagged", "would_tag", "in_place", "no_target"})
 ERRORS = frozenset(
     {
         "conflict",
@@ -76,6 +76,7 @@ ERRORS = frozenset(
         "held",
     }
 )
+_NO_WRITE = frozenset({"in_place", "no_target"})
 MAX_DEPTH = 4
 _DRIVE_ID = re.compile(r"[A-Za-z0-9_-]{10,200}")
 _CARDS_SQL = (
@@ -175,11 +176,6 @@ async def tagged(drive: Any, member_id: str) -> list[str]:
     return sorted(str(f["id"]) for f in found)
 
 
-async def outside(drive: Any, folder_ids: list[str], root: str) -> list[str]:
-    """The tagged folders that are not under --root (a retired tree)."""
-    return [f for f in folder_ids if not await under_root(drive, await _meta(drive, f), root)]
-
-
 async def target_of(drive: Any, profile: str, pair: str | None) -> str | None:
     derived = await derive(drive, verified_files(profile))
     if pair is not None and derived is not None and pair != derived:
@@ -187,18 +183,17 @@ async def target_of(drive: Any, profile: str, pair: str | None) -> str | None:
     return pair or derived
 
 
-async def plan_one(drive: Any, member_id: str, target: str | None, root: str) -> dict[str, Any]:
+async def plan_one(drive: Any, member_id: str, target: str | None) -> dict[str, Any]:
+    if target is None:  # no verified paper, no pair: left as it is
+        return record(member_id, "no_target")
     current = await tagged(drive, member_id)
-    if target is None:
-        stale = await outside(drive, current, root)
-        return record(member_id, "would_untag" if stale else "no_target", None, stale)
     untag = [f for f in current if f != target]
     outcome = "in_place" if current == [target] else "would_tag"
     return record(member_id, outcome, target, untag)
 
 
 async def apply_one(
-    pool: Any, drive: Any, member_id: str, target: str | None, pair: str | None, root: str
+    pool: Any, drive: Any, member_id: str, target: str, pair: str | None, root: str
 ) -> dict[str, Any]:
     """Under the door's member lock: re-read the card and re-derive (a door commit is either
     before, and seen here, or after, and then sees the new tag), re-check the target, tag it
@@ -211,26 +206,19 @@ async def apply_one(
             if profile is None or await target_of(drive, str(profile), pair) != target:
                 raise Fail("conflict")
             current = await tagged(drive, member_id)
-            if target is None:
-                untag = await outside(drive, current, root)
-                expected = sorted(set(current) - set(untag))
-            else:
-                await check_target(drive, target, member_id, root)
-                if current == [target]:
-                    return record(member_id, "in_place", target)
-                untag = [f for f in current if f != target]
-                expected = [target]
+            await check_target(drive, target, member_id, root)
+            if current == [target]:
+                return record(member_id, "in_place", target)
+            untag = [f for f in current if f != target]
             try:
-                if target is not None and target not in current:
+                if target not in current:
                     await drive.set_app_properties(target, {hd.MEMBER_PROP: member_id})
                 for old in untag:
                     await drive.set_app_properties(old, {hd.MEMBER_PROP: None})
             except Exception:
                 raise Fail("drive_error") from None
-            if await tagged(drive, member_id) != expected:
+            if await tagged(drive, member_id) != [target]:
                 return record(member_id, "verify_failed", target, untag)
-            if target is None:
-                return record(member_id, "untagged" if untag else "no_target", None, untag)
             return record(member_id, "tagged", target, untag)
     except Fail:
         raise
@@ -267,25 +255,29 @@ async def _execute(
     planned: dict[str, dict[str, Any]] = {}
     for member_id, target in targets.items():
         try:
-            planned[member_id] = await plan_one(drive, member_id, target, root)
+            planned[member_id] = await plan_one(drive, member_id, target)
         except Fail as exc:
             results[member_id] = record(member_id, exc.code, target)
     if not apply:
         return {**results, **planned}
     if any(r["outcome"] in ERRORS for r in results.values()):
         # An incomplete or inconsistent inventory writes NOTHING: a failed card may own a target.
-        held = {m: record(m, "held", p["folder"], p["untag"]) for m, p in planned.items()}
+        held = {
+            m: p if p["outcome"] in _NO_WRITE else record(m, "held", p["folder"], p["untag"])
+            for m, p in planned.items()
+        }
         return {**results, **held}
     for member_id, plan in planned.items():
-        if plan["outcome"] in ("in_place", "no_target"):
+        target = plan["folder"]
+        if plan["outcome"] in _NO_WRITE or target is None:
             results[member_id] = plan
             continue
         try:
             results[member_id] = await apply_one(
-                pool, drive, member_id, targets[member_id], pairs.get(member_id), root
+                pool, drive, member_id, target, pairs.get(member_id), root
             )
         except Fail as exc:
-            results[member_id] = record(member_id, exc.code, targets[member_id])
+            results[member_id] = record(member_id, exc.code, target)
     return results
 
 
