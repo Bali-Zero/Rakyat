@@ -132,9 +132,28 @@ def test_a_file_id_that_could_rewrite_the_api_path_is_refused(mod, bad):
     ["1MUzGL73pcbY", "abcdefghij", "1a2b3c4d5e-_ABC", "A" * 256],
 )
 def test_a_real_looking_drive_id_passes_the_shape_check(mod, good):
-    """Accepting returns None; refusing raises. Asserting the return value is
-    what makes "it did not raise" an assertion rather than an absence of one."""
-    assert mod._assert_file_id_shape(good) is None
+    """Accepting returns the id it checked; refusing raises. The handlers build
+    their Drive URL from this return value."""
+    assert mod._assert_file_id_shape(good) == good
+    assert mod._checked_drive_file_id(good) == good
+
+
+@pytest.mark.parametrize("not_a_string", [None, 123, b"abcdefghij", ["abcdefghij"]])
+def test_a_value_that_is_not_a_string_is_refused_and_not_crashed_on(mod, not_a_string):
+    assert mod._checked_drive_file_id(not_a_string) is None
+    with pytest.raises(HTTPException) as exc:
+        mod._assert_file_id_shape(not_a_string)
+    assert exc.value.status_code == 400
+
+
+def test_no_caller_throws_the_checked_id_away(mod):
+    """A call whose result is dropped leaves the URL built from the caller's own
+    string: the check still runs, but nothing ties the two together."""
+    import inspect
+
+    src = inspect.getsource(mod)
+    assert src.count("    file_id = _assert_file_id_shape(file_id)\n") == 4
+    assert src.count("_assert_file_id_shape(") == 5  # the four calls and the definition
 
 
 @pytest.mark.asyncio
@@ -352,6 +371,9 @@ async def test_twin_guilt_a_path_rewriting_id_never_reaches_the_network(monkeypa
     monkeypatch.setattr(crm_enhanced, "ServiceAccountDriveService", _explode)
     with pytest.raises(RuntimeError, match="Malformed Drive file id"):
         await crm_enhanced._download_drive_file("../../../etc/passwd")
+    for not_a_string in (None, 123):
+        with pytest.raises(RuntimeError, match="Malformed Drive file id"):
+            await crm_enhanced._download_drive_file(not_a_string)
 
 
 @pytest.mark.asyncio

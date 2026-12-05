@@ -606,3 +606,64 @@ class TestGetFolderStats:
         assert result["total_files"] == 5
         assert result["total_size_mb"] == 1.0
         assert "00_Profile" in result["by_category"]
+
+
+_PATH_REWRITING_IDS = [
+    "../about",
+    "abc/permissions",
+    "abc?alt=media",
+    "abc#frag",
+    "abc%2Fpermissions",
+    "a b",
+    "abc.def",
+    "a" * 257,
+]
+
+
+def _connected_service_with_client():
+    svc, _, _ = _make_service()
+    svc.get_valid_token = AsyncMock(return_value="token")
+    mock_client = AsyncMock()
+    mock_client.is_closed = False
+    svc._client = mock_client
+    return svc, mock_client
+
+
+@pytest.mark.asyncio
+class TestDriveIdIsOnePathSegment:
+    @pytest.mark.parametrize("bad", [*_PATH_REWRITING_IDS, "", None, 12])
+    async def test_get_file_refuses_before_any_request(self, bad):
+        svc, mock_client = _connected_service_with_client()
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.get_file("user-1", bad)
+        mock_client.get.assert_not_called()
+        svc.get_valid_token.assert_not_called()
+
+    @pytest.mark.parametrize("bad", _PATH_REWRITING_IDS)
+    async def test_get_folder_path_refuses_before_any_request(self, bad):
+        svc, mock_client = _connected_service_with_client()
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.get_folder_path("user-1", bad)
+        mock_client.get.assert_not_called()
+
+    async def test_get_folder_path_checks_the_parent_drive_answered_with(self):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.get.side_effect = [
+            _make_mock_response(200, {"id": "f1", "name": "Sub", "parents": ["up/../about"]}),
+        ]
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.get_folder_path("user-1", "f1")
+        assert mock_client.get.call_count == 1
+
+    @pytest.mark.parametrize("good", ["f1", "root-folder-123", "1MUzGL73pcbY_-", "A" * 256])
+    async def test_an_id_or_alias_of_one_segment_reaches_drive_unchanged(self, good):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.get.return_value = _make_mock_response(200, {"id": good, "name": "x"})
+        assert (await svc.get_file("user-1", good))["id"] == good
+        assert mock_client.get.call_args.args[0] == f"{svc.API_BASE}/files/{good}"
+
+    async def test_the_root_alias_and_an_empty_id_ask_drive_nothing(self):
+        svc, mock_client = _connected_service_with_client()
+        assert await svc.get_folder_path("user-1", "root") == []
+        assert await svc.get_folder_path("user-1", "") == []
+        mock_client.get.assert_not_called()

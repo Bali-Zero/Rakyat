@@ -113,13 +113,16 @@ async def _download_drive_file(file_id: str) -> tuple[bytes, str]:
     import google.auth.transport.requests as google_auth_requests
     import httpx
 
-    # The regex is the one in documents_proxy (single definition); the failure is
+    # The check is the one in documents_proxy (single definition); the failure is
     # raised as RuntimeError, not HTTPException, because this helper runs in
     # background tasks and the Drive-poll cron, where callers handle RuntimeError.
-    from backend.app.routers.documents_proxy import _DRIVE_FILE_ID_RE
+    # Both URLs below are built from the value the check returned.
+    from backend.app.routers.documents_proxy import _checked_drive_file_id
 
-    if not _DRIVE_FILE_ID_RE.match(file_id or ""):
+    checked_id = _checked_drive_file_id(file_id)
+    if checked_id is None:
         raise RuntimeError("Malformed Drive file id")
+    file_id = checked_id
 
     drive_service = ServiceAccountDriveService()
     if not drive_service.credentials.token:
