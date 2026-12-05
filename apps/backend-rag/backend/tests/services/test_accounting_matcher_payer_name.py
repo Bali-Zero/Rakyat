@@ -10,14 +10,18 @@ from rapidfuzz import fuzz
 
 from backend.services.accounting.lights import GREEN, YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
+    MAX_WHOLE_NAME_CHARS,
     NAME_HINT_FLOOR,
     OpenInvoice,
     _name_score,
     extract_payer_name,
+    is_permata_transfer,
     name_tokens,
     payer_and_raw_length,
     payer_line_names_client,
+    payer_memory_key,
     rank_candidates,
+    statement_sender,
 )
 
 CIMB = "20261104BBBAIDJA010O0290704618 BFS        FR BBBAIDJA UN MARIO ROSSINELL"
@@ -57,6 +61,9 @@ def _classify(memo: str, inv: OpenInvoice):
         "TRF INCOMING BIFAST DARI EXAMPLE WORKSHOP 0123456789 BANK DEMO 12:00:00",
         "PB DARI EXAMPLE WORKSHOP New PeB 11:04:03 report",
         "PB DARI EXAMPLE WORKSHOP PermataME06:50:04 report",
+        "PB DARI EXAMPLE WORKSHOP PeB 09:00:43 report 0897000000000001",
+        "PB DARI EXAMPLE WORKSHOP NewPeB 11:12:42 report 0805000000000001",
+        "PB DARI EXAMPLE WORKSHOP New  PeB 11:12:42 report",
     ],
 )
 def test_permata_matches_explicit_payer_to_billed_company(memo: str) -> None:
@@ -286,6 +293,63 @@ def _permata(name: str) -> str:
     return f"PB DARI {name} NEW PEB 11:04:03"
 
 
+GLUED = "PB DARI PT EXAMPLE WORKSHOP BALINew PeB 14:11:36 report 0805000000000002"
+
+
+def test_a_name_glued_to_its_channel_is_a_name_to_show_and_nothing_more() -> None:
+    # A name to show, to score and to remember; long or short, never a whole name.
+    assert payer_and_raw_length(GLUED) == ("PT EXAMPLE WORKSHOP BALI", 24)
+    assert payer_and_raw_length("PB DARI ANA LINew PeB 10:00:00") == (
+        "ANA LI",
+        MAX_WHOLE_NAME_CHARS + 1,
+    )
+    assert extract_payer_name("PB DARI ANA SARIPermataME06:50:04 x") == "ANA SARI"
+    assert payer_memory_key(GLUED) == "pt example workshop bali"
+    # Nothing a Permata sender earns: no sender, no Permata transfer, no company match.
+    assert statement_sender(GLUED) == ""
+    assert is_permata_transfer(GLUED) is False
+    inv = replace(_inv(1, "Unrelated Person"), bill_to_company="PT Example Workshop Bali")
+    assert _classify(GLUED, inv).suggestion is None
+    spaced = GLUED.replace("BALINew PeB", "BALI NewPeB")
+    assert statement_sender(spaced) == "PT EXAMPLE WORKSHOP BALI"
+    assert is_permata_transfer(spaced) is True
+    assert _classify(spaced, inv).light == GREEN
+
+
+@pytest.mark.parametrize("channel", ["PeB", "NewPeB"])
+def test_every_spelling_of_the_channel_gets_the_permata_rules(channel: str) -> None:
+    memo = f"PB DARI EXAMPLE WORKSHOP {channel} 11:04:03"
+    inv = replace(_inv(1, "Unrelated Person"), bill_to_company="PT Example Workshop")
+    later = replace(inv, generated_at=date(2026, 11, 5))
+    # An invoice issued after the transfer is not proposed, and says why.
+    assert _classify(memo, later).suggestion is None
+    (candidate,) = rank_candidates(
+        transfer_amount_idr=5_000_000, transfer_date=DAY, payer_memo=memo, open_invoices=[later]
+    )
+    assert "invoice issued after the bank transfer" in candidate.reasons
+    # Two recorded invoices of the paying company stay a manual choice: nothing to walk.
+    result = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=memo,
+        open_invoices=[],
+        recorded_invoices=[inv, replace(inv, invoice_id=2)],
+    )
+    assert result.suggestion is None
+    assert result.recorded_ranked == ()
+
+
+def test_peb_alone_is_a_channel_only_before_the_hour_and_not_after_new() -> None:
+    assert extract_payer_name("PB DARI PT PEB EXAMPLE Permata ME 10:00:00") == "PT PEB EXAMPLE"
+    assert extract_payer_name("PB DARI EXAMPLE WORKSHOP PeB no hour here") == ""
+    # A name that ends in "new" before "PeB" is read as glued: the name shown loses those
+    # letters, and nothing trusts it. One space or two.
+    for line in ("PB DARI PT EXAMPLE RENEW PeB 10:00:00", "PB DARI PT EXAMPLE RENEW  PeB 10:00:00"):
+        assert extract_payer_name(line) == "PT EXAMPLE RE"
+        assert statement_sender(line) == ""
+        assert is_permata_transfer(line) is False
+
+
 def test_name_tokens_keep_every_token_and_fold_accents_case_and_punctuation() -> None:
     assert name_tokens("PT. Contoh-Klien, Tbk") == ["pt", "contoh", "klien", "tbk"]
     assert name_tokens("Bpk. I Wayan Contoh 3") == ["bpk", "i", "wayan", "contoh", "3"]
@@ -316,6 +380,8 @@ def test_the_raw_length_counts_internal_spaces_and_swallowed_leading_spaces() ->
         (_permata_atm("ANA DA SILVA"), "Ana Da Silva"),  # Permata ATM
         (_bifast("ANA DA SILVA"), "Ana Da Silva"),  # Permata BI-FAST
         (_mandiri("ANA DA SILVA"), "Ana Da Silva"),  # Bank Mandiri interbank
+        ("PB DARI ANA DA SILVA PeB 11:04:03", "Ana Da Silva"),  # Permata, channel "PeB"
+        ("PB DARI ANA DA SILVA NewPeB 11:04:03", "Ana Da Silva"),  # Permata, "NewPeB"
     ],
 )
 def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> None:
@@ -353,6 +419,9 @@ def test_the_payer_that_is_the_clients_name_is_the_same_name(line, client) -> No
         (_bifast("ANA DA SILVAS"), "Ana Da Silvas"),  # 13 on a shape with no fixed cut
         (_mandiri("AGUS SETIAWAN PUTRA WIDODO SARI"), "Agus Setiawan Putra Widodo Sari"),  # 31
         (_line("ANA SARI") + " X" * 150, "Ana Sari"),  # longer than the window read
+        ("PB DARI ANA SARINew PeB 11:04:03", "Ana Sari"),  # glued to its channel, 8 characters
+        ("PB DARI ANA SARIPermataME06:50:04", "Ana Sari"),  # glued
+        ("PB DARI ANA SARI RENEW PeB 11:04:03", "Ana Sari Re"),  # ends in "new": read as glued
         ("INCOMING NOTHING NAMED HERE", "Ana Sari"),  # no payer extracted
         ("", "Ana Sari"),
     ],

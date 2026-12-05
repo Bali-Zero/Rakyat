@@ -65,6 +65,13 @@ def test_history_requires_distinct_transfers_and_a_single_client():
     assert build_payer_memory([first, second, (43, MEMO, 18)]) == {}
 
 
+def test_a_spaced_and_a_glued_permata_name_share_a_key_and_two_clients_switch_it_off():
+    spaced = (51, "PB DARI PT Example Base PeB 09:00:43 note 0897000000000001", 17)
+    glued = (52, "PB DARI PT EXAMPLE BASENew PeB 14:11:36 note 0805000000000002", 17)
+    assert build_payer_memory([spaced, glued]) == MEMORY
+    assert build_payer_memory([spaced, glued, (53, glued[1], 18)]) == {}
+
+
 def test_unique_memory_strengthens_only_that_clients_invoice():
     invoices = [replace(OTHER, client_id=18), replace(INVOICE, client_id=17)]
     transfer = _transfer("TRF DARI pt   EXAMPLE  BASE BANK DEMO ATM")
