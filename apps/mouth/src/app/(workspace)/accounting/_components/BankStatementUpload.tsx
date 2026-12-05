@@ -208,7 +208,7 @@ export function BankStatementUpload({
     <>
       <div
         data-testid="cc-header"
-        className="flex h-11 items-center gap-[18px] max-md:h-auto max-md:flex-wrap max-md:gap-2"
+        className="flex min-h-11 flex-wrap items-center gap-x-[18px] gap-y-2 max-md:gap-2"
       >
         {title && (
           <h1 className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-[var(--cc-tx)]">

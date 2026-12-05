@@ -265,7 +265,37 @@ describe("Accounting control centre", () => {
       name: "Record cash received",
     });
     expect(button.nextElementSibling).toHaveTextContent("Upload statement");
+    // The header grows and wraps rather than spill over the line under it.
+    expect(screen.getByTestId("cc-header")).toHaveClass(
+      "min-h-11",
+      "flex-wrap",
+    );
+    expect(screen.getByTestId("cc-header")).not.toHaveClass("h-11");
     fireEvent.click(button);
+    expect(onRecordCash).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Record cash received on day one, where there is no Upload in the header", async () => {
+    api.getReconciliationInbox.mockResolvedValue([]);
+    api.getBankTransactions.mockResolvedValue([]);
+    const onRecordCash = vi.fn();
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={onRecordCash}
+      />,
+    );
+    await screen.findByTestId("cc-dayone");
+    const header = within(screen.getByTestId("cc-header"));
+    expect(
+      header.queryByRole("button", { name: /Upload statement/ }),
+    ).toBeNull();
+    fireEvent.click(
+      header.getByRole("button", { name: "Record cash received" }),
+    );
     expect(onRecordCash).toHaveBeenCalledTimes(1);
   });
 

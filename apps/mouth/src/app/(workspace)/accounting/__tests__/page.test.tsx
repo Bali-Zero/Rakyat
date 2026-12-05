@@ -3,7 +3,7 @@
  * and the inbox carries the bank statement card. Data is invented.
  */
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import AccountingPage from "../page";
 import {
@@ -173,6 +173,20 @@ describe("AccountingPage", () => {
     );
     expect(await screen.findByRole("heading", {name:"CONTOH TRANSFER"})).toBeInTheDocument();
     expect(api.importBankStatement).not.toHaveBeenCalled();
+  });
+
+  it("Record cash received in the header opens the cash form", async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(
+      within(screen.getByTestId("cc-header")).getByRole("button", {
+        name: "Record cash received",
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Record cash received" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("cc-header")).toBeNull();
   });
 
   it("the cashout Process column names the case's service before the raw type", async () => {

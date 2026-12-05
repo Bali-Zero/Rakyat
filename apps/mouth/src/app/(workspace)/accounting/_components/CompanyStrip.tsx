@@ -176,6 +176,7 @@ export function CompanyStrip({
 }) {
   const period = useAccountingPeriod();
   const [unfolded, setUnfolded] = useState(false);
+  const foldRef = useRef<HTMLButtonElement>(null);
   if (companies.status === "failed" && companies.rows.length === 0)
     return (
       <p
@@ -195,6 +196,8 @@ export function CompanyStrip({
       : null;
   const picked = companies.rows.find((r) => r.key === selected) ?? null;
   const choose = (key: string | null) => {
+    // The picked card is about to hide: the focus goes back to the line that folds it.
+    if (unfolded) foldRef.current?.focus();
     setUnfolded(false);
     onSelect(key);
   };
@@ -206,7 +209,7 @@ export function CompanyStrip({
       aria-labelledby={labelledBy}
       data-testid="cc-companies"
       className={`cc-root mt-6 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3${
-        foldOnPhone ? ` max-md:mt-2${unfolded ? "" : " max-md:hidden"}` : ""
+        foldOnPhone ? " max-md:mt-2" + (unfolded ? "" : " max-md:hidden") : ""
       }`}
     >
       {allowAll && (
@@ -259,6 +262,7 @@ export function CompanyStrip({
     <>
       <button
         type="button"
+        ref={foldRef}
         data-testid="cc-companies-fold"
         aria-expanded={unfolded}
         aria-controls="cc-companies"
@@ -267,6 +271,7 @@ export function CompanyStrip({
         className="cc-root mt-4 flex min-h-11 w-full items-center justify-between gap-3 rounded-[12px] border border-[var(--cc-edge)] bg-[var(--cc-card)] px-4 py-2 text-left text-sm text-[var(--cc-tx)] md:hidden"
       >
         <span className="min-w-0 break-words">
+          <span className="sr-only">Company:</span>{" "}
           <span className="font-semibold">
             {picked ? picked.company_name : "All companies"}
           </span>

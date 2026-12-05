@@ -319,6 +319,38 @@ describe("CompanyStrip fold on a phone", () => {
     expect(fold()).not.toHaveTextContent(/to do|All done/);
   });
 
+  it("a picked company with no statement folds with the card's own words", () => {
+    draw(
+      state(
+        row({}),
+        row({
+          key: "dua",
+          company_name: "PT CONTOH DUA",
+          data_through: null,
+          to_reconcile: 0,
+        }),
+      ),
+      { foldOnPhone: true, selected: "dua" },
+      SINCE_NOVEMBER,
+    );
+    expect(count("dua")).toBeNull();
+    expect(fold()).toHaveTextContent(/^Company: PT CONTOH DUA\u25BE$/);
+    expect(fold()).not.toHaveTextContent(/to do|Nothing|All done/);
+  });
+
+  it("is read as the company line, and a pick puts the focus back on it", () => {
+    draw(two(), { foldOnPhone: true }, SINCE_NOVEMBER);
+    expect(
+      screen.getByRole("button", {
+        name: /^Company: All companies · 15 to do/,
+      }),
+    ).toBe(fold());
+    fireEvent.click(fold());
+    card("dua").focus();
+    fireEvent.click(card("dua"));
+    expect(fold()).toHaveFocus();
+  });
+
   it("cannot open while locked", () => {
     draw(two(), { foldOnPhone: true, locked: true });
     expect(fold()).toBeDisabled();
