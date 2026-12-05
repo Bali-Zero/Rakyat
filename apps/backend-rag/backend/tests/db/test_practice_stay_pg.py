@@ -10,10 +10,9 @@ double that hands out the test's connection. Bali's today is fixed. Invented nam
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
-
-import json
 
 import pytest
 from fastapi import HTTPException
