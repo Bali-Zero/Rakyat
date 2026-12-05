@@ -57,7 +57,7 @@ const MONTH_NAMES = [
   "december desember",
 ];
 
-/** The bank's date in the other ways she may type it: the month in full, day/month/year. */
+/** The bank's date in the other ways she may type it: the month in full, day/month/year with a slash, a dash or a dot. */
 function dateWords(value: string | null | undefined): string {
   const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
   if (!found) return "";
@@ -67,13 +67,15 @@ function dateWords(value: string | null | undefined): string {
     `${day}/${month}/${year}`,
     `${Number(day)}/${Number(month)}/${year}`,
     `${day}-${month}-${year}`,
+    `${day}.${month}.${year}`,
+    `${Number(day)}.${Number(month)}.${year}`,
   ].join(" ");
 }
 
 /**
  * Everything she can type to find a row, in lower case: the bank line, the reason, the status
  * word, the date as the row shows it, as the bank writes it and as people write it, the amount
- * bare and with dots.
+ * bare, with dots and with commas.
  */
 function searchText(r: BankTransaction): string {
   const amount = amountDigits(r);
@@ -86,28 +88,44 @@ function searchText(r: BankTransaction): string {
     dateWords(r.txn_date),
     amount,
     dots(amount),
+    dots(amount).replace(/\./g, ","),
   ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
 }
 
-/** "Rp" or "IDR" in front of an amount, or alone: never the start of another word. */
-const CURRENCY = /^(rp\.?|idr)(?=\d|$)/;
+/** "Rp", "Rp." or "IDR" in front of an amount, or alone: never the start of another word. */
+const CURRENCY = /^(rp[.,]?|idr)(?=\d|$)/;
+/** ",-" after an amount is the Indonesian way to write "no cents". */
+const NO_CENTS = /[.,]-{1,2}$/;
+/** A dot, a comma, a semicolon or a colon that closes a word is not part of it. */
+const CLOSING = /[.,;:]+$/;
 const MONEY = /^\d[\d.,]*$/;
-/** "1,500,000.00", "1.500.000,00" and "1500000.00" in bare digits: two decimals off, separators out. */
-const bareAmount = (word: string) =>
-  word.replace(/[.,]\d{2}$/, "").replace(/[.,]/g, "");
 
 /**
- * Every word typed must be in the row. An amount written as a bank file or another country
- * writes it is read as its digits and looked for in the row's amount only.
+ * A typed amount with separators, as the digits a row's amount can be. One or two digits after
+ * the last separator are cents (one while she is still typing them). The list keeps whole
+ * rupiah, because the bank import rounds: the row is then the whole part, or one more when the
+ * cents are not zero.
+ */
+function amountReadings(word: string): string[] {
+  const cents = /^(.*\d)[.,](\d{1,2})$/.exec(word);
+  if (!cents) return [word.replace(/[.,]/g, "")];
+  const whole = cents[1].replace(/[.,]/g, "");
+  return Number(cents[2]) === 0 ? [whole] : [whole, String(Number(whole) + 1)];
+}
+
+/**
+ * Every word typed must be in the row. An amount written with separators or cents, as a bank
+ * file or another country writes it, is read as its digits and looked for in the row's amount
+ * only: the amount is exactly those digits, or holds them when they are three or more.
  */
 function matches(r: BankTransaction, typed: string): boolean {
   const words = typed
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(CURRENCY, "").replace(/[,;]+$/, ""))
+    .map((w) => w.replace(NO_CENTS, "").replace(CLOSING, "").replace(CURRENCY, ""))
     .filter(Boolean);
   if (words.length === 0) return true;
   const text = searchText(r);
@@ -115,8 +133,9 @@ function matches(r: BankTransaction, typed: string): boolean {
   return words.every((w) => {
     if (text.includes(w)) return true;
     if (!MONEY.test(w)) return false;
-    const bare = bareAmount(w);
-    return bare.length >= 3 && amount.includes(bare);
+    return amountReadings(w).some(
+      (digits) => amount === digits || (digits.length >= 3 && amount.includes(digits)),
+    );
   });
 }
 

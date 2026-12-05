@@ -161,10 +161,23 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
       ["1.500.000,00", [3]],
       ["IDR 1.500.000", [3]],
       ["Rp. 1,500,000.00", [3]],
+      // the Indonesian mark for "no cents", and a comma where the dot of "Rp." was meant
+      ["Rp 1.500.000,-", [3]],
+      ["1.500.000,-", [3]],
+      ["Rp1.500.000,-", [3]],
+      ["1.500.000.-", [3]],
+      ["1.500.000,--", [3]],
+      ["Rp, 1.500.000", [3]],
+      ["Rp. 1.500.000", [3]],
+      ["rp,1.500.000", [3]],
+      // a part of an amount is looked for from three digits on
+      ["150.00", [3]],
+      ["15.00", []],
       // bare digits are looked for everywhere, a bank reference included; an amount written
       // with separators or decimals is looked for in the amount only
       ["idr1500000", [3, 11]],
       ["1500000", [3, 11]],
+      ["1500000,-", [3, 11]],
       ["750,000", [5]],
       ["2,500.00", [9]],
       // not an amount of the list
@@ -181,9 +194,75 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
     }
   });
 
-  it("finds a date as people write it: the month in full, day/month/year", async () => {
+  it("while she types an amount her row stays in the list, whatever way she writes it", async () => {
+    serve([SATU, DUA, BUNGA]);
+    await openFold();
+    await screen.findByText("TRF CONTOH SATU");
+    for (const full of [
+      "1.500.000",
+      "1,500,000",
+      "Rp 1.500.000,-",
+      "1,500,000.00",
+      "1.500.000,00",
+      "1500000.00",
+    ]) {
+      for (let keys = 1; keys <= full.length; keys++) {
+        const typed = full.slice(0, keys);
+        type(typed);
+        expect([typed, shownIds().includes(3)]).toEqual([typed, true]);
+      }
+      expect([full, shownIds()]).toEqual([full, [3]]);
+    }
+  });
+
+  it("finds an amount with cents as the bank file writes it: the list keeps whole rupiah", async () => {
+    // what the import made of 12345.67, 2469.13, 1000.58 and 30.46
+    const BUNGA_SEN = ignored(21, "BUNGA CONTOH", "2026-11-28", 12346, "Bank interest");
+    const PAJAK_SEN = ignored(22, "PAJAK CONTOH", "2026-11-27", 2469, "Bank interest");
+    const SETOR_SEN = linked(23, "SETORAN CONTOH", "2026-11-26", 1001);
+    const KECIL_SEN = ignored(24, "PAJAK KECIL CONTOH", "2026-11-25", 30, "Bank interest");
+    // should a row ever arrive with cents, it is read as the row shows it: Rp 988
+    const PECAHAN = linked(25, "TRF CONTOH PECAHAN", "2026-11-24", 987.5);
+    serve([BUNGA_SEN, PAJAK_SEN, SETOR_SEN, KECIL_SEN, PECAHAN]);
+    await openFold();
+    await screen.findByText("BUNGA CONTOH");
+    const cases: [string, number[]][] = [
+      // cents of a half or more: the import rounded up
+      ["12345.67", [21]],
+      ["12,345.67", [21]],
+      ["12.345,67", [21]],
+      ["Rp 12.345,67", [21]],
+      ["IDR 12,345.67", [21]],
+      ["1000.58", [23]],
+      ["1,000.58", [23]],
+      ["1.000,58", [23]],
+      // cents under a half: the whole part
+      ["2,469.13", [22]],
+      ["2469.13", [22]],
+      // as the row shows it
+      ["12.346", [21]],
+      ["12346.00", [21]],
+      // an amount under a hundred is found whole, never as a part of another amount
+      ["30.46", [24]],
+      // no cents, so nothing was rounded: 12345 is not in this list
+      ["12345.00", []],
+      ["12345", []],
+      // while she types the cents, the row comes in with the first of them
+      ["12345.6", [21]],
+      ["12.345,6", [21]],
+      ["30.4", [24]],
+      ["988", [25]],
+    ];
+    for (const [typed, ids] of cases) {
+      type(typed);
+      expect([typed, shownIds()]).toEqual([typed, ids]);
+    }
+  });
+
+  it("finds a date as people write it: the month in full, day/month/year with a slash, a dash or a dot", async () => {
     const OKT = linked(7, "TRF CONTOH OKT", "2026-10-05", 900000);
-    serve([SATU, OKT]);
+    const JAN = linked(8, "TRF CONTOH JAN", "2026-01-05", 800000);
+    serve([SATU, OKT, JAN]);
     await openFold();
     await screen.findByText("TRF CONTOH SATU");
     const cases: [string, number[]][] = [
@@ -198,6 +277,15 @@ describe("LinkedIgnoredSection: finding one transfer", () => {
       ["5/10/2026", [7]],
       ["30-11-2026", [3]],
       ["desember", []],
+      // day and month without their zero: no other way of writing the date holds this one
+      ["5/1/2026", [8]],
+      ["05/01/2026", [8]],
+      ["januari", [8]],
+      ["30.11.2026", [3]],
+      ["30.11", [3]],
+      ["5.1.2026", [8]],
+      // a dot that closes a word is not part of it
+      ["nov.", [3]],
     ];
     for (const [typed, ids] of cases) {
       type(typed);
