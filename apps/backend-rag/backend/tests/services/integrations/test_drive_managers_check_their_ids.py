@@ -157,7 +157,9 @@ def test_each_url_is_built_from_the_value_the_check_returned():
     it, and a new URL site has to be counted here before it ships."""
     operations = inspect.getsource(drive_operations)
     assert operations.count("        file_id = _drive_id_segment(file_id)\n") == 4
-    assert operations.count("_drive_id_segment(") == 4
+    assert operations.count("            folder_id = _drive_id_segment(folder_id)\n") == 1
+    assert operations.count("_drive_id_segment(") == 5
+    assert operations.count("' in parents") == 1
     assert operations.count("/drive/v3/files/{file_id}") == 5
     assert operations.count("/drive/v3/files/{") == 5
 

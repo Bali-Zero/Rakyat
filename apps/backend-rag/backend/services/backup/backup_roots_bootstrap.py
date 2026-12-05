@@ -65,7 +65,7 @@ FOLDER_NAMES = (
     "nuzantara-nb-cold-archive",
     "nuzantara-rd-archive",
 )
-FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}\Z")
 
 DRIVE_API_BASE = "https://www.googleapis.com/drive/v3"
 TOKEN_URL = "https://oauth2.googleapis.com/token"

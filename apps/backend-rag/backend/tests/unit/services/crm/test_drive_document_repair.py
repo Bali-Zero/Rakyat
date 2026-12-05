@@ -475,6 +475,9 @@ async def test_stream_hashing_is_bounded_and_measures_actual_bytes(monkeypatch):
         None,
         12,
         1234567890123,
+        "file.00001A",
+        "a" * 9,
+        "a" * 257,
     ],
 )
 async def test_content_refuses_an_id_that_is_not_a_bare_drive_id_before_any_request(
@@ -491,7 +494,19 @@ async def test_content_refuses_an_id_that_is_not_a_bare_drive_id_before_any_requ
 
 
 @pytest.mark.parametrize("key", ["file_id", "root_id", "source_parent_id", "target_folder_id"])
-@pytest.mark.parametrize("bad", ["../../../about", "file000001A/x", "file000001A\n", "short", 12])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "../../../about",
+        "file000001A/x",
+        "file000001A\n",
+        "file.00001A",
+        "short",
+        "a" * 9,
+        "a" * 257,
+        12,
+    ],
+)
 def test_manifest_rejects_an_id_that_is_not_a_bare_drive_id(manifest, key, bad):
     manifest["records"][0][key] = bad
     with pytest.raises(mod.RepairRejected, match="MANIFEST_ID"):
@@ -521,3 +536,43 @@ def test_cli_defaults_to_plan_and_errors_are_safe(monkeypatch, capsys):
     monkeypatch.setattr(cli, "execute", fail)
     assert cli.main(["--manifest", "synthetic-manifest.json"]) == 2
     assert "PRIVATE_PROVIDER_PAYLOAD" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("key", ["file_id", "root_id", "source_parent_id", "target_folder_id"])
+@pytest.mark.parametrize("good", ["a" * 10, "a" * 256])
+def test_manifest_accepts_an_id_at_either_length_bound(manifest, key, good):
+    manifest["records"][0][key] = good
+    assert mod.validate_manifest(manifest)[0][key] == good
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("good", ["a" * 10, "a" * 256])
+async def test_content_reads_an_id_at_either_length_bound(monkeypatch, good):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    asked = []
+
+    class Response:
+        status_code = 200
+
+        async def aiter_raw(self, chunk_size):
+            yield b"synthetic-pdf"
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        @asynccontextmanager
+        async def stream(self, method, url, **kwargs):
+            asked.append((method, url))
+            yield Response()
+
+    monkeypatch.setattr(mod.httpx, "AsyncClient", lambda **kwargs: Client())
+    reader = object.__new__(mod.ReadOnlyDrive)
+    reader.drive = SimpleNamespace(credentials=SimpleNamespace(valid=True, token="synthetic"))
+    assert (await reader.content(good))["size"] == 13
+    assert asked == [("GET", f"https://www.googleapis.com/drive/v3/files/{good}")]
