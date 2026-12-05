@@ -30,3 +30,33 @@ const reasons = [
 export function plainTransferReason(reason: string): string {
   return reasons.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? reason;
 }
+
+/** The matcher's reasons that read the transfer as the invoice's amount: exact, net of PPh23, or inside the FX band (applied whole). */
+const SAME_AMOUNT = [
+  "exact amount match",
+  "exact remaining balance",
+  "matches amount net of PPh23",
+  "FX difference",
+] as const;
+
+/** The matcher's reasons that tie the transfer to the client, not only to the amount. */
+const TIES_TO_CLIENT = [
+  "invoice number in bank memo",
+  "payer matches the company on the invoice",
+  "payer name ~ client",
+  "payer paid for this client before",
+] as const;
+
+const anyStartsWith = (
+  reasons: readonly string[],
+  prefixes: readonly string[],
+) =>
+  reasons.some((reason) =>
+    prefixes.some((prefix) => reason.startsWith(prefix)),
+  );
+
+export const isSameAmount = (reasons: readonly string[]) =>
+  anyStartsWith(reasons, SAME_AMOUNT);
+
+export const tiesToClient = (reasons: readonly string[]) =>
+  anyStartsWith(reasons, TIES_TO_CLIENT);

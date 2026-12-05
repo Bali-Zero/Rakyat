@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   accountingApi,
@@ -20,7 +20,11 @@ import {
   LINK_NOTE,
   setAsideNote,
 } from "./accountingMessages";
-import { plainTransferReason } from "./plainTransferReason";
+import {
+  isSameAmount,
+  plainTransferReason,
+  tiesToClient,
+} from "./plainTransferReason";
 import {
   type DifferenceAnswer,
   OtherCompanyQuestion,
@@ -124,8 +128,11 @@ function CandidateGroup({
   locked,
   box = PICK_BOX,
   hideCount = false,
+  note,
 }: {
   title?: string;
+  /** One line under the heading, before the rows. */
+  note?: ReactNode;
   rows: MatchCandidate[];
   count: number;
   group: CandidatePick["group"];
@@ -151,6 +158,7 @@ function CandidateGroup({
           )}
         </header>
       )}
+      {note}
       {rows.length > 0 && (
         <div
           className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box}`}
@@ -289,15 +297,27 @@ function TableGroups({
   const [paidOpen, setPaidOpen] = useState(
     situation === "link" && recorded.length > 0,
   );
-  const pickedOpenAt =
+  // Nothing is hidden by the evidence: the invoices of the transfer's amount come first, whole, the
+  // ones the transfer ties to the client at their head; the others follow, the best few first.
+  const same = [
+    ...open.filter((c) => isSameAmount(c.reasons) && tiesToClient(c.reasons)),
+    ...open.filter((c) => isSameAmount(c.reasons) && !tiesToClient(c.reasons)),
+  ];
+  const different = open.filter((c) => !isSameAmount(c.reasons));
+  const room = Math.max(TOP_INVOICES - same.length, 0);
+  const pickedDifferentAt =
     pick?.group === "open"
-      ? open.findIndex((c) => c.invoice_id === pick.candidate.invoice_id)
+      ? different.findIndex((c) => c.invoice_id === pick.candidate.invoice_id)
       : -1;
   // A picked invoice never disappears behind a link.
-  const allOpen = moreOpen || pickedOpenAt >= TOP_INVOICES;
+  const allOpen = moreOpen || pickedDifferentAt >= room;
   const showPaid = paidOpen || pick?.group === "recorded";
-  const shownOpen = allOpen ? open : open.slice(0, TOP_INVOICES);
-  const hidden = open.length - shownOpen.length;
+  const shownDifferent = allOpen ? different : different.slice(0, room);
+  const hidden = different.length - shownDifferent.length;
+  // Two or more invoices of this amount and nothing on the transfer that points to one client.
+  const untold = same.length > 1 && !same.some((c) => tiesToClient(c.reasons));
+  // A full list may have been cut by the server: "none fits" is said only of a list that was not.
+  const full = open.length === LIST_LIMIT;
   // A list that arrived full may have been cut by the server, and the page says so.
   const openCut = open.length === LIST_LIMIT && hidden === 0;
   const paidCut = recorded.length === LIST_LIMIT && showPaid;
@@ -312,13 +332,63 @@ function TableGroups({
   };
   return (
     <>
-      <CandidateGroup
-        title="Open invoices"
-        rows={shownOpen}
-        count={item.open_candidates}
-        group="open"
-        {...shared}
-      />
+      {open.length === 0 ? (
+        // A positive count whose rows did not come keeps its heading, never "nothing fits".
+        <CandidateGroup
+          title="Open invoices"
+          rows={open}
+          count={item.open_candidates}
+          group="open"
+          {...shared}
+        />
+      ) : same.length > 0 ? (
+        <CandidateGroup
+          title={`Same amount (${same.length})`}
+          note={
+            untold && (
+              <p data-testid="cc-same-untold" className={CUT_NOTE}>
+                Nothing on the transfer points to one of these clients. Check
+                the client before you confirm.
+              </p>
+            )
+          }
+          rows={same}
+          count={same.length}
+          group="open"
+          {...shared}
+        />
+      ) : full ? (
+        <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+          None of the 20 likeliest invoices has this amount.{" "}
+          {onSearch ? (
+            <button
+              type="button"
+              data-testid="cc-no-same-search"
+              className="py-1 text-left font-semibold text-[var(--cc-tx)] underline decoration-1 underline-offset-4"
+              onClick={() => {
+                if (live()) onSearch();
+              }}
+            >
+              Search by name for the others.
+            </button>
+          ) : (
+            "Search by name for the others."
+          )}
+        </p>
+      ) : (
+        <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+          No open invoice fits this amount.
+        </p>
+      )}
+      {different.length > 0 && (
+        <CandidateGroup
+          title={`Different amount (${different.length})`}
+          rows={shownDifferent}
+          count={different.length}
+          group="open"
+          {...shared}
+        />
+      )}
       {openCut && (
         <p data-testid="cc-cut-open" className={CUT_NOTE}>
           Only the 20 likeliest invoices are listed.{" "}
