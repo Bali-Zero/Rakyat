@@ -26,6 +26,8 @@ from backend.tests.db.test_create_practice_on_pg import DDL, PoolDouble
 SCHEMA = "zz_practice_stay"
 STAFF = {"email": "consultant@example.test", "role": "consultant"}
 LEAD = {"email": "lead@example.test", "role": "admin"}
+VIEWER = {"email": "viewer@example.test", "role": "consultant"}
+KEEPER = "keeper@example.test"
 TODAY = date(2026, 12, 10)
 MIGRATION = Path(__file__).resolve().parents[2] / "db/migrations_v2/461_practice_stay_dates.sql"
 CLOCK_DDL = """
@@ -53,7 +55,8 @@ INSERT INTO practice_types (id, code, name, category, is_active) VALUES
     (14, 'zz_ended', 'Zz Ended', 'visa', true),
     (15, 'zz_c2', 'Zz C2', 'visa', true),
     (16, 'zz_c2_ext', 'Zz C2 Extension retired', 'visa', false),
-    (17, 'zz_d12_ext', 'Zz D12 Extension card off', 'visa', true);
+    (17, 'zz_d12_ext', 'Zz D12 Extension card off', 'visa', true),
+    (18, 'zz_future', 'Zz Future', 'visa', true);
 SELECT setval(pg_get_serial_sequence('practice_types', 'id'), 100);
 INSERT INTO service_cards VALUES
     (1, 'C1', 'new', true), (2, 'C1', 'extension', true), (3, 'D12', 'new', true),
@@ -61,7 +64,8 @@ INSERT INTO service_cards VALUES
     (7, 'C18', 'new', true), (8, 'B1', 'new', true), (9, 'B1', 'extension', true),
     (10, 'B1', 'extension', true), (11, 'ZZD', 'new', true), (12, 'ZZO', 'new', true),
     (13, 'C1', 'new', false), (14, 'ZZE', 'new', true), (15, 'C2', 'new', true),
-    (16, 'C2', 'extension', true), (17, 'D12', 'extension', false);
+    (16, 'C2', 'extension', true), (17, 'D12', 'extension', false),
+    (18, 'ZZF', 'new', true);
 INSERT INTO visa_types VALUES
     ('C1', 'VERIFIED', NULL, NULL, NULL, 60, true),
     ('D12', 'VERIFIED', NULL, NULL, NULL, 180, true),
@@ -71,8 +75,10 @@ INSERT INTO visa_types VALUES
     ('ZZD', 'DRAFT', NULL, NULL, NULL, 60, true),
     ('ZZO', 'VERIFIED', 'C1', NULL, NULL, 60, true),
     ('ZZE', 'VERIFIED', NULL, NULL, '2020-01-01', 60, true),
-    ('C2', 'VERIFIED', NULL, NULL, NULL, 60, true);
-INSERT INTO clients (id, full_name) VALUES (1, 'Zz Client'), (2, 'Zz Other Client');
+    ('C2', 'VERIFIED', NULL, NULL, NULL, 60, true),
+    ('ZZF', 'VERIFIED', NULL, '2099-01-01', NULL, 60, true);
+INSERT INTO clients (id, full_name, assigned_to) VALUES (1, 'Zz Client', NULL),
+    (2, 'Zz Other Client', NULL), (3, 'Zz Kept Client', 'keeper@example.test');
 INSERT INTO client_family_members (id, client_id, full_name) VALUES (5, 1, 'Zz Child');
 """
 # id, client, family member, assignee, status, type, delivered
@@ -95,6 +101,10 @@ PRACTICES = [
     (116, None, None, STAFF["email"], "completed", 1, True),
     (117, 1, None, STAFF["email"], "completed", 15, True),
     (118, 1, None, STAFF["email"], "completed", 1, True),
+    (119, 1, None, None, "completed", 1, True),
+    (120, 3, None, None, "completed", 1, True),
+    (121, 1, None, STAFF["email"], "completed", 1, True),
+    (122, 1, None, STAFF["email"], "completed", 18, True),
 ]
 C1_EXTENSION = {"code": "zz_c1_ext", "name": "Zz C1 Extension"}
 
@@ -257,6 +267,7 @@ async def test_the_entry_day_is_not_before_the_practice_nor_more_than_a_year_ahe
         (111, None, None),
         (113, None, None),
         (117, 60, "2027-02-09"),
+        (122, None, None),
     ],
     ids=[
         "d12-extendable-but-its-extension-card-off",
@@ -268,6 +279,7 @@ async def test_the_entry_day_is_not_before_the_practice_nor_more_than_a_year_ahe
         "visa-row-superseded",
         "visa-row-ended",
         "extension-type-retired",
+        "visa-row-not-yet-in-force",
     ],
 )
 async def test_what_each_card_gives_and_when_no_extension_is_offered(
@@ -378,3 +390,86 @@ async def test_an_admin_opens_the_extension_of_a_colleagues_practice_for_its_ass
             "SELECT assigned_to, created_by FROM practices WHERE id = $1", new_id
         )
     assert tuple(row) == ("peer@example.test", LEAD["email"])
+
+
+@pytest.mark.asyncio
+async def test_the_first_day_is_the_bali_day_the_practice_was_created(pool):
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE practices SET created_at = '2026-11-19 17:00+00' WHERE id = 121")
+    await refused(
+        module.record_entry(pool, 121, STAFF, date(2026, 11, 19)), 422, "earlier than the practice"
+    )
+    got = (await module.record_entry(pool, 121, STAFF, date(2026, 11, 20)))["stay"]
+    assert got["entry_date"] == "2026-11-20"
+
+
+@pytest.mark.asyncio
+async def test_a_colleague_who_sees_the_practice_but_may_not_manage_it_writes_nothing(
+    pool, monkeypatch
+):
+    monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", json.dumps({VIEWER["email"]: "all"}))
+    async with pool.acquire() as conn:
+        assert await module.stay_of(conn, 115) is not None
+
+    await refused(module.record_entry(pool, 115, VIEWER, TODAY), 404, "not found")
+    await refused(module.answer_extension(pool, 115, VIEWER, "not_needed"), 404, "not found")
+
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM practice_stay_dates") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("practice_id", "assignee"),
+    [(120, KEEPER), (119, LEAD["email"])],
+    ids=["the-clients-consultant", "else-the-one-who-opens-it"],
+)
+async def test_the_extension_of_an_unassigned_practice_is_assigned_as_any_new_practice(
+    pool, monkeypatch, practice_id, assignee
+):
+    monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", json.dumps({LEAD["email"]: "all"}))
+    await module.record_entry(pool, practice_id, LEAD, date(2026, 12, 12))
+
+    new_id = (await module.answer_extension(pool, practice_id, LEAD, "open"))["created"]
+
+    async with pool.acquire() as conn:
+        got = await conn.fetchval("SELECT assigned_to FROM practices WHERE id = $1", new_id)
+    assert got == assignee
+
+
+@pytest.mark.asyncio
+async def test_a_failure_after_the_creation_leaves_no_practice_and_no_answer(pool, monkeypatch):
+    await module.record_entry(pool, 101, STAFF, date(2026, 12, 12))
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("read failed after the writes")
+
+    monkeypatch.setattr(module, "stay_of", broken)
+    with pytest.raises(RuntimeError):
+        await module.answer_extension(pool, 101, STAFF, "open")
+    monkeypatch.undo()
+
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM practices") == len(PRACTICES)
+        assert (
+            await conn.fetchval("SELECT extension FROM practice_stay_dates WHERE practice_id = 101")
+            is None
+        )
+
+
+@pytest.mark.asyncio
+async def test_an_opened_extension_whose_practice_was_deleted_stays_answered(pool):
+    await module.record_entry(pool, 101, STAFF, date(2026, 12, 12))
+    new_id = (await module.answer_extension(pool, 101, STAFF, "open"))["created"]
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM practices WHERE id = $1", new_id)
+
+    again = await module.answer_extension(pool, 101, STAFF, "open")
+
+    assert again["created"] is None
+    assert (again["stay"]["extension"]["answer"], again["stay"]["extension"]["practice_id"]) == (
+        "opened",
+        None,
+    )
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM practices") == len(PRACTICES)

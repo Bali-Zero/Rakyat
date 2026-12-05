@@ -97,6 +97,7 @@ async def test_a_confirmed_day_a_proposed_one_and_both_extension_answers_are_acc
     "over",
     [
         {"entry_source": "guessed"},
+        {"entry_source": "guessed", "confirmed_by": None, "confirmed_at": None},
         {"entry_source": "proposed"},
         {"confirmed_by": None},
         {"confirmed_at": None},
@@ -117,6 +118,7 @@ async def test_a_confirmed_day_a_proposed_one_and_both_extension_answers_are_acc
     ],
     ids=[
         "unknown-source",
+        "unknown-source-unconfirmed",
         "proposed-but-confirmed-by",
         "confirmed-without-who",
         "confirmed-without-when",
