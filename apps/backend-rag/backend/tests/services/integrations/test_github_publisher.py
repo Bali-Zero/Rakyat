@@ -695,6 +695,8 @@ _PATHS_A_URL_REWRITES = [
     "content//a",
     "content/./a",
     "./a",
+    ".",
+    "content/.",
     "content/a/",
     "content/a\x7f",
 ]

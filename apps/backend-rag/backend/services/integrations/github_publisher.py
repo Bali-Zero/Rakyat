@@ -137,10 +137,10 @@ class GitHubPublisher:
             The original path, stripped of any leading slash.
 
         Raises:
-            ValueError: If the path contains traversal sequences or control
-                characters. This is the rule for a path of the git tree, which
-                travels in a JSON body; a path that goes into a URL takes
-                _contents_path.
+            ValueError: If the path is empty or contains a ".." segment or a
+                control character (below 0x20). This is the rule for a path of
+                the git tree, which travels in a JSON body; a path that goes
+                into a URL takes _contents_path.
         """
         # Strip accidental leading slash
         normalized = path.lstrip("/")
