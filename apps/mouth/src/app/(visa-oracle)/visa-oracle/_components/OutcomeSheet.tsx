@@ -38,6 +38,7 @@ import {
   type ServiceAvailabilityStatus,
 } from "../_lib/outcome-view-model";
 import { translate, type I18nKey } from "../_lib/i18n";
+import { D12VisitOption } from "./D12VisitOption";
 import {
   EducationDocumentReview,
   getStudyPresentation,
@@ -1469,6 +1470,16 @@ export function OutcomeSheet({
           </div>
         </section>
       )}
+
+      {outcome.provenance === "ENGINE" &&
+        outcome.state === "SUPPORTED_CANDIDATES" &&
+        !outcome.candidates.some((candidate) => candidate.code === "D12") && (
+          <D12VisitOption
+            language={language}
+            facts={facts}
+            onSelectCategory={onSelectCategory}
+          />
+        )}
 
       {!study.primary && (
         <section>

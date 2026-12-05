@@ -1083,6 +1083,11 @@ const en = {
   "outcome.checklist_title": "Documents you’ll want ready",
   "outcome.prohibited_title": "What this permit does not allow",
   "outcome.next_steps_title": "What to do next",
+  "d12_visit.title": "Considering a pre-investment visit?",
+  "d12_visit.scope":
+    "If you plan to visit Indonesia to survey investment opportunities or assess starting a business, the D12 offers an initial stay of up to 180 days per entry. It does not authorize employment.",
+  "d12_visit.link": "Check the D12 requirements with Indonesian Immigration",
+  "d12_visit.reassess": "Reassess my trip as a business visit",
   "outcome.whatsapp_cta": "Continue on WhatsApp",
   "outcome.qr_aria":
     "QR code — scan to continue this summary on WhatsApp on your phone",
@@ -2283,6 +2288,12 @@ const id: Record<Keys, string> = {
   "outcome.checklist_title": "Dokumen yang perlu Anda siapkan",
   "outcome.prohibited_title": "Yang tidak diperbolehkan dengan izin ini",
   "outcome.next_steps_title": "Langkah berikutnya",
+  "d12_visit.title": "Sedang mempertimbangkan kunjungan prainvestasi?",
+  "d12_visit.scope":
+    "Jika Anda berencana mengunjungi Indonesia untuk melakukan survei peluang investasi atau studi kelayakan usaha, visa D12 memberikan izin tinggal awal hingga 180 hari setiap kali masuk. Visa ini tidak memberikan izin untuk bekerja.",
+  "d12_visit.link": "Lihat persyaratan D12 di situs Imigrasi Indonesia",
+  "d12_visit.reassess":
+    "Periksa kembali perjalanan saya sebagai kunjungan bisnis",
   "outcome.whatsapp_cta": "Lanjutkan di WhatsApp",
   "outcome.qr_aria":
     "Kode QR — pindai untuk melanjutkan ringkasan ini di WhatsApp lewat ponsel Anda",
