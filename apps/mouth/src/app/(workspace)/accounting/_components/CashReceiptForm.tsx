@@ -16,6 +16,14 @@ import {
   CASH_EMAIL_NOTE,
 } from "./accountingMessages";
 
+// A write whose answer never came may have been recorded. Reloading the page would start a new
+// receipt for the same cash; trying again from this form sends the same one. Said in the toast
+// and, because a toast goes after eight seconds, in a line above the button that stays.
+const CASH_UNSURE =
+  'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.';
+const CASH_RETRY =
+  "If you try again from this form, the same receipt is not recorded twice.";
+
 const witaToday = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar" }).format(
     new Date(),
@@ -32,6 +40,9 @@ export function CashReceiptForm({
   const companies = useCompanies();
   const companyQuestionId = useId();
   const amountHelpId = useId();
+  const dateHelpId = useId();
+  const unsureId = useId();
+  const confirmTitleId = useId();
   const chosenTextId = useId();
   const confirmTextId = useId();
   const { success, error } = useToast();
@@ -46,6 +57,9 @@ export function CashReceiptForm({
   const search = useRef(0);
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
+  // The last write got no answer. Over when she sends again or changes anything: it is about
+  // that one request.
+  const [unsure, setUnsure] = useState(false);
   // The step between "Record cash receipt" and the write: nothing is sent before "Record cash".
   const [confirming, setConfirming] = useState(false);
   const [searchStatus, setSearchStatus] = useState("");
@@ -75,19 +89,29 @@ export function CashReceiptForm({
     !!date &&
     date <= witaToday();
   // What she reads under the amount. It only explains: the rule stays canRecord's, above.
+  const digits = /^\d+$/.test(amount);
   const wholeAmount =
-    /^\d+$/.test(amount) &&
-    Number.isSafeInteger(Number(amount)) &&
-    Number(amount) > 0;
+    digits && Number.isSafeInteger(Number(amount)) && Number(amount) > 0;
   const amountNote = !invoice
     ? ""
-    : !wholeAmount
+    : !digits
       ? "Write the amount in digits only, without dots or commas. For example 1500000."
-      : Number(amount) > invoice.outstanding_idr
-        ? `This is more than what is left to pay on this invoice (${formatIDR(invoice.outstanding_idr)}).`
+      : Number(amount) === 0
+        ? "The amount must be more than zero."
+        : Number(amount) > invoice.outstanding_idr
+          ? `This is more than what is left to pay on this invoice (${formatIDR(invoice.outstanding_idr)}).`
+          : "";
+  // The two cases the date field lets through and canRecord refuses: no day, a day after today.
+  const dateNote = !invoice
+    ? ""
+    : !date
+      ? "Choose the day the cash was received."
+      : date > witaToday()
+        ? "The day cannot be after today."
         : "";
   const newRequest = () => {
     requestId.current = crypto.randomUUID();
+    setUnsure(false);
   };
   useEffect(() => {
     const token = ++search.current;
@@ -119,6 +143,7 @@ export function CashReceiptForm({
     pending.current = true;
     // Before its buttons are switched off: a browser drops the focus of a switched-off button.
     dialogRef.current?.focus();
+    setUnsure(false);
     setSaving(true);
     try {
       const r = await accountingApi.createCashReceipt({
@@ -138,9 +163,12 @@ export function CashReceiptForm({
       onDone();
     } catch (cause) {
       setConfirming(false);
+      // A refusal the page knows says its own next step. Anything else may have been recorded.
+      const known = accountingMessage(cause, "");
+      setUnsure(!known);
       error(
         "Check cash receipt",
-        `${accountingMessage(cause)} If you try again, the same receipt is not recorded twice.`,
+        known ? `${known} ${CASH_RETRY}` : CASH_UNSURE,
       );
     } finally {
       pending.current = false;
@@ -267,6 +295,7 @@ export function CashReceiptForm({
                   className="mt-1 w-full rounded border p-2"
                   type="date"
                   max={witaToday()}
+                  aria-describedby={dateHelpId}
                   value={date}
                   onChange={(e) => {
                     newRequest();
@@ -274,6 +303,9 @@ export function CashReceiptForm({
                   }}
                 />
               </label>
+              <div id={dateHelpId} aria-live="polite" className="text-sm">
+                {dateNote && <p data-testid="cc-cash-date-note">{dateNote}</p>}
+              </div>
               <label className="block text-sm">
                 Receipt number or note (optional)
                 <input
@@ -286,8 +318,18 @@ export function CashReceiptForm({
                   }}
                 />
               </label>
+              {unsure && (
+                <p
+                  id={unsureId}
+                  data-testid="cc-cash-unsure"
+                  className="rounded border border-[var(--state-warning)] p-2 text-sm"
+                >
+                  {CASH_UNSURE}
+                </p>
+              )}
               <button
                 className="rounded bg-[var(--bz-accent)] px-4 py-2 text-white disabled:opacity-50"
+                aria-describedby={unsure ? unsureId : undefined}
                 disabled={saving || !canRecord}
                 onClick={() => {
                   dismissUndoToasts();
@@ -316,7 +358,7 @@ export function CashReceiptForm({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Confirm cash receipt"
+            aria-labelledby={confirmTitleId}
             aria-describedby={`${confirmTextId} ${confirmTextId}-email`}
             ref={dialogRef}
             tabIndex={-1}
@@ -325,7 +367,9 @@ export function CashReceiptForm({
             }}
             className="w-full max-w-md rounded-xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-6 shadow-xl"
           >
-            <h3 className="text-lg font-semibold">Record this cash?</h3>
+            <h3 id={confirmTitleId} className="text-lg font-semibold">
+              Record this cash?
+            </h3>
             <p id={confirmTextId} className="mt-4 text-sm">
               {formatIDR(Number(amount))} received in cash from{" "}
               {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
@@ -334,7 +378,11 @@ export function CashReceiptForm({
             <p id={`${confirmTextId}-email`} className="mt-3 text-sm font-medium">
               {CASH_EMAIL_NOTE}
             </p>
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-6 flex items-center justify-end gap-2">
+              {/* Both buttons are off while it is sent: this line says why. */}
+              <p role="status" data-testid="cc-cash-recording" className="mr-auto text-sm">
+                {saving ? "Recording…" : ""}
+              </p>
               <Button
                 variant="outline"
                 disabled={saving}

@@ -43,7 +43,8 @@ beforeEach(() => {
         practice_id: 2,
         client_name: "Client",
         service_name: "Visa",
-        amount_idr: 100,
+        // the invoice's total, unlike what is left: a rule reading the total would let 250 through
+        amount_idr: 250,
         // The previous API representation of a PostgreSQL NUMERIC during rollout.
         outstanding_idr: JSON.parse('"100.00"'),
       },
@@ -88,7 +89,9 @@ describe("CashReceiptForm", () => {
   it("asks first: nothing is sent until Record cash, Back sends nothing", async () => {
     await ready();
     step();
-    const dialog = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    // the line that says a write is on its way is empty until there is one
+    expect(screen.getByTestId("cc-cash-recording")).toBeEmptyDOMElement();
+    const dialog = screen.getByRole("dialog", { name: "Record this cash?" });
     expect(dialog).toHaveTextContent("Client");
     expect(dialog).toHaveTextContent("INV-1");
     expect(dialog).toHaveTextContent("Rp");
@@ -113,7 +116,7 @@ describe("CashReceiptForm", () => {
       target: { value: "50" },
     });
     step();
-    const part = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    const part = screen.getByRole("dialog", { name: "Record this cash?" });
     // the backend re-reads the balance under lock, so a part payment here can still complete it
     expect(part).toHaveTextContent(CASH_EMAIL_NOTE);
     expect(part).not.toHaveTextContent("No email yet");
@@ -122,7 +125,7 @@ describe("CashReceiptForm", () => {
       target: { value: "100" },
     });
     step();
-    const full = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    const full = screen.getByRole("dialog", { name: "Record this cash?" });
     expect(full).toHaveTextContent(CASH_EMAIL_NOTE);
     expect(full).not.toHaveTextContent("No email yet");
   });
@@ -139,13 +142,69 @@ describe("CashReceiptForm", () => {
       outstanding_idr: 50,
     });
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    // no answer came: it may be recorded, so she is told to stay and send the same receipt again
+    expect(toast.error).toHaveBeenCalledWith(
+      "Check cash receipt",
+      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+    );
+    expect(toast.error.mock.calls[0][1]).not.toMatch(/reload the page and try again/i);
+    // the toast goes after eight seconds: the same words stay above the button, tied to it
+    const record = screen.getByRole("button", { name: "Record cash receipt" });
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(
+      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+    );
+    expect(record).toHaveAccessibleDescription(
+      'We could not confirm that the receipt was recorded. Do not reload the page. Press "Record cash receipt" again without changing anything: the same receipt is not recorded twice.',
+    );
+    expect(record).toBeEnabled();
     step();
     confirmStep();
     await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
     expect(api.createCashReceipt.mock.calls[0][0].request_id).toBe(
       api.createCashReceipt.mock.calls[1][0].request_id,
     );
-    expect(toast.success).toHaveBeenCalled();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    // an answer came: the line is over
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+  });
+
+  it("the line about a write with no answer is about that request: it goes when she changes anything", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("Failed to fetch"));
+    step();
+    confirmStep();
+    expect(await screen.findByTestId("cc-cash-unsure")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "50" } });
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+    expect(screen.getByRole("button", { name: "Record cash receipt" })).toHaveAccessibleDescription("");
+    // and a write still on its way shows the status line, not the old warning
+    api.createCashReceipt.mockRejectedValueOnce(new Error("Failed to fetch"));
+    step();
+    confirmStep();
+    expect(await screen.findByTestId("cc-cash-unsure")).toBeInTheDocument();
+    api.createCashReceipt.mockImplementationOnce(() => new Promise(() => {}) as never);
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(3));
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+  });
+
+  it("a refusal the page knows keeps its own words, with where to try again", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(
+      new Error("The amount exceeds the current invoice balance. Refresh the invoice list."),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith(
+      "Check cash receipt",
+      "The amount exceeds the current invoice balance. Refresh the invoice list. If you try again from this form, the same receipt is not recorded twice.",
+    );
+    // the confirmation is gone and the form is hers again; a refusal is an answer, so no warning line
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+    expect(screen.getByRole("button", { name: "Record cash receipt" })).toBeEnabled();
   });
 
   it("generates a fresh UUID after a payload edit and prevents rapid duplicate submits", async () => {
@@ -205,7 +264,7 @@ describe("CashReceiptForm", () => {
     expect(note()).toHaveTextContent(/^This is more than what is left to pay on this invoice \(Rp\s?100\)\.$/);
     expect(record).toBeDisabled();
 
-    for (const typed of ["1.500", "1500,50", "abc", "", "0"]) {
+    for (const typed of ["1.500", "1500,50", "abc", "", "-5", "1 500"]) {
       fireEvent.change(amount, { target: { value: typed } });
       expect(read()).toBeNull();
       expect(note()).toHaveTextContent(
@@ -214,10 +273,52 @@ describe("CashReceiptForm", () => {
       expect(record).toBeDisabled();
     }
 
+    // digits, so the digits line would be wrong: each case says its own reason
+    for (const typed of ["0", "000"]) {
+      fireEvent.change(amount, { target: { value: typed } });
+      expect(read()).toBeNull();
+      expect(note()).toHaveTextContent(/^The amount must be more than zero\.$/);
+      expect(record).toBeDisabled();
+    }
+    fireEvent.change(amount, { target: { value: "99999999999999999999" } });
+    expect(read()).toBeNull();
+    expect(note()).toHaveTextContent(/^This is more than what is left to pay on this invoice \(Rp\s?100\)\.$/);
+    expect(record).toBeDisabled();
+    // the invoice's total is 250 and 100 is left: 101 is already too much
+    fireEvent.change(amount, { target: { value: "101" } });
+    expect(note()).toHaveTextContent(/^This is more than what is left to pay on this invoice \(Rp\s?100\)\.$/);
+    expect(record).toBeDisabled();
+
     fireEvent.change(amount, { target: { value: "50" } });
     expect(read()?.textContent).toMatch(/^Rp\s?50$/);
     expect(note()).toBeNull();
     expect(record).toBeEnabled();
+  });
+
+  it("says why the button waits when the day is missing or after today", async () => {
+    await ready();
+    const day = screen.getByLabelText("Date received") as HTMLInputElement;
+    const record = screen.getByRole("button", { name: "Record cash receipt" });
+    const note = () => screen.queryByTestId("cc-cash-date-note");
+    expect(note()).toBeNull();
+    expect(day).toHaveAccessibleDescription("");
+    expect(record).toBeEnabled();
+
+    fireEvent.change(day, { target: { value: "" } });
+    expect(note()).toHaveTextContent(/^Choose the day the cash was received\.$/);
+    expect(day).toHaveAccessibleDescription("Choose the day the cash was received.");
+    expect(record).toBeDisabled();
+
+    fireEvent.change(day, { target: { value: "2999-01-01" } });
+    expect(note()).toHaveTextContent(/^The day cannot be after today\.$/);
+    expect(day).toHaveAccessibleDescription("The day cannot be after today.");
+    expect(record).toBeDisabled();
+
+    fireEvent.change(day, { target: { value: "2026-11-30" } });
+    expect(note()).toBeNull();
+    expect(record).toBeEnabled();
+    // the amount's line is its own: a bad day does not put words under the amount
+    expect(screen.queryByTestId("cc-cash-amount-note")).toBeNull();
   });
 
   it("asks the day the cash was received and reads it back in words", async () => {
@@ -226,7 +327,7 @@ describe("CashReceiptForm", () => {
     expect(screen.queryByLabelText("Effective date")).toBeNull();
     fireEvent.change(day, { target: { value: "2026-11-30" } });
     step();
-    const dialog = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    const dialog = screen.getByRole("dialog", { name: "Record this cash?" });
     expect(ccFull("2026-11-30")).toBe("Mon 30 Nov 2026");
     expect(dialog).toHaveTextContent("dated Mon 30 Nov 2026.");
     expect(dialog).not.toHaveTextContent("2026-11-30");
@@ -268,6 +369,11 @@ describe("CashReceiptForm", () => {
     confirmStep();
     await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("cc-cash-cancel")).toBeDisabled();
+    // both buttons of the confirmation are off: one line says why
+    const dialog = screen.getByRole("dialog", { name: "Record this cash?" });
+    expect(dialog).toContainElement(screen.getByTestId("cc-cash-recording"));
+    expect(screen.getByTestId("cc-cash-recording")).toHaveAttribute("role", "status");
+    expect(screen.getByTestId("cc-cash-recording")).toHaveTextContent(/^Recording…$/);
   });
 
   describe("after an invoice is chosen", () => {
