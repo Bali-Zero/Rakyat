@@ -113,6 +113,20 @@ describe("chat actions deleteConversation", () => {
     );
   });
 
+  it.each([1, Number.MAX_SAFE_INTEGER])(
+    "sends the delete for %s, an edge of the conversation numbers",
+    async (id) => {
+      mockFetch.mockResolvedValueOnce({ ok: true });
+
+      expect(await deleteConversation(id)).toEqual({ success: true });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toMatch(
+        new RegExp(`/api/bali-zero/conversations/${id}$`),
+      );
+    },
+  );
+
   it.each([
     ["a path", "../../team/clock-out"],
     ["a number and a path", "9/../../team/clock-out"],
