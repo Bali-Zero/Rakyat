@@ -65,7 +65,7 @@ END $$;
 
 DO $$
 DECLARE
-    marker CONSTANT text := 'Paid outside the system by manual bonus %s with the November 2026 bonuses; recorded by migration 459 (owner 2026-12-05)';
+    marker CONSTANT text := 'Paid outside the system by manual bonus %s with the November 2026 bonuses; recorded by migration 460 (owner 2026-12-05)';
     ids CONSTANT integer[] := ARRAY[1032, 1915, 1916, 1917, 1918, 1919];
     r record;
     settled integer := 0;
@@ -73,11 +73,11 @@ BEGIN
     IF to_regclass('practices') IS NULL OR to_regclass('practice_types') IS NULL
        OR to_regclass('team_members') IS NULL OR to_regclass('hr_employees') IS NULL
        OR to_regclass('hr_bonus_ledger') IS NULL OR to_regclass('hr_delivery_bonus_events') IS NULL THEN
-        RAISE NOTICE '459: no practice bonus tables here; table only';
+        RAISE NOTICE '460: no practice bonus tables here; table only';
         RETURN;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM practices WHERE id = ANY(ids)) THEN
-        RAISE NOTICE '459: practices 1032 and 1915-1919 do not exist here; table only';
+        RAISE NOTICE '460: practices 1032 and 1915-1919 do not exist here; table only';
         RETURN;
     END IF;
     PERFORM 1 FROM practices WHERE id = ANY(ids) ORDER BY id FOR UPDATE NOWAIT;
@@ -102,7 +102,7 @@ BEGIN
             WHERE b.id = r.bonus_id AND b.employee_id = r.employee_id AND b.amount_idr = r.amount_idr
               AND b.source = 'manual' AND b.practice_id IS NULL AND b.status = 'paid'
         ) THEN
-            RAISE NOTICE '459 skip %: bonus % is not that employee''s paid manual row of %', r.practice_id, r.bonus_id, r.amount_idr;
+            RAISE NOTICE '460 skip %: bonus % is not that employee''s paid manual row of %', r.practice_id, r.bonus_id, r.amount_idr;
             CONTINUE;
         END IF;
         IF NOT EXISTS (
@@ -112,19 +112,19 @@ BEGIN
                    FROM team_members tm JOIN hr_employees e ON e.team_member_id = tm.id
                    WHERE lower(trim(tm.email)) = NULLIF(lower(trim(p.assigned_to)), '')) = r.employee_id
         ) THEN
-            RAISE NOTICE '459 skip %: not a % practice assigned to employee %', r.practice_id, r.code, r.employee_id;
+            RAISE NOTICE '460 skip %: not a % practice assigned to employee %', r.practice_id, r.code, r.employee_id;
             CONTINUE;
         END IF;
         IF EXISTS (SELECT 1 FROM hr_delivery_bonus_events WHERE practice_id = r.practice_id)
            OR EXISTS (SELECT 1 FROM hr_bonus_ledger WHERE practice_id = r.practice_id) THEN
-            RAISE NOTICE '459 skip %: it already has a receipt or a practice bonus; HR decides it', r.practice_id;
+            RAISE NOTICE '460 skip %: it already has a receipt or a practice bonus; HR decides it', r.practice_id;
             CONTINUE;
         END IF;
         INSERT INTO hr_practice_bonus_settlements (practice_id, bonus_id, reason)
         VALUES (r.practice_id, r.bonus_id, format(marker, r.bonus_id));
         settled := settled + 1;
     END LOOP;
-    RAISE NOTICE '459: % practices settled', settled;
+    RAISE NOTICE '460: % practices settled', settled;
 END $$;
 
 -- === ROLLBACK ===
@@ -133,8 +133,8 @@ END $$;
 DO $$
 BEGIN
     IF to_regclass('hr_practice_bonus_settlements') IS NOT NULL THEN
-        IF EXISTS (SELECT 1 FROM hr_practice_bonus_settlements WHERE reason NOT LIKE '%recorded by migration 459 (owner 2026-12-05)') THEN
-            RAISE EXCEPTION 'hr_practice_bonus_settlements holds rows migration 459 did not write: roll forward instead';
+        IF EXISTS (SELECT 1 FROM hr_practice_bonus_settlements WHERE reason NOT LIKE '%recorded by migration 460 (owner 2026-12-05)') THEN
+            RAISE EXCEPTION 'hr_practice_bonus_settlements holds rows migration 460 did not write: roll forward instead';
         END IF;
     END IF;
     DROP TRIGGER IF EXISTS trg_hr_bonus_settled_practice ON hr_bonus_ledger;

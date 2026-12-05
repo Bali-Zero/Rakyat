@@ -28,7 +28,7 @@ async def install_delivery_payroll_migrations(conn, *, forfeit_rule: bool = True
         "399_bonus_run_payment.sql",
         "450_hr_editorial_recap.sql",
         "453_hr_editorial_reopen.sql",
-        "459_hr_practice_bonus_settlements.sql",
+        "460_hr_practice_bonus_settlements.sql",
     ):
         await conn.execute(split_migration_sql((dir_path / name).read_text())[0])
     # The columns and table read by 388's forfeit rule (production has them already).

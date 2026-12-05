@@ -1,7 +1,7 @@
-"""Migration 459: six practices a manual bonus already paid are settled, and their receipts never book a bonus.
+"""Migration 460: six practices a manual bonus already paid are settled, and their receipts never book a bonus.
 
 The migration runs on the real schema and pools of test_hr_bonus_payroll_locks (068 triggers, migrations 354, 357,
-383-399, 450, 453, 459's table); the desk on the delivery suite's schema. Synthetic data only: practice, bonus and
+383-399, 450, 453, 460's table); the desk on the delivery suite's schema. Synthetic data only: practice, bonus and
 employee ids and amounts are the production measurement of 2026-12-05, names and emails are fakes.
 """
 
@@ -26,7 +26,7 @@ from backend.tests.migrations.test_hr_bonus_payroll_locks import (  # noqa: F401
 pytestmark = pytest.mark.integration
 
 PATH = (
-    Path(__file__).resolve().parents[2] / "db/migrations_v2/459_hr_practice_bonus_settlements.sql"
+    Path(__file__).resolve().parents[2] / "db/migrations_v2/460_hr_practice_bonus_settlements.sql"
 )
 TEXT = PATH.read_text(encoding="utf-8")
 FORWARD, ROLLBACK = split_migration_sql(TEXT)
@@ -43,7 +43,7 @@ EMP2, EMP4 = "fake.b@example.com", "fake.four@example.invalid"
 def reason(bonus_id: int) -> str:
     return (
         f"Paid outside the system by manual bonus {bonus_id} with the November 2026 bonuses; "
-        "recorded by migration 459 (owner 2026-12-05)"
+        "recorded by migration 460 (owner 2026-12-05)"
     )
 
 
@@ -96,12 +96,12 @@ async def settled(pool: asyncpg.Pool) -> dict[int, int]:
 async def test_the_six_practices_are_settled_by_the_bonus_that_paid_them_once(env: Env):  # noqa: F811
     await seed(env.pool)
     notices = await forward(env.pool, FORWARD)
-    assert "459: 6 practices settled" in notices
+    assert "460: 6 practices settled" in notices
     assert await settled(env.pool) == SETTLED
     rows = await env.pool.fetch("SELECT * FROM hr_practice_bonus_settlements ORDER BY practice_id")
     assert [r["reason"] for r in rows] == [reason(SETTLED[r["practice_id"]]) for r in rows]
     # Idempotent: a second run changes nothing.
-    assert "459: 0 practices settled" in await forward(env.pool, FORWARD)
+    assert "460: 0 practices settled" in await forward(env.pool, FORWARD)
     assert (
         await env.pool.fetch("SELECT * FROM hr_practice_bonus_settlements ORDER BY practice_id")
         == rows
@@ -192,13 +192,13 @@ async def test_a_differing_fact_skips_only_its_practices_with_a_notice(env: Env,
     notices = await forward(env.pool, FORWARD)
     assert await settled(env.pool) == {p: b for p, b in SETTLED.items() if p not in skipped}
     for pid in skipped:
-        assert any(n.startswith(f"459 skip {pid}:") for n in notices), notices
+        assert any(n.startswith(f"460 skip {pid}:") for n in notices), notices
 
 
 @pytest.mark.asyncio
 async def test_without_the_six_practices_only_the_table_is_created(env: Env):  # noqa: F811
     notices = await forward(env.pool, FORWARD)
-    assert "459: practices 1032 and 1915-1919 do not exist here; table only" in notices
+    assert "460: practices 1032 and 1915-1919 do not exist here; table only" in notices
     assert await settled(env.pool) == {}
 
 
