@@ -161,26 +161,44 @@ export function CashReceiptForm({
             />
           </label>
           {searchStatus && <p role="status">{searchStatus}</p>}
-          {items.map((i) => (
-            <button
-              className="block w-full rounded border p-2 text-left"
-              key={i.invoice_id}
-              onClick={() => {
-                newRequest();
-                setInvoice(i);
-                setAmount(String(Number(i.outstanding_idr)));
-              }}
-            >
-              {i.invoice_number} · {i.client_name} · {i.service_name} ·{" "}
-              {formatIDR(i.outstanding_idr)}
-            </button>
-          ))}
+          {/* Once she has chosen, the results give way: what she fills in next is right here,
+              not under thirty rows. "Change invoice" brings them back. */}
+          {!invoice &&
+            items.map((i) => (
+              <button
+                className="block w-full rounded border p-2 text-left"
+                key={i.invoice_id}
+                onClick={() => {
+                  newRequest();
+                  setInvoice(i);
+                  setAmount(String(Number(i.outstanding_idr)));
+                }}
+              >
+                {i.invoice_number} · {i.client_name} · {i.service_name} ·{" "}
+                {formatIDR(i.outstanding_idr)}
+              </button>
+            ))}
           {invoice && (
             <>
-              <p>
-                {invoice.invoice_number} · Outstanding{" "}
-                {formatIDR(invoice.outstanding_idr)}
-              </p>
+              <div
+                data-testid="cc-cash-chosen"
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded border-2 border-[var(--bz-accent)] p-2"
+              >
+                <p className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="font-semibold">{invoice.invoice_number}</span>
+                  {" · "}
+                  {invoice.client_name} · {invoice.service_name} · Outstanding{" "}
+                  {formatIDR(invoice.outstanding_idr)}
+                </p>
+                <button
+                  type="button"
+                  data-testid="cc-cash-change-invoice"
+                  className="py-1 text-sm underline underline-offset-4"
+                  onClick={() => setInvoice(null)}
+                >
+                  Change invoice
+                </button>
+              </div>
               <label className="block text-sm">
                 Amount IDR
                 <input
