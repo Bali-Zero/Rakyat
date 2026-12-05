@@ -62,8 +62,8 @@ vi.mock("@/lib/format/usePortalDateFormat", () => ({
   usePortalDateFormat: () => ({
     formatDate: (value: string, options?: Intl.DateTimeFormatOptions) =>
       new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Los_Angeles",
         ...options,
+        timeZone: options?.timeZone ?? "America/Los_Angeles",
       }).format(new Date(value)),
   }),
 }));
