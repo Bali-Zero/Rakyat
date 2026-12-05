@@ -136,6 +136,65 @@ function KindButton({
   );
 }
 
+/** The question that stands in place of an Undo: nothing is sent until she says yes. */
+function UndoAsk({
+  testId,
+  sentence,
+  yes,
+  keep,
+  busy,
+  onYes,
+  onKeep,
+}: {
+  testId: string;
+  sentence: string;
+  yes: string;
+  keep: string;
+  busy: boolean;
+  onYes: () => void;
+  onKeep: () => void;
+}) {
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const textId = `${testId}-text`;
+  useEffect(() => {
+    keepRef.current?.focus();
+  }, []);
+  const buttonClass =
+    "text-xs font-semibold underline underline-offset-4 disabled:opacity-50 max-sm:py-2";
+  return (
+    <span
+      role="group"
+      aria-labelledby={textId}
+      data-testid={testId}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || busy) return;
+        e.stopPropagation();
+        onKeep();
+      }}
+      className="inline-flex max-w-md flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal text-xs"
+    >
+      <span id={textId}>{sentence}</span>
+      <button type="button" disabled={busy} onClick={onYes} className={buttonClass}>
+        {busy ? "Undoing…" : yes}
+      </button>
+      <button
+        type="button"
+        ref={keepRef}
+        disabled={busy}
+        onClick={onKeep}
+        className={buttonClass}
+      >
+        {keep}
+      </button>
+    </span>
+  );
+}
+
+const batchSentence = (n: number): string =>
+  n === 1
+    ? "Undo this one? It goes back to To justify, and has to be justified again."
+    : `Undo all ${n}? They go back to To justify, and each one has to be justified again.`;
+
 export function OutgoingsView() {
   const period = useAccountingPeriod();
   const companies = useCompanies();
@@ -161,6 +220,30 @@ export function OutgoingsView() {
   const [undoing, setUndoing] = useState(false);
   const [confirmBatch, setConfirmBatch] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
+  // The one Undo question open on the page: "row:<id>" or "batch:<id>".
+  const [askUndo, setAskUndo] = useState<string | null>(null);
+  const undoButtons = useRef(new Map<string, HTMLButtonElement | null>());
+  const focusBack = useRef<string | null>(null);
+  const undoButtonRef = (key: string) => (el: HTMLButtonElement | null) => {
+    undoButtons.current.set(key, el);
+  };
+  const openAsk = (key: string) => {
+    dismissUndoToasts();
+    setAskUndo(key);
+  };
+  const keepAsk = (key: string) => {
+    focusBack.current = key;
+    setAskUndo(null);
+  };
+  useEffect(() => {
+    if (askUndo === null && focusBack.current) {
+      undoButtons.current.get(focusBack.current)?.focus();
+      focusBack.current = null;
+    }
+  }, [askUndo]);
+  useEffect(() => {
+    setAskUndo(null);
+  }, [tab, company, period, kind]);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [lastBatch, setLastBatch] = useState<{
     id: string;
@@ -411,14 +494,29 @@ export function OutgoingsView() {
             {undoable && (
               <p role="status">
                 {undoable.n} PNBP justified.{" "}
-                <button
-                  type="button"
-                  disabled={batchBusy}
-                  onClick={() => void undoBatch(undoable.id)}
-                  className="font-semibold underline underline-offset-4 disabled:opacity-50"
-                >
-                  Undo
-                </button>
+                {askUndo === `batch:${undoable.id}` ? (
+                  <UndoAsk
+                    testId={`batch-ask-${undoable.id}`}
+                    sentence={batchSentence(undoable.n)}
+                    yes={undoable.n === 1 ? "Yes, undo" : `Yes, undo all ${undoable.n}`}
+                    keep={undoable.n === 1 ? "Keep it" : "Keep them"}
+                    busy={batchBusy}
+                    onYes={() =>
+                      void undoBatch(undoable.id).then(() => setAskUndo(null))
+                    }
+                    onKeep={() => keepAsk(`batch:${undoable.id}`)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    ref={undoButtonRef(`batch:${undoable.id}`)}
+                    disabled={batchBusy}
+                    onClick={() => openAsk(`batch:${undoable.id}`)}
+                    className="font-semibold underline underline-offset-4 disabled:opacity-50"
+                  >
+                    Undo
+                  </button>
+                )}
               </p>
             )}
             {pnbp.ready.length > 0 && !confirmBatch && (
@@ -540,14 +638,27 @@ export function OutgoingsView() {
                   <Money value={b.total} />
                 </span>
                 {b.n === b.activeCount || (!period && b.activeCount == null) ? (
-                  <button
-                    type="button"
-                    disabled={batchBusy}
-                    onClick={() => void undoBatch(id)}
-                    className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50"
-                  >
-                    Undo
-                  </button>
+                  askUndo === `batch:${id}` ? (
+                    <UndoAsk
+                      testId={`batch-ask-${id}`}
+                      sentence={batchSentence(b.n)}
+                      yes={b.n === 1 ? "Yes, undo" : `Yes, undo all ${b.n}`}
+                      keep={b.n === 1 ? "Keep it" : "Keep them"}
+                      busy={batchBusy}
+                      onYes={() => void undoBatch(id).then(() => setAskUndo(null))}
+                      onKeep={() => keepAsk(`batch:${id}`)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      ref={undoButtonRef(`batch:${id}`)}
+                      disabled={batchBusy}
+                      onClick={() => openAsk(`batch:${id}`)}
+                      className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50"
+                    >
+                      Undo
+                    </button>
+                  )
                 ) : (
                   <span>
                     Part of this group is outside the list. Undo individual
@@ -672,12 +783,24 @@ export function OutgoingsView() {
                             Follows its transfer
                           </span>
                         )}
-                        {canUndo && (
+                        {canUndo && askUndo === `row:${i.id}` && (
+                          <UndoAsk
+                            testId={`undo-ask-${i.id}`}
+                            sentence="Undo this justification? The payment goes back to To justify, and what was written for it is cleared."
+                            yes="Yes, undo"
+                            keep="Keep it"
+                            busy={undoing}
+                            onYes={() => void undo(i.id).then(() => setAskUndo(null))}
+                            onKeep={() => keepAsk(`row:${i.id}`)}
+                          />
+                        )}
+                        {canUndo && askUndo !== `row:${i.id}` && (
                           <button
                             type="button"
                             data-testid={`undo-${i.id}`}
+                            ref={undoButtonRef(`row:${i.id}`)}
                             disabled={undoing}
-                            onClick={() => void undo(i.id)}
+                            onClick={() => openAsk(`row:${i.id}`)}
                             className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50 max-sm:py-2"
                           >
                             Undo
