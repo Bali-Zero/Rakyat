@@ -319,7 +319,7 @@ describe("ported reconciliation contract", () => {
     await ready();
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^5$/);
     expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2 · Needs your choice 3$/);
-    expect(within(screen.getByRole("list", { name: "Transfers" })).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Transfers" })).getAllByRole("button")).toHaveLength(5);
     await openTransfer("confirm", "ROW GREEN");
     await openTransfer("link", "ROW RECORDED");
     await openTransfer("choose", "ROW YELLOW");
@@ -2350,7 +2350,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     );
     expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
     const transfers = within(screen.getByRole("list", { name: "Transfers" }));
-    expect(transfers.getAllByRole("listitem")).toHaveLength(11);
+    expect(transfers.getAllByRole("button")).toHaveLength(11);
     expect(row(104)).toBeInTheDocument();
     expect(row(105)).toBeInTheDocument();
     expect(row(106)).toBeInTheDocument();
