@@ -27,12 +27,12 @@ export const NO_EMAIL_NOTE = "No email will be sent.";
  * to the old-payment question: only a live confirmation starts the case; an old payment moves no
  * case (reconcile_service `starts`), and no screen can start it afterwards (the CRM refuses
  * on_process by hand, practice_state_machine `require_editable_status`), so the only way on,
- * Yes, is said before the click.
+ * Yes, is said before the click. Said in her words: the case starts or keeps waiting, never the
+ * name of a stage of the case board.
  */
-export const CASE_STARTS_NOTE =
-  "A case waiting for this payment moves to On Process.";
+export const CASE_STARTS_NOTE = "A case waiting for this payment starts.";
 export const CASE_STAYS_NOTE =
-  "A case waiting for this payment stays in Sending Invoice: to start it, choose Yes, which sends the emails.";
+  "A case waiting for this payment keeps waiting: to start it, choose Yes, which sends the emails.";
 
 export const oldPaymentEmailQuestion = (day: string) =>
   `This payment arrived on ${day}. Send the 'payment received' emails?`;
