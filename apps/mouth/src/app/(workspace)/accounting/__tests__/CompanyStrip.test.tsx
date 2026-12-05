@@ -266,3 +266,100 @@ describe("companyCount and companyCoverage", () => {
     );
   });
 });
+
+describe("CompanyStrip fold on a phone", () => {
+  const two = () =>
+    state(
+      row({}),
+      row({ key: "dua", company_name: "PT CONTOH DUA", to_reconcile: 2 }),
+    );
+  const fold = () => screen.getByTestId("cc-companies-fold");
+  const strip = () => screen.getByTestId("cc-companies");
+
+  it("folds the cards into one line under md: the picked company and its count", () => {
+    draw(two(), { foldOnPhone: true }, SINCE_NOVEMBER);
+    expect(fold()).toHaveClass("md:hidden");
+    expect(fold()).toHaveTextContent("All companies · 15 to do");
+    expect(fold()).toHaveAttribute("aria-expanded", "false");
+    expect(fold()).toHaveAttribute("aria-controls", "cc-companies");
+    expect(strip()).toHaveAttribute("id", "cc-companies");
+    expect(strip()).toHaveClass("max-md:hidden");
+  });
+
+  it("a tap opens the cards, a pick folds them again on the picked company", () => {
+    const onSelect = vi.fn();
+    const view = draw(two(), { foldOnPhone: true, onSelect }, SINCE_NOVEMBER);
+    fireEvent.click(fold());
+    expect(fold()).toHaveAttribute("aria-expanded", "true");
+    expect(strip()).not.toHaveClass("max-md:hidden");
+    fireEvent.click(card("dua"));
+    expect(onSelect).toHaveBeenCalledWith("dua");
+    expect(fold()).toHaveAttribute("aria-expanded", "false");
+    expect(strip()).toHaveClass("max-md:hidden");
+    view.rerender(
+      <AccountingPeriodContext.Provider value={SINCE_NOVEMBER}>
+        <CompanyStrip
+          companies={two()}
+          selected="dua"
+          foldOnPhone
+          onSelect={onSelect}
+        />
+      </AccountingPeriodContext.Provider>,
+    );
+    expect(fold()).toHaveTextContent("PT CONTOH DUA · 2 to do");
+  });
+
+  it("claims no zero the All card does not claim", () => {
+    draw(
+      state(row({ data_through: null, to_reconcile: 0 })),
+      { foldOnPhone: true },
+      SINCE_NOVEMBER,
+    );
+    expect(fold()).toHaveTextContent("All companies");
+    expect(fold()).not.toHaveTextContent(/to do|All done/);
+  });
+
+  it("a picked company with no statement folds with the card's own words", () => {
+    draw(
+      state(
+        row({}),
+        row({
+          key: "dua",
+          company_name: "PT CONTOH DUA",
+          data_through: null,
+          to_reconcile: 0,
+        }),
+      ),
+      { foldOnPhone: true, selected: "dua" },
+      SINCE_NOVEMBER,
+    );
+    expect(count("dua")).toBeNull();
+    expect(fold()).toHaveTextContent(/^Company: PT CONTOH DUA\u25BE$/);
+    expect(fold()).not.toHaveTextContent(/to do|Nothing|All done/);
+  });
+
+  it("is read as the company line, and a pick puts the focus back on it", () => {
+    draw(two(), { foldOnPhone: true }, SINCE_NOVEMBER);
+    expect(
+      screen.getByRole("button", {
+        name: /^Company: All companies · 15 to do/,
+      }),
+    ).toBe(fold());
+    fireEvent.click(fold());
+    card("dua").focus();
+    fireEvent.click(card("dua"));
+    expect(fold()).toHaveFocus();
+  });
+
+  it("cannot open while locked", () => {
+    draw(two(), { foldOnPhone: true, locked: true });
+    expect(fold()).toBeDisabled();
+  });
+
+  it("without foldOnPhone there is no fold and the cards never hide", () => {
+    draw(two());
+    expect(screen.queryByTestId("cc-companies-fold")).toBeNull();
+    expect(strip()).not.toHaveClass("max-md:hidden");
+    expect(strip()).not.toHaveAttribute("id");
+  });
+});

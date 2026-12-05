@@ -157,6 +157,7 @@ export function CompanyStrip({
   count = true,
   namesOnly = false,
   labelledBy,
+  foldOnPhone = false,
   onSelect,
 }: {
   companies: CompaniesState;
@@ -169,9 +170,13 @@ export function CompanyStrip({
   /** Each card holds only the company name. */
   namesOnly?: boolean;
   labelledBy?: string;
+  /** Below md the cards fold into one line, the picked company and its count, opened by a tap. */
+  foldOnPhone?: boolean;
   onSelect: (key: string | null) => void;
 }) {
   const period = useAccountingPeriod();
+  const [unfolded, setUnfolded] = useState(false);
+  const foldRef = useRef<HTMLButtonElement>(null);
   if (companies.status === "failed" && companies.rows.length === 0)
     return (
       <p
@@ -183,13 +188,29 @@ export function CompanyStrip({
     );
   if (companies.rows.length === 0) return null;
   const waiting = companies.rows.reduce((sum, r) => sum + r.to_reconcile, 0);
-  return (
+  const allCount =
+    count &&
+    !namesOnly &&
+    (waiting > 0 || companies.rows.some((r) => r.data_through !== null))
+      ? todo(waiting, period)
+      : null;
+  const picked = companies.rows.find((r) => r.key === selected) ?? null;
+  const choose = (key: string | null) => {
+    // The picked card is about to hide: the focus goes back to the line that folds it.
+    if (unfolded) foldRef.current?.focus();
+    setUnfolded(false);
+    onSelect(key);
+  };
+  const strip = (
     <div
       role="radiogroup"
+      id={foldOnPhone ? "cc-companies" : undefined}
       aria-label={labelledBy ? undefined : "Company"}
       aria-labelledby={labelledBy}
       data-testid="cc-companies"
-      className="cc-root mt-6 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3"
+      className={`cc-root mt-6 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3${
+        foldOnPhone ? " max-md:mt-2" + (unfolded ? "" : " max-md:hidden") : ""
+      }`}
     >
       {allowAll && (
         <Card
@@ -197,18 +218,12 @@ export function CompanyStrip({
           selected={selected === null}
           disabled={locked}
           title="All companies"
-          count={
-            count &&
-            !namesOnly &&
-            (waiting > 0 || companies.rows.some((r) => r.data_through !== null))
-              ? todo(waiting, period)
-              : null
-          }
+          count={allCount}
           countTestId="cc-company-count-all"
           coverage={
             namesOnly ? undefined : `${companies.rows.length} bank accounts`
           }
-          onClick={() => onSelect(null)}
+          onClick={() => choose(null)}
         />
       )}
       {companies.rows.map((row) => (
@@ -228,13 +243,45 @@ export function CompanyStrip({
           }
           onClick={() => {
             if (selected === row.key) {
-              if (allowAll) onSelect(null);
+              if (allowAll) choose(null);
               return;
             }
-            onSelect(row.key);
+            choose(row.key);
           }}
         />
       ))}
     </div>
+  );
+  if (!foldOnPhone) return strip;
+  const foldCount = picked
+    ? count && !namesOnly
+      ? companyCount(picked, period)
+      : null
+    : allCount;
+  return (
+    <>
+      <button
+        type="button"
+        ref={foldRef}
+        data-testid="cc-companies-fold"
+        aria-expanded={unfolded}
+        aria-controls="cc-companies"
+        disabled={locked}
+        onClick={() => setUnfolded(!unfolded)}
+        className="cc-root mt-4 flex min-h-11 w-full items-center justify-between gap-3 rounded-[12px] border border-[var(--cc-edge)] bg-[var(--cc-card)] px-4 py-2 text-left text-sm text-[var(--cc-tx)] md:hidden"
+      >
+        <span className="min-w-0 break-words">
+          <span className="sr-only">Company:</span>{" "}
+          <span className="font-semibold">
+            {picked ? picked.company_name : "All companies"}
+          </span>
+          {foldCount && <> · {foldCount}</>}
+        </span>
+        <span aria-hidden="true" className="shrink-0 text-[var(--cc-tx-2)]">
+          {unfolded ? "\u25B4" : "\u25BE"}
+        </span>
+      </button>
+      {strip}
+    </>
   );
 }

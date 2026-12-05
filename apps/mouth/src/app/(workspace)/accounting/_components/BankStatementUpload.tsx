@@ -86,6 +86,7 @@ export function BankStatementUpload({
   exclusive,
   title,
   status,
+  action,
   hideTrigger = false,
 }: {
   onImported: (key: string | null | undefined) => void;
@@ -97,6 +98,8 @@ export function BankStatementUpload({
   exclusive?: (fn: () => Promise<unknown>) => Promise<unknown>;
   title?: string;
   status?: React.ReactNode;
+  /** A second button of the header, before Upload statement. */
+  action?: React.ReactNode;
   hideTrigger?: boolean;
 }) {
   const { error } = useToast();
@@ -205,7 +208,7 @@ export function BankStatementUpload({
     <>
       <div
         data-testid="cc-header"
-        className="flex h-11 items-center gap-[18px] max-md:h-auto max-md:flex-wrap max-md:gap-2"
+        className="flex min-h-11 flex-wrap items-center gap-x-[18px] gap-y-2 max-md:gap-2"
       >
         {title && (
           <h1 className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-[var(--cc-tx)]">
@@ -214,6 +217,7 @@ export function BankStatementUpload({
         )}
         <div className="ml-auto flex flex-wrap items-center gap-3.5 max-md:ml-0">
           {status}
+          {action}
           {!hideTrigger && (
             <button
               type="button"

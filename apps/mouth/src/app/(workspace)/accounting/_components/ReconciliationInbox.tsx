@@ -2,6 +2,7 @@
 
 import { useAccountingPeriod } from "./accountingPeriod";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -52,6 +53,7 @@ import {
   type CentreView,
 } from "./ReconciliationViews";
 import { GROUP_TITLES, TransferList } from "./TransferList";
+import { CC_SECONDARY } from "./CcGlyph";
 import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
 import { useWriteLock } from "./useWriteLock";
@@ -75,11 +77,14 @@ export function ReconciliationInbox({
   doneVersion,
   onOpenCashout,
   onOpenOutgoings,
+  onRecordCash,
 }: {
   onConfirmed: () => void;
   doneVersion: number;
   onOpenCashout: () => void;
   onOpenOutgoings: () => void;
+  /** Opens the cash form: a button of the header, beside Upload statement. */
+  onRecordCash?: () => void;
 }) {
   const period = useAccountingPeriod();
   const { error, success } = useToast();
@@ -652,6 +657,18 @@ export function ReconciliationInbox({
         title="Accounting"
         status={status}
         hideTrigger={view === "dayone"}
+        action={
+          onRecordCash && (
+            <button
+              type="button"
+              data-testid="cc-record-cash"
+              className={CC_SECONDARY}
+              onClick={onRecordCash}
+            >
+              Record cash received
+            </button>
+          )
+        }
         locked={lock.locked}
         exclusive={lock.runWrite}
         selectedCompany={selectedCompany}
@@ -668,6 +685,7 @@ export function ReconciliationInbox({
         companies={companies}
         selected={company}
         locked={lock.locked}
+        foldOnPhone
         onSelect={(key) => {
           if (lock.isFree()) setCompany(key);
         }}
@@ -699,6 +717,7 @@ export function ReconciliationInbox({
         >
           {/* The list's own group headings, with their counts: on a phone the list scrolls inside
               its box, so this line is where all three groups are seen at once. */}
+          {/* Each group stays whole on its line: the line breaks only between groups. */}
           {[
             readyCount > 0 && `${GROUP_TITLES.ready} (${readyCount})`,
             groups.choose.length > 0 &&
@@ -706,8 +725,13 @@ export function ReconciliationInbox({
             groups.nomatch.length > 0 &&
               `${GROUP_TITLES.nomatch} (${groups.nomatch.length})`,
           ]
-            .filter(Boolean)
-            .join(" · ")}
+            .filter((part): part is string => Boolean(part))
+            .map((part, i) => (
+              <Fragment key={part}>
+                {i > 0 && " · "}
+                <span className="whitespace-nowrap">{part}</span>
+              </Fragment>
+            ))}
         </p>
       )}
       <ReconciliationBody

@@ -229,12 +229,80 @@ describe("Accounting control centre", () => {
         .map((key) => screen.getByTestId(`cc-group-${key}`).textContent)
         .join(" · "),
     );
+    // Each group stays whole: the line breaks only between groups.
+    expect(
+      [
+        ...screen
+          .getByTestId("cc-todo-summary")
+          .querySelectorAll("span.whitespace-nowrap"),
+      ].map((part) => part.textContent),
+    ).toEqual([
+      "Ready (2)",
+      "Pick the invoice (2)",
+      "Look for the invoice (1)",
+    ]);
     for (const [id, situation] of ["confirm", "link", "choose", "nomatch", "choose"].entries()) {
       expect(transferRow(id + 1)).toHaveClass(`cc-s-${situation}`);
     }
     for (const [index, item] of rows().entries()) {
       expect(transferRow(index + 1)).toHaveTextContent(item.description || "(no memo)");
     }
+  });
+
+  it("Record cash received sits in the header beside Upload statement and opens the cash form", async () => {
+    const onRecordCash = vi.fn();
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={onRecordCash}
+      />,
+    );
+    await ready();
+    const button = within(screen.getByTestId("cc-header")).getByRole("button", {
+      name: "Record cash received",
+    });
+    expect(button.nextElementSibling).toHaveTextContent("Upload statement");
+    // The header grows and wraps rather than spill over the line under it.
+    expect(screen.getByTestId("cc-header")).toHaveClass(
+      "min-h-11",
+      "flex-wrap",
+    );
+    expect(screen.getByTestId("cc-header")).not.toHaveClass("h-11");
+    fireEvent.click(button);
+    expect(onRecordCash).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Record cash received on day one, where there is no Upload in the header", async () => {
+    api.getReconciliationInbox.mockResolvedValue([]);
+    api.getBankTransactions.mockResolvedValue([]);
+    const onRecordCash = vi.fn();
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={onRecordCash}
+      />,
+    );
+    await screen.findByTestId("cc-dayone");
+    const header = within(screen.getByTestId("cc-header"));
+    expect(
+      header.queryByRole("button", { name: /Upload statement/ }),
+    ).toBeNull();
+    fireEvent.click(
+      header.getByRole("button", { name: "Record cash received" }),
+    );
+    expect(onRecordCash).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no cash button without a handler", async () => {
+    renderCentre();
+    await ready();
+    expect(screen.queryByTestId("cc-record-cash")).toBeNull();
   });
 
   it("selects To do and styles its active and inactive states", async () => {
