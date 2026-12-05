@@ -1333,10 +1333,73 @@ describe("OutcomeSheet — DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH names the same un
       />,
     );
     expect(container.querySelectorAll("[data-review-cause]")).toHaveLength(1);
+    expect(screen.getByText(/bring the invitation or agenda/i)).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: /^Edit your answer to:/ }),
     );
     expect(onEditMissingInput).toHaveBeenCalledWith("business_activity");
+  });
+});
+
+describe("No-path next steps", () => {
+  const noPath = {
+    ...(outcomeFor("NO_SUPPORTED_PATH") as NoSupportedPathOutcome),
+    alternatives: [],
+  };
+  const transition = {
+    category: "other",
+    other_purpose: "permit_transition",
+    in_indonesia: "yes",
+    holds_stay_permit: "yes",
+    stay_permit_code: "E23",
+    wants_onshore_conversion: "yes",
+    application_channel: "ONSHORE_CONVERSION",
+    bridge_destination: "E28A",
+    bridge_filing_receipt: "yes",
+    stay_days: "121",
+    permit_expiry: "2099-12-31",
+  };
+
+  it.each([
+    [
+      "en",
+      /Which procedure is shown on your filing receipt/i,
+      /Review your answer:/i,
+    ],
+    ["id", /Prosedur mana yang tercantum/i, /Periksa jawaban Anda:/i],
+  ] as const)(
+    "reopens the conflicting channel in %s",
+    (language, prompt, editLabel) => {
+      const edit = vi.fn();
+      render(
+        <OutcomeSheet
+          language={language}
+          outcome={noPath}
+          facts={transition}
+          onEditMissingInput={edit}
+        />,
+      );
+      expect(screen.getByText(prompt)).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: editLabel }));
+      expect(edit).toHaveBeenCalledWith("application_channel");
+    },
+  );
+
+  it("shows the duration check after the channel agrees", () => {
+    const edit = vi.fn();
+    render(
+      <OutcomeSheet
+        language="en"
+        outcome={noPath}
+        facts={{ ...transition, application_channel: "STATUS_BRIDGING" }}
+        onEditMissingInput={edit}
+      />,
+    );
+    expect(screen.getByText(/cannot be extended/i)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Review your answer:/i }),
+    );
+    expect(edit).toHaveBeenCalledWith("stay_days");
   });
 });
 
