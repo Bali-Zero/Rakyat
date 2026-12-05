@@ -213,7 +213,49 @@ _PERMATA_PATTERNS = (
 _PERMATA_PB_GLUED = re.compile(
     r"^PB DARI\s+" + _PERMATA_NAME + r"(?<!\s)(?:NEW\s*PEB|PERMATA\s*ME)" + _PB_HOUR, re.I
 )
-_CIMB_UN = re.compile(r"\bFR\s+[A-Za-z]{4}IDJA\s+UN\s+(.+)$")
+# CIMB BI-FAST and Bank Mandiri interbank lines open with the same envelope,
+# "<yyyymmdd><bank code><nnn>O<ref> ". The rest of such a line is the bank's own field and the
+# sender's note, and the note can type any bank's field: an envelope line is read by its own two
+# fields only, never by _PAYER_PATTERNS (_envelope_field). Its case is not trusted: the envelope
+# and both fields are read in any case.
+_ENVELOPE = r"\d{8}[A-Z]{4}ID[A-Z0-9]{2}\d{3}O\d+\s"
+_ENVELOPE_LINE = re.compile(_ENVELOPE, re.I)
+# CIMB BI-FAST: "<envelope><the sender's note> BFS FR <bank code> UN <NAME>". The note comes
+# before the bank's field and can type the same words, so the field is read after the LAST mark
+# (_CIMB_MARK) and must fill the rest of the line, on that one line: "<bank code> UN <NAME>", the
+# name running to the end of the text, one line break allowed after it. Anything else (an empty
+# field, a mark that ends the line, a break inside the field, more text after it) names nobody.
+# _BREAKS: the characters Python reads as a line break (str.splitlines).
+_BREAKS = r"\n\r\v\f\x1c-\x1e\x85\u2028\u2029"
+_LINE_BREAK = re.compile("[" + _BREAKS + "]")
+_FIELD_SPACE = r"[^\S" + _BREAKS + r"]+"
+_CIMB_FIELD = re.compile(
+    _FIELD_SPACE
+    + r"[A-Za-z]{4}IDJA"
+    + _FIELD_SPACE
+    + r"UN"
+    + _FIELD_SPACE
+    + r"(\S[^"
+    + _BREAKS
+    + r"]*)(?:\r\n|\r|\n)?\Z",
+    re.I,
+)
+# Bank Mandiri, from another bank: "<envelope with 010O><bank code>/<NAME> <digits>", the whole
+# field right after the envelope. A same-bank transfer ("... InhouseTrf DARI <NAME> Transfer
+# Fee ...") is not read here: its payer sits inside the sender's free note, which can itself
+# repeat that wording.
+_MANDIRI_UN = re.compile(
+    r"^\d{8}[A-Z]{4}ID[A-Z0-9]{2}010O\d+\s+[A-Z]{4}ID[A-Z0-9]{2}/"
+    + _MANDIRI_PERSON
+    + r"\s+\d{6,}\b",
+    re.I,
+)
+# "BFS FR" marks a CIMB line wherever it stands, and its last occurrence opens the field: one
+# definition for both, so what tells the line's kind and what reads it cannot disagree. Measured 2026-12-05 on production lines
+# (read-only, counts only): 306 lines open with the envelope; the 293 CIMB lines all hold the mark
+# and close with the field, none holds the field twice and 183 carry a note before it; the 9
+# Mandiri lines hold no mark and end at the account number; no line is both.
+_CIMB_MARK = re.compile(r"\bBFS\s+FR\b", re.I)
 _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # Banks cut the name field at a fixed width, and a cut name can equal another, shorter name. The
 # widths measured 2026-12-04 on production incoming lines (read-only, counts only): CIMB BI-FAST
@@ -222,21 +264,12 @@ _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # once a cut on a word boundary drops its last space: a payer whose raw field holds more than
 # MAX_WHOLE_NAME_CHARS never counts as a whole name, on any shape.
 MAX_WHOLE_NAME_CHARS = 12
+# The lines that do not open with the envelope.
 _PAYER_PATTERNS = (
     *_PERMATA_PATTERNS,
-    _CIMB_UN,
     _ATM_PRIMA,
     re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
     re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
-    # Bank Mandiri, from another bank: "<date><bank code>010O<ref> <bank code>/<NAME> <digits>".
-    # The dated envelope is required: a bank code followed by "/" also occurs inside other lines.
-    # A same-bank transfer ("... InhouseTrf DARI <NAME> Transfer Fee ...") is not read here: its
-    # payer sits inside the sender's free note, which can itself repeat that wording.
-    re.compile(
-        r"\b\d{8}[A-Z]{4}ID[A-Z0-9]{2}010O\d+\s+[A-Z]{4}ID[A-Z0-9]{2}/"
-        + _MANDIRI_PERSON
-        + r"\s+\d{6,}\b"
-    ),
 )
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Limit bank-pattern backtracking for inbox display and payer history.
@@ -245,15 +278,54 @@ PAYER_LINE_CHARS = 256
 _FULL_NAME_SCORE = 97.0
 
 
+def _cimb_field(text: str) -> re.Match[str] | None:
+    """The CIMB field after the last mark of the line, filling the rest of it, or None."""
+    marks = list(_CIMB_MARK.finditer(text))
+    if not marks or _LINE_BREAK.search(marks[-1].group()):
+        return None
+    return _CIMB_FIELD.match(text, marks[-1].end())
+
+
+def _envelope_field(text: str) -> re.Match[str] | None:
+    """The field that names the payer of an envelope line, or None: any doubt is a miss.
+
+    A line with the CIMB mark is read by the field after its last mark and by nothing else, so an
+    empty or unreadable last field never hands the line to its note. A line that opens with the
+    whole Bank Mandiri field and holds no mark is read by that field. A line that is both names
+    nobody: a CIMB note can type the Mandiri field, a Mandiri line could end in the CIMB words, and
+    nothing in the text tells which bank wrote it. A line that is neither, or that does not open
+    with the envelope, names nobody either."""
+    if not _ENVELOPE_LINE.match(text):
+        return None
+    mandiri = _MANDIRI_UN.match(text)
+    if _CIMB_MARK.search(text):
+        return None if mandiri else _cimb_field(text)
+    return mandiri
+
+
+def payer_line(description: str) -> str:
+    """The part of a bank line that the inbox, payer history and the sender read.
+
+    Its first PAYER_LINE_CHARS, which bounds the patterns' work, or nothing for a longer line that
+    opens with the envelope: the CIMB field closes such a line, and a cut would leave the
+    sender's note to be read in its place."""
+    text = description or ""
+    if len(text) > PAYER_LINE_CHARS and _ENVELOPE_LINE.match(text):
+        return ""
+    return text[:PAYER_LINE_CHARS]
+
+
 def payer_and_raw_length(description: str) -> tuple[str, int]:
     """The payer name of a bank line and the length of the bank's RAW name field.
 
-    The shape that wins is the one extract_payer_name has always used. The raw length counts the
+    A line that opens with the envelope is read by _envelope_field and by nothing else; any other
+    line by the first pattern of _PAYER_PATTERNS that finds a name. The raw length counts the
     internal spaces as they are and the extra leading spaces the separator swallowed (a bank pads
     its field, then cuts it): ("", 0) when the line carries no payer."""
     text = description or ""
-    for pattern in _PAYER_PATTERNS:
-        found = pattern.search(text)
+    envelope = _ENVELOPE_LINE.match(text) is not None
+    for pattern in (None,) if envelope else _PAYER_PATTERNS:
+        found = _envelope_field(text) if pattern is None else pattern.search(text)
         if found:
             name = " ".join(found.group(1).split())
             if re.search(r"[A-Za-z]{2}", name):
@@ -291,7 +363,7 @@ def _words(text: str) -> list[str]:
 
 def payer_memory_key(description: str) -> str:
     """Return a name suitable for payer history from the visible part of the bank line."""
-    payer = extract_payer_name((description or "")[:PAYER_LINE_CHARS]).casefold()
+    payer = extract_payer_name(payer_line(description)).casefold()
     if re.search(r"\d{4,}", payer) or re.match(r"inv[ -]?\d", payer):
         return ""
     return payer if sum(word not in {"pt", "cv"} for word in _words(payer)) >= 2 else ""
@@ -307,14 +379,18 @@ def company_name_tokens(name: str) -> tuple[str, list[str]]:
 
 
 def statement_sender(memo: str) -> str:
-    """Read only the bank's leading sender field, never a second name in the free memo."""
-    line = (memo or "")[:PAYER_LINE_CHARS]
+    """Read only the bank's leading sender field, never a second name in the free memo.
+
+    On an envelope line that is the Bank Mandiri field of a line _envelope_field reads by it: a
+    CIMB name follows the sender's note, never a leading field."""
+    line = payer_line(memo)
+    if _ENVELOPE_LINE.match(line):
+        found = _envelope_field(line)
+        return " ".join(found.group(1).split()) if found and found.re is _MANDIRI_UN else ""
     if re.match(r"^ATM Prima\s+TRF FR\s+", line, re.I):
         line = re.sub(r"^ATM Prima\s+", "", line, count=1, flags=re.I)
     elif not re.match(
-        r"^(?:TRF DARI |TRF INCOMING BIFAST DARI |PB DARI |INCOMING (?:SKN|SWIFT) |\d{8}[A-Z]{4}ID)",
-        line,
-        re.I,
+        r"^(?:TRF DARI |TRF INCOMING BIFAST DARI |PB DARI |INCOMING (?:SKN|SWIFT) )", line, re.I
     ):
         return ""
     for pattern in _PAYER_PATTERNS:
@@ -414,6 +490,9 @@ def _name_score(payer_memo: str, client_name: str) -> float:
         return 0.0
     payer = extract_payer_name(payer_memo)
     if not payer:
+        if _ENVELOPE_LINE.match(payer_memo):
+            # An envelope line names its payer in its own field or names nobody: the rest is a note.
+            return 0.0
         # token_set_ratio is robust to word order / extra tokens in bank memos.
         return float(fuzz.token_set_ratio(payer_memo.lower(), client_name.lower()))
     payer_words, client_words = _words(payer), _words(client_name)

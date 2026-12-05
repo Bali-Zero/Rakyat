@@ -56,9 +56,9 @@ from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
 from backend.services.accounting.lights import YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
-    PAYER_LINE_CHARS,
     MatchCandidate,
     OpenInvoice,
+    payer_line,
     payer_line_names_client,
     rank_candidates,
     shown_payer_name,
@@ -877,9 +877,7 @@ def _classify_inbox(
                 "applied_idr": tx.get("applied_idr", 0),
                 "description": tx["description"],
                 # The payer the bank line names ("" when it names none), for the list to show.
-                "payer_name": _display_payer(
-                    shown_payer_name((tx["description"] or "")[:PAYER_LINE_CHARS])
-                ),
+                "payer_name": _display_payer(shown_payer_name(payer_line(tx["description"]))),
                 "company_key": tx["company_key"],
                 "light": res.light,
                 "open_candidates": res.open_candidates,
