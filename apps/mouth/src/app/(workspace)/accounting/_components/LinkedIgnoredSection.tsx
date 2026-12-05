@@ -5,6 +5,9 @@
  * transfers live in the agent's tab. An ignored row can move there with the reason
  * "Client of <label>": a first tap asks, in one line, what the move does; the second moves it
  * (no form). The row then leaves and a line says so.
+ *
+ * The list is newest first by the bank's date, and one box finds a row by a word of the bank
+ * line or of the reason, by its amount or by its date, each in the ways she may write it.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -19,11 +22,122 @@ import {
   UNDO_FAILED,
 } from "./accountingMessages";
 import { setAsideReason } from "./useSetAsideLabel";
+import { ccDayDate, ccFull } from "./ccFormat";
 import { Money } from "@balizero/core";
 import {
   accountingApi,
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
+
+const STATUS_WORD = (r: BankTransaction) =>
+  r.reconciled_status === "ignored" ? "Ignored" : "Linked";
+
+/** Newest first by the bank's date; two rows of one day keep the later entry first. */
+const newestFirst = (a: BankTransaction, b: BankTransaction) =>
+  (b.txn_date ?? "").localeCompare(a.txn_date ?? "") || b.id - a.id;
+
+const dots = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+const amountDigits = (r: BankTransaction) =>
+  String(Math.round(Math.abs(Number(r.amount_idr))));
+
+/** The month in full, as she may type it in English or in Indonesian. */
+const MONTH_NAMES = [
+  "january januari",
+  "february februari",
+  "march maret",
+  "april",
+  "may mei",
+  "june juni",
+  "july juli",
+  "august agustus",
+  "september",
+  "october oktober",
+  "november",
+  "december desember",
+];
+
+/** The bank's date in the other ways she may type it: the month in full, day/month/year with a slash, a dash or a dot. */
+function dateWords(value: string | null | undefined): string {
+  const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
+  if (!found) return "";
+  const [, year, month, day] = found;
+  return [
+    MONTH_NAMES[Number(month) - 1] ?? "",
+    `${day}/${month}/${year}`,
+    `${Number(day)}/${Number(month)}/${year}`,
+    `${day}-${month}-${year}`,
+    `${day}.${month}.${year}`,
+    `${Number(day)}.${Number(month)}.${year}`,
+  ].join(" ");
+}
+
+/**
+ * Everything she can type to find a row, in lower case: the bank line, the reason, the status
+ * word, the date as the row shows it, as the bank writes it and as people write it, the amount
+ * bare, with dots and with commas.
+ */
+function searchText(r: BankTransaction): string {
+  const amount = amountDigits(r);
+  return [
+    r.description,
+    r.ignore_note,
+    STATUS_WORD(r),
+    ccFull(r.txn_date),
+    r.txn_date,
+    dateWords(r.txn_date),
+    amount,
+    dots(amount),
+    dots(amount).replace(/\./g, ","),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+/** "Rp", "Rp." or "IDR" in front of an amount, or alone: never the start of another word. */
+const CURRENCY = /^(rp[.,]?|idr)(?=\d|$)/;
+/** ",-" after an amount is the Indonesian way to write "no cents". */
+const NO_CENTS = /[.,]-{1,2}$/;
+/** A dot, a comma, a semicolon or a colon that closes a word is not part of it. */
+const CLOSING = /[.,;:]+$/;
+const MONEY = /^\d[\d.,]*$/;
+
+/**
+ * A typed amount with separators, as the digits a row's amount can be. One or two digits after
+ * the last separator are cents (one while she is still typing them). The list keeps whole
+ * rupiah, because the bank import rounds: the row is then the whole part, or one more when the
+ * cents are not zero.
+ */
+function amountReadings(word: string): string[] {
+  const cents = /^(.*\d)[.,](\d{1,2})$/.exec(word);
+  if (!cents) return [word.replace(/[.,]/g, "")];
+  const whole = cents[1].replace(/[.,]/g, "");
+  return Number(cents[2]) === 0 ? [whole] : [whole, String(Number(whole) + 1)];
+}
+
+/**
+ * Every word typed must be in the row. An amount written with separators or cents, as a bank
+ * file or another country writes it, is read as its digits and looked for in the row's amount
+ * only: the amount is exactly those digits, or holds them when they are three or more.
+ */
+function matches(r: BankTransaction, typed: string): boolean {
+  const words = typed
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(NO_CENTS, "").replace(CLOSING, "").replace(CURRENCY, ""))
+    .filter(Boolean);
+  if (words.length === 0) return true;
+  const text = searchText(r);
+  const amount = amountDigits(r);
+  return words.every((w) => {
+    if (text.includes(w)) return true;
+    if (!MONEY.test(w)) return false;
+    return amountReadings(w).some(
+      (digits) => amount === digits || (digits.length >= 3 && amount.includes(digits)),
+    );
+  });
+}
 
 export function LinkedIgnoredSection({
   version,
@@ -82,7 +196,7 @@ export function LinkedIgnoredSection({
         }),
       ]);
       if (loadReq.current !== token) return;
-      setRows([...linked, ...ignored].sort((a, b) => b.id - a.id));
+      setRows([...linked, ...ignored].sort(newestFirst));
       setLoadStatus("ok");
     } catch (err) {
       if (loadReq.current !== token) return;
@@ -112,6 +226,14 @@ export function LinkedIgnoredSection({
 
   // The ignored row whose move to the agent's tab is being asked about.
   const [asking, setAsking] = useState<number | null>(null);
+
+  // What she typed to find a row. It hides rows, it never changes the counts on the header.
+  const [find, setFind] = useState("");
+  const shown = rows.filter((r) => matches(r, find));
+  // The year is said only when the list holds more than one.
+  const years = new Set(rows.map((r) => (r.txn_date ?? "").slice(0, 4)));
+  const day = (value: string) =>
+    years.size > 1 ? ccFull(value) : ccDayDate(value);
 
   const reopen = (id: number, linked: boolean) =>
     exclusive(async () => {
@@ -163,7 +285,7 @@ export function LinkedIgnoredSection({
     });
 
   const card = (r: BankTransaction) => {
-    const status = r.reconciled_status === "ignored" ? "Ignored" : "Linked";
+    const status = STATUS_WORD(r);
     return (
       <div
         key={r.id}
@@ -176,7 +298,7 @@ export function LinkedIgnoredSection({
               {r.description ?? "(no memo)"}
             </p>
             <p className="text-xs text-[var(--bz-text-2)] tabular-nums">
-              {r.txn_date} · {status} · <Money value={r.amount_idr} />
+              {day(r.txn_date)} · {status} · <Money value={r.amount_idr} />
             </p>
             {r.reconciled_status === "ignored" && r.ignore_note && (
                 <p
@@ -315,7 +437,34 @@ export function LinkedIgnoredSection({
               Nothing linked or ignored yet.
             </p>
           ) : (
-            rows.map(card)
+            <>
+              <label className="block text-sm">
+                <span className="font-medium">Find a transfer</span>
+                <input
+                  type="search"
+                  data-testid="linked-find"
+                  // Not the "border" class: inside .cc-done that class is given the page's
+                  // hairline colour, which is no boundary for a field.
+                  className="mt-1 block h-10 w-full rounded-[10px] border-[1px] border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3"
+                  placeholder="A word, an amount or a date"
+                  value={find}
+                  maxLength={80}
+                  onChange={(e) => setFind(e.target.value)}
+                />
+              </label>
+              {find.trim() !== "" && (
+                <p
+                  role="status"
+                  data-testid="linked-find-count"
+                  className="text-sm text-[var(--bz-text-2)]"
+                >
+                  {shown.length === 0
+                    ? "Nothing here matches. Try one word, or the amount."
+                    : `${shown.length} of ${rows.length} shown`}
+                </p>
+              )}
+              {shown.map(card)}
+            </>
           )}
         </div>
       )}
