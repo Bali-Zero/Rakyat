@@ -13,8 +13,8 @@ from backend.services.crm.practice_summary import ANSWER_COUNTS, STAGE_KEYS, tur
 # The two counts statements as `main` sent them before a slot could wait for another practice
 # (D4d1, base eeebf6d78c0d): their sha256, taken from that commit's module.
 STATEMENTS_BEFORE_THE_WAITS = {
-    "COUNTS_SQL": "6c15d6bf186201c118f57e802365547c49500c038aed3d0cd69c59f753237a12",
-    "COUNTS_WITH_PROPOSALS_SQL": "340bfa80087e58d51e92a6704f4c42f400c40a093ad39b7ab3a4de196e8bd26d",
+    "COUNTS_SQL": "6c15d6bf186201c118f57e802365547c49500c038aed3d0cd69c59f753237a12",  # pragma: allowlist secret - a sha256 of SQL text
+    "COUNTS_WITH_PROPOSALS_SQL": "340bfa80087e58d51e92a6704f4c42f400c40a093ad39b7ab3a4de196e8bd26d",  # pragma: allowlist secret - a sha256 of SQL text
 }
 
 

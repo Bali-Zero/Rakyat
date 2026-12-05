@@ -87,5 +87,12 @@ describe("papers that come out of the case", () => {
     expect(waitingText([one, other])).toBe(
       "Waiting for other services in your case",
     );
+    const notWaiting = [
+      { ...other, id: 5, status: "uploaded" as const },
+      { ...other, id: 6, on_file: { from_service: null } },
+    ];
+    expect(waitingText([one, ...notWaiting])).toBe(
+      "Waiting for your Zz Permit",
+    );
   });
 });

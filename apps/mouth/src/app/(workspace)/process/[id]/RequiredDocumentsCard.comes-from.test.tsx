@@ -1,4 +1,11 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   RequiredDocument,
@@ -134,7 +141,12 @@ describe.each([
     serve([doc(1)], [wait(9)]);
     mount();
     await screen.findByText("Zz paper 1");
-    await new Promise((r) => setTimeout(r, 0));
+    await waitFor(() =>
+      expect(apiMock.get).toHaveBeenCalledWith(
+        "/api/crm/practices/1/waits-for",
+      ),
+    );
+    await act(async () => {});
     expect(screen.queryByTestId("comes-from")).toBeNull();
   });
 });

@@ -233,11 +233,21 @@ describe("documents that come out of the case", () => {
     );
   });
   it("keeps a rejected paper asked even when it comes from the case", async () => {
-    await show([{ ...paper, status: "rejected" }]);
+    const user = userEvent.setup();
+    await show([{ ...paper, status: "rejected" }, asked]);
     const item = row("Zz Permit");
     expect(item.getByRole("button", { name: "Re-upload" })).toBeInTheDocument();
     expect(item.queryByTestId("comes-from-line")).toBeNull();
     expect(item.queryByText("On its way")).toBeNull();
+    const chips = screen.getAllByTestId("baton");
+    chips.forEach((chip) =>
+      expect(chip).toHaveAttribute("data-baton", "derived"),
+    );
+    expect(chips[1]).toHaveTextContent("Upload: Zz Permit");
+    await user.click(screen.getByRole("button", { name: "Upload document" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Document 1 of 2")).toBeInTheDocument();
+    expect(dialog.getByText("Zz Permit")).toBeInTheDocument();
   });
   it("keeps existing rows for absent and null marks", async () => {
     const { comes_from: _mark, ...unmarked } = paper;

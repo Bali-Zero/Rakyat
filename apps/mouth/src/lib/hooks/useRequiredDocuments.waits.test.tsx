@@ -103,6 +103,45 @@ describe("waiting slots", () => {
     expect(result.current.waitingSlots).toEqual([]);
     expect(result.current.error).toBeNull();
   });
+  it("drops the waits it had when a later read fails", async () => {
+    let fail = false;
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path === url()) {
+        if (fail) throw new Error("zz down");
+        return body([slot]);
+      }
+      return [];
+    });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() => expect(result.current.waitingSlots).toEqual([slot]));
+    fail = true;
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    expect(result.current.waitingSlots).toEqual([]);
+  });
+  it("reads the waits even when the documents read fails", async () => {
+    let docsFail = false;
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path.endsWith("/required-documents")) {
+        if (docsFail) throw new Error("zz down");
+        return [];
+      }
+      return path === url() ? body(docsFail ? [slot] : []) : [];
+    });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledWith(url()));
+    docsFail = true;
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.waitingSlots).toEqual([slot]);
+  });
   it("hides a practice's waits answered after the hook moved to another practice", async () => {
     const late = deferred<unknown>();
     apiMock.get.mockImplementation(async (path: string) =>
