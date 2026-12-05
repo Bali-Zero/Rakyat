@@ -2851,12 +2851,7 @@ function duration(
   const requestedStayDays =
     mappedStay?.status === "KNOWN" ? mappedStay.value : null;
   let longerStay: LocalizedText | undefined;
-  // D12 has its own approval-dependent stay explanation, including unpriced results.
-  if (
-    candidate.product_code !== "D12" &&
-    requestedStayDays !== null &&
-    requestedStayDays > stay.maximum_days
-  ) {
+  if (requestedStayDays !== null && requestedStayDays > stay.maximum_days) {
     if (
       extension?.status === "VERIFIED" &&
       extension.allowed === true &&
@@ -2868,10 +2863,12 @@ function duration(
       const coverage =
         stay.maximum_days +
         extension.maximum_extensions * extension.days_per_extension;
-      longerStay =
-        requestedStayDays <= coverage
-          ? STAY_PERMIT_LONGER_STAY_COPY.verified
-          : STAY_PERMIT_LONGER_STAY_COPY.unknown;
+      if (requestedStayDays > coverage) {
+        longerStay = STAY_PERMIT_LONGER_STAY_COPY.unknown;
+      } else if (candidate.product_code !== "D12") {
+        // D12's own note explains Immigration approval, even without a quote.
+        longerStay = STAY_PERMIT_LONGER_STAY_COPY.verified;
+      }
     } else if (extension?.status == null || extension.status === "UNKNOWN") {
       longerStay = STAY_PERMIT_LONGER_STAY_COPY.unknown;
     }
