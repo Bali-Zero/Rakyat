@@ -110,9 +110,14 @@ export function LinkedIgnoredSection({
       .filter(Boolean)
       .join(" ") || undefined;
 
+  // The ignored row whose move to the agent's tab is being asked about.
+  const [asking, setAsking] = useState<number | null>(null);
+
   const reopen = (id: number, linked: boolean) =>
     exclusive(async () => {
       setRowError(null);
+      // a question left open on this row does not come back with it
+      setAsking((cur) => (cur === id ? null : cur));
       setMovedTo(null);
       try {
         await accountingApi.reopenTransaction(id);
@@ -130,9 +135,6 @@ export function LinkedIgnoredSection({
         logger.error(`accounting reopen failed txn=${id}`, {}, err as Error);
       }
     });
-
-  // The ignored row whose move to the agent's tab is being asked about.
-  const [asking, setAsking] = useState<number | null>(null);
 
   const moveToSetAside = (id: number) =>
     exclusive(async () => {
@@ -192,7 +194,7 @@ export function LinkedIgnoredSection({
                   aria-label={`Set this transfer aside for ${setAsideLabel}`}
                   className="mt-1 space-y-2 rounded-md border p-2 text-xs [overflow-wrap:anywhere]"
                 >
-                  <p>{`It moves to the ${setAsideLabel} tab. No money moves. You can undo it from there.`}</p>
+                  <p>{`It moves to the ${setAsideLabel} tab. No money moves. Undo there puts it back in your to-do list, not in Ignored.`}</p>
                   <div className="flex flex-wrap gap-3">
                     <button
                       type="button"

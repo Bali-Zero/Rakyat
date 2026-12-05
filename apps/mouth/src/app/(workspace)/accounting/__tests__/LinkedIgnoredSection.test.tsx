@@ -551,7 +551,9 @@ describe("LinkedIgnoredSection: the reason written at Ignore", () => {
       fireEvent.click(move);
       expect(api.setAsideTransaction).not.toHaveBeenCalled();
       const ask = within(ignored).getByRole("group", { name: "Set this transfer aside for AGENT" });
-      expect(ask).toHaveTextContent("It moves to the AGENT tab. No money moves. You can undo it from there.");
+      expect(ask).toHaveTextContent(
+        "It moves to the AGENT tab. No money moves. Undo there puts it back in your to-do list, not in Ignored.",
+      );
       fireEvent.click(within(ask).getByRole("button", { name: "Set aside" }));
       await waitFor(() => expect(api.setAsideTransaction).toHaveBeenCalledWith(3, "Client of AGENT"));
       expect(api.setAsideTransaction).toHaveBeenCalledTimes(1);
@@ -767,6 +769,47 @@ describe("LinkedIgnoredSection narrow-row leftovers", () => {
     expect(within(row).getByRole("button", { name: "Set aside for AGENT" })).toBeEnabled();
     expect(api.setAsideTransaction).not.toHaveBeenCalled();
     expect(baseProps.exclusive).not.toHaveBeenCalled();
+  });
+
+  it("one question at a time: asking on another row closes the first, which writes nothing", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? [
+              { ...(txn(3, "ROW THREE") as object), reconciled_status: "ignored" },
+              { ...(txn(4, "ROW FOUR") as object), reconciled_status: "ignored" },
+            ]
+          : []) as never,
+    );
+    render(<LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const three = await screen.findByTestId("linked-row-3");
+    const four = await screen.findByTestId("linked-row-4");
+    fireEvent.click(within(three).getByRole("button", { name: "Set aside for AGENT" }));
+    fireEvent.click(within(four).getByRole("button", { name: "Set aside for AGENT" }));
+    expect(within(three).queryByRole("group")).toBeNull();
+    expect(within(three).getByRole("button", { name: "Set aside for AGENT" })).toBeEnabled();
+    expect(within(four).getByRole("group", { name: "Set this transfer aside for AGENT" })).toBeTruthy();
+    expect(api.setAsideTransaction).not.toHaveBeenCalled();
+  });
+
+  it("the row's Undo closes its open question, so it never comes back open", async () => {
+    loadIgnored();
+    api.reopenTransaction.mockResolvedValue({} as never);
+    const run = vi.fn(async (fn: () => Promise<unknown>) => fn());
+    render(
+      <LinkedIgnoredSection version={0} setAsideLabel="AGENT" {...baseProps} exclusive={run} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Linked and ignored" }));
+    const row = await screen.findByTestId("linked-row-3");
+    fireEvent.click(within(row).getByRole("button", { name: "Set aside for AGENT" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(3));
+    // a later reload brings the same transfer back as ignored: its control, not an open question
+    const back = await screen.findByTestId("linked-row-3");
+    expect(within(back).queryByRole("group")).toBeNull();
+    expect(within(back).getByRole("button", { name: "Set aside for AGENT" })).toBeTruthy();
+    expect(api.setAsideTransaction).not.toHaveBeenCalled();
   });
 
   it("the question's Set aside is disabled while another write runs", async () => {
