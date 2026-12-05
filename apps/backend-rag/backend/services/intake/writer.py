@@ -595,9 +595,6 @@ async def plan_commit(
     )
 
     reasons: list[str] = []
-    holder_issue = await _check_kitas_review_target(plan, conn)
-    if holder_issue:
-        reasons.append(holder_issue)
 
     # --- P0#3 in-TX validation against CURRENT db state ---------------------- #
     if client_id is None and company_id is None:
@@ -663,6 +660,11 @@ async def plan_commit(
     cur_status = p.get("status")
     if cur_status not in ("review_pending", "review_claimed"):
         reasons.append(f"proposal status '{cur_status}' is not approvable")
+
+    # Delivery locks the practice/company before the client. Keep that order here.
+    holder_issue = await _check_kitas_review_target(plan, conn)
+    if holder_issue:
+        reasons.append(holder_issue)
 
     # Idempotency probe(s)
     if client_id is not None:

@@ -328,6 +328,84 @@ describe("ReviewPage", () => {
   };
   const PENDING_DETAIL = { ...ROUTED_DETAIL, status: "review_pending" };
 
+  async function openKitasDetail(override: Record<string, unknown>) {
+    const baseGet = apiMock.get.getMockImplementation()!;
+    apiMock.get.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/api/intake/review/1") {
+        return {
+          ...PENDING_DETAIL,
+          doc_type: "kitas",
+          entity_candidates: [],
+          ...override,
+        };
+      }
+      if (/^\/api\/intake\/review\/clients\//.test(endpoint))
+        return { items: [] };
+      return baseGet(endpoint);
+    });
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    await screen.findByRole("button", { name: "Approve" });
+  }
+
+  it.each([true, false])(
+    "does not offer client creation for a known KITAS holder (local match %s)",
+    async (local) => {
+      await openKitasDetail({
+        entity_resolution: { reason: { kita_holder: { state: "exact" } } },
+        entity_candidates: local
+          ? [{ client_id: 21, full_name: "Holder Example" }]
+          : [],
+        extracted_fields: {
+          name: "Holder Example",
+          passport_no: { value: "T12345678" },
+        },
+      });
+      if (!local)
+        expect(
+          await screen.findByText(/holder already exists in Kita/),
+        ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: /create.*client/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("➕ New client")).not.toBeInTheDocument();
+      expect(createClientMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the Clients workflow for an unconfirmed complete KITAS identity pair", async () => {
+    await openKitasDetail({
+      extracted_fields: { name: "Holder Example", passport_no: "T12345678" },
+    });
+    expect(await screen.findByText(/use the Clients page/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /create.*client/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["2031-07-16", "2031-07-16"],
+    [null, ""],
+  ])(
+    "uses only the passport expiry in an incomplete KITAS registration (%s)",
+    async (passportExpiry, expected) => {
+      await openKitasDetail({
+        extracted_fields: {
+          name: "Holder Example",
+          kitas_no: "PERMIT123",
+          expiry: "2027-02-12",
+          passport_expiry: { value: passportExpiry },
+        },
+      });
+      expect(await screen.findByLabelText("Passport expiry")).toHaveValue(
+        expected,
+      );
+      expect(screen.getByLabelText("Passport number")).toHaveValue("");
+    },
+  );
+
   it("keeps the claimed document open and explains the KITAS target conflict", async () => {
     const baseGet = apiMock.get.getMockImplementation()!;
     apiMock.get.mockImplementation(async (endpoint: string) => {

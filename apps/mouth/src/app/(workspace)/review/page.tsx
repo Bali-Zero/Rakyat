@@ -111,6 +111,7 @@ interface RoutingInfo {
 }
 
 interface ProposalDetail extends ProposalSummary {
+  entity_resolution?: { reason?: { kita_holder?: { state?: string } } };
   ocr_pages?: OcrPage[];
   routing?: RoutingInfo;
   mime_type?: string | null;
@@ -193,6 +194,26 @@ function fieldToString(v: unknown): string {
   return String(v);
 }
 
+function isKitas(docType: string): boolean {
+  return ["kitas", "itas", "kitas_card"].includes(docType?.toLowerCase());
+}
+
+function kitasRegistrationNotice(proposal: ProposalDetail): string | null {
+  const state = proposal.entity_resolution?.reason?.kita_holder?.state;
+  if (state === "exact") {
+    return "The KITAS holder already exists in Kita. Reconcile the local client record before filing.";
+  }
+  if (!isKitas(proposal.doc_type)) return null;
+  const fields = proposal.extracted_fields ?? {};
+  const hasPair =
+    fieldToString(fields.name).trim() &&
+    fieldToString(fields.passport_no).trim();
+  if (hasPair || (state && state !== "not_found")) {
+    return "Check the holder in Kita before filing. If registration is needed, use the Clients page.";
+  }
+  return null;
+}
+
 /**
  * Build a pre-filled new-client form from the document's OCR-extracted fields.
  *
@@ -206,6 +227,7 @@ function fieldToString(v: unknown): string {
  */
 function prefillFromExtractedFields(
   fields: Record<string, unknown>,
+  docType: string,
 ): CreateClientParams {
   const pick = (...keys: string[]): string => {
     for (const key of keys) {
@@ -222,8 +244,12 @@ function prefillFromExtractedFields(
     // Prefer the person's name; fall back to the company name so the form is never blank.
     full_name: personName || companyName,
     nationality: pick("nationality"),
-    passport_number: pick("passport_no", "passport_number", "kitas_no"),
-    passport_expiry: pick("expiry", "passport_expiry"),
+    passport_number: isKitas(docType)
+      ? pick("passport_no", "passport_number")
+      : pick("passport_no", "passport_number", "kitas_no"),
+    passport_expiry: isKitas(docType)
+      ? pick("passport_expiry")
+      : pick("expiry", "passport_expiry"),
     date_of_birth: pick("dob", "date_of_birth"),
     company_name: companyName || undefined,
     client_type: companyName && !personName ? "company" : "individual",
@@ -518,8 +544,15 @@ export default function ReviewPage() {
         setFieldEdits({});
         // Lead with the create form ONLY when nothing matched; with a candidate
         // (even a weak one) the reviewer can still open it as a secondary option.
-        setShowCreateForm((d.entity_candidates?.length ?? 0) === 0);
-        setCreateForm(prefillFromExtractedFields(d.extracted_fields ?? {}));
+        const registrationNotice = kitasRegistrationNotice(d);
+        setShowCreateForm(
+          !registrationNotice && (d.entity_candidates?.length ?? 0) === 0,
+        );
+        setCreateForm(
+          registrationNotice
+            ? { full_name: "" }
+            : prefillFromExtractedFields(d.extracted_fields ?? {}, d.doc_type),
+        );
         setWarnedCompany(null);
         const inferredDestination = inferDestinationFromDocType(
           d.doc_type,
@@ -755,7 +788,7 @@ export default function ReviewPage() {
   // Reuses the canonical create path (`api.crm.createClient`, same as
   // clients/new) and the SAME approve flow — no parallel writer.
   const createAndApprove = useCallback(async () => {
-    if (!detail || !claimToken) return;
+    if (!detail || !claimToken || kitasRegistrationNotice(detail)) return;
     const name = (createForm.full_name ?? "").trim();
     if (name.length < 2) {
       setError(
@@ -897,6 +930,7 @@ export default function ReviewPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.proposal_id]);
+  const registrationNotice = detail && kitasRegistrationNotice(detail);
   const mime = detail?.mime_type ?? "";
   const isImage = mime.startsWith("image/");
   const isPdf = mime === "application/pdf";
@@ -1122,15 +1156,9 @@ export default function ReviewPage() {
                         secondary={
                           candidate
                             ? `Proposed client: ${candidate.full_name}`
-                            : // "— needs a decision" was cut to "No client
-                              // matched" because CellStack truncates its
-                              // secondary and at 390 the render showed
-                              // "No client matched — needs a d…". The dropped
-                              // half is not lost: the copper pill beside it
-                              // already says "Needs you", which is the WORD
-                              // the colour law requires. This line carries the
-                              // REASON, the pill carries the call.
-                              "No client matched"
+                            : it.decision === "LINK_CANDIDATE"
+                              ? "Local match needs review"
+                              : "No client matched"
                         }
                       />
                       {/* The dropped columns, relocated for a phone. Exactly
@@ -1365,8 +1393,12 @@ export default function ReviewPage() {
                 {/* Create-new-client lead — primary action for NO_MATCH.
                     "Help, don't dump the decision": when nothing matched we lead
                     with a prefilled create form instead of an error. */}
-                {(showCreateForm ||
-                  (detail.entity_candidates?.length ?? 0) === 0) && (
+                {registrationNotice && !detail.entity_candidates?.length && (
+                  <p role="status" className="text-sm">
+                    {registrationNotice}
+                  </p>
+                )}
+                {!registrationNotice && showCreateForm && (
                   <div
                     className="rounded-md border p-3"
                     style={{
@@ -1392,14 +1424,14 @@ export default function ReviewPage() {
                         [
                           ["full_name", "Name"],
                           ["nationality", "Nationality"],
-                          ["passport_number", "Passport / KITAS no."],
+                          ["passport_number", "Passport number"],
                           ["date_of_birth", "Date of birth"],
-                          ["passport_expiry", "Expiry"],
+                          ["passport_expiry", "Passport expiry"],
                           ["phone", "Phone"],
                           ["email", "Email"],
                         ] as [keyof CreateClientParams, string][]
                       ).map(([key, label]) => (
-                        <div key={key} className="flex items-center gap-2">
+                        <label key={key} className="flex items-center gap-2">
                           <span
                             className="w-36 shrink-0 truncate text-xs"
                             style={{ color: "var(--bz-text-3)" }}
@@ -1424,7 +1456,7 @@ export default function ReviewPage() {
                               }))
                             }
                           />
-                        </div>
+                        </label>
                       ))}
                     </div>
                     <button
@@ -1459,7 +1491,8 @@ export default function ReviewPage() {
                     className="mb-1 text-sm font-medium"
                     style={{ color: "var(--bz-text-1)" }}
                   >
-                    {(detail.entity_candidates?.length ?? 0) === 0
+                    {!registrationNotice &&
+                    (detail.entity_candidates?.length ?? 0) === 0
                       ? "Or attach to an existing client"
                       : "Client"}
                   </h3>
@@ -1586,7 +1619,8 @@ export default function ReviewPage() {
 
                   {/* Secondary "create new" affordance when candidates exist
                       (the homonym case: "or create new"). */}
-                  {(detail.entity_candidates?.length ?? 0) > 0 &&
+                  {!registrationNotice &&
+                    (detail.entity_candidates?.length ?? 0) > 0 &&
                     !showCreateForm && (
                       <button
                         type="button"

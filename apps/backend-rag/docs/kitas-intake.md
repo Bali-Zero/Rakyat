@@ -21,7 +21,9 @@ until explicitly reprocessed. Deploy Fly first and verify that the lookup reject
 a known holder with the Pro credential. Then roll out the Pro approval API and workers
 together. Check a new arrival from each source.
 
-The Pro approval API can receive the existing scoped credential through
+The Pro approval API and every worker running routing or approval require a valid
+lookup credential. Without it, the API returns HTTP 503 on complete pairs and the
+worker retries routing without consuming attempts. The reader can receive the credential through
 `INTAKE_KITAS_LOOKUP_KEY` for the identity lookup alone. The worker can also
 use its existing CRM service configuration. This lookup setting does not enable
 phone upserts, uploads or other service writes.
@@ -54,3 +56,8 @@ same claim. An unavailable lookup returns HTTP 503. Both responses leave the
 proposal claimed and record the blocked attempt without filing a document. The
 same rule applies to automatic and batch approvals. Delivery checks the identity
 again before uploading.
+
+If Kita confirms the holder but Pro has no matching local UUID, keep the
+proposal in review until the local client record is reconciled. With a complete
+KITAS identity pair, register a genuinely new client through the normal Clients
+workflow. The review form uses only passport fields for passport number and expiry.
