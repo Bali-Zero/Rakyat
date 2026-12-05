@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from backend.services.visa_engine.families import importer
+from backend.services.visa_engine.families.guide import OK, OK_WITH_EXTENSION, STAY_TOO_LONG, resolve
 from backend.tests.services.visa_engine.law_history import pre_ruling_card
 
 FAMILY = "D"
@@ -139,7 +140,7 @@ def test_generated_sql_and_cli_check() -> None:
     sql = importer.emit_sql(FAMILY)
     # The applied family migration is immutable; the family is checked against its latest one.
     latest = MIGRATION.parent / importer.latest_migration(FAMILY)
-    assert latest.name == "344_visa_types_law_rulings_2026_10_19.sql"
+    assert latest.name == "457_visa_types_d12_extension_2026_12_05.sql"
     assert importer.main(["--family", FAMILY, "--check", str(latest)]) == 0
     assert importer.main(["--check-latest"]) == 0
     assert sql.index("DO $guard$") < sql.index("INSERT INTO visa_types")
@@ -158,6 +159,19 @@ def test_generated_sql_and_cli_check() -> None:
         "cost_visa",
     ):
         assert f"{column} = EXCLUDED" not in sql
+
+
+@pytest.mark.parametrize(
+    ("stay_days", "verdict"),
+    [(180, OK), (181, OK_WITH_EXTENSION), (360, OK_WITH_EXTENSION), (361, STAY_TOO_LONG)],
+)
+def test_d12_extension_boundary(stay_days: int, verdict: str) -> None:
+    result = resolve(
+        "D",
+        {"activity": "pre_investment_surveys", "stay_days": stay_days},
+    )
+    assert result["code"] == "D12"
+    assert result["verdict"] == verdict
 
 
 @pytest.mark.parametrize(

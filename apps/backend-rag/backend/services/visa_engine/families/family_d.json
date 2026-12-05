@@ -131,7 +131,7 @@
         }
       ],
       "extendable": true,
-      "max_total_days": 180,
+      "max_total_days": 360,
       "price_keys": [
         {
           "category": "multiple_entry_visas",
@@ -200,7 +200,8 @@
     "Duration means days per entry; a visa valid for 1, 2 or 5 years does not permit an uninterrupted stay of that length. Initial options remain DAY, never YEAR.",
     "D1/D2/D3/D14/D17: 60 DAY initial stay, extendable up to 180 days. Owner ruling 2026-10-19, specifically for D1/D2 one-year visas: two extensions of 60 days per entry. The Law says several extensions; it is kept verbatim.",
     "D7: 30 DAY per entry, no extension or conversion. The page permits remuneration/facilities for the activity but forbids employment with Indonesian individuals or corporations; no blanket unpaid-only rule is invented.",
-    "D12: 180 DAY initial stay. The page says another 180 days in Jenis visa but 12 months or 2 years in Masa tinggal depending on visa duration; both passages stay quoted in the card. OWNER RULING 2026-10-19 (not verbatim Law): the maximum stay is 180 days per entry, with visa validity of 1 or 2 years; max_total_days is 180 (per entry) and max_total_months stays null. A request above 180 days per entry returns STAY_TOO_LONG.",
+    "D12: 180 DAY initial stay. The page says another 180 days in Jenis visa but 12 months or 2 years in Masa tinggal depending on visa duration; both passages stay quoted in the card. OWNER RULING 2026-10-19 (not verbatim Law; superseded 2026-12-05): the maximum stay is 180 days per entry, with visa validity of 1 or 2 years; max_total_days is 180 (per entry) and max_total_months stays null. A request above 180 days per entry returns STAY_TOO_LONG.",
+    "OWNER RULING 2026-12-05 (D12 duration, not verbatim Law): original stay is 180 days per entry and, once approved, one further 180-day extension makes max_total_days 360 consecutive days. The separate 1- or 2-year visa validity is not an uninterrupted-stay entitlement. A request above 360 days per entry returns STAY_TOO_LONG.",
     "D1/D2 have a nationality-dependent sponsor exception in the Law (sponsor_required.verbatim; the linked country list is a separate source). No country list or non-national-document sponsorship requirement is inferred. Other-document return-entry permission and tickets remain the checklist.",
     "D12 says no sponsor for application; D1/D2 say no sponsor except listed nationalities. All three extension instructions name a sponsor. The Law inconsistency is kept in the cards; the agency-sponsor ruling below makes it moot for the Guide.",
     "D4/D8 official pages contain Data Belum Tersedia. Their cards remain secondary, TO_VERIFY, with unknown permit, entry, sponsor, stay and sale fields; no Guide option reaches them.",

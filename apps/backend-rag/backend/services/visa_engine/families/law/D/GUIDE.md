@@ -21,9 +21,9 @@ Every path has two questions. D1/D2's **nationality sponsor exception** stays in
 | ---------------- | ---------------------- | ----------------------------------------------------------------- |
 | D1/D2/D3/D14/D17 | 60 DAY                 | Extendable up to 180 days.                                        |
 | D7               | 30 DAY                 | Not extendable; maximum 30 days.                                  |
-| D12              | 180 DAY                | Owner ruling: maximum 180 days per entry (`max_total_days: 180`). |
+| D12              | 180 DAY                | Once approved, one 180-day extension; maximum 360 consecutive days per entry (`max_total_days: 360`). |
 
-Duration is a positive whole number of **days per entry**. Initial options remain DAY. A visa valid for one, two or five years is not permission for an uninterrupted stay of that length, and those validity terms never become YEAR stay options. Up to the initial stay returns `OK`; within a known extension ceiling, `OK_WITH_EXTENSION` and `total_max_known: true`; above it, `STAY_TOO_LONG`.
+Duration is a positive whole number of **days per entry**. Initial options remain DAY. A visa valid for one, two or five years is not permission for an uninterrupted stay of that length, and those validity terms never become YEAR stay options. Up to the initial stay returns `OK`; within a known extension ceiling, `OK_WITH_EXTENSION` and `total_max_known: true`; above it, `STAY_TOO_LONG`. For D12, 181–360 days requires approval of its single extension; 361 days is too long.
 
 **Owner ruling, 2026-10-19 (not verbatim Law): D1 and D2 with one-year validity allow 60 days per entry, extended up to two times by 60 days per entry, 180 days total.** The official cards say `beberapa kali hingga maksimal 180 hari`; their text is untouched. This ruling's extension count is not silently extended to other validity terms or codes.
 

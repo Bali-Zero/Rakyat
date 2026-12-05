@@ -38,7 +38,7 @@ class VisaType(str, Enum):
     C22A = "C22A"  # Internship 60d
     # ── Multiple Entry (D-series) ────────────────────────────
     D2 = "D2"  # Multiple-entry business
-    D12 = "D12"  # Pre-investment multiple-entry (180d per stay, non-extendable)
+    D12 = "D12"  # Pre-investment multiple-entry (180d per stay; one 180d extension if approved)
     # ── KITAS (E-series) ─────────────────────────────────────
     E23 = "E23"  # Working KITAS
     E23_FREELANCE = "E23-FREELANCE"  # Impresariat KITAS (E23, 180 days, temporary RPTKA)
