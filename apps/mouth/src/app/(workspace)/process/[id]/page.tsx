@@ -59,6 +59,7 @@ import { RequiredDocumentsCard } from "./RequiredDocumentsCard";
 import { BeneficiaryDocuments } from "./BeneficiaryDocuments";
 import { FinalDeliveryCard } from "./FinalDeliveryCard";
 import { FilingCard } from "./FilingCard";
+import { StayCard } from "./StayCard";
 import { PracticeFactsStrip } from "./PracticeFactsStrip";
 import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
 import { PracticeGroupStrip } from "./PracticeGroupStrip";
@@ -1458,6 +1459,14 @@ function StaffProcessDetail({
             }}
           />
         )}
+
+      {caseId && getStatusColumn(practice.status) === "completed" && (
+        <StayCard
+          practiceId={caseId}
+          canEdit={practice.can_manage_delivery === true}
+          onChanged={() => void invalidateClient()}
+        />
+      )}
 
       {caseId && practice.can_link_beneficiary_document && (
         <BeneficiaryDocuments

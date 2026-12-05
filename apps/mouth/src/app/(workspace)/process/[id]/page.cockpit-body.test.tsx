@@ -77,6 +77,22 @@ vi.mock("./FilingCard", () => ({
   ),
 }));
 
+vi.mock("./StayCard", () => ({
+  StayCard: (props: {
+    practiceId: number;
+    canEdit: boolean;
+    onChanged: () => void;
+  }) => (
+    <button
+      type="button"
+      data-testid="stay-card"
+      data-practice={props.practiceId}
+      data-can-edit={String(props.canEdit)}
+      onClick={props.onChanged}
+    />
+  ),
+}));
+
 import CaseDetailPage from "./page";
 
 function practice(overrides: Partial<Practice> = {}): Practice {
@@ -831,6 +847,42 @@ describe("CaseDetailPage filing card", () => {
       await renderLook(practice({ status }), true);
       await screen.findByTestId("practice-client-card");
       expect(screen.queryByTestId("filing-card")).toBeNull();
+    },
+  );
+});
+
+describe("CaseDetailPage clock card", () => {
+  async function renderLook(served: Practice) {
+    vi.stubEnv("NEXT_PUBLIC_PROCESS_COCKPIT", "preview");
+    window.history.replaceState({}, "", "/process/42?cockpit=1");
+    mocks.request.mockResolvedValue({ data: served, sentSub: "42" });
+    render(<CaseDetailPage />);
+  }
+
+  it("draws the card on a completed practice with the delivery right and refreshes the client when it opens an extension", async () => {
+    await renderLook(practice({ status: "completed" }));
+    const card = await screen.findByTestId("stay-card");
+    expect(card.getAttribute("data-practice")).toBe("42");
+    expect(card.getAttribute("data-can-edit")).toBe("true");
+    mocks.invalidateClient.mockClear();
+    card.click();
+    expect(mocks.invalidateClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives no action to a caller who may not manage the delivery", async () => {
+    await renderLook(
+      practice({ status: "completed", can_manage_delivery: false }),
+    );
+    const card = await screen.findByTestId("stay-card");
+    expect(card.getAttribute("data-can-edit")).toBe("false");
+  });
+
+  it.each(["on_process", "waiting_documents", "inquiry", "sending_invoice"])(
+    "draws no card on a %s practice",
+    async (status) => {
+      await renderLook(practice({ status }));
+      await screen.findByTestId("practice-client-card");
+      expect(screen.queryByTestId("stay-card")).toBeNull();
     },
   );
 });
