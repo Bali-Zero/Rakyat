@@ -3668,10 +3668,130 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     );
   });
 
-  it("one invoice of the amount carries no line", async () => {
+  it("one invoice of the amount that nothing ties to its client carries the line too", async () => {
     await mount([exact(2), less(1)]);
     expect(heading("Same amount (1)")).not.toBeNull();
+    expect(within(opened()).getByTestId("cc-same-untold").textContent).toBe(
+      "Nothing on the transfer points to this client. Check the client before you confirm.",
+    );
+  });
+
+  it("one invoice of the amount the transfer ties to its client carries no line", async () => {
+    await mount([exact(2, "payer name ~ client (92%)"), less(1)]);
     expect(within(opened()).queryByTestId("cc-same-untold")).toBeNull();
+  });
+
+  const mountPaid = async (
+    rows: ReturnType<typeof candidate>[],
+    paid: ReturnType<typeof candidate>[],
+  ) => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        ...four()[2],
+        open_candidates: rows.length,
+        recorded_candidates: paid.length,
+      }),
+    ]);
+    api.getMatchCandidates.mockResolvedValue({
+      ...candidatesFor(3),
+      candidates: rows,
+      recorded_candidates: paid,
+    });
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    await within(opened()).findAllByTestId(/^cc-cand-/);
+  };
+
+  const PAID_UNTOLD =
+    "Nothing on the transfer points to this client. Check the client before you link.";
+
+  it("no open invoice of the amount: the one already marked paid that has it comes first, shown, with the doubt", async () => {
+    await mountPaid([less(1), less(2)], [less(41), exact(42)]);
+    expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice has this amount. One invoice already marked paid has it:",
+    );
+    expect(heading("Already marked paid")).not.toBeNull();
+    expect(within(opened()).getByTestId("cc-paid-untold").textContent).toBe(
+      PAID_UNTOLD,
+    );
+    // The line is followed only by what it counts: the paid invoice of another amount waits.
+    expect(shown()).toEqual([42, 1, 2]);
+    const more = within(opened()).getByTestId("cc-show-paid");
+    expect(more).toHaveTextContent(
+      "Show other invoices already marked paid (1)",
+    );
+    fireEvent.click(more);
+    expect(heading("Already marked paid, different amount")).not.toBeNull();
+    expect(shown()).toEqual([42, 1, 2, 41]);
+  });
+
+  it("several paid invoices of the amount that nothing ties carry the doubt in the plural", async () => {
+    await mountPaid([less(1)], [exact(41), exact(42)]);
+    expect(within(opened()).getByTestId("cc-paid-untold").textContent).toBe(
+      "Nothing on the transfer points to one of these clients. Check the client before you link.",
+    );
+    expect(shown()).toEqual([41, 42, 1]);
+  });
+
+  it("a paid invoice of the amount the transfer ties to its client leads, and the doubt stays away", async () => {
+    await mountPaid(
+      [less(1)],
+      [exact(41), exact(42, "payer name ~ client (92%)")],
+    );
+    expect(shown()).toEqual([42, 41, 1]);
+    expect(within(opened()).queryByTestId("cc-paid-untold")).toBeNull();
+  });
+
+  it("no open invoice at all: the line says what the paid group is, and the doubt is there", async () => {
+    await mountPaid([], [less(41), exact(42)]);
+    expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice has this amount. One invoice already marked paid has it:",
+    );
+    expect(within(opened()).getByTestId("cc-paid-untold").textContent).toBe(
+      PAID_UNTOLD,
+    );
+    expect(shown()).toEqual([42]);
+    expect(within(opened()).getByTestId("cc-show-paid")).toHaveTextContent(
+      "Show other invoices already marked paid (1)",
+    );
+  });
+
+  it("a full open list with none of the amount says so of its twenty, keeps the search, and the paid ones of the amount lead", async () => {
+    await mountPaid(
+      Array.from({ length: 20 }, (_, i) => less(i + 1)),
+      [exact(41), exact(42)],
+    );
+    const line = within(opened()).getByTestId("cc-no-same-amount");
+    expect(line.textContent).toBe(
+      "None of the 20 likeliest open invoices has this amount. Search by name for the others. 2 invoices already marked paid have it:",
+    );
+    const field = screen.getByRole("searchbox", {
+      name: "Search a client, a company or an invoice number",
+    });
+    fireEvent.click(within(line).getByTestId("cc-no-same-search"));
+    expect(field).toHaveFocus();
+    expect(shown().slice(0, 3)).toEqual([41, 42, 1]);
+  });
+
+  it("a paid list that arrived full counts the invoices of the amount as at least", async () => {
+    await mountPaid(
+      [less(1)],
+      [exact(41), ...Array.from({ length: 19 }, (_, i) => less(50 + i))],
+    );
+    expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice has this amount. At least one invoice already marked paid has it:",
+    );
+  });
+
+  it("paid invoices of other amounts stay behind their link", async () => {
+    await mountPaid([less(1)], [less(41)]);
+    expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice fits this amount.",
+    );
+    expect(within(opened()).getByTestId("cc-show-paid")).toHaveTextContent(
+      "Show invoices already marked paid (1)",
+    );
+    expect(shown()).toEqual([1]);
   });
 
   it("no invoice of the amount: one plain line, then five of the different amounts", async () => {
