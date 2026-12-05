@@ -1025,6 +1025,10 @@ describe("OutgoingsView", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
       const today = await screen.findByTestId("batch-b-today");
       expect(today.textContent).toMatch(/^2 PNBP justified together ·/);
+      // the two debits of the set, Rp 1.000.000 and Rp 2.000.000, in whole rupiah
+      expect(today.textContent?.replace(/\s+/g, " ")).toMatch(
+        /^2 PNBP justified together · Rp 3\.000\.000(?!\d)/,
+      );
       expect(today.textContent).not.toMatch(/today/i);
       const old = screen.getByTestId("batch-b-old");
       expect(within(old).getByRole("button", { name: "Undo" })).toBeTruthy();
@@ -1045,5 +1049,53 @@ describe("OutgoingsView", () => {
         expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-old"),
       );
     });
+  });
+});
+
+describe("OutgoingsView: totals are written in whole rupiah", () => {
+  // "Rp 24M" is 24 million in English and 24 miliar in Indonesian: she reads the second.
+  const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const SHORTENED = /Rp ?[\d.,]+ ?(K|M|B|T|jt|rb)\b/;
+
+  it("each kind chip says its count and its total in full", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const group = screen.getByRole("group", { name: "Filter by kind" });
+    expect(within(group).getAllByRole("button").map(text)).toEqual([
+      "All · 3 · Rp 17.002.500",
+      "Transfer · 1 · Rp 12.000.000",
+      "PNBP · 1 · Rp 5.000.000",
+      "Transfer fee · 1 · Rp 2.500",
+    ]);
+    expect(text(screen.getByTestId("outgoings"))).not.toMatch(SHORTENED);
+  });
+
+  it("the Justified tab says its total in full", async () => {
+    api.getOutgoings.mockImplementation(async (opts) =>
+      opts?.state === "justified" ? JUSTIFIED : DATA,
+    );
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
+    expect(await screen.findByText(/^3 justified ·/)).toHaveTextContent(
+      /^3 justified · Rp 1\.302\.500$/,
+    );
+    expect(text(screen.getByTestId("outgoings"))).not.toMatch(SHORTENED);
+  });
+
+  it("a total of billions is written in full too", async () => {
+    api.getOutgoings.mockResolvedValue({
+      ...DATA,
+      total_idr: 24000000000,
+      by_kind: [{ kind: "government_fee", label: "PNBP", n: 1, total_idr: 24000000 }],
+    });
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const group = screen.getByRole("group", { name: "Filter by kind" });
+    expect(within(group).getAllByRole("button").map(text)).toEqual([
+      "All · 3 · Rp 24.000.000.000",
+      "PNBP · 1 · Rp 24.000.000",
+    ]);
   });
 });

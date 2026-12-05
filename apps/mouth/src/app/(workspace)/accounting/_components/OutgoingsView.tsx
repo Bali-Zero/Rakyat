@@ -130,7 +130,8 @@ function KindButton({
           : "border-[var(--bz-border)] text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
       }`}
     >
-      {label} · {n} · <Money compact value={total} />
+      {/* In whole rupiah: "Rp 24M" is 24 million in English and 24 miliar in Indonesian. */}
+      {label} · {n} · <Money value={total} />
     </button>
   );
 }
@@ -524,7 +525,7 @@ export function OutgoingsView() {
           {tab === "justified" && (
             <p className="text-sm text-[var(--bz-text-2)]">
               {data.n_justified} justified ·{" "}
-              <Money compact value={data.justified_total_idr} />
+              <Money value={data.justified_total_idr} />
             </p>
           )}
           {tab === "justified" &&
@@ -536,7 +537,7 @@ export function OutgoingsView() {
               >
                 <span>
                   {b.n} PNBP justified together ·{" "}
-                  <Money compact value={b.total} />
+                  <Money value={b.total} />
                 </span>
                 {b.n === b.activeCount || (!period && b.activeCount == null) ? (
                   <button
