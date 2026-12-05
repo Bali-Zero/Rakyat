@@ -189,9 +189,14 @@ BOTH_BANKS = [
         ("X TRF FR LUMO NIVARI 12345678", ""),
         ("PRMA CR Transf note INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K012345678901 /PURP", ""),
         ("Bunga note INCOMING SWIFT 2026111300000017 LUMO NIVARI /ROC/x", ""),
+        # A channel the list misses names no payer either; its light: FIELDS_ELSEWHERE below.
+        ("DEMOCHANNEL TRF FR ANA SARI 12345678 note LUMO NIVARI", ""),
         # A line with the CIMB mark that does not open with the envelope never reads the CIMB words:
         # its own bank's field names the payer, or nothing does.
-        ("ATM Prima TRF FR ANA SARI 99999999 BANK PERMATA note BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"),
+        (
+            "ATM Prima TRF FR ANA SARI 99999999 BANK PERMATA note BFS FR DEMOIDJA UN LUMO NIVARI",
+            "ANA SARI",
+        ),
         ("note X TRF FR LUMO NIVARI 12345678 BFS FR DEMOIDJA UN ANA SARI", ""),
         # CIMB: only the bank's own field at the end of the line, never a note that imitates it
         (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
@@ -236,6 +241,56 @@ BOTH_BANKS = [
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
     assert extract_payer_name(line) == expected
+
+
+# A field typed where no bank writes it: a channel the list misses, a bare opening, a note later on
+# the line. main read a payer from each; this head reads none, and the line's words never reach the
+# whole-line score, so neither the field's name nor the client the note names is suggested.
+FIELDS_ELSEWHERE = [
+    "DEMOCHANNEL TRF FR ANA SARI 12345678 note LUMO NIVARI",
+    "Demo Bank Channel TRF FR ANA SARI 12345678 note LUMO NIVARI",
+    "TRF FR ANA SARI 12345678 note LUMO NIVARI",
+    "DEMOCHANNEL INCOMING SKN NISPIDJA/AP. 1/ANA SARI K012345678901 note LUMO NIVARI",
+    "DEMOCHANNEL INCOMING SWIFT 2026111300000017 ANA SARI / note LUMO NIVARI",
+    "API TRF FR 800000000017 note TRF FR LUMO NIVARI 12345678",
+    "ATMB trf note ATM Prima TRF FR LUMO NIVARI 12345678",
+    "PRMA CR Transf note INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K012345678901 /PURP",
+    "Bunga note INCOMING SWIFT 2026111300000017 LUMO NIVARI /ROC/x",
+]
+
+
+@pytest.mark.parametrize("line", FIELDS_ELSEWHERE)
+def test_a_field_typed_where_no_bank_writes_it_suggests_no_one(line: str) -> None:
+    assert payer_and_raw_length(line) == ("", 0)
+    assert _name_score(line, "Lumo Nivari") == _name_score(line, "Ana Sari") == 0.0
+    for invoices in ([_inv(2, "Lumo Nivari")], [_inv(1, "Ana Sari"), _inv(2, "Lumo Nivari")]):
+        light = classify_transfer(
+            transfer_amount_idr=5_000_000,
+            transfer_date=DAY,
+            payer_memo=line,
+            open_invoices=invoices,
+            recorded_invoices=[],
+        )
+        assert (light.light, light.suggestion) == (YELLOW, None)
+
+
+# A field at its bank's opening that names no one (a number in place of the name): the line is
+# scored as a whole, as on main (ledger row L2-b).
+@pytest.mark.parametrize(
+    "line",
+    [
+        "API TRF FR 800000000017 note LUMO NIVARI",
+        " atm prima TRF FR 12345678 note LUMO NIVARI",
+        "AtmBersama  TRF FR 9999999999999999 BRI note LUMO NIVARI",
+        "OCTO Mobile TRF FR 999999999999 note LUMO NIVARI",
+        "Biz Channel TRF FR 9999999999999999 note LUMO NIVARI",
+        " INCOMING SKN NISPIDJA/AP. 1/ note LUMO NIVARI",
+        "INCOMING SWIFT 2026111300000017 / note LUMO NIVARI",
+    ],
+)
+def test_a_field_at_its_banks_opening_leaves_the_line_to_the_whole_line_score(line: str) -> None:
+    assert payer_and_raw_length(line) == ("", 0)
+    assert _name_score(line, "Lumo Nivari") == fuzz.token_set_ratio(line.lower(), "lumo nivari")
 
 
 def test_a_bank_code_inside_a_note_or_another_shape_is_not_a_bank_mandiri_payer() -> None:

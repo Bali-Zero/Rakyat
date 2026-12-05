@@ -297,11 +297,27 @@ _PAYER_PATTERNS = (
     re.compile(r"^\s*INCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
     re.compile(r"^\s*INCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
 )
+# Where those banks write their field: "TRF FR" right after one of the channels, SKN and SWIFT at
+# the line's opening. The same words anywhere else are a field the patterns do not read: a note
+# that types it, or a channel the list misses (main read both). Either way the line names nobody,
+# and its words never reach the whole-line score (_name_score): a payer the patterns refuse cannot
+# hand the line to the client its note names.
+_FIELD_WORDS = re.compile(r"\b(?:TRF FR|INCOMING SKN|INCOMING SWIFT)\s")
+_FIELD_OPENING = re.compile(
+    r"^\s*(?:" + _TRF_FR_CHANNELS + r"\s+(?=TRF FR\s)|(?=INCOMING SKN\s|INCOMING SWIFT\s))"
+)
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Limit bank-pattern backtracking for inbox display and payer history.
 PAYER_LINE_CHARS = 256
 # Score of a payer whose every word matches a client word, with at least two matched.
 _FULL_NAME_SCORE = 97.0
+
+
+def _types_a_field_elsewhere(text: str) -> bool:
+    """True when the line holds the words of a field anywhere but where its bank writes them."""
+    opening = _FIELD_OPENING.match(text)
+    at = opening.end() if opening else -1
+    return any(found.start() != at for found in _FIELD_WORDS.finditer(text))
 
 
 def _cimb_field(text: str) -> re.Match[str] | None:
@@ -518,6 +534,9 @@ def _name_score(payer_memo: str, client_name: str) -> float:
     if not payer:
         if _ENVELOPE_LINE.match(payer_memo):
             # An envelope line names its payer in its own field or names nobody: the rest is a note.
+            return 0.0
+        if _types_a_field_elsewhere(payer_memo):
+            # A field typed where no bank writes it names nobody, and the rest is no evidence.
             return 0.0
         # token_set_ratio is robust to word order / extra tokens in bank memos.
         return float(fuzz.token_set_ratio(payer_memo.lower(), client_name.lower()))
