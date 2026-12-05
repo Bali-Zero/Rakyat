@@ -3706,7 +3706,7 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     expect(heading("Same amount (2)")).not.toBeNull();
     expect(shown()).toEqual([2, 3, 1]);
     expect(within(opened()).getByTestId("cc-reasons-2")).toHaveTextContent(
-      "Rp 10.000 less: the client kept the 2% tax (PPh 23)",
+      "Same amount less the tax the client keeps (PPh)",
     );
     expect(within(opened()).getByTestId("cc-reasons-3")).toHaveTextContent(
       "Rp 2.900 less: a small difference",

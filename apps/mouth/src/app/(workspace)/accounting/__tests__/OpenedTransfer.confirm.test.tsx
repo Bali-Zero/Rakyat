@@ -268,6 +268,24 @@ describe("Inline difference choice", () => {
     });
   });
 
+  it("the tax reason says the transfer's own difference, the one recorded as withheld tax", () => {
+    render2(3_920_000, {
+      invoice_amount_idr: 4_000_500,
+      balance_idr: 4_000_500,
+      likely_withheld: true,
+      amount_delta_idr: -80_500,
+      reasons: ["matches amount net of PPh23 (withheld ~80,010 IDR)"],
+    });
+    expect(screen.getByTestId("cc-opened")).toHaveTextContent(
+      "Rp 80.500 less: the tax the client keeps (PPh)",
+    );
+    expect(screen.getByTestId("cc-opened")).toHaveTextContent(
+      "Withheld tax: Rp 80.500",
+    );
+    expect(screen.getByTestId("cc-opened")).not.toHaveTextContent("80.010");
+    expect(screen.getByTestId("cc-opened")).not.toHaveTextContent("2%");
+  });
+
   it("an 8-day-old transfer asks about emails, defaults to No, and sends historical", async () => {
     render2(INVOICE, {}, "2026-01-09");
     const question = screen.getByRole("group", {

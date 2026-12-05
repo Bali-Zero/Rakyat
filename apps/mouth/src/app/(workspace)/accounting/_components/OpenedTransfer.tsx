@@ -100,7 +100,7 @@ function SuggestedInvoice({ pick }: { pick: CandidatePick }) {
         </p>
         <p className="text-sm text-[var(--cc-tx-2)]">
           {[
-            ...c.reasons.map(plainTransferReason),
+            ...c.reasons.map((reason) => plainTransferReason(reason, c)),
             pick.group === "recorded" && "Already marked paid",
           ]
             .filter(Boolean)
@@ -211,7 +211,9 @@ function CandidateGroup({
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
                     className="col-start-2 text-xs text-[var(--cc-tx-2)]"
                   >
-                    {candidate.reasons.map(plainTransferReason).join(" · ")}
+                    {candidate.reasons
+                      .map((reason) => plainTransferReason(reason, candidate))
+                      .join(" · ")}
                   </span>
                 )}
                 {(identity.date ||
