@@ -10,6 +10,7 @@ import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
 import { dismissUndoToasts } from "./useUndoToast";
 import { ccFull } from "./ccFormat";
+import { useDialogFocus } from "./useDialogFocus";
 import {
   accountingMessage,
   CASH_EMAIL_NOTE,
@@ -31,6 +32,8 @@ export function CashReceiptForm({
   const companies = useCompanies();
   const companyQuestionId = useId();
   const amountHelpId = useId();
+  const chosenTextId = useId();
+  const confirmTextId = useId();
   const { success, error } = useToast();
   const [company, setCompany] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -46,6 +49,23 @@ export function CashReceiptForm({
   // The step between "Record cash receipt" and the write: nothing is sent before "Record cash".
   const [confirming, setConfirming] = useState(false);
   const [searchStatus, setSearchStatus] = useState("");
+  // The control she presses to choose, or to change her choice, leaves the page as she presses
+  // it. The focus goes on to what took its place, so a keyboard and a screen reader stay with her.
+  const chosenRef = useRef<HTMLDivElement>(null);
+  const firstResultRef = useRef<HTMLButtonElement>(null);
+  const amountHelpRef = useRef<HTMLDivElement>(null);
+  const follow = useRef<"chosen" | "results" | null>(null);
+  useEffect(() => {
+    const to = follow.current;
+    follow.current = null;
+    if (to === "chosen") {
+      chosenRef.current?.focus();
+      // on a phone the amount can sit at the very edge of the screen
+      amountHelpRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+    if (to === "results") firstResultRef.current?.focus();
+  }, [invoice]);
+  const dialogRef = useDialogFocus(confirming && !!invoice);
   const canRecord =
     !!invoice &&
     /^\d+$/.test(amount) &&
@@ -72,6 +92,7 @@ export function CashReceiptForm({
   useEffect(() => {
     const token = ++search.current;
     setInvoice(null);
+    setConfirming(false);
     setItems([]);
     setSearchStatus("");
     if (!company || !q.trim()) return;
@@ -164,12 +185,14 @@ export function CashReceiptForm({
           {/* Once she has chosen, the results give way: what she fills in next is right here,
               not under thirty rows. "Change invoice" brings them back. */}
           {!invoice &&
-            items.map((i) => (
+            items.map((i, index) => (
               <button
                 className="block w-full rounded border p-2 text-left"
                 key={i.invoice_id}
+                ref={index === 0 ? firstResultRef : undefined}
                 onClick={() => {
                   newRequest();
+                  follow.current = "chosen";
                   setInvoice(i);
                   setAmount(String(Number(i.outstanding_idr)));
                 }}
@@ -182,9 +205,13 @@ export function CashReceiptForm({
             <>
               <div
                 data-testid="cc-cash-chosen"
+                ref={chosenRef}
+                tabIndex={-1}
+                role="group"
+                aria-labelledby={chosenTextId}
                 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded border-2 border-[var(--bz-accent)] p-2"
               >
-                <p className="min-w-0 [overflow-wrap:anywhere]">
+                <p id={chosenTextId} className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-semibold">{invoice.invoice_number}</span>
                   {" · "}
                   {invoice.client_name} · {invoice.service_name} · Outstanding{" "}
@@ -194,7 +221,12 @@ export function CashReceiptForm({
                   type="button"
                   data-testid="cc-cash-change-invoice"
                   className="py-1 text-sm underline underline-offset-4"
-                  onClick={() => setInvoice(null)}
+                  onClick={() => {
+                    follow.current = "results";
+                    // a confirmation is asked for one choice, never left waiting for the next
+                    setConfirming(false);
+                    setInvoice(null);
+                  }}
                 >
                   Change invoice
                 </button>
@@ -212,7 +244,12 @@ export function CashReceiptForm({
                   }}
                 />
               </label>
-              <div id={amountHelpId} aria-live="polite" className="text-sm">
+              <div
+                id={amountHelpId}
+                ref={amountHelpRef}
+                aria-live="polite"
+                className="text-sm"
+              >
                 {wholeAmount && (
                   <p data-testid="cc-cash-amount-read" className="font-semibold">
                     {formatIDR(Number(amount))}
@@ -276,11 +313,18 @@ export function CashReceiptForm({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div
             role="dialog"
+            aria-modal="true"
             aria-label="Confirm cash receipt"
+            aria-describedby={confirmTextId}
+            ref={dialogRef}
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !saving) setConfirming(false);
+            }}
             className="w-full max-w-md rounded-xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-6 shadow-xl"
           >
             <h3 className="text-lg font-semibold">Record this cash?</h3>
-            <p className="mt-4 text-sm">
+            <p id={confirmTextId} className="mt-4 text-sm">
               {formatIDR(Number(amount))} received in cash from{" "}
               {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
               {ccFull(date)}.
