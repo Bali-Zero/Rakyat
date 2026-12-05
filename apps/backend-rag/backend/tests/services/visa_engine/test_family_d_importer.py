@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from backend.services.visa_engine.families import importer
-from backend.services.visa_engine.families.guide import OK, OK_WITH_EXTENSION, STAY_TOO_LONG, resolve
+from backend.services.visa_engine.families.guide import (
+    OK,
+    OK_WITH_EXTENSION,
+    STAY_TOO_LONG,
+    resolve,
+)
 from backend.tests.services.visa_engine.law_history import pre_ruling_card
 
 FAMILY = "D"
