@@ -12,9 +12,9 @@ pending with no file, ``Q`` is another open member of the case for the same clie
 link from a group holding ``Q``'s type to a group holding ``P``'s type needs ``r``'s document type.
 Several candidates are ranked: ``Q`` opened ``P`` through such a link (0), ``Q`` is of the same person
 as ``P`` (1), ``Q`` is of the client in person (2), any other member (3). The best rank wins only if
-no other candidate shares it; a tie leaves the slot waiting for nobody. The choice is made over the
-whole case and only then is the chosen practice hidden from a caller who may not see it: the
-answer never depends on who asks, only whether it is shown.
+no other candidate shares it; a tie leaves the slot waiting for nobody. As for a reuse proposal
+(D4a), a practice the caller may not see is not a candidate and changes nothing: the choice is
+made among the others.
 """
 
 from itertools import groupby
@@ -33,8 +33,8 @@ async def waits_for_practice(
     None when the practice does not exist; ``available`` false (and no slot) when it is closed or in
     no case. ``owners`` are the caller's assignees (``process_assignees``; None sees everything).
     Each slot names the practice it waits for, its service, its status and its person
-    (``from_person`` is the client's or the family member's name, null when blank;
-    ``from_is_client`` is true for the client in person)."""
+    (``from_person`` is the client's or the family member's name, null when blank or when the family
+    member row is of another client; ``from_is_client`` is true for the client in person)."""
     practice = await conn.fetchrow(
         """SELECT p.status, m.case_id FROM practices p
            LEFT JOIN practice_case_members m ON m.practice_id = p.id WHERE p.id = $1""",
@@ -75,6 +75,7 @@ async def waits_for_practice(
         LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
         LEFT JOIN clients c ON c.id = q.client_id
         LEFT JOIN client_family_members fm ON fm.id = q.family_member_id
+                                         AND fm.client_id = q.client_id
         WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
           AND EXISTS (
               SELECT 1 FROM service_links l
@@ -90,12 +91,11 @@ async def waits_for_practice(
     )
     slots = []
     for _, group in groupby(rows, key=lambda row: row["slot_id"]):
-        candidates = [row for row in group if not _is_closed(row["from_status"])]
+        candidates = [row for row in group if row["visible"] and not _is_closed(row["from_status"])]
         if not candidates:
             continue
         winner = candidates[0]
         if len(candidates) > 1 and candidates[1]["rank"] == winner["rank"]:
             continue
-        if winner["visible"]:
-            slots.append({k: v for k, v in dict(winner).items() if k not in ("rank", "visible")})
+        slots.append({k: v for k, v in dict(winner).items() if k not in ("rank", "visible")})
     return {"available": True, "slots": slots}

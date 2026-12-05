@@ -11,7 +11,15 @@ from __future__ import annotations
 import pytest
 
 from backend.app.routers import portal
-from backend.tests.db.test_waits_for_pg import SPONSOR, STAY, WHO, practice, slot, world
+from backend.tests.db.test_waits_for_pg import (
+    SPONSOR,
+    STAY,
+    WHO,
+    practice,
+    slot,
+    stranger_member,
+    world,
+)
 
 PORTAL_DDL = """
 ALTER TABLE practices ADD COLUMN practice_type_code text;
@@ -113,3 +121,18 @@ async def test_a_completed_holder_gives_the_paper_back_to_the_list_unmarked(db_t
     w = await _world(db_tx)
     await db_tx.execute("UPDATE practices SET status = 'completed' WHERE id = $1", w["holder"])
     assert "comes_from" not in (await _portal(db_tx, w["client"]))[w["slot"]]
+
+
+@pytest.mark.asyncio
+async def test_a_family_member_of_another_client_is_not_named(db_tx):
+    w = await _world(db_tx)
+    await db_tx.execute(
+        "UPDATE practices SET family_member_id = $1 WHERE id = $2",
+        await stranger_member(db_tx),
+        w["holder"],
+    )
+    assert (await _portal(db_tx, w["client"]))[w["slot"]]["comes_from"] == {
+        "service": "Zz Holder Permit",
+        "person": None,
+        "is_client": False,
+    }

@@ -2,7 +2,8 @@
 
 ``turn_of`` is a pure function. ``practice_summary`` reads at most two statements, both read-only
 and both filtered on the practice id only, and never selects ``practice_status_log.changed_by``
-(it holds addresses). The answer carries no name, address, note, amount or document label.
+(it holds addresses). The answer carries no person's name, address, note, amount or document
+label; the turn may name the service a slot waits for (D4d).
 ``facts`` is the verified law card of the visa the practice type is linked to, and nothing else
 of that card (``visa_facts``), plus the house's English reading of what its holder may and may not
 do, when the text stored on the visa row is bound to the card that row holds. The first statement
@@ -14,6 +15,10 @@ check, not the client's to send. The caller reads those proposals with
 ``reuse_proposals_for_practice`` in its own scope and passes their slot ids: the summary stays two
 statements filtered on the practice id, and the proposals need the caller's assignees (a source the
 caller may not see is not a source).
+
+A slot that waits for another practice of its case (D4d) is neither the client's to send nor ours to
+prepare. The caller reads the waits with ``waits_for_practice`` in its own scope and passes them;
+only then does the counts statement change, and the turn says what the slots wait for.
 """
 
 from __future__ import annotations

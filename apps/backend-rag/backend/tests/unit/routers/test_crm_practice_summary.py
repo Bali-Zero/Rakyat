@@ -152,10 +152,13 @@ def test_waits_use_the_same_owners_and_reach_the_summary(world, monkeypatch):
     monkeypatch.setattr(module, "process_assignees", AsyncMock(return_value=owners))
     waits = AsyncMock(
         return_value={
-            "slots": [{"slot_id": 12, "from_practice_id": 21, "from_service": "Zz Service"}]
+            "slots": [
+                {"slot_id": 12, "from_practice_id": 21, "from_service": "Zz Service"},
+                {"slot_id": 31, "from_practice_id": 22, "from_service": None},
+            ]
         }
     )
     monkeypatch.setattr(module, "waits_for_practice", waits)
     assert client.get("/api/crm/practices/7/summary").status_code == 200
     assert waits.await_args.args[1:] == (7, owners)
-    assert summary.await_args.kwargs["waiting"] == {12: (21, "Zz Service")}
+    assert summary.await_args.kwargs["waiting"] == {12: (21, "Zz Service"), 31: (22, None)}

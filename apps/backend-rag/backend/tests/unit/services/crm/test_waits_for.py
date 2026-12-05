@@ -23,12 +23,16 @@ def candidate(practice, rank, visible=True, status="inquiry"):
 
 
 @pytest.mark.asyncio
-async def test_selection_is_before_visibility_and_ties_do_not_guess():
+async def test_a_hidden_practice_is_no_candidate_and_ties_do_not_guess():
     conn = AsyncMock()
     conn.fetchrow.return_value = {"status": "inquiry", "case_id": 1}
     conn.fetch.return_value = [candidate(2, 1, False), candidate(3, 2)]
-    assert (await waits_for_practice(conn, 1, ["zz.staff@example.test"]))["slots"] == []
+    slots = (await waits_for_practice(conn, 1, ["zz.staff@example.test"]))["slots"]
+    assert [slot["from_practice_id"] for slot in slots] == [3]
     assert conn.fetch.await_args.args[1:] == (1, ["zz.staff@example.test"])
+    conn.fetch.return_value = [candidate(2, 1), candidate(3, 1, False)]
+    slots = (await waits_for_practice(conn, 1, ["zz.staff@example.test"]))["slots"]
+    assert [slot["from_practice_id"] for slot in slots] == [2]
     conn.fetch.return_value = [candidate(2, 1), candidate(3, 1), candidate(4, 2)]
     assert (await waits_for_practice(conn, 1, None))["slots"] == []
     conn.fetch.return_value = [candidate(2, 0, status="completed"), candidate(3, 1)]

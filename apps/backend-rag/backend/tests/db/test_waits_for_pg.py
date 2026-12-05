@@ -362,23 +362,81 @@ async def test_a_tie_at_the_best_rank_waits_for_nobody_even_with_a_unique_worse_
     assert await waits(db_tx, w["dependent"]) == []
 
 
+async def join_case(conn, w, *practices) -> None:
+    for p in practices:
+        await conn.execute(
+            "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
+            w["case"],
+            p,
+            WHO,
+        )
+
+
 @pytest.mark.asyncio
-async def test_the_chosen_practice_is_hidden_and_no_visible_worse_one_takes_its_place(db_tx):
+async def test_a_tie_of_two_open_candidates_waits_for_nobody(db_tx):
+    w = await world(db_tx)
+    await join_case(db_tx, w, await practice(db_tx, w, w["holder_t"]))
+    assert await waits(db_tx, w["dependent"]) == []
+
+
+@pytest.mark.asyncio
+async def test_a_practice_the_caller_may_not_see_is_no_candidate(db_tx):
     w = await world(db_tx)
     await db_tx.execute("UPDATE practices SET assigned_to = $1 WHERE id = $2", OTHER, w["holder"])
     spouse = await practice(db_tx, w, w["holder_t"], person=w["spouse"])
-    await db_tx.execute(
-        "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
-        w["case"],
-        spouse,
-        WHO,
-    )
-    assert await waits(db_tx, w["dependent"], [WHO]) == []
+    await join_case(db_tx, w, spouse)
+    assert [s["from_practice_id"] for s in await waits(db_tx, w["dependent"], [WHO])] == [spouse]
     assert [s["from_practice_id"] for s in await waits(db_tx, w["dependent"], [OTHER])] == [
         w["holder"]
     ]
     assert [s["from_practice_id"] for s in await waits(db_tx, w["dependent"])] == [w["holder"]]
     assert await waits(db_tx, w["dependent"], []) == []
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_practice_of_the_same_rank_makes_no_tie(db_tx):
+    w = await world(db_tx)
+    await join_case(db_tx, w, await practice(db_tx, w, w["holder_t"], who=OTHER))
+    assert [s["from_practice_id"] for s in await waits(db_tx, w["dependent"], [WHO])] == [
+        w["holder"]
+    ]
+    assert await waits(db_tx, w["dependent"]) == []
+
+
+@pytest.mark.asyncio
+async def test_a_practice_is_never_its_own_source(db_tx):
+    w = await world(db_tx)
+    await db_tx.execute(
+        "INSERT INTO service_group_members (group_key, practice_type_id) VALUES ('zz_holder', $1)",
+        w["dependent_t"],
+    )
+    assert [s["from_practice_id"] for s in await waits(db_tx, w["dependent"])] == [w["holder"]]
+
+
+async def stranger_member(conn) -> int:
+    """A family member row of another client."""
+    other = await conn.fetchval("INSERT INTO clients (full_name) VALUES ('Zz Else') RETURNING id")
+    return await conn.fetchval(
+        "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, 'Zz Stranger')"
+        " RETURNING id",
+        other,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_family_member_of_another_client_lends_no_name(db_tx):
+    w = await world(db_tx)
+    await db_tx.execute(
+        "UPDATE practices SET family_member_id = $1 WHERE id = $2",
+        await stranger_member(db_tx),
+        w["holder"],
+    )
+    [got] = await waits(db_tx, w["dependent"])
+    assert (got["from_practice_id"], got["from_person"], got["from_is_client"]) == (
+        w["holder"],
+        None,
+        False,
+    )
 
 
 @pytest.mark.asyncio
