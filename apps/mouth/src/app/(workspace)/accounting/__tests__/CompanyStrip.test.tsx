@@ -112,6 +112,36 @@ describe("CompanyStrip All card", () => {
     draw(state(row({ to_reconcile: 0 })));
     expect(count("all")).toHaveTextContent(/^All done$/);
   });
+
+  it("claims no zero when no company has a statement", () => {
+    const none = state(
+      row({ to_reconcile: 0, data_through: null }),
+      row({ key: "dua", to_reconcile: 0, data_through: null }),
+    );
+    const { unmount } = draw(none, {}, OCTOBER_PERIOD);
+    expect(count("all")).toBeNull();
+    expect(card("all")).toHaveTextContent("2 bank accounts");
+    unmount();
+    draw(none);
+    expect(count("all")).toBeNull();
+  });
+
+  it("says its zero as soon as one company has a statement", () => {
+    const one = state(
+      row({ to_reconcile: 0 }),
+      row({ key: "dua", to_reconcile: 0, data_through: null }),
+    );
+    const { unmount } = draw(one, {}, OCTOBER_PERIOD);
+    expect(count("all")).toHaveTextContent(/^Nothing to do in this period$/);
+    unmount();
+    draw(one);
+    expect(count("all")).toHaveTextContent(/^All done$/);
+  });
+
+  it("shows the sum when transfers wait and no company has a statement", () => {
+    draw(state(row({ data_through: null })), {}, OCTOBER_PERIOD);
+    expect(count("all")).toHaveTextContent(/^13 to do$/);
+  });
 });
 
 describe("CompanyStrip pick", () => {

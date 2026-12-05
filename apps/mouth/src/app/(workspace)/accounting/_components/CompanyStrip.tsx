@@ -197,7 +197,13 @@ export function CompanyStrip({
           selected={selected === null}
           disabled={locked}
           title="All companies"
-          count={count && !namesOnly ? todo(waiting, period) : null}
+          count={
+            count &&
+            !namesOnly &&
+            (waiting > 0 || companies.rows.some((r) => r.data_through !== null))
+              ? todo(waiting, period)
+              : null
+          }
           countTestId="cc-company-count-all"
           coverage={
             namesOnly ? undefined : `${companies.rows.length} bank accounts`
