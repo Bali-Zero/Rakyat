@@ -1,6 +1,6 @@
 """Migration 456: three manual bonuses paid outside the system move to November and are recorded as paid.
 
-Same real schema and pools as test_hr_bonus_payroll_locks (068 triggers, migrations 357, 383-399). Synthetic
+Same real schema and pools as test_hr_bonus_payroll_locks (068 triggers, migrations 354, 357, 383-399, 450, 453). Synthetic
 data only: ids, employees and amounts are the production measurement of 2026-12-05, names are fakes.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 
-from backend.db.migration_base import split_migration_sql
+from backend.db.migration_base import extract_dependencies, split_migration_sql
 from backend.tests.migrations.test_close_pre_november_bonuses_400_pg import _hold, _row_held
 from backend.tests.migrations.test_hr_bonus_payroll_locks import (  # noqa: F401
     Env,
@@ -195,6 +195,9 @@ CASES = {
         c, "UPDATE hr_bonus_ledger SET deferred_from = '2026-11-01' WHERE id = 899"
     ),
     "with_notes": lambda c: _set(c, "UPDATE hr_bonus_ledger SET notes = 'x' WHERE id = 897"),
+    "editorial_source": lambda c: _set(
+        c, "UPDATE hr_bonus_ledger SET source = 'editorial' WHERE id = 897"
+    ),
     "awarded_another_day": lambda c: _set(
         c, "UPDATE hr_bonus_ledger SET awarded_at = '2026-12-05 04:00+00' WHERE id = 898"
     ),
@@ -208,7 +211,9 @@ CASES = {
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", [*CASES, "missing_row", "period_not_paid", "period_wrong_month"])
+@pytest.mark.parametrize(
+    "case", [*CASES, "missing_row", "period_not_paid", "period_wrong_month", "period_wrong_year"]
+)
 async def test_a_differing_fact_is_a_notice_and_changes_nothing(env: Env, case: str):  # noqa: F811
     kw: dict = {}
     if case in CASES:
@@ -217,6 +222,8 @@ async def test_a_differing_fact_is_a_notice_and_changes_nothing(env: Env, case: 
         kw["rows"] = ROWS[:2]
     elif case == "period_not_paid":
         kw["period"] = (11, 2026, "approved")
+    elif case == "period_wrong_year":
+        kw["period"] = (11, 2025, "paid")
     else:
         kw["period"] = (10, 2026, "paid")
     await seed(env.pool, **kw)
@@ -271,3 +278,58 @@ async def test_rollback_restores_the_rows_exactly_and_refuses_a_closed_december(
     with pytest.raises(asyncpg.exceptions.RaiseError, match="closed December 2026"):
         await env.pool.execute(ROLLBACK)
     assert {r["status"] for r in await rows(env.pool)} == {"paid"}
+
+
+@pytest.mark.asyncio
+async def test_a_held_period_row_refuses_at_once_and_changes_nothing(env: Env):  # noqa: F811
+    await seed(env.pool)
+    before = await rows(env.pool)
+    conn = await env.pool.acquire()
+    tx = conn.transaction()
+    await tx.start()
+    try:
+        await conn.fetchval("SELECT id FROM hr_payroll_periods WHERE id = 44 FOR UPDATE")
+        with pytest.raises(asyncpg.exceptions.LockNotAvailableError):
+            await asyncio.wait_for(forward(env.pool), 5)
+    finally:
+        await tx.rollback()
+        await env.pool.release(conn)
+    assert await rows(env.pool) == before
+
+
+@pytest.mark.asyncio
+async def test_writers_adding_to_either_bonus_month_do_not_block_it(env: Env):  # noqa: F811
+    """Adders hold the bonus month SHARED: this migration is one of them, so it goes through."""
+    await seed(env.pool)
+    async with _hold(env.pool, "hr_bonus_month:2026-11", exclusive=False):
+        async with _hold(env.pool, "hr_bonus_month:2026-12", exclusive=False):
+            notices = await asyncio.wait_for(forward(env.pool), 5)
+    assert any("3 rows moved" in n for n in notices), notices
+
+
+@pytest.mark.asyncio
+async def test_rollback_restores_only_rows_still_as_the_forward_left_them(env: Env):  # noqa: F811
+    await seed(env.pool)
+    await forward(env.pool)
+    await env.pool.execute("UPDATE hr_bonus_ledger SET notes = 'an HR note' WHERE id = 898")
+    await env.pool.execute(
+        "UPDATE hr_bonus_ledger SET awarded_at = '2026-11-29 04:00+00' WHERE id = 899"
+    )
+    await env.pool.execute(ROLLBACK)
+    got = {r["id"]: (r["status"], r["payroll_period_id"]) for r in await rows(env.pool)}
+    assert got == {897: ("approved", None), 898: ("paid", 44), 899: ("paid", 44)}
+
+
+@pytest.mark.asyncio
+async def test_a_held_allocation_lock_refuses_the_rollback_at_once(env: Env):  # noqa: F811
+    await seed(env.pool)
+    await forward(env.pool)
+    done = await rows(env.pool)
+    async with _hold(env.pool, "hr_bonus_payout_allocation", exclusive=False):
+        with pytest.raises(asyncpg.exceptions.LockNotAvailableError):
+            await asyncio.wait_for(env.pool.execute(ROLLBACK), 5)
+    assert await rows(env.pool) == done
+
+
+def test_it_runs_after_399():
+    assert extract_dependencies(PATH.read_text(encoding="utf-8")) == [399]

@@ -28,8 +28,8 @@
 --
 -- Idempotent: once the three rows carry the marker and are paid on period 44, a second run is a NOTICE.
 --
--- ROLLBACK, exactly: the rows that still carry the marker and are still paid on period 44 go back to
--- approved, no period, notes NULL, awarded 2026-12-04 04:00 UTC. It refuses when the December bonus month
+-- ROLLBACK, exactly: the rows that still carry the marker, are still paid on period 44 and still awarded
+-- 2026-11-30 04:00 UTC go back to approved, no period, notes NULL, awarded 2026-12-04 04:00 UTC. It refuses when the December bonus month
 -- has been closed since: roll forward from there.
 DO $$
 DECLARE
@@ -109,6 +109,7 @@ DECLARE
     ids CONSTANT bigint[] := ARRAY[897, 898, 899];
     november_period CONSTANT integer := 44;
     old_awarded CONSTANT timestamptz := '2026-12-04 04:00:00+00';
+    new_awarded CONSTANT timestamptz := '2026-11-30 04:00:00+00';
     marker CONSTANT text := 'Paid outside the system with the November 2026 bonuses; recorded on the paid November 2026 salary period by migration 456 (owner 2026-12-05)';
 BEGIN
     IF to_regclass('hr_bonus_ledger') IS NULL THEN RETURN; END IF;
@@ -131,6 +132,6 @@ BEGIN
     END IF;
     UPDATE hr_bonus_ledger
        SET awarded_at = old_awarded, status = 'approved', payroll_period_id = NULL, notes = NULL
-     WHERE id = ANY(ids) AND notes = marker AND status = 'paid'
+     WHERE id = ANY(ids) AND notes = marker AND status = 'paid' AND awarded_at = new_awarded
        AND payroll_period_id = november_period AND bonus_run_id IS NULL;
 END $$;
