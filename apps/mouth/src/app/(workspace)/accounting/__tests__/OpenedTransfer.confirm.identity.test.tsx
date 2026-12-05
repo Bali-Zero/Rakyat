@@ -23,7 +23,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
 }));
 
 const STATEMENT =
-  "Marks the invoice paid. A case waiting for this payment moves to On Process.";
+  "Marks the invoice paid. A case waiting for this payment starts.";
 const WAY_BACK = "You can undo it from Done today.";
 
 const full = {
