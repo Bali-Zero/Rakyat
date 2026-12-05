@@ -18,6 +18,7 @@ from backend.services.crm import visa_activities as va
 CODES = {"B1", "BRIDGING", "C1", "C10", "C18", "C2", "D1", "D12", "D2", "E23", "E28A", "E33G"}
 LAST = va.MIGRATIONS[-1][0]
 COMMITTED = va.MIGRATIONS_DIR / LAST
+INITIAL = va.MIGRATIONS_DIR / va.MIGRATIONS[0][0]
 HEX64 = re.compile(r"[0-9a-f]{64}")
 PRAGMA = "  -- pragma: allowlist secret"
 
@@ -37,7 +38,7 @@ def world(tmp_path):
         shutil.copy(va.card_path(item["family"], code), target / f"{code}.json")
     migs = tmp_path / "migs"
     migs.mkdir()
-    shutil.copy(COMMITTED, migs / LAST)
+    (migs / LAST).write_text("\n".join(va.forward_statements()))
 
     class World:
         pass
@@ -74,11 +75,20 @@ def test_the_committed_migration_equals_the_generator_byte_for_byte():
     assert va.emit_sql() == va.emit_sql()
 
 
+def test_the_d12_reread_only_changes_its_binding_and_keeps_the_initial_schema():
+    forward, rollback = COMMITTED.read_text().split(f"\n{va.ROLLBACK_MARKER}\n")
+    assert "-- reread_codes: D12\n" in forward
+    for sql in (forward, rollback):
+        assert re.findall(r"^WHERE code = '([^']+)'$", sql, re.M) == ["D12"]
+        assert "ALTER TABLE" not in sql
+    assert va.bound_hashes(forward) == {"D12": va.card_sha256("D", "D12")}
+
+
 def test_check_says_zero_on_the_committed_file_and_one_on_a_changed_copy(tmp_path, capsys):
     assert va.main(["--check", str(COMMITTED)]) == 0
     assert capsys.readouterr().err == ""
     changed = tmp_path / LAST
-    changed.write_text(COMMITTED.read_text().replace("Tourism", "Tourisms", 1))
+    changed.write_text(COMMITTED.read_text().replace("UPDATE visa_types", "UPDATE  visa_types", 1))
     assert va.main(["--check", str(changed)]) == 1
     assert "DRIFT:" in capsys.readouterr().err
 
@@ -101,7 +111,9 @@ def test_the_master_holds_exactly_the_twelve_codes_in_english_with_no_hash_or_da
 
 def test_every_hash_in_the_migration_is_the_sha256_of_its_card_file_and_every_card_is_verified():
     m = master()
-    bound = va.bound_hashes(COMMITTED.read_text())
+    bound = {}
+    for filename, _ in va.MIGRATIONS:
+        bound.update(va.bound_hashes((va.MIGRATIONS_DIR / filename).read_text()))
     assert set(bound) == CODES
     for code, sha in bound.items():
         path = va.card_path(m["visas"][code]["family"], code)
@@ -131,7 +143,7 @@ def _cell(cell):
 
 
 def test_the_forward_part_holds_exactly_twelve_updates_each_guarded_by_its_code_and_hash():
-    sql = COMMITTED.read_text()
+    sql = "\n".join(va.forward_statements())
     forward = sql.split(f"\n{va.ROLLBACK_MARKER}\n", 1)[0]
     stmts = va.forward_statements()
     assert len(stmts) == 12
@@ -156,7 +168,7 @@ def test_the_forward_part_holds_exactly_twelve_updates_each_guarded_by_its_code_
 
 
 def test_the_migration_adds_the_column_and_the_check_idempotently_and_rolls_back_with_ignores():
-    sql = COMMITTED.read_text()
+    sql = INITIAL.read_text()
     forward, rollback = sql.split(f"\n{va.ROLLBACK_MARKER}\n", 1)
     assert "ALTER TABLE visa_types ADD COLUMN IF NOT EXISTS house_activities JSONB;" in forward
     assert "conname = 'vt_house_activities_chk'" in forward
@@ -172,9 +184,11 @@ def test_the_migration_adds_the_column_and_the_check_idempotently_and_rolls_back
 
 
 def test_no_line_with_a_hash_lacks_the_pragma_and_the_pragma_follows_the_closing_tag():
-    lines = COMMITTED.read_text().splitlines()
+    lines = INITIAL.read_text().splitlines()
     holding = [ln for ln in lines if HEX64.search(ln)]
     assert len(holding) == 3 * 12
+    lines += COMMITTED.read_text().splitlines()
+    holding = [ln for ln in lines if HEX64.search(ln)]
     for line in holding:
         assert line.endswith(PRAGMA), line[:60]
     for line in lines:
@@ -289,7 +303,7 @@ def test_a_changed_card_is_refused_unless_its_code_is_named_in_reread_codes(worl
         va.emit_sql(**world.kw(**_two(world, reread=("D2",))))  # another code does not do
     sql = va.emit_sql(**world.kw(**_two(world, reread=("C1",))))
     assert va.bound_hashes(sql)["C1"] == va.card_sha256("C", "C1", card_root=world.cards)
-    assert va.bound_hashes(sql)["C1"] != va.bound_hashes(COMMITTED.read_text())["C1"]
+    assert va.bound_hashes(sql)["C1"] != va.bound_hashes((world.migs / LAST).read_text())["C1"]
     assert "-- reread_codes: C1\n" in sql
 
 
@@ -313,7 +327,7 @@ def test_a_code_the_previous_migration_did_not_bind_is_new_and_not_compared(worl
 
 def test_a_card_that_did_not_change_needs_no_reread(world):
     sql = va.emit_sql(**world.kw(**_two(world)))
-    assert va.bound_hashes(sql) == va.bound_hashes(COMMITTED.read_text())
+    assert va.bound_hashes(sql) == {}
 
 
 def test_check_names_each_drifted_code_on_its_own_line_even_when_the_generator_refuses(
