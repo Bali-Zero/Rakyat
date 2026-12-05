@@ -38,6 +38,8 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
     getMatchCandidates: vi.fn(),
     confirm: vi.fn(),
     exportSheet: vi.fn(),
+    getSetAsideLabel: vi.fn(),
+    getAgentChannel: vi.fn(),
     importCashout: vi.fn(),
     previewBankStatement: vi.fn(),
     importBankStatement: vi.fn(),
@@ -530,19 +532,85 @@ describe("Done today: the tab's name and number are today's", () => {
     expect(api.getDoneToday.mock.calls.length).toBe(asked);
   });
 
-  it("after she leaves the tab, a refusal under a row of another day is gone when she walks back to that day", async () => {
-    api.undoConfirmation.mockRejectedValue(Object.assign(new Error("refused"), { code: "started_case" }));
+  it("a refusal on another day does not follow her to today's row of the same transfer when she leaves the tab", async () => {
+    // one transfer, two days: linked on 17 Nov, a payment on it confirmed today
+    byDay[TODAY] = day(TODAY, [
+      item({ txn_id: 5, log_id: 95, done_at: `${TODAY}T09:00:00+08:00` }),
+    ]);
+    byDay[EARLIER] = day(EARLIER, [item({ action: "linked" })], [cash()]);
+    api.reopenTransaction.mockRejectedValue(
+      new Error("Transaction 5 has confirmations: undo its confirmations first"),
+    );
     await openDone();
     await previous();
     fireEvent.click(screen.getByTestId("done-today-undo-5"));
     fireEvent.click(screen.getByTestId("done-today-undo-confirm-5"));
-    await screen.findByRole("alert");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Payments were confirmed on this transfer",
+    );
     fireEvent.click(screen.getByTestId("cc-tab-todo"));
     fireEvent.click(screen.getByTestId("cc-tab-done"));
     expect(screen.getByTestId("done-day-name")).toHaveTextContent("Today · Wed 18 Nov");
-    fireEvent.click(screen.getByTestId("done-day-previous"));
-    await screen.findByTestId("done-today-item-5");
+    expect(screen.getByTestId("done-today-item-5")).toHaveTextContent("Confirmed");
     expect(screen.queryByRole("alert")).toBeNull();
+    // and it is not waiting for her on the day she left
+    await previous();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a refusal on today's own row is still there after a visit to To do", async () => {
+    api.undoConfirmation.mockRejectedValue(
+      Object.assign(new Error("refused"), { code: "started_case" }),
+    );
+    await openDone();
+    fireEvent.click(screen.getByTestId("done-today-undo-9"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-9"));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByTestId("cc-tab-todo"));
+    fireEvent.click(screen.getByTestId("cc-tab-done"));
+    expect(
+      within(screen.getByTestId("done-today-item-9")).getByRole("alert"),
+    ).toBeInTheDocument();
+  });
+
+  it("leaving for the agent's tab puts the day back too", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT" as never);
+    api.getAgentChannel.mockResolvedValue({
+      label: "AGENT",
+      configured: true,
+      clients_count: 0,
+      invoices: [],
+      totals: { invoiced_idr: 0, paid_idr: 0, set_aside_count: 0, set_aside_idr: 0 },
+    } as never);
+    await openDone();
+    await screen.findByTestId("cc-tab-agent");
+    await previous();
+    fireEvent.click(screen.getByTestId("cc-tab-agent"));
+    expect(tab()).toBe("Done today1");
+    fireEvent.click(screen.getByTestId("cc-tab-done"));
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Today · Wed 18 Nov");
+  });
+
+  it("says Done alone as soon as another day is asked, before its rows arrive, and drops their late answer", async () => {
+    let arrive: ((r: DoneTodayResponse) => void) | undefined;
+    api.getDoneToday.mockImplementation(async (_period, d) =>
+      d === EARLIER
+        ? new Promise<DoneTodayResponse>((res) => (arrive = res))
+        : byDay[d ?? TODAY],
+    );
+    await openDone();
+    fireEvent.click(screen.getByTestId("done-day-previous"));
+    expect(tab()).toBe("Done");
+    await waitFor(() => expect(arrive).toBeDefined());
+    fireEvent.click(screen.getByTestId("cc-tab-todo"));
+    expect(tab()).toBe("Done today1");
+    fireEvent.click(screen.getByTestId("cc-tab-done"));
+    expect(screen.getByTestId("done-day-name")).toHaveTextContent("Today · Wed 18 Nov");
+    arrive!(byDay[EARLIER]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("done-today-item-9")).toBeInTheDocument();
+    expect(screen.queryByTestId("done-today-item-5")).toBeNull();
+    expect(tab()).toBe("Done today1");
   });
 
   it("left while an undo runs, the tab keeps its day: the answer is shown on the day it was asked", async () => {

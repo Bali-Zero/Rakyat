@@ -707,9 +707,14 @@ export function ReconciliationInbox({
           }
           onSelect={(tab) => {
             if (opened) setSelectedTxn(opened.txn_id);
-            // "Done today" opens on today: leaving the tab puts the day back. Not under a
-            // running write, whose answer belongs to the day it was asked on.
-            if (tab !== "done" && !lock.locked) setDoneDay(null);
+            // "Done today" opens on today: leaving the tab puts the day back, and a refusal
+            // shown on the day she leaves goes with it (a refusal is kept by its row's key, and
+            // one transfer can have a row on both days). Not under a running write, whose
+            // answer belongs to the day it was asked on.
+            if (tab !== "done" && !lock.locked && doneDay !== null) {
+              setUndoError(null);
+              setDoneDay(null);
+            }
             setSelectedTab(tab);
           }}
           onOpenMoneyOut={onOpenOutgoings}
