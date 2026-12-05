@@ -3756,6 +3756,40 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     );
   });
 
+  it("open invoices counted whose rows did not come keep their heading, and the paid ones of the amount follow it, shown, with the doubt", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        ...four()[2],
+        open_candidates: 2,
+        recorded_candidates: 2,
+      }),
+    ]);
+    api.getMatchCandidates.mockResolvedValue({
+      ...candidatesFor(3),
+      candidates: [],
+      recorded_candidates: [less(41), exact(42)],
+    });
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    await within(opened()).findAllByTestId(/^cc-cand-/);
+    // A positive count never reads as "nothing fits", so no line names the paid group here.
+    expect(within(opened()).queryByTestId("cc-no-same-amount")).toBeNull();
+    const open = heading("Open invoices");
+    const paid = heading("Already marked paid");
+    expect(open).not.toBeNull();
+    expect(paid).not.toBeNull();
+    expect(
+      open!.compareDocumentPosition(paid!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(opened()).getByTestId("cc-paid-untold").textContent).toBe(
+      PAID_UNTOLD,
+    );
+    expect(shown()).toEqual([42]);
+    expect(within(opened()).getByTestId("cc-show-paid")).toHaveTextContent(
+      "Show other invoices already marked paid (1)",
+    );
+  });
+
   it("a full open list with none of the amount says so of its twenty, keeps the search, and the paid ones of the amount lead", async () => {
     await mountPaid(
       Array.from({ length: 20 }, (_, i) => less(i + 1)),
