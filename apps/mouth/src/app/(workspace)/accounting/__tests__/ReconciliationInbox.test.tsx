@@ -318,7 +318,7 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^5$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2 · Needs your choice 3$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(2\) · Pick the invoice \(2\) · Look for the invoice \(1\)$/);
     expect(within(screen.getByRole("list", { name: "Transfers" })).getAllByRole("button")).toHaveLength(5);
     await openTransfer("confirm", "ROW GREEN");
     await openTransfer("link", "ROW RECORDED");
@@ -357,7 +357,7 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^4$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2 · Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(2\) · Pick the invoice \(1\) · Look for the invoice \(1\)$/);
     await openTransfer("link", "ROW RECORDED");
     expect(row(1)).toBeVisible();
     expect(api.getReconciliationInbox).toHaveBeenCalledTimes(1);
@@ -2110,7 +2110,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(row(104)).toHaveAttribute("aria-current", "true");
     expect(opened()).toHaveTextContent("TRANSFER 104");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(5\) · Pick the invoice \(3\) · Look for the invoice \(3\)$/);
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 
@@ -2153,7 +2153,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(row(106)).toHaveAttribute("aria-current", "true");
     expect(opened()).toHaveTextContent("TRANSFER 106");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(5\) · Pick the invoice \(3\) · Look for the invoice \(3\)$/);
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
 
@@ -2198,7 +2198,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(row(101)).toHaveAttribute("aria-current", "true");
     expect(opened()).toHaveTextContent("TRANSFER 101");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 6 · Needs your choice 5$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(6\) · Pick the invoice \(3\) · Look for the invoice \(2\)$/);
     expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
     expect(onConfirmed).toHaveBeenCalledTimes(1);
   });
@@ -2348,7 +2348,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^11$/),
     );
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 5 · Needs your choice 6$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(5\) · Pick the invoice \(3\) · Look for the invoice \(3\)$/);
     const transfers = within(screen.getByRole("list", { name: "Transfers" }));
     expect(transfers.getAllByRole("button")).toHaveLength(11);
     expect(row(104)).toBeInTheDocument();

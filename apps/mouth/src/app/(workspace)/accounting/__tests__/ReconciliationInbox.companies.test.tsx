@@ -208,13 +208,13 @@ describe("the companies strip", () => {
     renderInbox();
     await screen.findAllByText("SATU A");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^3$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(1\) · Pick the invoice \(1\) · Look for the invoice \(1\)$/);
     fireEvent.click(card("co_dua"));
     expect(card("co_dua")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^1$/);
     expect(screen.getAllByText("DUA A").length).toBeGreaterThan(0);
     expect(screen.queryAllByText("SATU A")).toHaveLength(0);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 1$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Pick the invoice \(1\)$/);
     expect(screen.queryByTestId("inbox-row-2")).toBeNull();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
       "PT CONTOH DUA: bank data through",
@@ -222,7 +222,7 @@ describe("the companies strip", () => {
     fireEvent.click(card("co_dua"));
     expect(card("all")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^3$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(1\) · Pick the invoice \(1\) · Look for the invoice \(1\)$/);
   });
 
   it("a company with no statement shows nothing to work on and says so", async () => {

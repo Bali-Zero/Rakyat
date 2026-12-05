@@ -15,10 +15,17 @@ type GroupKey = "ready" | "choose" | "nomatch";
 // The red heading is an instruction and claims nothing about amounts: red means no invoice of
 // the company has the amount, yet the panel can still offer one (a small difference it accepts,
 // an invoice of another company).
+/** The group headings' words, also read by the To do summary line above the list. */
+export const GROUP_TITLES: Record<GroupKey, string> = {
+  ready: "Ready",
+  choose: "Pick the invoice",
+  nomatch: "Look for the invoice",
+};
+
 const GROUPS: { key: GroupKey; situation: Situation; title: string }[] = [
-  { key: "ready", situation: "confirm", title: "Ready" },
-  { key: "choose", situation: "choose", title: "Pick the invoice" },
-  { key: "nomatch", situation: "nomatch", title: "Look for the invoice" },
+  { key: "ready", situation: "confirm", title: GROUP_TITLES.ready },
+  { key: "choose", situation: "choose", title: GROUP_TITLES.choose },
+  { key: "nomatch", situation: "nomatch", title: GROUP_TITLES.nomatch },
 ];
 
 const groupKeyFor = (light: string): GroupKey => {

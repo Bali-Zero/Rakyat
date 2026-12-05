@@ -221,7 +221,13 @@ describe("Accounting control centre", () => {
     await ready();
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^5$/);
     expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(
-      /^Ready to confirm 2 · Needs your choice 3$/,
+      /^Ready \(2\) · Pick the invoice \(2\) · Look for the invoice \(1\)$/,
+    );
+    // One source of words: the line says the list's own headings, in their order.
+    expect(screen.getByTestId("cc-todo-summary").textContent).toBe(
+      ["ready", "choose", "nomatch"]
+        .map((key) => screen.getByTestId(`cc-group-${key}`).textContent)
+        .join(" · "),
     );
     for (const [id, situation] of ["confirm", "link", "choose", "nomatch", "choose"].entries()) {
       expect(transferRow(id + 1)).toHaveClass(`cc-s-${situation}`);
@@ -324,7 +330,7 @@ describe("Accounting control centre", () => {
   it("shows only the ready count for a list of suggested payments", async () => {
     api.getReconciliationInbox.mockResolvedValue(rows().slice(0, 2));
     renderCentre();
-    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2$/);
+    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(2\)$/);
   });
 
   it("switches from the suggested invoice to the no-match panel in the same list", async () => {
