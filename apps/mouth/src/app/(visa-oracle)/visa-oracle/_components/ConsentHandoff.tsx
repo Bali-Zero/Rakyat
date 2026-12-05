@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import QRCode from "qrcode";
+import type { OracleFacts } from "../_lib/tree";
+import { AdvisorAnswerSummary } from "./AdvisorAnswerSummary";
 import {
   emitVisaOracleTelemetry,
   nonReversibleHash,
@@ -32,17 +34,24 @@ interface SharedHandoffProps {
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   now?: () => Date;
   createReceiptId?: () => string;
+  onWhatsAppOpen?: () => void;
 }
 
 export type ConsentHandoffProps = SharedHandoffProps &
   (
-    | { context: "CONSULTATION"; state?: never; assessmentReference?: never }
+    | {
+        context: "CONSULTATION";
+        state?: never;
+        assessmentReference?: never;
+        facts?: never;
+      }
     | {
         /** Omitted by existing result callers. */
         context?: "ASSESSMENT";
         state: VisaOracleTelemetryState;
         /** Engine-generated opaque reference only; never facts or candidate copy. */
         assessmentReference?: string | null;
+        facts?: OracleFacts;
       }
   );
 
@@ -50,7 +59,7 @@ const COPY = {
   en: {
     title: "Continue with Bali Zero",
     consent:
-      "I consent to open WhatsApp with a minimal Visa Oracle receipt. My interview answers are not included.",
+      "I consent to open WhatsApp with a minimal Visa Oracle receipt. I can choose answers separately to copy and paste into the chat.",
     consultationConsent:
       "I consent to open WhatsApp to speak with a Bali Zero advisor. My interview answers are not included.",
     guardian:
@@ -75,7 +84,7 @@ const COPY = {
   id: {
     title: "Lanjutkan dengan Bali Zero",
     consent:
-      "Saya setuju membuka WhatsApp dengan tanda terima Visa Oracle yang minimal. Jawaban wawancara saya tidak disertakan.",
+      "Saya setuju membuka WhatsApp dengan tanda terima Visa Oracle. Saya dapat memilih jawaban secara terpisah untuk disalin dan ditempelkan ke percakapan.",
     consultationConsent:
       "Saya setuju membuka WhatsApp untuk berbicara dengan konsultan Bali Zero. Jawaban wawancara saya tidak disertakan.",
     guardian:
@@ -173,11 +182,13 @@ export function ConsentHandoff({
   context,
   state,
   assessmentReference,
+  facts,
   guardianConsentRequired = false,
   whatsappNumber = process.env.NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER,
   storage,
   now = systemNow,
   createReceiptId = systemReceiptId,
+  onWhatsAppOpen,
 }: ConsentHandoffProps) {
   const [receipt, setReceipt] = useState<LocalConsentReceipt | null>(null);
   const [guardianConfirmed, setGuardianConfirmed] = useState(false);
@@ -323,6 +334,7 @@ export function ConsentHandoff({
       .catch(() => {
         // No telemetry is safer than a reversible fallback correlator.
       });
+    onWhatsAppOpen?.();
   };
 
   return (
@@ -379,6 +391,16 @@ export function ConsentHandoff({
               ? copy.guardianFirst
               : copy.localReceipt}
           </p>
+          {scope.context === "ASSESSMENT" &&
+            whatsappUrl &&
+            facts &&
+            (!guardianConsentRequired || guardianConfirmed) && (
+              <AdvisorAnswerSummary
+                key={activeReceipt?.receiptId}
+                language={language}
+                facts={facts}
+              />
+            )}
           {whatsappUrl ? (
             <div
               style={{
