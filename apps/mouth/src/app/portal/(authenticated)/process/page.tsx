@@ -57,6 +57,7 @@ import {
   statusToBaton,
 } from "@/components/portal/PracticeBaton";
 import type { PortalMatter } from "@/lib/api/portal";
+import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import {
   BASE64_UPLOAD_MAX_BYTES,
   BASE64_UPLOAD_MAX_LABEL,
@@ -162,8 +163,17 @@ interface ProcessGroup {
   practiceId: number;
   processName: string;
   processStatus: string;
+  filing: PortalMatter["filing"];
   documents: ClientRequiredDocument[];
 }
+
+// A filing's days are civil days ("2026-11-20"): read them at UTC so no browser zone moves them.
+const CIVIL_DAY: Intl.DateTimeFormatOptions = {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+};
 
 // Status Badge Component
 const StatusBadge = memo(
@@ -364,6 +374,7 @@ function ProcessCard({
   const [showTimeline, setShowTimeline] = useState(false);
   const { data: timeline, isLoading: isLoadingTimeline } =
     usePortalProcessTimeline(showTimeline ? process.practiceId : null);
+  const { formatDate } = usePortalDateFormat();
 
   const pendingCount = process.documents.filter(
     (d) => d.status === "pending" && isAskedOfClient(d),
@@ -424,6 +435,17 @@ function ProcessCard({
               {PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
                 process.processStatus}
             </span>
+            {process.filing && (
+              <span
+                className="block mt-1 text-xs"
+                style={{ color: "var(--text-tertiary, var(--tx-tertiary))" }}
+                data-testid="process-filing"
+              >
+                Submitted on {formatDate(process.filing.filed_on, CIVIL_DAY)}
+                {process.filing.expected_by &&
+                  ` · an answer usually by ${formatDate(process.filing.expected_by, CIVIL_DAY)}`}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -852,6 +874,7 @@ export default function PortalProcessPage() {
     practiceId: matter.id,
     processName: matter.title,
     processStatus: matter.status,
+    filing: matter.filing ?? null,
     documents: documents.filter((doc) => doc.practice_id === matter.id),
   }));
 
@@ -866,6 +889,7 @@ export default function PortalProcessPage() {
       practiceId: doc.practice_id,
       processName: doc.process_name,
       processStatus: doc.process_status,
+      filing: null,
       documents: documents.filter(
         (candidate) => candidate.practice_id === doc.practice_id,
       ),

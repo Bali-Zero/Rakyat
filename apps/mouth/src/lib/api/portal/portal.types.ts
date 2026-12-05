@@ -659,6 +659,8 @@ export interface PortalMatter {
   pending_docs: string[];
   next_deadline: string | null;
   next_step: string | null;
+  /** While an On Process practice waits for the authority's answer: the day it was filed and the day an answer usually comes by. */
+  filing?: { filed_on: string; expected_by: string | null } | null;
 }
 
 export interface PortalApprovedIntelligenceFact {

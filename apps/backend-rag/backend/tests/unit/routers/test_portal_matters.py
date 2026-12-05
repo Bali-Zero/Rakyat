@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock
 
 import asyncpg
@@ -473,7 +473,7 @@ def test_shape_matter_detail_partial_only_changes_a_completed_matter() -> None:
     assert detail["description"] == "We are working on this now."
 
 
-def _detail_client(monkeypatch, *, status, helper):
+def _detail_client(monkeypatch, *, status, helper, conn=None, **row):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -483,8 +483,8 @@ def _detail_client(monkeypatch, *, status, helper):
 
     app = FastAPI()
     app.include_router(portal_matters.router)
-    conn = AsyncMock()
-    conn.fetchrow.return_value = _row(id=11, title="Visa", category="visa", status=status)
+    conn = conn or AsyncMock()
+    conn.fetchrow.return_value = _row(id=11, title="Visa", category="visa", status=status, **row)
 
     class _Pool:
         def acquire(self):
@@ -533,3 +533,106 @@ def test_matter_detail_route_asks_nothing_of_an_open_matter(monkeypatch) -> None
     r = _detail_client(monkeypatch, status="in_progress", helper=helper)
     assert r.status_code == 200
     helper.assert_not_awaited()
+
+
+FILED = {"filing_filed_on": date(2026, 11, 20), "filing_expected_by": date(2026, 12, 2)}
+
+
+@pytest.mark.parametrize("status", ["on_process", "in_progress", "submitted_to_gov", "approved"])
+def test_shape_matter_carries_a_waiting_filing_of_an_on_process_practice(status) -> None:
+    matter = _shape_matter(_row(status=status, **FILED))
+
+    assert matter["filing"] == {"filed_on": "2026-11-20", "expected_by": "2026-12-02"}
+    assert matter["next_step"] == "Wait for the authority's answer"
+
+
+@pytest.mark.parametrize("status", ["waiting_documents", "completed", "inquiry", "sending_invoice"])
+def test_shape_matter_shows_no_filing_off_on_process(status) -> None:
+    plain = _shape_matter(_row(status=status))
+    filed = _shape_matter(_row(status=status, **FILED))
+
+    assert filed["filing"] is None
+    assert filed == plain
+
+
+@pytest.mark.parametrize("status", ["on_process", "waiting_documents", "completed"])
+def test_shape_matter_without_a_filing_is_unchanged_but_for_the_null_key(status) -> None:
+    matter = _shape_matter(_row(status=status, filing_filed_on=None, filing_expected_by=None))
+
+    assert matter["filing"] is None
+    assert matter == {**_shape_matter(_row(status=status)), "filing": None}
+
+
+def test_shape_matter_detail_says_when_it_was_submitted_and_when_an_answer_usually_comes() -> None:
+    detail = _shape_matter_detail(_row(status="on_process", **FILED))
+
+    assert detail["status_label"] == "In progress"
+    assert detail["description"] == (
+        "Submitted to the authority on 20 Nov 2026. An answer usually comes by 2 Dec 2026."
+    )
+    assert detail["next_step"] == "Wait for the authority's answer"
+    assert detail["filing"] == {"filed_on": "2026-11-20", "expected_by": "2026-12-02"}
+
+
+def test_shape_matter_detail_without_an_expected_day_names_only_the_submission() -> None:
+    detail = _shape_matter_detail(
+        _row(status="on_process", filing_filed_on=date(2027, 1, 6), filing_expected_by=None)
+    )
+
+    assert detail["description"] == "Submitted to the authority on 6 Jan 2027."
+    assert detail["filing"] == {"filed_on": "2027-01-06", "expected_by": None}
+
+
+def test_shape_matter_detail_of_a_completed_practice_ignores_a_filing() -> None:
+    detail = _shape_matter_detail(_row(status="completed", **FILED), "partial")
+
+    assert detail["description"] == (
+        "The first documents are delivered; the remaining documents will follow."
+    )
+    assert detail["next_step"] == "Completed"
+
+
+def test_list_matters_route_sends_the_shared_statement_and_the_filing() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.app.dependencies import get_database_pool
+    from backend.app.routers import portal_matters
+    from backend.app.routers.portal import get_current_client
+
+    app = FastAPI()
+    app.include_router(portal_matters.router)
+    conn = AsyncMock()
+    conn.fetch.return_value = [_row(id=5, status="on_process", **FILED)]
+
+    class _Pool:
+        def acquire(self):
+            ctx = AsyncMock()
+            ctx.__aenter__.return_value = conn
+            ctx.__aexit__.return_value = False
+            return ctx
+
+    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_database_pool] = lambda: _Pool()
+    r = TestClient(app).get("/api/portal/matters")
+
+    assert r.status_code == 200
+    assert conn.fetch.await_args.args == (portal_matters.MATTERS_SQL, 42)
+    assert r.json()["matters"][0]["filing"] == {
+        "filed_on": "2026-11-20",
+        "expected_by": "2026-12-02",
+    }
+
+
+def test_matter_detail_route_sends_the_shared_statement_and_the_filing(monkeypatch) -> None:
+    from backend.app.routers import portal_matters
+
+    conn = AsyncMock()
+    r = _detail_client(monkeypatch, status="on_process", helper=AsyncMock(), conn=conn, **FILED)
+
+    assert r.status_code == 200
+    assert conn.fetchrow.await_args.args == (portal_matters.MATTER_SQL, 11, 42)
+    assert r.json()["matter"]["description"].startswith(
+        "Submitted to the authority on 20 Nov 2026."
+    )
+    assert r.json()["matter"]["filing"] == {"filed_on": "2026-11-20", "expected_by": "2026-12-02"}
