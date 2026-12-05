@@ -30,7 +30,7 @@ def _transfer(memo=MEMO):
 @pytest.mark.parametrize(
     ("slot", "key"),
     [
-        ("INV-202611-013", ""),
+        ("INV-202611-900", ""),
         ("inv-2 Example Base", ""),
         ("INV 2 Example Base", ""),
         ("Inv2 Example Base", ""),
