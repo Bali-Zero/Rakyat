@@ -37,7 +37,8 @@ CREATE TABLE visa_types (code text PRIMARY KEY, verification_status text, supers
     valid_from date, valid_until date, initial_stay_days integer, extendable boolean);
 CREATE TABLE practice_delivery_completions (practice_id integer PRIMARY KEY);
 CREATE TABLE team_members (email text, role text, department text, active boolean);
-INSERT INTO team_members VALUES ('lead@example.test', 'admin', NULL, true);
+INSERT INTO team_members VALUES ('lead@example.test', 'admin', NULL, true),
+    ('viewer@example.test', 'consultant', NULL, true);
 INSERT INTO practice_types (id, code, name, category, is_active) VALUES
     (1, 'zz_c1', 'Zz C1 Tourism', 'visa', true),
     (2, 'zz_c1_ext', 'Zz C1 Extension', 'visa', true),
@@ -409,7 +410,8 @@ async def test_a_colleague_who_sees_the_practice_but_may_not_manage_it_writes_no
 ):
     monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", json.dumps({VIEWER["email"]: "all"}))
     async with pool.acquire() as conn:
-        assert await module.stay_of(conn, 115) is not None
+        seen = await module.writable_practice(conn, 115, VIEWER, read_only=True)
+    assert (seen["id"], seen["assigned_to"]) == (115, "peer@example.test")
 
     await refused(module.record_entry(pool, 115, VIEWER, TODAY), 404, "not found")
     await refused(module.answer_extension(pool, 115, VIEWER, "not_needed"), 404, "not found")
