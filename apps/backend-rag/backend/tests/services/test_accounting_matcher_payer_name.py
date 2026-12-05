@@ -293,13 +293,43 @@ def test_a_line_of_both_banks_names_nobody_and_lights_no_one(line: str) -> None:
         assert light.light != GREEN
 
 
+# What Python reads as a line break (str.splitlines): a CIMB name never spans one, and the gap
+# after UN never crosses one.
+LINE_BREAKS = ["\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("brk", LINE_BREAKS)
+@pytest.mark.parametrize("name", ["ANA{}SARI", "{}ANA SARI", "ANA SARI{}X"])
+def test_a_cimb_name_broken_by_a_line_break_names_nobody(brk: str, name: str) -> None:
+    line = _cimb_noted("NOTE", name.format(brk))
+    assert payer_and_raw_length(line) == ("", 0)
+    assert shown_payer_name(line) == payer_memory_key(line) == ""
+    assert _name_score(line, "Ana Sari") == 0.0
+    assert not payer_line_names_client(line, "Ana Sari")
+    light = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=line,
+        open_invoices=[_inv(1, "Ana Sari")],
+        recorded_invoices=[],
+    )
+    assert light.light != GREEN
+
+
+@pytest.mark.parametrize("end", ["\r", "\r\n", "\n"])
+def test_a_cimb_name_that_ends_its_line_keeps_its_payer(end: str) -> None:
+    line = _cimb_noted("NOTE", "ANA SARI") + end
+    assert payer_and_raw_length(line) == ("ANA SARI", 8)
+    assert payer_memory_key(line) == "ana sari"
+
+
 def test_an_envelope_line_that_names_nobody_gives_no_name_score() -> None:
     # Its payer stands in its own field or nowhere: the rest is the sender's note.
     assert _name_score("20261204CENAIDJA010O0000000001 LUMO NIVARI THANKS", "Lumo Nivari") == 0.0
     assert _name_score("LUMO NIVARI THANKS", "Lumo Nivari") == 100.0
 
 
-def test_the_mandiri_field_is_the_sender_only_when_no_cimb_field_closes_the_line() -> None:
+def test_the_mandiri_field_is_the_sender_only_on_a_line_without_the_cimb_mark() -> None:
     assert statement_sender(MANDIRI) == "MARIO ROSSINELLI"
     noted = _cimb_noted("CENAIDJA/PT LUMO NIVARI 770000000099102", "ANA SARI")
     assert statement_sender(noted) == ""

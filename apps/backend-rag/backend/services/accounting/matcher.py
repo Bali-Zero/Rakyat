@@ -222,12 +222,15 @@ _ENVELOPE = r"\d{8}[A-Z]{4}ID[A-Z0-9]{2}\d{3}O\d+\s"
 _ENVELOPE_LINE = re.compile(_ENVELOPE, re.I)
 # CIMB BI-FAST: "<envelope><the sender's note> BFS FR <bank code> UN <NAME>". The last
 # "BFS FR .. UN" wins, because the sender's note comes before it and can type the same words (a
-# note may span lines). The name stays on the field's line, never starts or holds another
-# "BFS FR", so an empty last field never hands its place to a field typed in the note, and only
-# the last field can match.
+# note may span lines). The name never starts or holds another "BFS FR", so an empty last field
+# never hands its place to a field typed in the note, and only the last field can match. The name,
+# and the gap after UN, stay on the field's line: neither crosses a character that Python reads
+# as a line break (_BREAKS, the breaks of str.splitlines).
+_BREAKS = r"\n\r\v\f\x1c-\x1e\x85\u2028\u2029"
 _CIMB_UN = re.compile(
     r"^" + _ENVELOPE + r"(?:(?s:.*)\s)?"
-    r"BFS\s+FR\s+[A-Za-z]{4}IDJA\s+UN[^\S\r\n]+(?!BFS\s+FR\s)(\S(?:(?!\sBFS\s+FR\s)[^\n])*)$",
+    r"BFS\s+FR\s+[A-Za-z]{4}IDJA\s+UN[^\S" + _BREAKS + r"]+(?!BFS\s+FR\s)"
+    r"(\S(?:(?!\sBFS\s+FR\s)[^" + _BREAKS + r"])*)\r?$",
     re.I,
 )
 # Bank Mandiri, from another bank: "<envelope with 010O><bank code>/<NAME> <digits>", the whole
