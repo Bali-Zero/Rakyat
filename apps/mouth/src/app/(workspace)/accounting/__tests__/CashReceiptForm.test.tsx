@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CashReceiptForm } from "../_components/CashReceiptForm";
 import { CASH_EMAIL_NOTE } from "../_components/accountingMessages";
+import { ccFull } from "../_components/ccFormat";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
@@ -50,8 +51,8 @@ beforeEach(() => {
   });
 });
 
-async function ready() {
-  render(<CashReceiptForm onDone={vi.fn()} />);
+async function ready(props: { onCancel?: () => void } = {}) {
+  render(<CashReceiptForm onDone={vi.fn()} {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "BNK" }));
   fireEvent.change(screen.getByLabelText("Find invoice"), {
     target: { value: "INV" },
@@ -176,5 +177,96 @@ describe("CashReceiptForm", () => {
     confirmStep();
     await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
     expect(api.createCashReceipt.mock.calls[1][0].request_id).not.toBe(first);
+  });
+
+  it("says what to type to find the invoice", () => {
+    render(<CashReceiptForm onDone={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "BNK" }));
+    expect(screen.getByLabelText("Find invoice")).toHaveAttribute(
+      "placeholder",
+      "Type the client's name or the invoice number",
+    );
+  });
+
+  it("reads the amount back as money and says why the button waits", async () => {
+    await ready();
+    const amount = screen.getByLabelText("Amount IDR");
+    const record = screen.getByRole("button", { name: "Record cash receipt" });
+    const read = () => screen.queryByTestId("cc-cash-amount-read");
+    const note = () => screen.queryByTestId("cc-cash-amount-note");
+    // prefilled with what is left on the invoice
+    expect(read()?.textContent).toMatch(/^Rp\s?100$/);
+    expect(note()).toBeNull();
+    expect(record).toBeEnabled();
+    expect(amount).toHaveAccessibleDescription(/^Rp\s?100$/);
+
+    fireEvent.change(amount, { target: { value: "1500000" } });
+    expect(read()?.textContent).toMatch(/^Rp\s?1\.500\.000$/);
+    expect(note()).toHaveTextContent(/^This is more than what is left to pay on this invoice \(Rp\s?100\)\.$/);
+    expect(record).toBeDisabled();
+
+    for (const typed of ["1.500", "1500,50", "abc", "", "0"]) {
+      fireEvent.change(amount, { target: { value: typed } });
+      expect(read()).toBeNull();
+      expect(note()).toHaveTextContent(
+        "Write the amount in digits only, without dots or commas. For example 1500000.",
+      );
+      expect(record).toBeDisabled();
+    }
+
+    fireEvent.change(amount, { target: { value: "50" } });
+    expect(read()?.textContent).toMatch(/^Rp\s?50$/);
+    expect(note()).toBeNull();
+    expect(record).toBeEnabled();
+  });
+
+  it("asks the day the cash was received and reads it back in words", async () => {
+    await ready();
+    const day = screen.getByLabelText("Date received") as HTMLInputElement;
+    expect(screen.queryByLabelText("Effective date")).toBeNull();
+    fireEvent.change(day, { target: { value: "2026-11-30" } });
+    step();
+    const dialog = screen.getByRole("dialog", { name: "Confirm cash receipt" });
+    expect(ccFull("2026-11-30")).toBe("Mon 30 Nov 2026");
+    expect(dialog).toHaveTextContent("dated Mon 30 Nov 2026.");
+    expect(dialog).not.toHaveTextContent("2026-11-30");
+    api.createCashReceipt.mockResolvedValueOnce({
+      cashout_id: 9,
+      status_after: "paid",
+      outstanding_idr: 0,
+    });
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    // what is sent is the date itself, not its reading
+    expect(api.createCashReceipt.mock.calls[0][0]).toMatchObject({
+      movement_date: "2026-11-30",
+      amount_idr: 100,
+    });
+  });
+
+  it("Cancel leaves with nothing sent, before and after an invoice is chosen", async () => {
+    const onCancel = vi.fn();
+    const first = render(<CashReceiptForm onDone={vi.fn()} onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    first.unmount();
+    await ready({ onCancel });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    expect(api.createCashReceipt).not.toHaveBeenCalled();
+  });
+
+  it("shows no Cancel where the page gives it nowhere to go", () => {
+    render(<CashReceiptForm onDone={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("Cancel waits while the receipt is being recorded", async () => {
+    await ready({ onCancel: vi.fn() });
+    api.createCashReceipt.mockImplementationOnce(() => new Promise(() => {}) as never);
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("cc-cash-cancel")).toBeDisabled();
   });
 });

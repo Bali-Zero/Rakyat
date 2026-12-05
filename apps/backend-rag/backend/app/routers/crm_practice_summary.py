@@ -15,6 +15,7 @@ from backend.app.deps.process_access import (
 from backend.app.utils.error_handlers import handle_database_error
 from backend.services.crm.document_reuse import reuse_proposals_for_practice
 from backend.services.crm.practice_summary import practice_summary
+from backend.services.crm.waits_for import waits_for_practice
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/crm/practices", tags=["crm-practices"])
@@ -33,7 +34,16 @@ async def get_practice_summary(
             await require_visible_process(conn, practice_id, current_user, owners=owners)
             found = await reuse_proposals_for_practice(conn, practice_id, owners)
             ids = [proposal["slot_id"] for proposal in found["proposals"]] if found else []
-            summary = await practice_summary(conn, practice_id, "staff", proposed_slot_ids=ids)
+            waits = await waits_for_practice(conn, practice_id, owners)
+            waiting = {
+                slot["slot_id"]: (slot["from_practice_id"], slot["from_service"])
+                for slot in (waits["slots"] if waits else [])
+            }
+            # With no slot waiting, the call is the one of before D4d.
+            extra = {"waiting": waiting} if waiting else {}
+            summary = await practice_summary(
+                conn, practice_id, "staff", proposed_slot_ids=ids, **extra
+            )
     except HTTPException:
         raise
     except Exception as e:

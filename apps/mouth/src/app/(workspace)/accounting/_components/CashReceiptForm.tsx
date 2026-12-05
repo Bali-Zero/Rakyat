@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
 import { dismissUndoToasts } from "./useUndoToast";
+import { ccFull } from "./ccFormat";
 import {
   accountingMessage,
   CASH_EMAIL_NOTE,
@@ -19,9 +20,17 @@ const witaToday = () =>
     new Date(),
   );
 
-export function CashReceiptForm({ onDone }: { onDone: () => void }) {
+export function CashReceiptForm({
+  onDone,
+  onCancel,
+}: {
+  onDone: () => void;
+  /** Leaves the form with nothing sent. Without it the form shows no Cancel. */
+  onCancel?: () => void;
+}) {
   const companies = useCompanies();
   const companyQuestionId = useId();
+  const amountHelpId = useId();
   const { success, error } = useToast();
   const [company, setCompany] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -45,6 +54,18 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
     Number(amount) <= invoice.outstanding_idr &&
     !!date &&
     date <= witaToday();
+  // What she reads under the amount. It only explains: the rule stays canRecord's, above.
+  const wholeAmount =
+    /^\d+$/.test(amount) &&
+    Number.isSafeInteger(Number(amount)) &&
+    Number(amount) > 0;
+  const amountNote = !invoice
+    ? ""
+    : !wholeAmount
+      ? "Write the amount in digits only, without dots or commas. For example 1500000."
+      : Number(amount) > invoice.outstanding_idr
+        ? `This is more than what is left to pay on this invoice (${formatIDR(invoice.outstanding_idr)}).`
+        : "";
   const newRequest = () => {
     requestId.current = crypto.randomUUID();
   };
@@ -130,6 +151,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
             Find invoice
             <input
               className="mt-1 w-full rounded border p-2"
+              placeholder="Type the client's name or the invoice number"
               value={q}
               maxLength={120}
               onChange={(e) => {
@@ -164,6 +186,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
                 <input
                   className="mt-1 w-full rounded border p-2"
                   inputMode="numeric"
+                  aria-describedby={amountHelpId}
                   value={amount}
                   onChange={(e) => {
                     newRequest();
@@ -171,8 +194,18 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
                   }}
                 />
               </label>
+              <div id={amountHelpId} aria-live="polite" className="text-sm">
+                {wholeAmount && (
+                  <p data-testid="cc-cash-amount-read" className="font-semibold">
+                    {formatIDR(Number(amount))}
+                  </p>
+                )}
+                {amountNote && (
+                  <p data-testid="cc-cash-amount-note">{amountNote}</p>
+                )}
+              </div>
               <label className="block text-sm">
-                Effective date
+                Date received
                 <input
                   className="mt-1 w-full rounded border p-2"
                   type="date"
@@ -185,7 +218,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
                 />
               </label>
               <label className="block text-sm">
-                Reference (optional)
+                Receipt number or note (optional)
                 <input
                   className="mt-1 w-full rounded border p-2"
                   value={reference}
@@ -210,6 +243,17 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
           )}
         </fieldset>
       )}
+      {onCancel && (
+        <button
+          type="button"
+          data-testid="cc-cash-cancel"
+          className="block rounded border px-4 py-2 text-sm disabled:opacity-50"
+          disabled={saving}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      )}
       {confirming && invoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div
@@ -221,7 +265,7 @@ export function CashReceiptForm({ onDone }: { onDone: () => void }) {
             <p className="mt-4 text-sm">
               {formatIDR(Number(amount))} received in cash from{" "}
               {invoice.client_name} for invoice {invoice.invoice_number}, dated{" "}
-              {date}.
+              {ccFull(date)}.
             </p>
             <p className="mt-3 text-sm font-medium">
               {CASH_EMAIL_NOTE}

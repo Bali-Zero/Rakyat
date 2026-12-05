@@ -143,6 +143,7 @@ from backend.services.crm.service_links import (
     leads_to_for_client,
     leads_to_for_practice,
 )
+from backend.services.crm.waits_for import waits_for_practice
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
 from backend.services.invoicing.client_email_outcome import (
@@ -4577,6 +4578,28 @@ async def post_decline_reuse(
         raise
     except Exception as e:
         logger.error("Failed to decline document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.get("/{practice_id}/waits-for", dependencies=[Depends(visible_process_target)])
+async def get_waits_for(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Read the case practices producing this practice's untouched papers."""
+    try:
+        async with db_pool.acquire() as conn:
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            result = await waits_for_practice(conn, practice_id, owners)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to read waiting practices: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
