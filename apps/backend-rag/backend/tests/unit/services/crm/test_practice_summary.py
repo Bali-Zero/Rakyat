@@ -4,6 +4,7 @@ No database, no settings, no app: ``turn_of`` takes a status and six counts.
 """
 
 import hashlib
+from datetime import date
 
 import pytest
 
@@ -209,3 +210,58 @@ def test_waiting_turn_order_and_distinct_practices(view):
 def test_with_no_wait_the_counts_statements_are_those_of_before_the_waits(name):
     statement = getattr(practice_summary, name)
     assert hashlib.sha256(statement.encode()).hexdigest() == STATEMENTS_BEFORE_THE_WAITS[name]
+
+
+FILED = {"filed_on": date(2026, 12, 10), "expected_by": date(2026, 12, 22)}
+
+
+@pytest.mark.parametrize("view", ["staff", "client"])
+@pytest.mark.parametrize(
+    "status, over, waiting",
+    [
+        ("waiting_documents", {"to_send": 2}, ()),
+        ("on_process", {"to_send_live": 1}, ()),
+        ("on_process", {"to_check": 1}, ()),
+        ("on_process", {"to_prepare": 1}, ()),
+        ("on_process", {}, ((2, "Zz Service"),)),
+        ("sending_invoice", {}, ()),
+        ("on_process", {}, ()),
+    ],
+    ids=["client-to-send", "client-live", "to-check", "to-prepare", "waiting", "invoice", "none"],
+)
+def test_a_filing_waiting_for_an_answer_is_our_turn_before_any_other_row(
+    view, status, over, waiting
+):
+    assert turn_of(status, counts(**over), view, waiting, FILED) == shape(
+        "ours", "Our turn", "Filed with the authority · expected by 22 Dec 2026"
+    )
+
+
+@pytest.mark.parametrize("view", ["staff", "client"])
+def test_a_filing_with_no_expected_day_says_only_that_it_is_filed(view):
+    filing = {"filed_on": date(2026, 12, 10), "expected_by": None}
+    assert turn_of("on_process", counts(), view, (), filing)["detail"] == "Filed with the authority"
+
+
+def test_the_expected_day_has_no_leading_zero():
+    filing = {"filed_on": date(2026, 12, 21), "expected_by": date(2027, 1, 6)}
+    assert turn_of("on_process", counts(), "staff", (), filing)["detail"].endswith(
+        "expected by 6 Jan 2027"
+    )
+
+
+@pytest.mark.parametrize("view", ["staff", "client"])
+@pytest.mark.parametrize("status, label", [("completed", "Done"), ("cancelled", "Cancelled")])
+def test_a_closed_practice_is_done_whatever_its_filing(view, status, label):
+    assert turn_of(status, counts(), view, (), FILED) == shape("done", label, None)
+
+
+def test_with_no_filing_the_turn_is_the_one_of_before():
+    for status in ("waiting_documents", "on_process", "sending_invoice"):
+        for c in (counts(), counts(to_send=1), counts(to_check=1)):
+            assert turn_of(status, c, "staff", (), None) == turn_of(status, c, "staff")
+
+
+@pytest.mark.parametrize("status", [None, "in_progress", "Completed", "On Process", ""])
+def test_a_status_outside_the_table_has_no_turn_even_with_a_filing(status):
+    assert turn_of(status, counts(to_send=1), "staff", (), FILED) is None
