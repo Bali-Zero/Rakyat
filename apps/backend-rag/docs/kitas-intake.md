@@ -75,3 +75,14 @@ proposal, approval will continue to return 409. Reconcile the source identity
 and use the normal authorized rejection and re-ingestion workflow to obtain a
 fresh proposal. The review API has no reprocess endpoint. This recovery does
 not require deleting the source document.
+
+## Review session authority on Pro
+
+Every review API route validates the interactive access token locally and checks
+the same token against the fixed first-party Fly session authority on each request.
+Fly checks revocation and active membership. Pro binds the returned staff identity
+to the signed subject, email and role before the route can access proposals.
+The review queue, document bytes, proposed targets and claim data remain on Pro.
+Cookie mutations require the CSRF cookie and header. The reader denies access if
+the authority is unavailable. The loopback readiness route checks local database
+connectivity independently of the caller's staff session.
