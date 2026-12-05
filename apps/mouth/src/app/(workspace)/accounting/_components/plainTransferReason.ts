@@ -1,9 +1,12 @@
+import type { MatchCandidate } from "@/lib/api/workspace/accounting.api";
+import { rp } from "./fxDifference";
+
 const reasons = [
   ["exact amount match", "Same amount"],
   ["exact remaining balance", "Same amount as what is left on the invoice"],
   [
     "matches amount net of PPh23",
-    "Same amount after the 2% tax the client withholds",
+    "Same amount less the tax the client keeps (PPh)",
   ],
   ["possible partial payment", "Less than the invoice"],
   ["transfer exceeds this invoice", "More than the invoice"],
@@ -22,12 +25,42 @@ const reasons = [
   ],
   [
     "invoice issued after the bank transfer",
-    "Invoice issued after the transfer",
+    "Invoice made after the money came",
   ],
-  ["outside 60-day date window", "More than 60 days apart"],
+  [
+    "outside 60-day date window",
+    "Invoice and transfer more than 60 days apart",
+  ],
 ] as const;
 
-export function plainTransferReason(reason: string): string {
+// The matcher's band of a small difference, any cause (a bank fee, a rate): "FX difference −2.900".
+// Every statement is in rupiah, so the reason says the amount, never "FX".
+const SMALL_DIFFERENCE = /^FX difference ([+\u2212-])\s*(\d[\d.]*)/;
+const NET_OF_TAX = "matches amount net of PPh23";
+
+/**
+ * The matcher's reason in plain words. With the candidate, the tax reason says the transfer's own
+ * difference (what Confirm records as withheld tax), never the matcher's estimate, and a small
+ * difference on a partly paid invoice says it is measured on what is left.
+ */
+export function plainTransferReason(
+  reason: string,
+  candidate?: Pick<MatchCandidate, "amount_delta_idr" | "paid_idr">,
+): string {
+  const small = SMALL_DIFFERENCE.exec(reason);
+  if (small) {
+    const direction = small[1] === "+" ? "more" : "less";
+    const referent = (candidate?.paid_idr ?? 0) > 0 ? " than what is left" : "";
+    return `Rp ${small[2]} ${direction}${referent}: a small difference`;
+  }
+  const delta = candidate?.amount_delta_idr;
+  if (
+    reason.startsWith(NET_OF_TAX) &&
+    typeof delta === "number" &&
+    Number.isFinite(delta) &&
+    delta < 0
+  )
+    return `${rp(-delta)} less: the tax the client keeps (PPh)`;
   return reasons.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? reason;
 }
 

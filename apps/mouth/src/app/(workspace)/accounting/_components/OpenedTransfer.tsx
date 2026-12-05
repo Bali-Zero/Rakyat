@@ -100,7 +100,7 @@ function SuggestedInvoice({ pick }: { pick: CandidatePick }) {
         </p>
         <p className="text-sm text-[var(--cc-tx-2)]">
           {[
-            ...c.reasons.map(plainTransferReason),
+            ...c.reasons.map((reason) => plainTransferReason(reason, c)),
             pick.group === "recorded" && "Already marked paid",
           ]
             .filter(Boolean)
@@ -211,7 +211,9 @@ function CandidateGroup({
                     data-testid={`cc-reasons-${candidate.invoice_id}`}
                     className="col-start-2 text-xs text-[var(--cc-tx-2)]"
                   >
-                    {candidate.reasons.map(plainTransferReason).join(" · ")}
+                    {candidate.reasons
+                      .map((reason) => plainTransferReason(reason, candidate))
+                      .join(" · ")}
                   </span>
                 )}
                 {(identity.date ||
@@ -766,7 +768,7 @@ export function OpenedTransfer({
           ) : !ready ? (
             <p role="status" className="flex items-center text-sm">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Ranking candidates…
+              Looking for invoices…
             </p>
           ) : sure ? (
             <>
@@ -909,8 +911,8 @@ export function OpenedTransfer({
               data-testid="cc-fx-line"
               className="text-sm text-[var(--cc-tx-2)]"
             >
-              FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
-              {rp(100_000)}). The invoice counts as paid.
+              A small difference of {signedRp(fx)} is accepted (within 2%, at
+              most {rp(100_000)}). The invoice counts as paid.
             </p>
           )}
         </>

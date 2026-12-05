@@ -381,7 +381,7 @@ export function PaymentDifference({
       )}
       {candidate.likely_withheld && (
         <p className="text-sm text-[var(--cc-tx-2)]">
-          Looks net of PPh23 withholding — the delta is recorded as withheld
+          The client kept the tax (PPh): the difference is recorded as withheld
           tax.
           {review.delta < 0 && (
             <>
