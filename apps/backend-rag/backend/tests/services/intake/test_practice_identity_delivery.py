@@ -336,3 +336,67 @@ async def test_local_delivery_resolves_uuid_under_owner_before_push(local_uuid):
     else:
         assert push.await_args.kwargs["practice_uuid"] == str(local_uuid)
         assert "practice_id" not in push.await_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fresh_state,selected_uuid,ok",
+    [
+        ("exact", PRACTICE_UUID, True),
+        ("not_found", PRACTICE_UUID, False),
+        ("unavailable", PRACTICE_UUID, False),
+        ("exact", None, False),
+        ("exact", "00000000-0000-0000-0000-000000000001", False),
+    ],
+)
+async def test_kitas_delivery_rechecks_both_namespaces_before_upload(
+    fresh_state, selected_uuid, ok
+):
+    import secrets
+
+    service_key = secrets.token_hex(32)
+    conn = AsyncMock()
+    conn.transaction = MagicMock()
+    conn.fetchrow.return_value = {
+        "full_name": "Holder Example",
+        "phone": None,
+        "phone_normalized": None,
+        "whatsapp": None,
+    }
+    conn.fetchval.return_value = selected_uuid
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    holder = {"state": "exact", "id": 98, "uuid": str(PRACTICE_UUID)}
+    live = AsyncMock(return_value=holder if fresh_state == "exact" else {"state": fresh_state})
+    push = AsyncMock(return_value=crm_push.CrmPushResult(ok=True, status="pushed"))
+    with (
+        patch.object(crm_push, "lookup_kitas_holder", live),
+        patch.object(crm_push, "push_committed_document", push),
+    ):
+        result = await crm_delivery._resolve_and_push_locked(
+            pool=pool,
+            plan=SimpleNamespace(
+                client_id=11, practice_id=None, idempotency_key="synthetic", pipeline_version="v2"
+            ),
+            payload={
+                "kita_holder": holder,
+                "extracted_fields": {
+                    "name": {"value": "Holder Example"},
+                    "passport_no": {"value": "T12345678"},
+                },
+            },
+            queue_id=42,
+            blob_path="/tmp/synthetic.pdf",
+            mime_type="application/pdf",
+            bearer_token=None,
+            crm_write_key=service_key,
+        )
+    live.assert_awaited_once_with("Holder Example", "T12345678", service_key=service_key)
+    if ok:
+        assert push.await_args.kwargs["confirmed_kita_client_id"] == 98
+    else:
+        expected = (
+            "holder_lookup_unavailable" if fresh_state == "unavailable" else "identity_unresolved"
+        )
+        assert result.status == expected
+        push.assert_not_awaited()
