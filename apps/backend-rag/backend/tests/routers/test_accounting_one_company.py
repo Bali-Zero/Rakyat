@@ -229,6 +229,219 @@ def test_the_other_companys_invoice_never_changes_the_light_nor_the_suggestion(m
     assert (item["light"], item["open_candidates"], item["suggestion"]) == ("red", 0, None)
 
 
+def _inbox_item(
+    mock_db_pool,
+    account: str | None,
+    pool: list[dict],
+    recorded: list[dict] = (),
+    description=BANK_LINE,
+) -> dict:
+    rows = [{**_txn(account, description), "id": 3}]
+    _pool, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[rows, pool, list(recorded), []])
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=False)
+    ):
+        resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert resp.status_code == 200
+    (item,) = resp.json()
+    return item
+
+
+PAID = [_inv(22, DEFAULT)]  # a paid invoice of the receiving company, of the transfer's amount
+
+
+def test_the_inbox_counts_the_other_companys_invoices_on_a_row_with_only_a_paid_invoice(
+    mock_db_pool,
+) -> None:
+    item = _inbox_item(mock_db_pool, _account(DEFAULT), [_inv(13, OTHER)], PAID)
+    assert item["other_company_candidates"] == 1
+    # The count is the panel's own: same rule, same rows.
+    panel = _candidates(mock_db_pool, [_inv(13, OTHER)])
+    assert item["other_company_candidates"] == len([c for c in panel if c.get("other_company")])
+    # Never the light's input: the same row without that invoice reads the same.
+    bare = _inbox_item(mock_db_pool, _account(DEFAULT), [], PAID)
+    assert bare["other_company_candidates"] == 0
+    for field in ("light", "open_candidates", "open_strong", "recorded_candidates", "suggestion"):
+        assert item[field] == bare[field]
+    assert item["open_candidates"] == 0 and item["recorded_candidates"] == 1
+
+
+def test_a_row_with_an_open_invoice_of_its_own_company_is_not_counted(mock_db_pool) -> None:
+    item = _inbox_item(mock_db_pool, _account(DEFAULT), [_inv(12, DEFAULT), _inv(13, OTHER)], PAID)
+    assert item["open_candidates"] == 1
+    assert item["other_company_candidates"] is None
+
+
+def test_a_row_with_no_paid_invoice_is_not_counted(mock_db_pool) -> None:
+    item = _inbox_item(mock_db_pool, _account(DEFAULT), [_inv(13, OTHER)])
+    assert item["recorded_candidates"] == 0
+    assert item["other_company_candidates"] is None
+
+
+def test_an_inbox_row_of_an_account_no_company_owns_is_not_counted(mock_db_pool) -> None:
+    # No company owns it, so it has no paid invoice of its own to count on: null, never a number.
+    item = _inbox_item(mock_db_pool, NOBODY_ACCOUNT, [_inv(13, OTHER)], [_inv(23, OTHER)])
+    assert item["recorded_candidates"] == 0
+    assert item["other_company_candidates"] is None
+    assert _candidates(mock_db_pool, [_inv(13, OTHER)], account=NOBODY_ACCOUNT) == []
+
+
+def test_a_counted_row_with_two_promoted_invoices_gets_two(mock_db_pool) -> None:
+    item = _inbox_item(
+        mock_db_pool, _account(DEFAULT), [_inv(13, OTHER), _inv(14, OTHER)], PAID
+    )
+    assert item["other_company_candidates"] == 2
+
+
+def _recorded_panel(mock_db_pool, recorded: list[dict]) -> list[dict]:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(_account(DEFAULT)))
+    conn.fetch = AsyncMock(side_effect=[[], recorded, []])
+    with patch.object(accounting_module, "link_outcome", return_value=None):
+        resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    return resp.json()["recorded_candidates"]
+
+
+def _better_paid(n: int) -> list[dict]:
+    # Paid invoices of another amount, inside the window and naming the payer: they rank above
+    # an exact one that is out of the window and names nobody.
+    return [
+        {**_inv(100 + k, DEFAULT), "amount_idr": 8_000_000, "client_name": "Contoh Klien"}
+        for k in range(n)
+    ]
+
+
+FAR_EXACT = {**_inv(99, DEFAULT, STRANGER), "generated_at": datetime(2025, 1, 1)}
+
+
+def test_a_counted_row_whose_paid_invoice_ranks_below_twenty_opens_paid_first_and_cut(
+    mock_db_pool,
+) -> None:
+    recorded = [*_better_paid(20), FAR_EXACT]
+    item = _inbox_item(mock_db_pool, _account(DEFAULT), [], recorded)
+    # The group's conditions: no open invoice, none promoted, one paid invoice of the amount.
+    assert (item["open_candidates"], item["other_company_candidates"]) == (0, 0)
+    assert item["recorded_candidates"] == 1
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(_account(DEFAULT)))
+    conn.fetch = AsyncMock(side_effect=[[], recorded, []])
+    with patch.object(accounting_module, "link_outcome", return_value=None):
+        body = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()
+    shown = body["recorded_candidates"]
+    # The paid invoice the light counted comes first (first tier), and the server says it cut.
+    assert shown[0]["invoice_id"] == 99
+    assert shown[0]["reasons"][0] == "exact amount match"
+    assert len(shown) == 20
+    assert body["recorded_cut"] is True
+
+
+def _main_other_company_candidates(invoices, company_key, *, remaining, tx):
+    """Main's function as it stood before the pre-ranking checks: the reference."""
+    ENT = accounting_module.ENTITIES
+    if company_key is None:
+        return []
+    others = {
+        i.invoice_id: i
+        for i in invoices
+        if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENT and issuer != company_key
+    }
+    ranked = rank_candidates(
+        transfer_amount_idr=remaining,
+        transfer_date=tx["txn_date"],
+        payer_memo=tx["description"] or "",
+        open_invoices=sorted(
+            others.values(),
+            key=lambda i: (i.generated_at or date.min, i.invoice_id),
+            reverse=True,
+        ),
+        limit=len(others),
+    )
+    items = []
+    for c in ranked:
+        inv = others[c.invoice_id]
+        if (
+            c.amount_relation not in ("exact", "net")
+            or not c.in_window
+            or inv.generated_at is None
+            or not accounting_module.payer_line_names_client(tx["description"] or "", inv.client_name)
+        ):
+            continue
+        items.append(c.invoice_id)
+    return items[: accounting_module.MAX_PROMOTED]
+
+
+def test_a_pool_with_duplicate_invoice_ids_gets_the_result_main_gives(mock_db_pool) -> None:
+    def inv(invoice_id, client):
+        return OpenInvoice(
+            invoice_id=invoice_id, practice_id=invoice_id * 10, client_name=client,
+            amount_idr=4_000_000, generated_at=date(2026, 6, 20), issuer_entity_key=OTHER,
+        )
+
+    tx = _txn(_account(DEFAULT))
+    pools = [
+        [inv(13, "Contoh Klien"), inv(13, STRANGER)],  # the later duplicate wins: no promotion
+        [inv(13, STRANGER), inv(13, "Contoh Klien")],  # the later duplicate wins: promoted
+        [inv(13, "Contoh Klien"), inv(13, "Contoh Klien"), inv(14, "Contoh Klien")],
+    ]
+    for pool in pools:
+        mine = [
+            c["invoice_id"]
+            for c in accounting_module._other_company_candidates(
+                pool, DEFAULT, remaining=4_000_000, tx=tx
+            )
+        ]
+        assert mine == _main_other_company_candidates(pool, DEFAULT, remaining=4_000_000, tx=tx)
+    assert [
+        c["invoice_id"]
+        for c in accounting_module._other_company_candidates(
+            pools[0], DEFAULT, remaining=4_000_000, tx=tx
+        )
+    ] == []
+
+
+def test_the_other_company_ranking_runs_only_on_invoices_whose_client_the_payer_names(
+    mock_db_pool,
+) -> None:
+    named = OpenInvoice(
+        invoice_id=13, practice_id=130, client_name="Contoh Klien", amount_idr=4_000_000,
+        generated_at=date(2026, 6, 20), issuer_entity_key=OTHER,
+    )
+    strangers = [
+        OpenInvoice(
+            invoice_id=14 + n, practice_id=140 + n, client_name=f"Orang Lain {n}",
+            amount_idr=4_000_000, generated_at=date(2026, 6, 20), issuer_entity_key=OTHER,
+        )
+        for n in range(5)
+    ]
+    undated = OpenInvoice(
+        invoice_id=30, practice_id=300, client_name="Contoh Klien", amount_idr=4_000_000,
+        generated_at=None, issuer_entity_key=OTHER,
+    )
+    other_amount = OpenInvoice(
+        invoice_id=31, practice_id=310, client_name="Contoh Klien", amount_idr=9_000_000,
+        generated_at=date(2026, 6, 20), issuer_entity_key=OTHER,
+    )
+    own = OpenInvoice(
+        invoice_id=12, practice_id=120, client_name="Contoh Klien", amount_idr=4_000_000,
+        generated_at=date(2026, 6, 20), issuer_entity_key=DEFAULT,
+    )
+    seen: list[list[int]] = []
+    real = accounting_module.rank_candidates
+
+    def spy(**kwargs):
+        seen.append([i.invoice_id for i in kwargs["open_invoices"]])
+        return real(**kwargs)
+
+    with patch.object(accounting_module, "rank_candidates", spy):
+        found = accounting_module._other_company_candidates(
+            [own, named, undated, other_amount, *strangers], DEFAULT, remaining=4_000_000, tx=_txn(_account(DEFAULT))
+        )
+    assert [c["invoice_id"] for c in found] == [13]
+    assert seen == [[13]]
+
+
 ANA_LINE = "TRF FR Ana Putri 12345678901"
 
 

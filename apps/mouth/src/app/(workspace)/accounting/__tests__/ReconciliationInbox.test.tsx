@@ -4112,3 +4112,99 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     );
   });
 });
+
+describe("rows whose amount only paid invoices have", () => {
+  it("are counted and listed in their own group, and the list's first row opens", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        light: "yellow",
+        description: "ROW PAID",
+        open_candidates: 0,
+        other_company_candidates: 0,
+        recorded_candidates: 1,
+      }),
+      inboxItem({
+        txn_id: 2,
+        light: "yellow",
+        description: "ROW YELLOW",
+        open_candidates: 2,
+      }),
+      inboxItem({ txn_id: 3, light: "red", description: "ROW RED" }),
+    ]);
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    const summary = screen.getByTestId("cc-todo-summary").textContent;
+    expect(summary).toBe(
+      "Pick the invoice (1) · Check the paid invoice (1) · Look for the invoice (1)",
+    );
+    expect(summary).toBe(
+      ["choose", "paid", "nomatch"]
+        .map((key) => screen.getByTestId(`cc-group-${key}`).textContent)
+        .join(" · "),
+    );
+    expect(screen.getByTestId("inbox-row-2")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("stay under Pick when another company's invoice is promoted or the count is absent", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        light: "yellow",
+        description: "ROW PROMOTED",
+        open_candidates: 0,
+        other_company_candidates: 1,
+        recorded_candidates: 1,
+      }),
+      inboxItem({
+        txn_id: 2,
+        light: "yellow",
+        description: "ROW OLDER BACKEND",
+        open_candidates: 0,
+        recorded_candidates: 1,
+      }),
+    ]);
+    renderInbox();
+    await screen.findAllByText("ROW PROMOTED");
+    expect(screen.getByTestId("cc-todo-summary").textContent).toBe(
+      "Pick the invoice (2)",
+    );
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+  });
+
+  it("are walked in the displayed order by Not sure, skip", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        light: "yellow",
+        description: "ROW PAID",
+        open_candidates: 0,
+        other_company_candidates: 0,
+        recorded_candidates: 1,
+      }),
+      inboxItem({
+        txn_id: 2,
+        light: "yellow",
+        description: "ROW YELLOW",
+        open_candidates: 2,
+      }),
+      inboxItem({ txn_id: 3, light: "red", description: "ROW RED" }),
+    ]);
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    const opened = () =>
+      [1, 2, 3].filter(
+        (id) =>
+          screen.getByTestId(`inbox-row-${id}`).getAttribute("aria-current") ===
+          "true",
+      );
+    expect(opened()).toEqual([2]);
+    fireEvent.click(await skipButton());
+    await waitFor(() => expect(opened()).toEqual([1]));
+    fireEvent.click(await skipButton());
+    await waitFor(() => expect(opened()).toEqual([3]));
+  });
+});

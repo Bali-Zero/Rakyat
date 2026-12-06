@@ -58,6 +58,7 @@ from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
     MatchCandidate,
     OpenInvoice,
+    _amount_signals,
     payer_line,
     payer_line_names_client,
     rank_candidates,
@@ -483,6 +484,18 @@ def _other_company_candidates(
         if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
         and issuer != company_key
     }
+    # The three checks the loop below applies after the ranking that need no ranking, cheapest
+    # first (dated, amount exact or net as rank_candidates reads it, the payer IS the client):
+    # the ranking, which scores every name, then runs on the invoices that pass all three alone
+    # (the inbox asks this too, row after row). Applied AFTER the id-keyed dict is built, so the
+    # result is the same as without them for any input, duplicate invoice ids included.
+    others = {
+        invoice_id: i
+        for invoice_id, i in others.items()
+        if i.generated_at is not None
+        and _amount_signals(remaining, i)[4] in ("exact", "net")
+        and payer_line_names_client(tx["description"] or "", i.client_name)
+    }
     ranked = rank_candidates(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
@@ -883,6 +896,21 @@ def _classify_inbox(
             recorded_invoices=own_recorded,
             payer_memory=payer_memory,
         )
+        # Counted only where the list reads it: a row with no open invoice of its own company and
+        # some paid one of the amount (the To do list's "Check the paid invoice"). Same rule and
+        # same open pool as the panel (match-candidates); None on every other row.
+        other_company = (
+            len(
+                _other_company_candidates(
+                    open_invoices,
+                    key if key in ENTITIES else None,
+                    remaining=tx["amount_idr"] - tx.get("applied_idr", 0),
+                    tx=tx,
+                )
+            )
+            if res.open_candidates == 0 and res.recorded_candidates > 0
+            else None
+        )
         items.append(
             {
                 "txn_id": tx["id"],
@@ -899,6 +927,10 @@ def _classify_inbox(
                 "open_strong": res.open_strong,
                 "recorded_candidates": res.recorded_candidates,
                 "recorded_strong": res.recorded_strong,
+                # Open invoices of ANOTHER company the panel puts at its top, counted only on a row
+                # with no open invoice of its own company and some paid one of the amount; null
+                # elsewhere. Never the light's input.
+                "other_company_candidates": other_company,
                 "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
             }
         )
