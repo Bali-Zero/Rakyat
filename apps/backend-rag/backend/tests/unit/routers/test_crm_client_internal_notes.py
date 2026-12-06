@@ -123,18 +123,24 @@ def test_payload_validation() -> None:
     # P2 regression: whitespace-padded short marker MUST fail min_length=8 BEFORE trimming bypass
     with pytest.raises(ValidationError):
         ClientInternalNoteAppend(line="Some text x", dedup_marker=(" " * 7) + "x")
+    # P2 regression: Unicode line separators (U+2028/U+2029/etc.) rejected in validator and never bisect preservation
+    with pytest.raises(ValidationError):
+        ClientInternalNoteAppend(
+            line="Missing sponsor letter\u2028[naga:dedup:visa:k9]",
+            dedup_marker="[naga:dedup:visa:k9]",
+        )
     ok = ClientInternalNoteAppend(
         line="[Naga -> VISA] Check docs [naga:dedup:visa:k1]",
         dedup_marker="[naga:dedup:visa:k1]",
     )
     assert ok.dedup_marker in ok.line
-    # Helper preserves marked lines dropped by a stale full-form PATCH
+    # Helper preserves complete '\n'-delimited marked lines even if text contains U+2028
     preserved = _preserve_appended_note_lines(
-        "Onboarding\n[Naga -> VISA] Check [naga:dedup:visa:k1]",
+        "Onboarding\nMissing sponsor\u2028[naga:dedup:visa:k1]",
         "Onboarding\nCalled client",
     )
     assert "Called client" in preserved
-    assert "[naga:dedup:visa:k1]" in preserved
+    assert "Missing sponsor\u2028[naga:dedup:visa:k1]" in preserved
 
 
 @pytest.mark.asyncio

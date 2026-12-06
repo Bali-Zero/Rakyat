@@ -2006,7 +2006,8 @@ def _preserve_appended_note_lines(current_notes: str | None, incoming_notes: str
     if not current_notes:
         return incoming
     missing_lines: list[str] = []
-    for raw_line in current_notes.splitlines():
+    # Split strictly on '\n' (the append delimiter) so Unicode separators never bisect a line.
+    for raw_line in current_notes.split("\n"):
         line = raw_line.strip()
         if not line:
             continue
@@ -2017,6 +2018,9 @@ def _preserve_appended_note_lines(current_notes: str | None, incoming_notes: str
         return incoming
     joined = "\n".join(missing_lines)
     return f"{incoming}\n{joined}" if incoming else joined
+
+
+_FORBIDDEN_LINE_SEPS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00")
 
 
 class ClientInternalNoteAppend(BaseModel):
@@ -2030,8 +2034,8 @@ class ClientInternalNoteAppend(BaseModel):
     def _validate_single_line(cls, value: Any) -> str:
         if not isinstance(value, str):
             raise ValueError("Must be a string")
-        if "\n" in value or "\r" in value or "\x00" in value:
-            raise ValueError("Must be a single line without newlines or NUL bytes")
+        if any(ch in _FORBIDDEN_LINE_SEPS for ch in value):
+            raise ValueError("Must be a single line without line separators or NUL bytes")
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Must be non-empty")
