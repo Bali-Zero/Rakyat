@@ -37,6 +37,9 @@ import type {
   TaxCompanyPilotKey,
   TaxCompanyPilotMap,
   AiSummaryResponse,
+  ClientOutboundDraft,
+  ClientOutboundDraftLanguage,
+  ClientOutboundDraftList,
   ClientRecap,
   WaCaseIntelligenceResponse,
   WorkspaceAiAutoApproveResult,
@@ -1606,5 +1609,77 @@ export class CrmApi {
       };
     }>("/api/crm/portal/messages/unread-count");
     return resp.data;
+  }
+
+  /** List outbound client follow-up drafts (Legge 5 human approval queue). */
+  async getClientDrafts(
+    clientId: number,
+    status:
+      | "pending_review"
+      | "queued"
+      | "needs_reconciliation"
+      | "actionable"
+      | "sent"
+      | "dismissed"
+      | "all" = "actionable",
+    limit = 15,
+  ): Promise<ClientOutboundDraftList> {
+    const params = new URLSearchParams({ status, limit: String(limit) });
+    return this.client.request<ClientOutboundDraftList>(
+      `/api/crm/clients/${clientId}/drafts?${params.toString()}`,
+    );
+  }
+
+  /** Human staff edit of a pending_review or send_failed outbound draft. */
+  async updateClientDraft(
+    clientId: number,
+    draftId: number,
+    data: {
+      language?: ClientOutboundDraftLanguage;
+      subject?: string;
+      body?: string;
+    },
+  ): Promise<ClientOutboundDraft> {
+    return this.client.request<ClientOutboundDraft>(
+      `/api/crm/clients/${clientId}/drafts/${draftId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      },
+    );
+  }
+
+  /** Dismiss a pending_review or send_failed outbound draft without contacting client. */
+  async dismissClientDraft(
+    clientId: number,
+    draftId: number,
+  ): Promise<ClientOutboundDraft> {
+    return this.client.request<ClientOutboundDraft>(
+      `/api/crm/clients/${clientId}/drafts/${draftId}/dismiss`,
+      {
+        method: "POST",
+      },
+    );
+  }
+
+  /** Approve and send an outbound draft strictly under the human staff member's session. */
+  async approveAndSendClientDraft(
+    clientId: number,
+    draftId: number,
+    data?: {
+      subject?: string;
+      body?: string;
+      confirm_manual_whatsapp?: boolean;
+      confirm_manual_sent?: boolean;
+      force_retry_after_reconciliation?: boolean;
+    },
+  ): Promise<ClientOutboundDraft> {
+    return this.client.request<ClientOutboundDraft>(
+      `/api/crm/clients/${clientId}/drafts/${draftId}/approve-send`,
+      {
+        method: "POST",
+        body: JSON.stringify(data ?? {}),
+      },
+    );
   }
 }

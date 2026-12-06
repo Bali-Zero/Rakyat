@@ -1453,3 +1453,43 @@ export interface ClientRecap {
   model: string | null;
   stale: boolean;
 }
+
+export type ClientOutboundDraftChannel = "whatsapp" | "email" | "note";
+export type ClientOutboundDraftLanguage = "en" | "it" | "id";
+export type ClientOutboundDraftStatus =
+  | "pending_review"
+  | "approved_sending"
+  | "queued"
+  | "sent"
+  | "send_failed"
+  | "needs_reconciliation"
+  | "dismissed";
+
+export interface ClientOutboundDraft {
+  id: number;
+  client_id: number;
+  practice_id: number | null;
+  channel: ClientOutboundDraftChannel;
+  language: ClientOutboundDraftLanguage;
+  subject: string | null;
+  body: string;
+  dedup_marker: string | null;
+  owner_team: string | null;
+  assigned_backup_email: string | null;
+  status: ClientOutboundDraftStatus;
+  created_by: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  sent_at: string | null;
+  send_error: string | null;
+  external_message_id: string | null;
+  created_at: string;
+  updated_at: string;
+  deduped?: boolean;
+}
+
+export interface ClientOutboundDraftList {
+  client_id: number;
+  count: number;
+  drafts: ClientOutboundDraft[];
+}
