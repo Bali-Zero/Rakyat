@@ -155,6 +155,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── CRM ──
     RouterEntry(name="crm_analytics", process_groups=_API, tags=("crm",)),
     RouterEntry(name="crm_clients", process_groups=_RAG, tags=("crm", "rag")),
+    RouterEntry(name="crm_client_drafts", process_groups=_BOTH, tags=("crm",)),
     RouterEntry(name="crm_clients_documents", process_groups=_API, tags=("crm",)),
     RouterEntry(name="crm_company", process_groups=_API, tags=("crm",)),
     RouterEntry(name="crm_enhanced", process_groups=_RAG, tags=("crm", "rag")),
@@ -545,7 +546,7 @@ lam_memory agents autonomous_agents autonomous_execution autonomous_lab agentic_
 kg_agentic conversations session experience skill
 metabolic_health federation feedback funnel lead_capture visa_check funnel_email garuda_voa
 garuda_voa_public garuda_orders_router garuda_portal_auth garuda_documents_router
-garuda_staff_router garuda_assignment_targets crm_clients intake_review
+garuda_staff_router garuda_assignment_targets crm_clients crm_client_drafts intake_review
 crm_clients_documents crm_company crm_enhanced crm_enhanced_documents crm_guardian_drive
 crm_enhanced_alerts crm_intelligence accounting crm_interactions crm_notifications
 crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
@@ -577,7 +578,7 @@ accounting auth health nusantara_health olympus:internal_router handlers debug
 debug:v1_router autonomous_lab session federation feedback funnel lead_capture visa_check
 funnel_email garuda_voa garuda_voa_public garuda_orders_router garuda_portal_auth
 garuda_documents_router garuda_staff_router garuda_assignment_targets experience skill
-metabolic_health crm_clients_documents crm_company crm_enhanced_documents
+metabolic_health crm_client_drafts crm_clients_documents crm_company crm_enhanced_documents
 crm_enhanced_alerts crm_guardian_drive crm_intelligence crm_interactions crm_notifications
 crm_related_subjects crm_related_registry_read crm_related_link_reviews crm_shared_memory
 crm_tax_pilot crm_analytics
@@ -604,7 +605,7 @@ guardian knowledge_activity visa_oracle visa_oracle_evaluate visa_oracle_testing
 _ORDER_RAG = """
 health handlers admin_rate_limit admin_self_healing agent lam_memory agents
 autonomous_agents autonomous_execution agentic_rag kg_agentic conversations
-crm_clients intake_review crm_enhanced crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices
+crm_clients crm_client_drafts intake_review crm_enhanced crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices
 legal_ingest naga oracle_universal intel intel_scraper intel_analytics
 intel_lake intel_observability kbli_notebook kbli_notebook_chat blog_ask news
 dynamic_pricing dream identity knowledge knowledge_visa voice whatsapp_chat wa_package
