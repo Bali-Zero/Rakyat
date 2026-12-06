@@ -405,7 +405,7 @@ export function ReconciliationInbox({
     );
   };
 
-  const link = () => {
+  const link = (sendEmails?: boolean) => {
     const current = pickRef.current;
     if (
       !onScreen() ||
@@ -425,6 +425,7 @@ export function ReconciliationInbox({
           bank_txn_id: opened.txn_id,
           practice_id: current.candidate.practice_id,
           invoice_id: current.candidate.invoice_id,
+          ...(sendEmails === undefined ? {} : { send_emails: sendEmails }),
         }),
       "Undo",
       "Linked",

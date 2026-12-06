@@ -662,6 +662,32 @@ describe("the open transfer and the state its answer belongs to", () => {
     );
   });
 
+  it.each([true, false])(
+    "a link answered %s sends that answer to the 'payment received' question",
+    async (reply) => {
+      api.getReconciliationInbox.mockResolvedValue([row("recorded", eleven), second()]);
+      api.getMatchCandidates.mockImplementation(
+        async (id) => ({ ...answer([], [eleven]), txn_id: id }) as never,
+      );
+      api.linkRecorded.mockResolvedValue({} as never);
+      render(tree(SINCE_NOVEMBER));
+      await waitFor(() =>
+        expect(last()).toMatchObject({ loading: false, pick: 11, group: "recorded" }),
+      );
+      await act(async () => {
+        last().props.onLink(reply);
+      });
+      await waitFor(() =>
+        expect(api.linkRecorded).toHaveBeenCalledWith({
+          bank_txn_id: 1,
+          practice_id: eleven.practice_id,
+          invoice_id: 11,
+          send_emails: reply,
+        }),
+      );
+    },
+  );
+
   const page = () => (
     <AccountingPeriodContext.Provider value={SINCE_NOVEMBER}>
       <ReconciliationInbox onConfirmed={vi.fn()} doneVersion={0} onOpenCashout={vi.fn()} onOpenOutgoings={vi.fn()} />

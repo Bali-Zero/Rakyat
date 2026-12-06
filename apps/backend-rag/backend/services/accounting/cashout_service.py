@@ -78,6 +78,7 @@ def _not_an_ignore_note() -> tuple[str, ...]:
 
     return (
         rs.LINK_NOTE,
+        rs.LINK_EMAILS_NOTE,
         rs.REOPEN_NOTE,
         rs.REOPEN_REVERSED_NOTE,
         rs.UNDO_NOTE,

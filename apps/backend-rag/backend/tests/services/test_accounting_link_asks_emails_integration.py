@@ -1,0 +1,241 @@
+"""A link that would start a waiting case asks the 'payment received' question (owner 2026-12-06).
+
+A confirmation answered No records the payment without emails and leaves the case waiting; a later
+transfer linked to the same invoice used to start the case with no email to anybody. Now, when no
+payment email ever went out for the case, the link needs the accountant's answer: Yes starts the
+case and the practice listener sends the payment emails, No leaves it waiting. A case already told
+of its payment starts as before, with no question and no email. The listener's decision is read
+from the notification the production trigger sends (the harness of the historical-mode tests).
+Invented data only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from decimal import Decimal
+
+import pytest
+
+from backend.services.accounting.reconcile_service import (
+    LINK_EMAILS_NOTE,
+    LINK_NOTE,
+    ReconcileError,
+    link_asks_emails,
+    link_outcome,
+    link_recorded,
+    linked_with_emails,
+)
+from backend.tests.services.test_accounting_historical_confirm_integration import _Db, _listener
+
+WHO = "accountant@example.test"
+
+
+async def _waiting(db: _Db, n: int = 1, *, amount: int = 1_500_000) -> tuple[int, int, int]:
+    """A case in sending_invoice whose 1,500,000 invoice was recorded paid with no email, and one
+    transfer of `amount` for it."""
+    pid, iid, txid = await db.seed(n)
+    await db.conn.execute(
+        "UPDATE practices SET payment_status = 'paid', paid_amount = 1500000 WHERE id = $1", pid
+    )
+    await asyncio.wait_for(db.notes.get(), timeout=10)  # the payment recorded by hand
+    await db.conn.execute(
+        "UPDATE bank_transactions SET amount_idr = $1 WHERE id = $2", amount, txid
+    )
+    return pid, iid, txid
+
+
+async def _transfer(db: _Db, amount: int) -> int:
+    return await db.conn.fetchval(
+        "INSERT INTO bank_transactions (statement_id, txn_date, amount_idr, direction)"
+        " SELECT statement_id, txn_date, $1, 'credit' FROM bank_transactions ORDER BY id LIMIT 1"
+        " RETURNING id",
+        amount,
+    )
+
+
+def _link(db: _Db, pid: int, iid: int, txid: int, send_emails: bool | None = None):
+    return link_recorded(
+        db.conn,
+        bank_txn_id=txid,
+        practice_id=pid,
+        invoice_id=iid,
+        linked_by=WHO,
+        send_emails=send_emails,
+    )
+
+
+async def _asks(db: _Db, pid: int, iid: int, txid: int) -> bool:
+    """What the candidate list tells the page about this link."""
+    amount = int(
+        await db.conn.fetchval("SELECT amount_idr FROM bank_transactions WHERE id = $1", txid)
+    )
+    pos = await link_outcome(db.conn, invoice_id=iid, practice_id=pid, transfer_idr=amount)
+    assert pos is not None
+    return await link_asks_emails(
+        db.conn, practice_id=pid, invoice_id=iid, transfer_idr=amount, pos=pos
+    )
+
+
+async def _emailed(db: _Db, pid: int, status: str, email_type: str) -> None:
+    await db.conn.execute(
+        "INSERT INTO email_send_log (email_type, practice_id, to_email, status)"
+        " VALUES ($1, $2, 'someone@example.test', $3)",
+        email_type,
+        pid,
+        status,
+    )
+
+
+async def _state(db: _Db, pid: int, txid: int) -> tuple:
+    return (
+        await db.conn.fetchval("SELECT status FROM practices WHERE id = $1", pid),
+        await db.conn.fetchval(
+            "SELECT reconciled_status FROM bank_transactions WHERE id = $1", txid
+        ),
+        await db.conn.fetchval("SELECT note FROM reconciliation_log WHERE bank_txn_id = $1", txid),
+    )
+
+
+@pytest.mark.asyncio
+async def test_unanswered_the_link_is_refused_and_writes_nothing() -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        assert await _asks(db, pid, iid, txid) is True
+        with pytest.raises(ReconcileError, match="say whether to send") as refused:
+            await _link(db, pid, iid, txid)
+        assert refused.value.code == "link_asks_emails"
+        assert await _state(db, pid, txid) == ("sending_invoice", "unmatched", None)
+        assert await db.conn.fetchval("SELECT count(*) FROM weekly_cashout") == 0
+        assert await db.conn.fetchval("SELECT paid_date FROM invoices WHERE id = $1", iid) is None
+
+
+@pytest.mark.asyncio
+async def test_yes_starts_the_case_and_the_listener_sends_the_payment_emails() -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=True)
+        assert await _state(db, pid, txid) == ("on_process", "manual", LINK_EMAILS_NOTE)
+
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        data = json.loads(payload)
+        assert (
+            data["old_status"],
+            data["new_status"],
+            data["old_payment"],
+            data["new_payment"],
+        ) == (
+            "sending_invoice",
+            "on_process",
+            "paid",
+            "paid",
+        )
+        listener = _listener(db.pool)
+        await listener._handle_notification(payload)
+        listener._on_payment_received.assert_awaited_once()
+        assert listener._on_payment_received.await_args.args[0] == pid
+        # The start still reaches its own handler, which sends no start email on a paid case.
+        listener._on_status_changed.assert_awaited_once()
+        assert listener._on_status_changed.await_args.args[:2] == (pid, "on_process")
+
+
+@pytest.mark.asyncio
+async def test_no_records_the_link_and_the_case_keeps_waiting() -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=False)
+        assert await _state(db, pid, txid) == ("sending_invoice", "manual", LINK_NOTE)
+        assert (
+            await db.conn.fetchval(
+                "SELECT count(*) FROM weekly_cashout WHERE linked_bank_txn_id = $1", txid
+            )
+            == 1
+        )
+        assert await db.conn.fetchval("SELECT paid_date FROM invoices WHERE id = $1", iid)
+        assert await db.conn.fetchval("SELECT count(*) FROM activity_log") == 0
+
+        # A move made later by hand is an ordinary change: no payment email rides on it.
+        await db.conn.execute("UPDATE practices SET status = 'on_process' WHERE id = $1", pid)
+        listener = _listener(db.pool)
+        await listener._handle_notification(await asyncio.wait_for(db.notes.get(), timeout=10))
+        listener._on_payment_received.assert_not_awaited()
+        listener._on_status_changed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "email_type"),
+    [("sent", "payment_client"), ("sending", "payment_client"), ("sent", "payment_team")],
+)
+async def test_a_case_already_told_of_its_payment_starts_with_no_question_and_no_email(
+    status: str, email_type: str
+) -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _emailed(db, pid, status, email_type)
+        assert await _asks(db, pid, iid, txid) is False
+        await _link(db, pid, iid, txid)
+        assert await _state(db, pid, txid) == ("on_process", "manual", LINK_NOTE)
+
+        listener = _listener(db.pool)
+        await listener._handle_notification(await asyncio.wait_for(db.notes.get(), timeout=10))
+        listener._on_payment_received.assert_not_awaited()
+        listener._on_status_changed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "email_type", "other_case"),
+    [
+        ("failed", "payment_client", False),  # it did not go out
+        ("sent", "process_start_client", False),  # another email
+        ("sent", "payment_client", True),  # another case's
+    ],
+)
+async def test_an_email_that_did_not_tell_this_case_of_its_payment_still_asks(
+    status: str, email_type: str, other_case: bool
+) -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _emailed(db, pid + 1000 if other_case else pid, status, email_type)
+        assert await _asks(db, pid, iid, txid) is True
+        with pytest.raises(ReconcileError, match="say whether to send"):
+            await _link(db, pid, iid, txid)
+
+
+@pytest.mark.asyncio
+async def test_a_link_that_starts_nothing_asks_nothing_and_ignores_an_answer() -> None:
+    async with _Db() as db:
+        pid, iid, first = await _waiting(db, amount=500_000)
+        assert await _asks(db, pid, iid, first) is False
+        await _link(db, pid, iid, first, send_emails=True)
+        assert await _state(db, pid, first) == ("sending_invoice", "manual", LINK_NOTE)
+
+        # The last part starts the case: that link asks, and only that one carries the answer.
+        second = await _transfer(db, 1_000_000)
+        assert await _asks(db, pid, iid, second) is True
+        await _link(db, pid, iid, second, send_emails=True)
+        assert await _state(db, pid, second) == ("on_process", "manual", LINK_EMAILS_NOTE)
+        assert (await _state(db, pid, first))[2] == LINK_NOTE
+
+        # A case not waiting for its payment is never asked about.
+        other, other_iid, other_txid = await _waiting(db, 2)
+        await db.conn.execute("UPDATE practices SET status = 'on_process' WHERE id = $1", other)
+        assert await _asks(db, other, other_iid, other_txid) is False
+        await _link(db, other, other_iid, other_txid)
+        assert await _state(db, other, other_txid) == ("on_process", "manual", LINK_NOTE)
+
+
+@pytest.mark.asyncio
+async def test_the_stamp_names_the_link_that_asked_for_the_emails() -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=True)
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        stamp = json.loads(payload, parse_float=str)["ts"]
+
+        assert await linked_with_emails(db.pool, pid, stamp) is True
+        off = str(Decimal(stamp) + Decimal("0.000001"))
+        assert await linked_with_emails(db.pool, pid, off) is False
+        assert await linked_with_emails(db.pool, pid, None) is False
+        assert await linked_with_emails(db.pool, pid + 1, stamp) is False

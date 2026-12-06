@@ -26,7 +26,10 @@ import httpx
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
-from backend.services.accounting.reconcile_service import recorded_without_notifications
+from backend.services.accounting.reconcile_service import (
+    linked_with_emails,
+    recorded_without_notifications,
+)
 from backend.services.crm.automation import ProcessAutomationService
 from backend.services.crm.delivery_progress import (
     LEGACY,
@@ -258,7 +261,15 @@ class PracticeStatusListener:
         # Asya changes payment_status to 'paid' (and separately moves status
         # to 'on_process'). We fire on the payment transition specifically so
         # the payment-confirmation email is decoupled from the process-start email.
-        if payment_in:
+        # A link the accountant answered Yes starts a waiting case without moving its payment
+        # (recorded before, with no email): its start sends the same emails, as a live
+        # confirmation's start does (owner 2026-12-06).
+        if payment_in or (
+            old_status == "sending_invoice"
+            and new_status == "on_process"
+            and old_payment == new_payment == "paid"
+            and await self._linked_with_emails(practice_id, payload)
+        ):
             await self._on_payment_received(practice_id, data)
 
         # ── M5: status milestone transitions ─────────────────────────────
@@ -300,6 +311,26 @@ class PracticeStatusListener:
                 exc_info=True,
             )
             return True
+
+    async def _linked_with_emails(self, practice_id: int, payload: str) -> bool:
+        """True when a link the accountant answered Yes made this start (LINK_EMAILS_NOTE).
+
+        The payload is read again with its numbers as text, as _recorded_without_notifications
+        reads it. If the answer cannot be read, nothing is sent: the emails can be sent by hand,
+        an email sent twice cannot be taken back.
+        """
+        change = json.loads(payload, parse_float=str, parse_int=str)
+        try:
+            return await linked_with_emails(self._db_pool, practice_id, change.get("ts"))
+        except Exception as exc:
+            logger.error(
+                "practice_changed: practice=%s payment emails withheld, could not tell whether "
+                "a link asked for them: %s",
+                practice_id,
+                exc,
+                exc_info=True,
+            )
+            return False
 
     # ── M4 handler ────────────────────────────────────────────────────────
 

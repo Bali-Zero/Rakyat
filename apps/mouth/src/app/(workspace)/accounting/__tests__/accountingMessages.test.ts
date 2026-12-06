@@ -193,6 +193,7 @@ describe("accountingMessage", () => {
     ["case_moved_on", "has moved on"],
     ["undo_not_recordable", "before undo was available"],
     ["not_unmatched", "already handled"],
+    ["link_asks_emails", "Reload the page to say whether to send"],
   ])("maps the code %s to a sentence with the next step", (code, part) => {
     const text = accountingMessage(withCode(code));
     expect(text).toContain(part);

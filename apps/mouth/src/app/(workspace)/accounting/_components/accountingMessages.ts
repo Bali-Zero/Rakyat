@@ -13,6 +13,16 @@ export const setAsideNote = (label: string) =>
 export const LINK_NOTE =
   "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can undo the link from Done today; a case that has started stays started.";
 
+/**
+ * A link that asks the 'payment received' question (it would start a case waiting for this
+ * payment, and nobody was told of the payment yet), for each answer: Yes starts the case and sends
+ * the emails; No, an old payment, leaves the case waiting, as a confirmation without emails does.
+ */
+export const LINK_STARTS_NOTE =
+  "Links this transfer to the payment already recorded on the invoice. The invoice is then fully paid, so the case waiting for it starts. You can undo the link from Done today; the case stays started.";
+export const LINK_WAITS_NOTE =
+  "Links this transfer to the payment already recorded on the invoice. The case waiting for it keeps waiting: to start it, choose Yes, which sends the emails. You can undo the link from Done today.";
+
 /** After an Undo: a linked, ignored or set-aside transfer taken back to the inbox says TRANSFER_REOPENED; any refused Undo, a confirmation's included, is titled UNDO_FAILED. */
 export const TRANSFER_REOPENED = "Transfer reopened";
 export const UNDO_FAILED = "Undo failed";
@@ -28,8 +38,8 @@ export const NO_EMAIL_NOTE = "No email will be sent.";
  * payment starts on Yes, an old one on No): Yes starts the case; No, a payment confirmed without
  * emails (the request carries `historical`), moves no case (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
  * `require_editable_status`), so Yes, the way to start it with this click, is said before it;
- * the case keeps waiting, and a later transfer linked to the same invoice can still start it (with
- * no email). Said in her words: the case starts or keeps waiting, never the name of a stage of the
+ * the case keeps waiting, and a later transfer linked to the same invoice that would start it asks
+ * the same question first. Said in her words: the case starts or keeps waiting, never the name of a stage of the
  * case board.
  */
 export const CASE_STARTS_NOTE = "A case waiting for this payment starts.";
@@ -86,6 +96,8 @@ const BY_CODE: Record<string, string> = {
     "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.",
   not_unmatched:
     "This transfer was already handled. Reload the page to see where it is now.",
+  link_asks_emails:
+    "This link would now start the case. Reload the page to say whether to send the 'payment received' emails.",
   started_case: `This payment started the case and the team is working on it, so it can't be undone here. ${ASK_ZERO}`,
   started_case_moved_on: `This payment started the case and the case has moved on since, so it can't be undone here. ${ASK_ZERO}`,
   not_found:
@@ -154,6 +166,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     `Payments were confirmed on this transfer. Undo those first, then try again. They are in Done today: today's under Today, an earlier day's under its day.`,
   ],
   // confirm / link
+  [
+    /this link would start the case: say whether to send/i,
+    BY_CODE.link_asks_emails,
+  ],
   [
     /issued by another company than the owner of the account/i,
     "This invoice belongs to another company than the one whose bank account received the transfer. Pick an invoice of the same company.",

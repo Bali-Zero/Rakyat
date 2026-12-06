@@ -256,17 +256,18 @@ export function PaymentNote({
   );
 }
 
-/** The 'payment received' emails, asked before every confirmation paid in full. */
+/** The 'payment received' emails, asked before every confirmation paid in full and before a link
+    that would start a case waiting for its payment when nobody was told of the payment yet. */
 export function PaymentEmailQuestion({
   movementDate,
-  review,
+  txnId,
   sendEmails,
   locked,
   onChange,
 }: {
   /** The day an old payment arrived, named in the question; null for a recent payment. */
   movementDate: string | null;
-  review: Review;
+  txnId: number;
   sendEmails: boolean;
   locked: boolean;
   onChange: (send: boolean) => void;
@@ -275,7 +276,7 @@ export function PaymentEmailQuestion({
     movementDate === null
       ? PAYMENT_EMAIL_QUESTION
       : oldPaymentEmailQuestion(ccDayDate(movementDate));
-  const name = `payment-emails-${review.txn.id}`;
+  const name = `payment-emails-${txnId}`;
   return (
     <fieldset
       aria-label={question}

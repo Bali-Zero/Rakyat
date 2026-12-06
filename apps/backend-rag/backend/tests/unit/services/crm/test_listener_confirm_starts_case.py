@@ -116,3 +116,83 @@ async def test_an_undo_that_gives_back_paid_is_recognised_and_sends_nothing(list
     assert recognised.await_args.args[1:] == (7, "1782345600.123456", "partial", "paid")
     listener._on_payment_received.assert_not_awaited()
     listener._on_status_changed.assert_not_awaited()
+
+
+def _start_by_link(**over) -> str:
+    return json.dumps(
+        {
+            "practice_id": 7,
+            "old_status": "sending_invoice",
+            "new_status": "on_process",
+            "old_payment": "paid",
+            "new_payment": "paid",
+            "ts": "1782345600.123456",
+            **over,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_start_by_a_link_answered_yes_sends_the_payment_emails_then_the_start(listener):
+    """Owner 2026-12-06: the link's start (paid -> paid) sends the emails a confirmation's would."""
+    calls: list[str] = []
+    listener._on_payment_received = AsyncMock(side_effect=lambda *a, **k: calls.append("payment"))
+    listener._on_status_changed = AsyncMock(side_effect=lambda *a, **k: calls.append("status"))
+    asked = AsyncMock(return_value=True)
+    with patch("backend.services.crm.practice_status_listener.linked_with_emails", asked):
+        await listener._handle_notification(_start_by_link())
+    assert asked.await_args.args[1:] == (7, "1782345600.123456")
+    assert calls == ["payment", "status"]
+
+
+@pytest.mark.asyncio
+async def test_a_start_by_a_link_that_did_not_ask_for_them_sends_no_payment_email(listener):
+    listener._on_payment_received = AsyncMock()
+    listener._on_status_changed = AsyncMock()
+    with patch(
+        "backend.services.crm.practice_status_listener.linked_with_emails",
+        AsyncMock(return_value=False),
+    ):
+        await listener._handle_notification(_start_by_link())
+    listener._on_payment_received.assert_not_awaited()
+    listener._on_status_changed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_when_the_link_cannot_be_read_no_payment_email_is_sent(listener):
+    """Emails can be sent by hand; one sent twice cannot be taken back."""
+    listener._on_payment_received = AsyncMock()
+    listener._on_status_changed = AsyncMock()
+    with patch(
+        "backend.services.crm.practice_status_listener.linked_with_emails",
+        AsyncMock(side_effect=OSError("database unreachable")),
+    ):
+        await listener._handle_notification(_start_by_link())
+    listener._on_payment_received.assert_not_awaited()
+    listener._on_status_changed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"old_payment": "unpaid"},  # a payment arriving: the M4 path, asked nothing more
+        {"old_status": "waiting_documents"},  # not a case waiting for its payment
+        {"new_status": "submitted"},  # another milestone
+        {"old_payment": "partial", "new_payment": "partial"},  # nothing is paid
+        {"old_status": "on_process"},  # no start
+    ],
+)
+async def test_only_the_start_of_a_paid_waiting_case_asks_about_a_link(listener, over):
+    listener._on_payment_received = AsyncMock()
+    listener._on_status_changed = AsyncMock()
+    asked = AsyncMock(return_value=True)
+    with (
+        patch("backend.services.crm.practice_status_listener.linked_with_emails", asked),
+        patch(
+            "backend.services.crm.practice_status_listener.recorded_without_notifications",
+            AsyncMock(return_value=False),
+        ),
+    ):
+        await listener._handle_notification(_start_by_link(**over))
+    asked.assert_not_awaited()

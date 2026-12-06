@@ -118,6 +118,8 @@ export interface MatchCandidate {
   link_excess_idr?: number | null;
   /** Recorded candidates only: money already recorded on the invoice (bank links and cash); absent from an older backend. */
   link_attached_idr?: number | null;
+  /** Recorded candidates only: this link would start the case waiting for the payment and nobody was told of that payment yet, so the panel asks the 'payment received' question; absent from an older backend. */
+  link_asks_emails?: boolean;
 }
 
 export interface InvoiceSearchResponse {
@@ -288,6 +290,8 @@ export interface LinkRecordedRequest {
   bank_txn_id: number;
   practice_id: number;
   invoice_id: number;
+  /** The answer to the 'payment received' question, sent only when the panel asked it (link_asks_emails): true starts the case and sends the emails, false leaves the case waiting. */
+  send_emails?: boolean;
 }
 
 export interface IgnoreTransactionRequest {
