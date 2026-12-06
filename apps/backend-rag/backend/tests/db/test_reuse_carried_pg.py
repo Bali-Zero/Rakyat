@@ -124,12 +124,12 @@ async def test_a_practice_of_the_client_that_is_not_the_extension_gets_nothing(d
 @pytest.mark.asyncio
 async def test_another_practice_of_the_client_is_never_a_source(db_tx, monkeypatch):
     typ = await world(db_tx, monkeypatch)
-    _opener, target, _passport, _photo = await opened(db_tx, typ)
+    opener, target, _passport, _photo = await opened(db_tx, typ)
     other = await practice(db_tx, typ, status="completed", slots=OPENER_SLOTS)
     await verify(db_tx, other, "cv")
     await verify(db_tx, other, "passport", name="zz_other.pdf")
     got = await carried(db_tx, target)
-    assert {one["from_practice_id"] for one in got.values()} != {other}
+    assert {one["from_practice_id"] for one in got.values()} == {opener}
     assert got["passport"]["file_name"] == "zz_passport.pdf"
     assert "cv" not in got
 
