@@ -164,6 +164,7 @@ interface ProcessGroup {
   processName: string;
   processStatus: string;
   filing: PortalMatter["filing"];
+  stay: PortalMatter["stay"];
   documents: ClientRequiredDocument[];
 }
 
@@ -174,6 +175,38 @@ const CIVIL_DAY: Intl.DateTimeFormatOptions = {
   month: "short",
   year: "numeric",
 };
+
+// What the client is told about the clock after delivery, one line each; nothing else.
+function stayLines(
+  stay: NonNullable<PortalMatter["stay"]>,
+  formatDate: (value: string, options?: Intl.DateTimeFormatOptions) => string,
+): string[] {
+  const lines: string[] = [];
+  if (!stay.entry_date) {
+    lines.push("The entry day has not been recorded yet.");
+  } else {
+    lines.push(
+      `Entry day: ${formatDate(stay.entry_date, CIVIL_DAY)}` +
+        (stay.entry_confirmed === false
+          ? " (as you told us; not yet confirmed)"
+          : ""),
+    );
+  }
+  if (stay.end_of_stay) {
+    lines.push(
+      `The ${stay.stay_days}-day stay ends on ${formatDate(stay.end_of_stay, CIVIL_DAY)}`,
+    );
+  }
+  const extension = stay.extension;
+  if (extension?.from && !extension.answer) {
+    lines.push(
+      `${extension.service} can be filed from ${formatDate(extension.from, CIVIL_DAY)}`,
+    );
+  } else if (extension?.answer === "opened") {
+    lines.push(`${extension.service}: opened`);
+  }
+  return lines;
+}
 
 // Status Badge Component
 const StatusBadge = memo(
@@ -478,6 +511,18 @@ function ProcessCard({
           )}
         </div>
       </button>
+
+      {process.stay && (
+        <div
+          className="px-4 pb-3 space-y-0.5 text-xs"
+          style={{ color: "var(--text-tertiary, var(--tx-tertiary))" }}
+          data-testid="process-stay"
+        >
+          {stayLines(process.stay, formatDate).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
 
       {/* Timeline Section */}
       {isExpanded && (
@@ -875,6 +920,7 @@ export default function PortalProcessPage() {
     processName: matter.title,
     processStatus: matter.status,
     filing: matter.filing ?? null,
+    stay: matter.stay ?? null,
     documents: documents.filter((doc) => doc.practice_id === matter.id),
   }));
 
@@ -890,6 +936,7 @@ export default function PortalProcessPage() {
       processName: doc.process_name,
       processStatus: doc.process_status,
       filing: null,
+      stay: null,
       documents: documents.filter(
         (candidate) => candidate.practice_id === doc.practice_id,
       ),

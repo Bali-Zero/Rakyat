@@ -12,6 +12,8 @@ Matter shape matches @balizero/core MatterCardProps:
   { id, title, type, progress, pending_docs, next_deadline, next_step }
 plus `filing`: while an On Process practice waits for the authority's answer, the day it was filed
 and the day the answer usually comes by (V4c); `null` otherwise.
+And `stay`: once a practice is completed and delivered, its clock (the entry day in Indonesia, the end of
+stay and the extension, V5c); `null` otherwise.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
 from backend.services.crm.practice_state_machine import normalize_state
+from backend.services.crm.practice_stay import stay_of
 
 logger = get_logger(__name__)
 
@@ -159,6 +162,40 @@ def _filing(row: asyncpg.Record) -> dict[str, Any] | None:
         "filed_on": filed_on.isoformat(),
         "expected_by": expected.isoformat() if expected else None,
     }
+
+
+def _client_stay(stay: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The clock as the client sees it: the staff shape without the service code or the id of the
+    practice opened for the extension. Pure."""
+    if stay is None:
+        return None
+    extension = stay["extension"]
+    return {
+        "entry_date": stay["entry_date"],
+        "entry_confirmed": (stay["entry_source"] == "confirmed") if stay["entry_date"] else None,
+        "stay_days": stay["stay_days"],
+        "end_of_stay": stay["end_of_stay"],
+        "extension": (
+            None
+            if extension is None
+            else {
+                "from": extension["from"],
+                "service": extension["service"]["name"],
+                "answer": extension["answer"],
+            }
+        ),
+    }
+
+
+async def _stay_of_matter(conn: Any, row: asyncpg.Record) -> dict[str, Any] | None:
+    """Best-effort clock read on the matter connection."""
+    if normalize_state(row["status"] or "") != "completed":
+        return None
+    try:
+        return _client_stay(await stay_of(conn, row["id"]))
+    except asyncpg.PostgresError as exc:
+        logger.warning("matter %s stay read failed: %s", row["id"], type(exc).__name__)
+        return None
 
 
 def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
@@ -380,6 +417,9 @@ async def list_matters(
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch(MATTERS_SQL, client_id)
+            matters = []
+            for row in rows:
+                matters.append({**_shape_matter(row), "stay": await _stay_of_matter(conn, row)})
     except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
         logger.error("matters list fetch failed", exc_info=True)
         raise HTTPException(
@@ -387,7 +427,7 @@ async def list_matters(
             detail="Matters are temporarily unavailable",
         ) from exc
 
-    return {"matters": [_shape_matter(row) for row in rows]}
+    return {"matters": matters}
 
 
 @router.get("/{matter_id}")
@@ -411,6 +451,7 @@ async def get_matter_detail(
                 except Exception:
                     logger.warning("matter %s completion wording failed", matter_id, exc_info=True)
             matter = _shape_matter_detail(row, wording)
+            matter["stay"] = await _stay_of_matter(conn, row)
 
             rows = []
             category = str(row["category"] or "").lower()

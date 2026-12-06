@@ -661,6 +661,21 @@ export interface PortalMatter {
   next_step: string | null;
   /** While an On Process practice waits for the authority's answer: the day it was filed and the day an answer usually comes by. */
   filing?: { filed_on: string; expected_by: string | null } | null;
+  /** Once the practice is completed and delivered: the entry day in Indonesia, the end of stay and the extension. */
+  stay?: PortalStay | null;
+}
+
+export interface PortalStay {
+  entry_date: string | null;
+  /** False while the day is only what the client proposed; null without a day. */
+  entry_confirmed: boolean | null;
+  stay_days: number | null;
+  end_of_stay: string | null;
+  extension: {
+    from: string | null;
+    service: string;
+    answer: "opened" | "not_needed" | null;
+  } | null;
 }
 
 export interface PortalApprovedIntelligenceFact {
