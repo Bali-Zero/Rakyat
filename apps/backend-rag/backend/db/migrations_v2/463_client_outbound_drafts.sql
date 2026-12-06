@@ -18,7 +18,7 @@ CREATE TABLE public.client_outbound_drafts (
     ),
     assigned_backup_email TEXT NULL,
     status TEXT NOT NULL DEFAULT 'pending_review' CHECK (
-        status IN ('pending_review', 'approved_sending', 'sent', 'send_failed', 'dismissed')
+        status IN ('pending_review', 'approved_sending', 'queued', 'sent', 'send_failed', 'dismissed')
     ),
     created_by TEXT NOT NULL,
     approved_by TEXT NULL,
@@ -36,3 +36,12 @@ CREATE UNIQUE INDEX uq_client_outbound_drafts_client_dedup
 
 CREATE INDEX idx_client_outbound_drafts_client_status
     ON public.client_outbound_drafts (client_id, status, created_at DESC);
+
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly') THEN
+        GRANT SELECT ON TABLE public.client_outbound_drafts TO nuzantara_readonly;
+    END IF;
+END $$;
+
+-- === ROLLBACK ===
+DROP TABLE IF EXISTS public.client_outbound_drafts;

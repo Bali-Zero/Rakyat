@@ -99,21 +99,31 @@ export function ClientDraftsCard({
     };
     setBusyId(draft.id);
     try {
-      await api.crm.approveAndSendClientDraft(clientId, draft.id, {
-        subject: draft.channel === "email" ? current.subject : undefined,
-        body: current.body,
-        confirm_manual_whatsapp: confirmManualWhatsapp,
-      });
+      const updated = await api.crm.approveAndSendClientDraft(
+        clientId,
+        draft.id,
+        {
+          subject: draft.channel === "email" ? current.subject : undefined,
+          body: current.body,
+          confirm_manual_whatsapp: confirmManualWhatsapp,
+        },
+      );
       toast.success(
         draft.channel === "email"
           ? "Draft approved and sent via your Zoho Mail"
           : draft.channel === "whatsapp"
-            ? confirmManualWhatsapp
-              ? "Marked as sent via WhatsApp"
-              : "WhatsApp reply queued in human inbox"
+            ? updated.status === "queued"
+              ? "WhatsApp reply queued for delivery"
+              : "Marked as sent via WhatsApp"
             : "Internal note appended to client",
       );
-      setDrafts((prev) => prev.filter((item) => item.id !== draft.id));
+      if (updated.status === "queued") {
+        setDrafts((prev) =>
+          prev.map((item) => (item.id === draft.id ? updated : item)),
+        );
+      } else {
+        setDrafts((prev) => prev.filter((item) => item.id !== draft.id));
+      }
       if (onSent) {
         await onSent();
       }
@@ -184,6 +194,7 @@ export function ClientDraftsCard({
             body: draft.body,
           };
           const isBusy = busyId === draft.id;
+          const isQueued = draft.status === "queued";
           const showManualWa = !!manualWaIds[draft.id];
           const waUrl =
             draft.channel === "whatsapp"
@@ -212,6 +223,11 @@ export function ClientDraftsCard({
                 {draft.practice_id && (
                   <span>practice #{draft.practice_id}</span>
                 )}
+                {draft.status === "queued" && (
+                  <span className="font-semibold text-[var(--state-info)]">
+                    Queued for WhatsApp delivery
+                  </span>
+                )}
                 {draft.status === "send_failed" && (
                   <span className="font-semibold text-[var(--state-warning)]">
                     Previous send failed ({draft.send_error || "retry"})
@@ -231,7 +247,7 @@ export function ClientDraftsCard({
                       [draft.id]: { ...val, subject: e.target.value },
                     }))
                   }
-                  disabled={isBusy}
+                  disabled={isBusy || isQueued}
                   className="mb-2 w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--tx-pure)]"
                   placeholder="Email subject"
                 />
@@ -247,20 +263,22 @@ export function ClientDraftsCard({
                     [draft.id]: { ...val, body: e.target.value },
                   }))
                 }
-                disabled={isBusy}
+                disabled={isBusy || isQueued}
                 className="w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-2 text-[13px] leading-relaxed text-[var(--tx-pure)]"
               />
 
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={isBusy}
-                  onClick={() => void handleApproveSend(draft, false)}
-                >
-                  <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  Approve &amp; Send
-                </Button>
+                {!isQueued && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={() => void handleApproveSend(draft, false)}
+                  >
+                    <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Approve &amp; Send
+                  </Button>
+                )}
 
                 <Button
                   type="button"
@@ -273,7 +291,7 @@ export function ClientDraftsCard({
                   Copy
                 </Button>
 
-                {showManualWa && waUrl && (
+                {!isQueued && showManualWa && waUrl && (
                   <a
                     href={waUrl}
                     target="_blank"
@@ -285,7 +303,7 @@ export function ClientDraftsCard({
                   </a>
                 )}
 
-                {showManualWa && (
+                {!isQueued && showManualWa && (
                   <Button
                     type="button"
                     size="sm"
@@ -298,17 +316,19 @@ export function ClientDraftsCard({
                   </Button>
                 )}
 
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={isBusy}
-                  onClick={() => void handleDismiss(draft)}
-                  className="ml-auto text-[var(--tx-secondary)]"
-                >
-                  <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                  Dismiss
-                </Button>
+                {!isQueued && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={isBusy}
+                    onClick={() => void handleDismiss(draft)}
+                    className="ml-auto text-[var(--tx-secondary)]"
+                  >
+                    <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    Dismiss
+                  </Button>
+                )}
               </div>
             </div>
           );

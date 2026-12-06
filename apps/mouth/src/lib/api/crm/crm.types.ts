@@ -1457,7 +1457,12 @@ export interface ClientRecap {
 export type ClientOutboundDraftChannel = "whatsapp" | "email" | "note";
 export type ClientOutboundDraftLanguage = "en" | "it" | "id";
 export type ClientOutboundDraftStatus =
-  "pending_review" | "approved_sending" | "sent" | "send_failed" | "dismissed";
+  | "pending_review"
+  | "approved_sending"
+  | "queued"
+  | "sent"
+  | "send_failed"
+  | "dismissed";
 
 export interface ClientOutboundDraft {
   id: number;

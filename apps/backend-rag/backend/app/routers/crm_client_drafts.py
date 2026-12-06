@@ -7,8 +7,13 @@ email, or internal note) with strict Legge 5 enforcement:
   ``clients.last_interaction_date``, ``practices.updated_at``, or client portal
   notifications.
 - Editing, dismissing, and approving/sending a draft (``/approve-send``)
-  STRICTLY require an authenticated human staff session (``jwt_header`` or
-  ``jwt_cookie``); service keys receive HTTP 403.
+  STRICTLY require an authenticated human team-member session (``jwt_header`` or
+  ``jwt_cookie`` + ``is_human_team_member(role)``); service keys and portal
+  roles receive HTTP 403.
+- Delivery claims (``approved_sending``) are reconciled against target evidence
+  on timeout/failure/cancellation using fresh pool connections, and WhatsApp
+  outbox enqueues remain ``queued`` until ``meta_inbox_messages`` reaches a
+  terminal state (``sent`` or ``send_failed``).
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.logging_utils import get_logger
+from backend.app.utils.service_accounts import is_human_team_member
 from backend.core.cache import invalidate_cache
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.integrations.zoho_email_service import ZohoEmailService
@@ -36,7 +42,14 @@ router = APIRouter(prefix="/api/crm/clients", tags=["crm-client-drafts"])
 DraftChannel = Literal["whatsapp", "email", "note"]
 DraftLanguage = Literal["en", "it", "id"]
 DraftOwnerTeam = Literal["visa", "company", "tax", "accounting", "ops", "client_success"]
-DraftStatus = Literal["pending_review", "approved_sending", "sent", "send_failed", "dismissed"]
+DraftStatus = Literal[
+    "pending_review",
+    "approved_sending",
+    "queued",
+    "sent",
+    "send_failed",
+    "dismissed",
+]
 
 _FORBIDDEN_LINE_SEPS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00")
 _DEDUP_MARKER_RE = re.compile(r"^\[[a-z0-9._-]+:[a-z0-9._:-]+\]$")
@@ -45,6 +58,8 @@ _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _HUMAN_AUTH_METHODS = frozenset({"jwt_header", "jwt_cookie"})
 _SERVICE_IDENTITIES = frozenset({"admin", "admin@internal", "wa-mirror-internal"})
 _CUSTOMER_WA_WINDOW_HOURS = 24
+_STALE_CLAIM_MINUTES = 5
+_WA_TERMINAL_SENT_STATES = frozenset({"sent", "delivered", "read"})
 
 
 def _normalize_single_line(value: Any, *, field_name: str) -> str:
@@ -79,13 +94,15 @@ def _normalize_wa_candidates(*raw_phones: str | None) -> list[str]:
 
 
 def _require_human_staff_session(current_user: dict[str, Any]) -> tuple[str, str]:
-    """Enforce Legge 5: reject service/debug/API keys; return (human_user_id, actor_token)."""
+    """Enforce Legge 5: require trusted human JWT session + team role; return (user_id, actor_token)."""
     auth_method = str(current_user.get("auth_method") or "").strip().lower()
     email = str(current_user.get("email") or "").strip().lower()
     raw_uid = str(current_user.get("user_id") or current_user.get("id") or "").strip()
+    role = current_user.get("role")
 
     if (
         auth_method not in _HUMAN_AUTH_METHODS
+        or not is_human_team_member(role)
         or not email
         or email in _SERVICE_IDENTITIES
         or not raw_uid
@@ -95,7 +112,7 @@ def _require_human_staff_session(current_user: dict[str, Any]) -> tuple[str, str
             status_code=403,
             detail=(
                 "Legge 5: approving, editing, or dismissing outbound drafts requires "
-                "an authenticated human staff session; service keys are forbidden."
+                "an authenticated human staff session; service keys and non-staff roles are forbidden."
             ),
         )
     return raw_uid, redact_identifier_for_log(email)
@@ -299,22 +316,315 @@ def _get_zoho_email_service(db_pool: asyncpg.Pool) -> ZohoEmailService:
     return ZohoEmailService(db_pool)
 
 
+async def _reconcile_inflight_draft_in_tx(
+    conn: asyncpg.Connection,
+    draft: Any,
+    *,
+    client_id: int,
+) -> Any:
+    """Reconcile a queued WhatsApp draft or stale approved_sending claim against target evidence.
+
+    Must be called with the draft row already locked ``FOR UPDATE`` inside an open transaction.
+    Preserves completed-delivery evidence so recovery never resends blindly.
+    """
+    draft_id = int(draft["id"])
+    status = str(draft["status"])
+    channel = str(draft["channel"])
+
+    if status == "queued" and channel == "whatsapp":
+        ext_id = str(draft["external_message_id"] or "")
+        msg_id: int | None = None
+        if ext_id.startswith("wa_msg:") and ext_id[7:].isdigit():
+            msg_id = int(ext_id[7:])
+        msg_row = None
+        if msg_id is not None:
+            msg_row = await conn.fetchrow(
+                "SELECT id, status, error FROM meta_inbox_messages WHERE id = $1",
+                msg_id,
+            )
+        else:
+            msg_row = await conn.fetchrow(
+                "SELECT id, status, error FROM meta_inbox_messages WHERE idempotency_key = $1",
+                f"draft:{draft_id}",
+            )
+        if msg_row is None:
+            return draft
+        msg_status = str(msg_row["status"] or "").lower()
+        if msg_status in _WA_TERMINAL_SENT_STATES:
+            promoted = await conn.fetchrow(
+                """
+                UPDATE client_outbound_drafts
+                SET status = 'sent',
+                    sent_at = COALESCE(sent_at, NOW()),
+                    external_message_id = COALESCE(external_message_id, $3),
+                    send_error = NULL,
+                    updated_at = NOW()
+                WHERE id = $1 AND client_id = $2
+                RETURNING *
+                """,
+                draft_id,
+                client_id,
+                f"wa_msg:{msg_row['id']}",
+            )
+            await conn.execute(
+                """
+                UPDATE clients
+                SET last_interaction_date = NOW(),
+                    updated_at = NOW()
+                WHERE id = $1 AND deleted_at IS NULL
+                """,
+                client_id,
+            )
+            return promoted
+        if msg_status == "failed":
+            err_reason = str(msg_row["error"] or "wa_outbox_delivery_failed")[:120]
+            return await conn.fetchrow(
+                """
+                UPDATE client_outbound_drafts
+                SET status = 'send_failed',
+                    send_error = $3,
+                    updated_at = NOW()
+                WHERE id = $1 AND client_id = $2
+                RETURNING *
+                """,
+                draft_id,
+                client_id,
+                err_reason,
+            )
+        return draft
+
+    if status != "approved_sending":
+        return draft
+
+    approved_at = draft["approved_at"]
+    if not isinstance(approved_at, datetime):
+        return draft
+    now_utc = datetime.now(tz=timezone.utc)
+    approved_utc = (
+        approved_at if approved_at.tzinfo is not None else approved_at.replace(tzinfo=timezone.utc)
+    )
+    if (now_utc - approved_utc).total_seconds() < _STALE_CLAIM_MINUTES * 60:
+        return draft
+
+    # Claim is stale (>5 min): reconcile strictly from authoritative target evidence!
+    if channel == "whatsapp":
+        msg_row = await conn.fetchrow(
+            """
+            SELECT id, status, error
+            FROM meta_inbox_messages
+            WHERE idempotency_key = $1 OR idempotency_key LIKE $2
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            f"draft:{draft_id}",
+            f"draft:{draft_id}:r%",
+        )
+        if msg_row is not None:
+            msg_status = str(msg_row["status"] or "").lower()
+            ext = f"wa_msg:{msg_row['id']}"
+            if msg_status in _WA_TERMINAL_SENT_STATES:
+                promoted = await conn.fetchrow(
+                    """
+                    UPDATE client_outbound_drafts
+                    SET status = 'sent',
+                        sent_at = COALESCE(sent_at, NOW()),
+                        external_message_id = $3,
+                        send_error = NULL,
+                        updated_at = NOW()
+                    WHERE id = $1 AND client_id = $2
+                    RETURNING *
+                    """,
+                    draft_id,
+                    client_id,
+                    ext,
+                )
+                await conn.execute(
+                    """
+                    UPDATE clients
+                    SET last_interaction_date = NOW(),
+                        updated_at = NOW()
+                    WHERE id = $1 AND deleted_at IS NULL
+                    """,
+                    client_id,
+                )
+                return promoted
+            if msg_status == "failed":
+                return await conn.fetchrow(
+                    """
+                    UPDATE client_outbound_drafts
+                    SET status = 'send_failed',
+                        external_message_id = $3,
+                        send_error = $4,
+                        updated_at = NOW()
+                    WHERE id = $1 AND client_id = $2
+                    RETURNING *
+                    """,
+                    draft_id,
+                    client_id,
+                    ext,
+                    str(msg_row["error"] or "wa_outbox_delivery_failed")[:120],
+                )
+            return await conn.fetchrow(
+                """
+                UPDATE client_outbound_drafts
+                SET status = 'queued',
+                    external_message_id = $3,
+                    send_error = NULL,
+                    updated_at = NOW()
+                WHERE id = $1 AND client_id = $2
+                RETURNING *
+                """,
+                draft_id,
+                client_id,
+                ext,
+            )
+        return await conn.fetchrow(
+            """
+            UPDATE client_outbound_drafts
+            SET status = 'send_failed',
+                send_error = 'stale_claim_recovered_no_wa_message',
+                updated_at = NOW()
+            WHERE id = $1 AND client_id = $2
+            RETURNING *
+            """,
+            draft_id,
+            client_id,
+        )
+
+    if channel == "note":
+        notes_text = (
+            await conn.fetchval(
+                "SELECT COALESCE(notes, '') FROM clients WHERE id = $1 AND deleted_at IS NULL",
+                client_id,
+            )
+            or ""
+        )
+        if f"[Draft #{draft_id} approved |" in notes_text:
+            return await conn.fetchrow(
+                """
+                UPDATE client_outbound_drafts
+                SET status = 'sent',
+                    sent_at = COALESCE(sent_at, NOW()),
+                    external_message_id = COALESCE(external_message_id, $3),
+                    send_error = NULL,
+                    updated_at = NOW()
+                WHERE id = $1 AND client_id = $2
+                RETURNING *
+                """,
+                draft_id,
+                client_id,
+                f"client_note:{draft_id}",
+            )
+        return await conn.fetchrow(
+            """
+            UPDATE client_outbound_drafts
+            SET status = 'send_failed',
+                send_error = 'stale_claim_recovered_note_not_found',
+                updated_at = NOW()
+            WHERE id = $1 AND client_id = $2
+            RETURNING *
+            """,
+            draft_id,
+            client_id,
+        )
+
+    # Email: external provider (Zoho) cannot be proved unsent automatically -> fail closed to send_failed
+    # with explicit operator warning to verify Sent folder before retrying.
+    return await conn.fetchrow(
+        """
+        UPDATE client_outbound_drafts
+        SET status = 'send_failed',
+            send_error = 'stale_claim_verify_zoho_sent_before_retry',
+            updated_at = NOW()
+        WHERE id = $1 AND client_id = $2
+        RETURNING *
+        """,
+        draft_id,
+        client_id,
+    )
+
+
+async def _update_draft_state_fresh(
+    db_pool: asyncpg.Pool,
+    *,
+    draft_id: int,
+    client_id: int,
+    status: DraftStatus,
+    send_error: str | None = None,
+    external_message_id: str | None = None,
+    clear_approval: bool = False,
+    mark_sent: bool = False,
+) -> Any | None:
+    """Persist draft state on a fresh pool connection so cancelled/broken connections still recover."""
+    async with db_pool.acquire() as recovery_conn:
+        if clear_approval:
+            return await recovery_conn.fetchrow(
+                """
+                UPDATE client_outbound_drafts
+                SET status = $3,
+                    approved_by = NULL,
+                    approved_at = NULL,
+                    send_error = $4,
+                    updated_at = NOW()
+                WHERE id = $1 AND client_id = $2
+                RETURNING *
+                """,
+                draft_id,
+                client_id,
+                status,
+                send_error,
+            )
+        if mark_sent:
+            return await recovery_conn.fetchrow(
+                """
+                UPDATE client_outbound_drafts
+                SET status = 'sent',
+                    sent_at = COALESCE(sent_at, NOW()),
+                    external_message_id = COALESCE($3, external_message_id),
+                    send_error = NULL,
+                    updated_at = NOW()
+                WHERE id = $1 AND client_id = $2
+                RETURNING *
+                """,
+                draft_id,
+                client_id,
+                external_message_id,
+            )
+        return await recovery_conn.fetchrow(
+            """
+            UPDATE client_outbound_drafts
+            SET status = $3,
+                external_message_id = COALESCE($4, external_message_id),
+                send_error = $5,
+                updated_at = NOW()
+            WHERE id = $1 AND client_id = $2
+            RETURNING *
+            """,
+            draft_id,
+            client_id,
+            status,
+            external_message_id,
+            send_error,
+        )
+
+
 @router.get("/{client_id}/drafts", response_model=ClientDraftListOut)
 async def list_client_drafts(
     client_id: int = Path(..., gt=0),
     status: str = Query(
         default="pending_review",
-        description="Filter by status ('pending_review', 'actionable', 'sent', 'dismissed', 'all')",
+        description="Filter by status ('pending_review', 'actionable', 'queued', 'sent', 'dismissed', 'all')",
     ),
     limit: int = Query(default=25, ge=1, le=100),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> ClientDraftListOut:
-    """List outbound drafts for a client without touching client interaction timestamps."""
+    """List outbound drafts for a client, reconciling queued WA / stale claims first."""
     allowed_filters = {
         "pending_review",
         "actionable",
         "approved_sending",
+        "queued",
         "sent",
         "send_failed",
         "dismissed",
@@ -327,6 +637,33 @@ async def list_client_drafts(
             await verify_client_access(
                 client_id, current_user, conn, allow_assigned=True, write=False
             )
+            # Reconcile any queued WA or stale approved_sending rows for this client before reading.
+            inflight_ids = await conn.fetch(
+                """
+                SELECT id
+                FROM client_outbound_drafts
+                WHERE client_id = $1
+                  AND status IN ('queued', 'approved_sending')
+                ORDER BY id ASC
+                LIMIT 25
+                """,
+                client_id,
+            )
+            for item in inflight_ids:
+                async with conn.transaction():
+                    locked = await conn.fetchrow(
+                        """
+                        SELECT *
+                        FROM client_outbound_drafts
+                        WHERE id = $1 AND client_id = $2
+                        FOR UPDATE
+                        """,
+                        int(item["id"]),
+                        client_id,
+                    )
+                    if locked is not None:
+                        await _reconcile_inflight_draft_in_tx(conn, locked, client_id=client_id)
+
             if status == "all":
                 rows = await conn.fetch(
                     """
@@ -337,8 +674,9 @@ async def list_client_drafts(
                         CASE status
                             WHEN 'pending_review' THEN 1
                             WHEN 'send_failed' THEN 2
-                            WHEN 'approved_sending' THEN 3
-                            ELSE 4
+                            WHEN 'queued' THEN 3
+                            WHEN 'approved_sending' THEN 4
+                            ELSE 5
                         END,
                         created_at DESC
                     LIMIT $2
@@ -352,8 +690,14 @@ async def list_client_drafts(
                     SELECT *
                     FROM client_outbound_drafts
                     WHERE client_id = $1
-                      AND status IN ('pending_review', 'send_failed')
-                    ORDER BY created_at DESC
+                      AND status IN ('pending_review', 'send_failed', 'queued')
+                    ORDER BY
+                        CASE status
+                            WHEN 'pending_review' THEN 1
+                            WHEN 'send_failed' THEN 2
+                            ELSE 3
+                        END,
+                        created_at DESC
                     LIMIT $2
                     """,
                     client_id,
@@ -535,6 +879,7 @@ async def update_client_draft(
                 )
                 if row is None:
                     raise HTTPException(status_code=404, detail="Draft not found")
+                row = await _reconcile_inflight_draft_in_tx(conn, row, client_id=client_id)
                 if row["status"] not in ("pending_review", "send_failed"):
                     raise HTTPException(
                         status_code=409,
@@ -597,6 +942,7 @@ async def dismiss_client_draft(
                 )
                 if row is None:
                     raise HTTPException(status_code=404, detail="Draft not found")
+                row = await _reconcile_inflight_draft_in_tx(conn, row, client_id=client_id)
                 if row["status"] == "dismissed":
                     return _serialize_draft(row)
                 if row["status"] not in ("pending_review", "send_failed"):
@@ -634,14 +980,14 @@ async def approve_and_send_client_draft(
 ) -> ClientDraftOut:
     """Approve and dispatch an outbound client draft under strict Legge 5.
 
-    - FORBIDS service/debug/API keys (HTTP 403).
-    - Uses FOR UPDATE + ``approved_sending`` lock state to prevent double sends.
-    - ``email``: dispatches via approving staff member's own Zoho Mail OAuth.
-    - ``whatsapp``: enqueues via canonical 24h-gated ``meta_inbox_messages`` +
-      ``wa_outbox`` (``sender_role='human'``), or records explicit manual send
-      when ``confirm_manual_whatsapp=True``; otherwise returns 409
-      ``whatsapp_24h_window_closed``.
-    - ``note``: atomically appends to ``clients.notes`` (``FOR UPDATE``).
+    - FORBIDS service/debug/API keys and non-staff roles (HTTP 403).
+    - Reconciles stale claims before claiming ``approved_sending`` under ``FOR UPDATE``.
+    - ``email``: dispatches via approving staff member's own Zoho Mail OAuth -> ``sent``.
+    - ``whatsapp``: honors ``confirm_manual_whatsapp=True`` FIRST (never re-enqueues
+      outbox); otherwise enqueues via canonical 24h-gated ``meta_inbox_messages`` +
+      ``wa_outbox`` -> ``queued`` (reconciled to ``sent``/``send_failed`` on terminal
+      delivery), or reverts to ``pending_review`` with 409 ``whatsapp_24h_window_closed``.
+    - ``note``: atomically appends to ``clients.notes`` (``FOR UPDATE``) -> ``sent``.
     """
     human_user_id, actor_token = _require_human_staff_session(current_user)
 
@@ -651,7 +997,7 @@ async def approve_and_send_client_draft(
                 client_id, current_user, conn, allow_assigned=True, write=True
             )
 
-            # Phase 1: Atomically lock and claim draft as approved_sending.
+            # Phase 1: Reconcile any stale claim, lock row, and atomically claim approved_sending.
             async with conn.transaction():
                 draft = await conn.fetchrow(
                     """
@@ -665,6 +1011,7 @@ async def approve_and_send_client_draft(
                 )
                 if draft is None:
                     raise HTTPException(status_code=404, detail="Draft not found")
+                draft = await _reconcile_inflight_draft_in_tx(conn, draft, client_id=client_id)
                 if draft["status"] not in ("pending_review", "send_failed"):
                     raise HTTPException(
                         status_code=409,
@@ -717,93 +1064,106 @@ async def approve_and_send_client_draft(
                     actor_token,
                 )
 
-            # Phase 2: Channel-specific delivery using human staff session.
+            # Phase 2: Channel-specific delivery with cancellation-safe fresh-connection recovery.
             external_msg_id: str | None = None
+            target_status: DraftStatus = "sent"
             bump_last_interaction = True
+            delivery_completed = False
 
-            if channel == "email":
-                client_email = str(client_row["email"]).strip()
-                try:
-                    email_svc = _get_zoho_email_service(db_pool)
-                    send_result = await email_svc.send_email(
-                        user_id=human_user_id,
-                        to=[client_email],
-                        subject=str(final_subject),
-                        content=str(final_body),
-                        is_html=False,
-                    )
-                    if isinstance(send_result, dict):
-                        external_msg_id = str(
-                            send_result.get("message_id")
-                            or send_result.get("messageId")
-                            or send_result.get("id")
-                            or "zoho_sent"
-                        )[:120]
-                    else:
-                        external_msg_id = "zoho_sent"
-                except ValueError:
-                    await conn.execute(
-                        """
-                        UPDATE client_outbound_drafts
-                        SET status = 'send_failed',
-                            send_error = 'zoho_oauth_or_validation_error',
-                            updated_at = NOW()
-                        WHERE id = $1 AND client_id = $2
-                        """,
-                        draft_id,
-                        client_id,
-                    )
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Zoho Mail is not connected for this staff account or rejected the message",
-                    ) from None
-                except Exception as exc:
-                    err_code = f"email_send_failed:{type(exc).__name__}"[:120]
-                    await conn.execute(
-                        """
-                        UPDATE client_outbound_drafts
-                        SET status = 'send_failed',
-                            send_error = $3,
-                            updated_at = NOW()
-                        WHERE id = $1 AND client_id = $2
-                        """,
-                        draft_id,
-                        client_id,
-                        err_code,
-                    )
-                    logger.warning(
-                        "Email draft send failed client_id=%s draft_id=%s error_type=%s",
-                        client_id,
-                        draft_id,
-                        type(exc).__name__,
-                    )
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Failed to dispatch email via Zoho Mail; draft marked send_failed",
-                    ) from None
-
-            elif channel == "whatsapp":
-                try:
-                    candidates = _normalize_wa_candidates(
-                        client_row["whatsapp"], client_row["phone"]
-                    )
-                    thread = None
-                    if candidates:
-                        thread = await conn.fetchrow(
-                            """
-                            SELECT thread_id
-                            FROM meta_inbox_threads
-                            WHERE regexp_replace(counterpart_phone, '\\D', '', 'g') = ANY($1::text[])
-                              AND last_customer_at IS NOT NULL
-                              AND NOW() - last_customer_at < ($2 * INTERVAL '1 hour')
-                            ORDER BY last_customer_at DESC
-                            LIMIT 1
-                            """,
-                            candidates,
-                            _CUSTOMER_WA_WINDOW_HOURS,
+            try:
+                if channel == "email":
+                    client_email = str(client_row["email"]).strip()
+                    try:
+                        email_svc = _get_zoho_email_service(db_pool)
+                        send_result = await email_svc.send_email(
+                            user_id=human_user_id,
+                            to=[client_email],
+                            subject=str(final_subject),
+                            content=str(final_body),
+                            is_html=False,
                         )
+                        if isinstance(send_result, dict):
+                            external_msg_id = str(
+                                send_result.get("message_id")
+                                or send_result.get("messageId")
+                                or send_result.get("id")
+                                or "zoho_sent"
+                            )[:120]
+                        else:
+                            external_msg_id = "zoho_sent"
+                        delivery_completed = True
+                    except ValueError:
+                        await _update_draft_state_fresh(
+                            db_pool,
+                            draft_id=draft_id,
+                            client_id=client_id,
+                            status="send_failed",
+                            send_error="zoho_oauth_or_validation_error",
+                        )
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Zoho Mail is not connected for this staff account or rejected the message",
+                        ) from None
+                    except Exception as exc:
+                        err_code = f"email_send_failed:{type(exc).__name__}"[:120]
+                        await _update_draft_state_fresh(
+                            db_pool,
+                            draft_id=draft_id,
+                            client_id=client_id,
+                            status="send_failed",
+                            send_error=err_code,
+                        )
+                        logger.warning(
+                            "Email draft send failed client_id=%s draft_id=%s error_type=%s",
+                            client_id,
+                            draft_id,
+                            type(exc).__name__,
+                        )
+                        raise HTTPException(
+                            status_code=502,
+                            detail="Failed to dispatch email via Zoho Mail; draft marked send_failed",
+                        ) from None
 
-                    if thread is not None:
+                elif channel == "whatsapp":
+                    # Honor explicit manual WhatsApp confirmation FIRST (never enqueue duplicate outbox!).
+                    if payload.confirm_manual_whatsapp:
+                        external_msg_id = "manual_wa_confirmed"
+                        target_status = "sent"
+                        bump_last_interaction = True
+                        delivery_completed = True
+                    else:
+                        candidates = _normalize_wa_candidates(
+                            client_row["whatsapp"], client_row["phone"]
+                        )
+                        thread = None
+                        if candidates:
+                            thread = await conn.fetchrow(
+                                """
+                                SELECT thread_id
+                                FROM meta_inbox_threads
+                                WHERE regexp_replace(counterpart_phone, '\\D', '', 'g') = ANY($1::text[])
+                                  AND last_customer_at IS NOT NULL
+                                  AND NOW() - last_customer_at < ($2 * INTERVAL '1 hour')
+                                ORDER BY last_customer_at DESC
+                                LIMIT 1
+                                """,
+                                candidates,
+                                _CUSTOMER_WA_WINDOW_HOURS,
+                            )
+
+                        if thread is None:
+                            await _update_draft_state_fresh(
+                                db_pool,
+                                draft_id=draft_id,
+                                client_id=client_id,
+                                status="pending_review",
+                                clear_approval=True,
+                            )
+                            raise HTTPException(
+                                status_code=409,
+                                detail="whatsapp_24h_window_closed",
+                            )
+
                         thread_id = int(thread["thread_id"])
                         idem_key = f"draft:{draft_id}"
                         async with conn.transaction():
@@ -815,7 +1175,7 @@ async def approve_and_send_client_draft(
                                 VALUES ($1, 'outbound', 'human', $2, 'queued', $3)
                                 ON CONFLICT (thread_id, idempotency_key)
                                     WHERE idempotency_key IS NOT NULL DO NOTHING
-                                RETURNING id
+                                RETURNING id, status
                                 """,
                                 thread_id,
                                 final_body,
@@ -824,13 +1184,55 @@ async def approve_and_send_client_draft(
                             if ledger is None:
                                 existing_msg = await conn.fetchrow(
                                     """
-                                    SELECT id FROM meta_inbox_messages
+                                    SELECT id, status FROM meta_inbox_messages
                                     WHERE thread_id = $1 AND idempotency_key = $2
                                     """,
                                     thread_id,
                                     idem_key,
                                 )
-                                msg_id = int(existing_msg["id"]) if existing_msg else 0
+                                existing_status = str(
+                                    (existing_msg["status"] if existing_msg else "queued")
+                                    or "queued"
+                                ).lower()
+                                if existing_status == "failed":
+                                    retry_key = (
+                                        f"draft:{draft_id}:r"
+                                        f"{int(datetime.now(tz=timezone.utc).timestamp())}"
+                                    )
+                                    retry_ledger = await conn.fetchrow(
+                                        """
+                                        INSERT INTO meta_inbox_messages (
+                                            thread_id, direction, sender_role, body, status, idempotency_key
+                                        )
+                                        VALUES ($1, 'outbound', 'human', $2, 'queued', $3)
+                                        RETURNING id, status
+                                        """,
+                                        thread_id,
+                                        final_body,
+                                        retry_key,
+                                    )
+                                    msg_id = int(retry_ledger["id"])
+                                    await conn.execute(
+                                        "UPDATE meta_inbox_threads SET human_handling = true WHERE thread_id = $1",
+                                        thread_id,
+                                    )
+                                    await conn.execute(
+                                        """
+                                        INSERT INTO wa_outbox (thread_id, message_id, needs_generation, status)
+                                        VALUES ($1, $2, false, 'pending')
+                                        ON CONFLICT (message_id) DO NOTHING
+                                        """,
+                                        thread_id,
+                                        msg_id,
+                                    )
+                                    target_status = "queued"
+                                else:
+                                    msg_id = int(existing_msg["id"]) if existing_msg else 0
+                                    target_status = (
+                                        "sent"
+                                        if existing_status in _WA_TERMINAL_SENT_STATES
+                                        else "queued"
+                                    )
                             else:
                                 msg_id = int(ledger["id"])
                                 await conn.execute(
@@ -846,56 +1248,19 @@ async def approve_and_send_client_draft(
                                     thread_id,
                                     msg_id,
                                 )
+                                target_status = "queued"
                         external_msg_id = f"wa_msg:{msg_id}"
-                    elif payload.confirm_manual_whatsapp:
-                        external_msg_id = "manual_wa_confirmed"
-                    else:
-                        await conn.execute(
-                            """
-                            UPDATE client_outbound_drafts
-                            SET status = 'pending_review',
-                                approved_by = NULL,
-                                approved_at = NULL,
-                                updated_at = NOW()
-                            WHERE id = $1 AND client_id = $2
-                            """,
-                            draft_id,
-                            client_id,
-                        )
-                        raise HTTPException(
-                            status_code=409,
-                            detail="whatsapp_24h_window_closed",
-                        )
-                except HTTPException:
-                    raise
-                except Exception as exc:
-                    err_code = f"wa_send_failed:{type(exc).__name__}"[:120]
-                    await conn.execute(
-                        """
-                        UPDATE client_outbound_drafts
-                        SET status = 'send_failed',
-                            send_error = $3,
-                            updated_at = NOW()
-                        WHERE id = $1 AND client_id = $2
-                        """,
-                        draft_id,
-                        client_id,
-                        err_code,
-                    )
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Failed to enqueue WhatsApp draft; draft marked send_failed",
-                    ) from None
+                        bump_last_interaction = target_status == "sent"
+                        delivery_completed = True
 
-            elif channel == "note":
-                bump_last_interaction = False
-                date_tag = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
-                compact_body = " ".join(str(final_body).split())
-                marker_suffix = f" {draft['dedup_marker']}" if draft["dedup_marker"] else ""
-                note_line = (
-                    f"[Draft #{draft_id} approved | {date_tag}] {compact_body}{marker_suffix}"
-                )
-                try:
+                elif channel == "note":
+                    bump_last_interaction = False
+                    date_tag = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+                    compact_body = " ".join(str(final_body).split())
+                    marker_suffix = f" {draft['dedup_marker']}" if draft["dedup_marker"] else ""
+                    note_line = (
+                        f"[Draft #{draft_id} approved | {date_tag}] {compact_body}{marker_suffix}"
+                    )
                     async with conn.transaction():
                         await conn.fetchval(
                             "SELECT id FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
@@ -915,72 +1280,100 @@ async def approve_and_send_client_draft(
                             note_line,
                         )
                     external_msg_id = f"client_note:{draft_id}"
-                except Exception as exc:
-                    err_code = f"note_append_failed:{type(exc).__name__}"[:120]
-                    await conn.execute(
-                        """
-                        UPDATE client_outbound_drafts
-                        SET status = 'send_failed',
-                            send_error = $3,
-                            updated_at = NOW()
-                        WHERE id = $1 AND client_id = $2
-                        """,
-                        draft_id,
-                        client_id,
-                        err_code,
-                    )
-                    raise HTTPException(
-                        status_code=500,
-                        detail="Failed to append note draft; draft marked send_failed",
-                    ) from None
+                    target_status = "sent"
+                    delivery_completed = True
 
-            # Phase 3: Persist sent state, activity audit, and last_interaction_date (for real outreach).
-            async with conn.transaction():
-                sent_row = await conn.fetchrow(
-                    """
-                    UPDATE client_outbound_drafts
-                    SET status = 'sent',
-                        sent_at = NOW(),
-                        external_message_id = $3,
-                        send_error = NULL,
-                        updated_at = NOW()
-                    WHERE id = $1 AND client_id = $2
-                    RETURNING *
-                    """,
-                    draft_id,
-                    client_id,
-                    external_msg_id,
-                )
-                if bump_last_interaction:
-                    await conn.execute(
+            except HTTPException:
+                raise
+            except BaseException as exc:
+                # Cancellation-safe recovery on a fresh pool connection:
+                # If delivery already completed, persist completed evidence; otherwise mark send_failed.
+                if delivery_completed:
+                    try:
+                        await _update_draft_state_fresh(
+                            db_pool,
+                            draft_id=draft_id,
+                            client_id=client_id,
+                            status=target_status,
+                            external_message_id=external_msg_id,
+                            mark_sent=(target_status == "sent"),
+                        )
+                    except Exception:
+                        logger.warning(
+                            "Failed recovery finalize after delivery client_id=%s draft_id=%s",
+                            client_id,
+                            draft_id,
+                        )
+                else:
+                    try:
+                        await _update_draft_state_fresh(
+                            db_pool,
+                            draft_id=draft_id,
+                            client_id=client_id,
+                            status="send_failed",
+                            send_error=f"delivery_interrupted:{type(exc).__name__}"[:120],
+                        )
+                    except Exception:
+                        logger.warning(
+                            "Failed recovery mark send_failed client_id=%s draft_id=%s",
+                            client_id,
+                            draft_id,
+                        )
+                raise
+
+            # Phase 3: Finalize draft status on a fresh connection; isolate activity_log so
+            # audit-log hiccups NEVER roll back or strand a completed delivery in approved_sending.
+            final_row = await _update_draft_state_fresh(
+                db_pool,
+                draft_id=draft_id,
+                client_id=client_id,
+                status=target_status,
+                external_message_id=external_msg_id,
+                mark_sent=(target_status == "sent"),
+            )
+
+            try:
+                async with db_pool.acquire() as post_conn:
+                    if bump_last_interaction:
+                        await post_conn.execute(
+                            """
+                            UPDATE clients
+                            SET last_interaction_date = NOW(),
+                                updated_at = NOW()
+                            WHERE id = $1 AND deleted_at IS NULL
+                            """,
+                            client_id,
+                        )
+                    await post_conn.execute(
                         """
-                        UPDATE clients
-                        SET last_interaction_date = NOW(),
-                            updated_at = NOW()
-                        WHERE id = $1 AND deleted_at IS NULL
+                        INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+                        VALUES ($1, $2, $3, $4, $5)
                         """,
+                        "client",
                         client_id,
+                        "outbound_draft_approved_sent"
+                        if target_status == "sent"
+                        else "outbound_draft_queued",
+                        actor_token,
+                        f"Approved {channel} draft #{draft_id} ({target_status})",
                     )
-                await conn.execute(
-                    """
-                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
-                    VALUES ($1, $2, $3, $4, $5)
-                    """,
-                    "client",
+            except Exception as post_exc:
+                logger.warning(
+                    "Post-delivery audit/timestamp update failed client_id=%s draft_id=%s error_type=%s",
                     client_id,
-                    "outbound_draft_approved_sent",
-                    actor_token,
-                    f"Approved and sent {channel} draft #{draft_id}",
+                    draft_id,
+                    type(post_exc).__name__,
                 )
 
             await invalidate_cache("zantara:crm_clients_stats:*")
             logger.info(
-                "Approved and sent client outbound draft client_id=%s draft_id=%s channel=%s",
+                "Approved client outbound draft client_id=%s draft_id=%s channel=%s status=%s",
                 client_id,
                 draft_id,
                 channel,
+                target_status,
             )
-            return _serialize_draft(sent_row)
+            return _serialize_draft(final_row)
     except HTTPException:
         raise
     except Exception as e:

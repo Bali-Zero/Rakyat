@@ -1616,6 +1616,7 @@ export class CrmApi {
     clientId: number,
     status:
       | "pending_review"
+      | "queued"
       | "actionable"
       | "sent"
       | "dismissed"

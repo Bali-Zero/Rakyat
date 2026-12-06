@@ -66,6 +66,7 @@ def get_current_user(
             "user_id": user.get("id") or user.get("user_id") or user.get("email"),
             "role": user.get("role", "user"),
             "permissions": user.get("permissions", []),
+            "auth_method": user.get("auth_method") or getattr(request.state, "auth_type", None),
         }
 
     # Priority 2: Fallback to Authorization header token (backward compatibility)
@@ -106,6 +107,7 @@ def get_current_user(
             "user_id": payload.get("user_id", user_email),
             "role": payload.get("role", "user"),
             "permissions": payload.get("permissions", []),
+            "auth_method": "jwt_header",
         }
     except PyJWTError as e:
         logger.warning("JWT validation failed: %s", e)

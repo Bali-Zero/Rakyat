@@ -147,6 +147,31 @@ describe("ClientDraftsCard", () => {
     );
   });
 
+  it("keeps a queued WhatsApp draft visible with delivery status and disables mutating actions", async () => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [sampleWaDraft],
+    });
+    mocks.approveAndSendClientDraft.mockResolvedValue({
+      ...sampleWaDraft,
+      status: "queued",
+      external_message_id: "wa_outbox:77",
+    });
+
+    render(<ClientDraftsCard clientId={101} />);
+    await screen.findByTestId("client-draft-item-12");
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve & Send/i }));
+
+    await screen.findByText(/Queued for WhatsApp delivery/i);
+    expect(screen.getByTestId("client-draft-item-12")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Approve & Send/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dismiss/i })).toBeNull();
+  });
+
   it("dismisses a draft without contacting the client", async () => {
     mocks.getClientDrafts.mockResolvedValue({
       client_id: 101,
