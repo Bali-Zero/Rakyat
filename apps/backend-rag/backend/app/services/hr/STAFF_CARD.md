@@ -497,7 +497,7 @@ yet every layer treated it as a Drive id. So provenance comes before display.
   any write (FILE inside the tree, MEMBER with exactly one tagged folder outside it, the `01 Dokumen Pribadi` or
   `04 Lainnya` subfolder present once, never created); a move keeps the file id, under the member advisory lock;
   `--trash` is recoverable; `--trash-tree` trashes the root only when no live file is left. A former employee has no
-  tagged folder: `--move FILE=folder:PERSON_FOLDER_ID:personal|other` names her UNTAGGED person folder (under the HR
+  tagged folder: `--move FILE=folder:PERSON_FOLDER_ID:personal|other` names their UNTAGGED person folder (under the HR
   root, outside the tree; a tagged folder is refused), moving with no member lock. `--trash-tree` also lists, and in
   `--apply` trashes before the root, the Drive shortcuts outside the tree that point into it.
 
