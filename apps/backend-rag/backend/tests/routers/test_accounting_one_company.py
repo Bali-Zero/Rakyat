@@ -401,6 +401,75 @@ def test_a_pool_with_duplicate_invoice_ids_gets_the_result_main_gives(mock_db_po
     ] == []
 
 
+def _survivors(n: int) -> list[dict]:
+    # Invoices of the other company, dated, exact and naming the payer: all pass the three
+    # checks that need no ranking.
+    return [{**_inv(200 + k, OTHER), "client_name": "Contoh Klien"} for k in range(n)]
+
+
+def test_a_counted_row_with_more_survivors_than_the_cap_is_not_counted(mock_db_pool) -> None:
+    cap = accounting_module.OTHER_COMPANY_COUNT_CAP
+    over = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(cap + 1), PAID)
+    assert over["other_company_candidates"] is None
+    assert (over["open_candidates"], over["recorded_candidates"]) == (0, 1)
+    at_cap = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(cap), PAID)
+    assert at_cap["other_company_candidates"] == accounting_module.MAX_PROMOTED
+    two = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(2), PAID)
+    assert two["other_company_candidates"] == 2
+
+
+def test_the_cap_keeps_the_inbox_from_ranking_the_many_survivors(mock_db_pool) -> None:
+    # The work bound itself: past the cap the survivors are never ranked, row after row.
+    calls = []
+    real = accounting_module.rank_candidates
+
+    def spy(**kwargs):
+        calls.append(len(kwargs["open_invoices"]))
+        return real(**kwargs)
+
+    cap = accounting_module.OTHER_COMPANY_COUNT_CAP
+    with patch.object(accounting_module, "rank_candidates", spy):
+        _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(cap + 1), PAID)
+    assert cap + 1 not in calls
+
+
+def test_the_panel_is_not_capped_and_still_promotes_its_top_three(mock_db_pool) -> None:
+    rows = _candidates(mock_db_pool, _survivors(accounting_module.OTHER_COMPANY_COUNT_CAP + 1))
+    promoted = [c for c in rows if c.get("other_company")]
+    assert len(promoted) == accounting_module.MAX_PROMOTED
+
+
+def test_the_inbox_count_of_a_partly_applied_transfer_uses_what_is_left(mock_db_pool) -> None:
+    rows = [{**_txn(_account(DEFAULT)), "id": 3, "applied_idr": 1_000_000}]
+    remainder_invoice = {**_inv(13, OTHER), "amount_idr": 3_000_000}
+    paid = [{**_inv(22, DEFAULT), "amount_idr": 3_000_000}]
+    _pool, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[rows, [remainder_invoice], paid, []])
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=False)
+    ):
+        resp = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert resp.status_code == 200
+    (item,) = resp.json()
+    assert (item["open_candidates"], item["recorded_candidates"]) == (0, 1)
+    assert item["other_company_candidates"] == 1
+
+
+def test_the_inbox_stops_checking_names_once_past_the_cap(mock_db_pool) -> None:
+    cap = accounting_module.OTHER_COMPANY_COUNT_CAP
+    calls = []
+    real = accounting_module.payer_line_names_client
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    with patch.object(accounting_module, "payer_line_names_client", spy):
+        item = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(cap + 30), PAID)
+    assert item["other_company_candidates"] is None
+    assert len(calls) <= cap + 1
+
+
 def test_the_other_company_ranking_runs_only_on_invoices_whose_client_the_payer_names(
     mock_db_pool,
 ) -> None:

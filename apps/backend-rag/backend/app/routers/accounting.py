@@ -460,6 +460,53 @@ def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[O
 # Other companies' invoices promoted to the top of one transfer's list, at most.
 MAX_PROMOTED = 3
 
+# The inbox counts another company's promoted invoices only up to this many survivors of the
+# pre-ranking checks. No real client has that many open invoices of the same amount at another
+# company, all naming the payer; above it the row is not counted (null) and the page keeps it
+# under Pick, never claiming. The panel (match-candidates) is not capped.
+OTHER_COMPANY_COUNT_CAP = CANDIDATE_LIMIT
+
+
+def _other_company_pool(
+    invoices: list[OpenInvoice],
+    company_key: str | None,
+    *,
+    remaining: int,
+    tx: asyncpg.Record,
+    limit: int | None = None,
+) -> dict[int, OpenInvoice]:
+    """The other companies' invoices that pass the checks needing no ranking (id-keyed).
+
+    Empty for an account no company owns. The inbox counts the survivors before it ranks them.
+    With a limit the walk stops as soon as it holds limit + 1 survivors: the inbox reads
+    "more than limit" as null whatever the rest of the pool holds, so stopping early changes no
+    output. The panel passes no limit and gets the whole pool.
+    """
+    if company_key is None:
+        return {}
+    others = {
+        i.invoice_id: i
+        for i in invoices
+        if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
+        and issuer != company_key
+    }
+    # The three checks the loop in _rank_other_company applies after the ranking that need no
+    # ranking, cheapest first (dated, amount exact or net as rank_candidates reads it, the payer
+    # IS the client): the ranking, which scores every name, then runs on the invoices that pass
+    # all three alone. Applied AFTER the id-keyed dict is built, so the result is the same as
+    # without them for any input, duplicate invoice ids included.
+    pool: dict[int, OpenInvoice] = {}
+    for invoice_id, i in others.items():
+        if (
+            i.generated_at is not None
+            and _amount_signals(remaining, i)[4] in ("exact", "net")
+            and payer_line_names_client(tx["description"] or "", i.client_name)
+        ):
+            pool[invoice_id] = i
+            if limit is not None and len(pool) > limit:
+                break
+    return pool
+
 
 def _other_company_candidates(
     invoices: list[OpenInvoice],
@@ -478,24 +525,22 @@ def _other_company_candidates(
     """
     if company_key is None:
         return []
-    others = {
-        i.invoice_id: i
-        for i in invoices
-        if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
-        and issuer != company_key
-    }
-    # The three checks the loop below applies after the ranking that need no ranking, cheapest
-    # first (dated, amount exact or net as rank_candidates reads it, the payer IS the client):
-    # the ranking, which scores every name, then runs on the invoices that pass all three alone
-    # (the inbox asks this too, row after row). Applied AFTER the id-keyed dict is built, so the
-    # result is the same as without them for any input, duplicate invoice ids included.
-    others = {
-        invoice_id: i
-        for invoice_id, i in others.items()
-        if i.generated_at is not None
-        and _amount_signals(remaining, i)[4] in ("exact", "net")
-        and payer_line_names_client(tx["description"] or "", i.client_name)
-    }
+    return _rank_other_company(
+        _other_company_pool(invoices, company_key, remaining=remaining, tx=tx),
+        company_key,
+        remaining=remaining,
+        tx=tx,
+    )
+
+
+def _rank_other_company(
+    others: dict[int, OpenInvoice],
+    company_key: str,
+    *,
+    remaining: int,
+    tx: asyncpg.Record,
+) -> list[dict[str, Any]]:
+    """Rank the pool and keep the invoices the transfer plainly pays, at most MAX_PROMOTED."""
     ranked = rank_candidates(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
@@ -899,18 +944,25 @@ def _classify_inbox(
         # Counted only where the list reads it: a row with no open invoice of its own company and
         # some paid one of the amount (the To do list's "Check the paid invoice"). Same rule and
         # same open pool as the panel (match-candidates); None on every other row.
-        other_company = (
-            len(
-                _other_company_candidates(
-                    open_invoices,
-                    key if key in ENTITIES else None,
-                    remaining=tx["amount_idr"] - tx.get("applied_idr", 0),
-                    tx=tx,
-                )
+        # Bounded: above OTHER_COMPANY_COUNT_CAP survivors of the pre-ranking checks the row is
+        # not counted (null, the page keeps it under Pick) instead of ranking them row after row.
+        other_company = None
+        if res.open_candidates == 0 and res.recorded_candidates > 0:
+            remaining = tx["amount_idr"] - tx.get("applied_idr", 0)
+            owner = key if key in ENTITIES else None
+            pool = _other_company_pool(
+                open_invoices,
+                owner,
+                remaining=remaining,
+                tx=tx,
+                limit=OTHER_COMPANY_COUNT_CAP,
             )
-            if res.open_candidates == 0 and res.recorded_candidates > 0
-            else None
-        )
+            if len(pool) <= OTHER_COMPANY_COUNT_CAP:
+                other_company = (
+                    len(_rank_other_company(pool, owner, remaining=remaining, tx=tx))
+                    if owner is not None
+                    else 0
+                )
         items.append(
             {
                 "txn_id": tx["id"],
