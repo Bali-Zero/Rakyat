@@ -29,6 +29,17 @@
   },
   {
    "file": "app/routers/crm_clients.py",
+   "function": "append_client_internal_note",
+   "target": "log_success",
+   "message": "'Appended client internal note'",
+   "args": [],
+   "fields": {
+    "client_id": "client_id"
+   },
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_clients.py",
    "function": "create_client",
    "target": "logger.info",
    "message": "'create_client phone dedup hit: existing client id=%s'",
