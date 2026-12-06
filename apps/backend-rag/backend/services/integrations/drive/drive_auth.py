@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import logging
@@ -222,10 +223,11 @@ class DriveAuthManager:
                 scopes=self.scopes,
             )
 
-            # Nota: L'oggetto request di google.auth è sincrono,
-            # ma lo usiamo in fallback stretto per firmare e fare fetch del token
+            # credentials.refresh() signs a JWT and waits on Google's token
+            # endpoint, a blocking HTTP call: it runs in a worker thread, not on
+            # the event loop that serves every other request of this process.
             request = GoogleAuthRequest()
-            credentials.refresh(request)
+            await asyncio.to_thread(credentials.refresh, request)
             return credentials.token
 
         except json.JSONDecodeError as e:
