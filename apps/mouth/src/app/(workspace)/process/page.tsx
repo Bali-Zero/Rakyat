@@ -197,6 +197,9 @@ interface FilterState {
 
 const FILTER_SELECT_CLASS =
   "border border-[var(--bz-border)] bg-[var(--bz-base)] text-[var(--bz-text-1)] focus:ring-2 focus:ring-[var(--bz-accent)]/50";
+// On the Desk the two selects sit beside the Search field: capped, so a long service name cannot
+// stretch them and squeeze the field.
+const DESK_SELECT_CLASS = `${FILTER_SELECT_CLASS} max-w-[9rem]`;
 
 // Status dot per kanban column — shared by list-view table + context menu.
 // WS2: reads the canonical column palette (kanban-colors) instead of its own
@@ -1039,7 +1042,7 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
                   label="Type"
                   value={deskType}
                   onChange={setDeskType}
-                  selectClassName={FILTER_SELECT_CLASS}
+                  selectClassName={DESK_SELECT_CLASS}
                 >
                   <option value="">All types</option>
                   {deskTypeOptions.map(([code, name]) => (
@@ -1053,7 +1056,7 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
                   label="Assignee"
                   value={deskAssignee}
                   onChange={setDeskAssignee}
-                  selectClassName={FILTER_SELECT_CLASS}
+                  selectClassName={DESK_SELECT_CLASS}
                 >
                   <option value="">All assignees</option>
                   {deskAssigneeOptions.map(([key, label]) => (

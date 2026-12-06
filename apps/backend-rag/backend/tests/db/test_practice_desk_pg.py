@@ -34,10 +34,20 @@ from backend.services.crm.practice_summary import (
 )
 from backend.services.crm.waits_for import waits_for_practice, waits_for_practices
 from backend.tests.db.test_practice_summary_pg import Spy
-from backend.tests.db.test_service_links_pg import type_id
+from backend.tests.db.test_service_links_pg import group, type_id
 from backend.tests.db.test_situation_write_pg import _forward
 from backend.tests.db.test_waits_for_delivered_pg import FOLLOWUPS
-from backend.tests.db.test_waits_for_pg import OTHER, STAY, WHO, case_of, practice, slot, world
+from backend.tests.db.test_waits_for_pg import (
+    OTHER,
+    SPONSOR,
+    STAY,
+    WHO,
+    case_of,
+    needs,
+    practice,
+    slot,
+    world,
+)
 
 TODAY = date(2026, 12, 10)
 NOBODY = "nobody@example.test"
@@ -159,6 +169,41 @@ async def desk_world(conn, monkeypatch) -> dict:
     await slot(conn, target, "zz_paper")
     got["source"], got["proposed"] = source, target
     mine["source"], mine["proposed"] = "ours", "ours"
+    # the rows of the turn table that wait on a live request or a rejected paper, a filing already
+    # answered, a stage the log never recorded, and a slot that waits for a result still to follow
+    await add("asked", "client", status="on_process")
+    asked = await slot(conn, got["asked"], "zz_asked")
+    await conn.execute(
+        "INSERT INTO practice_document_requests (practice_id, required_document_id, document_type,"
+        " label, client_text, reason, requested_by) VALUES ($1, $2, 'zz_asked', 'Zz Label',"
+        " 'Zz Text', 'Zz reason', 'consultant@example.test')",
+        got["asked"],
+        asked,
+    )
+    await add("rejected", "client", status="on_process")
+    await slot(conn, got["rejected"], "zz_rejected", "rejected")
+    await add("answered", "ours", status="on_process")
+    await conn.execute(
+        "INSERT INTO practice_filings (practice_id, filed_on, expected_by, answered_on, answer,"
+        " recorded_by, answered_by) VALUES ($1, $2, $3, $4, 'issued', 'consultant@example.test',"
+        " 'consultant@example.test')",
+        got["answered"],
+        date(2026, 11, 1),
+        date(2026, 12, 20),
+        date(2026, 11, 15),
+    )
+    await add("nolog", "ours", status="inquiry")
+    await _since(conn, got["nolog"], "waiting_documents", 9)  # a row, but not of its status
+    follow_t = await type_id(conn, "zz_follow", name="Zz Follow")
+    await group(conn, "zz_follow", follow_t)
+    await needs(conn, "zz_holder", "zz_follow", "current_stay_permit")
+    followed_source = await practice(conn, w, w["holder_t"], status="completed")
+    await add("followed", "ours", follow_t)
+    await case_of(conn, followed_source, got["followed"])
+    await slot(conn, got["followed"], "current_stay_permit")
+    await conn.execute(
+        "INSERT INTO practice_visa_followups (practice_id) VALUES ($1)", followed_source
+    )
     # not on the desk
     absent = {}
     for name, status in (
@@ -167,6 +212,7 @@ async def desk_world(conn, monkeypatch) -> dict:
         ("legacy", "in_progress"),
     ):
         absent[name] = await practice(conn, w, other_t, status=status)
+    absent["followed_source"] = followed_source
     absent["theirs"] = await practice(conn, w, other_t, status="waiting_documents", who=OTHER)
     gone = await conn.fetchval("INSERT INTO clients (full_name) VALUES ('Zz Gone') RETURNING id")
     absent["gone"] = await practice(conn, w, other_t, status="waiting_documents", client=gone)
@@ -240,6 +286,10 @@ async def test_a_late_filing_is_ours_again_and_a_due_day_is_not_late(desk):
     columns = await read_desk(conn)
     rows = {r["practice_id"]: r for c in columns.values() for r in c}
     got = w["got"]
+    for name in ("yesterday", "month_late"):
+        assert got[name] in ids(columns)["ours"], name
+    for name in ("due_today", "future", "undated", "filed_in_invoice"):
+        assert got[name] in ids(columns)["authority"], name
     assert rows[got["yesterday"]]["filing"]["late_days"] == 1
     assert rows[got["month_late"]]["filing"]["late_days"] == 30
     for name in ("due_today", "future", "undated", "filed_in_invoice"):
@@ -269,16 +319,18 @@ async def test_the_order_in_a_column(desk):
 
 
 @pytest.mark.asyncio
-async def test_each_turn_equals_what_the_summary_routes_calls_give(desk):
+@pytest.mark.parametrize("owners", [(WHO,), None], ids=["staff", "admin"])
+async def test_each_turn_equals_what_the_summary_routes_calls_give(desk, owners):
     conn, w = desk
-    columns = await read_desk(conn)
+    scope = list(owners) if owners is not None else None
+    columns = await read_desk(conn, owners)
     seen = 0
     for column, rows in columns.items():
         for row in rows:
             p = row["practice_id"]
-            found = await reuse_proposals_for_practice(conn, p, [WHO])
+            found = await reuse_proposals_for_practice(conn, p, scope)
             slots = [x["slot_id"] for x in found["proposals"]] if found else []
-            waits = await waits_for_practice(conn, p, [WHO])
+            waits = await waits_for_practice(conn, p, scope)
             waiting = {
                 s["slot_id"]: (s["from_practice_id"], s["from_service"])
                 for s in (waits["slots"] if waits else [])
@@ -294,7 +346,13 @@ async def test_each_turn_equals_what_the_summary_routes_calls_give(desk):
                 parsed = {"expected_by": date.fromisoformat(expected) if expected else None}
             assert desk_column(summary["turn"], parsed, TODAY) == column, p
             seen += 1
-    assert seen == len(w["got"])
+    assert seen == len(w["got"]) + (0 if scope else 1)  # admin also sees the practice of another
+    rows = {r["practice_id"]: r for c in columns.values() for r in c}
+    assert rows[w["got"]["nolog"]]["stage"]["days"] is None  # no row of its own status
+    assert rows[w["got"]["followed"]]["turn"]["detail"] == "Waiting for Zz Holder Permit"
+    assert rows[w["got"]["asked"]]["turn"]["who"] == "client"
+    assert rows[w["got"]["rejected"]]["turn"]["who"] == "client"
+    assert rows[w["got"]["answered"]]["filing"] is None
 
 
 @pytest.mark.asyncio
@@ -311,6 +369,19 @@ async def test_the_proposal_and_the_wait_reach_the_turn(desk):
 @pytest.mark.asyncio
 async def test_the_row_names_the_service_the_client_and_the_person_and_nothing_else(desk):
     conn, w = desk
+    stranger = await conn.fetchval(
+        "INSERT INTO clients (full_name) VALUES ('Zz Else') RETURNING id"
+    )
+    foreign, blank = [
+        await conn.fetchval(
+            "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, $2) RETURNING id",
+            owner,
+            name,
+        )
+        for owner, name in ((stranger, "Zz Foreign"), (w["client"], "   "))
+    ]
+    mislinked = await practice(conn, w, w["other_t"], person=foreign, status="waiting_documents")
+    blanked = await practice(conn, w, w["other_t"], person=blank, status="waiting_documents")
     rows = {r["practice_id"]: r for c in (await read_desk(conn)).values() for r in c}
     child = rows[w["got"]["dependent"]]
     assert set(child) == {
@@ -331,6 +402,8 @@ async def test_the_row_names_the_service_the_client_and_the_person_and_nothing_e
     assert (child["client_name"], child["family_member_name"]) == ("Zz Holder", "Zz Child")
     assert child["assigned_to"] == WHO
     assert rows[w["got"]["holder"]]["family_member_name"] is None
+    assert rows[mislinked]["family_member_name"] is None  # a member row of another client
+    assert rows[blanked]["family_member_name"] is None  # a blank name is no name
     assert set(child["stage"]) == {"key", "days"}
 
 
@@ -345,7 +418,26 @@ async def test_the_waits_batch_equals_waits_for_practice(desk):
         WHO,
     )
     await slot(conn, extra, STAY)
-    everyone = [*w["got"].values(), *w["absent"].values(), extra]
+    # a candidate of another pool: it beats the holder (the child's own) for the dependent's paper,
+    # but only for a caller who sees it
+    rival = await practice(conn, w, w["holder_t"], person=w["child"], who=OTHER)
+    # a second dependent, and a practice with two waiting slots with the second dependent's slot
+    # between them, so that the slots of two practices interleave in the order of their ids
+    await needs(conn, "zz_holder", "zz_other", "zz_paper_a")
+    await needs(conn, "zz_dependent", "zz_other", "zz_paper_b")
+    second = await practice(conn, w, w["dependent_t"], person=w["spouse"])
+    both = await practice(conn, w, w["other_t"], person=w["child"])
+    for member in (rival, second, both):
+        await conn.execute(
+            "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
+            w["case"],
+            member,
+            WHO,
+        )
+    await slot(conn, both, "zz_paper_a")
+    await slot(conn, second, SPONSOR)
+    await slot(conn, both, "zz_paper_b")
+    everyone = [*w["got"].values(), *w["absent"].values(), extra, rival, second, both]
     for owners in (None, [WHO], [OTHER], []):
         batch = await waits_for_practices(conn, owners, list(DESK_STATUSES))
         for p in everyone:
@@ -361,7 +453,18 @@ async def test_the_waits_batch_equals_waits_for_practice(desk):
                 owners,
             )
             assert batch.get(p, []) == (slots if visible else []), (owners, p)
-    assert w["got"]["dependent"] in await waits_for_practices(conn, None, list(DESK_STATUSES))
+    dependent = w["got"]["dependent"]
+
+    def sources(found):
+        return sorted({s["from_practice_id"] for s in found.get(dependent, [])})
+
+    mine = await waits_for_practices(conn, [WHO], list(DESK_STATUSES))
+    assert sources(mine) == [w["got"]["holder"]]
+    assert second in mine and len(mine[both]) == 2  # the interleaved slots all come back
+    assert sources(await waits_for_practices(conn, None, list(DESK_STATUSES))) == [rival]
+    # the dependent is not the other pool's, and its rival's wait is not read for it
+    assert dependent not in await waits_for_practices(conn, [OTHER], list(DESK_STATUSES))
+    assert dependent in await waits_for_practices(conn, None, list(DESK_STATUSES))
     assert extra in await waits_for_practices(conn, None, list(DESK_STATUSES))
 
 
