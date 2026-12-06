@@ -68,7 +68,7 @@ describe("reuse proposals", () => {
     ["invalid document", body([{ ...proposal, document_id: 0 }])],
     ["fractional document", body([{ ...proposal, document_id: 1.5 }])],
     ["duplicate slot", body([proposal, proposal])],
-    ["no source", body([{ ...proposal, source: undefined }])],
+    ["intake shape with no source", body([{ ...intake, source: undefined }])],
     ["unknown source", body([{ ...proposal, source: "email" }])],
     ["unknown intake source", body([{ ...intake, source: "email" }])],
     ["intake with a practice", body([{ ...intake, from_practice_id: 2 }])],
@@ -106,6 +106,16 @@ describe("reuse proposals", () => {
     );
     await waitFor(() =>
       expect(result.current.reuseProposals).toEqual([withFile]),
+    );
+  });
+  it("reads a body with no source (a backend from before intake proposals) as proposals of the case", async () => {
+    const { source: _source, ...old } = proposal;
+    serve(body([old]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([proposal]),
     );
   });
   it.each(["whatsapp", "drive", "intake"] as const)(

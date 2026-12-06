@@ -314,7 +314,6 @@ function reuseErrorMessage(err: unknown): string {
   return "Could not save. Try again.";
 }
 
-/** A paper already verified in the case, proposed on the row of the slot it would fill. */
 const INTAKE_ORIGIN = {
   whatsapp: "WhatsApp",
   drive: "Drive",
@@ -327,6 +326,7 @@ function reuseOrigin(proposal: ReuseProposal): string {
     : INTAKE_ORIGIN[proposal.source];
 }
 
+/** A paper proposed on the row of the slot it would fill: verified in the case, or taken in by intake. */
 function ReuseProposalLine({
   proposal,
   cockpit,

@@ -93,10 +93,15 @@ function parseReuseProposals(
   result: ReuseProposalsResult | undefined,
 ): ReuseProposal[] {
   if (result?.available !== true || !Array.isArray(result.proposals)) return [];
-  if (!result.proposals.every(isReuseProposal)) return [];
-  return new Set(result.proposals.map((p) => p.slot_id)).size ===
-    result.proposals.length
-    ? result.proposals
+  // A backend from before intake proposals sends no source: all its proposals come from the case.
+  const proposals: unknown[] = result.proposals.map((p: unknown) =>
+    isPlainObject(p) && p.source === undefined
+      ? { ...p, source: "case" as const }
+      : p,
+  );
+  if (!proposals.every(isReuseProposal)) return [];
+  return new Set(proposals.map((p) => p.slot_id)).size === proposals.length
+    ? proposals
     : [];
 }
 
