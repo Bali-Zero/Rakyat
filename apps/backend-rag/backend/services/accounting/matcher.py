@@ -282,12 +282,19 @@ _ATM_PRIMA = re.compile(r"\bTRF FR\s+" + _NAME + r"\s+\d{8,}\b")
 # MAX_WHOLE_NAME_CHARS never counts as a whole name, on any shape.
 MAX_WHOLE_NAME_CHARS = 12
 # The lines that do not open with the envelope.
-_PAYER_PATTERNS = (
-    *_PERMATA_PATTERNS,
-    _ATM_PRIMA,
-    re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}"),
-    re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/"),
-)
+_SKN = re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/" + _NAME + r"\s+[A-Za-z]?\d{6,}")
+_SWIFT = re.compile(r"\bINCOMING SWIFT\s+\d+\s+" + _NAME + r"\s*/")
+_PAYER_PATTERNS = (*_PERMATA_PATTERNS, _ATM_PRIMA, _SKN, _SWIFT)
+# A bank writes each of these three fields once, before the sender's note: the first occurrence of
+# the field's opening words is the bank's, and a copy further on is typed by the sender. Each is
+# read at its first occurrence only, so a field whose bank wrote a number in place of the name is
+# never read from a copy in the note, and a line costs one attempt per pattern rather than one per
+# position. A line that holds the words once reads exactly as when the whole line was searched.
+_FIRST_OCCURRENCE = {
+    _ATM_PRIMA: re.compile(r"\bTRF FR\s"),
+    _SKN: re.compile(r"\bINCOMING SKN\s"),
+    _SWIFT: re.compile(r"\bINCOMING SWIFT\s"),
+}
 _INVOICE_NUMBER = re.compile(r"INV-\d{6}-\d{5}(?!\d)")
 # Limit bank-pattern backtracking for inbox display and payer history.
 PAYER_LINE_CHARS = 256
@@ -320,6 +327,18 @@ def _envelope_field(text: str) -> re.Match[str] | None:
     return mandiri
 
 
+def _payer_field(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
+    """The pattern's field on a line that does not open with the envelope, or None.
+
+    A Permata pattern is anchored at the line's opening; the three other fields are tried at the
+    first occurrence of their opening words only (_FIRST_OCCURRENCE)."""
+    lead = _FIRST_OCCURRENCE.get(pattern)
+    if lead is None:
+        return pattern.search(text)
+    first = lead.search(text)
+    return pattern.match(text, first.start()) if first else None
+
+
 def payer_line(description: str) -> str:
     """The part of a bank line that the inbox, payer history and the sender read.
 
@@ -336,13 +355,13 @@ def payer_and_raw_length(description: str) -> tuple[str, int]:
     """The payer name of a bank line and the length of the bank's RAW name field.
 
     A line that opens with the envelope is read by _envelope_field and by nothing else; any other
-    line by the first pattern of _PAYER_PATTERNS that finds a name. The raw length counts the
-    internal spaces as they are and the extra leading spaces the separator swallowed (a bank pads
-    its field, then cuts it): ("", 0) when the line carries no payer."""
+    line by the first pattern of _PAYER_PATTERNS that finds a name (_payer_field). The raw length
+    counts the internal spaces as they are and the extra leading spaces the separator swallowed (a
+    bank pads its field, then cuts it): ("", 0) when the line carries no payer."""
     text = description or ""
     envelope = _ENVELOPE_LINE.match(text) is not None
     for pattern in (None,) if envelope else _PAYER_PATTERNS:
-        found = _envelope_field(text) if pattern is None else pattern.search(text)
+        found = _envelope_field(text) if pattern is None else _payer_field(pattern, text)
         if found:
             name = " ".join(found.group(1).split())
             if re.search(r"[A-Za-z]{2}", name):

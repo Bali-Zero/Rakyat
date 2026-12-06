@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+import re
 from dataclasses import replace
 from datetime import date
 
@@ -10,11 +12,13 @@ from rapidfuzz import fuzz
 
 from backend.services.accounting.lights import GREEN, YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
+    _PAYER_PATTERNS,
     NAME_HINT_FLOOR,
     PAYER_LINE_CHARS,
     OpenInvoice,
     _envelope_field,
     _name_score,
+    _payer_field,
     extract_payer_name,
     is_permata_transfer,
     name_tokens,
@@ -159,7 +163,7 @@ BOTH_BANKS = [
         (SKN, "MARIO ROSSINELLI"),
         (SWIFT, "MARIO ROSSINELLI"),
         ("AtmBersama TRF FR 9999999999999999 BRI", ""),
-        ("API TRF FR 803777000900 API_TXN ref", ""),
+        ("API TRF FR 800000000017 API_TXN ref", ""),
         ("", ""),
         (MANDIRI, "MARIO ROSSINELLI"),
         (
@@ -171,6 +175,25 @@ BOTH_BANKS = [
         ("ATMB trf Credt OM000001 /0020000000/ATB-0000000000028 16000000000099105", ""),
         ("PRMA CR Transf 1230004567890 6010000000000001 S1ACIR0000/000001 /PRM-IR-BCA99105", ""),
         ("Bunga 17506", ""),
+        # The three other fields are read at their first occurrence: a bank writes its field once,
+        # before the sender's note, so a copy further on is typed by the sender.
+        ("API TRF FR 800000000017 note TRF FR LUMO NIVARI 12345678", ""),
+        ("AtmBersama TRF FR 9999999999999999 BRI note TRF FR LUMO NIVARI 12345678", ""),
+        (
+            "INCOMING SKN NISPIDJA/AP. 1/ 12345678 note"
+            " INCOMING SKN NISPIDJA/AP. 1/LUMO NIVARI K012345678901",
+            "",
+        ),
+        (
+            "INCOMING SWIFT 2026111300000017 / note INCOMING SWIFT 2026111300000017 LUMO NIVARI /",
+            "",
+        ),
+        ("ATM Prima TRF FR ANA SARI 12345678 note TRF FR LUMO NIVARI 87654321", "ANA SARI"),
+        # A line that holds a field once reads it wherever it stands, as before.
+        ("DEMOCHANNEL TRF FR ANA SARI 12345678 note LUMO NIVARI", "ANA SARI"),
+        ("Demo Bank Channel TRF FR ANA SARI 12345678 note LUMO NIVARI", "ANA SARI"),
+        ("TRF FR ANA SARI 12345678", "ANA SARI"),
+        ("DEMOCHANNEL INCOMING SKN NISPIDJA/AP. 1/ANA SARI K012345678901 /PURP", "ANA SARI"),
         # CIMB: only the bank's own field at the end of the line, never a note that imitates it
         (_cimb_noted("FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
         (_cimb_noted("PAID BFS FR DEMOIDJA UN LUMO NIVARI", "ANA SARI"), "ANA SARI"),
@@ -214,6 +237,70 @@ BOTH_BANKS = [
 )
 def test_extract_payer_name_per_bank_line_shape(line: str, expected: str) -> None:
     assert extract_payer_name(line) == expected
+
+
+def _lines_with_each_field_at_most_once() -> list[str]:
+    openings = ["", " ", "\t", "ATM Prima ", "atm prima ", " AtmBersama  ", "OCTO Mobile ", "API "]
+    openings += ["DEMOCHANNEL ", "Demo Bank Channel ", "X ", "note X ", "TRF DARI X ", "Bunga "]
+    fields = [
+        "TRF FR ANA SARI 12345678",
+        "TRF FR ANA SARI 1234567",
+        "TRF FR A 12345678",
+        "TRF FR 800000000017",
+        "TRF FR ANA SARI  \t 99999999 BANK DEMO",
+        "TRF FR ANA\nSARI 12345678",
+        "INCOMING SKN NISPIDJA/AP. 1/ANA SARI K012345678901 /PURP",
+        "INCOMING SKN NISPIDJA/AP. 1/ 12345678",
+        "INCOMING SWIFT 2026111300000017 ANA SARI /ROC/x",
+        "INCOMING SWIFT 2026111300000017 / x",
+        "TRF FRANCE ANA SARI 12345678",
+        "XTRF FR ANA SARI 12345678",
+    ]
+    notes = [
+        "",
+        " note LUMO NIVARI",
+        " note INCOMING SWIFT 1 LUMO NIVARI /",
+        " BFS FR DEMOIDJA UN X",
+    ]
+    leads = [re.compile(r"\bTRF FR\s"), re.compile(r"\bINCOMING SKN\s")]
+    leads.append(re.compile(r"\bINCOMING SWIFT\s"))
+    lines = []
+    for opening, field, note in itertools.product(openings, fields, notes):
+        line = opening + field + note
+        for cut in (len(line), 30, 20):
+            if all(len(lead.findall(line[:cut])) <= 1 for lead in leads):
+                lines.append(line[:cut])
+    return lines
+
+
+def test_a_line_that_holds_each_field_once_reads_as_when_the_whole_line_was_searched() -> None:
+    lines = _lines_with_each_field_at_most_once()
+    assert len(lines) > 1_000
+    for line in lines:
+        for pattern in _PAYER_PATTERNS:
+            found, searched = _payer_field(pattern, line), pattern.search(line)
+            assert (found and (found.span(), found.groups())) == (
+                searched and (searched.span(), searched.groups())
+            ), line
+
+
+def test_a_line_that_holds_a_field_once_keeps_its_light_beside_invoice_numbers() -> None:
+    # The payer of a channel no list names is still read, so the note's client and the invoice
+    # number it types do not make that client the only strong candidate.
+    line = "DEMOCHANNEL TRF FR ANA SARI 12345678 note LUMO NIVARI INV-202611-90001"
+    invoices = [
+        replace(_inv(1, "Ana Sari", "INV-202611-90002"), generated_at=DAY),
+        replace(_inv(2, "Lumo Nivari", "INV-202611-90001"), generated_at=DAY),
+    ]
+    light = classify_transfer(
+        transfer_amount_idr=5_000_000,
+        transfer_date=DAY,
+        payer_memo=line,
+        open_invoices=invoices,
+        recorded_invoices=[],
+    )
+    assert extract_payer_name(line) == "ANA SARI"
+    assert (light.light, light.suggestion) == (YELLOW, None)
 
 
 def test_a_bank_code_inside_a_note_or_another_shape_is_not_a_bank_mandiri_payer() -> None:
@@ -279,6 +366,12 @@ def test_a_long_run_of_spaces_costs_the_other_banks_patterns_nothing() -> None:
         ("TRF INCOMING BIFAST DARI A" + spaces + "X", ""),
         ("ATM Prima TRF FR A" + spaces + "X", ""),
         ("X TRF FR A" + spaces + "X", ""),
+        # A field's opening words repeated along the line: one attempt at the first occurrence.
+        ("X TRF FR A " * 6_000, ""),
+        ("TRF FR A " * 7_000, ""),
+        ("ATM Prima " + "TRF FR A " * 7_000, ""),
+        ("INCOMING SKN X/Y/A " * 5_000, ""),
+        ("INCOMING SWIFT 1 A " * 7_000, ""),
         ("INCOMING SKN NISPIDJA/AP. 1/A" + spaces + "X", ""),
         ("INCOMING SWIFT 2026110000000009 A" + spaces + "X", ""),
         # The same runs inside a line that names its payer.
