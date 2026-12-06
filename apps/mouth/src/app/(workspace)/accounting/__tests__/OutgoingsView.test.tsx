@@ -236,7 +236,7 @@ const CASH: OutgoingsResponse = {
 };
 
 const dialog = () =>
-  screen.getByRole("dialog", { name: "Justify this outgoing" });
+  screen.getByRole("dialog", { name: "Justify this payment" });
 const field = (name: string) => within(dialog()).getByLabelText(name);
 const save = () => within(dialog()).getByRole("button", { name: "Save" });
 const type = (name: string, value: string) =>
@@ -482,7 +482,7 @@ describe("OutgoingsView", () => {
     );
     render(<OutgoingsView />);
     await screen.findByTestId("outgoing-1");
-    const group = screen.getByRole("group", { name: "Outgoings state" });
+    const group = screen.getByRole("group", { name: "Which payments to show" });
     expect(
       within(group).getByRole("button", { name: "To justify (3)" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -526,6 +526,37 @@ describe("OutgoingsView", () => {
     const note = await screen.findByText(/It does not touch the cash-out\./);
     expect(note.textContent).toMatch(/cash-out\. You can undo it\.$/);
     expect(note.textContent).not.toMatch(/today/i);
+  });
+
+  it.each([
+    ["2026-11-30", "Mon 30 Nov 2026"],
+    ["not-a-date", "not-a-date"],
+  ])("shows the bank date %s as %s in the Justify dialog", async (txnDate, expected) => {
+    api.getOutgoings.mockResolvedValue({
+      ...DATA,
+      items: DATA.items.map((item) =>
+        item.id === 1 ? { ...item, txn_date: txnDate } : item,
+      ),
+    });
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByTestId("justify-1"));
+    expect(within(dialog()).getByText("Date").nextElementSibling).toHaveTextContent(
+      expected,
+    );
+  });
+
+  it("has no visible text or accessible name that calls a payment an outgoing", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByTestId("justify-1"));
+    const view = screen.getByTestId("outgoings");
+
+    expect(within(view).queryAllByText(/outgoing/i)).toEqual([]);
+    for (const element of [view, ...view.querySelectorAll("*")]) {
+      expect(element).not.toHaveAccessibleName(/outgoing/i);
+    }
   });
 
   it("preselects the category from the reading and sends exactly the body", async () => {

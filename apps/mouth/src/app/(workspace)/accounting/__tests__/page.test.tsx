@@ -169,7 +169,7 @@ describe("AccountingPage", () => {
       screen.getByRole("button", { name: /import cashout pdf/i }),
     ).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Back to reconciliation" }),
+      screen.getByRole("button", { name: "Back to Accounting" }),
     );
     expect(await screen.findByRole("heading", {name:"CONTOH TRANSFER"})).toBeInTheDocument();
     expect(api.importBankStatement).not.toHaveBeenCalled();
@@ -345,10 +345,11 @@ describe("AccountingPage", () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getOutgoings).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("cc-money-out"));
-    expect(
-      await screen.findByRole("heading", { name: "Outgoings" }),
-    ).toBeInTheDocument();
+    const door = screen.getByTestId("cc-money-out");
+    expect(door).toHaveAccessibleName("Money out");
+    fireEvent.click(door);
+    const heading = await screen.findByRole("heading", { name: "Money out" });
+    expect(heading.textContent).toBe(door.textContent?.trim());
     expect(await screen.findByText("Nothing to justify.")).toBeInTheDocument();
     expect(api.getOutgoings).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("back-to-centre"));

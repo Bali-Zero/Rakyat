@@ -66,7 +66,7 @@ function BackToCentre({ onClick }: { onClick: () => void }) {
       className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
       onClick={onClick}
     >
-      <ArrowLeft className="h-4 w-4" /> Back to reconciliation
+      <ArrowLeft className="h-4 w-4" /> Back to Accounting
     </button>
   );
 }
