@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
+from backend.services.integrations.google_drive_service import _drive_id_segment
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 logger = get_logger(__name__)
@@ -64,6 +65,21 @@ async def _list_client_drive_files(
         )
 
     if not folder_id:
+        return {
+            "files": [],
+            "folders": [],
+            "total_files": 0,
+            "message": "No client Drive folder is configured",
+        }
+
+    # A stored folder id that cannot name a Drive folder is answered as a client with no
+    # folder, the same shape and message as an empty column: the portal client sees what
+    # they see for a missing folder, never a 500 and never the stored value. The id is
+    # not logged either; the client id is enough to find the row.
+    try:
+        folder_id = _drive_id_segment(folder_id)
+    except ValueError:
+        logger.warning("Portal Drive: malformed stored folder id for client %s", client_id)
         return {
             "files": [],
             "folders": [],
