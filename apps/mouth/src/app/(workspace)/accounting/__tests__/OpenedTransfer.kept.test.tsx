@@ -477,7 +477,7 @@ describe("a handler kept from an earlier visit of the open transfer", () => {
     const { restart } = mount(approval);
     await approval.prepare?.();
     expect(screen.getByRole("checkbox")).toBeChecked();
-    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled();
     // the same invoice stays picked: only the state changes
     restart();
     expect(screen.getByRole("checkbox")).not.toBeChecked();

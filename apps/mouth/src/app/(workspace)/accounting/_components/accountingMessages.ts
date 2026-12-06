@@ -41,6 +41,10 @@ export const oldPaymentEmailQuestion = (day: string) =>
 export const SEND_OLD_PAYMENT_EMAILS = "Yes, send them";
 export const SKIP_OLD_PAYMENT_EMAILS = "No, it is an old payment";
 
+/** The same question for a recent payment, whose answer starts on Yes. */
+export const PAYMENT_EMAIL_QUESTION = "Send the 'payment received' emails?";
+export const SKIP_PAYMENT_EMAILS = "No, do not send them";
+
 export const CASH_EMAIL_NOTE =
   "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
 

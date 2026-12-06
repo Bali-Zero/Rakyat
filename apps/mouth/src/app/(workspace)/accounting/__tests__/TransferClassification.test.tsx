@@ -95,7 +95,7 @@ describe("classify the transfer", () => {
     view.rerender(waiting(2));
     expect(skip).toHaveFocus();
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeDisabled();
   });
   it.each(choices)(
@@ -183,7 +183,7 @@ describe("classify the transfer", () => {
       screen.getByRole("button", { name: "Back to the invoices" }),
     );
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeEnabled();
     open();
     fireEvent.click(screen.getByRole("radio", { name: choices[1][0] }));

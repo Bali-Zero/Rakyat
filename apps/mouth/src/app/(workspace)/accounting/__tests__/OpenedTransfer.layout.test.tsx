@@ -94,7 +94,7 @@ describe("opened transfer payment panel", () => {
     (group) => {
       const other = candidate({ client_name: "Example Other" });
       renderPanel({ pair: true, pick: { txnId: 72, candidate: other, group } });
-      expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled();
       expect(screen.getByTestId("cc-note")).toHaveTextContent("Pick the invoice");
       expect(screen.queryByText("Example Other")).toBeNull();
       expect(screen.getByRole("radio")).not.toBeChecked();
@@ -452,7 +452,7 @@ describe("the answer sits next to the choice", () => {
     ).toBeNull();
   });
 
-  it("brings Confirm right under a pick that asks nothing, with no question", () => {
+  it("brings the email question and Confirm right under a pick that asks nothing else", () => {
     renderPanel({
       item: inboxItem({
         amount_idr: 3_300_000,
@@ -465,10 +465,13 @@ describe("the answer sits next to the choice", () => {
     });
     const answer = screen.getByTestId("cc-answer");
     expect(screen.getByTestId("cc-cand-33").nextElementSibling).toBe(answer);
-    expect(answer.children).toHaveLength(1);
-    expect(answer.firstElementChild).toBe(screen.getByTestId("cc-foot"));
+    expect(answer.children).toHaveLength(2);
+    expect(answer.firstElementChild).toBe(
+      screen.getByRole("group", { name: "Send the 'payment received' emails?" }),
+    );
+    expect(answer.lastElementChild).toBe(screen.getByTestId("cc-foot"));
     expect(
-      within(answer).getByRole("button", { name: "Confirm payment" }),
+      within(answer).getByRole("button", { name: /^Confirm payment/ }),
     ).toBeEnabled();
   });
 

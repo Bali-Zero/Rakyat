@@ -105,7 +105,7 @@ describe("Inline difference choice", () => {
     fireEvent.click(screen.getByRole("radio", { name }));
   const button = () =>
     screen.getByRole("button", {
-      name: /^(Confirm payment|Choose one above)$/,
+      name: /^(Confirm payment( for .+)?|Choose one above)$/,
     });
   const send = async () => {
     fireEvent.click(button());
@@ -244,9 +244,12 @@ describe("Inline difference choice", () => {
     );
   });
 
-  it("inside the tolerance there is no question and the request is today's", async () => {
+  it("inside the tolerance only the email question is asked, Yes already chosen, and the request is today's", async () => {
     render2(INVOICE + 500);
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.queryAllByRole("radio")).toHaveLength(2);
+    expect(
+      screen.getByRole("radio", { name: "Yes, send them" }),
+    ).toBeChecked();
     expect(button()).toBeEnabled();
     expect(await send()).toMatchObject({
       amount_applied_idr: INVOICE + 500,
@@ -259,7 +262,10 @@ describe("Inline difference choice", () => {
     expect(screen.getByTestId("cc-opened")).toHaveTextContent(
       "Withheld tax: Rp 70.000",
     );
-    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.queryAllByRole("radio")).toHaveLength(2);
+    expect(
+      screen.getByRole("radio", { name: "Yes, send them" }),
+    ).toBeChecked();
     expect(button()).toBeEnabled();
     expect(await send()).toMatchObject({
       amount_applied_idr: 1_400_000,
@@ -338,18 +344,37 @@ describe("Inline difference choice", () => {
     expect(request).not.toHaveProperty("historical");
   });
 
-  it("a 2-day-old transfer asks nothing, shows the ordinary note, and omits historical", async () => {
+  it("a 2-day-old transfer asks the email question with no day, Yes already chosen, and omits historical", async () => {
     render2(INVOICE, {}, "2026-01-15");
+    const question = screen.getByRole("group", {
+      name: "Send the 'payment received' emails?",
+    });
     expect(
-      screen.queryByRole("group", {
-        name: /Send the 'payment received' emails/,
-      }),
-    ).toBeNull();
-    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      within(question).getByRole("radio", { name: "Yes, send them" }),
+    ).toBeChecked();
+    expect(
+      within(question).getByRole("radio", { name: "No, do not send them" }),
+    ).not.toBeChecked();
+    expect(within(question).getByTestId("confirm-email-note")).toHaveTextContent(
+      CONFIRM_EMAIL_NOTE,
+    );
+    expect(screen.getByTestId("cc-note")).not.toHaveTextContent(
       CONFIRM_EMAIL_NOTE,
     );
     const request = await send();
     expect(request).not.toHaveProperty("historical");
+  });
+
+  it("a 2-day-old transfer answered No sends historical and says the case keeps waiting", async () => {
+    render2(INVOICE, {}, "2026-01-15");
+    fireEvent.click(
+      screen.getByRole("radio", { name: "No, do not send them" }),
+    );
+    expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
+      NO_EMAIL_NOTE,
+    );
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(CASE_STAYS_NOTE);
+    expect(await send()).toMatchObject({ historical: true });
   });
 
   it("uses the new WITA day even while UTC is still on the previous date", () => {
@@ -613,7 +638,7 @@ describe.each([
       );
       if (choice) fireEvent.click(screen.getByRole("radio", { name: choice }));
       expect(accountingApi.confirm).not.toHaveBeenCalled();
-      const button = screen.getByRole("button", { name: "Confirm payment" });
+      const button = screen.getByRole("button", { name: /^Confirm payment/ });
       fireEvent.click(button);
       fireEvent.click(button);
       expect(vi.mocked(accountingApi.confirm).mock.calls).toEqual([
@@ -668,7 +693,7 @@ describe("Payment into another company's account", () => {
       name: "Record the payment anyway. The money stays on PT Example Receiver's account.",
     });
   const choose = () => screen.getByRole("button", { name: "Choose one above" });
-  const confirm = () => screen.getByRole("button", { name: "Confirm payment" });
+  const confirm = () => screen.getByRole("button", { name: /^Confirm payment/ });
 
   it("requires an explicit word, and sends it once for the named invoice", async () => {
     render(panel());
@@ -932,5 +957,88 @@ describe("An input kept from an earlier state of the transfer", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     expect(screen.getByRole("checkbox")).toBeChecked();
     expect(await confirmButton()).toBeEnabled();
+  });
+});
+
+describe("the Confirm button says whose invoice it marks paid", () => {
+  const panel = (client_name: string, amount = 500000) =>
+    render(
+      <PaymentPanelFixture
+        txn={{
+          id: 81,
+          amount_idr: amount,
+          description: "TRF CONTOH",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate({ client_name, balance_idr: 500000 })}
+      />,
+    );
+
+  it("names the picked invoice's client, on a button that wraps a long name", () => {
+    panel("Ana Contoh");
+    const named = screen.getByRole("button", {
+      name: "Confirm payment for Ana Contoh",
+    });
+    expect(named).toBeEnabled();
+    expect(named).toHaveClass("!whitespace-normal", "!h-auto", "max-w-full");
+  });
+
+  it("keeps the plain words when the invoice names no client", () => {
+    panel("   ");
+    const plain = screen.getByRole("button", { name: "Confirm payment" });
+    expect(plain).toBeEnabled();
+    expect(plain).not.toHaveClass("!whitespace-normal");
+  });
+
+  it("asks for the difference first, and names the client once it is answered", () => {
+    panel("Ana Contoh", 400000);
+    expect(
+      screen.getByRole("button", { name: "Choose one above" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /part payment/i }));
+    expect(
+      screen.getByRole("button", { name: "Confirm payment for Ana Contoh" }),
+    ).toBeEnabled();
+  });
+});
+
+describe("a transfer that turns old while it is open", () => {
+  it("is asked again with the old payment's start, No, and sends historical", async () => {
+    vi.setSystemTime(new Date("2026-01-17T15:59:00Z")); // 23:59 WITA, day 7
+    const panel = () => (
+      <PaymentPanelFixture
+        txn={{
+          id: 91,
+          amount_idr: 500000,
+          description: "TRF CONTOH",
+          txn_date: "2026-01-10",
+        }}
+        candidate={candidate({ balance_idr: 500000 })}
+      />
+    );
+    const view = render(panel());
+    expect(
+      screen.getByRole("group", { name: "Send the 'payment received' emails?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Yes, send them" })).toBeChecked();
+    vi.setSystemTime(new Date("2026-01-17T16:01:00Z")); // 00:01 WITA, day 8
+    view.rerender(panel());
+    expect(
+      screen.getByRole("group", {
+        name: "This payment arrived on Sat 10 Jan. Send the 'payment received' emails?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: "No, it is an old payment" }),
+    ).toBeChecked();
+    vi.mocked(accountingApi.confirm).mockResolvedValueOnce({} as never);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Confirm payment for / }),
+    );
+    await waitFor(() =>
+      expect(accountingApi.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ historical: true }),
+      ),
+    );
   });
 });

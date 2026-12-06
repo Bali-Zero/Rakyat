@@ -17,8 +17,10 @@ import {
   CASE_STARTS_NOTE,
   CASE_STAYS_NOTE,
   oldPaymentEmailQuestion,
+  PAYMENT_EMAIL_QUESTION,
   SEND_OLD_PAYMENT_EMAILS,
   SKIP_OLD_PAYMENT_EMAILS,
+  SKIP_PAYMENT_EMAILS,
 } from "./accountingMessages";
 import { candidateIdentityParts } from "./CandidateIdentity";
 import { ccDayDate } from "./ccFormat";
@@ -254,21 +256,26 @@ export function PaymentNote({
   );
 }
 
-export function OldPaymentEmailQuestion({
+/** The 'payment received' emails, asked before every confirmation paid in full. */
+export function PaymentEmailQuestion({
   movementDate,
   review,
   sendEmails,
   locked,
   onChange,
 }: {
-  movementDate: string;
+  /** The day an old payment arrived, named in the question; null for a recent payment. */
+  movementDate: string | null;
   review: Review;
   sendEmails: boolean;
   locked: boolean;
   onChange: (send: boolean) => void;
 }) {
-  const question = oldPaymentEmailQuestion(ccDayDate(movementDate));
-  const name = `old-payment-emails-${review.txn.id}`;
+  const question =
+    movementDate === null
+      ? PAYMENT_EMAIL_QUESTION
+      : oldPaymentEmailQuestion(ccDayDate(movementDate));
+  const name = `payment-emails-${review.txn.id}`;
   return (
     <fieldset
       aria-label={question}
@@ -294,7 +301,9 @@ export function OldPaymentEmailQuestion({
             disabled={locked}
             onChange={() => onChange(false)}
           />
-          {SKIP_OLD_PAYMENT_EMAILS}
+          {movementDate === null
+            ? SKIP_PAYMENT_EMAILS
+            : SKIP_OLD_PAYMENT_EMAILS}
         </label>
       </div>
       <p data-testid="confirm-email-note" className="text-[var(--cc-tx-2)]">
