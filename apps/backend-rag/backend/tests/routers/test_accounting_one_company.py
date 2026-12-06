@@ -425,3 +425,28 @@ def test_the_lights_paid_count_equals_the_first_tier_of_the_panel_list(mock_db_p
     (row,) = inbox
     assert row["recorded_candidates"] == len(first_tier) == 2
     assert _ids(body["recorded_candidates"])[:2] == [900, 902]
+
+
+def test_invoices_the_ranking_drops_are_not_a_cut(mock_db_pool) -> None:
+    # 50,000,000 and up: the transfer is under MIN_PARTIAL_FRACTION of each, so none is a candidate.
+    noise = [{**_inv(200 + n, DEFAULT), "amount_idr": 50_000_000 + n} for n in range(21)]
+    body = _paid_panel(mock_db_pool, [*noise, _exact_unnamed()])
+    assert _ids(body["recorded_candidates"]) == [900]
+    assert body["recorded_cut"] is False
+
+
+def test_a_partly_applied_transfer_selects_on_its_remainder(mock_db_pool) -> None:
+    _pool, conn = mock_db_pool
+    # 4,000,000 received, 1,000,000 already applied: 3,000,000 is what the invoices are met with.
+    conn.fetchrow = AsyncMock(return_value={**_txn(_account(DEFAULT)), "applied_idr": 1_000_000})
+    partial = [{**_inv(100 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(20)]
+    remainder_exact = _exact_unnamed(950, amount_idr=3_000_000)
+    whole_amount = _exact_unnamed(951, amount_idr=4_000_000)
+    conn.fetch = AsyncMock(side_effect=[[], [*partial, whole_amount, remainder_exact], []])
+    with patch.object(accounting_module, "link_outcome", new=AsyncMock(return_value=None)):
+        resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    body = resp.json()
+    ids = _ids(body["recorded_candidates"])
+    assert body["transfer_amount_idr"] == 3_000_000
+    assert len(ids) == 20 and ids[0] == 950 and 951 not in ids[:1]
+    assert body["recorded_cut"] is True
