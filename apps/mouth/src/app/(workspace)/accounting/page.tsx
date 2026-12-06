@@ -136,7 +136,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-lg border max-sm:relative">
       <table className="w-full text-sm">
         <thead className="bg-[var(--bz-surface)]/50 text-left text-xs uppercase text-[var(--bz-text-2)]">
           <tr>

@@ -417,6 +417,26 @@ describe("AccountingPage", () => {
     expect(incoming.className).not.toContain("--state-danger");
   });
 
+  it("keeps a money-out row's hidden label inside the cash book table's box on a phone", async () => {
+    api.getCashout.mockResolvedValue([
+      cashoutRow(1, {}),
+      cashoutRow(2, { direction: "out", type: "manual" }),
+    ]);
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const table = (await screen.findByText("CONTOH KLIEN 2")).closest(
+      "table",
+    ) as HTMLElement;
+    const box = table.parentElement as HTMLElement;
+
+    // The label is position: absolute (sr-only). Without a positioned box it
+    // escapes the table's horizontal scroll and widens the page on a phone.
+    expect(box.querySelector(".sr-only")?.textContent).toBe("Money out: ");
+    expect(box).toHaveClass("max-sm:relative");
+    expectDesktopClassTokens(box, ["overflow-x-auto", "rounded-lg", "border"]);
+  });
+
   it("U6: the cashout import still calls importCashout with the chosen file", async () => {
     api.importCashout.mockResolvedValue({
       source_filename: "contoh.pdf",
