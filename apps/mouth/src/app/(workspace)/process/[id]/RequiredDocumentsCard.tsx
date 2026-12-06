@@ -322,7 +322,7 @@ const INTAKE_ORIGIN = {
 
 function reuseOrigin(proposal: ReuseProposal): string {
   return proposal.source === "case"
-    ? (proposal.from_service ?? "another practice of this case")
+    ? (proposal.from_service ?? "another practice of this client")
     : INTAKE_ORIGIN[proposal.source];
 }
 
