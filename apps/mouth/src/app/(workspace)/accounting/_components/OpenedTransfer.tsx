@@ -471,14 +471,21 @@ function TableGroups({
   // The line naming them stands first, unless open invoices are counted whose rows did not come.
   const paidOnTop =
     paidFirst && (open.length > 0 || item.open_candidates === 0);
+  // The light counted the company's open invoices of the amount over the WHOLE pool (exact, net
+  // or in the FX band, no date window, no cut). So 0 settles it even when the list arrived full:
+  // no open invoice of the company has the amount and a search cannot find one. A positive count
+  // whose same-amount rows are not among the 20 keeps the doubt and the way to search.
+  const fullDoubt = full && item.open_candidates !== 0;
   return (
     <>
       {paidOnTop ? (
         <>
           <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
-            {full ? (
+            {fullDoubt ? (
               <>
-                None of the 20 likeliest open invoices has this amount.{" "}
+                {receiver
+                  ? `None of the 20 likeliest open invoices of ${receiver} has this amount.`
+                  : "None of the 20 likeliest open invoices has this amount."}{" "}
                 {searchOthers("cc-no-same-search")}
               </>
             ) : receiver ? (
@@ -519,9 +526,11 @@ function TableGroups({
           group="open"
           {...shared}
         />
-      ) : full ? (
+      ) : fullDoubt ? (
         <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
-          None of the 20 likeliest invoices has this amount.{" "}
+          {receiver
+            ? `None of the 20 likeliest open invoices of ${receiver} has this amount.`
+            : "None of the 20 likeliest invoices has this amount."}{" "}
           {searchOthers("cc-no-same-search")}
         </p>
       ) : (

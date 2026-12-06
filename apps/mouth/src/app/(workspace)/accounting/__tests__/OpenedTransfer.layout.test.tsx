@@ -666,3 +666,106 @@ describe("a line that says no invoice fits names the company it looked at, and l
     expect(screen.queryByTestId("cc-no-same-search")).toBeNull();
   });
 });
+
+describe("a full list when the light counted no open invoice of the amount", () => {
+  const ours = {
+    key: "contoh",
+    company_name: "PT Contoh",
+    bank_name: null,
+    account_number: null,
+    data_through: null,
+    statements: 1,
+    to_reconcile: 1,
+  };
+  const twenty = Array.from({ length: 20 }, (_, i) =>
+    candidate({
+      invoice_id: i + 1,
+      practice_id: i + 501,
+      invoice_amount_idr: 5_000_000,
+      reasons: ["possible partial payment (transfer < invoice)"],
+    }),
+  );
+  const paid = [
+    candidate({
+      invoice_id: 90,
+      practice_id: 590,
+      invoice_amount_idr: 3_300_000,
+      reasons: ["exact amount match"],
+    }),
+  ];
+  const panel = (
+    open: number,
+    withPaid: boolean,
+    key: string | null = "contoh",
+  ) =>
+    renderPanel({
+      company: key === "contoh" ? ours : undefined,
+      item: inboxItem({
+        amount_idr: 3_300_000,
+        company_key: key,
+        open_candidates: open,
+        recorded_candidates: withPaid ? 1 : 0,
+      }),
+      candidates: twenty,
+      recorded: withPaid ? paid : [],
+    });
+  const line = () => screen.getByTestId("cc-no-same-amount");
+  const FULL_OF =
+    "None of the 20 likeliest open invoices of PT Contoh has this amount.";
+  const PAID_ONE = "One invoice already marked paid has it:";
+
+  it("(a) paid invoices of the amount and a count of 0: the definite company line, no search button", () => {
+    panel(0, true);
+    expect(line().textContent).toBe(
+      `No open invoice of PT Contoh has this amount. ${PAID_ONE}`,
+    );
+    expect(screen.queryByTestId("cc-no-same-search")).toBeNull();
+  });
+
+  it("(b) a count of 1 (an FX-band invoice the light counted): the full-list line names the company, with the search", () => {
+    panel(1, true);
+    expect(line().textContent).toBe(
+      `${FULL_OF} Search by name for the others. ${PAID_ONE}`,
+    );
+    expect(screen.getByTestId("cc-no-same-search")).toBeInTheDocument();
+  });
+
+  it("(c) no paid of the amount and a count of 0: the no-fit line, with the search of every company", () => {
+    panel(0, false);
+    expect(line().textContent).toBe(
+      "No open invoice of PT Contoh fits this amount. Search by name: it also finds the other companies' invoices.",
+    );
+    expect(screen.getByTestId("cc-no-same-search")).toBeInTheDocument();
+  });
+
+  it("(d) no paid of the amount and a count of 2: the full-list line names the company, with the search", () => {
+    panel(2, false);
+    expect(line().textContent).toBe(
+      `${FULL_OF} Search by name for the others.`,
+    );
+    expect(screen.getByTestId("cc-no-same-search")).toBeInTheDocument();
+  });
+
+  it("(e) no receiver: the same lines without a company", () => {
+    const { unmount } = panel(0, true, "other");
+    expect(line().textContent).toBe(
+      `No open invoice has this amount. ${PAID_ONE}`,
+    );
+    expect(screen.queryByTestId("cc-no-same-search")).toBeNull();
+    unmount();
+    panel(2, true, "other");
+    expect(line().textContent).toBe(
+      `None of the 20 likeliest open invoices has this amount. Search by name for the others. ${PAID_ONE}`,
+    );
+  });
+
+  it("(e) no receiver, no paid: the full-list line without a company, or the plain no-fit line", () => {
+    const { unmount } = panel(2, false, "other");
+    expect(line().textContent).toBe(
+      "None of the 20 likeliest invoices has this amount. Search by name for the others.",
+    );
+    unmount();
+    panel(0, false, "other");
+    expect(line().textContent).toBe("No open invoice fits this amount.");
+  });
+});
