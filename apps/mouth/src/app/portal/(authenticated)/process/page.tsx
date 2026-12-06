@@ -183,18 +183,18 @@ function stayLines(
 ): string[] {
   const lines: string[] = [];
   if (!stay.entry_date) {
-    lines.push("We have not recorded the day you enter Indonesia yet.");
+    lines.push("The entry day has not been recorded yet.");
   } else {
     lines.push(
-      `You enter Indonesia on ${formatDate(stay.entry_date, CIVIL_DAY)}` +
+      `Entry day: ${formatDate(stay.entry_date, CIVIL_DAY)}` +
         (stay.entry_confirmed === false
-          ? " (as you told us; we will confirm it)"
+          ? " (as you told us; not yet confirmed)"
           : ""),
     );
   }
   if (stay.end_of_stay) {
     lines.push(
-      `Your ${stay.stay_days}-day stay ends on ${formatDate(stay.end_of_stay, CIVIL_DAY)}`,
+      `The ${stay.stay_days}-day stay ends on ${formatDate(stay.end_of_stay, CIVIL_DAY)}`,
     );
   }
   const extension = stay.extension;

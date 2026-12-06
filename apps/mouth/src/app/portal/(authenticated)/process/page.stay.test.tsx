@@ -113,8 +113,8 @@ beforeEach(() => {
 describe("the clock after delivery, seen from a browser west of UTC", () => {
   it("says the entry day, the end of stay and the day the extension can be filed", async () => {
     expect(await lines(matter.stay)).toEqual([
-      "You enter Indonesia on Dec 12, 2026",
-      "Your 60-day stay ends on Feb 9, 2027",
+      "Entry day: Dec 12, 2026",
+      "The 60-day stay ends on Feb 9, 2027",
       "Zz C1 Extension can be filed from Jan 26, 2027",
     ]);
   });
@@ -128,14 +128,14 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
       extension: { from: null, service: "Zz C1 Extension", answer: null },
     };
     expect(await lines(stay)).toEqual([
-      "We have not recorded the day you enter Indonesia yet.",
+      "The entry day has not been recorded yet.",
     ]);
   });
 
   it("says a day the client proposed is not confirmed yet", async () => {
     const stay: Stay = { ...(matter.stay as Stay), entry_confirmed: false };
     expect((await lines(stay))?.[0]).toBe(
-      "You enter Indonesia on Dec 12, 2026 (as you told us; we will confirm it)",
+      "Entry day: Dec 12, 2026 (as you told us; not yet confirmed)",
     );
   });
 
@@ -149,8 +149,8 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
       },
     };
     expect(await lines(stay)).toEqual([
-      "You enter Indonesia on Dec 12, 2026",
-      "Your 60-day stay ends on Feb 9, 2027",
+      "Entry day: Dec 12, 2026",
+      "The 60-day stay ends on Feb 9, 2027",
       "Zz C1 Extension: opened",
     ]);
   });
@@ -165,9 +165,13 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
       },
     };
     const none: Stay = { ...(matter.stay as Stay), extension: null };
-    expect(await lines(answered)).toHaveLength(2);
+    const both = [
+      "Entry day: Dec 12, 2026",
+      "The 60-day stay ends on Feb 9, 2027",
+    ];
+    expect(await lines(answered)).toEqual(both);
     cleanup();
-    expect(await lines(none)).toHaveLength(2);
+    expect(await lines(none)).toEqual(both);
   });
 
   it.each([
@@ -175,6 +179,29 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
     ["no stay key", undefined],
   ])("draws no block for %s", async (_name, stay) => {
     expect(await lines(stay)).toBeNull();
+  });
+
+  it("draws no block for a group built from documents only", async () => {
+    matters.mockResolvedValue({ matters: [] });
+    documents.mockResolvedValue([
+      {
+        id: 1,
+        practice_id: 99,
+        process_name: "Zz Other Service",
+        process_status: "waiting_documents",
+        document_type: "zz_paper",
+        document_label: "Zz Paper",
+        description: null,
+        is_required: true,
+        uploaded_by_client: false,
+        status: "pending",
+        client_notes: null,
+      },
+    ]);
+    const { default: Page } = await import("./page");
+    render(<Page />);
+    await screen.findByText("Zz Other Service");
+    expect(screen.queryByTestId("process-stay")).toBeNull();
   });
 
   it("draws no button in the block", async () => {

@@ -46,8 +46,9 @@ INSERT INTO practices VALUES
     (3, 32, NULL, NULL, true, 'completed', NULL, NULL, '2026-12-03', '2026-11-20', 1),
     (4, 31, NULL, NULL, false, 'completed', NULL, NULL, '2026-12-04', '2026-11-20', 1),
     (5, 31, NULL, NULL, true, 'on_process', NULL, NULL, '2026-12-05', '2026-11-20', 1),
-    (6, 31, NULL, NULL, true, 'completed', NULL, NULL, '2026-12-06', '2026-11-20', 1);
-INSERT INTO practice_delivery_completions VALUES (1), (2), (3), (4), (5);
+    (6, 31, NULL, NULL, true, 'completed', NULL, NULL, '2026-12-06', '2026-11-20', 1),
+    (7, 31, 5, NULL, true, 'completed', NULL, NULL, '2026-12-07', '2026-11-20', 1);
+INSERT INTO practice_delivery_completions VALUES (1), (2), (3), (4), (5), (7);
 """
 ENTRY = """
 INSERT INTO practice_stay_dates (practice_id, entry_date, entry_source, written_by, confirmed_by,
@@ -120,7 +121,7 @@ async def detail(pool, matter_id):
 async def test_the_list_carries_the_clock_of_a_delivered_completed_practice(pool, read):
     matters = await listed(pool)
 
-    assert sorted(matters) == [1, 2, 5, 6]
+    assert sorted(matters) == [1, 2, 5, 6, 7]
     assert matters[1]["stay"] == CLOCK
     assert matters[2]["stay"] == {
         "entry_date": "2026-12-12",
@@ -131,6 +132,14 @@ async def test_the_list_carries_the_clock_of_a_delivered_completed_practice(pool
     }
     assert "zz_c1_ext" not in str(matters)
     assert "example.test" not in str(matters)
+
+
+@pytest.mark.asyncio
+async def test_the_clock_of_a_family_members_practice_reaches_the_client(pool, read):
+    matters = await listed(pool)
+
+    assert matters[7]["stay"] == CLOCK
+    assert (await detail(pool, 7))["stay"] == CLOCK
 
 
 @pytest.mark.asyncio
@@ -145,7 +154,7 @@ async def test_the_list_gives_no_clock_to_an_open_or_undelivered_practice(pool, 
 async def test_the_list_reads_only_the_completed_practices_of_the_client(pool, read):
     await listed(pool)
 
-    assert sorted(read) == [1, 2, 6]
+    assert sorted(read) == [1, 2, 6, 7]
 
 
 @pytest.mark.asyncio

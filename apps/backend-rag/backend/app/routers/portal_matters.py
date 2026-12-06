@@ -187,15 +187,14 @@ def _client_stay(stay: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-async def _stay_of_matter(conn: asyncpg.Connection, row: asyncpg.Record) -> dict[str, Any] | None:
-    """The clock of a matter that is completed, none for any other; a failure of the read costs
-    that matter its clock and nothing else."""
+async def _stay_of_matter(conn: Any, row: asyncpg.Record) -> dict[str, Any] | None:
+    """The clock of a completed matter, none for any other. A statement that fails leaves that matter without a clock; a lost connection reaches the route, which answers 503."""
     if normalize_state(row["status"] or "") != "completed":
         return None
     try:
         return _client_stay(await stay_of(conn, row["id"]))
-    except Exception:
-        logger.warning("matter %s stay read failed", row["id"], exc_info=True)
+    except asyncpg.PostgresError as exc:
+        logger.warning("matter %s stay read failed: %s", row["id"], type(exc).__name__)
         return None
 
 

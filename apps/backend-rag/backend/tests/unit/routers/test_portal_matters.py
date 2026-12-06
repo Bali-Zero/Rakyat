@@ -495,6 +495,10 @@ def _detail_client(monkeypatch, *, status, helper, conn=None, **row):
             return ctx
 
     monkeypatch.setattr(portal_matters, "documents_pending", helper)
+    from backend.services.crm.practice_stay import stay_of as real_stay_of
+
+    if portal_matters.stay_of is real_stay_of:  # the clock is not what these tests are about
+        monkeypatch.setattr(portal_matters, "stay_of", AsyncMock(return_value=None))
     app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
     return TestClient(app).get("/api/portal/matters/11")
@@ -755,7 +759,7 @@ def test_list_matters_keeps_every_other_key_and_the_order(monkeypatch) -> None:
 def test_list_matters_a_failed_clock_costs_that_matter_its_clock_only(monkeypatch, caplog) -> None:
     async def stay_of(_conn, practice_id):
         if practice_id == 5:
-            raise RuntimeError("zz secret detail")
+            raise asyncpg.exceptions.UndefinedTableError("zz secret detail")
         return STAFF_STAY
 
     rows = [_row(id=5, status="completed"), _row(id=8, status="completed")]
@@ -802,7 +806,11 @@ def test_matter_detail_route_asks_no_clock_of_an_open_matter(monkeypatch) -> Non
 def test_matter_detail_route_a_failed_clock_leaves_stay_null_and_200(monkeypatch, caplog) -> None:
     from backend.app.routers import portal_matters
 
-    monkeypatch.setattr(portal_matters, "stay_of", AsyncMock(side_effect=RuntimeError("zz gone")))
+    monkeypatch.setattr(
+        portal_matters,
+        "stay_of",
+        AsyncMock(side_effect=asyncpg.exceptions.UndefinedTableError("zz gone")),
+    )
 
     r = _detail_client(monkeypatch, status="completed", helper=AsyncMock())
 
@@ -810,3 +818,42 @@ def test_matter_detail_route_a_failed_clock_leaves_stay_null_and_200(monkeypatch
     assert r.json()["matter"]["stay"] is None
     assert r.json()["matter"]["description"] == "This matter is complete."
     assert "matter 11 stay read failed" in caplog.text
+
+
+def test_a_lost_connection_while_reading_the_clock_makes_the_list_answer_503(monkeypatch) -> None:
+    stay_of = AsyncMock(side_effect=asyncpg.InterfaceError("zz connection lost"))
+
+    r, _ = _list_client(monkeypatch, [_row(id=5, status="completed")], stay_of)
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == "Matters are temporarily unavailable"
+
+
+def test_a_lost_connection_while_reading_the_clock_makes_the_detail_answer_503(monkeypatch) -> None:
+    from backend.app.routers import portal_matters
+
+    monkeypatch.setattr(
+        portal_matters, "stay_of", AsyncMock(side_effect=asyncpg.InterfaceError("zz lost"))
+    )
+
+    r = _detail_client(monkeypatch, status="completed", helper=AsyncMock())
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == "Matter details are temporarily unavailable"
+
+
+def test_the_failed_clock_warning_carries_the_matter_id_and_the_class_name_only(
+    monkeypatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    from backend.app.routers import portal_matters
+
+    warning = MagicMock()
+    monkeypatch.setattr(portal_matters.logger, "warning", warning)
+    stay_of = AsyncMock(side_effect=asyncpg.exceptions.UndefinedTableError("zz secret detail"))
+
+    r, _ = _list_client(monkeypatch, [_row(id=5, status="completed")], stay_of)
+
+    assert r.status_code == 200
+    warning.assert_called_once_with("matter %s stay read failed: %s", 5, "UndefinedTableError")
