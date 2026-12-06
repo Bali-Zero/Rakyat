@@ -13,6 +13,7 @@ Files are filtered based on user's department:
 """
 
 import logging
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -129,17 +130,24 @@ class OperationResponse(BaseModel):
 # Dependency to get drive service (with OAuth support)
 async def get_drive(
     pool: Annotated[any, Depends(get_database_pool)],
-) -> TeamDriveService:
+) -> AsyncIterator[TeamDriveService]:
     """
     Get TeamDriveService with OAuth support.
 
     Uses db_pool to lookup OAuth SYSTEM token for 30TB quota.
     Falls back to Service Account if OAuth not configured.
+
+    Each request builds its own service, and with it its own httpx client and
+    connection pool: the client is closed once the request is done, whatever
+    its outcome.
     """
     service = get_team_drive_service(db_pool=pool)
-    if not service.is_configured():
-        raise HTTPException(status_code=503, detail="Google Drive integration not configured")
-    return service
+    try:
+        if not service.is_configured():
+            raise HTTPException(status_code=503, detail="Google Drive integration not configured")
+        yield service
+    finally:
+        await service.close()
 
 
 async def get_user_allowed_folders(
