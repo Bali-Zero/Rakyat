@@ -366,12 +366,19 @@ function TableGroups({
   const full = open.length === LIST_LIMIT;
   // A list that arrived full may have been cut by the server, and the page says so.
   const openCut = open.length === LIST_LIMIT && hidden === 0;
-  const paidCut = recorded.length === LIST_LIMIT && showPaid;
+  // The server says whether it cut the paid list (recorded_cut); an older backend does not,
+  // and then a list that arrived full is taken as possibly cut.
+  const paidWasCut =
+    typeof candidates.recorded_cut === "boolean"
+      ? candidates.recorded_cut
+      : recorded.length === LIST_LIMIT;
+  const paidCut = paidWasCut && showPaid;
   // The same doubt before a Link: nothing on the transfer ties a paid invoice of the amount to it.
   const paidUntold =
     paidFirst && !paidOfAmount.some((c) => tiesToClient(c.reasons));
-  // A paid list that arrived full may hold more of the amount than it shows.
-  const paidAtLeast = recorded.length === LIST_LIMIT;
+  // A paid list the server cut (or, from an older backend, one that arrived full) may hold more
+  // of the amount than it shows.
+  const paidAtLeast = paidWasCut;
   const searchOthers = (
     testId: string,
     label = "Search by name for the others.",

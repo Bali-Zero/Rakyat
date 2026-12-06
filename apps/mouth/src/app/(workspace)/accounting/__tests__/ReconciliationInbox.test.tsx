@@ -3685,6 +3685,7 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
   const mountPaid = async (
     rows: ReturnType<typeof candidate>[],
     paid: ReturnType<typeof candidate>[],
+    recordedCut?: boolean,
   ) => {
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({
@@ -3697,6 +3698,8 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       ...candidatesFor(3),
       candidates: rows,
       recorded_candidates: paid,
+      // Absent: an older backend.
+      ...(recordedCut === undefined ? {} : { recorded_cut: recordedCut }),
     });
     renderInbox();
     await screen.findAllByText("ROW YELLOW");
@@ -3816,6 +3819,62 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     expect(within(opened()).getByTestId("cc-no-same-amount").textContent).toBe(
       "No open invoice has this amount. At least one invoice already marked paid has it:",
     );
+  });
+
+  describe("the server says whether it cut the paid list", () => {
+    const same = (n: number) =>
+      Array.from({ length: n }, (_, i) => exact(60 + i));
+    const other = (n: number) =>
+      Array.from({ length: n }, (_, i) => less(80 + i));
+    const COUNT_LINE = (count: string) =>
+      `No open invoice has this amount. ${count} invoices already marked paid have it:`;
+
+    it("recorded_cut true on 21 entries: at least, and the cut note", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(18)], true);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("At least 3"));
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed.",
+      );
+    });
+
+    it("recorded_cut false on 20 entries: the exact count, no cut note", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(17)], false);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("3"));
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).queryByTestId("cc-cut-paid")).toBeNull();
+    });
+
+    it("recorded_cut false on a list beyond 20: still no cut note", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(20)], false);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("3"));
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).queryByTestId("cc-cut-paid")).toBeNull();
+    });
+
+    it("recorded_cut absent keeps the length rule: 20 entries are a possible cut", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(17)]);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("At least 3"));
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).getByTestId("cc-cut-paid")).toBeInTheDocument();
+    });
+
+    it("recorded_cut absent keeps the length rule: 19 entries are counted exactly", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(16)]);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("3"));
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).queryByTestId("cc-cut-paid")).toBeNull();
+    });
   });
 
   it("paid invoices of other amounts stay behind their link", async () => {

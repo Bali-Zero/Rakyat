@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.routers import accounting as accounting_module
 from backend.services.accounting.companies import company_key_for_issuer
+from backend.services.accounting.matcher import OpenInvoice, rank_candidates
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.routers.test_accounting import _build_app
 
@@ -314,3 +315,113 @@ def test_the_three_newest_eligible_invoices_are_promoted_in_that_order(mock_db_p
     rows = _candidates(mock_db_pool, pool, description=ANA_LINE)
     assert _ids(rows)[:3] == [103, 102, 101]
     assert _ids(rows)[3] == 12 and len(rows) == 4
+
+
+# The panel's paid list: what the light counts survives the cut, and the server says the cut.
+OUT_OF_WINDOW = datetime(2025, 1, 1)
+
+
+def _paid_panel(mock_db_pool, recorded: list[dict]) -> dict:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(_account(DEFAULT)))
+    conn.fetch = AsyncMock(side_effect=[[], recorded, []])
+    with patch.object(accounting_module, "link_outcome", new=AsyncMock(return_value=None)):
+        resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def _fx(n: int) -> dict:
+    # In the FX band of the 4,000,000 transfer, in the window, naming the payer.
+    return {**_inv(100 + n, DEFAULT), "amount_idr": 4_020_000 + n * 1_000}
+
+
+def _exact_unnamed(invoice_id: int = 900, **over) -> dict:
+    return {**_inv(invoice_id, DEFAULT, STRANGER), "generated_at": OUT_OF_WINDOW, **over}
+
+
+def test_the_exact_paid_invoice_beyond_twenty_fx_ones_is_listed_and_the_cut_is_said(
+    mock_db_pool,
+) -> None:
+    body = _paid_panel(mock_db_pool, [*(_fx(n) for n in range(21)), _exact_unnamed()])
+    ids = _ids(body["recorded_candidates"])
+    assert len(ids) == 20 and ids[0] == 900  # the counted invoice leads the first tier
+    assert body["recorded_cut"] is True
+
+
+def test_the_exact_paid_invoice_beyond_twenty_partial_ones_is_listed(mock_db_pool) -> None:
+    partial = [{**_inv(100 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(20)]
+    body = _paid_panel(mock_db_pool, [*partial, _exact_unnamed()])
+    ids = _ids(body["recorded_candidates"])
+    assert len(ids) == 20 and ids[0] == 900
+    assert body["recorded_cut"] is True
+
+
+def test_the_net_of_pph23_paid_invoice_beyond_twenty_partial_ones_is_listed(mock_db_pool) -> None:
+    partial = [{**_inv(100 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(20)]
+    net = _exact_unnamed(901, amount_idr=4_081_633, pph_expected_idr=81_633)
+    body = _paid_panel(mock_db_pool, [*partial, net])
+    ids = _ids(body["recorded_candidates"])
+    assert len(ids) == 20 and ids[0] == 901
+    assert body["recorded_cut"] is True
+
+
+def test_twenty_or_fewer_paid_candidates_keep_main_s_list_and_order(mock_db_pool) -> None:
+    # Ranked order on main: the named FX ones first, the unnamed out-of-window exact one last.
+    # With the exact one leading the tier, 20 candidates are all there, none cut.
+    pool = [*(_fx(n) for n in range(19)), _exact_unnamed()]
+    body = _paid_panel(mock_db_pool, pool)
+    ids = _ids(body["recorded_candidates"])
+    assert sorted(ids) == sorted(i["invoice_id"] for i in pool)
+    assert ids[0] == 900 and ids[1:] == [100 + n for n in range(19)]
+    assert body["recorded_cut"] is False
+    # Where the first tier already leads, the order is exactly main's rank order.
+    named_exact = [{**_inv(300 + n, DEFAULT), "amount_idr": 4_000_000} for n in range(3)]
+    mixed = [*(_fx(n) for n in range(10)), *named_exact]
+    on_main = rank_candidates(
+        transfer_amount_idr=4_000_000,
+        transfer_date=date(2026, 6, 25),
+        payer_memo=BANK_LINE,
+        open_invoices=[
+            OpenInvoice(
+                invoice_id=i["invoice_id"],
+                practice_id=i["practice_id"],
+                client_name=i["client_name"],
+                amount_idr=i["amount_idr"],
+                generated_at=i["generated_at"].date(),
+            )
+            for i in mixed
+        ],
+    )
+    body = _paid_panel(mock_db_pool, mixed)
+    assert _ids(body["recorded_candidates"]) == [c.invoice_id for c in on_main]
+    assert {c.invoice_id for c in on_main[:3]} == {300, 301, 302}
+    assert body["recorded_cut"] is False
+    only_fx = _paid_panel(mock_db_pool, [_fx(n) for n in range(5)])
+    assert only_fx["recorded_cut"] is False and len(only_fx["recorded_candidates"]) == 5
+    nothing = _paid_panel(mock_db_pool, [])
+    assert nothing["recorded_candidates"] == [] and nothing["recorded_cut"] is False
+
+
+def test_exactly_twenty_paid_candidates_are_not_a_cut(mock_db_pool) -> None:
+    body = _paid_panel(mock_db_pool, [_fx(n) for n in range(20)])
+    assert len(body["recorded_candidates"]) == 20 and body["recorded_cut"] is False
+
+
+def test_the_lights_paid_count_equals_the_first_tier_of_the_panel_list(mock_db_pool) -> None:
+    pool = [*(_fx(n) for n in range(21)), _exact_unnamed(), _exact_unnamed(902)]
+    body = _paid_panel(mock_db_pool, pool)
+    first_tier = [
+        c
+        for c in body["recorded_candidates"]
+        if "exact amount match" in c["reasons"] or any("net of PPh23" in r for r in c["reasons"])
+    ]
+    _pool, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[[_txn(_account(DEFAULT))], [], pool, []])
+    with patch.object(
+        accounting_module, "link_outcome", new=AsyncMock(return_value=SimpleNamespace(allowed=True))
+    ):
+        inbox = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    (row,) = inbox
+    assert row["recorded_candidates"] == len(first_tier) == 2
+    assert _ids(body["recorded_candidates"])[:2] == [900, 902]
