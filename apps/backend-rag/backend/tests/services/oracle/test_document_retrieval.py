@@ -118,6 +118,25 @@ def test_a_quote_in_the_file_name_cannot_end_the_search_string(monkeypatch, file
         assert not _has_an_unescaped_quote(query[len(_PREFIX) : -len(_SUFFIX)]), query
 
 
+def test_an_escaped_name_still_names_what_it_searches_for(monkeypatch) -> None:
+    """Escaping changes nothing but the backslash and the quote: a name whose
+    quote was dropped or doubled is not the name that was asked for."""
+    drive = FakeDriveService([])
+    monkeypatch.setattr(retrieval_module, "google_services", SimpleNamespace(drive_service=drive))
+
+    assert (
+        DocumentRetrievalService().download_pdf_from_drive("folder/O'Re\\illy_Tax-Guide.pdf")
+        is None
+    )
+
+    assert drive.files_resource.queries == [
+        _PREFIX + "O\\'Re\\\\illy_Tax-Guide" + _SUFFIX,
+        _PREFIX + "O\\'Re\\\\illy Tax-Guide" + _SUFFIX,
+        _PREFIX + "O\\'Re\\\\illy_Tax Guide" + _SUFFIX,
+        _PREFIX + "O\\'Re\\\\illyTax-Guide" + _SUFFIX,
+    ]
+
+
 def test_download_pdf_from_drive_returns_none_when_no_match(monkeypatch) -> None:
     drive = FakeDriveService([])
     monkeypatch.setattr(retrieval_module, "google_services", SimpleNamespace(drive_service=drive))
