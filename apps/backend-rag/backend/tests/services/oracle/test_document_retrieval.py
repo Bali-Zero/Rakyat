@@ -2,6 +2,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from backend.services.oracle import document_retrieval as retrieval_module
 from backend.services.oracle.document_retrieval import DocumentRetrievalService
 
@@ -66,7 +68,9 @@ def test_download_pdf_from_drive_searches_and_writes_temp_pdf(
     monkeypatch.setattr(retrieval_module, "google_services", SimpleNamespace(drive_service=drive))
     monkeypatch.setattr(retrieval_module, "MediaIoBaseDownload", FakeDownloader)
 
-    result = DocumentRetrievalService().download_pdf_from_drive("folder/codex_oracle_document_test.pdf")
+    result = DocumentRetrievalService().download_pdf_from_drive(
+        "folder/codex_oracle_document_test.pdf"
+    )
 
     try:
         assert result == str(temp_path)
@@ -76,6 +80,42 @@ def test_download_pdf_from_drive_searches_and_writes_temp_pdf(
     finally:
         if temp_path.exists():
             temp_path.unlink()
+
+
+_PREFIX = "name contains '"
+_SUFFIX = "' and mimeType = 'application/pdf' and trashed = false"
+
+
+def _has_an_unescaped_quote(literal: str) -> bool:
+    i = 0
+    while i < len(literal):
+        if literal[i] == "\\":
+            i += 2
+            continue
+        if literal[i] == "'":
+            return True
+        i += 1
+    return False
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "folder/x' or name contains 'secret.pdf",
+        "x\\' or name contains 'secret.pdf",
+        "O'Reilly_Tax-Guide.pdf",
+    ],
+)
+def test_a_quote_in_the_file_name_cannot_end_the_search_string(monkeypatch, filename) -> None:
+    drive = FakeDriveService([])
+    monkeypatch.setattr(retrieval_module, "google_services", SimpleNamespace(drive_service=drive))
+
+    assert DocumentRetrievalService().download_pdf_from_drive(filename) is None
+
+    assert len(drive.files_resource.queries) == 4
+    for query in drive.files_resource.queries:
+        assert query.startswith(_PREFIX) and query.endswith(_SUFFIX), query
+        assert not _has_an_unescaped_quote(query[len(_PREFIX) : -len(_SUFFIX)]), query
 
 
 def test_download_pdf_from_drive_returns_none_when_no_match(monkeypatch) -> None:

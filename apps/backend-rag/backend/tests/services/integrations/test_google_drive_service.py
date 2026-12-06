@@ -249,6 +249,43 @@ class TestSearchFiles:
 
 class TestListFolderFiles:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "bad", ["x' in parents or '1'='1", "folder 123", "folder123\n", "../root", "", None]
+    )
+    async def test_a_malformed_folder_id_is_refused_before_any_request(self, bad):
+        svc = _make_service()
+        svc.get_valid_token = AsyncMock(side_effect=AssertionError("no token for a malformed id"))
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=AssertionError("no request for a malformed id"))
+        mock_client.is_closed = False
+        svc._client = mock_client
+
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.list_folder_files(user_id="user1", folder_id=bad)
+
+    @pytest.mark.asyncio
+    async def test_a_wellformed_folder_id_is_the_one_in_the_search_string(self):
+        svc = _make_service()
+        svc.get_valid_token = AsyncMock(return_value="tok")
+        captured: dict = {}
+
+        async def fake_get(url, **kwargs):
+            captured.update(kwargs.get("params", {}))
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.json.return_value = {"files": []}
+            return resp
+
+        mock_client = AsyncMock()
+        mock_client.get = fake_get
+        mock_client.is_closed = False
+        svc._client = mock_client
+
+        await svc.list_folder_files(user_id="user1", folder_id="Folder_Id-123")
+
+        assert captured["q"].startswith("'Folder_Id-123' in parents and ")
+
+    @pytest.mark.asyncio
     async def test_sanitizes_search_param(self):
         svc = _make_service()
         svc.get_valid_token = AsyncMock(return_value="tok")

@@ -9,6 +9,7 @@ import os
 
 from googleapiclient.http import MediaIoBaseDownload
 
+from backend.services.integrations.google_drive_service import GoogleDriveService
 from backend.services.oracle.oracle_google_services import google_services
 
 logger = logging.getLogger(__name__)
@@ -39,11 +40,18 @@ class DocumentRetrievalService:
             clean_name = os.path.splitext(os.path.basename(filename))[0]
             logger.info("🔍 Searching for document: %s", clean_name)
 
+            # Each name is escaped before it goes between quotes in the Drive
+            # search string: a quote in a file name cannot end that string.
+            names = [
+                clean_name,
+                clean_name.replace("_", " "),
+                clean_name.replace("-", " "),
+                clean_name.replace("_", ""),
+            ]
             search_queries = [
-                f"name contains '{clean_name}' and mimeType = 'application/pdf' and trashed = false",
-                f"name contains '{clean_name.replace('_', ' ')}' and mimeType = 'application/pdf' and trashed = false",
-                f"name contains '{clean_name.replace('-', ' ')}' and mimeType = 'application/pdf' and trashed = false",
-                f"name contains '{clean_name.replace('_', '')}' and mimeType = 'application/pdf' and trashed = false",
+                f"name contains '{GoogleDriveService._sanitize_drive_query_string(name)}'"
+                " and mimeType = 'application/pdf' and trashed = false"
+                for name in names
             ]
 
             for query in search_queries:

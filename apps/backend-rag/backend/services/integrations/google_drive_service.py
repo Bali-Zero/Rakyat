@@ -783,6 +783,10 @@ class GoogleDriveService:
                 "has_more": True | False,
             }
         """
+        # The folder id is written between quotes into the Drive search string
+        # below: checked here, it holds no quote that could end that string
+        # and add a clause of the caller's own.
+        folder_id = _drive_id_segment(folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
