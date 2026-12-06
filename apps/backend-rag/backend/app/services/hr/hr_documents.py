@@ -237,7 +237,7 @@ class HRDocumentService:
         """Where a NEW person folder goes: the root's folder named like the card's employer entity
         when HR has one, else the fallback folder (created only when absent). The door never
         creates an entity folder: the entity layer is HR's."""
-        root = settings.hr_documents_drive_root_id
+        root = hr_root()
         if not root:
             raise HRDocError(HRDocCode.DRIVE_UNAVAILABLE)
         name = entity_folder_name(entity)
@@ -647,6 +647,11 @@ async def read_checked_file(
     return bytes(data), found[0], found[1]
 
 
+def hr_root() -> str:
+    """The HR staff tree's root id, stripped: unset or blank is "" and every reader fails closed."""
+    return (settings.hr_documents_drive_root_id or "").strip()
+
+
 async def get_hr_drive_service() -> Any:
     """A NEW delegated Drive client per call (route dependency): googleapiclient's service object
     and its httplib2 transport are not thread-safe and requests reach them through
@@ -654,7 +659,8 @@ async def get_hr_drive_service() -> Any:
     work (credential parsing), hence the thread; `build()` reads the bundled discovery document."""
     import asyncio
 
-    if not settings.hr_documents_drive_root_id:
+    root = hr_root()
+    if not root:
         raise RuntimeError("HR_DOCUMENTS_DRIVE_ROOT_ID is not set")
 
     from backend.services.integrations.service_account_drive_service import (
@@ -663,7 +669,7 @@ async def get_hr_drive_service() -> Any:
 
     return await asyncio.to_thread(
         ServiceAccountDriveService,
-        root_folder_id=settings.hr_documents_drive_root_id,
+        root_folder_id=root,
         delegated_user=settings.hr_documents_drive_subject,
         validate_folders=False,
     )

@@ -131,7 +131,7 @@ async def _person_folder(
 ) -> tuple[dict[str, Any] | None, str]:
     """The untagged person folder named by id: (its metadata, "") or (None, the reason). It is a
     live folder, carries no member tag, is outside the retired tree and sits under the HR root."""
-    hr_root = (hd.settings.hr_documents_drive_root_id or "").strip()
+    hr_root = hd.hr_root()
     if not hr_root:
         return None, "the HR root is not configured"
     try:
