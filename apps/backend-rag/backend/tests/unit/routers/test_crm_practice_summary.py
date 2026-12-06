@@ -2,6 +2,9 @@
 session. The real ``require_visible_process`` runs; the summary function is a double so the cases
 can prove that no summary statement is sent for a practice the caller may not see."""
 
+import importlib
+import sys
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -11,6 +14,10 @@ from fastapi.testclient import TestClient
 from backend.app.dependencies import get_database_pool
 from backend.app.deps.process_access import process_session
 from backend.app.routers import crm_practice_summary as module
+from backend.app.setup.route_walk import iter_leaf_routes
+from backend.app.setup.router_manifest import ordered_entries
+from backend.services.crm import practice_filings
+from backend.services.crm.practice_summary import DESK_COLUMNS, DESK_STATUSES
 
 STAFF = {"email": "consultant@example.test", "role": "consultant"}
 SUMMARY = {
@@ -162,3 +169,117 @@ def test_waits_use_the_same_owners_and_reach_the_summary(world, monkeypatch):
     assert client.get("/api/crm/practices/7/summary").status_code == 200
     assert waits.await_args.args[1:] == (7, owners)
     assert summary.await_args.kwargs["waiting"] == {12: (21, "Zz Service"), 31: (22, None)}
+
+
+DESK_DAY = date(2026, 12, 10)
+DESK_ROW = {"practice_id": 7, "service": "Zz Service", "turn": {"who": "ours"}}
+
+
+@pytest.fixture
+def desk(world, monkeypatch):
+    client, conn, _summary = world
+    columns = {key: [] for key in DESK_COLUMNS}
+    columns["ours"] = [dict(DESK_ROW)]
+    columns["client"] = [dict(DESK_ROW, practice_id=8), dict(DESK_ROW, practice_id=9)]
+    reads = {
+        "assignees": AsyncMock(return_value=None),
+        "proposals": AsyncMock(return_value={"practices": [], "total_proposals": 0}),
+        "waits": AsyncMock(return_value={}),
+        "desk": AsyncMock(return_value=columns),
+    }
+    monkeypatch.setattr(module, "process_assignees", reads["assignees"])
+    monkeypatch.setattr(module, "reuse_proposals_to_confirm", reads["proposals"])
+    monkeypatch.setattr(module, "waits_for_practices", reads["waits"])
+    monkeypatch.setattr(module, "practice_desk", reads["desk"])
+    monkeypatch.setattr(module, "business_today", lambda: DESK_DAY)
+    return client, conn, reads
+
+
+def test_the_desk_answers_with_exactly_the_keys_of_the_contract(desk):
+    client, _conn, _reads = desk
+    response = client.get("/api/crm/practices/desk")
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"today", "total", "columns"}
+    assert body["today"] == "2026-12-10" and body["total"] == 3
+    assert list(body["columns"]) == ["ours", "client", "accounting", "authority"]
+    assert [row["practice_id"] for row in body["columns"]["client"]] == [8, 9]
+
+
+def test_the_callers_owners_reach_every_read_of_the_desk(desk):
+    client, conn, reads = desk
+    owners = ["zz.consultant@example.test"]
+    reads["assignees"].return_value = owners
+    reads["proposals"].return_value = {
+        "practices": [
+            {"practice_id": 1, "proposals": [{"slot_id": 31}, {"slot_id": 12}]},
+            {"practice_id": 2, "proposals": [{"slot_id": 40}]},
+        ],
+        "total_proposals": 3,
+    }
+    reads["waits"].return_value = {
+        1: [{"slot_id": 5, "from_practice_id": 21, "from_service": "Zz Holder"}],
+        3: [{"slot_id": 6, "from_practice_id": 22, "from_service": None}],
+    }
+    assert client.get("/api/crm/practices/desk").status_code == 200
+    assert reads["proposals"].await_args.args == (conn, owners)
+    assert reads["proposals"].await_args.kwargs == {"limit": sys.maxsize}
+    assert reads["waits"].await_args.args == (conn, owners, list(DESK_STATUSES))
+    assert reads["desk"].await_args.args == (conn, owners, DESK_DAY)
+    kwargs = reads["desk"].await_args.kwargs
+    assert kwargs["proposed_slot_ids"] == [31, 12, 40]
+    assert kwargs["waiting"] == {5: (21, "Zz Holder"), 6: (22, None)}
+    assert kwargs["day_count"] is practice_filings.working_days_after
+
+
+def test_a_caller_who_sees_nothing_gets_an_empty_desk_and_no_read(desk):
+    client, _conn, reads = desk
+    reads["assignees"].return_value = []
+    response = client.get("/api/crm/practices/desk")
+    assert response.status_code == 200
+    assert response.json() == {
+        "today": "2026-12-10",
+        "total": 0,
+        "columns": {key: [] for key in DESK_COLUMNS},
+    }
+    for name in ("proposals", "waits", "desk"):
+        reads[name].assert_not_awaited()
+
+
+def test_a_database_error_of_the_desk_goes_through_handle_database_error(desk, monkeypatch):
+    client, _conn, reads = desk
+    reads["desk"].side_effect = RuntimeError("boom")
+    seen = []
+
+    def handled(error):
+        seen.append(error)
+        from fastapi import HTTPException
+
+        return HTTPException(500, "handled")
+
+    monkeypatch.setattr(module, "handle_database_error", handled)
+    response = client.get("/api/crm/practices/desk")
+    assert response.status_code == 500 and response.json()["detail"] == "handled"
+    assert isinstance(seen[0], RuntimeError)
+
+
+@pytest.mark.parametrize("target", ["rag", "full"])
+def test_desk_reaches_the_desk_route_in_the_registration_order_of_the_target(target):
+    names = [e.name for e in ordered_entries(target)]
+    assert names.index("crm_practice_summary") < names.index("crm_practices")
+    app = FastAPI()
+    for entry in ordered_entries(target):
+        if entry.name in ("crm_practice_summary", "crm_practices"):
+            app.include_router(
+                getattr(importlib.import_module(f"backend.app.routers.{entry.name}"), entry.attr)
+            )
+    leaves = [
+        route
+        for route in iter_leaf_routes(app)
+        if getattr(route, "path", None)
+        in ("/api/crm/practices/desk", "/api/crm/practices/{practice_id}")
+        and "GET" in getattr(route, "methods", ())
+    ]
+    assert leaves[0].path == "/api/crm/practices/desk"
+    assert leaves[0].endpoint is module.get_practice_desk
+    assert [route.path for route in leaves][1:] == ["/api/crm/practices/{practice_id}"]

@@ -23,14 +23,21 @@ only then does the counts statement change, and the turn says what the slots wai
 A filing with no answer (V4, ``practice_filings``) puts the practice at the authority: the turn is
 ours, says so, and gives the day an answer is expected when there is one. The first statement reads
 the filing, so the summary stays two statements.
+
+``practice_desk`` (V6) is the same turn for every open practice the caller may see, in one statement:
+the counts template runs per practice in a lateral join, and the proposed and waiting slot ids the
+caller read for all of them come as two parameters. ``desk_column`` says in which column of the desk a
+turn sits.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from typing import Any
+
+from backend.app.deps.process_access import assignment_clause
 
 STAGE_KEYS = {
     "inquiry": "inquiry",
@@ -93,12 +100,12 @@ _COUNTS_TEMPLATE = """
                scd.provider,
                EXISTS (
                    SELECT 1 FROM practice_document_requests r
-                   WHERE r.required_document_id = prd.id AND r.practice_id = $1
+                   WHERE r.required_document_id = prd.id AND r.practice_id = {practice}
                ) AS asked,
                (
                    EXISTS (
                        SELECT 1 FROM practice_document_requests r
-                       WHERE r.required_document_id = prd.id AND r.practice_id = $1
+                       WHERE r.required_document_id = prd.id AND r.practice_id = {practice}
                    )
                    OR scd.provider IS NULL OR scd.provider = 'client'
                ) AS client_own
@@ -107,32 +114,40 @@ _COUNTS_TEMPLATE = """
         LEFT JOIN service_card_documents scd
                ON scd.practice_type_id = p.practice_type_id
               AND scd.document_type = prd.document_type
-        WHERE prd.practice_id = $1
+        WHERE prd.practice_id = {practice}
     ) slots
 """
 
 
 _NO_WAIT = {"not_waiting": "", "waiting_ids": "", "waiting": ""}
-COUNTS_SQL = _COUNTS_TEMPLATE.format(proposed="FALSE", **_NO_WAIT)
-COUNTS_WITH_PROPOSALS_SQL = _COUNTS_TEMPLATE.format(proposed="prd.id = ANY($2::int[])", **_NO_WAIT)
+COUNTS_SQL = _COUNTS_TEMPLATE.format(practice="$1", proposed="FALSE", **_NO_WAIT)
+COUNTS_WITH_PROPOSALS_SQL = _COUNTS_TEMPLATE.format(
+    practice="$1", proposed="prd.id = ANY($2::int[])", **_NO_WAIT
+)
+
+
+def _waiting_parts(waiting_param: int) -> dict[str, str]:
+    return {
+        "not_waiting": " AND NOT waiting",
+        "waiting_ids": (
+            ",\n        ARRAY_AGG(slot_id ORDER BY slot_id)"
+            " FILTER (WHERE is_req AND is_open AND waiting AND NOT proposed) AS waiting_ids"
+        ),
+        "waiting": (
+            f"\n               prd.id AS slot_id,"
+            f"\n               prd.id = ANY(${waiting_param}::int[]) AS waiting,"
+        ),
+    }
 
 
 def _counts_with_waits_sql(proposed: bool) -> str:
     """The counts when some slots wait for another practice of the case (D4d): a waiting slot is
     neither the client's to send nor ours to prepare, and the ids of the required, open, waiting and
     not proposed slots come back as ``waiting_ids``. The waiting ids are the last parameter."""
-    waiting_param = 3 if proposed else 2
     return _COUNTS_TEMPLATE.format(
+        practice="$1",
         proposed="prd.id = ANY($2::int[])" if proposed else "FALSE",
-        not_waiting=" AND NOT waiting",
-        waiting_ids=(
-            ",\n        ARRAY_AGG(slot_id ORDER BY slot_id)"
-            " FILTER (WHERE is_req AND is_open AND waiting AND NOT proposed) AS waiting_ids"
-        ),
-        waiting=(
-            f"\n               prd.id AS slot_id,"
-            f"\n               prd.id = ANY(${waiting_param}::int[]) AS waiting,"
-        ),
+        **_waiting_parts(3 if proposed else 2),
     )
 
 
@@ -356,4 +371,118 @@ async def practice_summary(
             "filed_on": filing["filed_on"].isoformat(),
             "expected_by": filing["expected_by"].isoformat() if filing["expected_by"] else None,
         },
+    }
+
+
+DESK_STATUSES = ("inquiry", "waiting_documents", "sending_invoice", "on_process")
+DESK_COLUMNS = ("ours", "client", "accounting", "authority")
+
+# The outer practice is `dp`: the counts template has its own `p` inside.
+_DESK_TEMPLATE = (
+    """
+    SELECT dp.id, dp.status, dp.assigned_to, pt.name AS service, pt.code AS type_code,
+           c.full_name AS client_name, NULLIF(BTRIM(fm.full_name), '') AS family_member_name,
+           s.since,
+           CASE WHEN s.since IS NULL THEN NULL
+                ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - s.since)) / 86400))::int
+           END AS days,
+           f.filed_on AS filing_filed_on, f.expected_by AS filing_expected_by, agg.*
+    FROM practices dp
+    JOIN clients c ON c.id = dp.client_id AND c.deleted_at IS NULL
+    LEFT JOIN practice_types pt ON pt.id = dp.practice_type_id
+    LEFT JOIN client_family_members fm ON fm.id = dp.family_member_id AND fm.client_id = dp.client_id
+    LEFT JOIN LATERAL (
+        SELECT MAX(l.changed_at) AS since
+        FROM practice_status_log l
+        WHERE l.practice_id = dp.id AND l.new_status = dp.status
+    ) s ON TRUE
+    LEFT JOIN practice_filings f ON f.practice_id = dp.id AND f.answer IS NULL
+    LEFT JOIN LATERAL ("""
+    + _COUNTS_TEMPLATE.format(
+        practice="dp.id", proposed="prd.id = ANY($1::int[])", **_waiting_parts(2)
+    )
+    + """) agg ON TRUE
+    WHERE dp.status = ANY($3::text[]){owners}
+    ORDER BY dp.id
+"""
+)
+DESK_SQL = _DESK_TEMPLATE.format(owners="")
+
+
+def desk_column(
+    turn: Mapping[str, Any] | None, filing: Mapping[str, Any] | None, today: date
+) -> str | None:
+    """The column of the desk a turn sits in, or None when the practice is not on the desk.
+
+    Ours with a filing waiting for an answer is at the authority, until the day an answer was
+    expected has passed: then the move is ours again. A filing with no expected day is never late."""
+    who = turn.get("who") if turn else None
+    if who in ("client", "accounting"):
+        return who
+    if who != "ours":
+        return None
+    if filing is None:
+        return "ours"
+    expected = filing.get("expected_by")
+    return "ours" if expected is not None and expected < today else "authority"
+
+
+async def practice_desk(
+    conn: Any,
+    owners: list[str] | None,
+    today: date,
+    *,
+    proposed_slot_ids: Sequence[int] = (),
+    waiting: Mapping[int, tuple[int, str | None]] | None = None,
+    day_count: Callable[[date, date], int | None] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """Every open practice the caller may see, with its turn, by column of the desk, in one statement.
+
+    ``proposed_slot_ids`` and ``waiting`` are what the caller read for all of them (slot ids are
+    unique across practices); ``day_count`` counts the working days since a filing day."""
+    waiting = waiting or {}
+    params: list[Any] = [list(proposed_slot_ids), sorted(waiting), list(DESK_STATUSES)]
+    sql = _DESK_TEMPLATE.format(owners=assignment_clause(owners, params, "dp.assigned_to"))
+    placed: dict[str, list[tuple[tuple, dict[str, Any]]]] = {key: [] for key in DESK_COLUMNS}
+    for row in await conn.fetch(sql, *params):
+        counts = {k: int(row[k] or 0) for k in (*ANSWER_COUNTS, "to_send_live")}
+        waiting_for = [waiting[slot_id] for slot_id in row["waiting_ids"] or []]
+        filed_on = row["filing_filed_on"]
+        filing = (
+            None
+            if filed_on is None
+            else {"filed_on": filed_on, "expected_by": row["filing_expected_by"]}
+        )
+        turn = turn_of(row["status"], counts, "staff", waiting_for, filing)
+        column = desk_column(turn, filing, today)
+        if column is None:
+            continue
+        expected = filing["expected_by"] if filing else None
+        late_days = (today - expected).days if expected is not None and expected < today else 0
+        days = row["days"]
+        entry = {
+            "practice_id": row["id"],
+            "service": row["service"],
+            "practice_type_code": row["type_code"],
+            "client_name": row["client_name"],
+            "family_member_name": row["family_member_name"],
+            "assigned_to": row["assigned_to"],
+            "stage": {"key": STAGE_KEYS.get(row["status"]), "days": days},
+            "turn": turn,
+            "filing": None
+            if filing is None
+            else {
+                "filed_on": filed_on.isoformat(),
+                "expected_by": expected.isoformat() if expected else None,
+                "late_days": late_days,
+                "day": day_count(filed_on, today) if day_count else None,
+            },
+        }
+        if column == "authority":
+            order = (expected is None, expected or date.min, row["id"])
+        else:
+            order = (-late_days, days is None, -(days or 0), row["id"])
+        placed[column].append((order, entry))
+    return {
+        key: [entry for _, entry in sorted(placed[key], key=lambda p: p[0])] for key in DESK_COLUMNS
     }
