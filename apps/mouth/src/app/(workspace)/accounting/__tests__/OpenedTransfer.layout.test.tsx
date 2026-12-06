@@ -694,7 +694,7 @@ describe("a full list when the light counted no open invoice of the amount", () 
     }),
   ];
   const panel = (
-    open: number,
+    open: number | undefined,
     withPaid: boolean,
     key: string | null = "contoh",
   ) =>
@@ -703,7 +703,8 @@ describe("a full list when the light counted no open invoice of the amount", () 
       item: inboxItem({
         amount_idr: 3_300_000,
         company_key: key,
-        open_candidates: open,
+        // An item the page got from an older server has no count: undefined, read as unknown.
+        open_candidates: open as number,
         recorded_candidates: withPaid ? 1 : 0,
       }),
       candidates: twenty,
@@ -767,5 +768,19 @@ describe("a full list when the light counted no open invoice of the amount", () 
     unmount();
     panel(0, false, "other");
     expect(line().textContent).toBe("No open invoice fits this amount.");
+  });
+
+  it("(f) an older item with no count and a full list keeps the doubt and the search, paid or not", () => {
+    const { unmount } = panel(undefined, true);
+    expect(line().textContent).toBe(
+      `${FULL_OF} Search by name for the others. ${PAID_ONE}`,
+    );
+    expect(screen.getByTestId("cc-no-same-search")).toBeInTheDocument();
+    unmount();
+    panel(undefined, false);
+    expect(line().textContent).toBe(
+      `${FULL_OF} Search by name for the others.`,
+    );
+    expect(screen.getByTestId("cc-no-same-search")).toBeInTheDocument();
   });
 });

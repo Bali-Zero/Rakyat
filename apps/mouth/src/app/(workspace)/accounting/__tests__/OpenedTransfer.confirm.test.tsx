@@ -565,6 +565,46 @@ describe("Inline difference choice", () => {
     );
     expectDefault();
   });
+
+  it("resets a recent No to Yes for another invoice, another transfer and a new page epoch", async () => {
+    const recent = (txnId: number, invoiceId: number, epoch = 0) => (
+      <PaymentPanelFixture
+        txn={{
+          id: txnId,
+          amount_idr: INVOICE,
+          description: "TRF",
+          txn_date: "2026-01-15",
+        }}
+        candidate={candidate({
+          invoice_id: invoiceId,
+          invoice_amount_idr: INVOICE,
+          balance_idr: INVOICE,
+        })}
+        epoch={epoch}
+      />
+    );
+    const yes = () => screen.getByRole("radio", { name: "Yes, send them" });
+    const no = () =>
+      screen.getByRole("radio", { name: "No, do not send them" });
+    const answerNo = () => {
+      fireEvent.click(no());
+      expect(no()).toBeChecked();
+    };
+
+    const view = render(recent(7, 11));
+    expect(yes()).toBeChecked();
+    answerNo();
+    view.rerender(recent(7, 12));
+    expect(yes()).toBeChecked();
+    answerNo();
+    view.rerender(recent(8, 12));
+    expect(yes()).toBeChecked();
+    answerNo();
+    view.rerender(recent(8, 12, 1));
+    expect(yes()).toBeChecked();
+    expect(no()).not.toBeChecked();
+    expect(await send()).not.toHaveProperty("historical");
+  });
 });
 
 describe.each([
