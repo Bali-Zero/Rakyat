@@ -9,6 +9,7 @@ describe("Visa Oracle privacy notice", () => {
 
     expect(screen.getByText(/retained for 30 days/)).toBeInTheDocument();
     expect(screen.getByText(/retained for 24 hours/)).toBeInTheDocument();
+    expect(screen.getByText(/Version 2026-12-06 · Effective 6 December 2026/)).toBeInTheDocument();
     expect(screen.getByText(/retention limit .*365 days/)).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -62,6 +63,7 @@ describe("Visa Oracle privacy notice", () => {
     render(<VisaOraclePrivacyClient initialLanguage="en" />);
 
     await user.click(screen.getByRole("button", { name: /bahasa indonesia/i }));
+    expect(screen.getByText(/Versi 2026-12-06 · Berlaku 6 Desember 2026/)).toBeInTheDocument();
     expect(
       screen.getByText(/Batas penyimpanan .*365 hari/),
     ).toBeInTheDocument();

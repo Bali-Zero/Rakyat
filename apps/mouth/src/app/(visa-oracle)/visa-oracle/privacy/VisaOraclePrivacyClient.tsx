@@ -10,7 +10,7 @@ import { oracleInternalHref } from "../_lib/oracle-locale";
 const COPY = {
   en: {
     back: "Back to Visa Oracle",
-    eyebrow: "Visa Oracle privacy notice",
+    eyebrow: "Visa Oracle privacy notice · Version 2026-12-06 · Effective 6 December 2026",
     title: "Your Visa Oracle data",
     intro:
       "Visa Oracle is a private decision-support tool. You can obtain a result without creating an account or giving us your name, phone, email, or passport number.",
@@ -39,7 +39,7 @@ const COPY = {
   },
   id: {
     back: "Kembali ke Visa Oracle",
-    eyebrow: "Pemberitahuan privasi Visa Oracle",
+    eyebrow: "Pemberitahuan privasi Visa Oracle · Versi 2026-12-06 · Berlaku 6 Desember 2026",
     title: "Data Visa Oracle Anda",
     intro:
       "Visa Oracle adalah alat bantu keputusan privat. Anda dapat memperoleh hasil tanpa membuat akun atau memberikan nama, nomor telepon, email, maupun nomor paspor.",

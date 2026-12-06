@@ -451,7 +451,7 @@ function OracleShellRuntime({
     reason: ReferralReason;
     referralKey: string;
     channelCorrected: boolean;
-    supported: boolean;
+    lastSupportedKey?: string;
     whatsappOpened: boolean;
   } | null>(null);
   const memoryIdentityStorageRef = useRef<EvaluationIdentityStorage | null>(
@@ -713,7 +713,6 @@ function OracleShellRuntime({
         reason,
         referralKey: outcomeKey,
         channelCorrected: false,
-        supported: false,
         whatsappOpened: false,
       };
       sendReferralMetric({ event: "displayed", reason, referralKey: outcomeKey });
@@ -721,10 +720,12 @@ function OracleShellRuntime({
     }
     if (
       outcome.state === "SUPPORTED_CANDIDATES" &&
-      !referral.supported &&
+      referral.lastSupportedKey !== outcomeKey &&
       referral.referralKey !== outcomeKey
     ) {
-      referral.supported = true;
+      // Only the backend knows whether this result predates the referral.
+      // A replayed older result must leave a newer evaluation eligible.
+      referral.lastSupportedKey = outcomeKey;
       sendReferralMetric({
         event: "supported",
         reason: referral.reason,

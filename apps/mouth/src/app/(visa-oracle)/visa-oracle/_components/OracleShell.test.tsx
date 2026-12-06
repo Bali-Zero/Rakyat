@@ -253,6 +253,15 @@ describe("OracleShell authoritative evaluate integration", () => {
     fireEvent.click(screen.getByRole("link", { name: "Open WhatsApp" }));
     expect(sendReferralMetric).toHaveBeenCalledTimes(4);
     expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "whatsapp_opened", ...origin });
+
+    // A 204 can also mean that an old supported verdict was rejected.
+    // A subsequent distinct result still has to reach the server for validation.
+    fireEvent.click(screen.getByRole("button", { name: "Edit answers" }));
+    fireEvent.click(await screen.findByRole("button", { name: translate("en", "confirmation.cta") }));
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(requests).toHaveLength(3);
+    expect(requests[2]).not.toBe(requests[1]);
+    expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "supported", ...origin, outcomeKey: requests[2] });
   });
 
   it.each([
