@@ -279,8 +279,11 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
   const [loadedSearch, setLoadedSearch] = useState("");
   const loadedMonthRef = useRef<string | null>(null);
   // P2.2: persist the view toggle across navigations (lazy-init + write-through)
+  // With the flag off the stored view is read and written as before the Desk existed.
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    loadViewMode(PROCESS_VIEW_MODE_KEY, ["desk", "kanban", "list"], "desk"),
+    processCockpitMode() === "off"
+      ? loadViewMode(PROCESS_VIEW_MODE_KEY, ["kanban", "list"], "kanban")
+      : loadViewMode(PROCESS_VIEW_MODE_KEY, ["desk", "kanban", "list"], "desk"),
   );
   // The Desk follows the flag of the practice page's cockpit: where it is not allowed the page is the
   // page of before, a stored "desk" reads as the board, and no request is sent.
@@ -863,13 +866,6 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
     [filteredPractices],
   );
 
-  // Track search operations (moved after filteredPractices declaration)
-  useEffect(() => {
-    if (searchQuery) {
-      trackSearch(searchQuery, filteredPractices.length);
-    }
-  }, [searchQuery, filteredPractices.length]);
-
   const exportCSV = useCallback(() => {
     const rows = filteredPractices.map((p) => ({
       ID: p.id,
@@ -964,6 +960,16 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
     (sum, rows) => sum + rows.length,
     0,
   );
+
+  // Track search operations, with the count of the view shown
+  useEffect(() => {
+    if (searchQuery) {
+      trackSearch(
+        searchQuery,
+        deskActive ? deskOpen : filteredPractices.length,
+      );
+    }
+  }, [searchQuery, deskActive, deskOpen, filteredPractices.length]);
 
   const SkeletonCard = () => (
     <div className="p-3 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] space-y-2">

@@ -202,6 +202,18 @@ describe("Desk view gate", () => {
     expect(api.getProfile).not.toHaveBeenCalled();
     expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
     expect(analytics.trackViewModeChange).toHaveBeenCalledWith("kanban");
+    expect(localStorage.getItem(VIEW_KEY)).toBe("kanban");
+  });
+
+  it("with the flag off and nothing stored, Kanban is shown and stored, as before", async () => {
+    setMode("off");
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalled());
+    expect(
+      screen.getByRole("button", { name: "Kanban Board" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(localStorage.getItem(VIEW_KEY)).toBe("kanban"));
+    expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
   });
 
   it("the preview flag needs ?cockpit=1 and an admin", async () => {
@@ -211,6 +223,13 @@ describe("Desk view gate", () => {
     expect(screen.queryByRole("button", { name: "Desk" })).toBeNull();
     expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
     first.unmount();
+
+    setMode("preview", false, true);
+    const second = render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Desk" })).toBeNull();
+    expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
+    second.unmount();
 
     setMode("preview", true, true);
     render(<PratichePage />);
@@ -452,6 +471,7 @@ describe("Desk view content", () => {
 
     await user.type(screen.getByLabelText("Search process"), "alpha");
     expect(within(column("Your move")).getAllByRole("link")).toHaveLength(1);
+    expect(analytics.trackSearch).toHaveBeenLastCalledWith("alpha", 1);
     expect(
       screen.getByText("1 open · sorted by whose turn it is"),
     ).toBeInTheDocument();
@@ -468,6 +488,15 @@ describe("Desk view content", () => {
     expect(
       screen.getByText("0 open · sorted by whose turn it is"),
     ).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Type"), "");
+    expect(
+      screen.getByText("1 open · sorted by whose turn it is"),
+    ).toBeInTheDocument();
+    expect(
+      within(column("Your move"))
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href")),
+    ).toEqual(["/process/1"]);
     expect(api.crm.getPracticeDesk).toHaveBeenCalledTimes(1);
   });
 });
