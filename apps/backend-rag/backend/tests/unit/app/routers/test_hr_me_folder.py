@@ -257,6 +257,31 @@ def test_names_lose_control_characters_and_are_capped(call):
     assert len(name) == hf.NAME_CAP and name.startswith("a b c") and "\x00" not in name
 
 
+def test_names_lose_bidi_and_c1_controls_so_none_fakes_its_extension(call):
+    spoof = "slip\u202egpj.fdp"  # a right-to-left override shows it as "slippdf.jpg"
+    marks = "\u2066a\u2069\u200e\u0085b\u061c.pdf"
+    drive = FakeDrive(
+        items={"other": [raw("fileAAAAAAAAAA1", spoof), raw("fileAAAAAAAAAA2", marks)]}
+    )
+    res, *_ = call(drive=drive)
+    names = sorted(i["name"] for i in _sections(res)["other"]["items"])
+    assert names == ["ab.pdf", "slipgpj.fdp"]
+
+
+# The 12 Bidi_Control characters (ALM, LRM, RLM, LRE..RLO, LRI..PDI) and the C1 range's ends.
+_DROPPED = (
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u0080\u0085\u009f"
+)
+
+
+@pytest.mark.parametrize("ch", list(_DROPPED), ids=lambda c: f"U+{ord(c):04X}")
+def test_every_bidi_control_and_c1_end_is_dropped_and_the_name_restripped(call, ch):
+    # "invoice<ch>pdf." can render as "invoice.pdf"; the leading space is left by the drop
+    drive = FakeDrive(items={"other": [raw("fileAAAAAAAAAA1", f"{ch} invoice{ch}pdf.{ch}")]})
+    res, *_ = call(drive=drive)
+    assert _sections(res)["other"]["items"][0]["name"] == "invoicepdf."
+
+
 def test_a_listing_longer_than_500_is_cut_and_marked_truncated(call):
     rows = [raw(f"file{i:010d}", f"n{i:04d}.pdf") for i in range(501)]
     res, *_ = call(drive=FakeDrive(items={"other": rows}))

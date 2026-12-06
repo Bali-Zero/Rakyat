@@ -8,6 +8,7 @@ payroll file that names colleagues). Logs carry the class or a code only."""
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -27,6 +28,11 @@ from backend.app.services.hr.hr_documents import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Format characters that reorder or hide text on screen (bidi embeddings, overrides and isolates,
+# the directional marks, C1 controls): with them a listed name can fake its own extension. They
+# are dropped from what C15 lists; the door's _clean (folder names it matches) is unchanged.
+_DISPLAY_UNSAFE = re.compile(r"[\u0080-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+")
 
 SHORTCUT_MIME = "application/vnd.google-apps.shortcut"
 SECTIONS: tuple[tuple[str, str], ...] = (
@@ -96,7 +102,11 @@ def _item(raw: dict[str, Any]) -> HrFolderItem | None:
         target = mime
         size = viewable_size(mime, raw.get("size"))
         openable = size is not None and size <= MAX_BYTES
-    name = _clean(raw["name"])[:NAME_CAP] if isinstance(raw.get("name"), str) else ""
+    name = (
+        _DISPLAY_UNSAFE.sub("", _clean(raw["name"])).strip()[:NAME_CAP]
+        if isinstance(raw.get("name"), str)
+        else ""
+    )
     return HrFolderItem(
         id=item_id if openable else None, name=name, kind=_kind(target), openable=openable
     )  # type: ignore[arg-type]
