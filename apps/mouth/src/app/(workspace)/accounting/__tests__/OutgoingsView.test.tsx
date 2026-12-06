@@ -66,6 +66,17 @@ const expectPhoneTextAction = (button: HTMLElement) => {
     "underline-offset-4",
   );
 };
+const expectDesktopClassTokens = (
+  element: HTMLElement,
+  expected: string[],
+) => {
+  const desktop = element.className
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((token) => !token.startsWith("max-sm:"))
+    .sort();
+  expect(desktop).toEqual([...expected].sort());
+};
 
 /** A case as the CRM search returns it (only the fields the picker reads). */
 const practice = (id: number, client: string, service?: string, more = {}) =>
@@ -642,6 +653,184 @@ describe("OutgoingsView", () => {
     expect(cancel.parentElement).toHaveClass("gap-2");
   });
 
+  it("keeps every Justify field phone-sized without changing its desktop classes", async () => {
+    api.getOutgoings.mockResolvedValue(CASH);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-9");
+    fireEvent.click(screen.getByTestId("justify-9"));
+    addLine();
+
+    for (const name of [
+      "Category",
+      "Recipient",
+      "Note",
+      "Line 1 amount",
+      "Line 1 category",
+      "Line 1 note",
+    ]) {
+      const input = field(name);
+      expect(input).toHaveClass("max-sm:min-h-11", "max-sm:text-base");
+      expectDesktopClassTokens(input, [
+        "w-full",
+        "rounded-md",
+        "border",
+        "border-[var(--bz-border)]",
+        "bg-transparent",
+        "px-2",
+        "py-1.5",
+        "text-sm",
+      ]);
+    }
+    for (const name of ["Case", "Line 1 case"]) {
+      const input = field(name);
+      expect(input).toHaveClass("max-sm:min-h-11", "max-sm:text-base");
+      expectDesktopClassTokens(input, [
+        "w-full",
+        "rounded-md",
+        "border",
+        "border-[var(--bz-border)]",
+        "bg-transparent",
+        "py-1.5",
+        "pl-7",
+        "pr-7",
+        "text-sm",
+      ]);
+    }
+    expect(field("Note")).toHaveAttribute("rows", "2");
+  });
+
+  it("adds only phone classes to every Justify button", async () => {
+    api.getOutgoings.mockResolvedValue(CASH);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-9");
+    fireEvent.click(screen.getByTestId("justify-9"));
+    addLine();
+
+    const close = within(dialog()).getByRole("button", { name: "Close" });
+    const remove = within(dialog()).getByRole("button", {
+      name: "Remove line 1",
+    });
+    const add = within(dialog()).getByRole("button", { name: "Add a line" });
+    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
+    const saveButton = save();
+
+    expect(close).toHaveClass("max-sm:-mr-3", "max-sm:-mt-3");
+    expectDesktopClassTokens(close, [
+      "text-[var(--bz-text-2)]",
+      "hover:text-[var(--bz-text-1)]",
+      "disabled:opacity-50",
+    ]);
+    expectDesktopClassTokens(remove, [
+      "text-[var(--bz-text-2)]",
+      "hover:text-[var(--bz-text-1)]",
+    ]);
+    expect(add).toHaveClass("max-sm:shrink-0");
+    expectDesktopClassTokens(add, [
+      "inline-flex",
+      "items-center",
+      "justify-center",
+      "gap-2",
+      "whitespace-nowrap",
+      "rounded-md",
+      "text-xs",
+      "font-medium",
+      "transition-colors",
+      "focus-visible:outline-none",
+      "disabled:pointer-events-none",
+      "disabled:opacity-50",
+      "[&_svg]:pointer-events-none",
+      "[&_svg]:size-4",
+      "[&_svg]:shrink-0",
+      "border",
+      "border-[var(--border)]",
+      "bg-transparent",
+      "shadow-sm",
+      "hover:bg-[var(--background-elevated)]",
+      "hover:text-[var(--foreground)]",
+      "h-8",
+      "px-3",
+    ]);
+    expectDesktopClassTokens(cancel, [
+      "inline-flex",
+      "items-center",
+      "justify-center",
+      "gap-2",
+      "whitespace-nowrap",
+      "rounded-md",
+      "text-sm",
+      "font-medium",
+      "transition-colors",
+      "focus-visible:outline-none",
+      "disabled:pointer-events-none",
+      "disabled:opacity-50",
+      "[&_svg]:pointer-events-none",
+      "[&_svg]:size-4",
+      "[&_svg]:shrink-0",
+      "border",
+      "border-[var(--border)]",
+      "bg-transparent",
+      "shadow-sm",
+      "hover:bg-[var(--background-elevated)]",
+      "hover:text-[var(--foreground)]",
+      "h-9",
+      "px-4",
+      "py-2",
+    ]);
+    expectDesktopClassTokens(saveButton, [
+      "inline-flex",
+      "items-center",
+      "justify-center",
+      "gap-2",
+      "whitespace-nowrap",
+      "rounded-md",
+      "text-sm",
+      "font-medium",
+      "transition-colors",
+      "focus-visible:outline-none",
+      "disabled:pointer-events-none",
+      "disabled:opacity-50",
+      "[&_svg]:pointer-events-none",
+      "[&_svg]:size-4",
+      "[&_svg]:shrink-0",
+      "bg-[var(--accent)]",
+      "text-[var(--accent-foreground)]",
+      "shadow",
+      "hover:bg-[var(--accent-hover)]",
+      "h-9",
+      "px-4",
+      "py-2",
+    ]);
+  });
+
+  it("disables every dialog exit while saving and enables it after failure", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    let refuse!: (reason?: unknown) => void;
+    api.justifyOutgoing.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }) as never,
+    );
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    fireEvent.click(screen.getByTestId("justify-1"));
+    const close = within(dialog()).getByRole("button", { name: "Close" });
+    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
+    const saveButton = save();
+
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(api.justifyOutgoing).toHaveBeenCalledTimes(1));
+    expect(close).toBeDisabled();
+    expect(cancel).toBeDisabled();
+    expect(saveButton).toBeDisabled();
+
+    await act(async () => refuse(new Error("CONTOH failure")));
+    expect(await within(dialog()).findByRole("alert")).toBeInTheDocument();
+    expect(close).toBeEnabled();
+    expect(cancel).toBeEnabled();
+    expect(saveButton).toBeEnabled();
+  });
+
   it.each([
     ["2026-11-30", "Mon 30 Nov 2026"],
     ["not-a-date", "not-a-date"],
@@ -1094,10 +1283,33 @@ describe("OutgoingsView", () => {
 
     it("makes every case search result a 44 px phone tap target", async () => {
       await open();
-      practices.mockResolvedValue([
-        practice(45, "Contoh Klien", "Contoh Layanan"),
+      const search = field("Case");
+      expect(search).toHaveClass("max-sm:min-h-11", "max-sm:text-base");
+      expectDesktopClassTokens(search, [
+        "w-full",
+        "rounded-md",
+        "border",
+        "border-[var(--bz-border)]",
+        "bg-transparent",
+        "py-1.5",
+        "pl-7",
+        "pr-7",
+        "text-sm",
       ]);
+      let finish!: (rows: Practice[]) => void;
+      practices.mockImplementation(
+        () => new Promise((resolve) => (finish = resolve)),
+      );
       type("Case", "Contoh");
+      await waitFor(() => expect(practices).toHaveBeenCalledTimes(1));
+      const icons = search.parentElement?.querySelectorAll("svg") ?? [];
+      expect(icons).toHaveLength(2);
+      for (const icon of icons) {
+        expect(icon).toHaveClass("top-1/2", "-translate-y-1/2");
+      }
+      await act(async () =>
+        finish([practice(45, "Contoh Klien", "Contoh Layanan")]),
+      );
       const list = await within(dialog()).findByRole("list", {
         name: "Case: cases found",
       });
@@ -1107,6 +1319,13 @@ describe("OutgoingsView", () => {
 
       expect(result).toHaveClass("max-sm:min-h-11", "max-sm:min-w-11");
       expect(list).toHaveClass("max-sm:space-y-2", "max-sm:divide-y-0");
+      expectDesktopClassTokens(result, [
+        "w-full",
+        "px-2",
+        "py-1.5",
+        "text-left",
+        "hover:bg-[var(--bz-surface-2)]",
+      ]);
     });
 
     it("makes Change a bordered phone tap target without changing its desktop underline", async () => {
@@ -1129,6 +1348,12 @@ describe("OutgoingsView", () => {
         "max-sm:text-sm",
         "max-sm:no-underline",
       );
+      expectDesktopClassTokens(change, [
+        "shrink-0",
+        "text-xs",
+        "font-medium",
+        "underline",
+      ]);
     });
 
     it("searches from two letters and says when nothing is found or the search fails", async () => {
