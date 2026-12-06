@@ -805,6 +805,9 @@ describe("OutgoingsView", () => {
     expect(screen.queryByTestId("undo-7")).toBeNull(); // fee follows its transfer
     expect(screen.getByTestId("undo-5")).toBeInTheDocument(); // justified on an earlier day
     fireEvent.click(screen.getByTestId("undo-5"));
+    fireEvent.click(
+      within(screen.getByTestId("undo-ask-5")).getByRole("button", { name: "Yes, undo" }),
+    );
     await waitFor(() =>
       expect(api.undoOutgoingJustification).toHaveBeenCalledWith(5),
     );
@@ -821,10 +824,115 @@ describe("OutgoingsView", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Justified/ }));
     await screen.findByTestId("undo-6");
     fireEvent.click(screen.getByTestId("undo-6"));
+    fireEvent.click(
+      within(screen.getByTestId("undo-ask-6")).getByRole("button", { name: "Yes, undo" }),
+    );
     expect(await within(row(6)).findByRole("alert")).toHaveTextContent(
       "There is nothing to undo here. Reload the page to see where it stands.",
     );
     expect(toast.error).toHaveBeenCalled();
+  });
+
+  describe("Undo asks first", () => {
+    const SENTENCE =
+      "Undo this justification? The payment goes back to To justify, and what was written for it is cleared.";
+    const openJustified = async () => {
+      api.getOutgoings.mockResolvedValue(JUSTIFIED);
+      api.undoOutgoingJustification.mockResolvedValue({
+        txn_id: 6,
+        justification_id: 1,
+        state: "to_justify",
+      });
+      render(<OutgoingsView />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Justified/ }));
+      await screen.findByTestId("undo-6");
+    };
+
+    it("sends nothing on the first press, keeps or sends on the answer", async () => {
+      await openJustified();
+      fireEvent.click(screen.getByTestId("undo-6"));
+      expect(api.undoOutgoingJustification).not.toHaveBeenCalled();
+      const ask = screen.getByTestId("undo-ask-6");
+      expect(ask).toHaveAttribute("role", "group");
+      expect(screen.getByRole("group", { name: SENTENCE })).toBe(ask);
+      expect(
+        within(ask).getAllByRole("button").map((b) => b.textContent),
+      ).toEqual(["Yes, undo", "Keep it"]);
+      expect(screen.queryByTestId("undo-6")).toBeNull();
+      expect(within(ask).getByRole("button", { name: "Keep it" })).toHaveFocus();
+
+      fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
+      expect(screen.queryByTestId("undo-ask-6")).toBeNull();
+      expect(screen.getByTestId("undo-6")).toHaveFocus();
+      expect(api.undoOutgoingJustification).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId("undo-6"));
+      fireEvent.keyDown(
+        within(screen.getByTestId("undo-ask-6")).getByRole("button", { name: "Keep it" }),
+        { key: "Escape" },
+      );
+      expect(screen.queryByTestId("undo-ask-6")).toBeNull();
+      expect(screen.getByTestId("undo-6")).toHaveFocus();
+      expect(api.undoOutgoingJustification).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId("undo-6"));
+      fireEvent.click(
+        within(screen.getByTestId("undo-ask-6")).getByRole("button", { name: "Yes, undo" }),
+      );
+      await waitFor(() =>
+        expect(api.undoOutgoingJustification).toHaveBeenCalledWith(6),
+      );
+      expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByTestId("undo-ask-6")).toBeNull());
+    });
+
+    it("says it is undoing and takes no second answer while the undo is sent", async () => {
+      await openJustified();
+      let answer!: (v: { txn_id: number; justification_id: number; state: "to_justify" }) => void;
+      api.undoOutgoingJustification.mockImplementationOnce(
+        () => new Promise((r) => (answer = r)) as never,
+      );
+      fireEvent.click(screen.getByTestId("undo-6"));
+      const ask = screen.getByTestId("undo-ask-6");
+      fireEvent.click(within(ask).getByRole("button", { name: "Yes, undo" }));
+      const busy = within(ask).getByRole("button", { name: "Undoing…" });
+      expect(busy).toBeDisabled();
+      expect(within(ask).getByRole("button", { name: "Keep it" })).toBeDisabled();
+      fireEvent.click(busy);
+      fireEvent.keyDown(busy, { key: "Escape" });
+      expect(screen.getByTestId("undo-ask-6")).toBeInTheDocument();
+      expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
+      answer({ txn_id: 6, justification_id: 1, state: "to_justify" });
+      await waitFor(() => expect(screen.queryByTestId("undo-ask-6")).toBeNull());
+      expect(api.undoOutgoingJustification).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps one question open on the page", async () => {
+      await openJustified();
+      fireEvent.click(screen.getByTestId("undo-6"));
+      expect(screen.getAllByRole("group", { name: SENTENCE })).toHaveLength(1);
+      fireEvent.click(screen.getByTestId("undo-5"));
+      expect(screen.getAllByRole("group", { name: SENTENCE })).toHaveLength(1);
+      expect(screen.queryByTestId("undo-ask-6")).toBeNull();
+      expect(screen.getByTestId("undo-ask-5")).toBeInTheDocument();
+      expect(screen.getByTestId("undo-6")).toBeInTheDocument();
+    });
+
+    it("closes the question, sending nothing, when she switches tab", async () => {
+      api.getOutgoings.mockImplementation(async (opts) =>
+        opts?.state === "justified" ? JUSTIFIED : DATA,
+      );
+      render(<OutgoingsView />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Justified/ }));
+      fireEvent.click(await screen.findByTestId("undo-6"));
+      expect(screen.getByTestId("undo-ask-6")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^To justify/ }));
+      await screen.findByTestId("outgoing-1");
+      fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
+      expect(await screen.findByTestId("undo-6")).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: SENTENCE })).toBeNull();
+      expect(api.undoOutgoingJustification).not.toHaveBeenCalled();
+    });
   });
 
   describe("Case picker", () => {
@@ -1008,6 +1116,10 @@ describe("OutgoingsView", () => {
       const status = await within(bar()).findByRole("status");
       expect(status.textContent).toBe("2 PNBP justified. Undo");
       fireEvent.click(within(status).getByRole("button", { name: "Undo" }));
+      expect(api.undoOutgoingBatch).not.toHaveBeenCalled();
+      fireEvent.click(
+        within(status).getByRole("button", { name: "Yes, undo all 2" }),
+      );
       await waitFor(() =>
         expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-1"),
       );
@@ -1072,6 +1184,9 @@ describe("OutgoingsView", () => {
         await screen.findByTestId("outgoing-14");
         const status = screen.getByRole("status");
         fireEvent.click(within(status).getByRole("button", { name: "Undo" }));
+        fireEvent.click(
+          within(status).getByRole("button", { name: "Yes, undo all 2" }),
+        );
         await waitFor(() =>
           expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-1"),
         );
@@ -1190,13 +1305,136 @@ describe("OutgoingsView", () => {
         /Justified together/,
       );
       fireEvent.click(within(today).getByRole("button", { name: "Undo" }));
+      fireEvent.click(
+        within(today).getByRole("button", { name: "Yes, undo all 2" }),
+      );
       await waitFor(() =>
         expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-today"),
       );
-      fireEvent.click(within(old).getByRole("button", { name: "Undo" }));
+      const oldUndo = within(old).getByRole("button", { name: "Undo" });
+      await waitFor(() => expect(oldUndo).toBeEnabled());
+      fireEvent.click(oldUndo);
+      fireEvent.click(
+        within(old).getByRole("button", { name: "Yes, undo" }),
+      );
       await waitFor(() =>
         expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-old"),
       );
+    });
+
+    describe("Undo of a set asks first", () => {
+      const SET2 =
+        "Undo all 2? They go back to To justify, and each one has to be justified again.";
+      const SET1 =
+        "Undo this one? It goes back to To justify, and has to be justified again.";
+      const done = (id: number, batch: string, size: number) => ({
+        ...pnbp(id, 19, `82026111900000${id}`, 1),
+        state: "justified" as const,
+        justification: {
+          category: "pnbp_case" as const,
+          practice_id: null,
+          recipient: null,
+          note: null,
+          lines: [],
+          by: "staff@example.test",
+          at: todayIso(),
+          batch_id: batch,
+          batch_active_count: size,
+        },
+      });
+
+      it("on the Justified tab: a set of 2 asks, Keep sends nothing, Yes sends once", async () => {
+        api.getOutgoings.mockImplementation(async (opts) =>
+          opts?.state === "justified"
+            ? { ...JUSTIFIED, items: [done(1, "b-two", 2), done(2, "b-two", 2)] }
+            : DATA,
+        );
+        api.undoOutgoingBatch.mockResolvedValue({
+          batch_id: "b-two",
+          n: 2,
+          state: "to_justify",
+        });
+        render(<OutgoingsView />);
+        await screen.findByTestId("outgoing-1");
+        fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
+        const line = await screen.findByTestId("batch-b-two");
+        fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
+        expect(api.undoOutgoingBatch).not.toHaveBeenCalled();
+        const ask = screen.getByTestId("batch-ask-b-two");
+        expect(screen.getByRole("group", { name: SET2 })).toBe(ask);
+        expect(
+          within(ask).getAllByRole("button").map((b) => b.textContent),
+        ).toEqual(["Yes, undo all 2", "Keep them"]);
+        expect(within(ask).getByRole("button", { name: "Keep them" })).toHaveFocus();
+        fireEvent.keyDown(within(ask).getByRole("button", { name: "Keep them" }), {
+          key: "Escape",
+        });
+        expect(screen.queryByTestId("batch-ask-b-two")).toBeNull();
+        expect(within(line).getByRole("button", { name: "Undo" })).toHaveFocus();
+        fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
+        fireEvent.click(
+          within(screen.getByTestId("batch-ask-b-two")).getByRole("button", {
+            name: "Keep them",
+          }),
+        );
+        expect(api.undoOutgoingBatch).not.toHaveBeenCalled();
+        fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
+        fireEvent.click(
+          within(screen.getByTestId("batch-ask-b-two")).getByRole("button", {
+            name: "Yes, undo all 2",
+          }),
+        );
+        await waitFor(() =>
+          expect(api.undoOutgoingBatch).toHaveBeenCalledWith("b-two"),
+        );
+        expect(api.undoOutgoingBatch).toHaveBeenCalledTimes(1);
+      });
+
+      it("on the status line after Yes, justify all: Undo asks first", async () => {
+        api.getOutgoings.mockResolvedValue(LIST);
+        api.justifyPnbpBatch.mockResolvedValue({
+          batch_id: "b-1",
+          n: 2,
+          total_idr: 26000000,
+          state: "justified",
+        });
+        render(<OutgoingsView />);
+        await screen.findByTestId("outgoing-14");
+        fireEvent.click(
+          within(bar()).getByRole("button", { name: /Justify all PNBP/ }),
+        );
+        fireEvent.click(
+          within(bar()).getByRole("button", { name: "Yes, justify all" }),
+        );
+        const status = await within(bar()).findByRole("status");
+        expect(status).toHaveTextContent(/^2 PNBP justified\./);
+        fireEvent.click(within(status).getByRole("button", { name: "Undo" }));
+        expect(api.undoOutgoingBatch).not.toHaveBeenCalled();
+        expect(screen.getByRole("group", { name: SET2 })).toBe(
+          screen.getByTestId("batch-ask-b-1"),
+        );
+        expect(
+          within(status).getByRole("button", { name: "Keep them" }),
+        ).toHaveFocus();
+        fireEvent.click(within(status).getByRole("button", { name: "Keep them" }));
+        expect(within(status).getByRole("button", { name: "Undo" })).toHaveFocus();
+        expect(api.undoOutgoingBatch).not.toHaveBeenCalled();
+      });
+
+      it("a set of 1 reads in the singular", async () => {
+        api.getOutgoings.mockImplementation(async (opts) =>
+          opts?.state === "justified"
+            ? { ...JUSTIFIED, items: [done(3, "b-one", 1)] }
+            : DATA,
+        );
+        render(<OutgoingsView />);
+        await screen.findByTestId("outgoing-1");
+        fireEvent.click(screen.getByRole("button", { name: /^Justified/ }));
+        const line = await screen.findByTestId("batch-b-one");
+        fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
+        const ask = screen.getByRole("group", { name: SET1 });
+        expect(within(ask).getByRole("button", { name: "Yes, undo" })).toBeTruthy();
+      });
     });
   });
 });
