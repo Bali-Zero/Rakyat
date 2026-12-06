@@ -580,3 +580,73 @@ async def test_confirmed_kitas_holder_upload_uses_canonical_id_without_lead_upse
     )
     assert result.ok
     assert seen == ["/api/crm/internal/clients/723/documents/upload"]
+
+
+ATTEST_KEY = "ik:" + "ab" * 8
+
+
+def _expected_attestation(scope, key=ATTEST_KEY):
+    import hashlib
+    import hmac
+
+    return hmac.new(b"zz-test-write-key", f"{scope}:{key}".encode(), hashlib.sha256).hexdigest()
+
+
+async def test_bearer_push_with_ik_key_sends_attestation(mock_client, blob):
+    requests = mock_client(
+        _serve_upsert(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    )
+    result = await crm_push.push_committed_document(
+        **_push_kwargs(blob, crm_write_key="zz-test-write-key", intake_idempotency_key=ATTEST_KEY)
+    )
+    assert result.ok is True
+    assert requests[1].headers["x-intake-attestation"] == _expected_attestation(FLY_CLIENT_ID)
+
+
+async def test_bearer_push_with_ik_key_and_no_write_key_fails_closed(
+    mock_client, blob, monkeypatch
+):
+    for name in ("INTAKE_CRM_PUSH_WRITE_KEY", "WA_MIRROR_CRM_WRITE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    requests = mock_client(_serve_upsert(lambda r: httpx.Response(200, json={"success": True})))
+    result = await crm_push.push_committed_document(
+        **_push_kwargs(blob, crm_write_key=None, intake_idempotency_key=ATTEST_KEY)
+    )
+    assert result.ok is False
+    assert result.status == "attestation_unavailable"
+    assert requests == []
+
+
+async def test_bearer_push_without_ik_key_sends_no_attestation(mock_client, blob):
+    requests = mock_client(
+        _serve_upsert(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    )
+    result = await crm_push.push_committed_document(
+        **_push_kwargs(blob, intake_idempotency_key="case-delivery:1:0:slot:abc")
+    )
+    assert result.ok is True
+    assert "x-intake-attestation" not in requests[1].headers
+
+
+async def test_company_bearer_push_attests_over_the_company_uuid(mock_client, blob, monkeypatch):
+    for name in ("INTAKE_CRM_PUSH_WRITE_KEY", "WA_MIRROR_CRM_WRITE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    uuid = "11111111-2222-4333-8444-555555555555"
+    requests = mock_client(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    kwargs = {
+        "bearer_token": "jwt-token-abc",
+        "crm_write_key": "zz-test-write-key",
+        "company_uuid": uuid,
+        "file_name": "deed.pdf",
+        "document_type": "deed",
+        "blob_path": str(blob),
+        "base_url": "http://fly.test",
+        "intake_idempotency_key": ATTEST_KEY,
+    }
+    result = await crm_push.push_committed_company_document(**kwargs)
+    assert result.ok is True
+    assert requests[0].headers["x-intake-attestation"] == _expected_attestation(uuid)
+    requests.clear()
+    result = await crm_push.push_committed_company_document(**{**kwargs, "crm_write_key": None})
+    assert result.status == "attestation_unavailable"
+    assert requests == []

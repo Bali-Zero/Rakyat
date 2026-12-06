@@ -2340,3 +2340,120 @@ async def test_timeline_actor_is_never_an_email(mock_db_pool):
     description = _writes(conn, "timeline_events")[0].args[3]
     assert "someone@example.test" not in description
     assert "user_id=unresolved" in description
+
+
+# ============================================================
+# ik: intake key needs an attestation on the public upload routes
+# ============================================================
+
+_WRITE_KEY = "zz-test-write-key"
+
+
+@pytest.fixture
+def _write_key(monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "wa_mirror_crm_write_key", _WRITE_KEY, raising=False)
+
+
+async def _public_upload(role="admin", key=None, attestation=None, client_id=1):
+    from backend.app.routers.crm_enhanced_documents import (
+        DocumentUploadBase64,
+        upload_document_base64,
+    )
+
+    return await upload_document_base64(
+        client_id=client_id,
+        data=DocumentUploadBase64(
+            file="not-base64",
+            file_name="passport.pdf",
+            document_type="passport",
+            intake_idempotency_key=key,
+        ),
+        pool=MagicMock(),
+        current_user={"email": "zz@example.test", "role": role},
+        access_already_verified=True,
+        intake_attestation=attestation,
+    )
+
+
+async def _status(coro):
+    with pytest.raises(HTTPException) as exc_info:
+        await coro
+    return exc_info.value.status_code, exc_info.value.detail
+
+
+def _att(scope, key):
+    from backend.app.deps.crm_service_write import intake_attestation
+
+    return intake_attestation(_WRITE_KEY, scope, key)
+
+
+@pytest.mark.asyncio
+async def test_public_upload_ik_key_without_attestation_is_403(_write_key):
+    got = await _status(_public_upload(key="ik:abc"))
+    assert got == (403, "intake_key_requires_attestation")
+
+
+@pytest.mark.asyncio
+async def test_public_upload_ik_key_with_valid_attestation_proceeds(_write_key):
+    got = await _status(_public_upload(key="ik:abc", attestation=_att(1, "ik:abc")))
+    assert got[0] == 400  # past the check: the dummy file fails to decode
+
+
+@pytest.mark.asyncio
+async def test_public_upload_attestation_for_another_client_or_key_is_403(_write_key):
+    other_client = await _status(_public_upload(key="ik:abc", attestation=_att(2, "ik:abc")))
+    other_key = await _status(_public_upload(key="ik:abc", attestation=_att(1, "ik:zzz")))
+    assert other_client == other_key == (403, "intake_key_requires_attestation")
+
+
+@pytest.mark.asyncio
+async def test_public_upload_other_prefix_or_no_key_is_unchanged(_write_key):
+    delivery = await _status(_public_upload(key="case-delivery:1:0:slot:abc"))
+    nokey = await _status(_public_upload(key=None))
+    assert delivery[0] == nokey[0] == 400
+
+
+@pytest.mark.asyncio
+async def test_service_role_ik_key_needs_no_attestation(_write_key):
+    got = await _status(_public_upload(role="service", key="ik:abc"))
+    assert got[0] == 400
+
+
+@pytest.mark.asyncio
+async def test_public_upload_ik_key_refused_when_no_write_key_configured(monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "wa_mirror_crm_write_key", None, raising=False)
+    got = await _status(_public_upload(key="ik:abc", attestation=_att(1, "ik:abc")))
+    assert got == (403, "intake_key_requires_attestation")
+
+
+async def _company_upload(role="admin", attestation=None, ref=5):
+    from backend.app.routers.crm_enhanced_documents import (
+        CompanyDocumentUploadBase64,
+        _upload_company_document_impl,
+    )
+
+    return await _upload_company_document_impl(
+        company_ref=ref,
+        data=CompanyDocumentUploadBase64(
+            file="not-base64",
+            file_name="deed.pdf",
+            document_type="deed",
+            intake_idempotency_key="ik:abc",
+        ),
+        pool=MagicMock(),
+        current_user={"email": "zz@example.test", "role": role},
+        intake_attestation=attestation,
+    )
+
+
+@pytest.mark.asyncio
+async def test_company_upload_ik_key_needs_attestation(_write_key):
+    refused = await _status(_company_upload())
+    wrong_scope = await _status(_company_upload(attestation=_att(6, "ik:abc")))
+    ok = await _status(_company_upload(attestation=_att(5, "ik:abc")))
+    assert refused == wrong_scope == (403, "intake_key_requires_attestation")
+    assert ok[0] == 400
