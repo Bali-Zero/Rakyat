@@ -896,6 +896,10 @@ class GoogleDriveService:
                 "total_size_bytes": 131072000
             }
         """
+        # The root folder id is written between quotes into the Drive search
+        # string below: checked here, it holds no quote that could end that
+        # string and add a clause of the caller's own.
+        root_folder_id = _drive_id_segment(root_folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -930,7 +934,9 @@ class GoogleDriveService:
         total_size_bytes = 0
 
         for subfolder in subfolders:
-            folder_id = subfolder["id"]
+            # Drive's own answer goes into the next search string: checked
+            # as get_folder_path checks the parent Drive answered with.
+            folder_id = _drive_id_segment(subfolder["id"])
             folder_name = subfolder["name"]
 
             # List files in this subfolder (non-recursive, direct children only)

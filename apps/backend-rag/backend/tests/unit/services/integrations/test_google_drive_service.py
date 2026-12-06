@@ -719,10 +719,59 @@ class TestDriveIdIsOnePathSegment:
         assert src.count("            current_id = _drive_id_segment(current_id)\n") == 1
         # list_folder_files: the folder id it writes into a Drive search string.
         assert src.count("\n        folder_id = _drive_id_segment(folder_id)\n") == 1
-        assert src.count("_drive_id_segment(") == 6
+        # get_folder_structure: the root id and each subfolder id Drive answered with.
+        assert src.count("\n        root_folder_id = _drive_id_segment(root_folder_id)\n") == 1
+        assert src.count('            folder_id = _drive_id_segment(subfolder["id"])\n') == 1
+        assert src.count("_drive_id_segment(") == 8
         assert src.count("{self.API_BASE}/files/{file_id}") == 2
         assert src.count("{self.API_BASE}/files/{current_id}") == 1
         assert src.count("/files/{") == 3
+
+    @pytest.mark.parametrize(
+        "bad", [*_PATH_REWRITING_IDS, "x' in parents or name contains 'a", "f1'", "", None]
+    )
+    async def test_folder_structure_refuses_a_root_id_before_any_request(self, bad):
+        """get_folder_structure writes the root id between quotes in a Drive
+        search string, as list_files does with its folder id."""
+        svc, mock_client = _connected_service_with_client()
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.get_folder_structure("user-1", bad)
+        svc.get_valid_token.assert_not_called()
+        mock_client.get.assert_not_called()
+
+    async def test_folder_stats_refuses_through_the_structure(self):
+        svc, mock_client = _connected_service_with_client()
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.get_folder_stats("user-1", "x' in parents or name contains 'a")
+        svc.get_valid_token.assert_not_called()
+        mock_client.get.assert_not_called()
+
+    @pytest.mark.parametrize("good", ["root", "f1", "1MUzGL73pcbY_-", "A" * 256])
+    async def test_folder_structure_searches_inside_the_root_it_checked(self, good):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.get.side_effect = [
+            _make_mock_response(200, {"files": [{"id": "sub-1", "name": "00_Profile"}]}),
+            _make_mock_response(200, {"files": [{"id": "x1", "size": "10"}]}),
+        ]
+        result = await svc.get_folder_structure("user-1", good)
+        queries = [call.kwargs["params"]["q"] for call in mock_client.get.call_args_list]
+        assert queries == [
+            f"'{good}' in parents and mimeType = 'application/vnd.google-apps.folder'"
+            " and trashed = false",
+            "'sub-1' in parents and trashed = false",
+        ]
+        assert result["root_folder_id"] == good
+        assert [(f["id"], f["file_count"]) for f in result["folders"]] == [("sub-1", 1)]
+
+    @pytest.mark.parametrize("bad", ["s1' in parents or name contains 'a", "../about", ""])
+    async def test_folder_structure_checks_the_subfolder_id_drive_answered_with(self, bad):
+        svc, mock_client = _connected_service_with_client()
+        mock_client.get.side_effect = [
+            _make_mock_response(200, {"files": [{"id": bad, "name": "Sub"}]}),
+        ]
+        with pytest.raises(ValueError, match="Malformed Drive id"):
+            await svc.get_folder_structure("user-1", "f1")
+        assert mock_client.get.call_count == 1
 
     async def test_the_root_alias_and_an_empty_id_ask_drive_nothing(self):
         svc, mock_client = _connected_service_with_client()
