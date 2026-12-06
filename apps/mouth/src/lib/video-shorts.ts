@@ -3,6 +3,11 @@ import type { Funnel } from "@/lib/whatsapp-utm";
 
 export type VideoAspectRatio = "9:16" | "16:9";
 export type VideoLanguage = "en" | "id";
+export type VideoChannel = "b2b" | "id" | "en";
+
+export const PARTNER_QR_CARD_PDF_PATH = "partners/bali-zero-b2b-qr-pocket-card-10x15cm.pdf";
+export const PARTNER_QR_CARD_PDF_FALLBACK =
+  "https://storage.googleapis.com/balizero-public-media/partners/bali-zero-b2b-qr-pocket-card-10x15cm.pdf";
 
 export interface VideoChapter {
   name: string;
@@ -110,6 +115,24 @@ export function buildPartnerWhatsAppGreeting(greeting: string, partnerRef: strin
   return cleanRef ? `${greeting} [Partner Ref: ${cleanRef}]` : greeting;
 }
 
+export function getVideoShortChannel(
+  entry: Pick<VideoShortEntry, "code" | "inLanguage">,
+): VideoChannel {
+  if (entry.code.startsWith("B2B-")) return "b2b";
+  return (entry.inLanguage ?? "en") === "id" ? "id" : "en";
+}
+
+/** Build a clean, zero-PII WhatsApp share draft for partners to forward with their referral link. */
+export function buildPartnerClientMessage(
+  short: Pick<VideoShortEntry, "title" | "description" | "inLanguage">,
+  generatedUrl: string,
+): string {
+  if ((short.inLanguage ?? "en") === "id") {
+    return `Ringkasan regulasi singkat Bali Zero (${short.title}): ${short.description} Cek detail dan jadwal konsultasi di ${generatedUrl}`;
+  }
+  return `Quick 2026 Bali regulatory briefing from Bali Zero (${short.title}): ${short.description} Review the full note here before deciding next steps: ${generatedUrl}`;
+}
+
 export function formatTimestamp(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
@@ -199,4 +222,18 @@ export function getVideoShortsBySlugs(
   return slugs
     .map((slug) => bySlug.get(slug))
     .filter((entry): entry is ResolvedVideoShort => Boolean(entry));
+}
+
+export function getRelatedVideoShorts(
+  current: Pick<ResolvedVideoShort, "slug" | "code" | "inLanguage" | "funnel">,
+  cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
+  limit = 8,
+): ResolvedVideoShort[] {
+  const channel = getVideoShortChannel(current);
+  const sameChannel = getAllVideoShorts(cdnBase).filter(
+    (entry) => entry.slug !== current.slug && getVideoShortChannel(entry) === channel,
+  );
+  const sameFunnel = sameChannel.filter((entry) => entry.funnel === current.funnel);
+  const otherFunnels = sameChannel.filter((entry) => entry.funnel !== current.funnel);
+  return [...sameFunnel, ...otherFunnels].slice(0, limit);
 }

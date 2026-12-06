@@ -1206,16 +1206,16 @@
     "headline": "Cek batas skala OSS Bali sebelum beli lahan hotel.",
     "description": "Kebijakan OSS di Bali membatasi pengajuan PT PMA baru untuk hotel bintang kecil di bawah 6.000 meter persegi. Verifikasi KBLI dan RDTR sejak awal.",
     "actionCue": "Verifikasi kelayakan luas bangunan, KBLI akomodasi terbuka, dan zonasi RDTR sebelum membeli lahan hotel di Bali.",
-    "durationSec": 24,
+    "durationSec": 25,
     "funnel": "property",
     "serviceHref": "/property/eligibility",
     "serviceLabel": "Cek Kelayakan Lahan & Hotel",
     "secondaryHref": "/kbli",
     "secondaryLabel": "Cek KBLI 2025 Akomodasi",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video pembatasan hotel bintang di bawah 6.000 m2 di Bali dan ingin cek kelayakan proyek.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto3/CK-ID-16_ck-hotel-bintang-6000m2-bali-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-16_ck-hotel-bintang-6000m2-bali-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-16_ck-hotel-bintang-6000m2-bali-id.vtt",
     "citations": [
       "Surat Edaran Investasi Bali 2026 (Hotel <6.000 m2)",
       "Peraturan BPS 7/2025 (KBLI 55101-55105)"
@@ -1234,7 +1234,7 @@
       {
         "name": "Audit KBLI & RDTR Sebelum Beli Lahan",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 25
       }
     ],
     "transcript": [
@@ -1261,9 +1261,9 @@
     "secondaryHref": "/services/property",
     "secondaryLabel": "Layanan Audit Properti Bali",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video perbedaan zonasi kuning vs pink untuk sewa harian di Bali dan ingin cek titik lahan.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto3/CK-ID-17_ck-zonasi-kuning-vs-pink-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-17_ck-zonasi-kuning-vs-pink-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-17_ck-zonasi-kuning-vs-pink-id.vtt",
     "citations": [
       "Peta RDTR Bali & KKPR (PP 28/2025)",
       "PP 16/2021 (PBG & SLF Komersial)"

@@ -11,7 +11,9 @@ import {
   buildVideoJsonLd,
   formatTimestamp,
   getAllVideoShorts,
+  getRelatedVideoShorts,
   getVideoShortBySlug,
+  getVideoShortChannel,
   sanitizePartnerRef,
 } from "@/lib/video-shorts";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
@@ -73,7 +75,14 @@ export default async function VideoShortPage({
   if (!short) notFound();
 
   const partnerRef = sanitizePartnerRef((searchParams ? await searchParams : undefined)?.ref);
-  const related = getAllVideoShorts().filter((item) => item.slug !== short.slug);
+  const channel = getVideoShortChannel(short);
+  const related = getRelatedVideoShorts(short);
+  const relatedHeading =
+    channel === "b2b"
+      ? "More Partner Co-Sell Briefings"
+      : channel === "id"
+        ? "Ringkasan Regulasi Lainnya"
+        : "More Desk Briefings";
   const primaryHref = short.serviceHref === "/property/eligibility"
     ? appendPartnerRef(short.serviceHref, partnerRef)
     : short.serviceHref;
@@ -206,7 +215,7 @@ export default async function VideoShortPage({
           </div>
 
           <section aria-label="More desk briefings" className="pt-4 space-y-3">
-            <h2 className="text-sm font-bold uppercase tracking-wider opacity-75">More Desk Briefings</h2>
+            <h2 className="text-sm font-bold uppercase tracking-wider opacity-75">{relatedHeading}</h2>
             <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {related.map((item) => (
                 <li key={item.slug}>

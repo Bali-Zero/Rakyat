@@ -22,7 +22,9 @@ import {
   buildVideoJsonLd,
   formatTimestamp,
   getAllVideoShorts,
+  getRelatedVideoShorts,
   getVideoShortBySlug,
+  getVideoShortChannel,
   resolveEmbedUrl,
   resolveMediaUrl,
   sanitizePartnerRef,
@@ -166,6 +168,40 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     expect(wiredB2b.captionsUrl).toBe(
       "https://storage.googleapis.com/balizero-public-media/shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold.vtt",
     );
+
+    for (const [slug, code] of [
+      ["ck-hotel-bintang-6000m2-bali-id", "CK-ID-16"],
+      ["ck-zonasi-kuning-vs-pink-id", "CK-ID-17"],
+    ] as const) {
+      const wiredId = getVideoShortBySlug(
+        slug,
+        "https://storage.googleapis.com/balizero-public-media",
+      )!;
+      expect(wiredId.videoUrl).toBe(
+        `https://storage.googleapis.com/balizero-public-media/shorts/lotto3/${code}_${slug}_Web_9x16_1080p.mp4`,
+      );
+      expect(wiredId.posterUrl).toBe(
+        `https://storage.googleapis.com/balizero-public-media/shorts/lotto3/${code}_${slug}_poster.webp`,
+      );
+      expect(wiredId.captionsUrl).toBe(
+        `https://storage.googleapis.com/balizero-public-media/shorts/lotto3/${code}_${slug}.vtt`,
+      );
+    }
+  });
+
+  it("isolates related desk briefings by channel (b2b, id, en) and limits card count", () => {
+    const b2b = getVideoShortBySlug("b2b-hgb-via-pma-vs-leasehold")!;
+    const b2bRelated = getRelatedVideoShorts(b2b);
+    expect(b2bRelated.length).toBeGreaterThan(0);
+    expect(b2bRelated.length).toBeLessThanOrEqual(8);
+    expect(b2bRelated.every((item) => getVideoShortChannel(item) === "b2b")).toBe(true);
+    expect(b2bRelated.some((item) => item.slug === b2b.slug)).toBe(false);
+
+    const idShort = getVideoShortBySlug("ck-lkpm-nihil-tetap-wajib-id")!;
+    const idRelated = getRelatedVideoShorts(idShort);
+    expect(idRelated.length).toBeGreaterThan(0);
+    expect(idRelated.length).toBeLessThanOrEqual(8);
+    expect(idRelated.every((item) => getVideoShortChannel(item) === "id")).toBe(true);
   });
 });
 
@@ -286,6 +322,21 @@ describe("VideoShortPage render", () => {
     expect(screen.queryByText(/Referral code attached:/i)).toBeNull();
     const eligibilityLink = screen.getByRole("link", { name: /Check Plot Eligibility/i });
     expect(eligibilityLink.getAttribute("href")).toBe("/property/eligibility");
+  });
+
+  it("renders channel-scoped More Desk Briefings headings for B2B and ID pages", async () => {
+    const b2bUi = await VideoShortPage({
+      params: Promise.resolve({ slug: "b2b-hgb-via-pma-vs-leasehold" }),
+      searchParams: Promise.resolve({ ref: "TEST01" }),
+    });
+    render(b2bUi);
+    expect(screen.getByText("More Partner Co-Sell Briefings")).toBeDefined();
+
+    const idUi = await VideoShortPage({
+      params: Promise.resolve({ slug: "ck-lkpm-nihil-tetap-wajib-id" }),
+    });
+    render(idUi);
+    expect(screen.getByText("Ringkasan Regulasi Lainnya")).toBeDefined();
   });
 
   it("calls notFound() for unknown slugs", async () => {

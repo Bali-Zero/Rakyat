@@ -87,5 +87,20 @@ describe("PartnerProgramPage", () => {
     fireEvent.blur(input);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(output.textContent).toBe("https://balizero.com/v/pt-pma-playbook-2026");
+
+    const clientMessage = screen.getByTestId("generated-client-message");
+    expect(clientMessage.textContent).toContain("https://balizero.com/v/pt-pma-playbook-2026");
+
+    fireEvent.click(screen.getByRole("button", { name: /Copy Client Message/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(clientMessage.textContent);
+      expect(screen.getByRole("status").textContent?.trim()).toBe("Client message copied");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /B2B Co-Sell/i }));
+    expect(output.textContent).toBe("https://balizero.com/v/b2b-hgb-via-pma-vs-leasehold");
+
+    const pdfLink = screen.getByRole("link", { name: /Download QR Pocket Card PDF/i });
+    expect(pdfLink.getAttribute("href")).toContain("bali-zero-b2b-qr-pocket-card-10x15cm.pdf");
   });
 });

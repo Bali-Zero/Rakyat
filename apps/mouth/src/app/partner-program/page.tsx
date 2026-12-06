@@ -2,8 +2,18 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, ExternalLink } from "lucide-react";
-import { appendPartnerRef, getAllVideoShorts, sanitizePartnerRef } from "@/lib/video-shorts";
+import { Check, Copy, ExternalLink, FileDown } from "lucide-react";
+import {
+  appendPartnerRef,
+  buildPartnerClientMessage,
+  getAllVideoShorts,
+  getVideoShortChannel,
+  PARTNER_QR_CARD_PDF_FALLBACK,
+  PARTNER_QR_CARD_PDF_PATH,
+  resolveMediaUrl,
+  sanitizePartnerRef,
+  type VideoChannel,
+} from "@/lib/video-shorts";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
 const ORIGIN = "https://balizero.com";
@@ -39,18 +49,40 @@ const WORKFLOW_STEPS = [
   },
 ] as const;
 
+const ALL_SHORTS = getAllVideoShorts();
 const BRIEFINGS = [
-  ...getAllVideoShorts().filter((item) => item.code.startsWith("V")),
-  ...getAllVideoShorts().filter((item) => !item.code.startsWith("V")),
+  ...ALL_SHORTS.filter((item) => item.slug === "yellow-vs-pink-zone-villa"),
+  ...ALL_SHORTS.filter((item) => item.slug !== "yellow-vs-pink-zone-villa" && item.code.startsWith("B2B-")),
+  ...ALL_SHORTS.filter(
+    (item) =>
+      item.slug !== "yellow-vs-pink-zone-villa" &&
+      !item.code.startsWith("B2B-") &&
+      item.inLanguage === "en",
+  ),
+  ...ALL_SHORTS.filter((item) => !item.code.startsWith("B2B-") && item.inLanguage === "id"),
+];
+
+const CHANNEL_FILTERS: { id: "all" | VideoChannel; label: string }[] = [
+  { id: "all", label: "All Briefings" },
+  { id: "b2b", label: "B2B Co-Sell" },
+  { id: "en", label: "English Briefings" },
+  { id: "id", label: "Bahasa ID" },
 ];
 
 export default function PartnerProgramPage() {
+  const [channelFilter, setChannelFilter] = useState<"all" | VideoChannel>("all");
+  const filteredBriefings =
+    channelFilter === "all"
+      ? BRIEFINGS
+      : BRIEFINGS.filter((item) => getVideoShortChannel(item) === channelFilter);
+
   const [selectedSlug, setSelectedSlug] = useState(
     BRIEFINGS.find((b) => b.slug === "yellow-vs-pink-zone-villa")?.slug ?? BRIEFINGS[0]?.slug ?? "pt-pma-playbook-2026",
   );
   const [rawCode, setRawCode] = useState("");
   const [touched, setTouched] = useState(false);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [messageCopyState, setMessageCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [statusMessage, setStatusMessage] = useState("");
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -62,28 +94,61 @@ export default function PartnerProgramPage() {
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
+  const handleChannelChange = (nextChannel: "all" | VideoChannel) => {
+    setChannelFilter(nextChannel);
+    const nextList =
+      nextChannel === "all"
+        ? BRIEFINGS
+        : BRIEFINGS.filter((item) => getVideoShortChannel(item) === nextChannel);
+    if (nextList.length > 0 && !nextList.some((item) => item.slug === selectedSlug)) {
+      setSelectedSlug(nextList[0].slug);
+    }
+  };
+
+  const selectedBriefing =
+    filteredBriefings.find((item) => item.slug === selectedSlug) ?? filteredBriefings[0] ?? BRIEFINGS[0];
+  const effectiveSlug = selectedBriefing?.slug ?? selectedSlug;
   const sanitizedCode = sanitizePartnerRef(rawCode);
   const hasInvalidCode = touched && rawCode.trim().length > 0 && !sanitizedCode;
-  const relativePath = appendPartnerRef(`/v/${selectedSlug}`, sanitizedCode);
+  const relativePath = appendPartnerRef(`/v/${effectiveSlug}`, sanitizedCode);
   const generatedUrl = `${ORIGIN}${relativePath}`;
+  const clientMessage = selectedBriefing
+    ? buildPartnerClientMessage(selectedBriefing, generatedUrl)
+    : generatedUrl;
+  const qrCardPdfUrl = resolveMediaUrl(PARTNER_QR_CARD_PDF_PATH) ?? PARTNER_QR_CARD_PDF_FALLBACK;
   const waHref = buildWhatsAppLink("property", "Hi Bali Zero, we are a Bali B2B partner and would like to join the Co-Sell Partner Program.");
 
-  const announce = (nextState: "copied" | "failed", baseMessage: string) => {
+  const announce = (target: "url" | "message", nextState: "copied" | "failed", baseMessage: string) => {
     if (timerRef.current) clearTimeout(timerRef.current);
     const msg = baseMessage === lastAnnouncementRef.current ? `${baseMessage}\u00A0` : baseMessage;
     lastAnnouncementRef.current = msg;
-    setCopyState(nextState);
+    setCopyState(target === "url" ? nextState : "idle");
+    setMessageCopyState(target === "message" ? nextState : "idle");
     setStatusMessage(msg);
-    timerRef.current = setTimeout(() => { setCopyState("idle"); setStatusMessage(""); }, 2400);
+    timerRef.current = setTimeout(() => {
+      setCopyState("idle");
+      setMessageCopyState("idle");
+      setStatusMessage("");
+    }, 2400);
   };
 
   const handleCopy = async () => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
       await navigator.clipboard.writeText(generatedUrl);
-      announce("copied", "Copied");
+      announce("url", "copied", "Copied");
     } catch {
-      announce("failed", "Copy failed — select and copy the link manually.");
+      announce("url", "failed", "Copy failed — select and copy the link manually.");
+    }
+  };
+
+  const handleCopyMessage = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(clientMessage);
+      announce("message", "copied", "Client message copied");
+    } catch {
+      announce("message", "failed", "Copy failed — select and copy the message manually.");
     }
   };
 
@@ -142,11 +207,32 @@ export default function PartnerProgramPage() {
           <p className="text-sm text-[var(--r19-muted)]">Select a public briefing and enter your partner code to create an attributed share link. No login or backend setup required.</p>
         </div>
 
+        <div role="group" aria-label="Filter briefings by channel" className="flex flex-wrap gap-2">
+          {CHANNEL_FILTERS.map((tab) => {
+            const active = channelFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleChannelChange(tab.id)}
+                className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer border transition-colors ${
+                  active
+                    ? "bg-[var(--r19-copper)] text-[var(--r19-cta-ink)] border-[var(--r19-copper)]"
+                    : "bg-[var(--r19-paper)] text-[var(--r19-ink)] border-[var(--r19-line-strong)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="space-y-2">
             <label htmlFor={briefingSelectId} className="block text-sm font-semibold text-[var(--r19-ink)]">Public Video Briefing</label>
-            <select id={briefingSelectId} value={selectedSlug} onChange={(e) => setSelectedSlug(e.target.value)} className="w-full min-h-[44px] rounded-lg px-3.5 py-2 text-sm bg-[var(--r19-paper)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">
-              {BRIEFINGS.map((item) => (
+            <select id={briefingSelectId} value={effectiveSlug} onChange={(e) => setSelectedSlug(e.target.value)} className="w-full min-h-[44px] rounded-lg px-3.5 py-2 text-sm bg-[var(--r19-paper)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">
+              {filteredBriefings.map((item) => (
                 <option key={item.slug} value={item.slug}>{item.title} ({item.inLanguage.toUpperCase()} · {item.aspectRatio})</option>
               ))}
             </select>
@@ -182,9 +268,44 @@ export default function PartnerProgramPage() {
               <Link href={relativePath} className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]">Preview <ExternalLink size={14} aria-hidden="true" /></Link>
             </div>
           </div>
-          <span role="status" aria-live="polite" className={`block min-h-[1.25rem] text-xs font-medium ${copyState === "failed" ? "text-[#B42318]" : "text-[var(--r19-ink)]"} ${statusMessage ? "opacity-100" : "opacity-0"}`}>
+          <div className="space-y-2 pt-2 border-t border-[var(--r19-line)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--r19-muted)]">Ready-to-Forward Client Message</p>
+            <div className="flex flex-col sm:flex-row sm:items-start gap-3">
+              <p data-testid="generated-client-message" className="flex-1 rounded-lg px-3 py-2.5 text-sm leading-relaxed bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line)]">
+                {clientMessage}
+              </p>
+              <button
+                type="button"
+                onClick={handleCopyMessage}
+                data-copied={messageCopyState === "copied" ? "" : undefined}
+                data-failed={messageCopyState === "failed" ? "" : undefined}
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold cursor-pointer shrink-0 bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]"
+              >
+                {messageCopyState === "copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                <span>{messageCopyState === "copied" ? "Message Copied" : "Copy Client Message"}</span>
+              </button>
+            </div>
+          </div>
+          <span role="status" aria-live="polite" className={`block min-h-[1.25rem] text-xs font-medium ${copyState === "failed" || messageCopyState === "failed" ? "text-[#B42318]" : "text-[var(--r19-ink)]"} ${statusMessage ? "opacity-100" : "opacity-0"}`}>
             {statusMessage}
           </span>
+        </div>
+
+        <div className="rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[var(--r19-paper)] border border-[var(--r19-line-strong)]">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--r19-copper)]">Print-Ready Desk Collateral</p>
+            <h3 className="text-base font-bold text-[var(--r19-ink)]">Print-Ready Partner Desk Card (10×15 cm PDF)</h3>
+            <p className="text-xs text-[var(--r19-muted)]">High-resolution 2-sided desktop QR card linking directly to zoning, anti-nominee, KBLI 55203, and tax briefings.</p>
+          </div>
+          <a
+            href={qrCardPdfUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shrink-0 bg-[var(--r19-surface)] text-[var(--r19-ink)] border border-[var(--r19-line-strong)]"
+          >
+            <FileDown size={16} aria-hidden="true" />
+            <span>Download QR Pocket Card PDF</span>
+          </a>
         </div>
       </section>
 
