@@ -27,6 +27,9 @@ const opened = (iso?: string | null): string => {
 
 const inputCls =
   "w-full rounded-md border border-[var(--bz-border)] bg-transparent py-1.5 pl-7 pr-7 text-sm";
+const PHONE_RESULT_BUTTON_CLASSES = "max-sm:min-h-11 max-sm:min-w-11";
+const PHONE_TEXT_ACTION_CLASSES =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:rounded max-sm:border max-sm:border-[var(--bz-border)] max-sm:px-3 max-sm:text-sm max-sm:no-underline";
 
 /**
  * Find a case by typing the client's name (or the service, e-mail, phone or case number: the
@@ -100,7 +103,7 @@ export function CasePicker({
         <button
           type="button"
           aria-label={`Change ${label}`}
-          className="shrink-0 text-xs font-medium underline"
+          className={`shrink-0 text-xs font-medium underline ${PHONE_TEXT_ACTION_CLASSES}`}
           onClick={() => onChange(null)}
         >
           Change
@@ -137,7 +140,7 @@ export function CasePicker({
       {found && found.length > 0 && (
         <ul
           aria-label={`${label}: cases found`}
-          className="mt-1 divide-y divide-[var(--bz-border)] rounded-md border border-[var(--bz-border)]"
+          className="mt-1 divide-y divide-[var(--bz-border)] rounded-md border border-[var(--bz-border)] max-sm:space-y-2 max-sm:divide-y-0"
         >
           {found.map((p) => {
             const when = opened(p.start_date || p.created_at);
@@ -145,7 +148,7 @@ export function CasePicker({
               <li key={p.id}>
                 <button
                   type="button"
-                  className="w-full px-2 py-1.5 text-left hover:bg-[var(--bz-surface-2)]"
+                  className={`w-full px-2 py-1.5 text-left hover:bg-[var(--bz-surface-2)] ${PHONE_RESULT_BUTTON_CLASSES}`}
                   onClick={() => pick(p)}
                 >
                   <span className="block text-sm font-medium">
