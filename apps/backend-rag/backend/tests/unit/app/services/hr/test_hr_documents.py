@@ -504,10 +504,11 @@ async def test_a_remove_with_two_tagged_folders_picks_neither_and_writes_into_ne
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("unset", ["", "  \t"])
 async def test_with_no_root_configured_the_door_is_unavailable_and_makes_no_drive_call(
-    monkeypatch,
+    monkeypatch, unset
 ):
-    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", "")
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", unset)
     d = FakeDrive()
     calls: list[str] = []
     for name in ("find_folder", "create_folder"):
@@ -525,16 +526,29 @@ async def test_with_no_root_configured_the_door_is_unavailable_and_makes_no_driv
 
 
 @pytest.mark.asyncio
-async def test_with_no_root_configured_the_drive_client_is_never_built(monkeypatch):
+@pytest.mark.parametrize("unset", ["", "  \t"])
+async def test_with_no_root_configured_the_drive_client_is_never_built(monkeypatch, unset):
     from unittest.mock import patch
 
-    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", "")
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", unset)
     with patch(
         "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService"
     ) as built:
         with pytest.raises(RuntimeError):
             await hd.get_hr_drive_service()
     built.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_drive_client_gets_the_root_stripped(monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", " rootKaryawan01\n")
+    with patch(
+        "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService"
+    ) as built:
+        await hd.get_hr_drive_service()
+    assert built.call_args.kwargs["root_folder_id"] == "rootKaryawan01"
 
 
 def test_slot_set_is_the_five_docs_plus_contract():

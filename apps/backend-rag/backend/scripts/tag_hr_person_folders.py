@@ -337,6 +337,12 @@ async def _main(argv: list[str]) -> int:
     from backend.app.core.config import settings
     from backend.app.core.database import DatabasePoolPolicy, create_database_pool
 
+    try:  # before the pool: with the HR root unset or blank there is nothing to do
+        drive = await hd.get_hr_drive_service()
+    except Exception as exc:
+        logging.getLogger(__name__).error("hr drive client failed (%s)", type(exc).__name__)
+        _print({"failed": "drive_unavailable"})
+        return 1
     pool = await create_database_pool(
         dsn=settings.database_url,
         policy=DatabasePoolPolicy(
@@ -344,7 +350,6 @@ async def _main(argv: list[str]) -> int:
         ),
     )
     try:
-        drive = await hd.get_hr_drive_service()
         return await run(
             pool, drive, root=args.root, pairs=args.pairs, apply=args.apply, out=_print
         )

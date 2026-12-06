@@ -447,3 +447,21 @@ def test_the_documented_run_line_is_the_one_the_image_runs_and_is_the_same_every
         == lines[1]
         == ("PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/tag_hr_person_folders.py")
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unset", ["", "  \t"])
+async def test_with_no_root_the_job_prints_drive_unavailable_before_opening_the_database(
+    monkeypatch, capsys, unset
+):
+    from backend.app.core import database
+
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", unset)
+
+    async def no_pool(*a, **k):
+        raise AssertionError("the pool was opened")
+
+    monkeypatch.setattr(database, "create_database_pool", no_pool)
+    assert await job._main(["--root", ROOT]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert [json.loads(line) for line in lines] == [{"failed": "drive_unavailable"}]
