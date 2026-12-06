@@ -380,6 +380,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
             "open_strong",
             "recorded_candidates",
             "recorded_strong",
+            "other_company_candidates",
             "suggestion",
         }
     green, recorded, yellow, red = items

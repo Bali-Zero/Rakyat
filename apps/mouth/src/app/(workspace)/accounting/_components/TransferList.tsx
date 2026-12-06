@@ -10,7 +10,7 @@ import {
 
 const OPENED_ROW = "bg-[var(--cc-sel)]";
 
-type GroupKey = "ready" | "choose" | "nomatch";
+type GroupKey = "ready" | "choose" | "paid" | "nomatch";
 
 // The red heading is an instruction and claims nothing about amounts: red means no invoice of
 // the company has the amount, yet the panel can still offer one (a small difference it accepts,
@@ -19,18 +19,56 @@ type GroupKey = "ready" | "choose" | "nomatch";
 export const GROUP_TITLES: Record<GroupKey, string> = {
   ready: "Ready",
   choose: "Pick the invoice",
+  paid: "Check the paid invoice",
   nomatch: "Look for the invoice",
 };
 
 const GROUPS: { key: GroupKey; situation: Situation; title: string }[] = [
   { key: "ready", situation: "confirm", title: GROUP_TITLES.ready },
   { key: "choose", situation: "choose", title: GROUP_TITLES.choose },
+  { key: "paid", situation: "choose", title: GROUP_TITLES.paid },
   { key: "nomatch", situation: "nomatch", title: GROUP_TITLES.nomatch },
 ];
 
-const groupKeyFor = (light: string): GroupKey => {
-  const situation = situationForLight(light);
-  return situation === "confirm" || situation === "link" ? "ready" : situation;
+/** The groups in the list's order, for the To do summary line. */
+export const GROUP_KEYS: GroupKey[] = GROUPS.map(({ key }) => key);
+
+// A row to pick on which no open invoice has the amount, of its own company or promoted from
+// another, while some already marked paid have it: its panel opens on the paid invoices of the
+// amount. Nothing is preselected, and a row the link check demoted from recorded lands here too.
+// A count absent (an older backend) or null (not counted) keeps the row under Pick: never claim
+// what the data cannot show.
+const groupKeyFor = (item: ReconciliationInboxItem): GroupKey => {
+  const situation = situationForLight(item.light);
+  if (situation === "confirm" || situation === "link") return "ready";
+  if (
+    situation === "choose" &&
+    item.open_candidates === 0 &&
+    item.other_company_candidates === 0 &&
+    item.recorded_candidates > 0
+  )
+    return "paid";
+  return situation;
+};
+
+/** The rows in the list's order: group after group, each keeping the order it was given in. */
+export const inListOrder = (
+  rows: ReconciliationInboxItem[],
+): ReconciliationInboxItem[] =>
+  GROUPS.flatMap(({ key }) => rows.filter((item) => groupKeyFor(item) === key));
+
+/** How many rows each group of the list holds. */
+export const groupCounts = (
+  rows: ReconciliationInboxItem[],
+): Record<GroupKey, number> => {
+  const counts: Record<GroupKey, number> = {
+    ready: 0,
+    choose: 0,
+    paid: 0,
+    nomatch: 0,
+  };
+  for (const item of rows) counts[groupKeyFor(item)] += 1;
+  return counts;
 };
 
 /** On a phone the opened transfer sits under the list: a tap takes her to it. */
@@ -57,7 +95,7 @@ export function TransferList({
       className="min-h-0 scroll-pt-9 overflow-y-auto rounded-[14px] max-md:max-h-72 cc-list border border-[var(--cc-edge)] bg-[var(--cc-card)]"
     >
       {GROUPS.map(({ key, situation, title }) => {
-        const items = rows.filter((item) => groupKeyFor(item.light) === key);
+        const items = rows.filter((item) => groupKeyFor(item) === key);
         if (items.length === 0) return null;
         return (
           <Fragment key={key}>
