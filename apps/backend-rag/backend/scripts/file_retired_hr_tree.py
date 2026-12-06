@@ -48,6 +48,7 @@ from backend.app.services.hr.hr_service import (
 SECTIONS = {"personal": hd.PERSONAL_FOLDER, "other": "04 Lainnya"}
 MAX_ITEMS = 5000
 MAX_DEPTH = 12
+_UNSAFE = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 _DRIVE_ID = re.compile(r"[A-Za-z0-9_-]{10,200}")
 _LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('hr_docs_folder:'||$1))"
 # One --apply run at a time: held, in its own transaction, for the whole run.
@@ -56,6 +57,12 @@ _JOB_LOCK_SQL = "SELECT pg_try_advisory_xact_lock(hashtext('hr_docs_retired_job'
 
 class Fail(Exception):
     pass
+
+
+def printable(text: str) -> str:
+    """Drive names are untrusted text: control characters (a newline, an escape sequence) never
+    reach the operator's terminal, so a name cannot forge an output line."""
+    return _UNSAFE.sub(" ", text)
 
 
 async def walk(drive: Any, root: str) -> dict[str, dict[str, Any]]:
@@ -133,11 +140,14 @@ async def validate(
         except Exception:
             problems.append(f"move {fid}: member {member} folder could not be listed")
             continue
-        subs = [
-            k for k in kids if k.get("mimeType") == hd.FOLDER_MIME and k.get("name") == sub_name
-        ]
+        # Every live child with that name counts, as find_folder does: a same-named shortcut or
+        # file next to (or instead of) the folder is a refusal, not something to skip.
+        subs = [k for k in kids if k.get("name") == sub_name]
         if truncated or len(subs) != 1:
             problems.append(f"move {fid}: member {member} has {len(subs)} folders {sub_name}")
+            continue
+        if subs[0].get("mimeType") != hd.FOLDER_MIME:
+            problems.append(f"move {fid}: member {member} {sub_name} is not a folder")
             continue
         label = f"{folder.get('name', '')}/{sub_name}"
         plans.append(
@@ -146,6 +156,7 @@ async def validate(
                 "member": member,
                 "folder": folder_id,
                 "sub": str(subs[0]["id"]),
+                "sub_name": sub_name,
                 "label": label,
             }
         )
@@ -164,6 +175,14 @@ async def apply_move(pool: Any, drive: Any, plan: dict[str, Any], item: dict[str
             )
             if [str(f["id"]) for f in found] != [plan["folder"]]:
                 raise Fail(f"member {plan['member']} folder changed")
+            sub = await drive.get_file_metadata(plan["sub"])
+            if (
+                sub.get("mimeType") != hd.FOLDER_MIME
+                or sub.get("trashed")
+                or sub.get("name") != plan["sub_name"]
+                or sub.get("parents") != [plan["folder"]]
+            ):
+                raise Fail(f"member {plan['member']} destination folder changed")
             meta = await drive.get_file_metadata(plan["file"])
             if meta.get("trashed") or meta.get("parents") != [item["parent"]]:
                 raise Fail(f"file {plan['file']} moved since the walk")
@@ -187,6 +206,11 @@ async def run(
     apply: bool,
     out: Callable[[str], None],
 ) -> int:
+    emit = out
+
+    def out(line: str) -> None:
+        emit(printable(line))
+
     try:
         meta = await drive.get_file_metadata(retired)
     except Exception:
@@ -248,13 +272,22 @@ async def _write(
         out(f"moved {plan['file']}")
     for fid in dict.fromkeys(trashes):
         try:
+            meta = await drive.get_file_metadata(fid)
+        except Exception:
+            raise Fail(f"trash {fid} failed") from None
+        if meta.get("trashed") or meta.get("parents") != [items[fid]["parent"]]:
+            raise Fail(f"file {fid} moved since the walk")
+        try:
             await drive.trash_file(fid)
         except Exception:
             raise Fail(f"trash {fid} failed") from None
         out(f"trashed {fid}")
     if not trash_tree:
         return 0
-    left = live_files(await walk(drive, retired))
+    try:
+        left = live_files(await walk(drive, retired))
+    except Exception:
+        raise Fail("the retired tree could not be re-walked") from None
     if left:
         out(f"refused: {len(left)} live files remain in the retired tree")
         for item in left:
