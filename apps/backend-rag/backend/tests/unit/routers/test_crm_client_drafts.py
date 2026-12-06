@@ -368,7 +368,7 @@ async def test_request_level_real_get_current_user_legge5_and_staff_sessions() -
     """Exercise the REAL get_current_user dependency across middleware state & Bearer JWT."""
     db = _FakeDraftsDB()
     pool = _make_pool(db)
-    secret = "test_jwt_secret_key_for_testing_only_min_32_chars_long"
+    signing_key = "k" * 40
 
     app = FastAPI()
     app.include_router(mod.router)
@@ -392,7 +392,7 @@ async def test_request_level_real_get_current_user_legge5_and_staff_sessions() -
         patch(
             "backend.app.routers.crm_client_drafts._get_zoho_email_service", return_value=fake_zoho
         ),
-        patch("backend.app.core.config.settings.jwt_secret_key", secret),
+        patch("backend.app.core.config.settings.jwt_secret_key", signing_key),
         patch("backend.app.deps.auth.is_session_revoked_sync", return_value=False),
     ):
         transport = httpx.ASGITransport(app=app)
@@ -476,7 +476,7 @@ async def test_request_level_real_get_current_user_legge5_and_staff_sessions() -
                     "type": "access",
                     "exp": int(datetime.now(timezone.utc).timestamp()) + 3600,
                 },
-                secret,
+                signing_key,
                 algorithm="HS256",
             )
             send_resp = await client.post(
