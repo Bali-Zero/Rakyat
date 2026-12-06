@@ -13,14 +13,7 @@ import {
   YAxis,
 } from "recharts";
 
-import { formatIDR } from "@balizero/core/utils";
-
-function formatShort(v: number): string {
-  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1)}B`;
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
-  return String(v);
-}
+import { formatIDR, formatIDRCompact } from "@balizero/core/utils";
 
 function formatTooltipIDR(v: unknown): string {
   const amount =
@@ -47,7 +40,7 @@ export function MarginTrendChart({ data }: { data: TrendPoint[] }) {
         <YAxis
           stroke="var(--bz-text-muted)"
           fontSize={11}
-          tickFormatter={formatShort}
+          tickFormatter={formatIDRCompact}
         />
         <Tooltip
           contentStyle={{
@@ -90,7 +83,7 @@ export function TopVisaChart({ data }: { data: VisaPoint[] }) {
           type="number"
           stroke="var(--bz-text-muted)"
           fontSize={11}
-          tickFormatter={formatShort}
+          tickFormatter={formatIDRCompact}
         />
         <YAxis
           type="category"

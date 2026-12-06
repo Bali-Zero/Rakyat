@@ -49,14 +49,14 @@ describe("ProcessTile", () => {
       payment_status: "partial",
     });
     expect(screen.getByText("Received")).toBeVisible();
-    expect(screen.getByText("Rp 100K")).toBeVisible();
+    expect(screen.getByText("Rp 100.000")).toBeVisible();
     expect(screen.getByText("Part paid")).toBeVisible();
   });
 
   it("shows a quoted figure with its own label when no receipt or agreed fee exists", () => {
     tile({ quoted_price: 500_000, paid_amount: 0, payment_status: "unpaid" });
     expect(screen.getByText("Quoted")).toBeVisible();
-    expect(screen.getByText("Rp 500K")).toBeVisible();
+    expect(screen.getByText("Rp 500.000")).toBeVisible();
     expect(screen.queryByText("Received")).toBeNull();
   });
 
