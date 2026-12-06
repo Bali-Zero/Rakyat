@@ -1240,12 +1240,15 @@ async def _practices_in_a_case(conn: asyncpg.Connection, practice_ids: set[int])
 async def _slots_on_file(conn: asyncpg.Connection, in_a_case: list[int]) -> dict[int, str | None]:
     """Slot id -> the service the paper comes from, for every slot of these practices that a paper
     already verified in the same case could fill (D4a's proposals, the client's own practices only:
-    no assignee scope). The list of documents never fails because of this: a failed read leaves the
-    slots of that practice without the mark, and logs the exception's type."""
+    no assignee scope; an intake document is left out: the team confirms it first). The list of
+    documents never fails because of this: a failed read leaves the slots of that practice without
+    the mark, and logs the exception's type."""
     on_file: dict[int, str | None] = {}
     for practice_id in in_a_case:
         try:
-            found = await reuse_proposals_for_practice(conn, practice_id, None)
+            found = await reuse_proposals_for_practice(
+                conn, practice_id, None, include_intake=False
+            )
         except Exception as e:
             logger.warning("Portal documents: reuse proposals not read: %s", type(e).__name__)
             continue

@@ -42,6 +42,7 @@ const proposalsAnswer: ReuseProposalsToConfirm = {
           document_type: "zz_passport",
           label: "Zz Passport",
           from_practice_id: 20,
+          source: "case",
           from_service: "Zz Source",
         },
         {
@@ -49,6 +50,7 @@ const proposalsAnswer: ReuseProposalsToConfirm = {
           document_type: "zz_photo",
           label: "Zz Photo",
           from_practice_id: 20,
+          source: "case",
           from_service: null,
         },
         {
@@ -56,6 +58,7 @@ const proposalsAnswer: ReuseProposalsToConfirm = {
           document_type: "zz_form",
           label: "Zz Form",
           from_practice_id: 20,
+          source: "case",
           from_service: null,
         },
       ],
@@ -426,6 +429,9 @@ describe("client upload alerts", () => {
     expect(sections).toHaveLength(2);
     expect(sections[0]).toHaveAccessibleName("Papers from clients");
     expect(sections[1]).toHaveAccessibleName("Proposed by Kita");
+    expect(sections[1]).toHaveTextContent(
+      "Papers proposed from another practice of the case or from intake. Use or decline each one on its practice.",
+    );
     expect(
       within(sections[0]).getByRole("link", { name: /Zz Alpha/ }),
     ).toBeInTheDocument();

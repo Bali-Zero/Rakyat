@@ -58,6 +58,7 @@ const proposal = (id = 1): ReuseProposal => ({
   document_type: `zz_${id}`,
   document_label: `Zz paper ${id}`,
   from_practice_id: 2,
+  source: "case",
   from_service: "Zz service",
   document_id: null,
   file_name: null,

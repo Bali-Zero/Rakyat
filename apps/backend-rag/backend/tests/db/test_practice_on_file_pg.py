@@ -55,7 +55,10 @@ CREATE TABLE documents (
     expiry_date date,
     deleted_at timestamptz,
     family_member_id integer,
-    is_archived boolean DEFAULT false
+    is_archived boolean DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    notes text,
+    intake_idempotency_key text
 );
 CREATE TABLE practice_required_documents (
     id serial PRIMARY KEY,
@@ -396,10 +399,10 @@ async def test_a_failed_proposals_read_leaves_only_that_practice_unmarked(world,
     await world.case(source, first, second)
     real = portal.reuse_proposals_for_practice
 
-    async def failing_for_first(conn, practice_id, owners):
+    async def failing_for_first(conn, practice_id, owners, **kw):
         if practice_id == first:
             raise RuntimeError("refused by the test")
-        return await real(conn, practice_id, owners)
+        return await real(conn, practice_id, owners, **kw)
 
     monkeypatch.setattr(portal, "reuse_proposals_for_practice", failing_for_first)
     items = await world.portal()
@@ -419,4 +422,40 @@ async def test_a_failed_case_read_leaves_the_list_unmarked(world):
 async def test_a_closed_practice_is_not_marked(world):
     _source, target, slot = await _pair(world)
     await world.conn.execute("UPDATE practices SET status = 'completed' WHERE id = $1", target)
+    assert "on_file" not in (await world.portal())[slot]
+
+
+async def _intake_pair(world):
+    await world.conn.execute(
+        """INSERT INTO service_card_documents
+           (practice_type_id, document_type, label, client_text, provider, reuse, source, sort_order)
+           VALUES ($1, 'passport', 'Zz label', 'Zz text', 'client', 'client_file', 'house', 9)""",
+        world.type_id,
+    )
+    first, target = await world.practice(), await world.practice()
+    await world.slot(first, "passport")
+    slot = await world.slot(target, "passport")
+    await world.case(first, target)
+    await world.conn.execute(
+        """INSERT INTO documents (client_id, document_type, file_name, status,
+                                  intake_idempotency_key, notes)
+           VALUES ($1, 'passport', 'zz_scan.pdf', 'active', 'ik:zz1', 'intake:wa-mirror:zz')""",
+        CLIENT,
+    )
+    return target, slot
+
+
+@pytest.mark.asyncio
+async def test_an_intake_document_is_ours_to_check_until_it_is_declined(world):
+    target, _slot = await _intake_pair(world)
+    got = await world.summary(target)
+    assert _turn(got) == ("Our turn", "1 document to check")
+    assert got["counts"] == {"total": 1, "ready": 0, "to_check": 1, "to_send": 0, "to_prepare": 0}
+    await decline_reuse(world.conn, target, "passport", 0, None, WHO)
+    assert _turn(await world.summary(target)) == ("Client's turn", "1 document missing")
+
+
+@pytest.mark.asyncio
+async def test_the_portal_keeps_asking_for_a_paper_that_only_intake_holds(world):
+    _target, slot = await _intake_pair(world)
     assert "on_file" not in (await world.portal())[slot]

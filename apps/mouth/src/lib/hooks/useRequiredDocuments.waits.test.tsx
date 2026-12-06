@@ -210,6 +210,7 @@ describe("waiting slots", () => {
         document_type: "zz_permit",
         document_label: "Zz Permit",
         from_practice_id: 2,
+        source: "case",
         from_service: null,
         document_id: null,
         file_name: null,

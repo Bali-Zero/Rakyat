@@ -314,7 +314,19 @@ function reuseErrorMessage(err: unknown): string {
   return "Could not save. Try again.";
 }
 
-/** A paper already verified in the case, proposed on the row of the slot it would fill. */
+const INTAKE_ORIGIN = {
+  whatsapp: "WhatsApp",
+  drive: "Drive",
+  intake: "an intake document",
+} as const;
+
+function reuseOrigin(proposal: ReuseProposal): string {
+  return proposal.source === "case"
+    ? (proposal.from_service ?? "another practice of this case")
+    : INTAKE_ORIGIN[proposal.source];
+}
+
+/** A paper proposed on the row of the slot it would fill: verified in the case, or taken in by intake. */
 function ReuseProposalLine({
   proposal,
   cockpit,
@@ -343,7 +355,7 @@ function ReuseProposalLine({
       )}
       data-testid="reuse-proposal"
     >
-      <span>{`Proposed by Kita · from ${proposal.from_service ?? "another practice of this case"}${proposal.file_name !== null ? ` · ${proposal.file_name}` : ""}`}</span>
+      <span>{`Proposed by Kita · from ${reuseOrigin(proposal)}${proposal.file_name !== null ? ` · ${proposal.file_name}` : ""}`}</span>
       {canDecide && (
         <div className={cx(styles.reuseActions, "flex flex-wrap gap-2 mt-2")}>
           <Button

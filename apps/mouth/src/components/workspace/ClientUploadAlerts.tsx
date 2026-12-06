@@ -210,8 +210,8 @@ export function ClientUploadAlerts() {
                 Proposed by Kita
               </h2>
               <p className="mb-2 text-xs text-[var(--tx-secondary)]">
-                Papers the team already verified on another practice of the same
-                case. Use or decline each one on its practice.
+                Papers proposed from another practice of the case or from
+                intake. Use or decline each one on its practice.
               </p>
               {proposalsFailed && (
                 <p role="alert" className="my-2 text-sm">

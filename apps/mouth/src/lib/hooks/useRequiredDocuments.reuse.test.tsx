@@ -16,9 +16,18 @@ const proposal: ReuseProposal = {
   document_type: "zz type/1",
   document_label: "Zz paper",
   from_practice_id: 2,
+  source: "case",
   from_service: "Zz service",
   document_id: null,
   file_name: null,
+};
+const intake: ReuseProposal = {
+  ...proposal,
+  from_practice_id: 0,
+  source: "whatsapp",
+  from_service: null,
+  document_id: 7,
+  file_name: "Zz scan",
 };
 const body = (proposals: unknown[]) => ({ available: true, proposals });
 const url = (id = 1) => `/api/crm/practices/${id}/reuse-proposals`;
@@ -59,6 +68,15 @@ describe("reuse proposals", () => {
     ["invalid document", body([{ ...proposal, document_id: 0 }])],
     ["fractional document", body([{ ...proposal, document_id: 1.5 }])],
     ["duplicate slot", body([proposal, proposal])],
+    ["intake shape with no source", body([{ ...intake, source: undefined }])],
+    ["unknown source", body([{ ...proposal, source: "email" }])],
+    ["unknown intake source", body([{ ...intake, source: "email" }])],
+    ["intake with a practice", body([{ ...intake, from_practice_id: 2 }])],
+    ["intake with no file", body([{ ...intake, document_id: null }])],
+    [
+      "intake with fractional zero",
+      body([{ ...intake, from_practice_id: 0.5 }]),
+    ],
   ])(
     "gives none for %s and accepts its valid mirror",
     async (_name, invalid) => {
@@ -88,6 +106,53 @@ describe("reuse proposals", () => {
     );
     await waitFor(() =>
       expect(result.current.reuseProposals).toEqual([withFile]),
+    );
+  });
+  it("reads a body with no source (a backend from before intake proposals) as proposals of the case", async () => {
+    const { source: _source, ...old } = proposal;
+    serve(body([old]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([proposal]),
+    );
+  });
+  it.each(["whatsapp", "drive", "intake"] as const)(
+    "accepts an intake proposal of source %s with practice zero",
+    async (source) => {
+      const paper = { ...intake, source };
+      serve(body([paper]));
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 1 }),
+      );
+      await waitFor(() =>
+        expect(result.current.reuseProposals).toEqual([paper]),
+      );
+    },
+  );
+  it("sends practice zero and the file it read when an intake proposal is decided", async () => {
+    serve(body([intake]));
+    apiMock.post.mockResolvedValue(body([]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([intake]),
+    );
+    await act(async () => {
+      await result.current.confirmReuse(intake);
+    });
+    expect(apiMock.post).toHaveBeenCalledWith(
+      `${url()}/zz%20type%2F1/confirm`,
+      { from_practice_id: 0, document_id: 7 },
+    );
+    await act(async () => {
+      await result.current.declineReuse(intake);
+    });
+    expect(apiMock.post).toHaveBeenCalledWith(
+      `${url()}/zz%20type%2F1/decline`,
+      { from_practice_id: 0 },
     );
   });
   it("hides a practice's proposals answered after the hook moved to another practice", async () => {

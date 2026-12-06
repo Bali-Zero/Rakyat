@@ -128,7 +128,8 @@ def test_refusal_codes(world, action, code, status):
 @pytest.mark.parametrize(
     "body",
     [
-        {"from_practice_id": 0},
+        {"from_practice_id": -1},
+        {"from_practice_id": "0"},
         {"from_practice_id": 2147483648},
         {"from_practice_id": "8"},
         {"from_practice_id": 8, "extra": 1},
@@ -253,3 +254,14 @@ def test_confirm_must_say_which_file_even_when_there_is_none(world):
     )
     assert response.status_code == 422
     confirm.assert_not_awaited()
+
+
+@pytest.mark.parametrize("action", ["confirm", "decline"])
+def test_zero_names_an_intake_document_as_the_source(world, action):
+    client, _, _, _, _, confirm, decline, _ = world
+    service = confirm if action == "confirm" else decline
+    service.return_value = {"available": True, "proposals": []}
+    body = {"from_practice_id": 0, **({"document_id": 9} if action == "confirm" else {})}
+    response = client.post(f"/api/crm/practices/7/reuse-proposals/passport/{action}", json=body)
+    assert response.status_code == 200
+    assert service.await_args.args[3] == 0

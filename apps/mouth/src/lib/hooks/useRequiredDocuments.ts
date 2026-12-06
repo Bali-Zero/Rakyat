@@ -22,6 +22,7 @@ import {
   CardDocumentsResult,
   ReuseProposal,
   ReuseProposalsResult,
+  ReuseSource,
   WaitingSlot,
   WaitsForResult,
   SituationAnswerResult,
@@ -58,13 +59,27 @@ function parseCardOffers(result: CardDocumentsResult | undefined) {
   return keys.size === result.documents.length ? result.documents : [];
 }
 
+const REUSE_SOURCES: readonly ReuseSource[] = [
+  "case",
+  "whatsapp",
+  "drive",
+  "intake",
+];
+
 function isReuseProposal(entry: unknown): entry is ReuseProposal {
   if (!isPlainObject(entry)) return false;
   const positiveInteger = (value: unknown) =>
     typeof value === "number" && Number.isInteger(value) && value > 0;
+  const fromCase = entry.source === "case";
+  const fromIntake =
+    REUSE_SOURCES.includes(entry.source as ReuseSource) && !fromCase;
   return (
     positiveInteger(entry.slot_id) &&
-    positiveInteger(entry.from_practice_id) &&
+    (fromCase
+      ? positiveInteger(entry.from_practice_id)
+      : fromIntake &&
+        entry.from_practice_id === 0 &&
+        positiveInteger(entry.document_id)) &&
     isNonEmptyString(entry.document_type) &&
     isNonEmptyString(entry.document_label) &&
     (entry.from_service === null || typeof entry.from_service === "string") &&
@@ -78,10 +93,15 @@ function parseReuseProposals(
   result: ReuseProposalsResult | undefined,
 ): ReuseProposal[] {
   if (result?.available !== true || !Array.isArray(result.proposals)) return [];
-  if (!result.proposals.every(isReuseProposal)) return [];
-  return new Set(result.proposals.map((p) => p.slot_id)).size ===
-    result.proposals.length
-    ? result.proposals
+  // A backend from before intake proposals sends no source: all its proposals come from the case.
+  const proposals: unknown[] = result.proposals.map((p: unknown) =>
+    isPlainObject(p) && p.source === undefined
+      ? { ...p, source: "case" as const }
+      : p,
+  );
+  if (!proposals.every(isReuseProposal)) return [];
+  return new Set(proposals.map((p) => p.slot_id)).size === proposals.length
+    ? proposals
     : [];
 }
 

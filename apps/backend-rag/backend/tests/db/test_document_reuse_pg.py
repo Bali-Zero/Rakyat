@@ -45,7 +45,10 @@ CREATE TABLE documents (
     expiry_date date,
     deleted_at timestamptz,
     family_member_id integer,
-    is_archived boolean DEFAULT false
+    is_archived boolean DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    notes text,
+    intake_idempotency_key text
 );
 CREATE TABLE practice_required_documents (
     id serial PRIMARY KEY,
@@ -313,8 +316,12 @@ async def test_no_card_or_no_case_is_unavailable(db_tx, monkeypatch):
     }
     await db_tx.execute("UPDATE service_cards SET active = true WHERE practice_type_id = $1", typ)
     await db_tx.execute("DELETE FROM practice_case_members WHERE practice_id = $1", target)
-    assert await reuse_proposals_for_practice(db_tx, target, None) == {
+    assert await reuse_proposals_for_practice(db_tx, target, None, include_intake=False) == {
         "available": False,
+        "proposals": [],
+    }
+    assert await reuse_proposals_for_practice(db_tx, target, None) == {
+        "available": True,
         "proposals": [],
     }
 
@@ -406,6 +413,7 @@ async def test_a_proposal_names_the_slot_the_source_service_and_the_file(db_tx, 
                 "document_label": "Zz Passport",
                 "from_practice_id": source,
                 "from_service": "Zz Service",
+                "source": "case",
                 "document_id": doc,
                 "file_name": "zz_file.pdf",
             }

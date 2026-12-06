@@ -23,6 +23,12 @@ updated of its delivery slots holding such a document is read (then the highest 
 among several ``Q`` the rank of ``waits_for`` chooses, and a tie at the best rank gives no
 delivered source. A practice the caller may not see, or one declined for the slot, is not a
 candidate. Without a delivered source, the verified slot is proposed as before.
+
+A third source comes last (V7): a document an intake commit left in ``documents`` of the same client
+and person (key ``ik:...``), live, not archived, not expired and committed in the last
+``INTAKE_PROPOSAL_DAYS`` days, whose type answers the slot (``INTAKE_ANSWERS``). It needs no case.
+The proposal has ``from_practice_id = 0`` (the sentinel a decision stores for it), no service, and a
+``source`` of "whatsapp", "drive" or "intake"; the other two sources say "case". A refusal is per slot.
 """
 
 from __future__ import annotations
@@ -67,6 +73,25 @@ _ANSWERS = ", ".join(
     f"('{slot}', '{result}', '{whose}')" for slot, result, whose in DELIVERED_ANSWERS
 )
 
+# What an intake document answers (V7): the slot's type and the intake types (lowered, trimmed)
+# that fill it. Only slot types with a ``client_file`` card row; the e-visa, the ticket and the
+# company papers have no row here.
+INTAKE_ANSWERS = (
+    ("passport", "passport"),
+    ("passport", "paspor"),
+    ("photo", "photo"),
+    ("current_stay_permit", "itas"),
+    ("current_stay_permit", "itap"),
+    ("current_stay_permit", "kitas"),
+    ("cv", "cv"),
+    ("marriage_certificate", "marriage_cert"),
+    ("marriage_certificate", "marriage_certificate"),
+    ("birth_certificate", "birth_cert"),
+    ("birth_certificate", "birth_certificate"),
+)
+INTAKE_PROPOSAL_DAYS = 90
+_INTAKE = ", ".join(f"('{slot}', '{kind}')" for slot, kind in INTAKE_ANSWERS)
+
 
 def delivered_answers_sql(live: str) -> str:
     """The delivered documents of practice ``q`` that answer slot ``r``, as a subquery: in a
@@ -86,15 +111,45 @@ def delivered_answers_sql(live: str) -> str:
               AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)"""
 
 
-def _source_lateral(live: str, scope: str) -> str:
+def _intake_branch(live: str) -> str:
+    """The third source (V7): the newest intake document of the client that answers slot ``r``."""
+    return f"""UNION ALL
+                (SELECT 0 AS from_practice_id, NULL::text AS from_service,
+                        d.id AS document_id, d.file_name, 2 AS kind,
+                        CASE WHEN d.notes LIKE 'intake:wa-mirror%' OR d.notes LIKE 'intake:whatsapp%'
+                                THEN 'whatsapp'
+                             WHEN d.notes LIKE 'intake:drive%' THEN 'drive'
+                             ELSE 'intake' END AS source
+                 FROM documents d
+                 JOIN (VALUES {_INTAKE}) answer (slot_type, intake_type)
+                   ON answer.slot_type = r.document_type
+                  AND answer.intake_type = LOWER(BTRIM(d.document_type))
+                 WHERE d.client_id = p.client_id
+                   AND d.family_member_id IS NOT DISTINCT FROM p.family_member_id
+                   AND d.intake_idempotency_key LIKE 'ik:%'
+                   AND {live} AND NOT COALESCE(d.is_archived, FALSE)
+                   AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
+                   AND d.created_at >= NOW() - make_interval(days => {INTAKE_PROPOSAL_DAYS})
+                   AND NOT EXISTS (
+                       SELECT 1 FROM practice_document_reuse_decisions decision
+                       WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
+                         AND decision.from_practice_id = 0 AND decision.state = 'declined'
+                   )
+                 ORDER BY d.created_at DESC, d.id DESC
+                 LIMIT 1)"""
+
+
+def _source_lateral(live: str, scope: str, intake: bool) -> str:
     """The source of one slot: the delivered result of another practice of the case first, else a
-    verified slot of the same paper (see the module docstring and ``DELIVERED_ANSWERS``)."""
+    verified slot of the same paper, else (``intake``) an intake document of the client (see the
+    module docstring, ``DELIVERED_ANSWERS`` and ``INTAKE_ANSWERS``)."""
+    third = _intake_branch(live) if intake else ""
     return f"""JOIN LATERAL (
             SELECT both_kinds.from_practice_id, both_kinds.from_service,
-                   both_kinds.document_id, both_kinds.file_name
+                   both_kinds.document_id, both_kinds.file_name, both_kinds.source
             FROM (
                 (SELECT pick.from_practice_id, pick.from_service, pick.document_id,
-                        pick.file_name, 0 AS kind
+                        pick.file_name, 0 AS kind, 'case' AS source
                  FROM (
                      SELECT candidate.*,
                             count(*) OVER (PARTITION BY candidate.rank) AS sharing,
@@ -150,7 +205,7 @@ def _source_lateral(live: str, scope: str) -> str:
                  WHERE pick.place = 1 AND pick.sharing = 1)
                 UNION ALL
                 (SELECT q.id AS from_practice_id, qt.name AS from_service,
-                        s.uploaded_file_id AS document_id, d.file_name, 1 AS kind
+                        s.uploaded_file_id AS document_id, d.file_name, 1 AS kind, 'case' AS source
                  FROM practice_case_members other
                  JOIN practices q ON q.id = other.practice_id
                  LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
@@ -170,6 +225,7 @@ def _source_lateral(live: str, scope: str) -> str:
                    ){scope}
                  ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
                  LIMIT 1)
+                {third}
             ) both_kinds
             ORDER BY both_kinds.kind
             LIMIT 1
@@ -177,20 +233,28 @@ def _source_lateral(live: str, scope: str) -> str:
 
 
 async def reuse_proposals_for_practice(
-    conn: asyncpg.Connection, practice_id: int, owners: list[str] | None
+    conn: asyncpg.Connection,
+    practice_id: int,
+    owners: list[str] | None,
+    *,
+    include_intake: bool = True,
 ) -> dict | None:
     """One proposal at most per open slot, in slot order: a delivered result first, else the
-    verified source most recently updated.
+    verified source most recently updated, else an intake document (``include_intake``).
 
     None when the practice does not exist. ``available`` is false (and the list empty) when the
-    practice is closed, its type has no usable card or it is in no case. ``owners`` is the caller's
-    assignees as the visibility check used them: a source practice outside them is not a source.
+    practice is closed, its type has no usable card, or it is in no case and intake is left out.
+    ``owners`` is the caller's assignees as the visibility check used them: a source practice
+    outside them is not a source.
     """
     practice, usable = await practice_card_state(conn, practice_id)
     if practice is None:
         return None
-    if not usable or not await conn.fetchval(
-        "SELECT 1 FROM practice_case_members WHERE practice_id = $1", practice_id
+    if not usable or not (
+        include_intake
+        or await conn.fetchval(
+            "SELECT 1 FROM practice_case_members WHERE practice_id = $1", practice_id
+        )
     ):
         return {"available": False, "proposals": []}
     params = [practice_id]
@@ -199,14 +263,15 @@ async def reuse_proposals_for_practice(
     rows = await conn.fetch(
         f"""
         SELECT r.id AS slot_id, r.document_type, r.document_label,
-               source.from_practice_id, source.from_service, source.document_id, source.file_name
+               source.from_practice_id, source.from_service, source.document_id, source.file_name,
+               source.source
         FROM practices p
-        JOIN practice_case_members member ON member.practice_id = p.id
+        LEFT JOIN practice_case_members member ON member.practice_id = p.id
         JOIN practice_required_documents r ON r.practice_id = p.id
         JOIN service_card_documents card ON card.practice_type_id = p.practice_type_id
             AND card.document_type = r.document_type AND card.active
             AND card.reuse = 'client_file'
-        {_source_lateral(live, scope)}
+        {_source_lateral(live, scope, include_intake)}
         WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
         ORDER BY r.id
         """,
@@ -237,9 +302,9 @@ async def reuse_proposals_to_confirm(
         SELECT p.id AS practice_id, p.status, pt.code, c.id AS client_id,
                c.full_name AS client_name, pt.name AS service, r.id AS slot_id,
                r.document_type, COALESCE(NULLIF(r.document_label, ''), r.document_type) AS label,
-               source.from_practice_id, source.from_service
+               source.from_practice_id, source.from_service, source.source
         FROM practices p
-        JOIN practice_case_members member ON member.practice_id = p.id
+        LEFT JOIN practice_case_members member ON member.practice_id = p.id
         JOIN practice_required_documents r ON r.practice_id = p.id
         JOIN service_card_documents card ON card.practice_type_id = p.practice_type_id
             AND card.document_type = r.document_type AND card.active
@@ -247,7 +312,7 @@ async def reuse_proposals_to_confirm(
         JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
         JOIN practice_types pt ON pt.id = p.practice_type_id
         JOIN service_cards sc ON sc.practice_type_id = p.practice_type_id AND sc.active
-        {_source_lateral(live, scope)}
+        {_source_lateral(live, scope, True)}
         WHERE r.status = 'pending' AND r.uploaded_file_id IS NULL{receiving_scope}
         ORDER BY p.id DESC, r.id
         """,
@@ -271,7 +336,14 @@ async def reuse_proposals_to_confirm(
         by_id[practice_id]["proposals"].append(
             {
                 key: row[key]
-                for key in ("slot_id", "document_type", "label", "from_practice_id", "from_service")
+                for key in (
+                    "slot_id",
+                    "document_type",
+                    "label",
+                    "from_practice_id",
+                    "from_service",
+                    "source",
+                )
             }
         )
     return {"practices": practices[:limit], "total_proposals": total}

@@ -78,6 +78,7 @@ export interface ReuseProposalToConfirm {
   label: string;
   from_practice_id: number;
   from_service: string | null;
+  source: "case" | "whatsapp" | "drive" | "intake";
 }
 
 export interface ReuseProposalPractice {
