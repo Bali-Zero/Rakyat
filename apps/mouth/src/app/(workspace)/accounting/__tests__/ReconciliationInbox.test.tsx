@@ -3686,6 +3686,7 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     rows: ReturnType<typeof candidate>[],
     paid: ReturnType<typeof candidate>[],
     recordedCut?: boolean,
+    recordedSameAmount?: number,
   ) => {
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({
@@ -3700,6 +3701,9 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       recorded_candidates: paid,
       // Absent: an older backend.
       ...(recordedCut === undefined ? {} : { recorded_cut: recordedCut }),
+      ...(recordedSameAmount === undefined
+        ? {}
+        : { recorded_same_amount: recordedSameAmount }),
     });
     renderInbox();
     await screen.findAllByText("ROW YELLOW");
@@ -3874,6 +3878,50 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       ).toBe(COUNT_LINE("3"));
       fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
       expect(within(opened()).queryByTestId("cc-cut-paid")).toBeNull();
+    });
+
+    it("recorded_same_amount 4 on a cut list: the exact count, never 'At least'", async () => {
+      await mountPaid([less(1)], [...same(4), ...other(16)], true, 4);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("4"));
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed.",
+      );
+    });
+
+    it("recorded_same_amount 1 on a cut list: 'One invoice', never 'At least one'", async () => {
+      await mountPaid([less(1)], [...same(1), ...other(19)], true, 1);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(
+        "No open invoice has this amount. One invoice already marked paid has it:",
+      );
+    });
+
+    it("recorded_same_amount 23 with 20 listed: the count is 23 and the cut note says the rest", async () => {
+      await mountPaid([less(1)], same(20), true, 23);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("23"));
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed.",
+      );
+    });
+
+    it("recorded_same_amount below the listed count never shrinks the line", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(17)], true, 0);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("3"));
+    });
+
+    it("recorded_same_amount absent keeps 'At least' on a cut list", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(17)], true);
+      expect(
+        within(opened()).getByTestId("cc-no-same-amount").textContent,
+      ).toBe(COUNT_LINE("At least 3"));
     });
   });
 

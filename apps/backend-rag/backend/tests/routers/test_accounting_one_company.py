@@ -645,13 +645,16 @@ def _exact_unnamed(invoice_id: int = 900, **over) -> dict:
     return {**_inv(invoice_id, DEFAULT, STRANGER), "generated_at": OUT_OF_WINDOW, **over}
 
 
-def test_the_exact_paid_invoice_beyond_twenty_fx_ones_is_listed_and_the_cut_is_said(
+def test_the_exact_paid_invoice_beyond_twenty_fx_ones_is_cut_now_that_the_band_counts(
     mock_db_pool,
 ) -> None:
+    # The FX band counts as the amount, so the 21 FX paid invoices are the first tier themselves
+    # and the unnamed out-of-window exact one ranks last of the 22: the cut takes it.
     body = _paid_panel(mock_db_pool, [*(_fx(n) for n in range(21)), _exact_unnamed()])
     ids = _ids(body["recorded_candidates"])
-    assert len(ids) == 20 and ids[0] == 900  # the counted invoice leads the first tier
+    assert len(ids) == 20 and ids == [100 + n for n in range(20)]
     assert body["recorded_cut"] is True
+    assert body["recorded_same_amount"] == 22
 
 
 def test_the_exact_paid_invoice_beyond_twenty_partial_ones_is_listed(mock_db_pool) -> None:
@@ -671,15 +674,15 @@ def test_the_net_of_pph23_paid_invoice_beyond_twenty_partial_ones_is_listed(mock
     assert body["recorded_cut"] is True
 
 
-def test_twenty_or_fewer_paid_candidates_all_show_with_the_counted_one_first(mock_db_pool) -> None:
-    # Ranked order on main: the named FX ones first, the unnamed out-of-window exact one last.
-    # The first tier puts the exact one at the head; 20 candidates are all there, none cut.
+def test_twenty_or_fewer_paid_candidates_all_show_in_their_rank_order(mock_db_pool) -> None:
+    # Nineteen FX and the unnamed out-of-window exact one are all of the amount now: a single
+    # tier, main's rank order (the named FX ones first), 20 candidates all there, none cut.
     pool = [*(_fx(n) for n in range(19)), _exact_unnamed()]
     body = _paid_panel(mock_db_pool, pool)
     ids = _ids(body["recorded_candidates"])
-    assert sorted(ids) == sorted(i["invoice_id"] for i in pool)
-    assert ids[0] == 900 and ids[1:] == [100 + n for n in range(19)]
+    assert ids == [*(100 + n for n in range(19)), 900]
     assert body["recorded_cut"] is False
+    assert body["recorded_same_amount"] == 20
 
 
 def test_where_the_counted_paid_invoices_already_lead_the_list_is_main_s_rank_order(
@@ -718,13 +721,14 @@ def test_exactly_twenty_paid_candidates_are_not_a_cut(mock_db_pool) -> None:
     assert len(body["recorded_candidates"]) == 20 and body["recorded_cut"] is False
 
 
-def test_a_cut_paid_list_keeps_both_tiers_in_rank_order(mock_db_pool) -> None:
-    # 21 FX-band paid invoices (second tier, equal scores: input order is the rank order) and two
-    # unnamed exact ones (the first tier). The list is the two exact ones, then the first 18 FX.
+def test_a_cut_paid_list_of_the_amount_keeps_the_rank_order(mock_db_pool) -> None:
+    # The FX band counts as the amount, so the 23 of the amount (21 FX, 2 exact unnamed) are a
+    # single tier: the list is the ranking's first 20, the cut is said and the count is exact.
     pool = [*(_fx(n) for n in range(21)), _exact_unnamed(), _exact_unnamed(902)]
     body = _paid_panel(mock_db_pool, pool)
-    assert _ids(body["recorded_candidates"]) == [900, 902, *range(100, 118)]
+    assert _ids(body["recorded_candidates"]) == [100 + n for n in range(20)]
     assert body["recorded_cut"] is True
+    assert body["recorded_same_amount"] == 23
 
 
 def test_a_cut_paid_list_asks_link_outcome_for_the_twenty_shown_with_the_remainder(
@@ -748,13 +752,21 @@ def test_a_cut_paid_list_asks_link_outcome_for_the_twenty_shown_with_the_remaind
     assert {call.kwargs["transfer_idr"] for call in outcome.await_args_list} == {3_000_000}
 
 
-def test_the_lights_paid_count_equals_the_first_tier_of_the_panel_list(mock_db_pool) -> None:
+def test_the_lights_paid_count_skips_the_fx_band_the_panels_first_tier_counts(
+    mock_db_pool,
+) -> None:
     pool = [*(_fx(n) for n in range(21)), _exact_unnamed(), _exact_unnamed(902)]
     body = _paid_panel(mock_db_pool, pool)
+    # The panel's first tier counts the FX band too: every shown candidate is of the amount and
+    # recorded_same_amount is the tier's count over the whole ranking. The light's recorded
+    # count stays exact/net only (fx=False), so it is 2.
     first_tier = [
         c
         for c in body["recorded_candidates"]
-        if "exact amount match" in c["reasons"] or any("net of PPh23" in r for r in c["reasons"])
+        if any(
+            r.startswith(("exact amount match", "matches amount net of PPh23", "FX difference"))
+            for r in c["reasons"]
+        )
     ]
     _pool, conn = mock_db_pool
     conn.fetch = AsyncMock(side_effect=[[_txn(_account(DEFAULT))], [], pool, []])
@@ -763,8 +775,10 @@ def test_the_lights_paid_count_equals_the_first_tier_of_the_panel_list(mock_db_p
     ):
         inbox = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
     (row,) = inbox
-    assert row["recorded_candidates"] == len(first_tier) == 2
-    assert _ids(body["recorded_candidates"])[:2] == [900, 902]
+    assert row["recorded_candidates"] == 2
+    assert len(first_tier) == 20
+    assert body["recorded_same_amount"] == 23
+    assert _ids(body["recorded_candidates"])[:2] == [100, 101]
 
 
 def test_invoices_the_ranking_drops_are_not_a_cut(mock_db_pool) -> None:
@@ -790,3 +804,53 @@ def test_a_partly_applied_transfer_selects_on_its_remainder(mock_db_pool) -> Non
     assert body["transfer_amount_idr"] == 3_000_000
     assert len(ids) == 20 and ids[0] == 950 and 951 not in ids[:1]
     assert body["recorded_cut"] is True
+
+
+def test_a_paid_fx_band_invoice_of_the_amount_leads_tier_1_on_a_cut_list(mock_db_pool) -> None:
+    # Twenty other-amount paid invoices rank above it, but the first tier is exact, net or FX
+    # band: it leads the list all the same, and the count says it is the only one of the amount.
+    fx_of_amount = {
+        **_inv(900, DEFAULT, STRANGER),
+        "amount_idr": 4_020_000,
+        "generated_at": OUT_OF_WINDOW,
+    }
+    body = _paid_panel(mock_db_pool, [*_better_paid(20), fx_of_amount])
+    shown = body["recorded_candidates"]
+    assert len(shown) == 20 and shown[0]["invoice_id"] == 900
+    assert shown[0]["reasons"][0].startswith("FX difference")
+    assert body["recorded_cut"] is True
+    assert body["recorded_same_amount"] == 1
+
+
+def test_recorded_same_amount_counts_exact_net_and_fx_band_paid_invoices(mock_db_pool) -> None:
+    # 25 other-amount paid invoices fill the ranking (cut true), and the count is exactly the
+    # three of the amount: an exact, a net of PPh23 and an FX-band one, in rank order first.
+    others = [{**_inv(200 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(25)]
+    exact = _exact_unnamed(900)
+    net = _exact_unnamed(901, amount_idr=4_081_633, pph_expected_idr=81_633)
+    fx = _exact_unnamed(902, amount_idr=4_020_000)
+    body = _paid_panel(mock_db_pool, [*others, exact, net, fx])
+    ids = _ids(body["recorded_candidates"])
+    assert len(ids) == 20 and ids[:3] == [900, 901, 902]
+    assert body["recorded_cut"] is True
+    assert body["recorded_same_amount"] == 3
+
+
+def test_twenty_three_paid_of_the_amount_count_23_and_twenty_are_listed(mock_db_pool) -> None:
+    # All 23 of the amount: the count is 23, the list holds the 20 likeliest, all of the amount.
+    pool = [_exact_unnamed(900 + n) for n in range(23)]
+    body = _paid_panel(mock_db_pool, pool)
+    ids = _ids(body["recorded_candidates"])
+    assert len(ids) == 20 and ids == [900 + n for n in range(20)]
+    assert body["recorded_cut"] is True
+    assert body["recorded_same_amount"] == 23
+
+
+def test_no_paid_invoice_of_the_amount_counts_zero(mock_db_pool) -> None:
+    body = _paid_panel(
+        mock_db_pool,
+        [{**_inv(100 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(3)],
+    )
+    assert body["recorded_same_amount"] == 0
+    assert body["recorded_cut"] is False
+    assert len(body["recorded_candidates"]) == 3

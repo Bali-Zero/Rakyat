@@ -377,8 +377,18 @@ function TableGroups({
   const paidUntold =
     paidFirst && !paidOfAmount.some((c) => tiesToClient(c.reasons));
   // A paid list the server cut (or, from an older backend, one that arrived full) may hold more
-  // of the amount than it shows.
-  const paidAtLeast = paidWasCut;
+  // of the amount than it shows — unless the backend counted them: recorded_same_amount is the
+  // count over the WHOLE ranking, before the cut, so the line says it exactly, never "At least".
+  const paidSame = candidates.recorded_same_amount;
+  const paidCounted = typeof paidSame === "number";
+  const paidAtLeast = paidWasCut && !paidCounted;
+  // What the line counts: the server's exact count when it came (never below the rows listed,
+  // whatever an older or disagreeing backend sends), else the rows the list holds. A count
+  // above the rows listed means more than twenty have the amount; the cut note says the rest.
+  const paidCount =
+    typeof paidSame === "number"
+      ? Math.max(paidSame, paidOfAmount.length)
+      : paidOfAmount.length;
   const searchOthers = (
     testId: string,
     label = "Search by name for the others.",
@@ -493,9 +503,9 @@ function TableGroups({
             ) : (
               "No open invoice has this amount."
             )}{" "}
-            {paidOfAmount.length === 1
+            {paidCount === 1
               ? `${paidAtLeast ? "At least one" : "One"} invoice already marked paid has it:`
-              : `${paidAtLeast ? "At least " : ""}${paidOfAmount.length} invoices already marked paid have it:`}
+              : `${paidAtLeast ? "At least " : ""}${paidCount} invoices already marked paid have it:`}
           </p>
           {paidTop}
         </>
