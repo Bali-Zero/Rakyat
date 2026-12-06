@@ -27,7 +27,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import RedirectResponse, Response
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
@@ -1968,6 +1968,123 @@ async def update_client(
 
             await invalidate_cache("zantara:crm_clients_stats:*")
             return ClientResponse(**dict(row))
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise handle_database_error(e) from e
+
+
+class ClientInternalNoteAppend(BaseModel):
+    """Atomic, idempotent append-only internal note payload for clients.notes."""
+
+    line: str = Field(..., min_length=1, max_length=2000)
+    dedup_marker: str = Field(..., min_length=8, max_length=160)
+
+    @field_validator("line", "dedup_marker")
+    @classmethod
+    def _validate_single_line(cls, value: str) -> str:
+        if "\n" in value or "\r" in value or "\x00" in value:
+            raise ValueError("Must be a single line without newlines or NUL bytes")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Must be non-empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _ensure_marker_in_line(self) -> "ClientInternalNoteAppend":
+        if self.dedup_marker not in self.line:
+            raise ValueError("dedup_marker must appear verbatim inside line")
+        return self
+
+
+class ClientInternalNoteAppendResponse(BaseModel):
+    """Result of an atomic append to clients.notes."""
+
+    client_id: int
+    appended: bool
+    deduped: bool
+    client_assigned_to: str | None = None
+    tax_consultant: str | None = None
+
+
+@router.post("/{client_id}/internal-notes", response_model=ClientInternalNoteAppendResponse)
+async def append_client_internal_note(
+    payload: ClientInternalNoteAppend = Body(...),
+    client_id: int = Path(..., gt=0, description="Client ID"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(get_current_user),
+) -> ClientInternalNoteAppendResponse:
+    """Atomically and idempotently append one internal note line to ``clients.notes``.
+
+    Acquires a ``FOR UPDATE`` row lock on ``clients.id`` inside a transaction so
+    concurrent writers (enrichment, staff edits, retries) can never clobber each
+    other or duplicate a marker. Never triggers client portal notifications and
+    never bumps ``clients.last_interaction_date``.
+    """
+    user_email = (current_user.get("email") or "").lower()
+    try:
+        async with db_pool.acquire() as conn:
+            await verify_client_access(
+                client_id, current_user, conn, allow_assigned=True, write=True
+            )
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """
+                    SELECT id, notes, assigned_to, tax_consultant
+                    FROM clients
+                    WHERE id = $1 AND deleted_at IS NULL
+                    FOR UPDATE
+                    """,
+                    client_id,
+                )
+                if not row:
+                    raise HTTPException(status_code=404, detail="Client not found")
+
+                existing_notes = row["notes"] or ""
+                if payload.dedup_marker in existing_notes:
+                    return ClientInternalNoteAppendResponse(
+                        client_id=client_id,
+                        appended=False,
+                        deduped=True,
+                        client_assigned_to=row["assigned_to"],
+                        tax_consultant=row["tax_consultant"],
+                    )
+
+                await conn.execute(
+                    """
+                    UPDATE clients
+                    SET notes = CASE
+                            WHEN NULLIF(BTRIM(COALESCE(notes, '')), '') IS NULL THEN $2
+                            ELSE RTRIM(notes) || E'\n' || $2
+                        END,
+                        updated_at = NOW()
+                    WHERE id = $1 AND deleted_at IS NULL
+                    """,
+                    client_id,
+                    payload.line,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+                    VALUES ($1, $2, $3, $4, $5)
+                    """,
+                    "client",
+                    client_id,
+                    "internal_note_appended",
+                    user_email,
+                    "Appended internal note",
+                )
+
+            await invalidate_cache("zantara:crm_clients_stats:*")
+            log_success(logger, "Appended client internal note", client_id=client_id)
+            return ClientInternalNoteAppendResponse(
+                client_id=client_id,
+                appended=True,
+                deduped=False,
+                client_assigned_to=row["assigned_to"],
+                tax_consultant=row["tax_consultant"],
+            )
 
     except HTTPException:
         raise
