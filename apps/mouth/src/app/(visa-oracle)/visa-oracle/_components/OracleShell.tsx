@@ -1274,6 +1274,7 @@ function OracleShellRuntime({
                       context="ASSESSMENT"
                       state={outcome.state as VisaOracleTelemetryState}
                       assessmentReference={outcomeAssessmentReference}
+                      facts={state.facts}
                     />
                     <div className="oracle-no-print oracle-atlas-actions">
                       {outcome.state === "TEMPORARILY_UNAVAILABLE" &&
