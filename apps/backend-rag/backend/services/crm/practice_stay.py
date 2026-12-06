@@ -144,6 +144,35 @@ async def record_entry(pool: Any, practice_id: int, user: dict, entry: date) -> 
         return {"stay": await stay_of(conn, practice_id)}
 
 
+async def propose_entry(
+    pool: Any, practice_id: int, written_by: str, entry: date
+) -> dict[str, Any]:
+    """The client proposes the entry day; a later proposal replaces an earlier one, and a day staff
+    confirmed is never touched. The caller has checked that the practice is the client's."""
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.fetchrow("SELECT id FROM practices WHERE id = $1 FOR UPDATE", practice_id)
+        row = await conn.fetchrow(CLOCK_SQL, practice_id)
+        if row is None or not has_clock(row):
+            raise HTTPException(409, "The clock starts after Final delivery")
+        if row["entry_source"] == "confirmed":
+            raise HTTPException(409, "The entry day is already confirmed")
+        _entry_in_bounds(row, entry)
+        written = await conn.fetchval(
+            """INSERT INTO practice_stay_dates (practice_id, entry_date, entry_source, written_by)
+               VALUES ($1, $2, 'proposed', $3)
+               ON CONFLICT (practice_id) DO UPDATE SET entry_date = EXCLUDED.entry_date,
+                   written_by = EXCLUDED.written_by, written_at = now()
+               WHERE practice_stay_dates.entry_source = 'proposed'
+               RETURNING practice_id""",
+            practice_id,
+            entry,
+            written_by,
+        )
+        if written is None:
+            raise HTTPException(409, "The entry day is already confirmed")
+        return {"stay": await stay_of(conn, practice_id)}
+
+
 async def confirm_entry(pool: Any, practice_id: int, user: dict) -> dict[str, Any]:
     """A proposed entry day becomes confirmed."""
     async with pool.acquire() as conn, conn.transaction():

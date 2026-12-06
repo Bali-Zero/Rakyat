@@ -25,13 +25,14 @@ from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
 from backend.services.crm.practice_state_machine import normalize_state
-from backend.services.crm.practice_stay import stay_of
+from backend.services.crm.practice_stay import propose_entry, stay_of
 
 logger = get_logger(__name__)
 
@@ -428,6 +429,37 @@ async def list_matters(
         ) from exc
 
     return {"matters": matters}
+
+
+class EntryDayBody(BaseModel):
+    entry_date: date
+
+
+@router.post("/{matter_id}/entry-day")
+async def propose_entry_day(
+    matter_id: int,
+    body: EntryDayBody,
+    client: dict = Depends(get_current_client),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The client tells us the entry day in Indonesia; staff confirm it. Only a practice the
+    detail route would return for this client takes it (a family member's included); view-as is
+    refused by the client dependency."""
+    client_id = client["client_id"]
+    try:
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(MATTER_SQL, matter_id, client_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Matter not found")
+        written = await propose_entry(pool, matter_id, f"client:{client_id}", body.entry_date)
+    except HTTPException:
+        raise
+    except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+        logger.error("entry day proposal failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503, detail="The entry day could not be saved, please try again"
+        ) from exc
+    return {"stay": _client_stay(written["stay"])}
 
 
 @router.get("/{matter_id}")
