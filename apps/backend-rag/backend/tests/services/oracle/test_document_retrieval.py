@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -143,3 +144,35 @@ def test_download_pdf_from_drive_returns_none_when_no_match(monkeypatch) -> None
 
     assert DocumentRetrievalService().download_pdf_from_drive("unknown.pdf") is None
     assert len(drive.files_resource.queries) == 4
+
+
+@pytest.mark.parametrize(
+    ("drive_name", "written"),
+    [
+        ("plain.pdf", "/tmp/plain.pdf"),
+        ("../../etc/cron.d/x.pdf", "/tmp/x.pdf"),
+        ("sub/dir/name.pdf", "/tmp/name.pdf"),
+        ("/abs/path.pdf", "/tmp/path.pdf"),
+        ("..", "/tmp/document.pdf"),
+        (".", "/tmp/document.pdf"),
+        ("dir/", "/tmp/document.pdf"),
+    ],
+)
+def test_the_drive_file_name_cannot_write_outside_tmp(monkeypatch, drive_name, written) -> None:
+    """The temp path is /tmp plus the Drive file's own name: a name that
+    spells a path or a parent directory is not followed."""
+    drive = FakeDriveService(
+        [{"id": "drive-file-1", "name": drive_name, "size": "8", "createdTime": "now"}],
+    )
+    monkeypatch.setattr(retrieval_module, "google_services", SimpleNamespace(drive_service=drive))
+    monkeypatch.setattr(retrieval_module, "MediaIoBaseDownload", FakeDownloader)
+    opened: list[str] = []
+
+    def _open(path: str, mode: str = "r", *args: Any, **kwargs: Any) -> io.BytesIO:
+        opened.append(path)
+        return io.BytesIO()
+
+    monkeypatch.setattr(retrieval_module, "open", _open, raising=False)
+
+    assert DocumentRetrievalService().download_pdf_from_drive("report.pdf") == written
+    assert opened == [written]

@@ -77,7 +77,12 @@ class DocumentRetrievalService:
                         _status, done = downloader.next_chunk()
 
                     file_stream.seek(0)
-                    temp_path = f"/tmp/{found_file['name']}"
+                    # The Drive file's own name, never the path it may spell:
+                    # a name such as "../x.pdf" cannot write outside /tmp.
+                    safe_name = os.path.basename(found_file["name"])
+                    if safe_name in ("", ".", ".."):
+                        safe_name = "document.pdf"
+                    temp_path = f"/tmp/{safe_name}"
 
                     with open(temp_path, "wb") as temp_file:
                         temp_file.write(file_stream.read())
