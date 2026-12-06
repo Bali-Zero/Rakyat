@@ -15,9 +15,12 @@ Design:
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import re
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any
 
 import asyncpg
@@ -90,6 +93,14 @@ _PING_TIMEOUT_S = 5
 _CLOSE_TIMEOUT_S = 3  # seconds a graceful close may take on stop() before the socket is dropped
 
 
+@dataclass
+class _PracticeTurn:
+    """The queue of one practice's notifications: its lock and how many hold or wait for it."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    holders: int = 0
+
+
 class PracticeStatusListener:
     """
     Manages a persistent asyncpg LISTEN connection and dispatches
@@ -103,6 +114,7 @@ class PracticeStatusListener:
         self._running = False
         self._task: asyncio.Task | None = None
         self._handler_tasks: set[asyncio.Task] = set()
+        self._practice_turns: dict[Any, _PracticeTurn] = {}
         self._process_svc = ProcessAutomationService(db_pool)
 
     # ── Public lifecycle ──────────────────────────────────────────────────
@@ -217,13 +229,38 @@ class PracticeStatusListener:
         task.add_done_callback(self._handler_tasks.discard)
 
     async def _handle_notification(self, payload: str) -> None:
-        """Parse payload and dispatch to the right handler."""
+        """Parse payload and dispatch to the right handler.
+
+        A practice's notifications are handled one at a time, in the order Postgres delivered
+        them: the start a link answered Yes makes reads whether the payment emails already went
+        out (owner 2026-12-06), so an earlier change's emails are on record before it reads.
+        """
         try:
             data: dict[str, Any] = json.loads(payload)
         except json.JSONDecodeError:
             logger.warning(f"practice_changed: invalid JSON payload: {payload!r}")
             return
 
+        async with self._practice_turn(data.get("practice_id")):
+            await self._dispatch(data, payload)
+
+    @contextlib.asynccontextmanager
+    async def _practice_turn(self, practice_id: Any) -> AsyncIterator[None]:
+        """Wait for the notifications of this practice delivered before this one (FIFO)."""
+        turn = self._practice_turns.get(practice_id)
+        if turn is None:
+            turn = self._practice_turns[practice_id] = _PracticeTurn()
+        turn.holders += 1
+        try:
+            async with turn.lock:
+                yield
+        finally:
+            turn.holders -= 1
+            if turn.holders == 0:
+                del self._practice_turns[practice_id]
+
+    async def _dispatch(self, data: dict[str, Any], payload: str) -> None:
+        """Run the handlers one notification asks for, in its practice's turn."""
         practice_id: int = data.get("practice_id")
         old_status: str | None = data.get("old_status")
         new_status: str | None = data.get("new_status")
@@ -313,7 +350,9 @@ class PracticeStatusListener:
             return True
 
     async def _linked_with_emails(self, practice_id: int, payload: str) -> bool:
-        """True when a link the accountant answered Yes made this start (LINK_EMAILS_NOTE).
+        """True when a link the accountant answered Yes made this start (LINK_EMAILS_NOTE) and no
+        payment email went out for the case since (the earlier changes of the practice were
+        handled before this one, their emails on record).
 
         The payload is read again with its numbers as text, as _recorded_without_notifications
         reads it. If the answer cannot be read, nothing is sent: the emails can be sent by hand,

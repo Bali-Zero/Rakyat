@@ -6,6 +6,7 @@ statement as the payment. The listener receives ONE change carrying both: it is 
 whose start emails the automation skips for a paid case.
 """
 
+import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
@@ -196,3 +197,46 @@ async def test_only_the_start_of_a_paid_waiting_case_asks_about_a_link(listener,
     ):
         await listener._handle_notification(_start_by_link(**over))
     asked.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_practice_waits_only_for_its_own_earlier_changes(listener):
+    """One practice's notifications run one at a time, in delivery order; another practice's
+    run beside them; nothing is kept once a practice's queue is empty."""
+    gate = asyncio.Event()
+    order: list[tuple[str, int]] = []
+
+    async def payment(practice_id, _data):
+        order.append(("start", practice_id))
+        if practice_id == 7 and not gate.is_set():
+            await gate.wait()
+        order.append(("end", practice_id))
+
+    listener._on_payment_received = AsyncMock(side_effect=payment)
+    listener._on_status_changed = AsyncMock()
+
+    def paid(practice_id: int) -> str:
+        return json.dumps(
+            {
+                "practice_id": practice_id,
+                "old_status": "on_process",
+                "new_status": "on_process",
+                "old_payment": "unpaid",
+                "new_payment": "paid",
+                "ts": "1782345600.123456",
+            }
+        )
+
+    with patch(
+        "backend.services.crm.practice_status_listener.recorded_without_notifications",
+        AsyncMock(return_value=False),
+    ):
+        first = asyncio.create_task(listener._handle_notification(paid(7)))
+        second = asyncio.create_task(listener._handle_notification(paid(7)))
+        other = asyncio.create_task(listener._handle_notification(paid(8)))
+        await asyncio.sleep(0.05)
+        assert order == [("start", 7), ("start", 8), ("end", 8)]
+        gate.set()
+        await asyncio.gather(first, second, other)
+    assert order[3:] == [("end", 7), ("start", 7), ("end", 7)]
+    assert listener._practice_turns == {}

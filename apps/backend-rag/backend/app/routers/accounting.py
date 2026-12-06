@@ -688,8 +688,9 @@ async def match_candidates(
                 # screen words a refusal with it.
                 item["link_attached_idr"] = int(outcome.attached_idr + outcome.cash_idr)
                 # The panel asks the 'payment received' question before this link (link_recorded
-                # refuses it unanswered).
-                item["link_asks_emails"] = await link_asks_emails(
+                # refuses it unanswered). A transfer with confirmations is never linked
+                # (_refuse_if_applied), so it is never asked about.
+                item["link_asks_emails"] = not tx.get("applied_idr") and await link_asks_emails(
                     conn,
                     practice_id=c.practice_id,
                     invoice_id=c.invoice_id,

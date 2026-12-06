@@ -657,6 +657,44 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
     assert "<> 'paid'" in sqls[0] and "= 'paid'" in sqls[1] and "<> 'paid'" not in sqls[1]
 
 
+def test_a_transfer_with_confirmations_is_never_asked_about(mock_db_pool, monkeypatch) -> None:
+    """link_recorded refuses a transfer with confirmations before anything else, so the panel
+    asks no 'payment received' question for it, whatever its remainder would do."""
+
+    async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
+        assert transfer_idr == 4_000_000  # the remainder
+        return SimpleNamespace(
+            allowed=True,
+            fx_idr=None,
+            excess_idr=None,
+            attached_idr=Decimal(0),
+            cash_idr=Decimal(0),
+        )
+
+    asks = AsyncMock(return_value=True)
+    monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
+    monkeypatch.setattr("backend.app.routers.accounting.link_asks_emails", asks)
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "id": 3,
+            "txn_date": date(2026, 6, 25),
+            "amount_idr": 4_500_000,
+            "applied_idr": 500_000,
+            "direction": "credit",
+            "reconciled_status": "unmatched",
+            "account_number": DEFAULT_ACCOUNT,
+            "description": "TRF Contoh Klien",
+        }
+    )
+    conn.fetch = AsyncMock(side_effect=[[], [_inv(21, "Contoh Klien")], []])
+    resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    [paid] = resp.json()["recorded_candidates"]
+    assert (paid["link_allowed"], paid["link_asks_emails"]) == (True, False)
+    asks.assert_not_awaited()
+
+
 def test_match_candidates_recorded_list_is_empty_when_nothing_is_recorded(mock_db_pool) -> None:
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(

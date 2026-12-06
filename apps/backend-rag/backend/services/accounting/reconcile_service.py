@@ -629,22 +629,25 @@ async def linked_with_emails(
     pool: asyncpg.Pool, practice_id: int, change_ts: str | int | None
 ) -> bool:
     """Whether the practice change stamped `change_ts` is the start of a waiting case made by a link
-    the accountant answered Yes (LINK_EMAILS_NOTE): its payment did not move, so the listener sends
-    the 'payment received' emails on the start.
+    the accountant answered Yes (LINK_EMAILS_NOTE), and the case is still not told of its payment:
+    its payment did not move, so the listener sends the 'payment received' emails on the start.
 
     link_recorded writes its log row and the start in one transaction, so both carry the instant
-    recorded_without_notifications reads. No stamp: an ordinary change.
+    recorded_without_notifications reads. Not told is read again here, when the listener sends:
+    a payment recorded by hand just before the link may have had its emails sent since the link
+    read it (the listener handles a practice's changes one at a time, in order). No stamp: an
+    ordinary change.
     """
     if change_ts is None:
         return False
     return bool(
         await pool.fetchval(
-            """
+            f"""
             SELECT EXISTS (
                 SELECT 1 FROM reconciliation_log
                 WHERE practice_id = $1 AND note = $2
                   AND extract(epoch FROM confirmed_at) = $3::numeric
-            )
+            ) AND NOT ({_PAYMENT_EMAILED_SQL})
             """,
             practice_id,
             LINK_EMAILS_NOTE,

@@ -239,3 +239,58 @@ async def test_the_stamp_names_the_link_that_asked_for_the_emails() -> None:
         assert await linked_with_emails(db.pool, pid, off) is False
         assert await linked_with_emails(db.pool, pid, None) is False
         assert await linked_with_emails(db.pool, pid + 1, stamp) is False
+
+
+@pytest.mark.asyncio
+async def test_a_case_told_of_its_payment_after_the_link_gets_no_second_email() -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=True)
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        await _emailed(db, pid, "sending", "payment_team")
+
+        stamp = json.loads(payload, parse_float=str)["ts"]
+        assert await linked_with_emails(db.pool, pid, stamp) is False
+        listener = _listener(db.pool)
+        await listener._handle_notification(payload)
+        listener._on_payment_received.assert_not_awaited()
+        listener._on_status_changed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_payment_by_hand_and_a_yes_link_in_flight_together_send_the_emails_once() -> None:
+    """The first instance's replay (PR #1652, round 1): the emails of a payment recorded by hand
+    are still being sent, their audit row not written, when the link reads 'not told' and the
+    accountant answers Yes. The listener handles the practice's two changes in order, so the
+    link's start reads the first change's emails and sends none."""
+    async with _Db() as db:
+        pid, iid, txid = await db.seed(1)
+        await db.conn.execute(
+            "UPDATE practices SET payment_status = 'paid', paid_amount = 1500000 WHERE id = $1", pid
+        )
+        by_hand = await asyncio.wait_for(db.notes.get(), timeout=10)
+        await _link(db, pid, iid, txid, send_emails=True)
+        linked = await asyncio.wait_for(db.notes.get(), timeout=10)
+
+        gate = asyncio.Event()
+        sends: list[int] = []
+
+        async def send(practice_id: int, _data: dict) -> None:
+            sends.append(practice_id)
+            await gate.wait()  # the send is under way, its audit row not written yet
+            await db.pool.execute(
+                "INSERT INTO email_send_log (email_type, practice_id, to_email, status)"
+                " VALUES ('payment_client', $1, 'someone@example.test', 'sending')",
+                practice_id,
+            )
+
+        listener = _listener(db.pool)
+        listener._on_payment_received = send
+        listener._on_notification(None, 0, "practice_changed", by_hand)
+        listener._on_notification(None, 0, "practice_changed", linked)
+        await asyncio.sleep(0.3)
+        assert sends == [pid]
+        gate.set()
+        await asyncio.gather(*list(listener._handler_tasks))
+        assert sends == [pid]
+        listener._on_status_changed.assert_awaited_once()
