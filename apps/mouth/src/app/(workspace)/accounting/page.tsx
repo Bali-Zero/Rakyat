@@ -76,13 +76,13 @@ function BackToCentre({ onClick }: { onClick: () => void }) {
 function SummaryCards({ summary }: { summary: CashbookSummary | null }) {
   const cards = [
     {
-      label: "Income (in)",
+      label: "Received",
       value: summary?.income_idr ?? 0,
       icon: ArrowDownToLine,
       tone: "text-[var(--state-success)]",
     },
     {
-      label: "Outgoing (out)",
+      label: "Paid out",
       value: summary?.outgoing_idr ?? 0,
       icon: ArrowUpFromLine,
       tone: "text-[var(--state-danger)]",
@@ -169,7 +169,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
                 {r.type === "cashout_worksheet" && (
                   <span
                     className="mr-1.5 inline-block rounded bg-[color-mix(in_srgb,var(--state-warning)_15%,transparent)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--state-warning)]"
-                    title="Imported from Asya's worksheet PDF — pending bank reconciliation, excluded from the totals above"
+                    title="Imported from Asya's worksheet PDF — not yet matched to the bank, so not in the totals above"
                   >
                     Worksheet
                   </span>
@@ -373,7 +373,7 @@ function AccountingWorkspace({
             <div className="flex items-center gap-2">
               <Wallet className="h-6 w-6 text-[var(--bz-accent)]" />
               <h1 className="text-2xl font-semibold tracking-tight">
-                Accounting
+                Cash book
               </h1>
             </div>
             <Button className="max-sm:min-h-11" variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
@@ -431,8 +431,8 @@ function AccountingWorkspace({
             return (
               <p className="-mt-3 text-xs text-[var(--state-warning)]">
                 {ws.n} worksheet draft(s) (<Money value={ws.total_idr} />)
-                imported from Asya&apos;s PDF — excluded from the totals above,
-                pending bank reconciliation.
+                imported from Asya&apos;s PDF — not yet matched to the bank, so
+                not in the totals above.
               </p>
             );
           })()}
