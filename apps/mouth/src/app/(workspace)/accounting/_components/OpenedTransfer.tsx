@@ -255,6 +255,15 @@ const LIST_LIMIT = 20;
 
 const CUT_NOTE = "mt-2 text-xs text-[var(--cc-tx-2)]";
 
+// A link-styled button that takes her to the search field.
+const SEARCH_LINK =
+  "py-1 text-left font-semibold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+
+// The lists hold the receiving company's invoices; the search finds every company's, and an
+// invoice of another company is confirmed there with the accountant's word.
+const SEARCH_EVERY_COMPANY =
+  "Search by name: it also finds the other companies' invoices.";
+
 /** A text button whose label wraps on a narrow phone instead of running off the screen. */
 export const MORE_LINK =
   "mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
@@ -290,9 +299,13 @@ function TableGroups({
   live,
   onSearch,
   answer,
+  receiver,
 }: {
   /** What the pick asks before Confirm, shown under the picked row. */
   answer?: ReactNode;
+  /** The company whose account received the transfer, whose invoices the lists hold; absent
+   *  for an account no company of the registry owns, whose lists hold none. */
+  receiver?: string;
   item: ReconciliationInboxItem;
   situation: Situation;
   candidates: MatchCandidatesResponse;
@@ -359,20 +372,23 @@ function TableGroups({
     paidFirst && !paidOfAmount.some((c) => tiesToClient(c.reasons));
   // A paid list that arrived full may hold more of the amount than it shows.
   const paidAtLeast = recorded.length === LIST_LIMIT;
-  const searchOthers = (testId: string) =>
+  const searchOthers = (
+    testId: string,
+    label = "Search by name for the others.",
+  ) =>
     onSearch ? (
       <button
         type="button"
         data-testid={testId}
-        className="py-1 text-left font-semibold text-[var(--cc-tx)] underline decoration-1 underline-offset-4"
+        className={SEARCH_LINK}
         onClick={() => {
           if (live()) onSearch();
         }}
       >
-        Search by name for the others.
+        {label}
       </button>
     ) : (
-      "Search by name for the others."
+      label
     );
   const shared = {
     item,
@@ -450,6 +466,8 @@ function TableGroups({
                 None of the 20 likeliest open invoices has this amount.{" "}
                 {searchOthers("cc-no-same-search")}
               </>
+            ) : receiver ? (
+              `No open invoice of ${receiver} has this amount.`
             ) : (
               "No open invoice has this amount."
             )}{" "}
@@ -493,7 +511,14 @@ function TableGroups({
         </p>
       ) : (
         <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
-          No open invoice fits this amount.
+          {receiver ? (
+            <>
+              No open invoice of {receiver} fits this amount.{" "}
+              {searchOthers("cc-no-same-search", SEARCH_EVERY_COMPANY)}
+            </>
+          ) : (
+            "No open invoice fits this amount."
+          )}
         </p>
       )}
       {different.length > 0 && (
@@ -698,6 +723,13 @@ export function OpenedTransfer({
     typeof item.payer_name === "string" ? item.payer_name.trim() : "";
   const memo = item.description?.trim() ? item.description : "";
   const unassigned = item.company_key === null || item.company_key === "other";
+  // Only a company of the registry has invoices on the lists: an account it does not hold (no key,
+  // "other", or "account:<digits>") gets none, and the search finds none for it either.
+  const owned =
+    item.company_key !== null &&
+    item.company_key !== "other" &&
+    !item.company_key.startsWith("account:");
+  const receiver = owned ? company?.company_name || undefined : undefined;
   const metadata = [
     ccDayDate(item.txn_date),
     company?.bank_name,
@@ -1026,7 +1058,25 @@ export function OpenedTransfer({
               </button>
             </>
           ) : nothing ? (
-            <p className="text-sm">No open invoice fits this amount.</p>
+            <p data-testid="cc-nothing" className="text-sm">
+              {receiver ? (
+                <>
+                  No open invoice of {receiver} fits this amount.{" "}
+                  <button
+                    type="button"
+                    data-testid="cc-nothing-search"
+                    className={SEARCH_LINK}
+                    onClick={() => {
+                      if (live()) focusSearch();
+                    }}
+                  >
+                    {SEARCH_EVERY_COMPANY}
+                  </button>
+                </>
+              ) : (
+                "No open invoice fits this amount."
+              )}
+            </p>
           ) : searching ? (
             <div className="space-y-2">
               <h4 className="text-xs font-semibold">Search results</h4>
@@ -1078,6 +1128,7 @@ export function OpenedTransfer({
                 key={stateKey}
                 candidates={candidates}
                 live={live}
+                receiver={receiver}
                 onSearch={
                   sure
                     ? undefined
