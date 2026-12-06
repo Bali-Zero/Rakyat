@@ -464,13 +464,21 @@ describe("OutgoingsView", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("says it is loading the payments while the list is on its way", async () => {
+    api.getOutgoings.mockReturnValue(new Promise(() => {}) as never);
+    render(<OutgoingsView />);
+    expect(await screen.findByText("Loading payments…")).toBeInTheDocument();
+    expect(screen.getByTestId("outgoings")).not.toHaveTextContent(/outgoing/i);
+  });
+
   it("offers to try again after a failed load", async () => {
     api.getOutgoings.mockRejectedValueOnce(new Error("down"));
     api.getOutgoings.mockResolvedValueOnce(DATA);
     render(<OutgoingsView />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not load the outgoings.",
+      "Could not load the payments.",
     );
+    expect(screen.getByTestId("outgoings")).not.toHaveTextContent(/outgoing/i);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("outgoing-1")).toBeInTheDocument();
     expect(api.getOutgoings).toHaveBeenCalledTimes(2);
@@ -541,7 +549,7 @@ describe("OutgoingsView", () => {
     render(<OutgoingsView />);
     await screen.findByTestId("outgoing-1");
     fireEvent.click(screen.getByTestId("justify-1"));
-    expect(within(dialog()).getByText("Date").nextElementSibling).toHaveTextContent(
+    expect(within(dialog()).getByText("Date").nextElementSibling?.textContent).toBe(
       expected,
     );
   });

@@ -578,7 +578,7 @@ export function OutgoingsView() {
 
       {status === "failed" && (
         <div role="alert" className="flex items-center gap-3 text-sm">
-          Could not load the outgoings.
+          Could not load the payments.
           <button
             type="button"
             className="font-semibold underline underline-offset-4"
