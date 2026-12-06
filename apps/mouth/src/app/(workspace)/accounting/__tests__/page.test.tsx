@@ -39,6 +39,45 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
 
 const api = vi.mocked(accountingApi);
 
+const expectDesktopClassTokens = (
+  element: HTMLElement,
+  expected: string[],
+) => {
+  const desktop = element.className
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((token) => !token.startsWith("max-sm:"))
+    .sort();
+  expect(desktop).toEqual([...expected].sort());
+};
+
+const OUTLINE_BUTTON_BASE_CLASSES = [
+  "inline-flex",
+  "items-center",
+  "justify-center",
+  "gap-2",
+  "whitespace-nowrap",
+  "rounded-md",
+  "text-sm",
+  "font-medium",
+  "transition-colors",
+  "focus-visible:outline-none",
+  "disabled:pointer-events-none",
+  "disabled:opacity-50",
+  "[&_svg]:pointer-events-none",
+  "[&_svg]:size-4",
+  "[&_svg]:shrink-0",
+  "border",
+  "border-[var(--border)]",
+  "bg-transparent",
+  "shadow-sm",
+  "hover:bg-[var(--background-elevated)]",
+  "hover:text-[var(--foreground)]",
+  "h-9",
+  "px-4",
+  "py-2",
+];
+
 const cashoutRow = (id: number, extra: Partial<CashoutRow>): CashoutRow => ({
   id,
   movement_date: "2026-06-25",
@@ -105,6 +144,93 @@ beforeEach(() => {
 });
 
 describe("AccountingPage", () => {
+  it("gives the Period select a phone-safe field size without changing its desktop classes", async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+
+    const select = screen.getByLabelText("Period");
+    expect(select).toHaveClass("max-sm:min-h-11", "max-sm:text-base");
+    expectDesktopClassTokens(select, [
+      "rounded",
+      "border",
+      "border-[var(--bz-border)]",
+      "bg-[var(--bz-card)]",
+      "px-2",
+      "py-1",
+    ]);
+  });
+
+  it("gives Back to Accounting a phone tap height without changing its desktop classes", async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByRole("heading", { name: "Accounting" });
+
+    const back = screen.getByRole("button", { name: "Back to Accounting" });
+    expect(back).toHaveClass("max-sm:min-h-11");
+    expectDesktopClassTokens(back, [
+      "inline-flex",
+      "items-center",
+      "gap-1.5",
+      "text-sm",
+      "font-semibold",
+      "text-[var(--bz-text-2)]",
+      "hover:text-[var(--bz-text-1)]",
+    ]);
+  });
+
+  it("wraps the cash book header and action group only on phones", async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const heading = await screen.findByRole("heading", { name: "Accounting" });
+
+    const titleGroup = heading.parentElement as HTMLElement;
+    const header = titleGroup.parentElement as HTMLElement;
+    const record = screen.getByRole("button", { name: "Record cash received" });
+    const importButton = screen.getByRole("button", { name: "Import Cashout PDF" });
+    const exportButton = screen.getByRole("button", {
+      name: "Export to Sheets (all dates)",
+    });
+    const actionGroup = importButton.parentElement as HTMLElement;
+
+    expect(header).toHaveClass("max-sm:flex-wrap", "max-sm:gap-3");
+    expectDesktopClassTokens(header, ["flex", "items-center", "justify-between"]);
+    expect(actionGroup).toHaveClass(
+      "max-sm:w-full",
+      "max-sm:flex-wrap",
+      "max-sm:gap-2",
+    );
+    expectDesktopClassTokens(actionGroup, ["flex", "items-center", "gap-2"]);
+    expect(Array.from(header.children)).toEqual([
+      titleGroup,
+      record,
+      actionGroup,
+    ]);
+    expect(Array.from(actionGroup.children)).toEqual([
+      expect.any(HTMLInputElement),
+      importButton,
+      exportButton,
+    ]);
+  });
+
+  it("gives each cash book action a phone tap height without changing its desktop classes", async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByRole("heading", { name: "Accounting" });
+
+    for (const name of [
+      "Record cash received",
+      "Import Cashout PDF",
+      "Export to Sheets (all dates)",
+    ]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveClass("max-sm:min-h-11");
+      expectDesktopClassTokens(button, OUTLINE_BUTTON_BASE_CLASSES);
+    }
+  });
+
   it("opens on everything since November and offers the three periods in order", async () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
