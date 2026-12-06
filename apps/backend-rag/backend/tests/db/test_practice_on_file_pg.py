@@ -164,6 +164,16 @@ class World:
                 WHO,
             )
 
+    async def extend(self, opener, extension):
+        await self.conn.execute(
+            """INSERT INTO practice_stay_dates (practice_id, entry_date, entry_source, written_by,
+                   extension, extension_practice_id, extension_by, extension_at)
+               VALUES ($1, '2026-11-20', 'proposed', $2, 'opened', $3, $2, now())""",
+            opener,
+            WHO,
+            extension,
+        )
+
     async def ask(self, practice, slot, dtype):
         await self.conn.execute(
             """INSERT INTO practice_document_requests
@@ -203,6 +213,7 @@ async def world(db_tx, monkeypatch):
         "397_practice_document_requests.sql",
         "424_practice_cases.sql",
         "454_practice_document_reuse_decisions.sql",
+        "461_practice_stay_dates.sql",
     ):
         sql = (MIGRATIONS / migration).read_text(encoding="utf-8").split("-- === ROLLBACK ===")[0]
         await conn.execute(sql)
@@ -356,6 +367,49 @@ async def test_a_source_with_no_service_name_is_marked_with_none(world):
     await world.conn.execute("UPDATE practice_types SET name = NULL WHERE id = $1", world.type_id)
     items = await world.portal()
     assert items[slot]["on_file"] == {"from_service": None}
+
+
+async def _extension(world):
+    """An opener with the passport verified, and the extension opened from it, in no case."""
+    opener = await world.practice(status="completed")
+    target = await world.practice()
+    await world.slot(opener, "zz_passport", "verified", await _file(world, opener))
+    slot = await world.slot(target, "zz_passport")
+    await world.extend(opener, target)
+    return opener, target, slot
+
+
+async def _file(world, practice):
+    return await world.conn.fetchval(
+        "INSERT INTO documents (client_id, practice_id, document_type, file_name, status)"
+        " VALUES ($1, $2, 'zz_passport', 'zz_passport.pdf', 'active') RETURNING id",
+        CLIENT,
+        practice,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_paper_of_the_opener_is_marked_on_the_extension_and_is_ours_to_check(world):
+    opener, target, slot = await _extension(world)
+    assert (await world.portal())[slot]["on_file"] == {"from_service": SERVICE}
+    got = await world.summary(target)
+    assert _turn(got) == ("Our turn", "1 document to check")
+    assert got["counts"]["to_check"] == 1
+    spy = Spy(world.conn)
+    await world.portal(conn=spy)
+    assert [sql for sql, _args in spy.sql].count(portal.PRACTICES_IN_A_CASE_SQL) == 1
+    assert opener in spy.sql[1][1][0]
+
+
+@pytest.mark.asyncio
+async def test_a_paper_that_is_not_the_openers_is_not_marked_on_a_practice_that_is_no_extension(
+    world,
+):
+    opener, _target, _slot = await _extension(world)
+    stranger = await world.practice()
+    slot = await world.slot(stranger, "zz_passport")
+    assert "on_file" not in (await world.portal())[slot]
+    assert opener != stranger
 
 
 @pytest.mark.asyncio
