@@ -52,7 +52,13 @@ import {
   ReconciliationMore,
   type CentreView,
 } from "./ReconciliationViews";
-import { GROUP_TITLES, TransferList } from "./TransferList";
+import {
+  GROUP_KEYS,
+  GROUP_TITLES,
+  groupCounts,
+  inListOrder,
+  TransferList,
+} from "./TransferList";
 import { CC_SECONDARY } from "./CcGlyph";
 import { ccDayDate } from "./ccFormat";
 import { useBankDate } from "./useBankDate";
@@ -267,8 +273,10 @@ export function ReconciliationInbox({
     if (company === null || item.company_key === company)
       groups[situationForLight(item.light)].push(item);
   }
-  const rows = SITUATIONS.flatMap((situation) => groups[situation]);
-  const readyCount = groups.confirm.length + groups.link.length;
+  const rows = inListOrder(
+    SITUATIONS.flatMap((situation) => groups[situation]),
+  );
+  const counts = groupCounts(rows);
 
   let activeTab: ReconciliationTab | null = rows.length ? "todo" : null;
   if (selectedTab === "done" && !unavailable) activeTab = "done";
@@ -329,7 +337,8 @@ export function ReconciliationInbox({
         const offered =
           defaultCandidate !== undefined &&
           (refusedInvoice === undefined ||
-            (light === "green" && defaultCandidate.invoice_id === refusedInvoice));
+            (light === "green" &&
+              defaultCandidate.invoice_id === refusedInvoice));
         // Withheld: the invoices stay on screen whichever she picks, the suggestion included.
         if (defaultCandidate && !offered) setChooseAnotherTxn(item.txn_id);
         setPick(
@@ -518,7 +527,9 @@ export function ReconciliationInbox({
           return;
         }
         await accountingApi.undoConfirmation(
-          ref.logId !== undefined ? { logId: ref.logId } : (ref.txnId as number),
+          ref.logId !== undefined
+            ? { logId: ref.logId }
+            : (ref.txnId as number),
         );
         success(
           ref.key.startsWith("cash-")
@@ -729,15 +740,11 @@ export function ReconciliationInbox({
           className="my-2 text-sm text-[var(--cc-tx-2)]"
         >
           {/* The list's own group headings, with their counts: on a phone the list scrolls inside
-              its box, so this line is where all three groups are seen at once. */}
+              its box, so this line is where all its groups are seen at once. */}
           {/* Each group stays whole on its line: the line breaks only between groups. */}
-          {[
-            readyCount > 0 && `${GROUP_TITLES.ready} (${readyCount})`,
-            groups.choose.length > 0 &&
-              `${GROUP_TITLES.choose} (${groups.choose.length})`,
-            groups.nomatch.length > 0 &&
-              `${GROUP_TITLES.nomatch} (${groups.nomatch.length})`,
-          ]
+          {GROUP_KEYS.map(
+            (key) => counts[key] > 0 && `${GROUP_TITLES[key]} (${counts[key]})`,
+          )
             .filter((part): part is string => Boolean(part))
             .map((part, i) => (
               <Fragment key={part}>

@@ -3950,3 +3950,39 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     );
   });
 });
+
+describe("rows whose amount only paid invoices have", () => {
+  it("are counted and listed in their own group, and the list's first row opens", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        light: "yellow",
+        description: "ROW PAID",
+        open_candidates: 0,
+        recorded_candidates: 1,
+      }),
+      inboxItem({
+        txn_id: 2,
+        light: "yellow",
+        description: "ROW YELLOW",
+        open_candidates: 2,
+      }),
+      inboxItem({ txn_id: 3, light: "red", description: "ROW RED" }),
+    ]);
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    const summary = screen.getByTestId("cc-todo-summary").textContent;
+    expect(summary).toBe(
+      "Pick the invoice (1) · Check the paid invoice (1) · Look for the invoice (1)",
+    );
+    expect(summary).toBe(
+      ["choose", "paid", "nomatch"]
+        .map((key) => screen.getByTestId(`cc-group-${key}`).textContent)
+        .join(" · "),
+    );
+    expect(screen.getByTestId("inbox-row-2")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+});

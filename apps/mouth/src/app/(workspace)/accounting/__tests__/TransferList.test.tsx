@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TransferList } from "../_components/TransferList";
+import {
+  groupCounts,
+  inListOrder,
+  TransferList,
+} from "../_components/TransferList";
 import { inboxItem } from "./fixtures";
 
 const row = (txn_id: number, light: string) =>
@@ -204,5 +208,85 @@ describe("TransferList tap", () => {
     fireEvent.click(screen.getByTestId("inbox-row-2"));
     expect(onOpen).toHaveBeenCalledWith(2);
     expect(opened.scrollIntoView).not.toHaveBeenCalled();
+  });
+});
+
+const paidRow = (
+  txn_id: number,
+  over: Partial<ReturnType<typeof inboxItem>> = {},
+) =>
+  inboxItem({
+    txn_id,
+    light: "yellow",
+    open_candidates: 0,
+    recorded_candidates: 1,
+    ...over,
+  });
+
+describe("a row to pick whose amount only paid invoices have", () => {
+  it("goes under its own heading, after Pick the invoice and before Look for the invoice", () => {
+    const { list } = renderList([
+      paidRow(1),
+      row(2, "yellow"),
+      row(3, "red"),
+      row(4, "green"),
+      paidRow(5),
+    ]);
+    expect(order(list)).toEqual([
+      "cc-group-ready",
+      "inbox-row-4",
+      "cc-group-choose",
+      "inbox-row-2",
+      "cc-group-paid",
+      "inbox-row-1",
+      "inbox-row-5",
+      "cc-group-nomatch",
+      "inbox-row-3",
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "Check the paid invoice (2)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("cc-group-paid")).toHaveClass("cc-s-choose");
+    expect(screen.getByTestId("inbox-row-1")).toHaveClass("cc-s-choose");
+  });
+
+  it("stays under Pick the invoice when an open invoice has the amount too", () => {
+    renderList([paidRow(1, { open_candidates: 1 })]);
+    expect(screen.getByTestId("cc-group-choose")).toHaveTextContent(
+      "Pick the invoice (1)",
+    );
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+  });
+
+  it("is only a row to pick: a row to link or with no invoice keeps its group", () => {
+    renderList([
+      paidRow(1, { light: "recorded" }),
+      paidRow(2, { light: "red" }),
+      paidRow(3, { light: "green" }),
+    ]);
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+    expect(screen.getByTestId("cc-group-ready")).toHaveTextContent("Ready (2)");
+    expect(screen.getByTestId("cc-group-nomatch")).toHaveTextContent(
+      "Look for the invoice (1)",
+    );
+  });
+
+  it("is ordered and counted in its group by the helpers the page uses", () => {
+    const rows = [
+      paidRow(1),
+      row(2, "red"),
+      row(3, "yellow"),
+      row(4, "recorded"),
+      row(5, "green"),
+    ];
+    expect(inListOrder(rows).map((item) => item.txn_id)).toEqual([
+      4, 5, 3, 1, 2,
+    ]);
+    expect(groupCounts(rows)).toEqual({
+      ready: 2,
+      choose: 1,
+      paid: 1,
+      nomatch: 1,
+    });
   });
 });
