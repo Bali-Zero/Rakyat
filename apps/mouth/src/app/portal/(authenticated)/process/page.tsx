@@ -395,13 +395,71 @@ function DocumentUploadModal({
   );
 }
 
+// The client tells us the entry day in Indonesia. The value is the input's own YYYY-MM-DD string.
+function EntryDayForm({
+  practiceId,
+  proposed,
+  onSaved,
+}: {
+  practiceId: number;
+  proposed: string | null;
+  onSaved: () => Promise<void>;
+}) {
+  const [day, setDay] = useState(proposed ?? "");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSending(true);
+    setError(null);
+    try {
+      await api.portal.proposeEntryDay(practiceId, day);
+      await onSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "The entry day could not be saved. Please try again.",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 pt-1">
+      <label className="flex items-center gap-2">
+        <span>Entry day in Indonesia</span>
+        <input
+          type="date"
+          value={day}
+          onChange={(event) => setDay(event.target.value)}
+          className="rounded border px-2 py-1"
+          style={{ borderColor: "var(--bz-border)" }}
+        />
+      </label>
+      <Button type="submit" size="sm" disabled={sending || !day}>
+        {proposed ? "Change the entry day" : "Tell us the entry day"}
+      </Button>
+      {error && (
+        <p role="alert" className="w-full text-[var(--state-danger)]">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 // Process Card Component
 function ProcessCard({
   process,
   onUploadClick,
+  onEntryDaySaved,
 }: {
   process: ProcessGroup;
   onUploadClick: (doc: ClientRequiredDocument) => void;
+  onEntryDaySaved: () => Promise<void>;
 }) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [showTimeline, setShowTimeline] = useState(false);
@@ -521,6 +579,13 @@ function ProcessCard({
           {stayLines(process.stay, formatDate).map((line) => (
             <p key={line}>{line}</p>
           ))}
+          {process.stay.entry_confirmed !== true && (
+            <EntryDayForm
+              practiceId={process.practiceId}
+              proposed={process.stay.entry_date}
+              onSaved={onEntryDaySaved}
+            />
+          )}
         </div>
       )}
 
@@ -1126,6 +1191,9 @@ export default function PortalProcessPage() {
               key={process.practiceId}
               process={process}
               onUploadClick={openSingleDocumentUpload}
+              onEntryDaySaved={() =>
+                loadData({ showLoading: false, showErrorToast: false })
+              }
             />
           ))}
         </div>

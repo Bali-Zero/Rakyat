@@ -14,14 +14,16 @@ says; and only when the first stay is counted in days, so that its end can be kn
 counted in years is renewed against its own expiry, which is later work). Kita proposes it from
 fourteen days before the end of stay, the earliest filing day.
 
-Writes take the practice as Final delivery does (``practice_delivery.practice``): visible to the
-caller, and the caller an admin or an operator of the practice's pool. Opening the extension
+Staff writes take the practice as Final delivery does (``practice_delivery.practice``): visible to
+the caller, and the caller an admin or an operator of the practice's pool; client proposals require
+the portal client scope. Opening the extension
 creates a practice in Inquiry for the same client, person and assignee; it joins no case and sends
 nothing to the client. The read names no person.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -141,6 +143,43 @@ async def record_entry(pool: Any, practice_id: int, user: dict, entry: date) -> 
             entry,
             user["email"],
         )
+        return {"stay": await stay_of(conn, practice_id)}
+
+
+async def propose_entry(
+    pool: Any,
+    practice_id: int,
+    written_by: str,
+    entry: date,
+    in_scope: Callable[[Any], Awaitable[Any]],
+) -> dict[str, Any]:
+    """The client proposes the entry day; a later proposal replaces an earlier one, and a day staff
+    confirmed is never touched. ``in_scope(conn)`` answers a row when the practice is still the
+    client's; it runs on the transaction's own connection once the practice row is locked, so the
+    right to write holds at the write."""
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.fetchrow("SELECT id FROM practices WHERE id = $1 FOR UPDATE", practice_id)
+        if await in_scope(conn) is None:
+            raise HTTPException(404, "Matter not found")
+        row = await conn.fetchrow(CLOCK_SQL, practice_id)
+        if row is None or not has_clock(row):
+            raise HTTPException(409, "The clock starts after Final delivery")
+        if row["entry_source"] == "confirmed":
+            raise HTTPException(409, "The entry day is already confirmed")
+        _entry_in_bounds(row, entry)
+        written = await conn.fetchval(
+            """INSERT INTO practice_stay_dates (practice_id, entry_date, entry_source, written_by)
+               VALUES ($1, $2, 'proposed', $3)
+               ON CONFLICT (practice_id) DO UPDATE SET entry_date = EXCLUDED.entry_date,
+                   written_by = EXCLUDED.written_by, written_at = now()
+               WHERE practice_stay_dates.entry_source = 'proposed'
+               RETURNING practice_id""",
+            practice_id,
+            entry,
+            written_by,
+        )
+        if written is None:
+            raise HTTPException(409, "The entry day is already confirmed")
         return {"stay": await stay_of(conn, practice_id)}
 
 

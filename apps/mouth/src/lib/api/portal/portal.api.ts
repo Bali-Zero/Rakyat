@@ -32,6 +32,7 @@ import type {
   NotificationsResponse,
   DashboardSummary,
   PortalMatter,
+  PortalStay,
   PortalMatterDetail,
 } from "./portal.types";
 import type { TimelineResponse } from "../types/timeline.types";
@@ -153,6 +154,17 @@ export class PortalApi {
     return this.client.request<{ matters: PortalMatter[] }>(
       "/api/portal/matters",
       { method: "GET" },
+    );
+  }
+
+  /** The client tells us the entry day in Indonesia; staff confirm it. `entryDate` is the input's own YYYY-MM-DD. */
+  async proposeEntryDay(
+    matterId: number,
+    entryDate: string,
+  ): Promise<{ stay: PortalStay | null }> {
+    return this.client.request<{ stay: PortalStay | null }>(
+      `/api/portal/matters/${matterId}/entry-day`,
+      { method: "POST", body: JSON.stringify({ entry_date: entryDate }) },
     );
   }
 
