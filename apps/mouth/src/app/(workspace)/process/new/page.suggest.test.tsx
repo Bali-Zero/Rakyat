@@ -206,6 +206,9 @@ describe("custom type suggestion on the New Process form", () => {
       screen.getByText("Several services match d12: pick one in Service"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /ZZ D12/ })).toBeNull();
+    expect(
+      screen.getByTestId("custom-type-suggestion").querySelectorAll("button"),
+    ).toHaveLength(0);
   });
 
   it("a button sets category, service and price as the selects do, and keeps the note", async () => {

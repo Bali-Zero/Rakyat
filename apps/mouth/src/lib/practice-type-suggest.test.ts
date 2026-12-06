@@ -37,6 +37,14 @@ describe("normalise", () => {
     expect(normalise("a_b")).toBe("a b");
     expect(normalise("Zürich")).toBe("zurich");
   });
+
+  it("drops every mark and folds compatibility forms, as the backend does", () => {
+    expect(normalise("a\u034fb")).toBe("ab");
+    expect(normalise("\u2109")).toBe("f");
+    expect(normalise("\u216b")).toBe("xii");
+    expect(normalise("x\u20ddy")).toBe("xy");
+    expect(normalise("\u0130stanbul")).toBe("istanbul");
+  });
 });
 
 describe("suggestTypes", () => {
@@ -69,6 +77,7 @@ describe("suggestTypes", () => {
 
   it("does not match D-12 or D 12 against d12", () => {
     expect(suggestTypes("D-12", CATALOG).candidates).toEqual([]);
+    expect(suggestTypes("D 12", CATALOG).candidates).toEqual([]);
   });
 
   it("never proposes a service with no terms", () => {

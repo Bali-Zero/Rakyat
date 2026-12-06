@@ -1,6 +1,6 @@
 /**
  * V8a: a note that names a catalogue service is offered that service's type.
- * Pure and local: the note never leaves the browser. The terms come from the backend
+ * Pure and local: matching sends no note text. The terms come from the backend
  * (`match_terms` of each catalogue service); the normalisation is the backend's, rule for rule.
  */
 
@@ -25,8 +25,8 @@ export interface TypeSuggestion {
 
 export function normalise(text: string): string {
   return text
-    .toLowerCase()
     .normalize("NFKD")
+    .toLowerCase()
     .replace(/\p{M}/gu, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();

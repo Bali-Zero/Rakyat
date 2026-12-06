@@ -52,6 +52,22 @@ def test_normalisation_folds_case_accents_and_punctuation() -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("a\u034fb", "ab"),
+        ("\u2109", "f"),
+        ("\u216b", "xii"),
+        ("x\u20ddy", "xy"),
+        ("\u0130stanbul", "istanbul"),
+    ],
+)
+def test_every_mark_is_dropped_and_compatibility_forms_fold_as_in_kita(
+    raw: str, expected: str
+) -> None:
+    assert normalise(raw) == expected
+
+
+@pytest.mark.parametrize(
     ("note", "hit"),
     [("d12", True), ("Visa D12, please", True), ("(D12)", True), ("d121", False), ("ad12", False)],
 )

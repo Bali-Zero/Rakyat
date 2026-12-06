@@ -1,11 +1,11 @@
 """What a practice type answers to in a free-text note (V8a): one pure place, no I/O.
 
-Kita matches the note against these terms in the browser; the note never reaches the backend.
+Kita matches the note against these terms in the browser: matching sends no note text (Create still
+sends the note as `notes`).
 """
 
 from __future__ import annotations
 
-import re
 import unicodedata
 
 # The closed table: words that appear in notes and are not in the service name as a whole word.
@@ -21,10 +21,15 @@ SUGGEST_EXCLUDED: frozenset[str] = frozenset({"other_custom", "open_inquiry", "e
 
 
 def normalise(text: str | None) -> str:
-    """Lowercase, fold accents, every run of non letters/digits becomes one space, trim."""
-    folded = unicodedata.normalize("NFKD", (text or "").lower())
-    kept = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    return re.sub(r"[\W_]+", " ", kept).strip()
+    """NFKD, lowercase, drop every mark (category M), every run of characters that are not letters or
+    numbers becomes one space, trim: Kita's `normalise` applies the same rule."""
+    folded = unicodedata.normalize("NFKD", text or "").lower()
+    kept = "".join(
+        ch if unicodedata.category(ch)[0] in "LN" else " "
+        for ch in folded
+        if unicodedata.category(ch)[0] != "M"
+    )
+    return " ".join(kept.split())
 
 
 def match_terms(code: str, name: str | None, law_code: str | None) -> list[str]:
