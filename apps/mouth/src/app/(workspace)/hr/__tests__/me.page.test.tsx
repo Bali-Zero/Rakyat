@@ -551,6 +551,14 @@ describe("My HR page (/hr/me)", () => {
     expect(screen.getByText("About you")).toBeInTheDocument();
   });
 
+  it("mounts the HR folder panel in the Me view", async () => {
+    await loaded("A", overview("A"));
+    fireEvent.click(screen.getByRole("button", { name: /^Me/ }));
+    expect(screen.getByText("Your HR folder")).toBeVisible();
+    await waitFor(() => expect(pendingFolder).toHaveLength(1));
+    expect(screen.getByText(/Loading your folder/)).toBeVisible();
+  });
+
   it("A -> B in another tab clears A at once and shows B once B's response is accepted", async () => {
     await loaded("A", overview("A", "Made Contoh"));
     expect(shown("Made")).not.toBeNull();

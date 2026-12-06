@@ -155,6 +155,52 @@ describe("Your HR folder (C15)", () => {
     expect(screen.getByText(/Slip 2026-13/)).toBeVisible();
   });
 
+  describe("B's view stays B's when A's answer arrives last", () => {
+    const LATE: [string, unknown, number][] = [
+      ["a folder of A's", folder("A", [slip(12)]), 200],
+      [
+        "a no_folder 404",
+        { detail: { code: "no_folder", message: "No HR folder is on file" } },
+        404,
+      ],
+      ["a 500", { detail: { code: "boom", message: "x" } }, 500],
+    ];
+    it.each(LATE)("%s", async (_name, body, status) => {
+      await mounted("A");
+      const tokenB = tokenFor("B");
+      localStorage.setItem("auth_token", tokenB);
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "auth_token" }),
+        );
+      });
+      await waitFor(() => expect(pending).toHaveLength(2));
+      expect(pending[1].auth).toBe(`Bearer ${tokenB}`);
+      await act(async () => pending[1].resolve(folder("B", [slip(13)])));
+      expect(screen.getByText(/Slip 2026-13/)).toBeVisible();
+      await act(async () => pending[0].resolve(body, status));
+      expect(screen.getByText(/Slip 2026-13/)).toBeVisible();
+      expect(screen.queryByText(/Slip 2026-12/)).toBeNull();
+      expect(screen.queryByText(/Loading your folder/)).toBeNull();
+      expect(screen.queryByText(/could not load your HR folder/)).toBeNull();
+      expect(screen.queryByText(/HR has not set up your folder/)).toBeNull();
+      expect(screen.getAllByRole("link")).toHaveLength(1);
+    });
+  });
+
+  it.each([
+    ["another code", { detail: { code: "not_on_file", message: "x" } }],
+    ["no detail", { message: "nothing" }],
+  ])(
+    "a 404 with %s is an error line, never the no_folder text",
+    async (_n, body) => {
+      await mounted("A");
+      await act(async () => pending[0].resolve(body, 404));
+      expect(screen.getByText(/could not load your HR folder/)).toBeVisible();
+      expect(screen.queryByText(/HR has not set up your folder/)).toBeNull();
+    },
+  );
+
   it("shows the no_folder text for the fixed 404 and an error line otherwise", async () => {
     await mounted("A");
     await act(async () =>
