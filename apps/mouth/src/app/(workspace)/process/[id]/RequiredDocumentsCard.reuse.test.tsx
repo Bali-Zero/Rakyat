@@ -125,7 +125,7 @@ describe.each([
     mount(true);
     const line = await screen.findByTestId("reuse-proposal");
     expect(line.textContent).toBe(
-      "Proposed by Kita · from another practice of this case",
+      "Proposed by Kita · from another practice of this client",
     );
     expect(within(line).queryAllByRole("button")).toHaveLength(0);
   });
