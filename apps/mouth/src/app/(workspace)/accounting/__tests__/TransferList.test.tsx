@@ -219,6 +219,7 @@ const paidRow = (
     txn_id,
     light: "yellow",
     open_candidates: 0,
+    other_company_candidates: 0,
     recorded_candidates: 1,
     ...over,
   });
@@ -252,6 +253,30 @@ describe("a row to pick whose amount only paid invoices have", () => {
 
   it("stays under Pick the invoice when an open invoice has the amount too", () => {
     renderList([paidRow(1, { open_candidates: 1 })]);
+    expect(screen.getByTestId("cc-group-choose")).toHaveTextContent(
+      "Pick the invoice (1)",
+    );
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+  });
+
+  it("stays under Pick the invoice when the panel would promote another company's open invoice", () => {
+    renderList([paidRow(1, { other_company_candidates: 1 })]);
+    expect(screen.getByTestId("cc-group-choose")).toHaveTextContent(
+      "Pick the invoice (1)",
+    );
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+  });
+
+  it("stays under Pick the invoice when the count is null (not counted on that row)", () => {
+    renderList([paidRow(1, { other_company_candidates: null })]);
+    expect(screen.getByTestId("cc-group-choose")).toHaveTextContent(
+      "Pick the invoice (1)",
+    );
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+  });
+
+  it("stays under Pick the invoice when the count is absent (an older backend)", () => {
+    renderList([paidRow(1, { other_company_candidates: undefined })]);
     expect(screen.getByTestId("cc-group-choose")).toHaveTextContent(
       "Pick the invoice (1)",
     );

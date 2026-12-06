@@ -33,14 +33,18 @@ const GROUPS: { key: GroupKey; situation: Situation; title: string }[] = [
 /** The groups in the list's order, for the To do summary line. */
 export const GROUP_KEYS: GroupKey[] = GROUPS.map(({ key }) => key);
 
-// A row to pick on which no open invoice has the amount while some already marked paid have it:
-// its panel opens on those paid invoices, and its answer is a Link, never a Confirm.
+// A row to pick on which no open invoice has the amount, of its own company or promoted from
+// another, while some already marked paid have it: its panel opens on the paid invoices of the
+// amount. Nothing is preselected, and a row the link check demoted from recorded lands here too.
+// A count absent (an older backend) or null (not counted) keeps the row under Pick: never claim
+// what the data cannot show.
 const groupKeyFor = (item: ReconciliationInboxItem): GroupKey => {
   const situation = situationForLight(item.light);
   if (situation === "confirm" || situation === "link") return "ready";
   if (
     situation === "choose" &&
     item.open_candidates === 0 &&
+    item.other_company_candidates === 0 &&
     item.recorded_candidates > 0
   )
     return "paid";

@@ -3959,6 +3959,7 @@ describe("rows whose amount only paid invoices have", () => {
         light: "yellow",
         description: "ROW PAID",
         open_candidates: 0,
+        other_company_candidates: 0,
         recorded_candidates: 1,
       }),
       inboxItem({
@@ -3984,5 +3985,64 @@ describe("rows whose amount only paid invoices have", () => {
       "aria-current",
       "true",
     );
+  });
+
+  it("stay under Pick when another company's invoice is promoted or the count is absent", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        light: "yellow",
+        description: "ROW PROMOTED",
+        open_candidates: 0,
+        other_company_candidates: 1,
+        recorded_candidates: 1,
+      }),
+      inboxItem({
+        txn_id: 2,
+        light: "yellow",
+        description: "ROW OLDER BACKEND",
+        open_candidates: 0,
+        recorded_candidates: 1,
+      }),
+    ]);
+    renderInbox();
+    await screen.findAllByText("ROW PROMOTED");
+    expect(screen.getByTestId("cc-todo-summary").textContent).toBe(
+      "Pick the invoice (2)",
+    );
+    expect(screen.queryByTestId("cc-group-paid")).toBeNull();
+  });
+
+  it("are walked in the displayed order by Not sure, skip", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      inboxItem({
+        txn_id: 1,
+        light: "yellow",
+        description: "ROW PAID",
+        open_candidates: 0,
+        other_company_candidates: 0,
+        recorded_candidates: 1,
+      }),
+      inboxItem({
+        txn_id: 2,
+        light: "yellow",
+        description: "ROW YELLOW",
+        open_candidates: 2,
+      }),
+      inboxItem({ txn_id: 3, light: "red", description: "ROW RED" }),
+    ]);
+    renderInbox();
+    await screen.findAllByText("ROW YELLOW");
+    const opened = () =>
+      [1, 2, 3].filter(
+        (id) =>
+          screen.getByTestId(`inbox-row-${id}`).getAttribute("aria-current") ===
+          "true",
+      );
+    expect(opened()).toEqual([2]);
+    fireEvent.click(await skipButton());
+    await waitFor(() => expect(opened()).toEqual([1]));
+    fireEvent.click(await skipButton());
+    await waitFor(() => expect(opened()).toEqual([3]));
   });
 });

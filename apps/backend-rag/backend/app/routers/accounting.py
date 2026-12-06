@@ -482,6 +482,9 @@ def _other_company_candidates(
         for i in invoices
         if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
         and issuer != company_key
+        # Checked first, as below: the payer must BE the client. The ranking, which scores every
+        # name, then runs on those invoices alone (the inbox asks this too, row after row).
+        and payer_line_names_client(tx["description"] or "", i.client_name)
     }
     ranked = rank_candidates(
         transfer_amount_idr=remaining,
@@ -868,6 +871,21 @@ def _classify_inbox(
             recorded_invoices=own_recorded,
             payer_memory=payer_memory,
         )
+        # Counted only where the list reads it: a row with no open invoice of its own company and
+        # some paid one of the amount (the To do list's "Check the paid invoice"). Same rule and
+        # same open pool as the panel (match-candidates); None on every other row.
+        other_company = (
+            len(
+                _other_company_candidates(
+                    open_invoices,
+                    key if key in ENTITIES else None,
+                    remaining=tx["amount_idr"] - tx.get("applied_idr", 0),
+                    tx=tx,
+                )
+            )
+            if res.open_candidates == 0 and res.recorded_candidates > 0
+            else None
+        )
         items.append(
             {
                 "txn_id": tx["id"],
@@ -884,6 +902,10 @@ def _classify_inbox(
                 "open_strong": res.open_strong,
                 "recorded_candidates": res.recorded_candidates,
                 "recorded_strong": res.recorded_strong,
+                # Open invoices of ANOTHER company the panel puts at its top, counted only on a row
+                # with no open invoice of its own company and some paid one of the amount; null
+                # elsewhere. Never the light's input.
+                "other_company_candidates": other_company,
                 "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
             }
         )
