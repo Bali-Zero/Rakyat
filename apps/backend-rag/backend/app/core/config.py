@@ -1190,8 +1190,9 @@ class Settings(BaseSettings):
     # HR document door (STAFF_CARD.md C13): the owner's private HR staff tree, where each member's
     # tagged person folder lives, and the Workspace user the service account impersonates to write
     # into it (the service account itself is only a reader there). Production sets
-    # HR_DOCUMENTS_DRIVE_ROOT_ID to HR&FINANCE/HR/KARYAWAN. There is no default: unset, the HR document
-    # door and the own reads answer drive_unavailable and make no Drive call.
+    # HR_DOCUMENTS_DRIVE_ROOT_ID to HR&FINANCE/HR/KARYAWAN. There is no default: unset or blank
+    # (hr_documents.hr_root() strips it), the HR document door, the own reads and the tagging job
+    # answer drive_unavailable and make no Drive call.
     hr_documents_drive_root_id: str = ""
     hr_documents_drive_subject: str = "zero@balizero.com"
 

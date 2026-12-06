@@ -449,19 +449,50 @@ def test_the_documented_run_line_is_the_one_the_image_runs_and_is_the_same_every
     )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("unset", ["", "  \t"])
-async def test_with_no_root_the_job_prints_drive_unavailable_before_opening_the_database(
-    monkeypatch, capsys, unset
-):
-    from backend.app.core import database
+_SA = "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService"
 
-    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", unset)
+
+def _no_pool(monkeypatch):
+    from backend.app.core import database
 
     async def no_pool(*a, **k):
         raise AssertionError("the pool was opened")
 
     monkeypatch.setattr(database, "create_database_pool", no_pool)
-    assert await job._main(["--root", ROOT]) == 1
+
+
+def _job_logs(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == job.__name__]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unset", ["", "  \t"])
+async def test_with_no_root_the_job_prints_drive_unavailable_before_opening_the_database(
+    monkeypatch, capsys, caplog, unset
+):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", unset)
+    _no_pool(monkeypatch)
+    with patch(_SA) as built:  # a client that WOULD build: only the root guard may refuse
+        assert await job._main(["--root", ROOT]) == 1
+    built.assert_not_called()
     lines = capsys.readouterr().out.splitlines()
     assert [json.loads(line) for line in lines] == [{"failed": "drive_unavailable"}]
+    assert _job_logs(caplog) == ["hr drive client failed (RuntimeError)"]
+
+
+@pytest.mark.asyncio
+async def test_any_drive_client_failure_is_drive_unavailable_and_logs_the_class_only(
+    monkeypatch, capsys, caplog
+):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(hd.settings, "hr_documents_drive_root_id", ROOT)
+    _no_pool(monkeypatch)
+    with patch(_SA, side_effect=ValueError("bad key for someone@example.com")):
+        assert await job._main(["--root", ROOT]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert [json.loads(line) for line in lines] == [{"failed": "drive_unavailable"}]
+    assert _job_logs(caplog) == ["hr drive client failed (ValueError)"]
+    assert "example.com" not in caplog.text

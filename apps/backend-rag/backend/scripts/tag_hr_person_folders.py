@@ -31,7 +31,12 @@ trashed.
 
 Output: one JSON line per card, `{"member", "outcome", "folder", "untag"}`, then
 `{"summary": {outcome: count}}`; ids and codes only, never a name, a title or a stored value.
-Exit 0, or 1 when any card ended in an error outcome.
+Exit 0, or 1 when any card ended in an error outcome. Instead of those lines a run can print one
+`{"failed": ...}` line and exit 1: `drive_unavailable` when the Drive client cannot be built (the
+HR root unset or blank, or the service-account credentials missing or unreadable; the database is
+not opened), `busy` when another `--apply` holds the job lock, `db_error` when the run fails after
+the database is opened (a malformed card included). A database unreachable at start is a
+traceback, exit 1.
 """
 
 from __future__ import annotations
