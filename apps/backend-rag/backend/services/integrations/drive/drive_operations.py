@@ -271,7 +271,10 @@ class DriveOperationsManager:
             raise PermissionError("Autenticazione fallita durante il recupero dei metadati.")
 
         headers = {"Authorization": f"Bearer {token}"}
-        params = {"fields": "id, name, mimeType, size, modifiedTime, webViewLink, thumbnailLink"}
+        params = {
+            "fields": "id, name, mimeType, size, modifiedTime, webViewLink, thumbnailLink",
+            "supportsAllDrives": True,
+        }
 
         response = await self.http_client.get(
             f"https://www.googleapis.com/drive/v3/files/{file_id}",
@@ -297,6 +300,11 @@ class DriveOperationsManager:
         ``permanent=False`` → ``PATCH {trashed:true}`` (recoverable from the bin).
         ``permanent=True``  → ``DELETE`` (irreversible). Mirrors the httpx pattern of
         the read methods above. Returns a small status dict the router surfaces.
+        The permanent DELETE carries supportsAllDrives, so it reaches a Shared Drive
+        item; the router lets only the Board use it. The trash PATCH does not: every
+        team member may trash (#8767), and without the flag Drive answers 404 for a
+        Shared Drive item, which is where client folders live. Widening a member's
+        trash to the Shared Drive is the owner's call, not this method's.
         """
         file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
@@ -304,7 +312,9 @@ class DriveOperationsManager:
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
 
         if permanent:
-            response = await self.http_client.delete(url, headers=headers)
+            response = await self.http_client.delete(
+                url, headers=headers, params={"supportsAllDrives": True}
+            )
             response.raise_for_status()  # 204 No Content on success
             return {"id": file_id, "deleted": True, "permanent": True}
 
@@ -339,7 +349,7 @@ class DriveOperationsManager:
             meta = await self.http_client.get(
                 f"https://www.googleapis.com/drive/v3/files/{file_id}",
                 headers=headers,
-                params={"fields": "parents"},
+                params={"fields": "parents", "supportsAllDrives": True},
             )
             meta.raise_for_status()
             parents = meta.json().get("parents") or []
@@ -347,7 +357,8 @@ class DriveOperationsManager:
 
         params: dict[str, Any] = {
             "addParents": new_parent_id,
-            "fields": "id, name, parents, mimeType, modifiedTime, webViewLink",
+            "fields": "id, name, size, parents, mimeType, modifiedTime, webViewLink",
+            "supportsAllDrives": True,
         }
         if remove_parent:
             params["removeParents"] = remove_parent
@@ -359,7 +370,7 @@ class DriveOperationsManager:
             json={},
         )
         response.raise_for_status()
-        return response.json()
+        return _normalize_drive_file(response.json())
 
     @drive_operation("copy_file")
     async def copy_file(
@@ -383,8 +394,11 @@ class DriveOperationsManager:
         response = await self.http_client.post(
             f"https://www.googleapis.com/drive/v3/files/{file_id}/copy",
             headers=headers,
-            params={"fields": "id, name, parents, mimeType, modifiedTime, webViewLink"},
+            params={
+                "fields": "id, name, size, parents, mimeType, modifiedTime, webViewLink",
+                "supportsAllDrives": True,
+            },
             json=body,
         )
         response.raise_for_status()
-        return response.json()
+        return _normalize_drive_file(response.json())
