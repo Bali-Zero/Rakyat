@@ -20,7 +20,10 @@ vi.mock("../_components/CompanyStrip", async (importActual) => {
       strip.real ? (
         <actual.CompanyStrip {...props} />
       ) : (
-        <button onClick={() => props.onSelect("bnk")}>BNK</button>
+        <>
+          <button onClick={() => props.onSelect("bnk")}>BNK</button>
+          <button onClick={() => props.onSelect("lain")}>LAIN</button>
+        </>
       ),
   };
 });
@@ -29,10 +32,17 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
 }));
 const api = vi.mocked(accountingApi);
 const UNSURE =
-  'We could not confirm that the receipt was recorded. Stay on this form and do not reload the page. Press "Record cash receipt" again, then "Record cash", without changing anything: the same receipt is not recorded twice.';
+  'We could not confirm that the receipt was recorded. Stay on this form and do not reload the page. Press "Record cash receipt" again, then "Record cash", without changing anything: the same receipt is not recorded twice. If it keeps failing, leave this page open and tell Zero.';
+const RETRY =
+  "If you try again from this form, the same receipt is not recorded twice.";
+const RETRY_AFTER_SIGN_IN =
+  "Your session expired. Sign in again, then record the same receipt again in this tab, with nothing changed: it is not recorded twice.";
+const PENDING_KEY = "accounting:cash-receipt:pending";
 let ids = 0;
 
 beforeEach(() => {
+  vi.restoreAllMocks();
+  sessionStorage.clear();
   vi.resetAllMocks();
   strip.real = false;
   ids = 0;
@@ -54,13 +64,18 @@ beforeEach(() => {
   });
 });
 
-async function ready(props: { onCancel?: () => void } = {}) {
-  render(<CashReceiptForm onDone={vi.fn()} {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: "BNK" }));
+async function ready(
+  props: { onCancel?: () => void } = {},
+  companyName = "BNK",
+  invoiceText: RegExp = /INV-1/,
+) {
+  const view = render(<CashReceiptForm onDone={vi.fn()} {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: companyName }));
   fireEvent.change(screen.getByLabelText("Find invoice"), {
     target: { value: "INV" },
   });
-  fireEvent.click(await screen.findByText(/INV-1/));
+  fireEvent.click(await screen.findByText(invoiceText));
+  return view;
 }
 
 const step = () =>
@@ -246,6 +261,452 @@ describe("CashReceiptForm", () => {
     expect(api.createCashReceipt.mock.calls[0][0].request_id).toBe(
       api.createCashReceipt.mock.calls[1][0].request_id,
     );
+  });
+
+  it("uses the pending request id again after the form is remounted with the same values", async () => {
+    const firstView = await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    firstView.unmount();
+
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+  });
+
+  it("writes the pending slot before calling createCashReceipt", async () => {
+    await ready();
+    let slotDuringCall: string | null = null;
+    api.createCashReceipt.mockImplementationOnce(() => {
+      slotDuringCall = sessionStorage.getItem(PENDING_KEY);
+      return new Promise(() => {}) as never;
+    });
+
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+
+    const sentId = api.createCashReceipt.mock.calls[0][0].request_id;
+    expect(slotDuringCall).not.toBeNull();
+    expect(JSON.parse(slotDuringCall ?? "").requestId).toBe(sentId);
+  });
+
+  it("does not read the pending slot before the first press", async () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+    render(<CashReceiptForm onDone={vi.fn()} />);
+    expect(getItem).toHaveBeenCalledTimes(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "BNK" }));
+    fireEvent.change(screen.getByLabelText("Find invoice"), {
+      target: { value: "INV" },
+    });
+    fireEvent.click(await screen.findByText(/INV-1/));
+    fireEvent.change(screen.getByLabelText("Amount IDR"), {
+      target: { value: "50" },
+    });
+    fireEvent.change(screen.getByLabelText("Date received"), {
+      target: { value: "2026-11-30" },
+    });
+    fireEvent.change(screen.getByLabelText("Receipt number or note (optional)"), {
+      target: { value: "R-1" },
+    });
+
+    expect(getItem).toHaveBeenCalledTimes(0);
+  });
+
+  it("heals malformed pending JSON with the fresh request being sent", async () => {
+    sessionStorage.setItem(PENDING_KEY, "{broken");
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+
+    const sentId = api.createCashReceipt.mock.calls[0][0].request_id;
+    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) as string).requestId).toBe(
+      sentId,
+    );
+  });
+
+  it("ignores an empty request id even when its fingerprint matches", async () => {
+    const firstView = await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) as string);
+    sessionStorage.setItem(
+      PENDING_KEY,
+      JSON.stringify({ ...pending, requestId: "" }),
+    );
+    firstView.unmount();
+
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+
+    const sentId = api.createCashReceipt.mock.calls[1][0].request_id;
+    expect(sentId).not.toBe("");
+    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) as string).requestId).toBe(
+      sentId,
+    );
+  });
+
+  it.each([
+    { ageMinutes: 31, reuses: false },
+    { ageMinutes: 29, reuses: true },
+  ])(
+    "$ageMinutes-minute-old pending slot reuse is $reuses",
+    async ({ ageMinutes, reuses }) => {
+      const base = Date.now();
+      const now = vi.spyOn(Date, "now").mockReturnValue(base);
+      try {
+        const firstView = await ready();
+        api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+        step();
+        confirmStep();
+        await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+        const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+        firstView.unmount();
+        now.mockReturnValue(base + ageMinutes * 60 * 1000);
+
+        await ready();
+        api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+        step();
+        confirmStep();
+        await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+
+        const secondId = api.createCashReceipt.mock.calls[1][0].request_id;
+        if (reuses) expect(secondId).toBe(firstId);
+        else expect(secondId).not.toBe(firstId);
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
+  it('compares a remounted receipt reference after trimming " R-1 "', async () => {
+    const firstView = await ready();
+    fireEvent.change(screen.getByLabelText("Receipt number or note (optional)"), {
+      target: { value: " R-1 " },
+    });
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    firstView.unmount();
+
+    await ready();
+    fireEvent.change(screen.getByLabelText("Receipt number or note (optional)"), {
+      target: { value: "R-1" },
+    });
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+  });
+
+  it("uses a fresh request id after the form is remounted with different values", async () => {
+    const firstView = await ready();
+    fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "50" } });
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    firstView.unmount();
+
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).not.toBe(firstId);
+  });
+
+  it.each([
+    { field: "movement date", label: "Date received", value: "2026-11-30" },
+    { field: "reference", label: "Receipt number or note (optional)", value: "RCPT-2" },
+  ])("uses a fresh request id after a remount with a different $field", async ({ label, value }) => {
+    const firstView = await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    firstView.unmount();
+
+    await ready();
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).not.toBe(firstId);
+  });
+
+  it("uses a fresh request id after a remount with a different company", async () => {
+    const firstView = await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    firstView.unmount();
+
+    await ready({}, "LAIN");
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).not.toBe(firstId);
+  });
+
+  it("uses a fresh request id after a remount with a different invoice", async () => {
+    const firstView = await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    firstView.unmount();
+
+    api.getCashInvoices.mockResolvedValue({
+      items: [
+        {
+          invoice_id: 2,
+          invoice_number: "INV-2",
+          practice_id: 3,
+          client_name: "Client 2",
+          service_name: "Service 2",
+          amount_idr: 100,
+          outstanding_idr: 100,
+        },
+      ],
+    });
+    await ready({}, "BNK", /INV-2/);
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).not.toBe(firstId);
+  });
+
+  it("restores the pending request id after an edit is undone", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+
+    fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "100" } });
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+  });
+
+  it("clears the pending request after success", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+
+    api.createCashReceipt.mockResolvedValueOnce({
+      cashout_id: 9,
+      status_after: "paid",
+      outstanding_idr: 0,
+    });
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+
+    api.createCashReceipt.mockResolvedValueOnce({
+      cashout_id: 10,
+      status_after: "paid",
+      outstanding_idr: 0,
+    });
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(3));
+    expect(api.createCashReceipt.mock.calls[2][0].request_id).not.toBe(firstId);
+  });
+
+  it("clears the pending request after a first-attempt 422 refusal", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("The amount exceeds the current invoice balance. Refresh the invoice list."), { statusCode: 422 }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).not.toBe(firstId);
+  });
+
+  it("treats a 422 answering an unconfirmed retry as a refusal", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+
+    const refusal =
+      "The amount exceeds the current invoice balance. Refresh the invoice list.";
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error(refusal), { statusCode: 422 }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
+    expect(screen.queryByTestId("cc-cash-unsure")).toBeNull();
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Check cash receipt",
+      `${refusal} ${RETRY}`,
+    );
+  });
+
+  it.each([
+    {
+      statusCode: 401,
+      message: "Authentication required",
+      refusal: "Your session expired. Sign in again.",
+    },
+    {
+      statusCode: 429,
+      message: "Too Many Requests",
+      refusal: "",
+    },
+  ])("keeps the pending request and warning when a retry is refused with $statusCode", async ({ statusCode, message, refusal }) => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error(message), { statusCode }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+    // Words the page does not know add nothing: the generic sentence says to reload.
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Check cash receipt",
+      statusCode === 401 ? RETRY_AFTER_SIGN_IN : refusal ? `${refusal} ${UNSURE}` : UNSURE,
+    );
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+    expect(screen.getByRole("button", { name: "Record cash receipt" })).toHaveAccessibleDescription(UNSURE);
+    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) as string).requestId).toBe(
+      firstId,
+    );
+
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(3));
+    expect(api.createCashReceipt.mock.calls[2][0].request_id).toBe(firstId);
+  });
+
+  it("keeps the in-memory unconfirmed id through a retry 429 when storage throws", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("Too Many Requests"), { statusCode: 429 }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(3));
+    expect(api.createCashReceipt.mock.calls[2][0].request_id).toBe(firstId);
+  });
+
+  it("treats a 408 as no answer and retries with the same request id", async () => {
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(
+      Object.assign(new Error("Request Timeout"), { statusCode: 408 }),
+    );
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    expect(toast.error).toHaveBeenLastCalledWith("Check cash receipt", UNSURE);
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+  });
+
+  it.each(["getItem", "setItem"] as const)("still records with in-memory request ids when sessionStorage.%s throws", async (method) => {
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    await ready();
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(1));
+    const firstId = api.createCashReceipt.mock.calls[0][0].request_id;
+    expect(screen.getByTestId("cc-cash-unsure")).toHaveTextContent(UNSURE);
+
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(2));
+    expect(api.createCashReceipt.mock.calls[1][0].request_id).toBe(firstId);
+
+    fireEvent.change(screen.getByLabelText("Amount IDR"), { target: { value: "50" } });
+    api.createCashReceipt.mockRejectedValueOnce(new Error("network"));
+    step();
+    confirmStep();
+    await waitFor(() => expect(api.createCashReceipt).toHaveBeenCalledTimes(3));
+    expect(api.createCashReceipt.mock.calls[2][0].request_id).not.toBe(firstId);
   });
 
   it.each([500, 502, 504])("a failure of the server itself (%i) is no answer", async (statusCode) => {

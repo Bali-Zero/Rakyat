@@ -17,18 +17,121 @@ import {
   GENERIC_ERROR,
 } from "./accountingMessages";
 
-// A write whose answer never came may have been recorded. Reloading the page or leaving the form
-// loses the request id and starts a new receipt for the same cash; trying again from this form
-// sends the same one. Said in the toast and, because a toast goes after eight seconds, in a line
-// above the button that stays.
+// A write whose answer never came may have been recorded. The pending request survives this form
+// in the tab, and trying the same payload again sends the same id. Said in the toast and, because
+// a toast goes after eight seconds, in a line above the button that stays.
 const CASH_UNSURE =
-  'We could not confirm that the receipt was recorded. Stay on this form and do not reload the page. Press "Record cash receipt" again, then "Record cash", without changing anything: the same receipt is not recorded twice.';
+  'We could not confirm that the receipt was recorded. Stay on this form and do not reload the page. Press "Record cash receipt" again, then "Record cash", without changing anything: the same receipt is not recorded twice. If it keeps failing, leave this page open and tell Zero.';
 const CASH_RETRY =
   "If you try again from this form, the same receipt is not recorded twice.";
-// A status from 400 to 499 is the server saying no: nothing was recorded, whatever its words.
+const CASH_RETRY_AFTER_SIGN_IN =
+  "Your session expired. Sign in again, then record the same receipt again in this tab, with nothing changed: it is not recorded twice.";
+const CASH_PENDING_KEY = "accounting:cash-receipt:pending";
+const CASH_PENDING_MAX_AGE_MS = 30 * 60 * 1000;
+
+type PendingCashReceipt = {
+  requestId: string;
+  fingerprint: string;
+  savedAt: number;
+};
+
+type CashPayload = {
+  company_key: string;
+  invoice_id: number;
+  amount_idr: number;
+  movement_date: string;
+  reference?: string;
+};
+
+// These are the five values compared by cash_receipts.record_cash on an idempotent replay.
+// A fixed object shape makes the serialized fingerprint independent of call-site construction.
+const cashFingerprint = (payload: CashPayload) =>
+  JSON.stringify({
+    company_key: payload.company_key,
+    invoice_id: payload.invoice_id,
+    amount_idr: payload.amount_idr,
+    movement_date: payload.movement_date,
+    reference: payload.reference?.trim() || null,
+  });
+
+const parsePendingCashReceipt = (raw: string): PendingCashReceipt | null => {
+  try {
+    const value = JSON.parse(raw) as Partial<PendingCashReceipt> | null;
+    if (
+      !value ||
+      typeof value !== "object" ||
+      typeof value.requestId !== "string" ||
+      !value.requestId.trim() ||
+      typeof value.fingerprint !== "string" ||
+      !value.fingerprint.trim() ||
+      typeof value.savedAt !== "number" ||
+      !Number.isFinite(value.savedAt) ||
+      Date.now() - value.savedAt > CASH_PENDING_MAX_AGE_MS
+    )
+      return null;
+    return value as PendingCashReceipt;
+  } catch {
+    return null;
+  }
+};
+
+const readPendingCashReceipt = ():
+  | { ok: true; value: PendingCashReceipt | null }
+  | { ok: false } => {
+  let raw: string | null;
+  try {
+    if (typeof window === "undefined") return { ok: false };
+    raw = window.sessionStorage.getItem(CASH_PENDING_KEY);
+  } catch {
+    return { ok: false };
+  }
+  return { ok: true, value: raw ? parsePendingCashReceipt(raw) : null };
+};
+
+const writePendingCashReceipt = (
+  value: Omit<PendingCashReceipt, "savedAt">,
+) => {
+  try {
+    if (typeof window === "undefined") return false;
+    window.sessionStorage.setItem(
+      CASH_PENDING_KEY,
+      JSON.stringify({ ...value, savedAt: Date.now() }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const clearPendingCashReceipt = (requestId: string) => {
+  let raw: string | null;
+  try {
+    if (typeof window === "undefined") return false;
+    raw = window.sessionStorage.getItem(CASH_PENDING_KEY);
+  } catch {
+    return false;
+  }
+  if (!raw) return true;
+  const value = parsePendingCashReceipt(raw);
+  if (value?.requestId === requestId) {
+    try {
+      window.sessionStorage.removeItem(CASH_PENDING_KEY);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+};
+
+// A 408 is not a refusal: a platform layer may answer after forwarding the write.
 const refused = (cause: unknown) => {
   const status = (cause as { statusCode?: unknown } | null)?.statusCode;
-  return typeof status === "number" && status >= 400 && status < 500;
+  return (
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408
+  );
 };
 
 const witaToday = () =>
@@ -61,6 +164,8 @@ export function CashReceiptForm({
   const [date, setDate] = useState(witaToday);
   const [reference, setReference] = useState("");
   const requestId = useRef(crypto.randomUUID());
+  const unconfirmedRequestId = useRef<string | null>(null);
+  const sessionStorageWorks = useRef(true);
   const search = useRef(0);
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -142,7 +247,7 @@ export function CashReceiptForm({
           setSearchStatus("Invoice search failed. Try the search again.");
       });
     return () => {
-      search.current++;
+      search.current = token + 1;
     };
   }, [company, q]);
   const submit = async () => {
@@ -152,34 +257,90 @@ export function CashReceiptForm({
     dialogRef.current?.focus();
     setUnsure(false);
     setSaving(true);
+    const normalizedReference = reference.trim();
+    const payload: CashPayload = {
+      company_key: company,
+      invoice_id: invoice.invoice_id,
+      amount_idr: Number(amount),
+      movement_date: date,
+      ...(normalizedReference ? { reference: normalizedReference } : {}),
+    };
+    const fingerprint = cashFingerprint(payload);
+    let sendRequestId = requestId.current;
+    let retryingUnconfirmed =
+      unconfirmedRequestId.current === sendRequestId;
+
+    if (sessionStorageWorks.current) {
+      const stored = readPendingCashReceipt();
+      if (!stored.ok) {
+        sessionStorageWorks.current = false;
+      } else {
+        if (stored.value?.fingerprint === fingerprint) {
+          sendRequestId = stored.value.requestId;
+          retryingUnconfirmed = true;
+        } else {
+          sendRequestId = crypto.randomUUID();
+          retryingUnconfirmed = false;
+        }
+        requestId.current = sendRequestId;
+        if (
+          !writePendingCashReceipt({
+            requestId: sendRequestId,
+            fingerprint,
+          })
+        )
+          sessionStorageWorks.current = false;
+      }
+    }
     try {
       const r = await accountingApi.createCashReceipt({
-        company_key: company,
-        invoice_id: invoice.invoice_id,
-        amount_idr: Number(amount),
-        movement_date: date,
-        ...(reference.trim() ? { reference: reference.trim() } : {}),
-        request_id: requestId.current,
+        ...payload,
+        request_id: sendRequestId,
       });
       success(
         `Cash receipt #${r.cashout_id} recorded`,
         `Outstanding balance ${formatIDR(r.outstanding_idr)}`,
       );
+      if (
+        sessionStorageWorks.current &&
+        !clearPendingCashReceipt(sendRequestId)
+      )
+        sessionStorageWorks.current = false;
+      unconfirmedRequestId.current = null;
       requestId.current = crypto.randomUUID();
       setConfirming(false);
       onDone();
     } catch (cause) {
       setConfirming(false);
-      // The status decides, never the words. A status from 400 to 499 is the server saying no:
-      // nothing was recorded. Anything else (no answer at all, the browser's own deadline, a
-      // failure of the server itself) may have been recorded, whatever its words say.
+      // The status decides, never the words. A 422 says no even on a retry: the backend replays a
+      // matching receipt before validation can refuse it. Other retry refusals may precede the route.
       const noAnswer = !refused(cause);
       const known = noAnswer ? "" : accountingMessage(cause, "");
-      setUnsure(noAnswer);
+      const status = (cause as { statusCode?: unknown } | null)?.statusCode;
+      const retryRefusal =
+        !noAnswer && retryingUnconfirmed && status !== 422;
+      const stillUnsure = noAnswer || retryRefusal;
+      if (stillUnsure) {
+        unconfirmedRequestId.current = sendRequestId;
+      } else {
+        if (
+          sessionStorageWorks.current &&
+          !clearPendingCashReceipt(sendRequestId)
+        )
+          sessionStorageWorks.current = false;
+        unconfirmedRequestId.current = null;
+      }
+      setUnsure(stillUnsure);
       error(
         "Check cash receipt",
         noAnswer
           ? CASH_UNSURE
+          : retryRefusal
+            ? status === 401
+              ? CASH_RETRY_AFTER_SIGN_IN
+              : known
+              ? `${known} ${CASH_UNSURE}`
+              : CASH_UNSURE
           : known
             ? `${known} ${CASH_RETRY}`
             : GENERIC_ERROR,
