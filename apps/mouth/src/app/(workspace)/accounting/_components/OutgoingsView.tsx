@@ -34,6 +34,10 @@ import { CompanyStrip, useCompanies } from "./CompanyStrip";
 
 const ALL = "all";
 const COMPANY_STORAGE_KEY = "accounting-outgoings-company";
+const PHONE_BORDERED_BUTTON_CLASSES =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center";
+const PHONE_TEXT_ACTION_CLASSES =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:rounded max-sm:border max-sm:border-[var(--bz-border)] max-sm:px-3 max-sm:text-sm max-sm:no-underline";
 
 function timeOf(postedAt: string | null): string {
   const m = postedAt ? /T(\d{2}:\d{2})/.exec(postedAt) : null;
@@ -124,7 +128,7 @@ function KindButton({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-full border px-3 py-1.5 text-sm ${
+      className={`rounded-full border px-3 py-1.5 text-sm ${PHONE_BORDERED_BUTTON_CLASSES} ${
         active
           ? "border-[var(--bz-text-1)] font-semibold text-[var(--bz-text-1)]"
           : "border-[var(--bz-border)] text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
@@ -160,7 +164,7 @@ function UndoAsk({
     keepRef.current?.focus();
   }, []);
   const buttonClass =
-    "text-xs font-semibold underline underline-offset-4 disabled:opacity-50 max-sm:py-2";
+    `text-xs font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`;
   return (
     <span
       role="group"
@@ -171,7 +175,7 @@ function UndoAsk({
         e.stopPropagation();
         onKeep();
       }}
-      className="inline-flex max-w-md flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal text-xs"
+      className="inline-flex max-w-md flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal text-xs max-sm:gap-y-2"
     >
       <span id={textId}>{sentence}</span>
       <button type="button" disabled={busy} onClick={onYes} className={buttonClass}>
@@ -439,7 +443,7 @@ export function OutgoingsView() {
         setConfirmBatch(false);
         setBatchError(null);
       }}
-      className={`rounded-full border px-3 py-1.5 text-sm ${
+      className={`rounded-full border px-3 py-1.5 text-sm ${PHONE_BORDERED_BUTTON_CLASSES} ${
         tab === value
           ? "border-[var(--bz-text-1)] font-semibold text-[var(--bz-text-1)]"
           : "border-[var(--bz-border)] text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
@@ -512,7 +516,7 @@ export function OutgoingsView() {
                     ref={undoButtonRef(`batch:${undoable.id}`)}
                     disabled={batchBusy}
                     onClick={() => openAsk(`batch:${undoable.id}`)}
-                    className="font-semibold underline underline-offset-4 disabled:opacity-50"
+                    className={`font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
                   >
                     Undo
                   </button>
@@ -526,7 +530,7 @@ export function OutgoingsView() {
                   dismissUndoToasts();
                   setConfirmBatch(true);
                 }}
-                className="rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold"
+                className={`rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold ${PHONE_BORDERED_BUTTON_CLASSES}`}
               >
                 Justify all PNBP ({pnbp.ready.length})
               </button>
@@ -541,7 +545,7 @@ export function OutgoingsView() {
                   type="button"
                   disabled={batchBusy}
                   onClick={() => void justifyAllPnbp()}
-                  className="rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold disabled:opacity-50"
+                  className={`rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold disabled:opacity-50 ${PHONE_BORDERED_BUTTON_CLASSES}`}
                 >
                   {batchBusy ? "Justifying…" : "Yes, justify all"}
                 </button>
@@ -549,7 +553,7 @@ export function OutgoingsView() {
                   type="button"
                   disabled={batchBusy}
                   onClick={() => setConfirmBatch(false)}
-                  className="underline underline-offset-4 disabled:opacity-50"
+                  className={`underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
                 >
                   Cancel
                 </button>
@@ -581,7 +585,7 @@ export function OutgoingsView() {
           Could not load the payments.
           <button
             type="button"
-            className="font-semibold underline underline-offset-4"
+            className={`font-semibold underline underline-offset-4 ${PHONE_TEXT_ACTION_CLASSES}`}
             onClick={() => void load()}
           >
             Try again
@@ -654,7 +658,7 @@ export function OutgoingsView() {
                       ref={undoButtonRef(`batch:${id}`)}
                       disabled={batchBusy}
                       onClick={() => openAsk(`batch:${id}`)}
-                      className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50"
+                      className={`text-xs font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
                     >
                       Undo
                     </button>
@@ -740,7 +744,7 @@ export function OutgoingsView() {
                         role="cell"
                         className={`px-3 py-2 ${
                           i.reading.payee
-                            ? "max-sm:order-4 max-sm:col-span-2 max-sm:block max-sm:p-0 max-sm:before:text-[var(--bz-text-2)] max-sm:before:content-['Paid_to_']"
+                            ? "max-sm:order-4 max-sm:col-span-2 max-sm:block max-sm:break-words max-sm:p-0 max-sm:before:text-[var(--bz-text-2)] max-sm:before:content-['Paid_to_']"
                             : "max-sm:sr-only"
                         }`}
                       >
@@ -773,7 +777,7 @@ export function OutgoingsView() {
                               dismissUndoToasts();
                               setJustifying(i);
                             }}
-                            className="text-xs font-semibold underline underline-offset-4 max-sm:py-2"
+                            className={`text-xs font-semibold underline underline-offset-4 ${PHONE_TEXT_ACTION_CLASSES}`}
                           >
                             Justify
                           </button>
@@ -801,7 +805,7 @@ export function OutgoingsView() {
                             ref={undoButtonRef(`row:${i.id}`)}
                             disabled={undoing}
                             onClick={() => openAsk(`row:${i.id}`)}
-                            className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50 max-sm:py-2"
+                            className={`text-xs font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
                           >
                             Undo
                           </button>
