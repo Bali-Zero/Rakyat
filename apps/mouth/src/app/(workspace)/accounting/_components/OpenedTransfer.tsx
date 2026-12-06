@@ -674,9 +674,11 @@ export function OpenedTransfer({
   const asksPaymentEmails =
     review !== null && !review.pending && review.newStatus === "paid";
   const oldPayment = isOldPayment(item.txn_date);
+  // The age is part of the question: a transfer that turns old while open (its eighth day starts)
+  // is asked again, with the old payment's start.
   const emailQuestionKey =
     asksPaymentEmails && !formOpen
-      ? `${stateKey}|${review.candidate.invoice_id}`
+      ? `${stateKey}|${review.candidate.invoice_id}|${oldPayment ? "old" : "recent"}`
       : null;
   if (answeredEmailQuestion !== emailQuestionKey) {
     setAnsweredEmailQuestion(emailQuestionKey);

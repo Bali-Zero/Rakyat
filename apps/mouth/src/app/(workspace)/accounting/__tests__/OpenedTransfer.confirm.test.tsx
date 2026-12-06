@@ -980,7 +980,7 @@ describe("the Confirm button says whose invoice it marks paid", () => {
       name: "Confirm payment for Ana Contoh",
     });
     expect(named).toBeEnabled();
-    expect(named).toHaveClass("!whitespace-normal", "!h-auto");
+    expect(named).toHaveClass("!whitespace-normal", "!h-auto", "max-w-full");
   });
 
   it("keeps the plain words when the invoice names no client", () => {
@@ -999,5 +999,46 @@ describe("the Confirm button says whose invoice it marks paid", () => {
     expect(
       screen.getByRole("button", { name: "Confirm payment for Ana Contoh" }),
     ).toBeEnabled();
+  });
+});
+
+describe("a transfer that turns old while it is open", () => {
+  it("is asked again with the old payment's start, No, and sends historical", async () => {
+    vi.setSystemTime(new Date("2026-01-17T15:59:00Z")); // 23:59 WITA, day 7
+    const panel = () => (
+      <PaymentPanelFixture
+        txn={{
+          id: 91,
+          amount_idr: 500000,
+          description: "TRF CONTOH",
+          txn_date: "2026-01-10",
+        }}
+        candidate={candidate({ balance_idr: 500000 })}
+      />
+    );
+    const view = render(panel());
+    expect(
+      screen.getByRole("group", { name: "Send the 'payment received' emails?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Yes, send them" })).toBeChecked();
+    vi.setSystemTime(new Date("2026-01-17T16:01:00Z")); // 00:01 WITA, day 8
+    view.rerender(panel());
+    expect(
+      screen.getByRole("group", {
+        name: "This payment arrived on Sat 10 Jan. Send the 'payment received' emails?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("radio", { name: "No, it is an old payment" }),
+    ).toBeChecked();
+    vi.mocked(accountingApi.confirm).mockResolvedValueOnce({} as never);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Confirm payment for / }),
+    );
+    await waitFor(() =>
+      expect(accountingApi.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ historical: true }),
+      ),
+    );
   });
 });
