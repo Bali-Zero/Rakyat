@@ -63,6 +63,7 @@ const proposal = (id = 1): ReuseProposal => ({
   document_type: `zz_${id}`,
   document_label: `Zz paper ${id}`,
   from_practice_id: 2,
+  source: "case",
   from_service: "Zz service",
   document_id: null,
   file_name: "Zz file",
@@ -128,6 +129,31 @@ describe.each([
     );
     expect(within(line).queryAllByRole("button")).toHaveLength(0);
   });
+  it.each([
+    ["whatsapp", "Proposed by Kita · from WhatsApp · Zz file"],
+    ["drive", "Proposed by Kita · from Drive · Zz file"],
+    ["intake", "Proposed by Kita · from an intake document · Zz file"],
+  ] as const)(
+    "words an intake paper of source %s",
+    async (source, sentence) => {
+      serve(
+        [doc()],
+        [
+          {
+            ...proposal(),
+            source,
+            from_practice_id: 0,
+            from_service: null,
+            document_id: 9,
+          },
+        ],
+      );
+      mount();
+      const line = await screen.findByTestId("reuse-proposal");
+      expect(line.textContent).toContain(sentence);
+      expect(within(line).getAllByRole("button")).toHaveLength(2);
+    },
+  );
   it("shows the line without buttons when both writers are absent", async () => {
     hookOverride.absent = true;
     mount();

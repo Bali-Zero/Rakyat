@@ -42,6 +42,7 @@ const proposalsAnswer: ReuseProposalsToConfirm = {
           document_type: "zz_passport",
           label: "Zz Passport",
           from_practice_id: 20,
+          source: "case",
           from_service: "Zz Source",
         },
         {
@@ -49,6 +50,7 @@ const proposalsAnswer: ReuseProposalsToConfirm = {
           document_type: "zz_photo",
           label: "Zz Photo",
           from_practice_id: 20,
+          source: "case",
           from_service: null,
         },
         {
@@ -56,6 +58,7 @@ const proposalsAnswer: ReuseProposalsToConfirm = {
           document_type: "zz_form",
           label: "Zz Form",
           from_practice_id: 20,
+          source: "case",
           from_service: null,
         },
       ],

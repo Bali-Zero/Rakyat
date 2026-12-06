@@ -45,7 +45,10 @@ CREATE TABLE documents (
     expiry_date date,
     deleted_at timestamptz,
     family_member_id integer,
-    is_archived boolean DEFAULT false
+    is_archived boolean DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    notes text,
+    intake_idempotency_key text
 );
 """
 CODES = ("zz_holder_permit", "zz_dependent_permit", "zz_tax_number", "zz_company", "zz_venue")
@@ -187,6 +190,7 @@ async def test_the_sponsors_delivered_permit_is_proposed_to_the_dependent(db_tx,
             "document_label": "Zz Label",
             "from_practice_id": w["holder"],
             "from_service": "Zz Holder Permit",
+            "source": "case",
             "document_id": w["doc"],
             "file_name": "zz_result.pdf",
         }
@@ -386,6 +390,7 @@ async def test_the_header_lists_it_as_the_practice_read_does(db_tx, monkeypatch)
             "label": "Zz Label",
             "from_practice_id": w["holder"],
             "from_service": "Zz Holder Permit",
+            "source": "case",
         }
     ]
 

@@ -24,7 +24,8 @@ CREATE TABLE practices (
 CREATE TABLE documents (
     id serial PRIMARY KEY, client_id integer, practice_id integer, document_type varchar(50),
     file_name text, status varchar(20), expiry_date date, deleted_at timestamptz,
-    family_member_id integer, is_archived boolean DEFAULT false
+    family_member_id integer, is_archived boolean DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(), notes text, intake_idempotency_key text
 );
 CREATE TABLE practice_required_documents (
     id serial PRIMARY KEY, practice_id integer NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
@@ -270,6 +271,7 @@ async def test_the_answer_names_the_receiving_practice_and_its_papers(db_tx, mon
                     "label": "zz_paper",
                     "from_practice_id": sources[2],
                     "from_service": "Zz Service zz_two",
+                    "source": "case",
                 },
                 {
                     "slot_id": slots["zz_other"],
@@ -277,6 +279,7 @@ async def test_the_answer_names_the_receiving_practice_and_its_papers(db_tx, mon
                     "label": "Zz Paper Label",
                     "from_practice_id": sources[2],
                     "from_service": "Zz Service zz_two",
+                    "source": "case",
                 },
             ],
         }

@@ -4460,11 +4460,11 @@ REUSE_DENIAL = "You don't have permission to change documents on this practice"
 
 
 class ReuseDecline(BaseModel):
-    """The source practice whose paper the person does not want for this slot."""
+    """The source practice whose paper the person does not want for this slot (0: an intake one)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    from_practice_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+    from_practice_id: Annotated[int, Field(strict=True, ge=0, le=MAX_PRACTICE_ID)]
 
 
 class ReuseConfirm(ReuseDecline):

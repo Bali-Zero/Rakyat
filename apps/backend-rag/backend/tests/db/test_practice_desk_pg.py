@@ -46,7 +46,8 @@ ALTER TABLE clients ADD COLUMN deleted_at timestamptz;
 CREATE TABLE documents (
     id serial PRIMARY KEY, client_id integer, practice_id integer, document_type varchar(50),
     file_name text, status varchar(20), expiry_date date, deleted_at timestamptz,
-    family_member_id integer, is_archived boolean DEFAULT false
+    family_member_id integer, is_archived boolean DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(), notes text, intake_idempotency_key text
 );
 CREATE TABLE practice_status_log (
     id serial PRIMARY KEY, practice_id integer, old_status text, new_status text,

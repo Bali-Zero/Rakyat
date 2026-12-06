@@ -63,12 +63,17 @@ export interface CardDocumentOffer {
   provider: "client" | "us" | "sponsor";
 }
 
-/** A verified paper offered for a pending slot from another practice. */
+/** Where a proposed paper comes from: another practice of the case, or an intake document. */
+export type ReuseSource = "case" | "whatsapp" | "drive" | "intake";
+
+/** A paper offered for a pending slot: verified on another practice, or taken in by intake. */
 export interface ReuseProposal {
   slot_id: number;
   document_type: string;
   document_label: string;
+  /** 0 when the paper is an intake document (`source` is not "case"). */
   from_practice_id: number;
+  source: ReuseSource;
   from_service: string | null;
   document_id: number | null;
   file_name: string | null;
