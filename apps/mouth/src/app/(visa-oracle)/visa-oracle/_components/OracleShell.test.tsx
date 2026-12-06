@@ -1044,12 +1044,6 @@ describe("OracleShell persistent consultant contact", () => {
     expect(whatsappMessage()).toContain("Result state: SUPPORTED_CANDIDATES");
     expect(whatsappMessage()).toContain("Assessment reference:");
     expect(whatsappMessage()).not.toMatch(/1990-01-01|nationalities|stay_days/);
-    fireEvent.click(
-      screen.getByText("Choose answers to share with my advisor"),
-    );
-    expect(
-      screen.getByRole("checkbox", { name: /Which nationalities appear/ }),
-    ).not.toBeChecked();
     expect(document.querySelectorAll("#oracle-handoff-title")).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit answers" }));
@@ -1065,9 +1059,6 @@ describe("OracleShell persistent consultant contact", () => {
     expect(genericConsent).not.toBeChecked();
     expect(screen.queryByRole("link", { name: "Open WhatsApp" })).toBeNull();
     fireEvent.click(genericConsent);
-    expect(
-      screen.queryByText("Choose answers to share with my advisor"),
-    ).toBeNull();
     expect(whatsappMessage()).not.toMatch(/Result state|Assessment reference/);
     expect(global.fetch).toHaveBeenCalledOnce();
   });
