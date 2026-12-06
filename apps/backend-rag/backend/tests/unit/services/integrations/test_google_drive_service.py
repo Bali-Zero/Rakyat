@@ -717,7 +717,9 @@ class TestDriveIdIsOnePathSegment:
         assert src.count("        file_id = _drive_id_segment(file_id)\n") == 2
         assert src.count("            folder_id = _drive_id_segment(folder_id)\n") == 2
         assert src.count("            current_id = _drive_id_segment(current_id)\n") == 1
-        assert src.count("_drive_id_segment(") == 5
+        # list_folder_files: the folder id it writes into a Drive search string.
+        assert src.count("\n        folder_id = _drive_id_segment(folder_id)\n") == 1
+        assert src.count("_drive_id_segment(") == 6
         assert src.count("{self.API_BASE}/files/{file_id}") == 2
         assert src.count("{self.API_BASE}/files/{current_id}") == 1
         assert src.count("/files/{") == 3
