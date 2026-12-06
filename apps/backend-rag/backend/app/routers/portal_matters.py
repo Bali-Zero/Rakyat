@@ -446,12 +446,14 @@ async def propose_entry_day(
     detail route would return for this client takes it (a family member's included); view-as is
     refused by the client dependency."""
     client_id = client["client_id"]
+
+    async def in_scope(conn: Any) -> Any:
+        return await conn.fetchrow(MATTER_SQL, matter_id, client_id)
+
     try:
-        async with pool.acquire() as conn:
-            row = await conn.fetchrow(MATTER_SQL, matter_id, client_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail="Matter not found")
-        written = await propose_entry(pool, matter_id, f"client:{client_id}", body.entry_date)
+        written = await propose_entry(
+            pool, matter_id, f"client:{client_id}", body.entry_date, in_scope
+        )
     except HTTPException:
         raise
     except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:

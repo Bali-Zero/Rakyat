@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock
@@ -861,9 +862,7 @@ def test_the_failed_clock_warning_carries_the_matter_id_and_the_class_name_only(
     warning.assert_called_once_with("matter %s stay read failed: %s", 5, "UndefinedTableError")
 
 
-def _propose(
-    monkeypatch, *, row=_row(id=11, status="completed"), propose=None, client=None, body=None
-):
+def _propose(monkeypatch, *, propose=None, client=None, body=None):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -874,16 +873,7 @@ def _propose(
     app = FastAPI()
     app.include_router(portal_matters.router)
     conn = AsyncMock()
-    conn.fetchrow.return_value = row
-
-    class _Pool:
-        def acquire(self):
-            ctx = AsyncMock()
-            ctx.__aenter__.return_value = conn
-            ctx.__aexit__.return_value = False
-            return ctx
-
-    pool = _Pool()
+    pool = object()
     propose = propose if propose is not None else AsyncMock(return_value={"stay": STAFF_STAY})
     monkeypatch.setattr(portal_matters, "propose_entry", propose)
     app.dependency_overrides[get_current_client] = client or (lambda: {"client_id": 42})
@@ -903,21 +893,19 @@ def test_entry_day_route_answers_the_client_shape_and_writes_as_the_client(monke
     assert r.status_code == 200
     assert r.json() == {"stay": _client_stay(STAFF_STAY)}
     assert "zz_c1_ext" not in r.text
-    assert conn.fetchrow.await_args.args == (portal_matters.MATTER_SQL, 11, 42)
-    propose.assert_awaited_once_with(pool, 11, "client:42", date(2026, 12, 12))
-
-
-def test_entry_day_route_is_a_404_when_the_matter_is_not_the_clients(monkeypatch) -> None:
-    r, _conn, propose, _pool = _propose(monkeypatch, row=None)
-
-    assert r.status_code == 404
-    assert r.json()["detail"] == "Matter not found"
-    propose.assert_not_awaited()
+    propose.assert_awaited_once()
+    args = propose.await_args.args
+    assert args[:4] == (pool, 11, "client:42", date(2026, 12, 12))
+    scope = AsyncMock()
+    scope.fetchrow.return_value = {"id": 11}
+    assert asyncio.run(args[4](scope)) == {"id": 11}
+    assert scope.fetchrow.await_args.args == (portal_matters.MATTER_SQL, 11, 42)
 
 
 @pytest.mark.parametrize(
     ("code", "detail"),
     [
+        (404, "Matter not found"),
         (409, "The entry day is already confirmed"),
         (422, "The entry day cannot be earlier than the practice"),
     ],
@@ -933,9 +921,16 @@ def test_entry_day_route_passes_the_services_refusal_through(monkeypatch, code, 
 
 
 def test_entry_day_route_never_answers_200_for_a_failed_write(monkeypatch, caplog) -> None:
+    from unittest.mock import MagicMock
+
+    from backend.app.routers import portal_matters
+
+    log = MagicMock()
+    monkeypatch.setattr(portal_matters, "logger", log)
     propose = AsyncMock(side_effect=asyncpg.exceptions.CheckViolationError("zz secret 2026-12-12"))
     r, *_ = _propose(monkeypatch, propose=propose)
 
+    log.error.assert_called_once_with("entry day proposal failed: %s", "CheckViolationError")
     assert r.status_code == 503
     assert "zz secret" not in r.text
     assert "zz secret" not in caplog.text
@@ -953,9 +948,7 @@ def test_entry_day_route_refuses_a_malformed_body(monkeypatch, body) -> None:
     propose.assert_not_awaited()
 
 
-def test_entry_day_route_is_refused_under_view_as_before_anything_is_read(monkeypatch) -> None:
-    import asyncio
-
+def test_entry_day_route_is_refused_under_view_as_before_the_proposal(monkeypatch) -> None:
     import httpx
     from fastapi import FastAPI
 

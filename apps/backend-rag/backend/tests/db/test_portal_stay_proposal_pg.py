@@ -7,6 +7,7 @@ statements under test are the very ones it sends. Invented names only.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import date
 from pathlib import Path
@@ -203,8 +204,11 @@ async def test_a_confirm_that_lands_after_the_read_still_refuses_the_proposal(po
 
             return Ctx()
 
+    async def in_scope(conn):
+        return await conn.fetchrow(module.MATTER_SQL, 1, CLIENT["client_id"])
+
     with pytest.raises(HTTPException) as caught:
-        await practice_stay.propose_entry(RacingPool(), 1, "client:31", LATER)
+        await practice_stay.propose_entry(RacingPool(), 1, "client:31", LATER, in_scope)
 
     assert caught.value.status_code == 409
     row = await row_of(pool, 1)
@@ -270,3 +274,31 @@ async def test_a_confirmed_day_is_refused_before_the_bounds_are_read(pool):
 
     assert caught.status_code == 409
     assert caught.detail == "The entry day is already confirmed"
+
+
+@pytest.mark.asyncio
+async def test_a_practice_hidden_while_the_proposal_waits_for_the_lock_is_a_404_and_writes_no_row(
+    pool,
+):
+    """The right to write is checked under the practice lock, not before it."""
+    holder = await pool.acquire()
+    tx = holder.transaction()
+    await tx.start()
+    task = None
+    try:
+        await holder.fetchrow("SELECT id FROM practices WHERE id = 1 FOR UPDATE")
+        task = asyncio.ensure_future(propose(pool, 1))
+        await asyncio.sleep(0.5)
+        assert not task.done()
+        await holder.execute("UPDATE practices SET client_visible = false WHERE id = 1")
+        await tx.commit()
+        with pytest.raises(HTTPException) as caught:
+            await asyncio.wait_for(task, timeout=10)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+        await pool.release(holder)
+
+    assert caught.value.status_code == 404
+    assert caught.value.detail == "Matter not found"
+    assert await row_of(pool, 1) is None

@@ -200,6 +200,21 @@ describe("the client tells us the entry day", () => {
     ).toBe(false);
   });
 
+  it("keeps the button disabled while the input is empty", async () => {
+    await show(noDay);
+
+    const button = screen.getByRole("button", {
+      name: "Tell us the entry day",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(input(), { target: { value: "2026-12-12" } });
+    expect(button.disabled).toBe(false);
+    fireEvent.change(input(), { target: { value: "" } });
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(propose).not.toHaveBeenCalled();
+  });
+
   it("disables the button while sending", async () => {
     await show(noDay);
     let release: (v: unknown) => void = () => {};
