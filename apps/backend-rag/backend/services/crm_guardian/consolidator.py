@@ -23,6 +23,7 @@ from backend.services.crm_guardian.base import (
     GuardianRunContext,
     record_event,
 )
+from backend.services.integrations.google_drive_service import _drive_id_segment
 from backend.services.integrations.service_account_drive_service import canonical_folder_lock
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,9 @@ def _drive_create_folder(drive, name: str, parent_id: str) -> dict:
 
 
 def _drive_list_children(drive, folder_id: str) -> list[dict]:
+    # The folder id is written between quotes into the Drive search string
+    # below: checked here, it holds no quote that could end that string.
+    folder_id = _drive_id_segment(folder_id)
     out: list[dict] = []
     page_token = None
     while True:
