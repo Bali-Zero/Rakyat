@@ -481,10 +481,10 @@
     "aspectRatio": "9:16",
     "inLanguage": "en",
     "tag": "B2B CO-SELL · KBLI 2025",
-    "title": "KBLI 55203 Closed for Foreign PT PMA",
+    "title": "KBLI 55203 Closed vs 55204 Apart-Hotel",
     "headline": "Code 55203 is reserved for local UMKM only.",
-    "description": "Under Perpres 10/2021 jo. 49/2021 and KBLI 2025, standalone villa code 55203 is closed nationwide to PT PMA buyers. Check compliant pathways.",
-    "actionCue": "Screen hospitality KBLI eligibility and Pink zoning before forming a foreign PT PMA.",
+    "description": "Standalone villa code 55203 is reserved for local UMKM under Perpres 49/2021; check commercial 55204 Apartemen Hotel and Pink zoning fit.",
+    "actionCue": "Screen KBLI 55203 limits against compliant commercial paths such as 55204 Apartemen Hotel and Pink zoning before forming a PT PMA.",
     "durationSec": 24,
     "funnel": "kbli",
     "serviceHref": "/kbli",
@@ -497,7 +497,7 @@
     "captionsPath": "",
     "citations": [
       "Perpres 10/2021 jo. 49/2021 (Lampiran II)",
-      "Peraturan BPS 7/2025 (KBLI 2025)"
+      "Peraturan BPS 7/2025 (KBLI 2025: 55203 & 55204)"
     ],
     "chapters": [
       {
@@ -511,7 +511,7 @@
         "endOffset": 16
       },
       {
-        "name": "Compliant Hospitality KBLI & Pink Zoning",
+        "name": "Commercial 55204 Apartemen Hotel & Pink Zoning",
         "startOffset": 16,
         "endOffset": 24
       }
@@ -629,7 +629,7 @@
     "title": "PT Belum Ada Omzet, Bebas Coretax?",
     "headline": "Omzet nol tidak membebaskan kewajiban SPT Coretax.",
     "description": "PT atau PT PMA yang belum memiliki transaksi tetap wajib melapor SPT Tahunan nihil dan kewajiban masa di Coretax DJP sesuai PMK 81/2024.",
-    "actionCue": "Laporkan SPT Masa tanggal 20 dan SPT Tahunan Badan sebelum akhir April di Coretax DJP.",
+    "actionCue": "Laporkan SPT Masa PPh tanggal 20 (PPN akhir bulan berikutnya) dan SPT Tahunan Badan sebelum akhir April di Coretax DJP.",
     "durationSec": 24,
     "funnel": "tax",
     "serviceHref": "/services/tax",
@@ -676,7 +676,7 @@
     "tag": "CURHAT KANTOR · F&B & SLHS",
     "title": "Jual Cocktail Pakai NIB Resto Biasa?",
     "headline": "KBLI bar, izin alkohol, dan SLHS berjalan terpisah.",
-    "description": "Menjual minuman beralkohol di restoran atau bar Bali membutuhkan KBLI 56301, izin khusus alkohol, serta SLHS sesuai Permenkes 11/2025.",
+    "description": "Menjual minuman beralkohol di restoran atau bar Bali membutuhkan KBLI yang sesuai (56101/56301), izin alkohol, dan SLHS Permenkes 11/2025.",
     "actionCue": "Sesuaikan KBLI 56101/56301, izin alkohol, dan SLHS Permenkes 11/2025 sebelum inspeksi.",
     "durationSec": 24,
     "funnel": "kbli",
