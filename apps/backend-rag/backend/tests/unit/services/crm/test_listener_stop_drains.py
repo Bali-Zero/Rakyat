@@ -1,8 +1,9 @@
-"""The listener's stop() and the deadline of a practice's turn (Rakyat #1652 follow-up c).
+"""The listener's stop() (Rakyat #1652 follow-up c).
 
-stop() lets the changes already received finish within _DRAIN_TIMEOUT_S, cancels the rest and
-names their practices; a turn that stalls past _TURN_TIMEOUT_S is stopped and the practice's
-next change goes on, in delivery order. All data is invented.
+stop() closes the connection, lets the notifications asyncpg already queued create their
+handlers, stops accepting, gives the handlers in flight _DRAIN_TIMEOUT_S, cancels the rest, waits
+_CANCEL_GRACE_S for them to unwind and names their practices, also when stop() itself is cut short.
+All data is invented.
 """
 
 import asyncio
@@ -43,6 +44,10 @@ async def _settle() -> None:
         await asyncio.sleep(0)
 
 
+async def _forever(*_args) -> None:
+    await asyncio.Event().wait()
+
+
 @pytest.mark.asyncio
 async def test_stop_lets_a_change_already_received_finish(listener):
     release = asyncio.Event()
@@ -69,12 +74,11 @@ async def test_stop_lets_a_change_already_received_finish(listener):
 
 @pytest.mark.asyncio
 async def test_stop_cancels_what_still_runs_after_the_drain_and_names_the_practices(listener):
-    never = asyncio.Event()
     cancelled: list[int] = []
 
     async def dispatch(data, _payload):
         try:
-            await never.wait()
+            await asyncio.Event().wait()
         except asyncio.CancelledError:
             cancelled.append(data["practice_id"])
             raise
@@ -100,55 +104,66 @@ async def test_stop_cancels_what_still_runs_after_the_drain_and_names_the_practi
 
 
 @pytest.mark.asyncio
-async def test_a_stop_cut_short_by_the_shutdown_budget_still_cancels_the_handlers(listener):
-    async def dispatch(_data, _payload):
-        await asyncio.Event().wait()
-
-    listener._dispatch = AsyncMock(side_effect=dispatch)
+async def test_a_stop_cut_short_by_the_shutdown_budget_finishes_its_cleanup(listener):
+    listener._dispatch = AsyncMock(side_effect=_forever)
     _deliver(listener, 7)
     await _settle()
     (handler,) = listener._handler_tasks
 
-    with pytest.raises(asyncio.TimeoutError):
+    with patch.object(mod, "logger") as log, pytest.raises(asyncio.TimeoutError):
         await asyncio.wait_for(listener.stop(), 0.05)
-    await asyncio.wait({handler}, timeout=1)
-    assert handler.cancelled()
-
-
-@pytest.mark.asyncio
-async def test_a_stalled_turn_is_stopped_and_the_next_change_of_the_practice_goes_on(listener):
-    order: list[str] = []
-
-    async def dispatch(data, _payload):
-        if not order:
-            order.append("first started")
-            await asyncio.Event().wait()  # a pool acquire that never returns
-        order.append(f"next of {data['practice_id']}")
-
-    listener._dispatch = AsyncMock(side_effect=dispatch)
-    with patch.object(mod, "_TURN_TIMEOUT_S", 0.05), patch.object(mod, "logger") as log:
-        first = asyncio.create_task(listener._handle_notification(_change(7)))
-        second = asyncio.create_task(listener._handle_notification(_change(7)))
-        await _settle()
-        assert order == ["first started"]  # the next change waits for its turn
-        done, _ = await asyncio.wait({first, second}, timeout=2)
-    assert done == {first, second}
-
-    assert order == ["first started", "next of 7"]
+    assert handler.cancelled()  # already unwound when stop() gave up, not later
     log.error.assert_called_once()
-    assert log.error.call_args.args[1:] == (7, 0.05)
-    assert listener._practice_turns == {}
+    assert log.error.call_args.args[2] == "practice_changed: practice=7"
 
 
 @pytest.mark.asyncio
-async def test_a_turn_within_its_deadline_logs_no_error(listener):
+async def test_a_stop_cancelled_while_closing_the_connection_still_drains(listener):
+    listener._dispatch = AsyncMock(side_effect=_forever)
+    listener._close_conn = AsyncMock(side_effect=_forever)
+    _deliver(listener, 7)
+    await _settle()
+    (handler,) = listener._handler_tasks
+
+    with (
+        patch.object(mod, "_DRAIN_TIMEOUT_S", 0.05),
+        patch.object(mod, "logger") as log,
+        pytest.raises(asyncio.TimeoutError),
+    ):
+        await asyncio.wait_for(listener.stop(), 0.05)
+    assert handler.cancelled()
+    assert log.error.call_args.args[2] == "practice_changed: practice=7"
+
+
+@pytest.mark.asyncio
+async def test_a_notification_queued_before_the_close_is_drained(listener):
     listener._dispatch = AsyncMock()
+    asyncio.get_running_loop().call_soon(
+        listener._on_notification, None, 1, "practice_changed", _change(7)
+    )
     with patch.object(mod, "logger") as log:
-        await listener._handle_notification(_change(7))
+        await listener.stop()
     listener._dispatch.assert_awaited_once()
     log.error.assert_not_called()
 
 
-def test_the_shutdown_budget_covers_the_close_and_the_drain():
-    assert mod.STOP_BUDGET_S > mod._CLOSE_TIMEOUT_S + mod._DRAIN_TIMEOUT_S
-    assert mod._TURN_TIMEOUT_S > 4 * 30  # four sends at their own 30 s timeouts fit in a turn
+@pytest.mark.asyncio
+async def test_a_notification_after_stop_is_named_and_not_handled(listener):
+    listener._dispatch = AsyncMock()
+    await listener.stop()
+    with patch.object(mod, "logger") as log:
+        _deliver(listener, 9)
+    await _settle()
+    assert listener._handler_tasks == set()
+    listener._dispatch.assert_not_awaited()
+    assert log.error.call_args.args[1] == 9
+
+
+@pytest.mark.parametrize("payload", ["not json{", "[1, 2]", json.dumps({"x": 1})])
+def test_a_payload_without_a_readable_practice_is_named_with_a_question_mark(payload):
+    assert mod._practice_of(payload) == "?"
+
+
+def test_the_budget_covers_the_stop_and_the_drain_fits_the_default_kill_timeout():
+    assert mod.STOP_BUDGET_S > mod._CLOSE_TIMEOUT_S + mod._DRAIN_TIMEOUT_S + mod._CANCEL_GRACE_S
+    assert mod._DRAIN_TIMEOUT_S + mod._CANCEL_GRACE_S < 5  # Fly's default kill_timeout

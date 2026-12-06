@@ -402,6 +402,17 @@ async def lifespan(app: FastAPI):
     # ========== SHUTDOWN PHASE ==========
     logger.info("🛑 Shutting down ZANTARA services...")
 
+    # Practice Status Listener (M4 + M5) FIRST: it stops receiving, lets the changes already
+    # received finish their emails within its own budget and names the rest, while the pool and
+    # the HTTP clients are still open and before the machine's kill_timeout runs out.
+    practice_listener = getattr(app.state, "practice_status_listener", None)
+    if practice_listener:
+        from backend.services.crm.practice_status_listener import STOP_BUDGET_S
+
+        await _safe_stop(
+            "Practice Status Listener", practice_listener.stop(), timeout=STOP_BUDGET_S
+        )
+
     # Flush Langfuse FIRST — before httpx clients close, so the SDK can
     # still POST its span buffer to cloud.langfuse.com. Fly kill_timeout
     # is 30s; Langfuse flush is bounded by LANGFUSE_FLUSH_INTERVAL (1s
@@ -502,16 +513,6 @@ async def lifespan(app: FastAPI):
         await _safe_stop(
             "Attendance Monitor",
             attendance_monitor.stop_schedulers(),
-        )
-
-    # Shutdown Practice Status Listener (M4 + M5)
-    practice_listener = getattr(app.state, "practice_status_listener", None)
-    if practice_listener:
-        from backend.services.crm.practice_status_listener import STOP_BUDGET_S
-
-        # Its stop() lets the changes already received finish their emails: a longer budget.
-        await _safe_stop(
-            "Practice Status Listener", practice_listener.stop(), timeout=STOP_BUDGET_S
         )
 
     # Shutdown EventBus
