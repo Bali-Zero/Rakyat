@@ -21,6 +21,7 @@ from googleapiclient.http import MediaIoBaseUpload
 from backend.app.core.config import settings
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.crm.drive_taxonomy import standard_subfolder_paths
+from backend.services.integrations.google_drive_service import _drive_id_segment
 
 logger = logging.getLogger(__name__)
 
@@ -341,6 +342,11 @@ class ServiceAccountDriveService:
         user_id: str | None = None,  # Kept for API compatibility
     ) -> dict[str, Any]:
         """Get folder structure (list subfolders and stats)."""
+        # The id is written between quotes into the two Drive search strings below. Checked
+        # first, before any Drive call, it holds no quote that could end the string and add a
+        # clause of the caller's own; a malformed id raises ValueError (as GoogleDriveService
+        # does), and the queries are built from the value the check returned.
+        root_folder_id = _drive_id_segment(root_folder_id)
         # Get root folder info
         root_request = self.service.files().get(
             fileId=root_folder_id,
@@ -454,6 +460,8 @@ class ServiceAccountDriveService:
 
     async def find_folder(self, name: str, parent_id: str) -> dict[str, Any] | None:
         """Return one physical folder, rejecting ambiguity and shortcuts."""
+        # The parent id goes into the search string unescaped: checked before the first Drive call.
+        parent_id = _drive_id_segment(parent_id)
         escaped = name.replace("\\", "\\\\").replace("'", "\\'")
         query = f"name = '{escaped}' and '{parent_id}' in parents and trashed = false"
         files = []
@@ -534,6 +542,8 @@ class ServiceAccountDriveService:
 
     async def find_file(self, name: str, parent_id: str) -> dict[str, Any] | None:
         """Find one non-trashed file by exact name under a known parent."""
+        # The parent id goes into the search string unescaped: checked before the first Drive call.
+        parent_id = _drive_id_segment(parent_id)
         escaped = name.replace("\\", "\\\\").replace("'", "\\'")
         query = (
             f"name = '{escaped}' "
