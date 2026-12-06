@@ -492,6 +492,42 @@ describe("CrmApi", () => {
         }
       });
 
+      it("reads the desk with the bearer actually sent, and refuses another session's answer", async () => {
+        localStorage.setItem("auth_token", tokenFor("board-owner"));
+        const session = readSessionIdentity()!;
+        const desk = {
+          today: "2026-12-01",
+          total: 0,
+          columns: { ours: [], client: [], accounting: [], authority: [] },
+        };
+        const requestWithCredential = vi.fn().mockResolvedValue({
+          data: desk,
+          sentSub: session.sub,
+          sentToken: null,
+        });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        try {
+          await expect(bound.getPracticeDesk({ session })).resolves.toEqual(
+            desk,
+          );
+          expect(requestWithCredential).toHaveBeenCalledWith(
+            "/api/crm/practices/desk",
+          );
+          requestWithCredential.mockResolvedValueOnce({
+            data: desk,
+            sentSub: "other-member",
+          });
+          await expect(
+            bound.getPracticeDesk({ session }),
+          ).rejects.toMatchObject({ statusCode: 403 });
+        } finally {
+          localStorage.removeItem("auth_token");
+        }
+      });
+
       it("should send the search text, encoded, with the other filters", async () => {
         mockClient.request.mockResolvedValue([]);
 

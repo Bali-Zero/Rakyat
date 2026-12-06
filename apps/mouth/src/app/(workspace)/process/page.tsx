@@ -23,6 +23,7 @@ import {
   BriefcaseBusiness,
   Filter,
   Plus,
+  Columns3,
   LayoutGrid,
   List,
   ChevronDown,
@@ -58,6 +59,7 @@ import {
 import { ApiError } from "@/lib/api/error-handler";
 import { ProcessDeliveryPeek } from "@/components/process/ProcessDeliveryPeek";
 import { ProcessTile, AssigneeMark } from "@/components/process/ProcessTile";
+import { ProcessDesk } from "@/components/process/ProcessDesk";
 import { assigneeLabel } from "@/components/process/process-appearance";
 import { MonthPillTabs } from "@/components/process/MonthPillTabs";
 import { GhostCard } from "@/components/process/GhostCard";
@@ -79,6 +81,12 @@ import {
   initializeAnalytics,
 } from "@/lib/analytics";
 import { useDebounce } from "@/hooks/useDebounce";
+import { processCockpitMode, showProcessCockpit } from "@/lib/process-cockpit";
+import type {
+  PracticeDesk,
+  PracticeDeskColumnKey,
+  PracticeDeskRow,
+} from "@/lib/types/practice-summary";
 import {
   PROCESS_VIEW_MODE_KEY,
   loadViewMode,
@@ -152,7 +160,7 @@ const STATUS_OPTIONS: { value: string; label: string; column: CaseStatus }[] = [
   },
 ];
 
-type ViewMode = "kanban" | "list";
+type ViewMode = "desk" | "kanban" | "list";
 type SortField =
   | "id"
   | "practice_type_code"
@@ -272,8 +280,51 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
   const loadedMonthRef = useRef<string | null>(null);
   // P2.2: persist the view toggle across navigations (lazy-init + write-through)
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    loadViewMode(PROCESS_VIEW_MODE_KEY, ["kanban", "list"], "kanban"),
+    loadViewMode(PROCESS_VIEW_MODE_KEY, ["desk", "kanban", "list"], "desk"),
   );
+  // The Desk follows the flag of the practice page's cockpit: where it is not allowed the page is the
+  // page of before, a stored "desk" reads as the board, and no request is sent.
+  const cockpitMode = processCockpitMode();
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [cockpitPreview, setCockpitPreview] = useState(false);
+  const [adminChecked, setAdminChecked] = useState(false);
+  useEffect(() => {
+    setCockpitPreview(
+      new URLSearchParams(window.location.search).get("cockpit") === "1",
+    );
+    if (cockpitMode === "off" || cockpitMode === "all") return;
+    let active = true;
+    const readAdmin = async () => {
+      try {
+        await api.getProfile();
+        if (active) setIsAdmin(api.isAdmin());
+      } catch {
+        // Not admin as far as the page knows: the Desk stays closed.
+      } finally {
+        if (active) setAdminChecked(true);
+      }
+    };
+    void readAdmin();
+    return () => {
+      active = false;
+    };
+  }, [cockpitMode]);
+  const deskAllowed = showProcessCockpit(cockpitMode, {
+    isAdmin,
+    preview: cockpitPreview,
+  });
+  const deskPending =
+    viewMode === "desk" &&
+    !(cockpitMode === "off" || cockpitMode === "all" || adminChecked);
+  const activeView: ViewMode =
+    viewMode === "desk" && !deskAllowed ? "kanban" : viewMode;
+  const deskActive = activeView === "desk";
+  const [desk, setDesk] = useState<PracticeDesk | null>(null);
+  const [deskLoading, setDeskLoading] = useState(true);
+  const [deskError, setDeskError] = useState(false);
+  const [deskReload, setDeskReload] = useState(0);
+  const [deskType, setDeskType] = useState("");
+  const [deskAssignee, setDeskAssignee] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<FilterState>({
     status: "",
@@ -389,11 +440,53 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
       }
     };
 
+    if (deskActive || deskPending) return;
     loadPractices();
     return () => {
       cancelled = true;
     };
-  }, [selectedMonth, debouncedSearch, identity, reload]);
+  }, [
+    selectedMonth,
+    debouncedSearch,
+    identity,
+    reload,
+    deskActive,
+    deskPending,
+  ]);
+
+  // The Desk reads when it opens and on Try again, not per month.
+  useEffect(() => {
+    if (!deskActive) return;
+    let cancelled = false;
+    const loadDesk = async () => {
+      setDeskLoading(true);
+      setDeskError(false);
+      try {
+        const answer = await api.crm.getPracticeDesk({ session: identity });
+        if (cancelled || !isSameIdentity(readSessionIdentity(), identity))
+          return;
+        setDesk(answer);
+      } catch (error) {
+        if (cancelled || !isSameIdentity(readSessionIdentity(), identity))
+          return;
+        setDesk(null);
+        setDeskError(true);
+        logger.error(
+          "Failed to load the process desk",
+          { component: "Process", action: "loadDesk" },
+          toError(error),
+        );
+        toast.error("Error", "Failed to load process");
+      } finally {
+        if (!cancelled) setDeskLoading(false);
+      }
+    };
+    void loadDesk();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toast is not a stable reference
+  }, [deskActive, identity, deskReload]);
 
   useEffect(() => {
     // Live "Process Type" filter options — same catalog endpoint the
@@ -413,9 +506,12 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
 
   // Track + persist view mode changes
   useEffect(() => {
-    trackViewModeChange(viewMode);
-    saveViewMode(PROCESS_VIEW_MODE_KEY, viewMode);
-  }, [viewMode]);
+    trackViewModeChange(activeView);
+  }, [activeView]);
+  useEffect(() => {
+    if (viewMode !== "desk" || deskAllowed)
+      saveViewMode(PROCESS_VIEW_MODE_KEY, viewMode);
+  }, [viewMode, deskAllowed]);
 
   // Track filter changes
   useEffect(() => {
@@ -818,6 +914,57 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
 
   const totalPages = Math.ceil(filteredPractices.length / itemsPerPage);
 
+  const deskTypeOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const rows of Object.values(desk?.columns ?? {})) {
+      for (const row of rows) {
+        if (row.practice_type_code)
+          options.set(
+            row.practice_type_code,
+            row.service || row.practice_type_code,
+          );
+      }
+    }
+    return [...options].sort(([, a], [, b]) => a.localeCompare(b));
+  }, [desk]);
+  const deskAssigneeOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const rows of Object.values(desk?.columns ?? {})) {
+      for (const row of rows) {
+        const key = row.assigned_to?.trim().toLowerCase();
+        if (key) options.set(key, key.split("@")[0]);
+      }
+    }
+    return [...options].sort(([, a], [, b]) => a.localeCompare(b));
+  }, [desk]);
+  // The server's order is kept: the page only filters.
+  const deskColumns = useMemo(() => {
+    const needle = searchQuery.trim().toLowerCase();
+    const keep = (row: PracticeDeskRow) =>
+      (!deskType || row.practice_type_code === deskType) &&
+      (!deskAssignee ||
+        row.assigned_to?.trim().toLowerCase() === deskAssignee) &&
+      (!needle ||
+        [
+          String(row.practice_id),
+          row.client_name,
+          row.family_member_name,
+          row.service,
+          row.practice_type_code,
+        ].some((text) => text?.toLowerCase().includes(needle)));
+    const columns = {} as PracticeDesk["columns"];
+    for (const key of ["ours", "client", "accounting", "authority"] as const) {
+      columns[key as PracticeDeskColumnKey] = (desk?.columns[key] ?? []).filter(
+        keep,
+      );
+    }
+    return columns;
+  }, [desk, searchQuery, deskType, deskAssignee]);
+  const deskOpen = Object.values(deskColumns).reduce(
+    (sum, rows) => sum + rows.length,
+    0,
+  );
+
   const SkeletonCard = () => (
     <div className="p-3 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] space-y-2">
       <div className="h-4 bg-[var(--bz-surface)] rounded w-3/4 animate-pulse" />
@@ -835,18 +982,26 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
         variant="desk"
         title="Process"
         subtitle={
-          isLoading
-            ? "Loading processes…"
-            : loadError
-              ? undefined
-              : `${filteredPractices.length - practicesByStatus.completed.length} active · ${practicesByStatus.completed.length} completed`
+          deskActive
+            ? deskLoading
+              ? "Loading processes…"
+              : deskError
+                ? undefined
+                : `${deskOpen} open · sorted by whose turn it is`
+            : isLoading
+              ? "Loading processes…"
+              : loadError
+                ? undefined
+                : `${filteredPractices.length - practicesByStatus.completed.length} active · ${practicesByStatus.completed.length} completed`
         }
         actions={
           <>
-            <MonthPillTabs
-              selectedMonth={selectedMonth}
-              onMonthChange={handleMonthChange}
-            />
+            {!deskActive && (
+              <MonthPillTabs
+                selectedMonth={selectedMonth}
+                onMonthChange={handleMonthChange}
+              />
+            )}
             <Button
               className="gap-2 bg-[var(--bz-accent)] text-[var(--accent-foreground)] hover:bg-[var(--bz-accent)]/90"
               onClick={handleNewCase}
@@ -871,48 +1026,91 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
             className="border border-[var(--bz-border)] bg-[var(--bz-card)] text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-2)] focus:ring-2 focus:ring-[var(--bz-accent)]/50 transition-all"
           />
           <div className="flex gap-2">
-            <Button
-              variant={showFilters ? "default" : "outline"}
-              className="gap-2 border-[var(--bz-border)] bg-[var(--bz-card)] text-[var(--bz-text-1)] hover:bg-[var(--bz-card-hover)]"
-              aria-expanded={showFilters}
-              onClick={() => setShowFilters(!showFilters)}
-            >
-              <Filter className="w-4 h-4" />
-              Filters
-              {activeFiltersCount > 0 && (
-                <span className="ml-1 rounded-full bg-[var(--bz-accent)] px-1.5 py-0.5 text-xs text-[var(--accent-foreground)]">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </Button>
-            <Button
-              variant="outline"
-              className="gap-2 border-[var(--bz-border)] bg-[var(--bz-card)] text-[var(--bz-text-2)] hover:bg-[var(--bz-card-hover)] hover:text-[var(--bz-text-1)]"
-              onClick={exportCSV}
-              title={`Export ${filteredPractices.length} processes as CSV`}
-              aria-label={`Export ${filteredPractices.length} processes as CSV`}
-            >
-              <Download className="w-4 h-4" />
-              <span className="hidden sm:inline">Export</span>
-            </Button>
+            {deskActive && (
+              <>
+                <FilterSelect
+                  id="desk-type-filter"
+                  label="Type"
+                  value={deskType}
+                  onChange={setDeskType}
+                  selectClassName={FILTER_SELECT_CLASS}
+                >
+                  <option value="">All types</option>
+                  {deskTypeOptions.map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+                </FilterSelect>
+                <FilterSelect
+                  id="desk-assignee-filter"
+                  label="Assignee"
+                  value={deskAssignee}
+                  onChange={setDeskAssignee}
+                  selectClassName={FILTER_SELECT_CLASS}
+                >
+                  <option value="">All assignees</option>
+                  {deskAssigneeOptions.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </FilterSelect>
+              </>
+            )}
+            {!deskActive && (
+              <>
+                <Button
+                  variant={showFilters ? "default" : "outline"}
+                  className="gap-2 border-[var(--bz-border)] bg-[var(--bz-card)] text-[var(--bz-text-1)] hover:bg-[var(--bz-card-hover)]"
+                  aria-expanded={showFilters}
+                  onClick={() => setShowFilters(!showFilters)}
+                >
+                  <Filter className="w-4 h-4" />
+                  Filters
+                  {activeFiltersCount > 0 && (
+                    <span className="ml-1 rounded-full bg-[var(--bz-accent)] px-1.5 py-0.5 text-xs text-[var(--accent-foreground)]">
+                      {activeFiltersCount}
+                    </span>
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="gap-2 border-[var(--bz-border)] bg-[var(--bz-card)] text-[var(--bz-text-2)] hover:bg-[var(--bz-card-hover)] hover:text-[var(--bz-text-1)]"
+                  onClick={exportCSV}
+                  title={`Export ${filteredPractices.length} processes as CSV`}
+                  aria-label={`Export ${filteredPractices.length} processes as CSV`}
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Export</span>
+                </Button>
+              </>
+            )}
             <div className="flex rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] overflow-hidden">
               {(
                 [
+                  ...(deskAllowed
+                    ? [{ mode: "desk", icon: Columns3, label: "Desk" }]
+                    : []),
                   { mode: "kanban", icon: LayoutGrid, label: "Kanban Board" },
                   { mode: "list", icon: List, label: "List View" },
-                ] as const
+                ] as ReadonlyArray<{
+                  mode: ViewMode;
+                  icon: typeof List;
+                  label: string;
+                }>
               ).map(({ mode, icon: Icon, label }) => (
                 <button
                   key={mode}
                   onClick={() => setViewMode(mode)}
                   className={`grid min-h-11 min-w-11 place-items-center transition-colors ${
-                    viewMode === mode
+                    activeView === mode
                       ? "bg-[var(--bz-accent)]/10 text-[var(--bz-accent)]"
                       : "text-[var(--bz-text-2)] hover:bg-[var(--bz-card)]"
                   }`}
                   title={label}
                   aria-label={label}
-                  aria-pressed={viewMode === mode}
+                  aria-pressed={activeView === mode}
                 >
                   <Icon className="w-4 h-4" />
                 </button>
@@ -921,7 +1119,7 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
           </div>
         </div>
 
-        {showFilters && (
+        {showFilters && !deskActive && (
           <FilterBar
             activeCount={activeFiltersCount}
             onClearAll={clearFilters}
@@ -1025,7 +1223,7 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
         )}
       </div>
 
-      {loadError && (
+      {!deskActive && loadError && (
         <p role="alert" className="text-sm text-[var(--bz-text-2)]">
           Could not refresh this view.{" "}
           <button
@@ -1037,8 +1235,23 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
           </button>
         </p>
       )}
+      {deskActive && deskError && (
+        <p role="alert" className="text-sm text-[var(--bz-text-2)]">
+          Could not refresh this view.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setDeskReload((value) => value + 1)}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+      {deskActive && !deskError && (
+        <ProcessDesk columns={deskColumns} isLoading={deskLoading} />
+      )}
       {/* Kanban Board View - Simplified 5-Step Workflow */}
-      {viewMode === "kanban" && (
+      {activeView === "kanban" && (
         <section aria-label="Workflow stages" className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--bz-text-2)]">
             <span className="inline-flex items-center gap-1.5">
@@ -1216,7 +1429,7 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
       )}
 
       {/* List View */}
-      {viewMode === "list" && (
+      {activeView === "list" && (
         <div className="bz-product-panel overflow-hidden">
           {isLoading ? (
             <div className="p-12 text-center">
