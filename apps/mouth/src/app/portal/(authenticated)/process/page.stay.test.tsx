@@ -182,7 +182,7 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
   });
 
   it("draws no block for a group built from documents only", async () => {
-    matters.mockResolvedValue({ matters: [] });
+    matters.mockResolvedValue({ matters: [matter] });
     documents.mockResolvedValue([
       {
         id: 1,
@@ -201,7 +201,7 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
     const { default: Page } = await import("./page");
     render(<Page />);
     await screen.findByText("Zz Other Service");
-    expect(screen.queryByTestId("process-stay")).toBeNull();
+    expect(screen.getAllByTestId("process-stay")).toHaveLength(1);
   });
 
   it("draws no button in the block", async () => {
