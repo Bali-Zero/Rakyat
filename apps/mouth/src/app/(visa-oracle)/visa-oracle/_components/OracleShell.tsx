@@ -754,14 +754,14 @@ function OracleShellRuntime({
 
   const trackReferralWhatsappOpen = useCallback(() => {
     const referral = referralRef.current;
-    if (!referral || referral.whatsappOpened) return;
+    if (!referral || referral.attempt !== state.attempt || referral.whatsappOpened) return;
     referral.whatsappOpened = true;
     sendReferralMetric({
       event: "whatsapp_opened",
       reason: referral.reason,
       referralKey: referral.referralKey,
     });
-  }, []);
+  }, [state.attempt]);
 
   const revealVerdict = useCallback(() => {
     const assessmentClock = new Date();

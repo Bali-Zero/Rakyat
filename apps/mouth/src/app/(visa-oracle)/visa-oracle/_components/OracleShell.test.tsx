@@ -37,6 +37,7 @@ import {
 import { makeVisaOracleResponse } from "../_lib/visa-oracle-test-fixture";
 import { translate, type I18nKey } from "../_lib/i18n";
 import { OracleShell } from "./OracleShell";
+import * as outcomeSheet from "./OutcomeSheet";
 
 const ANSWERS = [
   ["in_indonesia", "no"],
@@ -266,6 +267,30 @@ describe("OracleShell authoritative evaluate integration", () => {
     await waitFor(() =>
       expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "supported", ...origin, outcomeKey: requests[2] }),
     );
+  });
+
+  it("keeps a previous referral out of WhatsApp after an edit resets the interview", async () => {
+    const sheet = vi.spyOn(outcomeSheet, "OutcomeSheet");
+    vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER", "6284000030000");
+    global.fetch = engineFetch("HUMAN_REVIEW_REQUIRED");
+    render(<OracleShell />);
+    await expectStateHeading("HUMAN_REVIEW_REQUIRED");
+    await waitFor(() => expect(sendReferralMetric).toHaveBeenCalledTimes(1));
+    expect(sendReferralMetric.mock.calls[0][0].event).toBe("displayed");
+
+    // A stale edit target resets the reducer without invoking the Restart button.
+    const edit = sheet.mock.lastCall?.[0].onEditMissingInput;
+    expect(edit).toBeDefined();
+    act(() => edit!("wants_onshore_conversion"));
+    global.fetch = engineFetch("SUPPORTED_CANDIDATES");
+    await completeFreshInterview();
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    fireEvent.click(screen.getByRole("checkbox", { name: /minimal Visa Oracle receipt/i }));
+    fireEvent.click(screen.getByRole("link", { name: "Open WhatsApp" }));
+    await waitFor(() => expect(emitVisaOracleTelemetry).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "visa_oracle_v2_handoff_opened" }),
+    ));
+    expect(sendReferralMetric).toHaveBeenCalledTimes(1);
   });
 
   it.each([

@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 
 from backend.db.migration_base import split_migration_sql
+from backend.services.visa_engine.privacy_policy import default_policy_path
 
 BACKEND = Path(__file__).resolve().parents[2]
 MIGRATION = BACKEND / "db/migrations_v2/462_visa_referral_metrics.sql"
@@ -148,6 +149,12 @@ async def test_concurrent_retries_and_expiry_keep_younger_control(sandbox):
             )
             == 3
         )
+        policy = json.loads(default_policy_path().read_text())["referral_analytics"]
+        days = await owner.fetchval(
+            "SELECT extract(epoch FROM expires_at - bucket_start) / 86400 "
+            "FROM public.visa_referral_metric_buckets WHERE event = 'displayed'"
+        )
+        assert days == policy["retention_days"] == 365
         await owner.execute("""
             UPDATE public.visa_referral_metric_dedup SET expires_at=now()-interval '1 day' WHERE event='displayed';
             UPDATE public.visa_referral_metric_buckets SET bucket_start=bucket_start-interval '366 days' WHERE event='displayed';
