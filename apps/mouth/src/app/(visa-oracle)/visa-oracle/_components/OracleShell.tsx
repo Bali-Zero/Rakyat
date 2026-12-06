@@ -20,7 +20,13 @@ import {
   type Language,
 } from "../_lib/flow";
 import { oracleInternalHref } from "../_lib/oracle-locale";
-import { CATEGORY_KEYS, QUESTIONS, getLane } from "../_lib/tree";
+import {
+  CATEGORY_KEYS,
+  QUESTIONS,
+  getLane,
+  transitionalPermitCheck,
+  transitionalPermitQuestion,
+} from "../_lib/tree";
 import { translate, type I18nKey } from "../_lib/i18n";
 import { prepareEvaluationRequest } from "../_lib/evaluation-request";
 import {
@@ -85,6 +91,7 @@ import { VerdictReveal } from "./VerdictReveal";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { getStudyPresentation } from "./EducationDocumentReview";
 import { ConsentHandoff, type ConsentHandoffProps } from "./ConsentHandoff";
+import { sendReferralMetric, type ReferralReason } from "../_lib/referral-metrics";
 import { ThemeToggle, type OracleTheme } from "./ThemeToggle";
 import { LanguageToggle } from "./LanguageToggle";
 import { useOracleVisitLocale } from "./useOracleVisitLocale";
@@ -178,6 +185,34 @@ function ConsultantContact(props: ConsentHandoffProps) {
       </div>
     </div>
   );
+}
+
+function referralReason(
+  outcome: OutcomeViewModel,
+  facts: Parameters<typeof transitionalPermitCheck>[0],
+): ReferralReason | null {
+  if (outcome.provenance !== "ENGINE") return null;
+  if (outcome.state === "HUMAN_REVIEW_REQUIRED") return "human_review";
+  if (outcome.state !== "NO_SUPPORTED_PATH" || !isNoPathWithoutDoors(outcome))
+    return null;
+  const bridgeCheck =
+    facts.category === "other" && facts.other_purpose === "permit_transition"
+      ? transitionalPermitCheck(facts, new Date(outcome.assessment.effectiveAtIso))
+      : null;
+  if (
+    transitionalPermitQuestion(bridgeCheck, facts) === "application_channel" &&
+    facts.application_channel === "ONSHORE_CONVERSION"
+  ) {
+    return "filing_channel";
+  }
+  if (
+    outcome.noPathReasons.some(
+      (reason) => reason.code === "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH",
+    )
+  ) {
+    return "activity_boundary";
+  }
+  return "other_no_path";
 }
 
 interface HydratedShell {
@@ -410,6 +445,15 @@ function OracleShellRuntime({
   const evaluationGenerationRef = useRef(0);
   const evaluationCacheRef = useRef(new EvaluationRunCache<OutcomeViewModel>());
   const lastEvaluationKeyRef = useRef<string | null>(null);
+  const outcomeKeys = useRef(new WeakMap<OutcomeViewModel, string>());
+  const referralRef = useRef<{
+    attempt: number;
+    reason: ReferralReason;
+    referralKey: string;
+    channelCorrected: boolean;
+    lastSupportedKey?: string;
+    whatsappOpened: boolean;
+  } | null>(null);
   const memoryIdentityStorageRef = useRef<EvaluationIdentityStorage | null>(
     null,
   );
@@ -650,9 +694,74 @@ function OracleShellRuntime({
     leaveOutcome();
     disableResumePersistence();
     evaluationCacheRef.current.clear();
+    referralRef.current = null;
     lastEvaluationKeyRef.current = null;
     restart();
   }, [disableResumePersistence, leaveOutcome, restart]);
+
+  useEffect(() => {
+    if (current.kind !== "verdict" || evaluating || !outcome) return;
+    const outcomeKey = outcomeKeys.current.get(outcome);
+    if (!outcomeKey) return;
+
+    const referral = referralRef.current;
+    if (referral?.attempt !== state.attempt) {
+      const reason = referralReason(outcome, state.facts);
+      if (!reason) return;
+      referralRef.current = {
+        attempt: state.attempt,
+        reason,
+        referralKey: outcomeKey,
+        channelCorrected: false,
+        whatsappOpened: false,
+      };
+      sendReferralMetric({ event: "displayed", reason, referralKey: outcomeKey });
+      return;
+    }
+    if (
+      outcome.state === "SUPPORTED_CANDIDATES" &&
+      referral.lastSupportedKey !== outcomeKey &&
+      referral.referralKey !== outcomeKey
+    ) {
+      // Only the backend knows whether this result predates the referral.
+      // A replayed older result must leave a newer evaluation eligible.
+      referral.lastSupportedKey = outcomeKey;
+      sendReferralMetric({
+        event: "supported",
+        reason: referral.reason,
+        referralKey: referral.referralKey,
+        outcomeKey,
+      });
+    }
+  }, [current.kind, evaluating, outcome, state.attempt, state.facts]);
+
+  useEffect(() => {
+    const referral = referralRef.current;
+    if (
+      referral?.attempt === state.attempt &&
+      referral.reason === "filing_channel" &&
+      !referral.channelCorrected &&
+      state.facts.application_channel === "STATUS_BRIDGING"
+    ) {
+      referral.channelCorrected = true;
+      sendReferralMetric({
+        event: "channel_corrected",
+        reason: referral.reason,
+        referralKey: referral.referralKey,
+      });
+    }
+  }, [state.attempt, state.facts.application_channel]);
+
+  const trackReferralWhatsappOpen = useCallback(() => {
+    const referral = referralRef.current;
+    if (!referral || referral.whatsappOpened) return;
+    referral.whatsappOpened = true;
+    sendReferralMetric({
+      event: "whatsapp_opened",
+      reason: referral.reason,
+      referralKey: referral.referralKey,
+    });
+  }, []);
 
   const revealVerdict = useCallback(() => {
     const assessmentClock = new Date();
@@ -821,6 +930,7 @@ function OracleShellRuntime({
                 state: engineOutcome.state,
                 correlationHash: telemetryCorrelationHash,
               });
+              outcomeKeys.current.set(engineOutcome, prepared.identity.idempotencyKey);
               return engineOutcome;
             } catch (error) {
               if (
@@ -1269,6 +1379,7 @@ function OracleShellRuntime({
                     />
                     <ConsultantContact
                       key="assessment"
+                      onWhatsAppOpen={trackReferralWhatsappOpen}
                       language={language}
                       guardianConsentRequired={guardianConsentRequired}
                       context="ASSESSMENT"

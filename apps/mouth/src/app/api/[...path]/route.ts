@@ -1,3 +1,4 @@
+import { RequestBodyTooLargeError, readBodyWithLimit } from "@/lib/api/bounded-body";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
@@ -20,55 +21,6 @@ const VISA_ORACLE_MAX_BODY_BYTES = 32 * 1024;
 // error" for upstream responses (e.g. a successful DELETE returning 204) that
 // never actually failed.
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-
-class RequestBodyTooLargeError extends Error {
-  constructor() {
-    super(`Request body exceeds ${VISA_ORACLE_MAX_BODY_BYTES} bytes`);
-    this.name = "RequestBodyTooLargeError";
-  }
-}
-
-async function readBodyWithLimit(
-  req: NextRequest,
-  maxBytes: number,
-): Promise<ArrayBuffer> {
-  const declaredLength = req.headers.get("content-length");
-  if (declaredLength !== null) {
-    const parsedLength = Number(declaredLength);
-    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
-      throw new RequestBodyTooLargeError();
-    }
-  }
-
-  if (req.body === null) return new ArrayBuffer(0);
-
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel("request body limit exceeded");
-        throw new RequestBodyTooLargeError();
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bounded = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bounded.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bounded.buffer;
-}
 
 function normalizeBackendBaseUrl(url: string): string {
   return url

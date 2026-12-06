@@ -385,19 +385,25 @@ describe("ConsentHandoff", () => {
   });
 
   it("records only hashed consent/open telemetry", async () => {
+    const onWhatsAppOpen = vi.fn();
     render(
       <ConsentHandoff
         language="id"
         state="HUMAN_REVIEW_REQUIRED"
         whatsappNumber="628400022000"
         createReceiptId={() => "receipt-sensitive"}
+        onWhatsAppOpen={onWhatsAppOpen}
       />,
     );
 
     fireEvent.click(screen.getByRole("checkbox"));
     await act(async () => Promise.resolve());
+    fireEvent.click(screen.getByRole("img"));
+    expect(onWhatsAppOpen).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: "Buka WhatsApp" }));
     await act(async () => Promise.resolve());
+
+    expect(onWhatsAppOpen).toHaveBeenCalledTimes(1);
 
     expect(nonReversibleHash).toHaveBeenCalledWith("receipt-sensitive");
     expect(emitVisaOracleTelemetry).toHaveBeenNthCalledWith(1, {

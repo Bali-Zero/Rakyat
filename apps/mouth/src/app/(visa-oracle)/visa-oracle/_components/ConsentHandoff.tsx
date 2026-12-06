@@ -32,6 +32,7 @@ interface SharedHandoffProps {
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   now?: () => Date;
   createReceiptId?: () => string;
+  onWhatsAppOpen?: () => void;
 }
 
 export type ConsentHandoffProps = SharedHandoffProps &
@@ -178,6 +179,7 @@ export function ConsentHandoff({
   storage,
   now = systemNow,
   createReceiptId = systemReceiptId,
+  onWhatsAppOpen,
 }: ConsentHandoffProps) {
   const [receipt, setReceipt] = useState<LocalConsentReceipt | null>(null);
   const [guardianConfirmed, setGuardianConfirmed] = useState(false);
@@ -323,6 +325,7 @@ export function ConsentHandoff({
       .catch(() => {
         // No telemetry is safer than a reversible fallback correlator.
       });
+    onWhatsAppOpen?.();
   };
 
   return (
