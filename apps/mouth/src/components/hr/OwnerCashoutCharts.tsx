@@ -40,6 +40,8 @@ export function MarginTrendChart({ data }: { data: TrendPoint[] }) {
         <YAxis
           stroke="var(--bz-text-muted)"
           fontSize={11}
+          // "-Rp 1,25 miliar" is about 70 px at 11 px: the default 60 cut its minus sign.
+          width={84}
           tickFormatter={formatIDRCompact}
         />
         <Tooltip

@@ -46,4 +46,13 @@ describe("kita amounts: no hand-made K/M/B short form", () => {
     expect(charts.match(/tickFormatter=\{formatIDRCompact\}/g)).toHaveLength(2);
     expect(charts).not.toMatch(/function formatShort/);
   });
+
+  it("gives the margin chart's amount axis room for a negative miliar", () => {
+    const charts = readFileSync(join(SRC, "components/hr/OwnerCashoutCharts.tsx"), "utf8");
+    const margin = charts.slice(charts.indexOf("function MarginTrendChart"), charts.indexOf("function TopVisaChart"));
+    const yAxis = margin.slice(margin.indexOf("<YAxis"), margin.indexOf("/>", margin.indexOf("<YAxis")));
+    expect(yAxis).toMatch(/tickFormatter=\{formatIDRCompact\}/);
+    const width = Number(yAxis.match(/width=\{(\d+)\}/)?.[1] ?? 0);
+    expect(width).toBeGreaterThanOrEqual(80);
+  });
 });
