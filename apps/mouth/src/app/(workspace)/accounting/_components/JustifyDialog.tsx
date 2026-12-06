@@ -59,7 +59,7 @@ const parseRupiah = (raw: string): number | null => {
   return null;
 };
 const inputCls =
-  "w-full rounded-md border border-[var(--bz-border)] bg-transparent px-2 py-1.5 text-sm";
+  "w-full rounded-md border border-[var(--bz-border)] bg-transparent px-2 py-1.5 text-sm max-sm:min-h-11 max-sm:text-base";
 const PHONE_BUTTON_CLASSES =
   "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center";
 
@@ -156,7 +156,7 @@ export function JustifyDialog({
           <button
             onClick={onClose}
             disabled={busy}
-            className={`text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] disabled:opacity-50 ${PHONE_BUTTON_CLASSES}`}
+            className={`text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] disabled:opacity-50 ${PHONE_BUTTON_CLASSES} max-sm:-mr-3 max-sm:-mt-3`}
             aria-label="Close"
           >
             <X className="h-5 w-5" />
@@ -312,7 +312,7 @@ export function JustifyDialog({
               <Button
                 variant="outline"
                 size="sm"
-                className={PHONE_BUTTON_CLASSES}
+                className={`${PHONE_BUTTON_CLASSES} max-sm:shrink-0`}
                 onClick={() =>
                   setLines((ls) => [
                     ...ls,

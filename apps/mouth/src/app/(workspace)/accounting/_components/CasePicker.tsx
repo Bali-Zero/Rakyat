@@ -26,7 +26,7 @@ const opened = (iso?: string | null): string => {
 };
 
 const inputCls =
-  "w-full rounded-md border border-[var(--bz-border)] bg-transparent py-1.5 pl-7 pr-7 text-sm";
+  "w-full rounded-md border border-[var(--bz-border)] bg-transparent py-1.5 pl-7 pr-7 text-sm max-sm:min-h-11 max-sm:text-base";
 const PHONE_RESULT_BUTTON_CLASSES = "max-sm:min-h-11 max-sm:min-w-11";
 const PHONE_TEXT_ACTION_CLASSES =
   "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:rounded max-sm:border max-sm:border-[var(--bz-border)] max-sm:px-3 max-sm:text-sm max-sm:no-underline";
