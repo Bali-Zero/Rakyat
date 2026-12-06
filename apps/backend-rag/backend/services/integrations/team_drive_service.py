@@ -29,7 +29,7 @@ class TeamDriveService:
 
         # 1. Ottimizzazione HTTP: Client asincrono condiviso per reuse delle connessioni.
         limits = httpx.Limits(max_keepalive_connections=20, max_connections=100)
-        # golden-rule-10-exempt: process-wide singleton, close() wired in app_factory.lifespan via app.state.team_drive_service
+        # golden-rule-10-exempt: one client per TeamDriveService, closed by close(); the Team Drive router (get_drive) and the admin probe call it when their request is done
         self.http_client = httpx.AsyncClient(  # golden-rule-10-exempt
             limits=limits, timeout=30.0
         )
@@ -68,11 +68,11 @@ class TeamDriveService:
         # DriveAuthManager exposes service_account_available if configured
         return bool(getattr(self.auth, "service_account_available", False))
 
-
     async def close(self) -> None:
         """
-        Garantisce la chiusura corretta del connection pool HTTPX.
-        Deve essere chiamato in app.setup.service_initializer allo shutdown.
+        Close the httpx connection pool. Whoever builds the service closes it:
+        the Team Drive router (get_drive) at the end of each request, the admin
+        probe after its listing.
         """
         await self.http_client.aclose()
         logger.info("TeamDriveService HTTP client chiuso correttamente.")
