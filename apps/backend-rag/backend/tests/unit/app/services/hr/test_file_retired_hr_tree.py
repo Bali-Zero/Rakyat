@@ -684,6 +684,23 @@ async def test_apply_looks_the_shortcuts_up_again_after_the_rewalk():
 
 
 @pytest.mark.asyncio
+async def test_apply_looks_the_shortcuts_up_against_the_rewalked_folders():
+    d = shortcut_world()
+
+    def change(fid):
+        if fid == "fLink":  # after the last file: one folder joins the tree, one leaves it
+            d.add("newDir", RET, "New", folder=True)
+            d.add("scNew", "pf1-01", "to new", mime=SHORTCUT, target="newDir")
+            d.items["oldDeep"]["parents"] = ["outDir"]
+
+    d.on_trash = change
+    code, _ = await go(d, trash_tree=True, apply=True, **ALL_FILES)
+    assert code == 0 and d.items[RET]["trashed"]
+    assert d.items["scNew"]["trashed"]  # its folder joined the tree after the first walk
+    assert not d.items["scSub"]["trashed"]  # its folder left the tree: the shortcut still works
+
+
+@pytest.mark.asyncio
 async def test_refused_trash_tree_trashes_no_shortcut():
     d = shortcut_world()
     code, lines = await go(d, trashes=["fProbe"], trash_tree=True, apply=True)
@@ -726,9 +743,11 @@ async def test_folder_form_refuses_the_retired_root_even_when_it_sits_under_the_
 
 
 @pytest.mark.asyncio
-async def test_folder_form_refuses_a_folder_nested_in_a_tagged_person_folder():
+@pytest.mark.parametrize("parent", ["pf1", "pf1-01"])
+async def test_folder_form_refuses_a_folder_nested_in_a_tagged_person_folder(parent):
     d = world()
-    d.add("nest", "pf1", "Nested", folder=True)  # inside member A's tagged person folder
+    # inside member A's tagged person folder: directly, or two hops down inside a section
+    d.add("nest", parent, "Nested", folder=True)
     d.add("nest-01", "nest", "01 Dokumen Pribadi", folder=True)
     for apply in (False, True):
         code, lines = await go(d, moves=[("fPaper", "folder:nest", "personal")], apply=apply)
