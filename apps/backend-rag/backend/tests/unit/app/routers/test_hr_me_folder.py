@@ -257,6 +257,17 @@ def test_names_lose_control_characters_and_are_capped(call):
     assert len(name) == hf.NAME_CAP and name.startswith("a b c") and "\x00" not in name
 
 
+def test_names_lose_bidi_and_c1_controls_so_none_fakes_its_extension(call):
+    spoof = "slip\u202egpj.fdp"  # a right-to-left override shows it as "slippdf.jpg"
+    marks = "\u2066a\u2069\u200e\u0085b\u061c.pdf"
+    drive = FakeDrive(
+        items={"other": [raw("fileAAAAAAAAAA1", spoof), raw("fileAAAAAAAAAA2", marks)]}
+    )
+    res, *_ = call(drive=drive)
+    names = sorted(i["name"] for i in _sections(res)["other"]["items"])
+    assert names == ["ab.pdf", "slipgpj.fdp"]
+
+
 def test_a_listing_longer_than_500_is_cut_and_marked_truncated(call):
     rows = [raw(f"file{i:010d}", f"n{i:04d}.pdf") for i in range(501)]
     res, *_ = call(drive=FakeDrive(items={"other": rows}))
