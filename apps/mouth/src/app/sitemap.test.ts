@@ -643,6 +643,16 @@ describe("sitemap lists HTML pages only", () => {
       `${BASE}/v/slhs-grand-opening-id`,
       `${BASE}/v/yellow-vs-pink-zone-villa`,
       `${BASE}/v/pph-final-sewa-10-bruto`,
+      `${BASE}/v/b2b-hgb-via-pma-vs-leasehold`,
+      `${BASE}/v/b2b-pbg-slf-check-before-deposit`,
+      `${BASE}/v/b2b-nominee-trap-void`,
+      `${BASE}/v/b2b-kbli-55203-vs-55204`,
+      `${BASE}/v/b2b-pph-final-10-vs-pph-26-20`,
+      `${BASE}/v/pbg-slf-vila-bali-id`,
+      `${BASE}/v/coretax-spt-nihil-pt-id`,
+      `${BASE}/v/slhs-alkohol-restoran-bar-id`,
+      `${BASE}/v/kitas-investor-e28a-vs-kerja-e23-id`,
+      `${BASE}/v/leasehold-cek-sertifikat-zonasi-id`,
     ]);
     for (const entry of videoEntries) {
       expect(entry.lastModified).toBeUndefined();

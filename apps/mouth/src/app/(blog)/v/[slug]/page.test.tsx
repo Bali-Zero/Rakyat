@@ -40,10 +40,20 @@ const EXPECTED_SLUGS = [
   "slhs-grand-opening-id",
   "yellow-vs-pink-zone-villa",
   "pph-final-sewa-10-bruto",
+  "b2b-hgb-via-pma-vs-leasehold",
+  "b2b-pbg-slf-check-before-deposit",
+  "b2b-nominee-trap-void",
+  "b2b-kbli-55203-vs-55204",
+  "b2b-pph-final-10-vs-pph-26-20",
+  "pbg-slf-vila-bali-id",
+  "coretax-spt-nihil-pt-id",
+  "slhs-alkohol-restoran-bar-id",
+  "kitas-investor-e28a-vs-kerja-e23-id",
+  "leasehold-cek-sertifikat-zonasi-id",
 ];
 
 describe("Video briefings manifest and /v/[slug] metadata", () => {
-  it("exposes all 10 canonical slugs (6 Wave 0 + 4 Pilot) in generateStaticParams", () => {
+  it("exposes all 20 canonical slugs (6 Wave 0 + 4 Pilot + 10 Lotto 1) in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
     for (const slug of EXPECTED_SLUGS) {
@@ -120,7 +130,7 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     ]) {
       expect(raw).not.toContain(forbidden);
     }
-    expect(getAllVideoShorts()).toHaveLength(10);
+    expect(getAllVideoShorts()).toHaveLength(20);
   });
 });
 
