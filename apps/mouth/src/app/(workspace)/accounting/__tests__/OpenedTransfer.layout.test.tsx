@@ -560,3 +560,102 @@ describe("the answer sits next to the choice", () => {
     expect(panel.parentElement).toHaveClass("min-w-0", "max-md:min-h-lvh");
   });
 });
+
+describe("a line that says no invoice fits names the company it looked at, and leads to the search", () => {
+  const ours = {
+    key: "contoh",
+    company_name: "PT Contoh",
+    bank_name: null,
+    account_number: null,
+    data_through: null,
+    statements: 1,
+    to_reconcile: 1,
+  };
+  const every = "Search by name: it also finds the other companies' invoices.";
+  const searchField = () =>
+    screen.getByRole("searchbox", {
+      name: "Search a client, a company or an invoice number",
+    });
+
+  it("with no invoice at all, names the company; its link takes her to the search field", () => {
+    renderPanel({ situation: "nomatch", candidates: [], company: ours });
+    expect(screen.getByTestId("cc-nothing")).toHaveTextContent(
+      `No open invoice of PT Contoh fits this amount. ${every}`,
+    );
+    expect(searchField()).not.toHaveFocus();
+    fireEvent.click(screen.getByTestId("cc-nothing-search"));
+    expect(searchField()).toHaveFocus();
+    expect(screen.getByText("What is this money?")).toBeInTheDocument();
+  });
+
+  it("with invoices of other amounts only, names the company; its link takes her to the search field", () => {
+    renderPanel({
+      company: ours,
+      item: inboxItem({ amount_idr: 3_300_000, company_key: "contoh" }),
+      candidates: [
+        candidate({
+          invoice_amount_idr: 5_000_000,
+          reasons: ["possible partial payment (transfer < invoice)"],
+        }),
+      ],
+    });
+    expect(screen.getByTestId("cc-no-same-amount")).toHaveTextContent(
+      `No open invoice of PT Contoh fits this amount. ${every}`,
+    );
+    fireEvent.click(screen.getByTestId("cc-no-same-search"));
+    expect(searchField()).toHaveFocus();
+  });
+
+  it("before the paid invoices of the amount, names the company", () => {
+    renderPanel({
+      company: ours,
+      item: inboxItem({
+        amount_idr: 3_300_000,
+        company_key: "contoh",
+        recorded_candidates: 1,
+      }),
+      candidates: [],
+      recorded: [
+        candidate({
+          invoice_amount_idr: 3_300_000,
+          reasons: ["exact amount match"],
+        }),
+      ],
+    });
+    expect(screen.getByTestId("cc-no-same-amount")).toHaveTextContent(
+      "No open invoice of PT Contoh has this amount. One invoice already marked paid has it:",
+    );
+  });
+
+  it.each([null, "other"])(
+    "on an account no company owns (%s) the lists hold every company's invoices: the line stays as it was",
+    (key) => {
+      renderPanel({
+        situation: "nomatch",
+        candidates: [],
+        company: ours,
+        item: inboxItem({ amount_idr: 3_300_000, company_key: key }),
+      });
+      expect(screen.getByTestId("cc-nothing").textContent).toBe(
+        "No open invoice fits this amount.",
+      );
+      expect(screen.queryByTestId("cc-nothing-search")).toBeNull();
+    },
+  );
+
+  it("with no company known, the line stays as it was", () => {
+    renderPanel({
+      item: inboxItem({ amount_idr: 3_300_000, company_key: "contoh" }),
+      candidates: [
+        candidate({
+          invoice_amount_idr: 5_000_000,
+          reasons: ["possible partial payment (transfer < invoice)"],
+        }),
+      ],
+    });
+    expect(screen.getByTestId("cc-no-same-amount").textContent).toBe(
+      "No open invoice fits this amount.",
+    );
+    expect(screen.queryByTestId("cc-no-same-search")).toBeNull();
+  });
+});
