@@ -349,6 +349,7 @@ export function ClientDraftsCard({
                   <Button
                     type="button"
                     size="sm"
+                    variant="secondary"
                     disabled={isBusy}
                     onClick={() =>
                       void handleApproveSend(draft, {
@@ -442,6 +443,7 @@ export function ClientDraftsCard({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    aria-label={`Dismiss draft ${draft.id}`}
                     disabled={isBusy}
                     onClick={() => void handleDismiss(draft)}
                     className="ml-auto text-[var(--tx-secondary)]"
