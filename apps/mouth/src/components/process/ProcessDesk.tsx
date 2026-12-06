@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { PRACTICE_STEPS } from "@/app/(workspace)/process/[id]/practice-steps";
 import type {
@@ -154,6 +155,9 @@ export function ProcessDesk({
   columns: PracticeDesk["columns"];
   isLoading: boolean;
 }) {
+  const [opened, setOpened] = useState<ReadonlySet<PracticeDeskColumnKey>>(
+    () => new Set(),
+  );
   const empty =
     !isLoading && DESK_COLUMNS.every(({ key }) => columns[key].length === 0);
   return (
@@ -168,6 +172,7 @@ export function ProcessDesk({
       >
         {DESK_COLUMNS.map(({ key, label, tone }) => {
           const rows = columns[key];
+          const shown = opened.has(key) ? rows : rows.slice(0, DESK_ROWS_SHOWN);
           return (
             <section
               key={key}
@@ -193,14 +198,20 @@ export function ProcessDesk({
               ) : (
                 <>
                   <ul className="space-y-2">
-                    {rows.slice(0, DESK_ROWS_SHOWN).map((row) => (
+                    {shown.map((row) => (
                       <DeskCard key={row.practice_id} row={row} column={key} />
                     ))}
                   </ul>
-                  {rows.length > DESK_ROWS_SHOWN && (
-                    <p className="pt-2 text-center text-xs text-[var(--bz-text-2)]">
-                      {rows.length - DESK_ROWS_SHOWN} more
-                    </p>
+                  {shown.length < rows.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpened((prev) => new Set(prev).add(key))
+                      }
+                      className="block min-h-11 w-full pt-2 text-center text-xs text-[var(--bz-text-2)] hover:underline"
+                    >
+                      {rows.length - shown.length} more
+                    </button>
                   )}
                 </>
               )}

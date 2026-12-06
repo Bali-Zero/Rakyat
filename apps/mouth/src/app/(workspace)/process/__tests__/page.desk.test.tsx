@@ -368,6 +368,26 @@ describe("Desk view content", () => {
     expect(within(column("Client's turn")).queryByText(/more$/)).toBeNull();
   });
 
+  it("'n more' opens the rest of that column, in the server order", async () => {
+    vi.mocked(api.crm.getPracticeDesk).mockResolvedValue(
+      deskOf({
+        accounting: Array.from({ length: 11 }, (_, i) => row(100 + i)),
+        client: Array.from({ length: 9 }, (_, i) => row(200 + i)),
+      }),
+    );
+    render(<PratichePage />);
+    await ready();
+    const acc = within(column("Accounting's turn"));
+    await userEvent.click(acc.getByRole("button", { name: "3 more" }));
+    expect(acc.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(
+      Array.from({ length: 11 }, (_, i) => `/process/${100 + i}`),
+    );
+    expect(acc.queryByText(/more$/)).toBeNull();
+    const client = within(column("Client's turn"));
+    expect(client.getAllByRole("link")).toHaveLength(8);
+    expect(client.getByRole("button", { name: "1 more" })).toBeInTheDocument();
+  });
+
   it("says 'Nothing here.' for an empty column and 'No open practice.' for an empty desk", async () => {
     render(<PratichePage />);
     await ready();
