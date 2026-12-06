@@ -28,6 +28,8 @@ import type {
 import * as partnersApi from "@/lib/api/partners/partners";
 import { createPracticeSchema, flattenErrors } from "@/lib/api/crm/crm.schemas";
 import { casesMetrics } from "@/lib/metrics/cases-metrics";
+import { suggestTypes } from "@/lib/practice-type-suggest";
+import { CustomTypeSuggestion } from "./CustomTypeSuggestion";
 import { logger } from "@/lib/logger";
 import { toError } from "@/lib/types/common";
 import { useTeamMemberOptions } from "@/hooks/useTeamMembers";
@@ -58,6 +60,7 @@ interface ServiceItem {
   description: string | null;
   base_price: number | null;
   typical_duration_days: number | null;
+  match_terms?: string[];
 }
 
 interface ServiceCategory {
@@ -161,6 +164,14 @@ export default function NewPracticePage() {
     }
     return null;
   }, [catalog, selectedServiceCode]);
+
+  const typeSuggestion = useMemo(
+    () =>
+      selectedServiceCode === "other_custom"
+        ? suggestTypes(formData.title, catalog)
+        : { candidates: [], tooMany: null },
+    [catalog, selectedServiceCode, formData.title],
+  );
 
   // Load catalog on mount
   useEffect(() => {
@@ -385,9 +396,12 @@ export default function NewPracticePage() {
     }));
   };
 
-  const handleServiceChange = (serviceCode: string) => {
+  const handleServiceChange = (
+    serviceCode: string,
+    categoryCode: string = selectedCategory,
+  ) => {
     setSelectedServiceCode(serviceCode);
-    const cat = catalog.find((c) => c.code === selectedCategory);
+    const cat = catalog.find((c) => c.code === categoryCode);
     const svc = cat?.services.find((s) => s.code === serviceCode);
     if (svc?.base_price) {
       setFormData((prev) => ({
@@ -869,6 +883,15 @@ export default function NewPracticePage() {
                 </div>
               </div>
             )}
+
+            <CustomTypeSuggestion
+              suggestion={typeSuggestion}
+              disabled={isLoading}
+              onPick={(categoryCode, serviceCode) => {
+                handleCategoryChange(categoryCode);
+                handleServiceChange(serviceCode, categoryCode);
+              }}
+            />
 
             {!catalogLoading && !selectedServiceCode && (
               <p className="text-xs text-[var(--foreground-muted)]">
