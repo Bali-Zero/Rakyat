@@ -12,8 +12,8 @@ Matter shape matches @balizero/core MatterCardProps:
   { id, title, type, progress, pending_docs, next_deadline, next_step }
 plus `filing`: while an On Process practice waits for the authority's answer, the day it was filed
 and the day the answer usually comes by (V4c); `null` otherwise.
-And `stay`: once a practice is completed and delivered, the client's clock (the day they enter
-Indonesia, the end of stay and the extension, V5c); `null` otherwise.
+And `stay`: once a practice is completed and delivered, its clock (the entry day in Indonesia, the end of
+stay and the extension, V5c); `null` otherwise.
 """
 
 from __future__ import annotations
@@ -188,7 +188,7 @@ def _client_stay(stay: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 async def _stay_of_matter(conn: Any, row: asyncpg.Record) -> dict[str, Any] | None:
-    """The clock of a completed matter, none for any other. A statement that fails leaves that matter without a clock; a lost connection reaches the route, which answers 503."""
+    """Best-effort clock read on the matter connection."""
     if normalize_state(row["status"] or "") != "completed":
         return None
     try:

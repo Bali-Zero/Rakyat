@@ -661,7 +661,7 @@ export interface PortalMatter {
   next_step: string | null;
   /** While an On Process practice waits for the authority's answer: the day it was filed and the day an answer usually comes by. */
   filing?: { filed_on: string; expected_by: string | null } | null;
-  /** Once the practice is completed and delivered: the day the client enters Indonesia, the end of stay and the extension. */
+  /** Once the practice is completed and delivered: the entry day in Indonesia, the end of stay and the extension. */
   stay?: PortalStay | null;
 }
 

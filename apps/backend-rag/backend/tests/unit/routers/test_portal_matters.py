@@ -820,7 +820,7 @@ def test_matter_detail_route_a_failed_clock_leaves_stay_null_and_200(monkeypatch
     assert "matter 11 stay read failed" in caplog.text
 
 
-def test_a_lost_connection_while_reading_the_clock_makes_the_list_answer_503(monkeypatch) -> None:
+def test_an_interface_error_while_reading_the_clock_makes_the_list_answer_503(monkeypatch) -> None:
     stay_of = AsyncMock(side_effect=asyncpg.InterfaceError("zz connection lost"))
 
     r, _ = _list_client(monkeypatch, [_row(id=5, status="completed")], stay_of)
@@ -829,7 +829,9 @@ def test_a_lost_connection_while_reading_the_clock_makes_the_list_answer_503(mon
     assert r.json()["detail"] == "Matters are temporarily unavailable"
 
 
-def test_a_lost_connection_while_reading_the_clock_makes_the_detail_answer_503(monkeypatch) -> None:
+def test_an_interface_error_while_reading_the_clock_makes_the_detail_answer_503(
+    monkeypatch,
+) -> None:
     from backend.app.routers import portal_matters
 
     monkeypatch.setattr(
