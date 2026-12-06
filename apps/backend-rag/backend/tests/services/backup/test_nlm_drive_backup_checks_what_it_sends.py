@@ -196,6 +196,10 @@ _NOT_A_NOTEBOOK_ID = [
     NB_ID.upper(),
     NB_ID.replace("-", ""),
     "../" + NB_ID,
+    "../34567-89ab-cdef-0123-456789abcdef",
+    "01234567/89ab-cdef-0123-456789abcdef",
+    *(_starting(group, char) for group in range(5) for char in "/. "),
+    *(NB_ID[:i] + char + NB_ID[i + 1 :] for i in _DASHES for char in "/. "),
     "",
 ]
 
@@ -235,6 +239,8 @@ def test_a_source_id_inside_the_rule_is_the_one_id_the_cli_gets(monkeypatch, goo
         "-0123abcd",
         "--help",
         "g123abcd",
+        "G123abcd",
+        "0123abcG",
         "_123abcd",
         " 123abcd",
         "0123abcg",
@@ -280,6 +286,7 @@ def test_a_wellformed_notebook_id_is_the_id_both_cli_calls_get(monkeypatch, good
         return "[]" if args[:2] == ["source", "list"] else "{}"
 
     monkeypatch.setattr(mod, "_nlm_call", nlm_call)
+    monkeypatch.setattr(mod, "_drive_upload_json", _no_request)
 
     result = mod.backup_one_notebook({"id": good, "title": "t"}, "tok", PARENT_ID, apply=False)
 
