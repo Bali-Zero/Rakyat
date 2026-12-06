@@ -1,8 +1,11 @@
-"""Move, copy, metadata and trash reach Shared Drive items and answer a shaped item.
+"""Move, copy, metadata and the permanent delete reach Shared Drive items; move and copy
+answer a shaped item; trash keeps its reach.
 
 Drive answers 404 to files.get/update/copy/delete on a Shared Drive item unless the
 request carries supportsAllDrives=true, and move/copy used to hand Drive's raw JSON
-(no "type") to a router that builds FileItem(**result) from it.
+(no "type") to a router that builds FileItem(**result) from it. Trash stays without
+the flag: every team member may trash (#8767), and the flag would widen that to every
+Shared Drive item.
 """
 
 from __future__ import annotations
@@ -69,11 +72,13 @@ async def test_get_file_metadata_sends_supports_all_drives():
     _assert_every_request_flagged(http, 1)
 
 
-async def test_trash_sends_supports_all_drives():
+async def test_trash_keeps_its_reach_without_the_flag():
     mgr, http = _manager()
     await mgr.delete_file(USER, FILE_ID, permanent=False)
-    _assert_every_request_flagged(http, 1)
+    calls = _all_requests(http)
+    assert len(calls) == 1
     assert http.patch.await_count == 1
+    assert "supportsAllDrives" not in calls[0].kwargs["params"]
 
 
 async def test_permanent_delete_sends_supports_all_drives():

@@ -300,7 +300,11 @@ class DriveOperationsManager:
         ``permanent=False`` → ``PATCH {trashed:true}`` (recoverable from the bin).
         ``permanent=True``  → ``DELETE`` (irreversible). Mirrors the httpx pattern of
         the read methods above. Returns a small status dict the router surfaces.
-        Every request carries supportsAllDrives so Shared Drive items resolve.
+        The permanent DELETE carries supportsAllDrives, so it reaches a Shared Drive
+        item; the router lets only the Board use it. The trash PATCH does not: every
+        team member may trash (#8767), and without the flag Drive answers 404 for a
+        Shared Drive item, which is where client folders live. Widening a member's
+        trash to the Shared Drive is the owner's call, not this method's.
         """
         file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
@@ -317,7 +321,7 @@ class DriveOperationsManager:
         response = await self.http_client.patch(
             url,
             headers={**headers, "Content-Type": "application/json"},
-            params={"fields": "id, trashed", "supportsAllDrives": True},
+            params={"fields": "id, trashed"},
             json={"trashed": True},
         )
         response.raise_for_status()
