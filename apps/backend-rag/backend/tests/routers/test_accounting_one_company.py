@@ -287,6 +287,75 @@ def test_an_inbox_row_of_an_account_no_company_owns_is_not_counted(mock_db_pool)
     assert _candidates(mock_db_pool, [_inv(13, OTHER)], account=NOBODY_ACCOUNT) == []
 
 
+def test_a_counted_row_with_two_promoted_invoices_gets_two(mock_db_pool) -> None:
+    item = _inbox_item(
+        mock_db_pool, _account(DEFAULT), [_inv(13, OTHER), _inv(14, OTHER)], PAID
+    )
+    assert item["other_company_candidates"] == 2
+
+
+def _recorded_panel(mock_db_pool, recorded: list[dict]) -> list[dict]:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(_account(DEFAULT)))
+    conn.fetch = AsyncMock(side_effect=[[], recorded, []])
+    with patch.object(accounting_module, "link_outcome", return_value=None):
+        resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    return resp.json()["recorded_candidates"]
+
+
+def _better_paid(n: int) -> list[dict]:
+    # Paid invoices of another amount, inside the window and naming the payer: they rank above
+    # an exact one that is out of the window and names nobody.
+    return [
+        {**_inv(100 + k, DEFAULT), "amount_idr": 8_000_000, "client_name": "Contoh Klien"}
+        for k in range(n)
+    ]
+
+
+FAR_EXACT = {**_inv(99, DEFAULT, STRANGER), "generated_at": datetime(2025, 1, 1)}
+
+
+def test_the_panel_lists_every_paid_invoice_the_row_counts_past_the_twenty(mock_db_pool) -> None:
+    recorded = [*_better_paid(20), FAR_EXACT]
+    item = _inbox_item(mock_db_pool, _account(DEFAULT), [], recorded)
+    assert (item["recorded_candidates"], item["other_company_candidates"]) == (1, 0)
+    shown = _recorded_panel(mock_db_pool, recorded)
+    assert len(shown) == 21
+    assert shown[-1]["invoice_id"] == 99
+    assert shown[-1]["reasons"][0] == "exact amount match"
+
+
+def test_with_nineteen_better_paid_invoices_the_panel_list_is_the_old_one(mock_db_pool) -> None:
+    recorded = [*_better_paid(19), FAR_EXACT]
+    shown = _recorded_panel(mock_db_pool, recorded)
+    assert len(shown) == 20
+    from backend.services.accounting.matcher import rank_candidates
+
+    old = rank_candidates(
+        transfer_amount_idr=4_000_000,
+        transfer_date=date(2026, 6, 25),
+        payer_memo=BANK_LINE,
+        open_invoices=_pool_invoices(recorded),
+        payer_memory={},
+    )
+    assert [c["invoice_id"] for c in shown] == [c.invoice_id for c in old]
+
+
+def _pool_invoices(rows: list[dict]) -> list:
+    return [
+        OpenInvoice(
+            invoice_id=r["invoice_id"],
+            practice_id=r["practice_id"],
+            client_name=r["client_name"],
+            amount_idr=r["amount_idr"],
+            generated_at=r["generated_at"].date(),
+            issuer_entity_key=r["issuer_entity_key"],
+        )
+        for r in rows
+    ]
+
+
 def test_the_other_company_ranking_runs_only_on_invoices_whose_client_the_payer_names(
     mock_db_pool,
 ) -> None:
@@ -301,6 +370,14 @@ def test_the_other_company_ranking_runs_only_on_invoices_whose_client_the_payer_
         )
         for n in range(5)
     ]
+    undated = OpenInvoice(
+        invoice_id=30, practice_id=300, client_name="Contoh Klien", amount_idr=4_000_000,
+        generated_at=None, issuer_entity_key=OTHER,
+    )
+    other_amount = OpenInvoice(
+        invoice_id=31, practice_id=310, client_name="Contoh Klien", amount_idr=9_000_000,
+        generated_at=date(2026, 6, 20), issuer_entity_key=OTHER,
+    )
     own = OpenInvoice(
         invoice_id=12, practice_id=120, client_name="Contoh Klien", amount_idr=4_000_000,
         generated_at=date(2026, 6, 20), issuer_entity_key=DEFAULT,
@@ -314,7 +391,7 @@ def test_the_other_company_ranking_runs_only_on_invoices_whose_client_the_payer_
 
     with patch.object(accounting_module, "rank_candidates", spy):
         found = accounting_module._other_company_candidates(
-            [own, named, *strangers], DEFAULT, remaining=4_000_000, tx=_txn(_account(DEFAULT))
+            [own, named, undated, other_amount, *strangers], DEFAULT, remaining=4_000_000, tx=_txn(_account(DEFAULT))
         )
     assert [c["invoice_id"] for c in found] == [13]
     assert seen == [[13]]

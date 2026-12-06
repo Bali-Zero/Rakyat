@@ -53,11 +53,12 @@ from backend.services.accounting.companies import (
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
 from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
-from backend.services.accounting.lights import YELLOW, classify_transfer
+from backend.services.accounting.lights import _CANDIDATE_RELATIONS, YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
     MatchCandidate,
     OpenInvoice,
+    _amount_signals,
     payer_line,
     payer_line_names_client,
     rank_candidates,
@@ -482,8 +483,12 @@ def _other_company_candidates(
         for i in invoices
         if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
         and issuer != company_key
-        # Checked first, as below: the payer must BE the client. The ranking, which scores every
-        # name, then runs on those invoices alone (the inbox asks this too, row after row).
+        # The three checks the loop below applies after the ranking that need no ranking, cheapest
+        # first (dated, amount exact or net as rank_candidates reads it, the payer IS the client):
+        # the ranking, which scores every name, then runs on the invoices that pass all three
+        # alone (the inbox asks this too, row after row).
+        and i.generated_at is not None
+        and _amount_signals(remaining, i)[4] in ("exact", "net")
         and payer_line_names_client(tx["description"] or "", i.client_name)
     }
     ranked = rank_candidates(
@@ -589,13 +594,22 @@ async def match_candidates(
         other_company_first = _other_company_candidates(
             open_pool, company_key, remaining=remaining, tx=tx
         )
-        recorded_candidates = rank_candidates(
+        ranked_recorded = rank_candidates(
             transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=recorded_invoices,
             payer_memory=payer_memory,
+            limit=len(recorded_invoices),
         )
+        # The first CANDIDATE_LIMIT, then every further paid invoice the light counts (its rule,
+        # read from the module that defines it): the inbox counts all of them, so the panel of a
+        # "Check the paid invoice" row must hold them all, whatever ranks above.
+        recorded_candidates = [
+            c
+            for n, c in enumerate(ranked_recorded)
+            if n < CANDIDATE_LIMIT or c.amount_relation in _CANDIDATE_RELATIONS
+        ]
         # A recorded candidate is the whole invoice, whatever is already attached to it: the
         # outcome of linking this transfer comes from the calculation link_recorded runs.
         recorded_json = []
