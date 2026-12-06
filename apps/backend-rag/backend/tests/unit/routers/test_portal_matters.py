@@ -19,6 +19,14 @@ from backend.app.routers.portal_matters import (
     _shape_matter_detail,
 )
 
+RESOLVED_CLIENT = {
+    "client_id": 42,
+    "user_id": "zz-user-1",
+    "email": "zz.client@example.test",
+    "name": "Zz Client",
+    "impersonating": False,
+}
+
 
 def _row(**overrides) -> dict:
     base = {
@@ -245,7 +253,7 @@ async def test_list_matters_endpoint_keeps_database_failure_distinct_from_empty(
         def acquire(self):
             return _PoolCtx()
 
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
 
     client = TestClient(app)
@@ -283,7 +291,7 @@ async def test_get_matter_detail_keeps_database_failure_client_safe() -> None:
         def acquire(self):
             return _PoolCtx()
 
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
 
     client = TestClient(app)
@@ -327,7 +335,7 @@ async def test_get_matter_detail_does_not_hide_intelligence_database_failure() -
         def acquire(self):
             return _PoolCtx()
 
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
 
     client = TestClient(app)
@@ -388,7 +396,7 @@ async def test_get_matter_detail_returns_client_safe_approved_intelligence() -> 
         def acquire(self):
             return _PoolCtx()
 
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
 
     client = TestClient(app)
@@ -442,7 +450,7 @@ async def test_get_matter_detail_does_not_fetch_intelligence_for_tax_matter() ->
         def acquire(self):
             return _PoolCtx()
 
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
 
     client = TestClient(app)
@@ -500,7 +508,7 @@ def _detail_client(monkeypatch, *, status, helper, conn=None, **row):
 
     if portal_matters.stay_of is real_stay_of:  # the clock is not what these tests are about
         monkeypatch.setattr(portal_matters, "stay_of", AsyncMock(return_value=None))
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
     return TestClient(app).get("/api/portal/matters/11")
 
@@ -618,7 +626,7 @@ def test_list_matters_route_sends_the_shared_statement_and_the_filing() -> None:
             ctx.__aexit__.return_value = False
             return ctx
 
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
     r = TestClient(app).get("/api/portal/matters")
 
@@ -719,7 +727,7 @@ def _list_client(monkeypatch, rows, stay_of):
             return ctx
 
     monkeypatch.setattr(portal_matters, "stay_of", stay_of)
-    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_current_client] = lambda: dict(RESOLVED_CLIENT)
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
     return TestClient(app).get("/api/portal/matters"), conn
 
@@ -731,6 +739,7 @@ def test_list_matters_reads_the_clock_of_the_completed_ones_only(monkeypatch) ->
         _row(id=6, status="in_progress"),
         _row(id=7, status="on_process", **FILED),
         _row(id=8, status="completed"),
+        _row(id=9, status="approved"),
     ]
 
     r, conn = _list_client(monkeypatch, rows, stay_of)
@@ -742,6 +751,7 @@ def test_list_matters_reads_the_clock_of_the_completed_ones_only(monkeypatch) ->
     assert stays[8] == _client_stay(STAFF_STAY)
     assert stays[6] is None
     assert stays[7] is None
+    assert stays[9] is None
 
 
 def test_list_matters_keeps_every_other_key_and_the_order(monkeypatch) -> None:
@@ -821,6 +831,40 @@ def test_matter_detail_route_a_failed_clock_leaves_stay_null_and_200(monkeypatch
     assert "matter 11 stay read failed" in caplog.text
 
 
+def test_a_cancelled_clock_query_costs_that_matter_its_clock_only_in_the_list(
+    monkeypatch, caplog
+) -> None:
+    async def stay_of(_conn, practice_id):
+        if practice_id == 5:
+            raise asyncpg.exceptions.QueryCanceledError("zz timeout")
+        return STAFF_STAY
+
+    rows = [_row(id=5, status="completed"), _row(id=8, status="completed")]
+
+    r, _ = _list_client(monkeypatch, rows, stay_of)
+
+    assert r.status_code == 200
+    stays = {m["id"]: m["stay"] for m in r.json()["matters"]}
+    assert stays[5] is None
+    assert stays[8] == _client_stay(STAFF_STAY)
+    assert "matter 5 stay read failed: QueryCanceledError" in caplog.text
+
+
+def test_a_cancelled_clock_query_leaves_the_detail_stay_null_and_200(monkeypatch) -> None:
+    from backend.app.routers import portal_matters
+
+    monkeypatch.setattr(
+        portal_matters,
+        "stay_of",
+        AsyncMock(side_effect=asyncpg.exceptions.QueryCanceledError("zz timeout")),
+    )
+
+    r = _detail_client(monkeypatch, status="completed", helper=AsyncMock())
+
+    assert r.status_code == 200
+    assert r.json()["matter"]["stay"] is None
+
+
 def test_an_interface_error_while_reading_the_clock_makes_the_list_answer_503(monkeypatch) -> None:
     stay_of = AsyncMock(side_effect=asyncpg.InterfaceError("zz connection lost"))
 
@@ -876,7 +920,7 @@ def _propose(monkeypatch, *, propose=None, client=None, body=None):
     pool = object()
     propose = propose if propose is not None else AsyncMock(return_value={"stay": STAFF_STAY})
     monkeypatch.setattr(portal_matters, "propose_entry", propose)
-    app.dependency_overrides[get_current_client] = client or (lambda: {"client_id": 42})
+    app.dependency_overrides[get_current_client] = client or (lambda: dict(RESOLVED_CLIENT))
     app.dependency_overrides[get_database_pool] = lambda: pool
     r = TestClient(app).post(
         "/api/portal/matters/11/entry-day",

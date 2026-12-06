@@ -1,6 +1,6 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PortalMatter } from "@/lib/api/portal";
 import type { PracticeBatonProps } from "@/components/portal/PracticeBaton";
 const { profile, matters, documents } = vi.hoisted(() => ({
@@ -179,6 +179,19 @@ describe("the clock after delivery, seen from a browser west of UTC", () => {
     ["no stay key", undefined],
   ])("draws no block for %s", async (_name, stay) => {
     expect(await lines(stay)).toBeNull();
+  });
+
+  it("draws the block when the card is collapsed", async () => {
+    matters.mockResolvedValue({ matters: [matter] });
+    const { default: Page } = await import("./page");
+    render(<Page />);
+    await screen.findByText("Zz Visit Visa");
+    expect(screen.getByText("View Timeline")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Zz Visit Visa/ }));
+
+    expect(screen.queryByText("View Timeline")).toBeNull();
+    expect(screen.getByTestId("process-stay")).toBeTruthy();
   });
 
   it("draws no block for a group built from documents only", async () => {

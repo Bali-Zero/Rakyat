@@ -14,10 +14,8 @@ says; and only when the first stay is counted in days, so that its end can be kn
 counted in years is renewed against its own expiry, which is later work). Kita proposes it from
 fourteen days before the end of stay, the earliest filing day.
 
-Staff writes take the practice as Final delivery does (``practice_delivery.practice``): visible to
-the caller, and the caller an admin or an operator of the practice's pool; client proposals require
-the portal client scope. Opening the extension
-creates a practice in Inquiry for the same client, person and assignee; it joins no case and sends
+Staff writes take the practice as Final delivery does; client proposals require the portal client scope.
+Opening the extension creates a practice in Inquiry for the same client, person and assignee; it joins no case and sends
 nothing to the client. The read names no person.
 """
 
