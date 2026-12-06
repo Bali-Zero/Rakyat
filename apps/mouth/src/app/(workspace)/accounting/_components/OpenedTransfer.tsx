@@ -18,6 +18,8 @@ import {
   accountingMessage,
   IGNORE_NOTE,
   LINK_NOTE,
+  LINK_STARTS_NOTE,
+  LINK_WAITS_NOTE,
   setAsideNote,
 } from "./accountingMessages";
 import {
@@ -611,7 +613,9 @@ type Props = {
   onConfirmed: () => void;
   onUndo?: () => unknown;
   exclusive: (write: () => Promise<unknown>) => Promise<unknown>;
-  onLink: () => void;
+  /** The link of the picked paid invoice, with the answer to the 'payment received' question
+      when the panel asked it. */
+  onLink: (sendEmails?: boolean) => void;
   onSkip: () => void;
   onClassify: (reason: string, setAside: boolean) => void;
 };
@@ -732,12 +736,26 @@ export function OpenedTransfer({
   // an old one (more than 7 days) sends none.
   const asksPaymentEmails =
     review !== null && !review.pending && review.newStatus === "paid";
+  const verdict =
+    activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
+  // A link asks the same, with the same start, when it would start a case waiting for this payment
+  // and nobody was told of the payment yet (the backend's link_asks_emails): Yes starts the case
+  // with the emails, No leaves it waiting (owner 2026-12-06).
+  const linkAsks =
+    activePick?.group === "recorded" &&
+    verdict?.kind !== "refused" &&
+    activePick.candidate.link_asks_emails === true;
   const oldPayment = isOldPayment(item.txn_date);
   // The age is part of the question: a transfer that turns old while open (its eighth day starts)
   // is asked again, with the old payment's start.
+  const emailsOf = asksPaymentEmails
+    ? `open|${review.candidate.invoice_id}`
+    : linkAsks
+      ? `recorded|${activePick.candidate.invoice_id}`
+      : null;
   const emailQuestionKey =
-    asksPaymentEmails && !formOpen
-      ? `${stateKey}|${review.candidate.invoice_id}|${oldPayment ? "old" : "recent"}`
+    emailsOf !== null && !formOpen
+      ? `${stateKey}|${emailsOf}|${oldPayment ? "old" : "recent"}`
       : null;
   if (answeredEmailQuestion !== emailQuestionKey) {
     setAnsweredEmailQuestion(emailQuestionKey);
@@ -747,8 +765,6 @@ export function OpenedTransfer({
   const payment = useConfirmPayment(
     approved && !formOpen ? companyQuestion : null,
   );
-  const verdict =
-    activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
   const fx = review
     ? fxDifference(review.txn.amount_idr, review.candidate)
     : verdict?.kind === "fx"
@@ -871,7 +887,15 @@ export function OpenedTransfer({
             IGNORE_NOTE
           )
         ) : activePick?.group === "recorded" ? (
-          LINK_NOTE
+          linkAsks ? (
+            sendPaymentEmails ? (
+              LINK_STARTS_NOTE
+            ) : (
+              LINK_WAITS_NOTE
+            )
+          ) : (
+            LINK_NOTE
+          )
         ) : (
           <>
             <PaymentNote
@@ -888,13 +912,15 @@ export function OpenedTransfer({
   // What the pick asks before Confirm sits right under the picked invoice, where her eyes already
   // are; only a pick that no list shows keeps it below the lists.
   const asksEmails = !formOpen && review !== null && asksPaymentEmails;
+  const asksLinkEmails = !formOpen && linkAsks;
   const asks =
     !formOpen &&
     ((review !== null &&
       (hasDifferenceLines(review) || companyQuestion !== null)) ||
       verdict?.kind === "refused" ||
       fx !== null ||
-      asksEmails);
+      asksEmails ||
+      asksLinkEmails);
   const pickId = activePick?.candidate.invoice_id;
   const listed = (rows?: MatchCandidate[]) =>
     !!rows?.some((row) => row.invoice_id === pickId);
@@ -950,10 +976,10 @@ export function OpenedTransfer({
           {rp(100_000)}). The invoice counts as paid.
         </p>
       )}
-      {asksEmails && review && (
+      {(asksEmails || asksLinkEmails) && (
         <PaymentEmailQuestion
           movementDate={oldPayment ? item.txn_date : null}
-          review={review}
+          txnId={item.txn_id}
           sendEmails={sendPaymentEmails}
           locked={locked}
           onChange={(send) => {
@@ -979,8 +1005,10 @@ export function OpenedTransfer({
       const current = classificationReason(draftRef.current, setAsideLabel);
       if (current && Array.from(current).length <= 200)
         onClassify(current, draftRef.current.tile === "agent");
-    } else if (activePick?.group === "recorded") onLink();
-    else if (review)
+    } else if (activePick?.group === "recorded") {
+      if (linkAsks) onLink(sendPaymentEmails);
+      else onLink();
+    } else if (review)
       void payment.confirm(
         review,
         historical,

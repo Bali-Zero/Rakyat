@@ -78,6 +78,7 @@ from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import (
     TRANSFER_APPLIED_SQL,
     ReconcileError,
+    link_asks_emails,
     link_outcome,
 )
 from backend.services.invoicing.entities import ENTITIES
@@ -686,6 +687,16 @@ async def match_candidates(
                 # Money already recorded on the invoice (bank links and cash), read-only: the
                 # screen words a refusal with it.
                 item["link_attached_idr"] = int(outcome.attached_idr + outcome.cash_idr)
+                # The panel asks the 'payment received' question before this link (link_recorded
+                # refuses it unanswered). A transfer with confirmations is never linked
+                # (_refuse_if_applied), so it is never asked about.
+                item["link_asks_emails"] = not tx.get("applied_idr") and await link_asks_emails(
+                    conn,
+                    practice_id=c.practice_id,
+                    invoice_id=c.invoice_id,
+                    transfer_idr=remaining,
+                    pos=outcome,
+                )
             recorded_json.append(item)
         return {
             "txn_id": txn_id,
@@ -1305,6 +1316,11 @@ class LinkRecordedRequest(BaseModel):
     bank_txn_id: _StrictBigId
     practice_id: _StrictId
     invoice_id: _StrictId
+    # The answer to the 'payment received' question, which a link asks when it would start a case
+    # waiting for its payment and nobody was told of that payment (link_asks_emails on the
+    # candidate): True starts the case and sends the emails, False leaves it waiting. Required
+    # then; ignored on any other link.
+    send_emails: bool | None = Field(default=None, strict=True)
 
 
 class IgnoreTransactionRequest(BaseModel):
@@ -1348,7 +1364,8 @@ async def link_recorded(
 ) -> dict[str, Any]:
     """Link an unmatched credit to a payment its practice already records; it enters the cash-out.
 
-    A case still in sending_invoice starts when the link proves its invoice paid in full."""
+    A case still in sending_invoice starts when the link proves its invoice paid in full; when
+    nobody was told of its payment, only with send_emails True, which sends the payment emails."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -1358,6 +1375,7 @@ async def link_recorded(
                 practice_id=payload.practice_id,
                 invoice_id=payload.invoice_id,
                 linked_by=(current_user.get("email") or "unknown").lower(),
+                send_emails=payload.send_emails,
             )
     except ReconcileError as exc:
         raise _refusal(422, exc) from exc

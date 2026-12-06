@@ -25,7 +25,7 @@ export function PaymentPanelFixture({
   group?: "open" | "recorded";
   exclusive?: (write: () => Promise<unknown>) => Promise<unknown>;
   onInvoiceChanged?: (message: string, invoiceId: number) => void;
-  onLink?: () => void;
+  onLink?: (sendEmails?: boolean) => void;
   epoch?: number;
 }) {
   const noop = vi.fn();

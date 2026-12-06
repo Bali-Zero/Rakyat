@@ -136,6 +136,41 @@ def test_link_passes_the_ids_and_the_lowercased_jwt_identity(mock_db_pool) -> No
     )
 
 
+@pytest.mark.parametrize("answer", [None, True, False])
+def test_link_passes_the_answer_to_the_payment_email_question(mock_db_pool, answer) -> None:
+    link = AsyncMock(return_value=ActionResult(1, "manual", 77))
+    body = {**ACTIONS[0][1], **({} if answer is None else {"send_emails": answer})}
+    with patch.object(accounting_module.reconcile_service, "link_recorded", link):
+        resp = _client(mock_db_pool).post(f"{BASE}/link-recorded", json=body)
+    assert resp.status_code == 200
+    assert link.await_args.kwargs["send_emails"] is answer
+
+
+@pytest.mark.parametrize("answer", ["yes", 1, "true"])
+def test_an_answer_that_is_not_a_json_boolean_is_422_and_reaches_no_link(
+    mock_db_pool, answer
+) -> None:
+    link = AsyncMock()
+    with patch.object(accounting_module.reconcile_service, "link_recorded", link):
+        resp = _client(mock_db_pool).post(
+            f"{BASE}/link-recorded", json={**ACTIONS[0][1], "send_emails": answer}
+        )
+    assert resp.status_code == 422
+    link.assert_not_awaited()
+
+
+def test_an_unanswered_link_that_asks_is_422_with_its_code(mock_db_pool) -> None:
+    refusal = ReconcileError(
+        accounting_module.reconcile_service.LINK_ASKS_EMAILS, "link_asks_emails"
+    )
+    with patch.object(
+        accounting_module.reconcile_service, "link_recorded", AsyncMock(side_effect=refusal)
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/link-recorded", json=ACTIONS[0][1])
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "link_asks_emails"
+
+
 def test_a_link_drops_the_payment_caches_and_a_refused_one_does_not(mock_db_pool) -> None:
     """K140: a link can start the case, so the CRM counts that a confirmation drops go too."""
     drop = AsyncMock()
@@ -552,6 +587,12 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
         )
 
     monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
+
+    async def fake_link_asks_emails(_conn, *, practice_id, invoice_id, transfer_idr, pos):
+        assert (practice_id, invoice_id, transfer_idr, pos.fx_idr) == (210, 21, 4_000_000, 1_459)
+        return True
+
+    monkeypatch.setattr("backend.app.routers.accounting.link_asks_emails", fake_link_asks_emails)
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(
         return_value={
@@ -608,10 +649,50 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
             "link_fx_idr": 1_459,
             "link_excess_idr": None,
             "link_attached_idr": 1_750_000,
+            # the panel asks the 'payment received' question before this link
+            "link_asks_emails": True,
         }
     ]
     sqls = [c.args[0] for c in conn.fetch.await_args_list]
     assert "<> 'paid'" in sqls[0] and "= 'paid'" in sqls[1] and "<> 'paid'" not in sqls[1]
+
+
+def test_a_transfer_with_confirmations_is_never_asked_about(mock_db_pool, monkeypatch) -> None:
+    """link_recorded refuses a transfer with confirmations before anything else, so the panel
+    asks no 'payment received' question for it, whatever its remainder would do."""
+
+    async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
+        assert transfer_idr == 4_000_000  # the remainder
+        return SimpleNamespace(
+            allowed=True,
+            fx_idr=None,
+            excess_idr=None,
+            attached_idr=Decimal(0),
+            cash_idr=Decimal(0),
+        )
+
+    asks = AsyncMock(return_value=True)
+    monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
+    monkeypatch.setattr("backend.app.routers.accounting.link_asks_emails", asks)
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "id": 3,
+            "txn_date": date(2026, 6, 25),
+            "amount_idr": 4_500_000,
+            "applied_idr": 500_000,
+            "direction": "credit",
+            "reconciled_status": "unmatched",
+            "account_number": DEFAULT_ACCOUNT,
+            "description": "TRF Contoh Klien",
+        }
+    )
+    conn.fetch = AsyncMock(side_effect=[[], [_inv(21, "Contoh Klien")], []])
+    resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    [paid] = resp.json()["recorded_candidates"]
+    assert (paid["link_allowed"], paid["link_asks_emails"]) == (True, False)
+    asks.assert_not_awaited()
 
 
 def test_match_candidates_recorded_list_is_empty_when_nothing_is_recorded(mock_db_pool) -> None:

@@ -162,6 +162,8 @@ async def _fresh_db() -> tuple[asyncpg.Connection, str, str]:
     await conn.execute(_forward_sql_of(MIGRATION_373))
     await conn.execute(_forward_sql_of(MIGRATION_373.with_name("382_manual_cash_receipts.sql")))
     await conn.execute(_forward_sql_of(MIGRATION_440))
+    # The payment emails' audit: a link reads it to know whether a case was told of its payment.
+    await conn.execute(_forward_sql_of(MIGRATION_373.with_name("126_email_send_log.sql")))
     # 363 sets session timeouts for its own run; the tests here keep the defaults they had.
     await conn.execute("RESET lock_timeout; RESET statement_timeout")
     return conn, dbname, user
