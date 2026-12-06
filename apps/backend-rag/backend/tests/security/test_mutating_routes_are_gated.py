@@ -524,6 +524,13 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "synthetic traffic_source classes rejected unless the server-side "
         "allowlist env arms them.",
     ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/visa-oracle/referral-events",
+        "Pre-account interview counter. A closed, rate-limited request must match "
+        "an unexpired evaluation and its stored verdict. Only the restricted routine "
+        "can increment the anonymous buckets, with per-evaluation replay protection.",
+    ),
     # ── Public tax calendar (routers/tax_calendar_public.py): anonymous by
     #    design (tax.balizero.com wizard, pre-account). ──
     IntentionalPublicMutation(

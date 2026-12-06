@@ -30,6 +30,7 @@ from backend.app.services.api_key_auth import APIKeyAuth
 from backend.app.utils.cookie_auth import get_jwt_from_cookie, is_csrf_exempt, validate_csrf
 from backend.app.utils.logging_utils import sanitize_log_path
 from backend.app.utils.service_accounts import CLIENT_ROLES, EXTERNAL_ROLES, normalize_role
+from backend.middleware.visa_oracle_privacy import PRIVATE_VISA_PATHS
 from backend.services.pii.violation_store import hash_subject
 from backend.services.security.token_revocation import (
     RevocationStoreUnavailable,
@@ -38,7 +39,6 @@ from backend.services.security.token_revocation import (
 
 logger = logging.getLogger(__name__)
 
-_PII_RESTRICTED_PUBLIC_ENDPOINTS = frozenset({"/api/visa-oracle/evaluate"})
 
 #: OPERATIONS whose 401 RESPONSE — body AND headers — is fixed by a frozen
 #: product contract, so this middleware's generic `{"detail": "Authentication
@@ -419,7 +419,7 @@ class HybridAuthMiddleware(BaseHTTPMiddleware):
             )
             matched_entry = find_entry(path, method=req_method)
 
-            privacy_restricted = path in _PII_RESTRICTED_PUBLIC_ENDPOINTS
+            privacy_restricted = path in PRIVATE_VISA_PATHS
             access_context: dict[str, Any] = {
                 "event_type": "public_endpoint_access",
                 "endpoint": log_path,

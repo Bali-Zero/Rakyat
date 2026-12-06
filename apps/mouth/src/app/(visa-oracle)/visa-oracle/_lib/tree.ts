@@ -2108,6 +2108,34 @@ export function transitionalPermitCheck(facts: OracleFacts, today: Date) {
   return null;
 }
 
+/** The already-answered interview question that explains a bridge check. */
+export function transitionalPermitQuestion(
+  check: ReturnType<typeof transitionalPermitCheck>,
+  facts: OracleFacts,
+): string | null {
+  switch (check) {
+    case "bridge.check_location":
+      if (facts.in_indonesia !== "yes") return "in_indonesia";
+      if (facts.wants_onshore_conversion !== "yes")
+        return "wants_onshore_conversion";
+      return "application_channel";
+    case "bridge.check_origin":
+      if (facts.holds_stay_permit === "yes") return "stay_permit_code";
+      if (facts.holds_stay_permit === "no") return "current_status_code";
+      return "holds_stay_permit";
+    case "bridge.check_expiry":
+      return "permit_expiry";
+    case "bridge.check_receipt":
+      return "bridge_filing_receipt";
+    case "bridge.check_duration":
+      return "stay_days";
+    case "bridge.check_destination":
+      return "bridge_destination";
+    case null:
+      return null;
+  }
+}
+
 /** Which onshore lane the user is in, or null if not yet determinable
  * (offshore, date not yet answered, unsure, or invalid). Pure.
  *
