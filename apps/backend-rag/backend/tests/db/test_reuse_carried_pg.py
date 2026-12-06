@@ -9,6 +9,7 @@ and ``example.test`` mailboxes only.
 
 import pytest
 
+from backend.services.crm import document_reuse
 from backend.services.crm.document_reuse import (
     confirm_reuse,
     decline_reuse,
@@ -19,6 +20,7 @@ from backend.tests.db.test_reuse_intake_pg import (
     CLIENT,
     OTHER_CLIENT,
     WHO,
+    Spy,
     by_slot,
     decisions,
     in_a_case,
@@ -294,6 +296,27 @@ async def test_the_case_comes_before_the_opener_and_the_opener_before_intake(db_
     chosen = (await by_slot(db_tx, fresh_target))["passport"]
     assert (chosen["from_practice_id"], chosen["document_id"]) == (member, held)
     assert chosen["from_practice_id"] != fresh_opener
+
+
+@pytest.mark.asyncio
+async def test_the_kinds_and_not_the_place_in_the_union_put_the_opener_before_intake(
+    db_tx, monkeypatch
+):
+    typ = await world(db_tx, monkeypatch)
+    opener, target, passport, _photo = await opened(db_tx, typ)
+    await intake(db_tx)
+    carried_branch, intake_branch = document_reuse._carried_branch, document_reuse._intake_branch
+    monkeypatch.setattr(document_reuse, "_carried_branch", lambda live, _scope: intake_branch(live))
+    monkeypatch.setattr(document_reuse, "_intake_branch", lambda live: carried_branch(live, ""))
+    spy = Spy(db_tx)
+    one = {p["document_type"]: p for p in await proposals(spy, target)}["passport"]
+    [read] = [sql for sql, _args in spy.sql if "practice_stay_dates carried" in sql]
+    assert read.index("intake_idempotency_key") < read.index("practice_stay_dates carried")
+    assert (one["source"], one["from_practice_id"], one["document_id"]) == (
+        "case",
+        opener,
+        passport,
+    )
 
 
 @pytest.mark.asyncio

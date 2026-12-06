@@ -405,7 +405,7 @@ async def test_the_paper_of_the_opener_is_marked_on_the_extension_and_is_ours_to
 async def test_a_paper_that_is_not_the_openers_is_not_marked_on_a_practice_that_is_no_extension(
     world,
 ):
-    opener, _target, _slot = await _extension(world)
+    _opener, _target, _slot = await _extension(world)
     stranger = await world.practice()
     slot = await world.slot(stranger, "zz_passport")
     assert "on_file" not in (await world.portal())[slot]
