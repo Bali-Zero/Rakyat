@@ -24,11 +24,19 @@ among several ``Q`` the rank of ``waits_for`` chooses, and a tie at the best ran
 delivered source. A practice the caller may not see, or one declined for the slot, is not a
 candidate. Without a delivered source, the verified slot is proposed as before.
 
-A third source comes last (V7): a document an intake commit left in ``documents`` of the same client
+A third source (V5d) is the practice an extension was opened from: the opener of the link
+`practice_stay_dates.extension_practice_id`, of the same client and person, not cancelled, whose slot
+of the same paper is `verified` with a file that is live and not expired. It answers "case", with
+the opener's practice and service: "case" covers the practice an extension was opened from. It ranks
+after the two case sources and before intake: a person verified the opener's paper, intake's is not
+yet. It needs no case; only a slot whose card row says `reuse = 'client_file'` gets it, so passport
+and photo of an extension card, and nothing else the card does not carry. The opener is never written.
+
+The last source (V7): a document an intake commit left in ``documents`` of the same client
 and person (key ``ik:...``), live, not archived, not expired and committed in the last
 ``INTAKE_PROPOSAL_DAYS`` days, whose type answers the slot (``INTAKE_ANSWERS``). It needs no case.
 The proposal has ``from_practice_id = 0`` (the sentinel a decision stores for it), no service, and a
-``source`` of "whatsapp", "drive" or "intake"; the other two sources say "case". A refusal is per slot.
+``source`` of "whatsapp", "drive" or "intake"; the other sources say "case". A refusal is per slot.
 """
 
 from __future__ import annotations
@@ -115,7 +123,7 @@ def _intake_branch(live: str) -> str:
     """The third source (V7): the newest intake document of the client that answers slot ``r``."""
     return f"""UNION ALL
                 (SELECT 0 AS from_practice_id, NULL::text AS from_service,
-                        d.id AS document_id, d.file_name, 2 AS kind,
+                        d.id AS document_id, d.file_name, 3 AS kind,
                         CASE WHEN d.notes LIKE 'intake:wa-mirror%' OR d.notes LIKE 'intake:whatsapp%'
                                 THEN 'whatsapp'
                              WHEN d.notes LIKE 'intake:drive%' THEN 'drive'
@@ -139,10 +147,39 @@ def _intake_branch(live: str) -> str:
                  LIMIT 1)"""
 
 
+def _carried_branch(live: str, scope: str) -> str:
+    """The source of an extension (V5d): the slot of the same paper, verified with a file, on the
+    practice this one was opened from."""
+    return f"""UNION ALL
+                (SELECT q.id AS from_practice_id, qt.name AS from_service,
+                        s.uploaded_file_id AS document_id, d.file_name, 2 AS kind,
+                        'case' AS source
+                 FROM practice_stay_dates carried
+                 JOIN practices q ON q.id = carried.practice_id
+                 LEFT JOIN practice_types qt ON qt.id = q.practice_type_id
+                 JOIN practice_required_documents s ON s.practice_id = q.id
+                 JOIN documents d ON d.id = s.uploaded_file_id
+                 WHERE carried.extension_practice_id = p.id
+                   AND q.client_id = p.client_id AND d.client_id = p.client_id
+                   AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
+                   AND LOWER(BTRIM(q.status)) NOT IN ('cancelled', 'canceled')
+                   AND s.document_type = r.document_type AND s.status = 'verified'
+                   AND {live} AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM practice_document_reuse_decisions decision
+                       WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
+                         AND decision.from_practice_id = q.id AND decision.state = 'declined'
+                   ){scope}
+                 ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
+                 LIMIT 1)"""
+
+
 def _source_lateral(live: str, scope: str, intake: bool) -> str:
     """The source of one slot: the delivered result of another practice of the case first, else a
-    verified slot of the same paper, else (``intake``) an intake document of the client (see the
-    module docstring, ``DELIVERED_ANSWERS`` and ``INTAKE_ANSWERS``)."""
+    verified slot of the same paper, else the one of the practice an extension was opened from,
+    else (``intake``) an intake document of the client (see the module docstring,
+    ``DELIVERED_ANSWERS`` and ``INTAKE_ANSWERS``)."""
+    carried = _carried_branch(live, scope)
     third = _intake_branch(live) if intake else ""
     return f"""JOIN LATERAL (
             SELECT both_kinds.from_practice_id, both_kinds.from_service,
@@ -225,6 +262,7 @@ def _source_lateral(live: str, scope: str, intake: bool) -> str:
                    ){scope}
                  ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
                  LIMIT 1)
+                {carried}
                 {third}
             ) both_kinds
             ORDER BY both_kinds.kind
@@ -243,7 +281,8 @@ async def reuse_proposals_for_practice(
     verified source most recently updated, else an intake document (``include_intake``).
 
     None when the practice does not exist. ``available`` is false (and the list empty) when the
-    practice is closed, its type has no usable card, or it is in no case and intake is left out.
+    practice is closed, its type has no usable card, or it is in no case, was not opened as an
+    extension and intake is left out.
     ``owners`` is the caller's assignees as the visibility check used them: a source practice
     outside them is not a source.
     """
@@ -253,7 +292,9 @@ async def reuse_proposals_for_practice(
     if not usable or not (
         include_intake
         or await conn.fetchval(
-            "SELECT 1 FROM practice_case_members WHERE practice_id = $1", practice_id
+            """SELECT EXISTS (SELECT 1 FROM practice_case_members WHERE practice_id = $1)
+                   OR EXISTS (SELECT 1 FROM practice_stay_dates WHERE extension_practice_id = $1)""",
+            practice_id,
         )
     ):
         return {"available": False, "proposals": []}

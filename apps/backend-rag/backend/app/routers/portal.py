@@ -1215,32 +1215,41 @@ REQUIRED_DOCUMENTS_SQL = """
 """
 
 
-# The statement that finds which of a client's practices are in a case, so the proposals are read
-# only for those: a client with no practice in a case costs this one statement and nothing more.
+# The statement that finds which of a client's practices are in a case (`in_case`) and which were
+# opened as an extension (`carried`, V5d), so the proposals are read only for those: a client with
+# neither costs this one statement and nothing more.
 PRACTICES_IN_A_CASE_SQL = """
-    SELECT array_agg(practice_id ORDER BY practice_id)
-    FROM practice_case_members
-    WHERE practice_id = ANY($1::int[])
+    SELECT
+        (SELECT array_agg(practice_id ORDER BY practice_id)
+         FROM practice_case_members
+         WHERE practice_id = ANY($1::int[])) AS in_case,
+        (SELECT array_agg(extension_practice_id ORDER BY extension_practice_id)
+         FROM practice_stay_dates
+         WHERE extension_practice_id = ANY($1::int[])) AS carried
 """
 
 
-async def _practices_in_a_case(conn: asyncpg.Connection, practice_ids: set[int]) -> list[int]:
-    """The client's practices that are in a case: the proposals and the waits below are read only
-    for those, so a client with no practice in a case costs this one statement and nothing more. A
-    failed read marks nothing and logs the exception's type."""
+async def _practices_in_a_case(
+    conn: asyncpg.Connection, practice_ids: set[int]
+) -> tuple[list[int], list[int]]:
+    """The client's practices that are in a case, and those opened as an extension: the proposals
+    are read for both, the waits below only for the first, so a client with neither costs this one
+    statement and nothing more. A failed read marks nothing and logs the exception's type."""
     if not practice_ids:
-        return []
+        return [], []
     try:
-        return await conn.fetchval(PRACTICES_IN_A_CASE_SQL, sorted(practice_ids)) or []
+        row = await conn.fetchrow(PRACTICES_IN_A_CASE_SQL, sorted(practice_ids))
+        return list(row["in_case"] or []), list(row["carried"] or [])
     except Exception as e:
         logger.warning("Portal documents: case members not read: %s", type(e).__name__)
-        return []
+        return [], []
 
 
 async def _slots_on_file(conn: asyncpg.Connection, in_a_case: list[int]) -> dict[int, str | None]:
     """Slot id -> the service the paper comes from, for every slot of these practices that a paper
-    already verified in the same case could fill (D4a's proposals, the client's own practices only:
-    no assignee scope; an intake document is left out: the team confirms it first). The list of
+    already verified in the same case, or on the practice an extension was opened from (V5d), could
+    fill (D4a's proposals, the client's own practices only: no assignee scope; an intake document is
+    left out: the team confirms it first). The list of
     documents never fails because of this: a failed read leaves the slots of that practice without
     the mark, and logs the exception's type."""
     on_file: dict[int, str | None] = {}
@@ -1297,8 +1306,10 @@ async def get_required_documents(
     try:
         async with db_pool.acquire() as conn:
             rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, client_id)
-            in_a_case = await _practices_in_a_case(conn, {row["practice_id"] for row in rows})
-            on_file = await _slots_on_file(conn, in_a_case)
+            in_a_case, carried = await _practices_in_a_case(
+                conn, {row["practice_id"] for row in rows}
+            )
+            on_file = await _slots_on_file(conn, sorted({*in_a_case, *carried}))
             waiting = await _slots_waiting(conn, in_a_case)
         items = []
         for row in rows:

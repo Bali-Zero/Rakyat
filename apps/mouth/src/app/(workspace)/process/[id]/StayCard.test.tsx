@@ -187,6 +187,16 @@ describe("The clock", () => {
     ).toBeNull();
   });
 
+  it("says that the verified papers are proposed on the extension", async () => {
+    setup(CLOCK);
+
+    expect(
+      await screen.findByText(
+        "Kita can open the extension now and keep it in Inquiry. Papers verified here, such as passport and photo, are proposed there for a person to confirm.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("opens the extension, links to it and refreshes the client", async () => {
     const { onChanged, user } = setup(CLOCK);
     requests.post.mockResolvedValue({

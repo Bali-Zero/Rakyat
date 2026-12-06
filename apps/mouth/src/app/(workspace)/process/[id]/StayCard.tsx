@@ -250,8 +250,9 @@ function StaffStayCard({
             <>
               <p className="font-semibold">{`Next: ${extension.service.name}`}</p>
               <p>
-                Kita can open the extension now and keep it in Inquiry. Its
-                documents are asked for in the new practice.
+                Kita can open the extension now and keep it in Inquiry. Papers
+                verified here, such as passport and photo, are proposed there
+                for a person to confirm.
               </p>
               {canEdit && (
                 <div className="mt-2 flex flex-wrap gap-4">
