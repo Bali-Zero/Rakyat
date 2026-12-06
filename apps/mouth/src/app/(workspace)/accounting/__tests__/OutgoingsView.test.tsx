@@ -39,6 +39,33 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
 
 const api = vi.mocked(accountingApi);
 const practices = vi.mocked(appApi.crm.getPractices);
+const PHONE_TAP_CLASSES = [
+  "max-sm:inline-flex",
+  "max-sm:min-h-11",
+  "max-sm:min-w-11",
+  "max-sm:items-center",
+  "max-sm:justify-center",
+];
+const PHONE_TEXT_ACTION_CLASSES = [
+  ...PHONE_TAP_CLASSES,
+  "max-sm:rounded",
+  "max-sm:border",
+  "max-sm:border-[var(--bz-border)]",
+  "max-sm:px-3",
+  "max-sm:text-sm",
+  "max-sm:no-underline",
+];
+const expectPhoneTapTarget = (button: HTMLElement) => {
+  expect(button).toHaveClass(...PHONE_TAP_CLASSES);
+};
+const expectPhoneTextAction = (button: HTMLElement) => {
+  expectPhoneTapTarget(button);
+  expect(button).toHaveClass(
+    ...PHONE_TEXT_ACTION_CLASSES,
+    "underline",
+    "underline-offset-4",
+  );
+};
 
 /** A case as the CRM search returns it (only the fields the picker reads). */
 const practice = (id: number, client: string, service?: string, more = {}) =>
@@ -396,8 +423,9 @@ describe("OutgoingsView", () => {
     for (const cell of [what, amount]) {
       expect(phone(cell)).not.toContain("col-span-2");
     }
-    // A long bank text breaks inside the screen, and the name of a kind may wrap.
+    // A long bank text or payee breaks inside the screen, and the name of a kind may wrap.
     expect(phone(detail)).toContain("break-words");
+    expect(phone(paidTo)).toContain("break-words");
     expect(phone(what)).toEqual(expect.arrayContaining(["min-w-0", "whitespace-normal"]));
     // The header is not seen there, so the payee says what it is; a payment with no payee
     // shows no dash, and a screen reader still gets the cell.
@@ -416,8 +444,25 @@ describe("OutgoingsView", () => {
     expect(table.querySelectorAll('th[role="columnheader"]')).toHaveLength(6);
     expect(table.querySelectorAll('tr[role="row"]')).toHaveLength(4);
     expect(table.querySelectorAll('td[role="cell"]')).toHaveLength(18);
-    // The action is tall enough for a finger.
-    expect(phone(screen.getByTestId("justify-2"))).toEqual(["py-2"]);
+    // The text action is a real 44 x 44 px button on a phone and keeps its desktop underline.
+    expectPhoneTextAction(screen.getByTestId("justify-2"));
+  });
+
+  it("wraps a long unbroken payee inside its phone block", async () => {
+    const longPayee = "CONTOHPENERIMAYANGSANGATPANJANGSEKALITANPASPASIAPAPUNXXXXX";
+    api.getOutgoings.mockResolvedValue({
+      ...DATA,
+      items: DATA.items.map((item) =>
+        item.id === 2
+          ? { ...item, reading: { ...item.reading, payee: longPayee } }
+          : item,
+      ),
+    });
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-2");
+    const payee = within(row(2)).getAllByRole("cell")[2];
+    expect(payee).toHaveTextContent(longPayee);
+    expect(payee).toHaveClass("max-sm:break-words");
   });
 
   it("filters by kind with the totals of every kind and back to all", async () => {
@@ -440,6 +485,27 @@ describe("OutgoingsView", () => {
     expect(screen.getAllByTestId(/^outgoing-\d+$/)).toEqual([row(1)]);
     fireEvent.click(buttons[0]);
     expect(screen.getAllByTestId(/^outgoing-\d+$/)).toHaveLength(3);
+  });
+
+  it("makes the state buttons and every kind chip a 44 px phone tap target", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const stateButtons = within(
+      screen.getByRole("group", { name: "Which payments to show" }),
+    ).getAllByRole("button");
+    const kindButtons = within(
+      screen.getByRole("group", { name: "Filter by kind" }),
+    ).getAllByRole("button");
+    for (const button of [...stateButtons, ...kindButtons]) {
+      expectPhoneTapTarget(button);
+    }
+    // A flex chip would split its text from the amount and drop the space before "Rp":
+    // the whole label stays one element inside the chip.
+    for (const chip of kindButtons) {
+      expect(chip.children).toHaveLength(1);
+      expect(chip.firstElementChild?.textContent).toBe(chip.textContent);
+    }
   });
 
   it("says when the list shows only the newest of more", async () => {
@@ -479,7 +545,9 @@ describe("OutgoingsView", () => {
       "Could not load the payments.",
     );
     expect(screen.getByTestId("outgoings")).not.toHaveTextContent(/outgoing/i);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    expectPhoneTextAction(tryAgain);
+    fireEvent.click(tryAgain);
     expect(await screen.findByTestId("outgoing-1")).toBeInTheDocument();
     expect(api.getOutgoings).toHaveBeenCalledTimes(2);
   });
@@ -840,7 +908,7 @@ describe("OutgoingsView", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Justified/ }));
     await screen.findByTestId("outgoing-6");
     expect(screen.getByTestId("undo-6")).toBeInTheDocument();
-    expect(screen.getByTestId("undo-6")).toHaveClass("max-sm:py-2");
+    expectPhoneTextAction(screen.getByTestId("undo-6"));
     expect(screen.queryByTestId("undo-7")).toBeNull(); // fee follows its transfer
     expect(screen.getByTestId("undo-5")).toBeInTheDocument(); // justified on an earlier day
     fireEvent.click(screen.getByTestId("undo-5"));
@@ -897,6 +965,10 @@ describe("OutgoingsView", () => {
       expect(
         within(ask).getAllByRole("button").map((b) => b.textContent),
       ).toEqual(["Yes, undo", "Keep it"]);
+      expect(ask).toHaveClass("gap-y-1", "max-sm:gap-y-2");
+      for (const button of within(ask).getAllByRole("button")) {
+        expectPhoneTextAction(button);
+      }
       expect(screen.queryByTestId("undo-6")).toBeNull();
       expect(within(ask).getByRole("button", { name: "Keep it" })).toHaveFocus();
 
@@ -1121,6 +1193,22 @@ describe("OutgoingsView", () => {
       ).toBeTruthy();
     });
 
+    it("makes every PNBP batch action finger-sized on a phone", async () => {
+      api.getOutgoings.mockResolvedValue(LIST);
+      render(<OutgoingsView />);
+      await screen.findByTestId("outgoing-14");
+      const justifyAll = within(bar()).getByRole("button", {
+        name: "Justify all PNBP (2)",
+      });
+      expectPhoneTapTarget(justifyAll);
+      fireEvent.click(justifyAll);
+      const yes = within(bar()).getByRole("button", { name: "Yes, justify all" });
+      const cancel = within(bar()).getByRole("button", { name: "Cancel" });
+      expectPhoneTapTarget(yes);
+      expectPhoneTextAction(cancel);
+      expect(yes.parentElement).toHaveClass("flex", "flex-wrap", "gap-3");
+    });
+
     it("asks first, sends the ids, then offers Undo of that batch", async () => {
       api.getOutgoings.mockResolvedValue(LIST);
       api.justifyPnbpBatch.mockResolvedValue({
@@ -1154,7 +1242,9 @@ describe("OutgoingsView", () => {
       );
       const status = await within(bar()).findByRole("status");
       expect(status.textContent).toBe("2 PNBP justified. Undo");
-      fireEvent.click(within(status).getByRole("button", { name: "Undo" }));
+      const statusUndo = within(status).getByRole("button", { name: "Undo" });
+      expectPhoneTextAction(statusUndo);
+      fireEvent.click(statusUndo);
       expect(api.undoOutgoingBatch).not.toHaveBeenCalled();
       fireEvent.click(
         within(status).getByRole("button", { name: "Yes, undo all 2" }),
@@ -1334,7 +1424,9 @@ describe("OutgoingsView", () => {
       expect(shortenedAmounts()).toEqual([]);
       expect(today.textContent).not.toMatch(/today/i);
       const old = screen.getByTestId("batch-b-old");
-      expect(within(old).getByRole("button", { name: "Undo" })).toBeTruthy();
+      const oldUndoButton = within(old).getByRole("button", { name: "Undo" });
+      expectPhoneTextAction(oldUndoButton);
+      expect(oldUndoButton.parentElement).toHaveClass("flex", "flex-wrap", "gap-3");
       const partial = screen.getByTestId("batch-b-partial");
       expect(
         within(partial).queryByRole("button", { name: "Undo" }),
