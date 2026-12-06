@@ -13,13 +13,16 @@ from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool, StrictInt
 from pydantic_core import PydanticCustomError
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
-from backend.app.deps.crm_service_write import verify_crm_write_key
+from backend.app.deps.crm_service_write import (
+    require_intake_attestation,
+    verify_crm_write_key,
+)
 from backend.app.modules.crm.tax_drive_documents import router as tax_drive_documents_router
 from backend.app.routers.crm_enhanced import (
     DocumentCreate,
@@ -1127,11 +1130,15 @@ async def upload_document_base64(
     access_already_verified: bool = Depends(_access_not_preverified),
     uploaded_source: str = Depends(_team_upload_source),
     missing_delivery_slot: str | None = Depends(_no_delivery_repair_slot),
+    intake_attestation: str | None = Header(None, alias="X-Intake-Attestation"),
 ) -> dict[str, Any]:
     """
     Upload a document via Base64 (for frontend integration).
     Handles Google Drive upload and document creation.
     """
+    require_intake_attestation(
+        current_user, client_id, data.intake_idempotency_key, intake_attestation
+    )
     # A direct call that omits the kwarg gets the unresolved Depends marker.
     source = "client" if uploaded_source == "client" else "team"
     # RBAC check before processing upload
@@ -1858,8 +1865,12 @@ async def _upload_company_document_impl(
     current_user: dict[str, Any],
     require_uuid_identity: bool = False,
     access_already_verified: bool = False,
+    intake_attestation: str | None = None,
 ) -> dict[str, Any]:
     """Upload a standalone company document to Drive and ``company_documents``."""
+    require_intake_attestation(
+        current_user, str(company_ref), data.intake_idempotency_key, intake_attestation
+    )
     try:
         file_content = base64.b64decode(data.file)
     except Exception:
@@ -2091,6 +2102,7 @@ async def upload_company_document_base64(
     data: CompanyDocumentUploadBase64 = Body(...),
     pool: Any = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
+    intake_attestation: str | None = Header(None, alias="X-Intake-Attestation"),
 ) -> dict[str, Any]:
     """Upload a standalone document directly to a company workspace."""
     parsed_ref = _parse_company_ref(company_ref)
@@ -2101,6 +2113,7 @@ async def upload_company_document_base64(
         current_user=current_user,
         require_uuid_identity=isinstance(parsed_ref, UUID),
         access_already_verified=False,
+        intake_attestation=intake_attestation,
     )
 
 

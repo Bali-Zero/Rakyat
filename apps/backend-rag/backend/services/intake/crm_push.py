@@ -35,6 +35,7 @@ from uuid import UUID
 
 import httpx
 
+from backend.app.deps.crm_service_write import intake_attestation
 from backend.phone_lock import phone_core
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
@@ -175,6 +176,18 @@ def crm_write_key_from_env() -> str | None:
         if value:
             return value
     return None
+
+
+def _is_ik(key: str | None) -> bool:
+    return bool(key) and str(key).startswith("ik:")
+
+
+def _attestation_unavailable() -> CrmPushResult:
+    return CrmPushResult(
+        ok=False,
+        status="attestation_unavailable",
+        detail="an ik: intake key on the Bearer path needs the CRM write key to attest it",
+    )
 
 
 async def lookup_kitas_holder(name: str, passport: str, *, service_key: str | None = None) -> dict:
@@ -389,6 +402,10 @@ async def push_committed_document(
             detail="no bearer token or CRM service-write key available",
         )
 
+    attestation_key = (crm_write_key or crm_write_key_from_env()) if bearer_token else None
+    if bearer_token and _is_ik(intake_idempotency_key) and not attestation_key:
+        return _attestation_unavailable()
+
     if practice_id is not None and practice_uuid is None:
         return CrmPushResult(
             ok=False,
@@ -461,10 +478,12 @@ async def push_committed_document(
 
     def _build_request(cid: int) -> tuple[str, dict[str, str]]:
         if bearer_token:
-            return (
-                f"{base}/api/crm/clients/{cid}/documents/upload",
-                {"Authorization": f"Bearer {bearer_token}"},
-            )
+            bearer_headers = {"Authorization": f"Bearer {bearer_token}"}
+            if attestation_key and _is_ik(intake_idempotency_key):
+                bearer_headers["X-Intake-Attestation"] = intake_attestation(
+                    attestation_key, cid, str(intake_idempotency_key)
+                )
+            return (f"{base}/api/crm/clients/{cid}/documents/upload", bearer_headers)
         return (
             f"{base}/api/crm/internal/clients/{cid}/documents/upload",
             {"X-CRM-Write-Key": crm_write_key or ""},
@@ -649,6 +668,9 @@ async def push_committed_company_document(
             status="no_token",
             detail="no bearer token or CRM service-write key available",
         )
+    attestation_key = (crm_write_key or crm_write_key_from_env()) if bearer_token else None
+    if bearer_token and _is_ik(intake_idempotency_key) and not attestation_key:
+        return _attestation_unavailable()
     if not company_uuid:
         return CrmPushResult(
             ok=False,
@@ -701,6 +723,10 @@ async def push_committed_company_document(
     if using_bearer:
         url = f"{base}/api/crm/companies/{canonical_uuid}/documents/upload"
         headers = {"Authorization": f"Bearer {bearer_token}"}
+        if attestation_key and _is_ik(intake_idempotency_key):
+            headers["X-Intake-Attestation"] = intake_attestation(
+                attestation_key, canonical_uuid, str(intake_idempotency_key)
+            )
     else:
         url = f"{base}/api/crm/internal/companies/{canonical_uuid}/documents/upload"
         headers = {"X-CRM-Write-Key": crm_write_key or ""}
