@@ -164,7 +164,7 @@ describe("AccountingPage", () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    await screen.findByRole("heading", { name: "Accounting" });
+    await screen.findByRole("heading", { name: "Cash book" });
 
     const back = screen.getByRole("button", { name: "Back to Accounting" });
     expect(back).toHaveClass("max-sm:min-h-11");
@@ -183,7 +183,7 @@ describe("AccountingPage", () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    const heading = await screen.findByRole("heading", { name: "Accounting" });
+    const heading = await screen.findByRole("heading", { name: "Cash book" });
 
     const titleGroup = heading.parentElement as HTMLElement;
     const header = titleGroup.parentElement as HTMLElement;
@@ -218,7 +218,7 @@ describe("AccountingPage", () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    await screen.findByRole("heading", { name: "Accounting" });
+    await screen.findByRole("heading", { name: "Cash book" });
 
     for (const name of [
       "Record cash received",
@@ -287,7 +287,8 @@ describe("AccountingPage", () => {
     expect(
       screen.getByLabelText(/upload bank statement \(csv or pdf\)/i),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Income (in)")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Cash book" })).toBeNull();
+    expect(screen.queryByText("Paid out")).toBeNull();
     expect(screen.queryByText("Weekly Cashout")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByText("No cashout rows yet.")).toBeInTheDocument();
@@ -354,6 +355,21 @@ describe("AccountingPage", () => {
     expect((await cells("CONTOH KLIEN 3"))[2]).toBe("invoice_payment");
   });
 
+  it("says in plain words why worksheet drafts are not in the totals", async () => {
+    api.getSummary.mockResolvedValue({
+      income_idr: 0,
+      outgoing_idr: 0,
+      net_idr: 0,
+      by_type: [{ type: "cashout_worksheet", n: 2, total_idr: 1500000 }],
+    } as never);
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const note = await screen.findByText(/worksheet draft\(s\)/);
+    expect(note.textContent).toMatch(/not yet matched to the bank, so\s+not in the totals above\.$/);
+    expect(note.textContent).not.toMatch(/pending bank reconciliation|excluded from the totals/);
+  });
+
   it("shows no margin card: a confirmed payment carries no price decomposition", async () => {
     // A margin total the server still sends, and a worksheet row whose own breakdown is recorded.
     api.getSummary.mockResolvedValue({
@@ -374,9 +390,14 @@ describe("AccountingPage", () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(await screen.findByText("Income (in)")).toBeInTheDocument();
-    expect(screen.getByText("Outgoing (out)")).toBeInTheDocument();
+    expect(await screen.findByText("Received")).toBeInTheDocument();
+    expect(screen.getByText("Paid out")).toBeInTheDocument();
     expect(screen.getByText("Net")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Cash book" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Income \(in\)|Outgoing \(out\)|pending bank reconciliation/);
+    expect(
+      document.querySelector('[title^="Imported from"]')?.getAttribute("title"),
+    ).toMatch(/not yet matched to the bank, so not in the totals above$/);
     expect(screen.queryByText("Bali Zero margin")).toBeNull();
     expect(document.body.textContent).not.toMatch(/987/);
     const breakdown = async (name: string) =>

@@ -1180,7 +1180,8 @@ describe("Accounting control centre", () => {
     renderCentre(onOpenCashout);
     await ready();
     const card = screen.getByTestId("cc-cashout-card");
-    expect(card).toHaveTextContent("Cash-out register");
+    expect(card).toHaveTextContent("Cash book");
+    expect(card).not.toHaveTextContent(/register/i);
     expect(card).not.toHaveTextContent("Rp");
     fireEvent.click(within(card).getByRole("button", { name: "Open" }));
     expect(onOpenCashout).toHaveBeenCalledTimes(1);
