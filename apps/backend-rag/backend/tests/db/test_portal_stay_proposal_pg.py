@@ -24,20 +24,28 @@ from backend.app.routers import portal_matters as module
 from backend.db.migration_base import split_migration_sql
 from backend.services.crm import practice_stay
 
-CLIENT = {"client_id": 31}
-STAFF = {"email": "staff@example.test"}
+CLIENT = {
+    "client_id": 31,
+    "user_id": "zz-user-31",
+    "email": "zz.client@example.test",
+    "name": "Zz Client",
+    "impersonating": False,
+}
+STAFF = {"email": "consultant@example.test", "role": "consultant"}
 MIGRATIONS = Path(__file__).resolve().parents[2] / "db/migrations_v2"
 SQL = """
 CREATE TABLE practice_types (id int PRIMARY KEY, code text, name text, category text,
     is_active boolean);
 CREATE TABLE practices (id int PRIMARY KEY, client_id int, family_member_id int, assigned_to text,
     client_visible boolean, status text, missing_documents text, expiry_date timestamptz,
-    updated_at timestamptz, created_at timestamptz, practice_type_id int);
+    updated_at timestamptz, created_at timestamptz, practice_type_id int, payment_status text);
 CREATE TABLE service_cards (practice_type_id integer PRIMARY KEY, visa_type_code text, stage text,
     active boolean);
 CREATE TABLE visa_types (code text PRIMARY KEY, verification_status text, superseded_by text,
     valid_from date, valid_until date, initial_stay_days integer, extendable boolean);
 CREATE TABLE practice_delivery_completions (practice_id integer PRIMARY KEY);
+CREATE TABLE client_family_members (id int PRIMARY KEY, client_id int, full_name text);
+INSERT INTO client_family_members VALUES (5, 31, 'Zz Child');
 INSERT INTO practice_types VALUES
     (1, 'zz_c1', 'Zz C1 Tourism', 'visa', true),
     (2, 'zz_c1_ext', 'Zz C1 Extension', 'visa', true);
@@ -52,6 +60,7 @@ INSERT INTO practices VALUES
     (7, 31, 5, NULL, true, 'completed', NULL, NULL, '2026-12-07', '2026-11-20', 1),
     (8, 31, NULL, NULL, true, 'cancelled', NULL, NULL, '2026-12-08', '2026-11-20', 1);
 INSERT INTO practice_delivery_completions VALUES (1), (3), (4), (5), (7), (8);
+UPDATE practices SET assigned_to = 'consultant@example.test';
 """
 DAY = date(2026, 12, 12)
 LATER = date(2026, 12, 20)
@@ -69,7 +78,7 @@ async def pool(monkeypatch):
     db = None
     try:
         db = await asyncpg.create_pool(
-            dsn, min_size=1, max_size=2, server_settings={"search_path": schema}
+            dsn, min_size=3, max_size=3, server_settings={"search_path": schema}
         )
         async with db.acquire() as conn:
             await conn.execute(SQL)
@@ -77,7 +86,6 @@ async def pool(monkeypatch):
                 text = (MIGRATIONS / name).read_text(encoding="utf-8")
                 await conn.execute(split_migration_sql(text)[0])
         monkeypatch.setattr(module, "documents_pending", AsyncMock(return_value=None))
-        monkeypatch.setattr(practice_stay, "writable_practice", AsyncMock())
         yield db
     finally:
         if db is not None:
@@ -146,7 +154,7 @@ async def test_staff_confirm_turns_the_proposal_confirmed(pool):
     assert done["stay"]["entry_source"] == "confirmed"
     row = await row_of(pool, 1)
     assert row["entry_source"] == "confirmed"
-    assert row["confirmed_by"] == "staff@example.test"
+    assert row["confirmed_by"] == "consultant@example.test"
     detail = (await module.get_matter_detail(1, client=CLIENT, pool=pool))["matter"]
     assert detail["stay"]["entry_confirmed"] is True
 
@@ -182,9 +190,12 @@ async def test_a_confirm_that_lands_after_the_read_still_refuses_the_proposal(po
             row = await self.inner.fetchrow(sql, *args)
             if sql == real and not self.fired:
                 self.fired = True
-                await pool.execute(
-                    """UPDATE practice_stay_dates SET entry_source = 'confirmed',
-                           confirmed_by = 'zz@example.test', confirmed_at = now()"""
+                await asyncio.wait_for(
+                    pool.execute(
+                        """UPDATE practice_stay_dates SET entry_source = 'confirmed',
+                               confirmed_by = 'zz@example.test', confirmed_at = now()"""
+                    ),
+                    timeout=10,
                 )
             return row
 
@@ -276,6 +287,24 @@ async def test_a_confirmed_day_is_refused_before_the_bounds_are_read(pool):
     assert caught.detail == "The entry day is already confirmed"
 
 
+async def wait_until_blocked_by(pool, holder, task, seconds=10):
+    """Poll, from a third connection (its own snapshot of pg_stat_activity each time), until a
+    backend waits on a lock the holder's backend holds."""
+    holder_pid = await holder.fetchval("SELECT pg_backend_pid()")
+    for _ in range(int(seconds / 0.05)):
+        if task.done():
+            pytest.fail(f"the contender ended early: {task.exception()!r}")
+        blocked = await pool.fetchval(
+            """SELECT count(*) FROM pg_stat_activity
+               WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))""",
+            holder_pid,
+        )
+        if blocked:
+            return
+        await asyncio.sleep(0.05)
+    pytest.fail("the proposal never waited on the practice lock")
+
+
 @pytest.mark.asyncio
 async def test_a_practice_hidden_while_the_proposal_waits_for_the_lock_is_a_404_and_writes_no_row(
     pool,
@@ -288,17 +317,118 @@ async def test_a_practice_hidden_while_the_proposal_waits_for_the_lock_is_a_404_
     try:
         await holder.fetchrow("SELECT id FROM practices WHERE id = 1 FOR UPDATE")
         task = asyncio.ensure_future(propose(pool, 1))
-        await asyncio.sleep(0.5)
+        await wait_until_blocked_by(pool, holder, task)
         assert not task.done()
         await holder.execute("UPDATE practices SET client_visible = false WHERE id = 1")
         await tx.commit()
         with pytest.raises(HTTPException) as caught:
             await asyncio.wait_for(task, timeout=10)
     finally:
-        if task is not None and not task.done():
+        if task is not None:
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         await pool.release(holder)
 
     assert caught.value.status_code == 404
     assert caught.value.detail == "Matter not found"
     assert await row_of(pool, 1) is None
+
+
+class Held:
+    """A pool double that hands out one connection, already inside the test's transaction."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        conn = self.conn
+
+        class Ctx:
+            async def __aenter__(self_inner):
+                return conn
+
+            async def __aexit__(self_inner, *exc):
+                return False
+
+        return Ctx()
+
+
+async def in_client_scope(conn):
+    return await conn.fetchrow(module.MATTER_SQL, 1, CLIENT["client_id"])
+
+
+@pytest.mark.asyncio
+async def test_the_practice_lock_is_held_while_the_scope_is_checked_and_the_row_written(pool):
+    seen = []
+
+    async def in_scope(conn):
+        async with pool.acquire() as other:
+            await other.execute("SET lock_timeout = '1s'")
+            try:
+                await other.execute("UPDATE practices SET client_visible = false WHERE id = 1")
+            except asyncpg.exceptions.LockNotAvailableError:
+                seen.append("locked")
+            finally:
+                await other.execute("RESET lock_timeout")
+        return await in_client_scope(conn)
+
+    answer = await practice_stay.propose_entry(pool, 1, "client:31", DAY, in_scope)
+
+    assert seen == ["locked"]
+    assert answer["stay"]["entry_date"] == "2026-12-12"
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT client_visible FROM practices WHERE id = 1") is True
+
+
+@pytest.mark.asyncio
+async def test_a_proposal_waits_for_a_staff_confirmation_and_then_is_refused(pool):
+    """The real staff lock (writable_practice) and the proposal serialise on the practice row."""
+    await propose(pool, 1)
+    holder = await pool.acquire()
+    tx = holder.transaction()
+    await tx.start()
+    task = None
+    try:
+        await practice_stay.confirm_entry(Held(holder), 1, STAFF)
+        task = asyncio.ensure_future(propose(pool, 1, LATER))
+        await wait_until_blocked_by(pool, holder, task)
+        await tx.commit()
+        with pytest.raises(HTTPException) as caught:
+            await asyncio.wait_for(task, timeout=10)
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await pool.release(holder)
+
+    assert caught.value.status_code == 409
+    row = await row_of(pool, 1)
+    assert row["entry_source"] == "confirmed"
+    assert row["entry_date"] == DAY
+    assert row["confirmed_by"] == "consultant@example.test"
+
+
+@pytest.mark.asyncio
+async def test_a_staff_confirmation_waits_for_a_proposal_and_confirms_it(pool):
+    holder = await pool.acquire()
+    tx = holder.transaction()
+    await tx.start()
+    task = None
+    try:
+        await practice_stay.propose_entry(Held(holder), 1, "client:31", DAY, in_client_scope)
+        task = asyncio.ensure_future(practice_stay.confirm_entry(pool, 1, STAFF))
+        await wait_until_blocked_by(pool, holder, task)
+        await tx.commit()
+        done = await asyncio.wait_for(task, timeout=10)
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await pool.release(holder)
+
+    assert done["stay"]["entry_source"] == "confirmed"
+    row = await row_of(pool, 1)
+    assert row["entry_source"] == "confirmed"
+    assert row["entry_date"] == DAY
+    assert row["written_by"] == "client:31"
+    assert row["confirmed_by"] == "consultant@example.test"

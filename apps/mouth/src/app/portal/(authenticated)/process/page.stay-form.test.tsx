@@ -200,6 +200,37 @@ describe("the client tells us the entry day", () => {
     ).toBe(false);
   });
 
+  it("prevents the browser's own submit", async () => {
+    await show(noDay);
+    propose.mockResolvedValue({ stay: proposed });
+    matters.mockResolvedValue({ matters: [{ ...base, stay: proposed }] });
+    fireEvent.change(input(), { target: { value: "2026-12-12" } });
+    const form = input().closest("form") as HTMLFormElement;
+
+    expect(fireEvent.submit(form)).toBe(false);
+    await screen.findByText(/not yet confirmed/);
+  });
+
+  it("removes the alert of a failed try when the next one succeeds", async () => {
+    await show(noDay);
+    propose.mockRejectedValueOnce(
+      new Error("The entry day is already confirmed"),
+    );
+    fireEvent.change(input(), { target: { value: "2026-12-12" } });
+    const button = screen.getByRole("button", {
+      name: "Tell us the entry day",
+    });
+    fireEvent.click(button);
+    await screen.findByRole("alert");
+
+    propose.mockResolvedValueOnce({ stay: proposed });
+    matters.mockResolvedValue({ matters: [{ ...base, stay: proposed }] });
+    fireEvent.click(button);
+
+    await screen.findByText(/not yet confirmed/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("keeps the button disabled while the input is empty", async () => {
     await show(noDay);
 

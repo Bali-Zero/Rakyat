@@ -183,3 +183,40 @@ async def test_another_clients_practice_or_a_hidden_one_is_not_read(pool, read, 
 
     assert caught.value.status_code == 404
     assert read == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["cancelled", "rejected"])
+async def test_a_cancelled_or_rejected_practice_with_a_stay_row_is_not_listed_or_read(
+    pool, read, status
+):
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE practices SET status = $1 WHERE id = 2", status)
+
+    matters = await listed(pool)
+
+    assert 2 not in matters
+    assert 2 not in read
+    with pytest.raises(HTTPException) as caught:
+        await detail(pool, 2)
+    assert caught.value.status_code == 404
+    assert 2 not in read
+
+
+@pytest.mark.asyncio
+async def test_an_opened_extension_reads_opened_without_the_practice_it_opened(pool, read):
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """UPDATE practice_stay_dates SET extension = 'opened', extension_practice_id = 6,
+                   extension_by = 'zz@example.test', extension_at = now() WHERE practice_id = 2"""
+        )
+
+    stay = (await detail(pool, 2))["stay"]
+
+    assert stay["extension"] == {
+        "from": "2027-01-26",
+        "service": "Zz C1 Extension",
+        "answer": "opened",
+    }
+    assert "practice_id" not in stay["extension"]
+    assert "zz_c1_ext" not in str(stay)

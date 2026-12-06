@@ -241,6 +241,21 @@ describe("PortalApi", () => {
     });
   });
 
+  describe("proposeEntryDay", () => {
+    it("posts the input's own day to the entry-day route of the matter", async () => {
+      mockRequest.mockResolvedValue({ stay: null });
+
+      const result = await portalApi.proposeEntryDay(1, "2026-12-12");
+
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      expect(mockRequest).toHaveBeenCalledWith(
+        "/api/portal/matters/1/entry-day",
+        { method: "POST", body: '{"entry_date":"2026-12-12"}' },
+      );
+      expect(result).toEqual({ stay: null });
+    });
+  });
+
   // ============================================================================
   // Profile Tests
   // ============================================================================
