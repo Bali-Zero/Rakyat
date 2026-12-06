@@ -306,16 +306,8 @@ async def test_the_kinds_and_not_the_place_in_the_union_put_the_opener_before_in
     opener, target, passport, _photo = await opened(db_tx, typ)
     await intake(db_tx)
     carried_branch, intake_branch = document_reuse._carried_branch, document_reuse._intake_branch
-    scopes = []
-
-    def intake_in_place_of_carried(live, scope):
-        scopes.append(scope)
-        return intake_branch(live)
-
-    monkeypatch.setattr(document_reuse, "_carried_branch", intake_in_place_of_carried)
-    monkeypatch.setattr(
-        document_reuse, "_intake_branch", lambda live: carried_branch(live, scopes[-1])
-    )
+    monkeypatch.setattr(document_reuse, "_carried_branch", lambda live, _scope: intake_branch(live))
+    monkeypatch.setattr(document_reuse, "_intake_branch", lambda live: carried_branch(live, ""))
     spy = Spy(db_tx)
     one = {p["document_type"]: p for p in await proposals(spy, target)}["passport"]
     [read] = [sql for sql, _args in spy.sql if "practice_stay_dates carried" in sql]
