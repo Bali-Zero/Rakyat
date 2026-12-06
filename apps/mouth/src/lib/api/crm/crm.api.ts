@@ -43,6 +43,7 @@ import type {
   WorkspaceAiSnapshotReviewItem,
   WorkspaceAiSnapshotReviewStatus,
 } from "./crm.types";
+import type { PracticeDesk } from "@/lib/types/practice-summary";
 import type {
   RequiredDocument,
   RequiredDocumentCreate,
@@ -187,6 +188,28 @@ export class CrmApi {
       return response.data;
     }
     return this.client.request<Practice[]>(url);
+  }
+
+  /**
+   * Every open practice the caller may see, by whose turn it is (the Desk view).
+   *
+   * Backend endpoint: GET /api/crm/practices/desk
+   */
+  async getPracticeDesk({
+    session,
+  }: {
+    session: SessionIdentity;
+  }): Promise<PracticeDesk> {
+    const response = await this.client.requestWithCredential?.<PracticeDesk>(
+      "/api/crm/practices/desk",
+    );
+    if (!response || !acceptResponse(response, session)) {
+      throw new ApiError(
+        "Your session changed. Reload the process board.",
+        403,
+      );
+    }
+    return response.data;
   }
 
   /**

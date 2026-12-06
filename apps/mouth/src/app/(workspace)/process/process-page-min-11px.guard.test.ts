@@ -18,6 +18,7 @@ const SRC = [
   join(__dirname, "page.tsx"),
   join(__dirname, "../../../components/process/ProcessTile.tsx"),
   join(__dirname, "../../../components/process/GhostCard.tsx"),
+  join(__dirname, "../../../components/process/ProcessDesk.tsx"),
 ]
   .map((path) => readFileSync(path, "utf8"))
   .join("\n");

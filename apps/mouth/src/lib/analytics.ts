@@ -89,7 +89,7 @@ export function trackPiiFreeEvent(
 /**
  * Track view mode changes
  */
-export function trackViewModeChange(newMode: "kanban" | "list"): void {
+export function trackViewModeChange(newMode: "desk" | "kanban" | "list"): void {
   trackEvent("view_mode_changed", {
     view_mode: newMode,
     timestamp: Date.now(),

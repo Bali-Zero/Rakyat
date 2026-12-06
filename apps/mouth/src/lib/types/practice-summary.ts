@@ -59,3 +59,31 @@ export interface PracticeSummary {
   // The filing waiting for an answer from the authority (V4); absent is treated as null.
   filing?: { filed_on: string; expected_by: string | null } | null;
 }
+
+export type PracticeDeskColumnKey =
+  "ours" | "client" | "accounting" | "authority";
+
+export interface PracticeDeskRow {
+  practice_id: number;
+  service: string | null;
+  practice_type_code: string | null;
+  client_name: string | null;
+  family_member_name: string | null;
+  assigned_to: string | null;
+  stage: { key: PracticeSummary["stage"]["key"]; days: number | null };
+  turn: PracticeTurn | null;
+  // The filing waiting for an answer: day counts the working days since it was filed.
+  filing: {
+    filed_on: string;
+    expected_by: string | null;
+    late_days: number;
+    day: number | null;
+  } | null;
+}
+
+// GET /api/crm/practices/desk: every open practice the caller may see, by whose turn it is.
+export interface PracticeDesk {
+  today: string;
+  total: number;
+  columns: Record<PracticeDeskColumnKey, PracticeDeskRow[]>;
+}
