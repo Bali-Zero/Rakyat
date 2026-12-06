@@ -265,3 +265,78 @@ def test_with_no_filing_the_turn_is_the_one_of_before():
 @pytest.mark.parametrize("status", [None, "in_progress", "Completed", "On Process", ""])
 def test_a_status_outside_the_table_has_no_turn_even_with_a_filing(status):
     assert turn_of(status, counts(to_send=1), "staff", (), FILED) is None
+
+
+# The statements of the summary and of the waits as `main` sent them before the desk (V6a), taken
+# from that commit's modules: the shared template and the shared rows statement change no byte.
+STATEMENTS_BEFORE_THE_DESK = {
+    "PRACTICE_SQL": "8c68526c91e0c96cd5ce399fc31ae5fc3916532b82ee0b5a3588f2d283d3b532",  # pragma: allowlist secret - a sha256 of SQL text
+    "waits_alone": "b51bd35cf6f727697ecc8900dbe57c1699199165df5f842227be00f3d2becff3",  # pragma: allowlist secret - a sha256 of SQL text
+    "waits_with_proposals": "4624cc59f23f201cb19518eae4d9eccb89a708e7cae639f736e37ce2540f8b62",  # pragma: allowlist secret - a sha256 of SQL text
+}
+
+
+def _sha(sql):
+    return hashlib.sha256(sql.encode()).hexdigest()
+
+
+def test_the_summary_statements_are_those_of_main_byte_for_byte():
+    assert _sha(practice_summary.PRACTICE_SQL) == STATEMENTS_BEFORE_THE_DESK["PRACTICE_SQL"]
+    assert _sha(practice_summary.COUNTS_SQL) == STATEMENTS_BEFORE_THE_WAITS["COUNTS_SQL"]
+    assert (
+        _sha(practice_summary.COUNTS_WITH_PROPOSALS_SQL)
+        == STATEMENTS_BEFORE_THE_WAITS["COUNTS_WITH_PROPOSALS_SQL"]
+    )
+    assert (
+        _sha(practice_summary._counts_with_waits_sql(False))
+        == STATEMENTS_BEFORE_THE_DESK["waits_alone"]
+    )
+    assert (
+        _sha(practice_summary._counts_with_waits_sql(True))
+        == STATEMENTS_BEFORE_THE_DESK["waits_with_proposals"]
+    )
+
+
+def test_the_desk_counts_read_the_outer_practice_and_leave_no_practice_parameter():
+    sql = practice_summary.DESK_SQL
+    assert sql.count("$1") == 1 and "prd.id = ANY($1::int[])" in sql
+    assert "prd.id = ANY($2::int[]) AS waiting" in sql
+    assert "dp.status = ANY($3::text[])" in sql
+    assert sql.count("r.practice_id = dp.id") == 2 and sql.count("prd.practice_id = dp.id") == 1
+    assert "practice_id = p.id" not in sql
+    assert "deleted_at IS NULL" in sql and "f.answer IS NULL" in sql
+
+
+TODAY = date(2026, 12, 10)
+ELSE = {"expected_by": None}
+OURS = shape("ours", "Our turn", None)
+
+
+@pytest.mark.parametrize(
+    ("who", "filing", "column"),
+    [
+        (None, None, None),
+        ("done", None, None),
+        ("client", None, "client"),
+        ("client", {"expected_by": date(2026, 12, 1)}, "client"),
+        ("accounting", None, "accounting"),
+        ("accounting", {"expected_by": date(2026, 12, 1)}, "accounting"),
+        ("ours", None, "ours"),
+        ("ours", {"expected_by": None}, "authority"),  # undated is never late
+        ("ours", {"expected_by": date(2026, 12, 11)}, "authority"),  # tomorrow
+        ("ours", {"expected_by": TODAY}, "authority"),  # due today is not late
+        ("ours", {"expected_by": date(2026, 12, 9)}, "ours"),  # due yesterday is late
+        ("ours", {"expected_by": date(2026, 1, 2)}, "ours"),
+    ],
+)
+def test_desk_column_table(who, filing, column):
+    turn_ = None if who is None else shape(who, "x", None)
+    assert practice_summary.desk_column(turn_, filing, TODAY) == column
+
+
+def test_desk_column_agrees_with_the_turn_of_a_filed_practice_in_invoice():
+    filing = {"filed_on": date(2026, 12, 1), "expected_by": date(2026, 12, 20)}
+    filed = turn_of("sending_invoice", counts(), "staff", (), filing)
+    assert practice_summary.desk_column(filed, filing, TODAY) == "authority"
+    unfiled = turn_of("sending_invoice", counts(), "staff")
+    assert practice_summary.desk_column(unfiled, None, TODAY) == "accounting"

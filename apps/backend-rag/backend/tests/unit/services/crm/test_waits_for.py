@@ -1,10 +1,11 @@
 """Ranking and visibility for computed waits, without database fixtures."""
 
+import hashlib
 from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.services.crm.waits_for import waits_for_practice
+from backend.services.crm.waits_for import waits_for_practice, waits_for_practices
 
 
 def candidate(practice, rank, visible=True, status="inquiry", to_follow=False):
@@ -67,3 +68,50 @@ async def test_missing_closed_and_without_case_use_one_statement():
         assert await waits_for_practice(conn, 1, None) == expected
         conn.fetchrow.assert_awaited_once()
         conn.fetch.assert_not_awaited()
+
+
+# The rows statement of `waits_for_practice` as `main` sent it before the desk (V6a): its sha256.
+STATEMENT_BEFORE_THE_DESK = {
+    None: "9bddc14ad6a9cacfe8a4ec2f96d1cb3bae2b07306bc58562173abcc20d1a993c",  # pragma: allowlist secret - a sha256 of SQL text
+    "owned": "818b90adcf216af74706239d146e08558cc00a904dc286392643e37f49bae101",  # pragma: allowlist secret - a sha256 of SQL text
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owners", [None, ["zz@example.test"]])
+async def test_the_statement_of_one_practice_is_that_of_main_byte_for_byte(owners):
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"status": "inquiry", "case_id": 1}
+    conn.fetch.return_value = []
+    await waits_for_practice(conn, 5, owners)
+    sql, *args = conn.fetch.await_args.args
+    assert (
+        hashlib.sha256(sql.encode()).hexdigest()
+        == STATEMENT_BEFORE_THE_DESK["owned" if owners else None]
+    )
+    assert args == ([5] if owners is None else [5, owners])
+
+
+@pytest.mark.asyncio
+async def test_the_batch_runs_one_statement_and_keys_each_winner_to_its_practice():
+    def row(practice, slot, from_practice, rank=1, visible=True):
+        got = candidate(from_practice, rank, visible)
+        return {**got, "for_practice": practice, "slot_id": slot}
+
+    conn = AsyncMock()
+    conn.fetch.return_value = [
+        row(1, 10, 2),
+        row(1, 11, 3, visible=False),
+        row(4, 10 + 1000, 5),
+        row(4, 20, 6),
+        row(4, 20, 7),  # a tie leaves the slot waiting for nobody
+    ]
+    owners = ["zz.staff@example.test"]
+    found = await waits_for_practices(conn, owners, ["inquiry", "on_process"])
+    conn.fetch.assert_awaited_once()
+    sql, *args = conn.fetch.await_args.args
+    assert args == [["inquiry", "on_process"], owners, owners]
+    assert "p.status = ANY($1::text[]) AND LOWER(BTRIM(p.assigned_to)) = ANY($3::text[])" in sql
+    assert "p.id AS for_practice, r.id AS slot_id" in sql and "ORDER BY p.id, r.id" in sql
+    assert {k: [s["from_practice_id"] for s in v] for k, v in found.items()} == {1: [2], 4: [5]}
+    assert all("for_practice" not in s for slots in found.values() for s in slots)

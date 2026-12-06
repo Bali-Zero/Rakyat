@@ -60,10 +60,16 @@ async def waits_for_practice(
         return {"available": False, "slots": []}
     params = [practice_id]
     scope = assignment_clause(owners, params, "q.assigned_to")
+    rows = await conn.fetch(_rows_sql(scope, "p.id = $1"), *params)
+    return {"available": True, "slots": _winners(rows, lambda row: row["slot_id"])}
+
+
+def _rows_sql(scope: str, where: str, *, lead: str = "", order: str = "r.id, rank, q.id") -> str:
+    """The candidates of the slots of the practices ``where`` picks (alias ``p``). ``lead`` adds
+    columns in front of the slot's; ``order`` must sort a practice's slots together."""
     live = admin_document_not_deleted_clause("d")
-    rows = await conn.fetch(
-        f"""
-        SELECT r.id AS slot_id, r.document_type, r.document_label,
+    return f"""
+        SELECT {lead}r.id AS slot_id, r.document_type, r.document_label,
                q.id AS from_practice_id, qt.name AS from_service, q.status AS from_status,
                NULLIF(BTRIM(CASE WHEN q.family_member_id IS NULL THEN c.full_name
                                  ELSE fm.full_name END), '') AS from_person,
@@ -98,7 +104,7 @@ async def waits_for_practice(
         LEFT JOIN clients c ON c.id = q.client_id
         LEFT JOIN client_family_members fm ON fm.id = q.family_member_id
                                          AND fm.client_id = q.client_id
-        WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
+        WHERE {where} AND r.status = 'pending' AND r.uploaded_file_id IS NULL
           AND NOT (r.document_type IN ({_SAME})
                    AND q.family_member_id IS DISTINCT FROM p.family_member_id)
           AND NOT (r.document_type IN ({_OTHER})
@@ -111,12 +117,14 @@ async def waits_for_practice(
                   AND dst.practice_type_id = p.practice_type_id
               WHERE l.active AND l.needs_document_type = r.document_type
           )
-        ORDER BY r.id, rank, q.id
-        """,
-        *params,
-    )
+        ORDER BY {order}
+        """
+
+
+def _winners(rows: list, group_key) -> list[dict]:
+    """One row per slot: the best candidate, unless another candidate shares its rank."""
     slots = []
-    for _, group in groupby(rows, key=lambda row: row["slot_id"]):
+    for _, group in groupby(rows, key=group_key):
         candidates = [
             row
             for row in group
@@ -128,6 +136,36 @@ async def waits_for_practice(
         if len(candidates) > 1 and candidates[1]["rank"] == winner["rank"]:
             continue
         slots.append(
-            {k: v for k, v in dict(winner).items() if k not in ("rank", "visible", "to_follow")}
+            {
+                k: v
+                for k, v in dict(winner).items()
+                if k not in ("rank", "visible", "to_follow", "for_practice")
+            }
         )
-    return {"available": True, "slots": slots}
+    return slots
+
+
+async def waits_for_practices(
+    conn: asyncpg.Connection, owners: list[str] | None, statuses: list[str]
+) -> dict[int, list[dict]]:
+    """The slots that wait for another practice of their case, for every practice the caller may see
+    whose status is one of ``statuses`` (exact), by practice id: what ``waits_for_practice`` gives
+    each of them, in one statement. A practice with no waiting slot is not a key."""
+    params: list = [list(statuses)]
+    scope = assignment_clause(owners, params, "q.assigned_to")
+    own = assignment_clause(owners, params, "p.assigned_to")
+    rows = await conn.fetch(
+        _rows_sql(
+            scope,
+            f"p.status = ANY($1::text[]){own}",
+            lead="p.id AS for_practice, ",
+            order="p.id, r.id, rank, q.id",
+        ),
+        *params,
+    )
+    found: dict[int, list[dict]] = {}
+    for key, group in groupby(rows, key=lambda row: row["for_practice"]):
+        slots = _winners(list(group), lambda row: row["slot_id"])
+        if slots:
+            found[key] = slots
+    return found
