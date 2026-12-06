@@ -63,7 +63,7 @@ function BackToCentre({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       data-testid="back-to-centre"
-      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
+      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] max-sm:min-h-11"
       onClick={onClick}
     >
       <ArrowLeft className="h-4 w-4" /> Back to Accounting
@@ -136,7 +136,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
     );
   }
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-lg border max-sm:relative">
       <table className="w-full text-sm">
         <thead className="bg-[var(--bz-surface)]/50 text-left text-xs uppercase text-[var(--bz-text-2)]">
           <tr>
@@ -336,7 +336,7 @@ function AccountingWorkspace({
       <label className="my-2 flex items-center gap-2 text-sm text-[var(--bz-text-2)]">
         Period
         <select
-          className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1"
+          className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1 max-sm:min-h-11 max-sm:text-base"
           value={choice}
           onChange={(event) => onChoice(event.target.value as PeriodChoice)}
         >
@@ -369,15 +369,15 @@ function AccountingWorkspace({
       ) : (
         <div className="space-y-6">
           <BackToCentre onClick={() => setView("centre")} />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3">
             <div className="flex items-center gap-2">
               <Wallet className="h-6 w-6 text-[var(--bz-accent)]" />
               <h1 className="text-2xl font-semibold tracking-tight">
                 Accounting
               </h1>
             </div>
-            <Button variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
-            <div className="flex items-center gap-2">
+            <Button className="max-sm:min-h-11" variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
+            <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -389,6 +389,7 @@ function AccountingWorkspace({
                 }}
               />
               <Button
+                className="max-sm:min-h-11"
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
@@ -402,6 +403,7 @@ function AccountingWorkspace({
                 Import Cashout PDF
               </Button>
               <Button
+                className="max-sm:min-h-11"
                 variant="outline"
                 onClick={handleExport}
                 disabled={exporting}
