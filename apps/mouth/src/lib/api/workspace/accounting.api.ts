@@ -131,6 +131,11 @@ export interface MatchCandidatesResponse {
   candidates: MatchCandidate[];
   /** Candidates among payments a practice already records (link, never confirm). */
   recorded_candidates: MatchCandidate[];
+  /**
+   * True when the server held more paid candidates than it returned in recorded_candidates.
+   * Absent: an older backend, and the page falls back to the length of the list.
+   */
+  recorded_cut?: boolean;
 }
 
 /** Advice only: the screen never acts on a light by itself. */

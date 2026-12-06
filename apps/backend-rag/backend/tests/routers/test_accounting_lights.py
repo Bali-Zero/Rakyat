@@ -567,7 +567,14 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
     resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {"txn_id", "transfer_amount_idr", "candidates", "recorded_candidates"}
+    assert set(body) == {
+        "txn_id",
+        "transfer_amount_idr",
+        "candidates",
+        "recorded_candidates",
+        "recorded_cut",
+    }
+    assert body["recorded_cut"] is False
     assert (body["txn_id"], body["transfer_amount_idr"]) == (3, 4_000_000)
     assert body["candidates"] == [
         {

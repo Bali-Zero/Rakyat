@@ -53,7 +53,7 @@ from backend.services.accounting.companies import (
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
 from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
-from backend.services.accounting.lights import YELLOW, classify_transfer
+from backend.services.accounting.lights import _CANDIDATE_RELATIONS, YELLOW, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
     MatchCandidate,
@@ -565,6 +565,9 @@ async def match_candidates(
     """Propose invoice candidates for an incoming (credit) bank transaction.
 
     The accountant picks the right one and calls /confirm. Never auto-confirms.
+
+    recorded_candidates holds at most CANDIDATE_LIMIT paid invoices: the ones the light counts
+    first, then the others, each tier in rank order. recorded_cut says the ranking held more.
     """
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
@@ -586,13 +589,23 @@ async def match_candidates(
         other_company_first = _other_company_candidates(
             open_pool, company_key, remaining=remaining, tx=tx
         )
-        recorded_candidates = rank_candidates(
+        # The paid list has two tiers, each in rank order. First the invoices the light counts
+        # (the relations lights.py's rule counts: exact or net), so a paid invoice of the amount is
+        # cut only after every other candidate; then every other candidate. The
+        # ranking scores every invoice before its cut anyway, so it is asked for all of them and
+        # the cut is made here: CANDIDATE_LIMIT bounds the link_outcome queries below.
+        ranked_recorded = rank_candidates(
             transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=recorded_invoices,
             payer_memory=payer_memory,
+            limit=len(recorded_invoices),
         )
+        recorded_candidates = [
+            *(c for c in ranked_recorded if c.amount_relation in _CANDIDATE_RELATIONS),
+            *(c for c in ranked_recorded if c.amount_relation not in _CANDIDATE_RELATIONS),
+        ][:CANDIDATE_LIMIT]
         # A recorded candidate is the whole invoice, whatever is already attached to it: the
         # outcome of linking this transfer comes from the calculation link_recorded runs.
         recorded_json = []
@@ -618,6 +631,8 @@ async def match_candidates(
                 *(_candidate_json(c) for c in candidates[: CANDIDATE_LIMIT - len(other_company_first)]),
             ],
             "recorded_candidates": recorded_json,
+            # True when the ranking held more paid candidates than the list returns.
+            "recorded_cut": len(ranked_recorded) > CANDIDATE_LIMIT,
         }
 
 

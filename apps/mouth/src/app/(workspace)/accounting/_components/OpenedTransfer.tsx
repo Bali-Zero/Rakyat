@@ -366,12 +366,19 @@ function TableGroups({
   const full = open.length === LIST_LIMIT;
   // A list that arrived full may have been cut by the server, and the page says so.
   const openCut = open.length === LIST_LIMIT && hidden === 0;
-  const paidCut = recorded.length === LIST_LIMIT && showPaid;
+  // The server says whether it cut the paid list (recorded_cut); an older backend does not,
+  // and then a list that arrived full is taken as possibly cut.
+  const paidWasCut =
+    typeof candidates.recorded_cut === "boolean"
+      ? candidates.recorded_cut
+      : recorded.length === LIST_LIMIT;
+  const paidCut = paidWasCut && showPaid;
   // The same doubt before a Link: nothing on the transfer ties a paid invoice of the amount to it.
   const paidUntold =
     paidFirst && !paidOfAmount.some((c) => tiesToClient(c.reasons));
-  // A paid list that arrived full may hold more of the amount than it shows.
-  const paidAtLeast = recorded.length === LIST_LIMIT;
+  // A paid list the server cut (or, from an older backend, one that arrived full) may hold more
+  // of the amount than it shows.
+  const paidAtLeast = paidWasCut;
   const searchOthers = (
     testId: string,
     label = "Search by name for the others.",
@@ -400,24 +407,36 @@ function TableGroups({
     hideCount: true,
     answer,
   };
+  // One cut note, right after the last paid list shown: under the first list of a paid-first
+  // panel unless the rest block is open below it (the note then ends that block), and inside
+  // the paid block otherwise. Same element and test id wherever it stands, never twice.
+  const paidNote = (
+    <p data-testid="cc-cut-paid" className={CUT_NOTE}>
+      Only the 20 likeliest are listed.
+    </p>
+  );
+  const restShown = paidRest.length > 0 && showPaid;
   const paidTop = paidFirst && (
-    <CandidateGroup
-      title="Already marked paid"
-      note={
-        paidUntold && (
-          <p data-testid="cc-paid-untold" className={CUT_NOTE}>
-            {paidOfAmount.length === 1
-              ? "Nothing on the transfer points to this client."
-              : "Nothing on the transfer points to one of these clients."}{" "}
-            Check the client before you link.
-          </p>
-        )
-      }
-      rows={paidOfAmount}
-      count={paidOfAmount.length}
-      group="recorded"
-      {...shared}
-    />
+    <>
+      <CandidateGroup
+        title="Already marked paid"
+        note={
+          paidUntold && (
+            <p data-testid="cc-paid-untold" className={CUT_NOTE}>
+              {paidOfAmount.length === 1
+                ? "Nothing on the transfer points to this client."
+                : "Nothing on the transfer points to one of these clients."}{" "}
+              Check the client before you link.
+            </p>
+          )
+        }
+        rows={paidOfAmount}
+        count={paidOfAmount.length}
+        group="recorded"
+        {...shared}
+      />
+      {paidWasCut && !restShown && paidNote}
+    </>
   );
   const paidBlock =
     (paidRest.length > 0 || (!paidFirst && item.recorded_candidates > 0)) &&
@@ -434,11 +453,7 @@ function TableGroups({
           group="recorded"
           {...shared}
         />
-        {paidCut && (
-          <p data-testid="cc-cut-paid" className={CUT_NOTE}>
-            Only the 20 likeliest are listed.
-          </p>
-        )}
+        {paidCut && paidNote}
       </>
     ) : (
       <MoreLink
