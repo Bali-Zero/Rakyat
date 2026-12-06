@@ -136,6 +136,12 @@ export interface MatchCandidatesResponse {
    * Absent: an older backend, and the page falls back to the length of the list.
    */
   recorded_cut?: boolean;
+  /**
+   * Paid invoices of the transfer's amount (exact, net or in the FX band) in the WHOLE
+   * ranking, before the cut: the page says this count. Absent: an older backend, and the
+   * page falls back to "At least" when the list was cut.
+   */
+  recorded_same_amount?: number;
 }
 
 /** Advice only: the screen never acts on a light by itself. */

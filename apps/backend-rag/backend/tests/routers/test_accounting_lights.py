@@ -574,8 +574,11 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
         "candidates",
         "recorded_candidates",
         "recorded_cut",
+        "recorded_same_amount",
     }
     assert body["recorded_cut"] is False
+    # The one paid invoice is of the amount (exact), so the whole-ranking count is 1.
+    assert body["recorded_same_amount"] == 1
     assert (body["txn_id"], body["transfer_amount_idr"]) == (3, 4_000_000)
     assert body["candidates"] == [
         {

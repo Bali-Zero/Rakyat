@@ -53,7 +53,7 @@ from backend.services.accounting.companies import (
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
 from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
-from backend.services.accounting.lights import _CANDIDATE_RELATIONS, YELLOW, classify_transfer
+from backend.services.accounting.lights import YELLOW, _fits, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
     MatchCandidate,
@@ -624,8 +624,10 @@ async def match_candidates(
 
     The accountant picks the right one and calls /confirm. Never auto-confirms.
 
-    recorded_candidates holds at most CANDIDATE_LIMIT paid invoices: the ones the light counts
-    first, then the others, each tier in rank order. recorded_cut says the ranking held more.
+    recorded_candidates holds at most CANDIDATE_LIMIT paid invoices: the ones the page reads
+    as the same amount (exact, net or in the FX band) first, then the others, each tier in
+    rank order. recorded_same_amount counts that first tier over the whole ranking, before
+    the cut; recorded_cut says the ranking held more.
     """
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
@@ -647,11 +649,12 @@ async def match_candidates(
         other_company_first = _other_company_candidates(
             open_pool, company_key, remaining=remaining, tx=tx
         )
-        # The paid list has two tiers, each in rank order. First the invoices the light counts
-        # (the relations lights.py's rule counts: exact or net), so a paid invoice of the amount is
-        # cut only after every other candidate; then every other candidate. The
-        # ranking scores every invoice before its cut anyway, so it is asked for all of them and
-        # the cut is made here: CANDIDATE_LIMIT bounds the link_outcome queries below.
+        # The paid list has two tiers, each in rank order. First the invoices the page reads as
+        # the same amount (the predicate lights.py applies with fx=True: exact, net or in the
+        # FX band), so a paid invoice of the amount is cut only after every other candidate;
+        # then every other candidate. The ranking scores every invoice before its cut anyway,
+        # so it is asked for all of them and the cut is made here: CANDIDATE_LIMIT bounds the
+        # link_outcome queries below.
         ranked_recorded = rank_candidates(
             transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
@@ -660,9 +663,13 @@ async def match_candidates(
             payer_memory=payer_memory,
             limit=len(recorded_invoices),
         )
+        same_amount_ids = {
+            inv.invoice_id for inv in recorded_invoices if _fits(remaining, inv, fx=True)
+        }
+        recorded_same = [c for c in ranked_recorded if c.invoice_id in same_amount_ids]
         recorded_candidates = [
-            *(c for c in ranked_recorded if c.amount_relation in _CANDIDATE_RELATIONS),
-            *(c for c in ranked_recorded if c.amount_relation not in _CANDIDATE_RELATIONS),
+            *recorded_same,
+            *(c for c in ranked_recorded if c.invoice_id not in same_amount_ids),
         ][:CANDIDATE_LIMIT]
         # A recorded candidate is the whole invoice, whatever is already attached to it: the
         # outcome of linking this transfer comes from the calculation link_recorded runs.
@@ -691,6 +698,9 @@ async def match_candidates(
             "recorded_candidates": recorded_json,
             # True when the ranking held more paid candidates than the list returns.
             "recorded_cut": len(ranked_recorded) > CANDIDATE_LIMIT,
+            # The page says this count; it equals the paid invoices of the amount the list
+            # holds unless it exceeds CANDIDATE_LIMIT (the 20 likeliest are then listed).
+            "recorded_same_amount": len(recorded_same),
         }
 
 
