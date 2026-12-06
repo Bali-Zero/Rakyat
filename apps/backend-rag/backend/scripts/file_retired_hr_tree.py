@@ -1,7 +1,8 @@
 """File the retired HR tree into the person folders (STAFF_CARD.md C13).
 
     PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/file_retired_hr_tree.py --retired FOLDER_ID \
-        [--move FILE=MEMBER:personal|other ...] [--trash FILE ...] [--trash-tree] [--apply]
+        [--move FILE=MEMBER:personal|other ...] [--move FILE=folder:PERSON_FOLDER:personal|other ...] \
+        [--trash FILE ...] [--trash-tree] [--apply]
 
 The old tree "DOKUMEN KARYAWAN" is retired: the HR document door files into ONE folder per person,
 the one tagged `nz_hr_member`. What is still in the old tree is listed (check mode, the default)
@@ -16,8 +17,14 @@ tagged for it and that folder is outside the retired tree; the destination subfo
 is named once across --move and --trash. --apply runs one at a time (a transaction-scoped advisory
 lock; a second run is busy), moves with one files.update addParents/removeParents (the id is kept,
 nothing is copied) under the door's member advisory lock after re-reading the folder tag and the
-file's parent, and trashes (recoverable, never a delete). --trash-tree then re-walks and trashes the
-retired ROOT only when no live non-folder file is left at any depth.
+file's parent, and trashes (recoverable, never a delete). A person with no member (a former
+employee) is named by folder: `folder:PERSON_FOLDER` is a live, UNTAGGED folder (a tagged one is
+refused: name its member) whose ancestry reaches the HR root, outside the retired tree, with the
+same subfolder rule; it moves under no member lock, after the same re-reads. --trash-tree then re-walks and trashes the
+retired ROOT only when no live non-folder file is left at any depth. Drive shortcuts OUTSIDE the
+tree that point at a folder INSIDE it would dangle: --trash-tree lists them in check mode and, in
+--apply, trashes them (looked up again after the re-walk) before the root; a failure there leaves
+the root alone and a rerun converges.
 
 Output: stdout only; nothing goes through the logger. Exit 0, or 1 on any problem, a failed write or
 a refused --trash-tree.
@@ -95,6 +102,65 @@ def live_files(items: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     return [i for i in items.values() if i["mime"] != hd.FOLDER_MIME]
 
 
+FOLDER_FORM = "folder:"
+
+
+async def _sub_folder(
+    drive: Any, folder_id: str, sub_name: str
+) -> tuple[dict[str, Any] | None, int | str]:
+    """The destination subfolder of a person folder: (the one live folder, 1), or (None, why) where
+    why is a count of same-named children (0, 2, ...) or a text. Never created."""
+    try:
+        kids, truncated = await drive.list_folder_items(folder_id)
+    except Exception:
+        return None, "could not be listed"
+    # Every live child with that name counts, as find_folder does: a same-named shortcut or
+    # file next to (or instead of) the folder is a refusal, not something to skip.
+    subs = [k for k in kids if k.get("name") == sub_name]
+    if truncated or len(subs) != 1:
+        return None, len(subs)
+    if subs[0].get("mimeType") != hd.FOLDER_MIME:
+        return None, "not a folder"
+    return subs[0], 1
+
+
+async def _person_folder(
+    drive: Any, pid: str, root: str, items: dict[str, dict[str, Any]]
+) -> tuple[dict[str, Any] | None, str]:
+    """The untagged person folder named by id: (its metadata, "") or (None, the reason). It is a
+    live folder, carries no member tag, is outside the retired tree and sits under the HR root."""
+    hr_root = (hd.settings.hr_documents_drive_root_id or "").strip()
+    if not hr_root:
+        return None, "the HR root is not configured"
+    try:
+        meta = await drive.get_file_metadata(pid, app_properties=True)
+    except Exception:
+        return None, "could not be read"
+    if meta.get("mimeType") != hd.FOLDER_MIME or meta.get("trashed"):
+        return None, "is not a live folder"
+    if hd.MEMBER_PROP in (meta.get("appProperties") or {}):
+        return None, "is tagged: name its member"
+    if pid == root or pid in items:
+        return None, "is inside the retired tree"
+    if pid == hr_root:
+        return None, "is the HR root"
+    cur = meta
+    for _ in range(MAX_DEPTH):
+        parents = cur.get("parents") or []
+        if len(parents) != 1:
+            return None, "has no single parent chain to the HR root"
+        parent = str(parents[0])
+        if parent == hr_root:
+            return meta, ""
+        if parent == root or parent in items:
+            return None, "is inside the retired tree"
+        try:
+            cur = await drive.get_file_metadata(parent)
+        except Exception:
+            return None, "ancestry could not be read"
+    return None, "is not under the HR root"
+
+
 async def validate(
     drive: Any,
     root: str,
@@ -122,32 +188,39 @@ async def validate(
         if sub_name is None:
             problems.append(f"move {fid}: unknown section {section}")
             continue
-        try:
-            folders = await drive.find_folders_by_app_property(hd.MEMBER_PROP, member, strict=True)
-        except Exception:
-            problems.append(f"move {fid}: Drive lookup of member {member} failed")
-            continue
-        if len(folders) != 1:
-            problems.append(f"move {fid}: member {member} has {len(folders)} tagged folders")
-            continue
-        folder = folders[0]
-        folder_id = str(folder["id"])
-        if folder_id == root or folder_id in items:
-            problems.append(f"move {fid}: member {member} folder is inside the retired tree")
-            continue
-        try:
-            kids, truncated = await drive.list_folder_items(folder_id)
-        except Exception:
-            problems.append(f"move {fid}: member {member} folder could not be listed")
-            continue
-        # Every live child with that name counts, as find_folder does: a same-named shortcut or
-        # file next to (or instead of) the folder is a refusal, not something to skip.
-        subs = [k for k in kids if k.get("name") == sub_name]
-        if truncated or len(subs) != 1:
-            problems.append(f"move {fid}: member {member} has {len(subs)} folders {sub_name}")
-            continue
-        if subs[0].get("mimeType") != hd.FOLDER_MIME:
-            problems.append(f"move {fid}: member {member} {sub_name} is not a folder")
+        person_parents: list[str] | None = None
+        if member.startswith(FOLDER_FORM):
+            pid = member[len(FOLDER_FORM) :]
+            folder, why = await _person_folder(drive, pid, root, items)
+            if folder is None:
+                problems.append(f"move {fid}: person folder {pid} {why}")
+                continue
+            folder_id = pid
+            person_parents = [str(p) for p in folder.get("parents") or []]
+        else:
+            try:
+                folders = await drive.find_folders_by_app_property(
+                    hd.MEMBER_PROP, member, strict=True
+                )
+            except Exception:
+                problems.append(f"move {fid}: Drive lookup of member {member} failed")
+                continue
+            if len(folders) != 1:
+                problems.append(f"move {fid}: member {member} has {len(folders)} tagged folders")
+                continue
+            folder = folders[0]
+            folder_id = str(folder["id"])
+            if folder_id == root or folder_id in items:
+                problems.append(f"move {fid}: member {member} folder is inside the retired tree")
+                continue
+        sub, why = await _sub_folder(drive, folder_id, sub_name)
+        if sub is None:
+            if isinstance(why, int):
+                problems.append(f"move {fid}: member {member} has {why} folders {sub_name}")
+            elif why == "not a folder":
+                problems.append(f"move {fid}: member {member} {sub_name} is not a folder")
+            else:
+                problems.append(f"move {fid}: member {member} folder {why}")
             continue
         label = f"{folder.get('name', '')}/{sub_name}"
         plans.append(
@@ -155,12 +228,49 @@ async def validate(
                 "file": fid,
                 "member": member,
                 "folder": folder_id,
-                "sub": str(subs[0]["id"]),
+                "person_parents": person_parents,
+                "sub": str(sub["id"]),
                 "sub_name": sub_name,
                 "label": label,
             }
         )
     return problems, plans
+
+
+async def _check_destination(drive: Any, plan: dict[str, Any], item: dict[str, Any]) -> None:
+    """The destination subfolder is still the live folder validation found, and the file still
+    sits where the walk found it. Raises Fail, with no write."""
+    sub = await drive.get_file_metadata(plan["sub"])
+    if (
+        sub.get("mimeType") != hd.FOLDER_MIME
+        or sub.get("trashed")
+        or sub.get("name") != plan["sub_name"]
+        or sub.get("parents") != [plan["folder"]]
+    ):
+        raise Fail(f"member {plan['member']} destination folder changed")
+    meta = await drive.get_file_metadata(plan["file"])
+    if meta.get("trashed") or meta.get("parents") != [item["parent"]]:
+        raise Fail(f"file {plan['file']} moved since the walk")
+
+
+async def apply_move_to_folder(drive: Any, plan: dict[str, Any], item: dict[str, Any]) -> None:
+    """The folder form has no member, so no member lock: the person folder is re-read (still a live,
+    untagged folder with the parents validation saw), then the same checks and one move."""
+    try:
+        person = await drive.get_file_metadata(plan["folder"], app_properties=True)
+        if (
+            person.get("mimeType") != hd.FOLDER_MIME
+            or person.get("trashed")
+            or hd.MEMBER_PROP in (person.get("appProperties") or {})
+            or [str(p) for p in person.get("parents") or []] != plan["person_parents"]
+        ):
+            raise Fail(f"person folder {plan['folder']} changed")
+        await _check_destination(drive, plan, item)
+        await drive.move_file(plan["file"], item["parent"], plan["sub"])
+    except Fail:
+        raise
+    except Exception:
+        raise Fail(f"move {plan['file']} failed") from None
 
 
 async def apply_move(pool: Any, drive: Any, plan: dict[str, Any], item: dict[str, Any]) -> None:
@@ -175,17 +285,7 @@ async def apply_move(pool: Any, drive: Any, plan: dict[str, Any], item: dict[str
             )
             if [str(f["id"]) for f in found] != [plan["folder"]]:
                 raise Fail(f"member {plan['member']} folder changed")
-            sub = await drive.get_file_metadata(plan["sub"])
-            if (
-                sub.get("mimeType") != hd.FOLDER_MIME
-                or sub.get("trashed")
-                or sub.get("name") != plan["sub_name"]
-                or sub.get("parents") != [plan["folder"]]
-            ):
-                raise Fail(f"member {plan['member']} destination folder changed")
-            meta = await drive.get_file_metadata(plan["file"])
-            if meta.get("trashed") or meta.get("parents") != [item["parent"]]:
-                raise Fail(f"file {plan['file']} moved since the walk")
+            await _check_destination(drive, plan, item)
             await drive.move_file(plan["file"], item["parent"], plan["sub"])
     except Fail:
         raise
@@ -193,6 +293,32 @@ async def apply_move(pool: Any, drive: Any, plan: dict[str, Any], item: dict[str
         raise Fail(f"member {plan['member']} lock timeout") from None
     except Exception:
         raise Fail(f"move {plan['file']} failed") from None
+
+
+async def inbound_shortcuts(
+    drive: Any, retired: str, items: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Shortcuts OUTSIDE the tree that point at the retired root or one of its folders: id, name,
+    parent, target path. One that sits inside the tree goes with it. Strict: a part is a failure."""
+    targets = [(retired, ".")]
+    for item in items.values():
+        if item["mime"] == hd.FOLDER_MIME:
+            path = item["name"] if item["path"] == "." else f"{item['path']}/{item['name']}"
+            targets.append((item["id"], path))
+    found: dict[str, dict[str, Any]] = {}
+    for tid, path in targets:
+        for sc in await drive.find_shortcuts_to(tid, strict=True):
+            sid = str(sc["id"])
+            if sid in items or sid in found:
+                continue
+            parents = sc.get("parents") or []
+            found[sid] = {
+                "id": sid,
+                "name": str(sc.get("name") or ""),
+                "parent": str(parents[0]) if parents else "",
+                "path": path,
+            }
+    return list(found.values())
 
 
 async def run(
@@ -237,6 +363,15 @@ async def run(
     for fid in dict.fromkeys(trashes):
         if fid in items and items[fid]["mime"] != hd.FOLDER_MIME:
             out(f"trash {fid} {items[fid]['name']} : {items[fid]['path']}")
+    if trash_tree:
+        try:
+            shortcuts = await inbound_shortcuts(drive, retired, items)
+        except Exception:
+            problems.append("the inbound shortcuts could not be looked up")
+        else:
+            for sc in shortcuts:
+                out(f"shortcut {sc['id']} {sc['name']} : {sc['parent']} -> {sc['path']}")
+            out(f"inbound shortcuts: {len(shortcuts)}")
     if problems:
         for problem in problems:
             out(f"problem: {problem}")
@@ -268,7 +403,10 @@ async def _write(
     out: Callable[[str], None],
 ) -> int:
     for plan in plans:
-        await apply_move(pool, drive, plan, items[plan["file"]])
+        if plan.get("person_parents") is not None:
+            await apply_move_to_folder(drive, plan, items[plan["file"]])
+        else:
+            await apply_move(pool, drive, plan, items[plan["file"]])
         out(f"moved {plan['file']}")
     for fid in dict.fromkeys(trashes):
         try:
@@ -285,14 +423,27 @@ async def _write(
     if not trash_tree:
         return 0
     try:
-        left = live_files(await walk(drive, retired))
+        walked = await walk(drive, retired)
     except Exception:
         raise Fail("the retired tree could not be re-walked") from None
+    left = live_files(walked)
     if left:
         out(f"refused: {len(left)} live files remain in the retired tree")
         for item in left:
             out(f"{item['id']} {item['mime']} {item['path']} {item['name']}")
         return 1
+    # A shortcut outside the tree that points into it would dangle: looked up again against the
+    # re-walked folders, trashed first; a failure leaves the root alone and a rerun converges.
+    try:
+        shortcuts = await inbound_shortcuts(drive, retired, walked)
+    except Exception:
+        raise Fail("the inbound shortcuts could not be looked up") from None
+    for sc in shortcuts:
+        try:
+            await drive.trash_file(sc["id"])
+        except Exception:
+            raise Fail(f"trash of shortcut {sc['id']} failed") from None
+        out(f"trashed shortcut {sc['id']}")
     try:
         await drive.trash_file(retired)
     except Exception:
@@ -304,7 +455,9 @@ async def _write(
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="file_retired_hr_tree.py")
     parser.add_argument("--retired", required=True)
-    parser.add_argument("--move", action="append", default=[], metavar="FILE=MEMBER:SECTION")
+    parser.add_argument(
+        "--move", action="append", default=[], metavar="FILE=MEMBER|folder:PERSON_FOLDER:SECTION"
+    )
     parser.add_argument("--trash", action="append", default=[], metavar="FILE")
     parser.add_argument("--trash-tree", action="store_true")
     parser.add_argument("--apply", action="store_true")
@@ -317,6 +470,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         member, sep2, section = rest.rpartition(":")
         if not sep or not sep2 or not member or not _DRIVE_ID.fullmatch(fid):
             parser.error("--move takes FILE=MEMBER:SECTION")
+        if member.startswith(FOLDER_FORM) and not _DRIVE_ID.fullmatch(member[len(FOLDER_FORM) :]):
+            parser.error("--move folder: takes a Drive id")
         moves.append((fid, member, section))
     for fid in args.trash:
         if not _DRIVE_ID.fullmatch(fid):
