@@ -16,6 +16,7 @@ import { VisaCard } from "./VisaCard";
 import { ClientInfoCard } from "./ClientInfoCard";
 import { VaultCard } from "./VaultCard";
 import { AiSummaryCard } from "./AiSummaryCard";
+import { ClientDraftsCard } from "./ClientDraftsCard";
 import { WaCaseIntelligencePanel } from "./WaCaseIntelligencePanel";
 import { buildLedger, type AttentionTone, type LedgerRow } from "./attention";
 import {
@@ -553,6 +554,12 @@ export function OverviewTab({
           )}
       </LedgerSection>
 
+      {/* Pending outbound follow-up drafts (Wave 2 Legge 5 human Approve & Send) */}
+      <ClientDraftsCard
+        clientId={clientId}
+        clientWhatsapp={client.whatsapp || client.phone}
+        onSent={onRefresh}
+      />
       {/* AI Summary (CRM-Guardian Phase 1 cross-folder L1) */}
       <AiSummaryCard clientId={clientId} section="overview" hideWhenEmpty />
       {/* WhatsApp Case Intelligence — case cards linked to this CRM profile */}

@@ -1,0 +1,319 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Mail,
+  MessageCircle,
+  Send,
+  StickyNote,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { logger } from "@/lib/logger";
+import { Button } from "@/components/ui/button";
+import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
+
+interface ClientDraftsCardProps {
+  clientId: number;
+  clientWhatsapp?: string | null;
+  onSent?: () => Promise<void> | void;
+}
+
+function buildWaMeUrl(
+  rawPhone: string | null | undefined,
+  text: string,
+): string | null {
+  if (!rawPhone) return null;
+  let digits = rawPhone.replace(/\D/g, "");
+  if (digits.length < 7) return null;
+  if (digits.startsWith("0") && digits.length >= 9) {
+    digits = `62${digits.slice(1)}`;
+  }
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+function ChannelIcon({ channel }: { channel: ClientOutboundDraft["channel"] }) {
+  if (channel === "email")
+    return <Mail className="h-3.5 w-3.5" aria-hidden="true" />;
+  if (channel === "whatsapp") {
+    return <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />;
+  }
+  return <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />;
+}
+
+export function ClientDraftsCard({
+  clientId,
+  clientWhatsapp,
+  onSent,
+}: ClientDraftsCardProps) {
+  const [drafts, setDrafts] = useState<ClientOutboundDraft[]>([]);
+  const [edits, setEdits] = useState<
+    Record<number, { subject: string; body: string }>
+  >({});
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [manualWaIds, setManualWaIds] = useState<Record<number, boolean>>({});
+
+  const loadDrafts = useCallback(async () => {
+    if (typeof api.crm?.getClientDrafts !== "function") return;
+    try {
+      const res = await api.crm.getClientDrafts(clientId, "actionable", 10);
+      const list = res?.drafts ?? [];
+      setDrafts(list);
+      setEdits((prev) => {
+        const next = { ...prev };
+        for (const d of list) {
+          if (!next[d.id]) {
+            next[d.id] = { subject: d.subject ?? "", body: d.body };
+          }
+        }
+        return next;
+      });
+    } catch (err) {
+      logger.warn("Failed to load client outbound drafts", {
+        component: "ClientDraftsCard",
+        action: "loadDrafts",
+        metadata: { clientId, error: String(err) },
+      });
+    }
+  }, [clientId]);
+
+  useEffect(() => {
+    void loadDrafts();
+  }, [loadDrafts]);
+
+  if (drafts.length === 0) {
+    return null;
+  }
+
+  const handleApproveSend = async (
+    draft: ClientOutboundDraft,
+    confirmManualWhatsapp = false,
+  ) => {
+    const current = edits[draft.id] ?? {
+      subject: draft.subject ?? "",
+      body: draft.body,
+    };
+    setBusyId(draft.id);
+    try {
+      await api.crm.approveAndSendClientDraft(clientId, draft.id, {
+        subject: draft.channel === "email" ? current.subject : undefined,
+        body: current.body,
+        confirm_manual_whatsapp: confirmManualWhatsapp,
+      });
+      toast.success(
+        draft.channel === "email"
+          ? "Draft approved and sent via your Zoho Mail"
+          : draft.channel === "whatsapp"
+            ? confirmManualWhatsapp
+              ? "Marked as sent via WhatsApp"
+              : "WhatsApp reply queued in human inbox"
+            : "Internal note appended to client",
+      );
+      setDrafts((prev) => prev.filter((item) => item.id !== draft.id));
+      if (onSent) {
+        await onSent();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("whatsapp_24h_window_closed")) {
+        setManualWaIds((prev) => ({ ...prev, [draft.id]: true }));
+        toast.info(
+          "24h WhatsApp window is closed — copy or open in WhatsApp, then mark sent.",
+        );
+      } else {
+        toast.error(msg || "Failed to send draft");
+        void loadDrafts();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDismiss = async (draft: ClientOutboundDraft) => {
+    setBusyId(draft.id);
+    try {
+      await api.crm.dismissClientDraft(clientId, draft.id);
+      setDrafts((prev) => prev.filter((item) => item.id !== draft.id));
+      toast.success("Draft dismissed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to dismiss draft");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Draft copied to clipboard");
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  };
+
+  return (
+    <section
+      aria-label="Outbound follow-up drafts"
+      data-testid="client-outbound-drafts-card"
+      className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-4"
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--tx-secondary)]">
+            Approve &amp; Send Queue
+          </p>
+          <h3 className="text-[15px] font-semibold text-[var(--tx-pure)]">
+            {drafts.length} pending follow-up{" "}
+            {drafts.length === 1 ? "draft" : "drafts"}
+          </h3>
+        </div>
+        <span className="rounded border border-[var(--bz-border)] px-2 py-0.5 text-[11px] text-[var(--tx-secondary)]">
+          Human approval required
+        </span>
+      </div>
+
+      <div className="space-y-4">
+        {drafts.map((draft) => {
+          const val = edits[draft.id] ?? {
+            subject: draft.subject ?? "",
+            body: draft.body,
+          };
+          const isBusy = busyId === draft.id;
+          const showManualWa = !!manualWaIds[draft.id];
+          const waUrl =
+            draft.channel === "whatsapp"
+              ? buildWaMeUrl(clientWhatsapp, val.body)
+              : null;
+
+          return (
+            <div
+              key={draft.id}
+              data-testid={`client-draft-item-${draft.id}`}
+              className="rounded-md border border-[var(--bz-border)] bg-[var(--bz-surface)] p-3"
+            >
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--tx-secondary)]">
+                <span className="inline-flex items-center gap-1 rounded border border-[var(--bz-border)] px-2 py-0.5 font-medium uppercase text-[var(--tx-pure)]">
+                  <ChannelIcon channel={draft.channel} />
+                  {draft.channel}
+                </span>
+                <span className="rounded border border-[var(--bz-border)] px-1.5 py-0.5 uppercase">
+                  {draft.language}
+                </span>
+                {draft.owner_team && (
+                  <span className="rounded border border-[var(--bz-border)] px-1.5 py-0.5">
+                    team: {draft.owner_team}
+                  </span>
+                )}
+                {draft.practice_id && (
+                  <span>practice #{draft.practice_id}</span>
+                )}
+                {draft.status === "send_failed" && (
+                  <span className="font-semibold text-[var(--state-warning)]">
+                    Previous send failed ({draft.send_error || "retry"})
+                  </span>
+                )}
+                <span className="ml-auto">by {draft.created_by}</span>
+              </div>
+
+              {draft.channel === "email" && (
+                <input
+                  type="text"
+                  aria-label={`Subject for draft ${draft.id}`}
+                  value={val.subject}
+                  onChange={(e) =>
+                    setEdits((prev) => ({
+                      ...prev,
+                      [draft.id]: { ...val, subject: e.target.value },
+                    }))
+                  }
+                  disabled={isBusy}
+                  className="mb-2 w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--tx-pure)]"
+                  placeholder="Email subject"
+                />
+              )}
+
+              <textarea
+                aria-label={`Message body for draft ${draft.id}`}
+                rows={3}
+                value={val.body}
+                onChange={(e) =>
+                  setEdits((prev) => ({
+                    ...prev,
+                    [draft.id]: { ...val, body: e.target.value },
+                  }))
+                }
+                disabled={isBusy}
+                className="w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-2 text-[13px] leading-relaxed text-[var(--tx-pure)]"
+              />
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => void handleApproveSend(draft, false)}
+                >
+                  <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Approve &amp; Send
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isBusy}
+                  onClick={() => void handleCopy(val.body)}
+                >
+                  <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Copy
+                </Button>
+
+                {showManualWa && waUrl && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--bz-border)] px-3 text-[12px] font-medium text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    Open WhatsApp
+                  </a>
+                )}
+
+                {showManualWa && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={isBusy}
+                    onClick={() => void handleApproveSend(draft, true)}
+                  >
+                    <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Mark Sent Manually
+                  </Button>
+                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={isBusy}
+                  onClick={() => void handleDismiss(draft)}
+                  className="ml-auto text-[var(--tx-secondary)]"
+                >
+                  <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
