@@ -358,16 +358,16 @@
     "headline": "Contractual lease or registered corporate land title.",
     "description": "Compare contractual Hak Sewa leasehold and registered corporate HGB via PT PMA under UU 5/1960 and PP 18/2021 before buyer closing.",
     "actionCue": "Match the buyer exit horizon to contractual leasehold or PT PMA HGB before signing any deed.",
-    "durationSec": 16,
+    "durationSec": 19,
     "funnel": "property",
     "serviceHref": "/property/eligibility",
     "serviceLabel": "Check Plot Eligibility",
     "secondaryHref": "/partner-program",
     "secondaryLabel": "B2B Partner Co-Sell Program",
     "whatsappGreeting": "Hi Bali Zero, I watched the HGB via PT PMA vs Leasehold briefing and want to review a Bali property structure.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold_poster.webp",
+    "captionsPath": "shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold.vtt",
     "citations": [
       "UU 5/1960 (UUPA)",
       "PP 18/2021 (HGB & Hak Pakai)"
@@ -381,7 +381,7 @@
       {
         "name": "Corporate HGB via PT PMA",
         "startOffset": 8,
-        "endOffset": 16
+        "endOffset": 19
       }
     ],
     "transcript": [
@@ -400,16 +400,16 @@
     "headline": "Residential permits never back nightly rentals.",
     "description": "Verify PBG building approval and commercial SLF occupancy certificate under PP 16/2021 before a buyer wires a Bali villa deposit.",
     "actionCue": "Confirm PBG and commercial SLF alignment with Bali RDTR zoning prior to deposit transfer.",
-    "durationSec": 16,
+    "durationSec": 19,
     "funnel": "property",
     "serviceHref": "/property/eligibility",
     "serviceLabel": "Check Plot Eligibility",
     "secondaryHref": "/partner-program",
     "secondaryLabel": "B2B Partner Co-Sell Program",
     "whatsappGreeting": "Hi Bali Zero, I watched the PBG & SLF Check Before Deposit briefing and want to verify a villa before paying a deposit.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/B2B-04_b2b-pbg-slf-check-before-deposit_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/B2B-04_b2b-pbg-slf-check-before-deposit_poster.webp",
+    "captionsPath": "shorts/lotto1/B2B-04_b2b-pbg-slf-check-before-deposit.vtt",
     "citations": [
       "PP 16/2021 (PBG & SLF)",
       "Bali RDTR Spatial Zoning Map"
@@ -423,7 +423,7 @@
       {
         "name": "Commercial SLF for Nightly Rentals",
         "startOffset": 8,
-        "endOffset": 16
+        "endOffset": 19
       }
     ],
     "transcript": [
@@ -442,16 +442,16 @@
     "headline": "Use enforceable Leasehold, Hak Pakai, or HGB.",
     "description": "Nominee side agreements over freehold Hak Milik are legally void under UU 5/1960 and carry criminal exposure under Perda Bali 4/2026.",
     "actionCue": "Reject nominee freehold schemes and structure deals via Leasehold, Hak Pakai, or PT PMA HGB.",
-    "durationSec": 16,
+    "durationSec": 19,
     "funnel": "property",
     "serviceHref": "/property/eligibility",
     "serviceLabel": "Check Plot Eligibility",
     "secondaryHref": "/partner-program",
     "secondaryLabel": "B2B Partner Co-Sell Program",
     "whatsappGreeting": "Hi Bali Zero, I watched the Why Nominee Deals Are Void briefing and want a lawful Bali acquisition structure.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/B2B-05_b2b-nominee-trap-void_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/B2B-05_b2b-nominee-trap-void_poster.webp",
+    "captionsPath": "shorts/lotto1/B2B-05_b2b-nominee-trap-void.vtt",
     "citations": [
       "UU 5/1960 Pasal 26(2)",
       "Perda Bali 4/2026",
@@ -466,7 +466,7 @@
       {
         "name": "Lawful Leasehold, Hak Pakai & HGB",
         "startOffset": 8,
-        "endOffset": 16
+        "endOffset": 19
       }
     ],
     "transcript": [
@@ -485,16 +485,16 @@
     "headline": "Code 55203 is reserved for local UMKM only.",
     "description": "Standalone villa code 55203 is reserved for local UMKM under Perpres 49/2021; check commercial 55204 Apartemen Hotel and Pink zoning fit.",
     "actionCue": "Screen KBLI 55203 limits against compliant commercial paths such as 55204 Apartemen Hotel and Pink zoning before forming a PT PMA.",
-    "durationSec": 24,
+    "durationSec": 26,
     "funnel": "kbli",
     "serviceHref": "/kbli",
     "serviceLabel": "Browse KBLI 2025 Navigator",
     "secondaryHref": "/property/eligibility",
     "secondaryLabel": "Check Plot Eligibility",
-    "whatsappGreeting": "Hi Bali Zero, I watched the KBLI 55203 Closed for PT PMA briefing and want to verify compliant hospitality KBLI options.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "whatsappGreeting": "Hi Bali Zero, I watched the KBLI 55203 vs 55204 Apart-Hotel briefing and want to verify compliant hospitality KBLI options.",
+    "videoPath": "shorts/lotto1/B2B-06_b2b-kbli-55203-vs-55204_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/B2B-06_b2b-kbli-55203-vs-55204_poster.webp",
+    "captionsPath": "shorts/lotto1/B2B-06_b2b-kbli-55203-vs-55204.vtt",
     "citations": [
       "Perpres 10/2021 jo. 49/2021 (Lampiran II)",
       "Peraturan BPS 7/2025 (KBLI 2025: 55203 & 55204)"
@@ -513,7 +513,7 @@
       {
         "name": "Commercial 55204 Apartemen Hotel & Pink Zoning",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 26
       }
     ],
     "transcript": [
@@ -533,16 +533,16 @@
     "headline": "Residency status changes net Bali villa yield.",
     "description": "Model 10% PPh Final for domestic landlords versus 20% PPh 26 default withholding for non-residents and regional 10% PBJT hospitality tax.",
     "actionCue": "Verify landlord tax residency, DTA treaty relief, and PBJT levies before locking ROI figures.",
-    "durationSec": 24,
+    "durationSec": 27,
     "funnel": "tax",
     "serviceHref": "/services/tax",
     "serviceLabel": "Review Bali Tax Services",
     "secondaryHref": "/partner-program",
     "secondaryLabel": "B2B Partner Co-Sell Program",
     "whatsappGreeting": "Hi Bali Zero, I watched the PPh Final 10% vs PPh 26 20% briefing and want to model Bali villa rental taxes accurately.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/B2B-07_b2b-pph-final-10-vs-pph-26-20_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/B2B-07_b2b-pph-final-10-vs-pph-26-20_poster.webp",
+    "captionsPath": "shorts/lotto1/B2B-07_b2b-pph-final-10-vs-pph-26-20.vtt",
     "citations": [
       "PP 34/2017 (PPh Final 10%)",
       "UU PPh Pasal 26 (20%)",
@@ -562,7 +562,7 @@
       {
         "name": "Regional PBJT 10% & Treaty Rules",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 27
       }
     ],
     "transcript": [
@@ -582,16 +582,16 @@
     "headline": "PBG wajib sebelum bangun, SLF sebelum terima tamu.",
     "description": "Panduan kewajiban PBG (PP 16/2021) sebelum membangun atau merenovasi vila di Bali serta kesesuaian SLF komersial sebelum operasional.",
     "actionCue": "Pastikan zonasi RDTR, PBG, dan SLF komersial sesuai kondisi fisik bangunan sebelum menerima tamu.",
-    "durationSec": 24,
+    "durationSec": 23,
     "funnel": "property",
     "serviceHref": "/property/eligibility",
     "serviceLabel": "Cek Kelayakan & Zonasi Properti",
     "secondaryHref": "/services/property",
     "secondaryLabel": "Layanan Legal Properti Bali",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video Curhat Kantor soal PBG & SLF vila di Bali dan ingin cek legalitas properti.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/CK-ID-03_pbg-slf-vila-bali-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/CK-ID-03_pbg-slf-vila-bali-id_poster.webp",
+    "captionsPath": "shorts/lotto1/CK-ID-03_pbg-slf-vila-bali-id.vtt",
     "citations": [
       "PP 16/2021 (PBG & SLF)",
       "PP 28/2025 (OSS RBA)"
@@ -610,7 +610,7 @@
       {
         "name": "Kesesuaian SLF Komersial",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 23
       }
     ],
     "transcript": [
@@ -630,16 +630,16 @@
     "headline": "Omzet nol tidak membebaskan kewajiban SPT Coretax.",
     "description": "PT atau PT PMA yang belum memiliki transaksi tetap wajib melapor SPT Tahunan nihil dan kewajiban masa di Coretax DJP sesuai PMK 81/2024.",
     "actionCue": "Laporkan SPT Masa PPh tanggal 20 (PPN akhir bulan berikutnya) dan SPT Tahunan Badan sebelum akhir April di Coretax DJP.",
-    "durationSec": 24,
+    "durationSec": 25,
     "funnel": "tax",
     "serviceHref": "/services/tax",
     "serviceLabel": "Layanan Pajak & Coretax PT",
     "secondaryHref": "/taxes/gap",
     "secondaryLabel": "Audit Kepatuhan Pajak",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video soal PT tanpa omzet dan kewajiban lapor Coretax dan ingin konsultasi pajak perusahaan.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/CK-ID-04_coretax-spt-nihil-pt-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/CK-ID-04_coretax-spt-nihil-pt-id_poster.webp",
+    "captionsPath": "shorts/lotto1/CK-ID-04_coretax-spt-nihil-pt-id.vtt",
     "citations": [
       "PMK 81/2024 (Coretax DJP)",
       "UU KUP — Kewajiban Pelaporan SPT Nihil"
@@ -658,7 +658,7 @@
       {
         "name": "Risiko Denda & Hambatan Izin Usaha",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 25
       }
     ],
     "transcript": [
@@ -678,16 +678,16 @@
     "headline": "KBLI bar, izin alkohol, dan SLHS berjalan terpisah.",
     "description": "Menjual minuman beralkohol di restoran atau bar Bali membutuhkan KBLI yang sesuai (56101/56301), izin alkohol, dan SLHS Permenkes 11/2025.",
     "actionCue": "Sesuaikan KBLI 56101/56301, izin alkohol, dan SLHS Permenkes 11/2025 sebelum inspeksi.",
-    "durationSec": 24,
+    "durationSec": 26,
     "funnel": "kbli",
     "serviceHref": "/kbli",
     "serviceLabel": "Cek KBLI 2025 Restoran & Bar",
     "secondaryHref": "/services/company",
     "secondaryLabel": "Layanan Perizinan F&B Bali",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video soal KBLI bar 56301, izin alkohol, dan SLHS dan ingin cek kepatuhan outlet F&B.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/CK-ID-05_slhs-alkohol-restoran-bar-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/CK-ID-05_slhs-alkohol-restoran-bar-id_poster.webp",
+    "captionsPath": "shorts/lotto1/CK-ID-05_slhs-alkohol-restoran-bar-id.vtt",
     "citations": [
       "Permenkes 11/2025 (SLHS)",
       "KBLI 2025 56101 & 56301 (Bar & Minuman)"
@@ -706,7 +706,7 @@
       {
         "name": "Audit Kepatuhan Sebelum Inspeksi",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 26
       }
     ],
     "transcript": [
@@ -726,16 +726,16 @@
     "headline": "Pengawasan investasi bukan izin kerja lapangan.",
     "description": "Perbedaan fungsi KITAS Investor E28A untuk pengawasan saham dan direksi dibandingkan izin kerja resmi E23 untuk aktivitas operasional.",
     "actionCue": "Gunakan KITAS Kerja E23 apabila pemegang saham WNA terlibat aktif dalam operasional usaha.",
-    "durationSec": 24,
+    "durationSec": 26,
     "funnel": "visa",
     "serviceHref": "/services/visa",
     "serviceLabel": "Bandingkan Layanan Visa & KITAS",
     "secondaryHref": "/visa/clock",
     "secondaryLabel": "Cek Masa Tinggal Visa",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video soal batas KITAS Investor E28A vs KITAS Kerja E23 dan ingin konsultasi izin tinggal.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/CK-ID-06_kitas-investor-e28a-vs-kerja-e23-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/CK-ID-06_kitas-investor-e28a-vs-kerja-e23-id_poster.webp",
+    "captionsPath": "shorts/lotto1/CK-ID-06_kitas-investor-e28a-vs-kerja-e23-id.vtt",
     "citations": [
       "Permenkumham 22/2023 jo. 11/2024",
       "Kepmen M.IP-08.GR.01.01/2025 (E28A)"
@@ -754,7 +754,7 @@
       {
         "name": "Kapan Wajib Siapkan KITAS Kerja E23",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 26
       }
     ],
     "transcript": [
@@ -774,16 +774,16 @@
     "headline": "Empat verifikasi wajib sebelum transfer uang muka.",
     "description": "Empat hal wajib sebelum bayar uang muka sewa tanah Bali: plotting sertifikat BPN, zonasi RDTR, status sengketa, dan legalitas akses jalan.",
     "actionCue": "Lakukan due diligence BPN, RDTR, sengketa, dan akses jalan sebelum membayar tanda jadi.",
-    "durationSec": 24,
+    "durationSec": 26,
     "funnel": "property",
     "serviceHref": "/property/eligibility",
     "serviceLabel": "Cek Kelayakan & Zonasi Lahan",
     "secondaryHref": "/services/property",
     "secondaryLabel": "Layanan Due Diligence Properti",
     "whatsappGreeting": "Halo Bali Zero, saya menonton video 4 cek wajib sebelum DP leasehold Bali dan ingin konsultasi due diligence lahan.",
-    "videoPath": "",
-    "posterPath": "/static/og-image.jpg",
-    "captionsPath": "",
+    "videoPath": "shorts/lotto1/CK-ID-07_leasehold-cek-sertifikat-zonasi-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto1/CK-ID-07_leasehold-cek-sertifikat-zonasi-id_poster.webp",
+    "captionsPath": "shorts/lotto1/CK-ID-07_leasehold-cek-sertifikat-zonasi-id.vtt",
     "citations": [
       "PP 24/1997 (Pendaftaran Tanah / BPN)",
       "Bali RDTR & KKPR"
@@ -802,13 +802,955 @@
       {
         "name": "Verifikasi Properti Sebelum Transaksi",
         "startOffset": 16,
-        "endOffset": 24
+        "endOffset": 26
       }
     ],
     "transcript": [
       "Mau bayar uang muka sewa tanah dua puluh lima tahun di Bali? Cek legalnya dulu.",
       "Wajib cek sertifikat asli di BPN, zonasi RDTR terbaru, status bebas sengketa, dan akses jalan.",
       "Biaya due diligence kecil dibanding risiko salah beli. Mulai cek properti aman di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-08",
+    "slug": "ck-lkpm-nihil-tetap-wajib-id",
+    "deskRef": "compliance-id-08",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · LKPM",
+    "title": "LKPM Nihil Tetap Wajib Lapor Tiap Kuartal",
+    "headline": "Omzet nol tidak menghapus kewajiban lapor LKPM.",
+    "description": "Selama NIB aktif di OSS, PT PMA tetap wajib menyampaikan LKPM triwulan tanggal 1 sampai 15 pasca-kuartal sesuai Permen BKPM 5/2025 Pasal 286.",
+    "actionCue": "Laporkan LKPM PT PMA pada tanggal 1 sampai 15 setiap Januari, April, Juli, dan Oktober meski realisasi masih nihil.",
+    "durationSec": 27,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Cek Kepatuhan KBLI & OSS",
+    "secondaryHref": "/services/company",
+    "secondaryLabel": "Layanan Setup & Kepatuhan PT PMA",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video soal LKPM nihil tetap wajib lapor dan ingin konsultasi jadwal LKPM PT PMA.",
+    "videoPath": "shorts/lotto3/CK-ID-08_ck-lkpm-nihil-tetap-wajib-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-08_ck-lkpm-nihil-tetap-wajib-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-08_ck-lkpm-nihil-tetap-wajib-id.vtt",
+    "citations": [
+      "Permen Investasi/BKPM 5/2025 Pasal 285-286",
+      "PP 28/2025 (OSS RBA)"
+    ],
+    "chapters": [
+      {
+        "name": "Mitos PT Belum Beroperasi Bebas LKPM",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "Wajib Lapor Selama NIB Aktif",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Jadwal Tanggal 1-15 Pasca Kuartal",
+        "startOffset": 18,
+        "endOffset": 27
+      }
+    ],
+    "transcript": [
+      "PT PMA belum mulai beroperasi dan omzet masih nol, jadi laporan LKPM boleh dilewati saja?",
+      "Tidak boleh! Selama NIB aktif, PT PMA tetap wajib lapor LKPM tiap triwulan di OSS.",
+      "Jadwalnya tanggal satu sampai lima belas setelah akhir kuartal. Cek jadwal kepatuhan di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-09",
+    "slug": "ck-kbli-55203-56303-pma-id",
+    "deskRef": "kbli-id-09",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · KBLI PMA",
+    "title": "KBLI 55203 & 56303 Terbatas Untuk PMA",
+    "headline": "Pilih KBLI terbuka sebelum akta notaris diteken.",
+    "description": "KBLI vila 55203 tertutup bagi PMA secara nasional berdasarkan Perpres 49/2021, sementara 56303 menghadapi penapisan PMA baru di Bali.",
+    "actionCue": "Audit daftar KBLI 2025 yang masih terbuka sebelum menandatangani akta pendirian PT PMA.",
+    "durationSec": 27,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Cek KBLI 2025 Terbuka",
+    "secondaryHref": "/property/eligibility",
+    "secondaryLabel": "Cek Kelayakan & Zonasi Properti",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video soal KBLI 55203 & 56303 untuk PT PMA dan ingin cek kode KBLI yang sesuai.",
+    "videoPath": "shorts/lotto3/CK-ID-09_ck-kbli-55203-56303-pma-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-09_ck-kbli-55203-56303-pma-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-09_ck-kbli-55203-56303-pma-id.vtt",
+    "citations": [
+      "Perpres 10/2021 jo. 49/2021 (Lampiran II)",
+      "Kebijakan Penapisan OSS Bali 2026"
+    ],
+    "chapters": [
+      {
+        "name": "Dua Kode Rawan Ditolak OSS",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "Batasan Nasional 55203 & Bali 56303",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Cek KBLI Terbuka Sebelum Akta",
+        "startOffset": 18,
+        "endOffset": 27
+      }
+    ],
+    "transcript": [
+      "Investor asing mau buka vila KBLI 55203 atau kafe 56303 pakai PT PMA di Bali?",
+      "Kode 55203 tertutup untuk PMA secara nasional, sementara 56303 ditutup bagi PMA baru di Bali.",
+      "Cek kode KBLI 2025 yang masih terbuka sebelum tanda tangan akta notaris di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-10",
+    "slug": "ck-batas-spt-op-vs-badan-id",
+    "deskRef": "tax-id-10",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · SPT CORETAX",
+    "title": "Batas SPT Tahunan OP vs Badan Coretax",
+    "headline": "31 Maret untuk pribadi, 30 April untuk PT PMA.",
+    "description": "Perbedaan batas pelaporan SPT Tahunan di Coretax: Orang Pribadi maksimal 31 Maret, sedangkan Badan usaha (PT/PT PMA) maksimal 30 April.",
+    "actionCue": "Siapkan laporan SPT Tahunan Orang Pribadi sebelum 31 Maret dan SPT Badan sebelum 30 April di Coretax DJP.",
+    "durationSec": 26,
+    "funnel": "tax",
+    "serviceHref": "/services/tax",
+    "serviceLabel": "Layanan Pelaporan Pajak & Coretax",
+    "secondaryHref": "/taxes/gap",
+    "secondaryLabel": "Cek Gap Kepatuhan Pajak",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video batas waktu SPT OP 31 Maret vs SPT Badan 30 April dan ingin konsultasi Coretax.",
+    "videoPath": "shorts/lotto3/CK-ID-10_ck-batas-spt-op-vs-badan-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-10_ck-batas-spt-op-vs-badan-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-10_ck-batas-spt-op-vs-badan-id.vtt",
+    "citations": [
+      "UU KUP Pasal 3(3)-(4)",
+      "PMK 81/2024 (Coretax DJP)"
+    ],
+    "chapters": [
+      {
+        "name": "Jangan Ketukar Batas OP & Badan",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "31 Maret OP vs 30 April PT PMA",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Sanksi Telat SPT Badan",
+        "startOffset": 18,
+        "endOffset": 26
+      }
+    ],
+    "transcript": [
+      "Masih suka ketukar batas waktu lapor SPT Tahunan pribadi dengan SPT Tahunan perusahaan di Coretax?",
+      "SPT Tahunan orang pribadi maksimal tiga puluh satu Maret, sedangkan PT PMA maksimal tiga puluh April.",
+      "Telat lapor SPT Badan kena denda satu juta rupiah. Rapikan pelaporan Coretax di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-11",
+    "slug": "ck-bahaya-nominee-hak-milik-id",
+    "deskRef": "property-id-11",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · ANTI-NOMINEE",
+    "title": "Bahaya Perjanjian Nominee Hak Milik",
+    "headline": "Pinjam nama Hak Milik batal demi hukum.",
+    "description": "Berdasarkan UU 5/1960 Pasal 26(2) dan Perda Bali 4/2026, perjanjian nominee atas Hak Milik batal demi hukum. Pilih Sewa Notariil, Hak Pakai, atau HGB.",
+    "actionCue": "Hindari skema pinjam nama Hak Milik dan susun kepemilikan properti melalui Sewa Notariil, Hak Pakai, atau HGB PT PMA.",
+    "durationSec": 26,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Cek Kelayakan Properti Bali",
+    "secondaryHref": "/services/property",
+    "secondaryLabel": "Layanan Struktur Legal Properti",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video bahaya nominee Hak Milik dan ingin konsultasi struktur properti yang sah.",
+    "videoPath": "shorts/lotto3/CK-ID-11_ck-bahaya-nominee-hak-milik-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-11_ck-bahaya-nominee-hak-milik-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-11_ck-bahaya-nominee-hak-milik-id.vtt",
+    "citations": [
+      "UU 5/1960 Pasal 26(2) (UUPA)",
+      "Perda Provinsi Bali 4/2026"
+    ],
+    "chapters": [
+      {
+        "name": "Skema Pinjam Nama KTP Lokal",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "Batal Demi Hukum di Pengadilan",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Jalur Sewa, Hak Pakai & HGB PMA",
+        "startOffset": 18,
+        "endOffset": 26
+      }
+    ],
+    "transcript": [
+      "Ada investor asing ingin beli tanah Hak Milik di Bali pakai pinjam nama teman lokal?",
+      "Sesuai Undang-Undang Pokok Agraria, perjanjian nominee batal demi hukum dan tidak dilindungi di pengadilan.",
+      "Gunakan jalur legal yang aman: sewa jangka panjang notariil, Hak Pakai, atau HGB PT PMA."
+    ]
+  },
+  {
+    "code": "CK-ID-12",
+    "slug": "ck-wajib-epo-erp-kitas-id",
+    "deskRef": "visa-id-12",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · EPO & PENUTUPAN KITAS",
+    "title": "Wajib EPO atau Exit Offshore KITAS",
+    "headline": "Jangan biarkan KITAS lama gantung di imigrasi.",
+    "description": "KITAS karyawan asing yang selesai wajib ditutup lewat EPO onshore atau ERP/TSP Tidak Kembali dari luar negeri agar pengajuan visa baru lancar.",
+    "actionCue": "Ajukan penutupan resmi EPO di Indonesia atau ERP/TSP Tidak Kembali sebelum mengajukan visa baru.",
+    "durationSec": 24,
+    "funnel": "visa",
+    "serviceHref": "/services/visa",
+    "serviceLabel": "Layanan Penutupan EPO & Visa",
+    "secondaryHref": "/visa/clock",
+    "secondaryLabel": "Cek Status Masa Tinggal",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video wajib EPO dan ERP/TSP Tidak Kembali saat KITAS selesai dan ingin menutup izin tinggal.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Permenkumham 22/2023 (EPO & Penutupan Izin)",
+      "evisa.imigrasi.go.id"
+    ],
+    "chapters": [
+      {
+        "name": "Risiko KITAS Mati Tanpa Ditutup",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "EPO Onshore vs ERP/TSP Offshore",
+        "startOffset": 8,
+        "endOffset": 16
+      },
+      {
+        "name": "Cegah Hambatan Visa Berikutnya",
+        "startOffset": 16,
+        "endOffset": 24
+      }
+    ],
+    "transcript": [
+      "Karyawan asing sudah pulang permanen ke negaranya, tapi KITAS lama dibiarkan mati tanpa diurus EPO?",
+      "Penutupan di Indonesia wajib EPO, dan jika sudah di luar negeri wajib ERP/TSP Tidak Kembali.",
+      "KITAS yang tidak ditutup rapi bisa menghambat pengajuan visa Indonesia berikutnya. Urus di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-13",
+    "slug": "ck-pajak-sewa-10-vs-20-id",
+    "deskRef": "tax-id-13",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · PAJAK SEWA",
+    "title": "Pajak Sewa Vila: 10% SPDN vs 20% SPLN",
+    "headline": "Status subjek pajak menentukan tarif potongan sewa.",
+    "description": "Perbedaan PPh Final Pasal 4(2) tarif 10% bruto bagi pemilik SPDN dan pemotongan PPh Pasal 26 tarif 20% bagi pemilik SPLN dalam kontrak sewa vila.",
+    "actionCue": "Pastikan status subjek pajak pemilik vila (SPDN atau SPLN) dan keabsahan P3B sebelum menandatangani perjanjian sewa.",
+    "durationSec": 26,
+    "funnel": "tax",
+    "serviceHref": "/services/tax",
+    "serviceLabel": "Konsultasi Pajak Sewa Vila",
+    "secondaryHref": "/taxes/gap",
+    "secondaryLabel": "Audit Kepatuhan Pajak",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video pajak sewa properti 10% SPDN vs 20% SPLN dan ingin konsultasi kepatuhan pajak sewa.",
+    "videoPath": "shorts/lotto3/CK-ID-13_ck-pajak-sewa-10-vs-20-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-13_ck-pajak-sewa-10-vs-20-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-13_ck-pajak-sewa-10-vs-20-id.vtt",
+    "citations": [
+      "PP 34/2017 (PPh Final 4(2) 10%)",
+      "UU PPh Pasal 26 (20% SPLN)"
+    ],
+    "chapters": [
+      {
+        "name": "Mengapa Pajak Sewa Bisa Naik 2x Lipat",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "SPDN 10% Bruto vs SPLN 20% Bruto",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Verifikasi Status & P3B Sejak Awal",
+        "startOffset": 18,
+        "endOffset": 26
+      }
+    ],
+    "transcript": [
+      "Pemilik vila asing sering kaget saat tahu pajak sewa properti bisa naik sampai dua puluh persen?",
+      "Wajib pajak SPDN kena PPh Final sepuluh persen, sedangkan SPLN kena PPh 26 dua puluh persen.",
+      "Periksa status pajak SPDN dan perjanjian pajak berganda sejak awal kontrak sewa di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-14",
+    "slug": "ck-bridging-visa-h3-id",
+    "deskRef": "visa-id-14",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · BRIDGING VISA",
+    "title": "Bridging Visa Wajib Diajukan Minimal H-3",
+    "headline": "Bridging Visa tidak bisa diajukan di hari terakhir.",
+    "description": "Sesuai Permenkumham 11/2024 Pasal 94A, pengajuan dan pembayaran PNBP Bridging Visa wajib masuk paling lambat 3 hari sebelum izin tinggal habis.",
+    "actionCue": "Pantau masa berlaku visa dan ajukan Bridging Visa minimal H-3 sebelum masa izin tinggal berakhir tanpa keluar Indonesia.",
+    "durationSec": 26,
+    "funnel": "visa",
+    "serviceHref": "/services/visa",
+    "serviceLabel": "Layanan Bridging Visa & KITAS",
+    "secondaryHref": "/visa/clock",
+    "secondaryLabel": "Cek Batas Waktu Visa",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video syarat H-3 Bridging Visa dan ingin mengecek jadwal pengajuan izin tinggal.",
+    "videoPath": "shorts/lotto3/CK-ID-14_ck-bridging-visa-h3-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-14_ck-bridging-visa-h3-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-14_ck-bridging-visa-h3-id.vtt",
+    "citations": [
+      "Permenkumham 11/2024 Pasal 94A",
+      "evisa.imigrasi.go.id"
+    ],
+    "chapters": [
+      {
+        "name": "Risiko Minta Bridging Mendadak H-1",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "Aturan Minimal H-3 & Bayar PNBP",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Hindari Denda Overstay Harian",
+        "startOffset": 18,
+        "endOffset": 26
+      }
+    ],
+    "transcript": [
+      "Izin tinggal klien tinggal besok habis, baru hari ini minta dibuatkan Bridging Visa di Imigrasi?",
+      "Aturan Permenkumham 11/2024 mewajibkan pengajuan dan bayar PNBP minimal tiga hari sebelum izin habis.",
+      "Overstay tetap kena denda satu juta per hari. Jangan tunggu mepet, cek jadwal di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-15",
+    "slug": "ck-bpjs-karyawan-pt-pma-id",
+    "deskRef": "hr-id-15",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · HR & BPJS",
+    "title": "Kontrak & BPJS Karyawan Aktif PT PMA",
+    "headline": "Rekrut staf di PT PMA wajib kontrak, BPJS & PPh 21.",
+    "description": "Setiap PT atau PT PMA aktif di Bali wajib menyiapkan perjanjian kerja tertulis, kepesertaan BPJS Kesehatan dan Ketenagakerjaan, serta PPh 21.",
+    "actionCue": "Lengkapi perjanjian kerja, pendaftaran BPJS Kesehatan & Ketenagakerjaan, serta pemotongan PPh 21 Coretax untuk seluruh staf.",
+    "durationSec": 26,
+    "funnel": "kbli",
+    "serviceHref": "/services/company",
+    "serviceLabel": "Layanan Kepatuhan HR & PT PMA",
+    "secondaryHref": "/services/tax",
+    "secondaryLabel": "Layanan Payroll & PPh 21",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video kewajiban kontrak kerja, BPJS, dan PPh 21 staf PT PMA dan ingin konsultasi HR compliance.",
+    "videoPath": "shorts/lotto3/CK-ID-15_ck-bpjs-karyawan-pt-pma-id_Web_9x16_1080p.mp4",
+    "posterPath": "shorts/lotto3/CK-ID-15_ck-bpjs-karyawan-pt-pma-id_poster.webp",
+    "captionsPath": "shorts/lotto3/CK-ID-15_ck-bpjs-karyawan-pt-pma-id.vtt",
+    "citations": [
+      "PP 44/2015 & Perpres 82/2018 (BPJS)",
+      "PMK 81/2024 (PPh 21 Coretax)"
+    ],
+    "chapters": [
+      {
+        "name": "Staf Lokal Sudah Kerja Tanpa BPJS",
+        "startOffset": 0,
+        "endOffset": 9
+      },
+      {
+        "name": "Kontrak Sah, BPJS & PPh 21 Bulanan",
+        "startOffset": 9,
+        "endOffset": 18
+      },
+      {
+        "name": "Kesiapan Audit Disnaker",
+        "startOffset": 18,
+        "endOffset": 26
+      }
+    ],
+    "transcript": [
+      "Sudah rekrut staf lokal Indonesia untuk PT PMA di Bali, tapi belum daftarkan BPJS mereka?",
+      "Perusahaan aktif wajib menyiapkan kontrak kerja sah, mendaftarkan BPJS Kesehatan dan Ketenagakerjaan, serta PPh 21.",
+      "Kepatuhan ketenagakerjaan melindungi perusahaan saat audit dinas tenaga kerja. Rapikan HR Anda di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-16",
+    "slug": "ck-hotel-bintang-6000m2-bali-id",
+    "deskRef": "property-id-16",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · KBLI HOTEL",
+    "title": "Hotel Berbintang <6.000 m² di Bali",
+    "headline": "Cek batas skala OSS Bali sebelum beli lahan hotel.",
+    "description": "Kebijakan OSS di Bali membatasi pengajuan PT PMA baru untuk hotel bintang kecil di bawah 6.000 meter persegi. Verifikasi KBLI dan RDTR sejak awal.",
+    "actionCue": "Verifikasi kelayakan luas bangunan, KBLI akomodasi terbuka, dan zonasi RDTR sebelum membeli lahan hotel di Bali.",
+    "durationSec": 24,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Cek Kelayakan Lahan & Hotel",
+    "secondaryHref": "/kbli",
+    "secondaryLabel": "Cek KBLI 2025 Akomodasi",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video pembatasan hotel bintang di bawah 6.000 m2 di Bali dan ingin cek kelayakan proyek.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Surat Edaran Investasi Bali 2026 (Hotel <6.000 m2)",
+      "Peraturan BPS 7/2025 (KBLI 55101-55105)"
+    ],
+    "chapters": [
+      {
+        "name": "Rencana Hotel Bintang Skala Kecil",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Pembatasan OSS Bali Di Bawah 6.000 m2",
+        "startOffset": 8,
+        "endOffset": 16
+      },
+      {
+        "name": "Audit KBLI & RDTR Sebelum Beli Lahan",
+        "startOffset": 16,
+        "endOffset": 24
+      }
+    ],
+    "transcript": [
+      "Investor asing berencana bangun hotel bintang kecil di bawah enam ribu meter persegi di Bali?",
+      "OSS Bali membatasi izin hotel bintang PT PMA baru di bawah enam ribu meter persegi.",
+      "Audit kelayakan KBLI properti dan zonasi RDTR sebelum membeli lahan proyek Anda di balizero.com."
+    ]
+  },
+  {
+    "code": "CK-ID-17",
+    "slug": "ck-zonasi-kuning-vs-pink-id",
+    "deskRef": "property-id-17",
+    "aspectRatio": "9:16",
+    "inLanguage": "id",
+    "tag": "CURHAT KANTOR · ZONASI RDTR",
+    "title": "Zonasi Kuning vs Pink Sewa Harian Bali",
+    "headline": "Sewa harian wisata butuh zona Pink, KKPR, PBG, SLF.",
+    "description": "Perbedaan zona kuning permukiman dan zona pariwisata merah muda pada peta RDTR Bali untuk izin operasional sewa vila harian komersial.",
+    "actionCue": "Pastikan persil masuk zona pariwisata merah muda serta memiliki KKPR, PBG, dan SLF komersial sebelum menandatangani perjanjian.",
+    "durationSec": 24,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Cek Warna Zonasi RDTR Gratis",
+    "secondaryHref": "/services/property",
+    "secondaryLabel": "Layanan Audit Properti Bali",
+    "whatsappGreeting": "Halo Bali Zero, saya menonton video perbedaan zonasi kuning vs pink untuk sewa harian di Bali dan ingin cek titik lahan.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Peta RDTR Bali & KKPR (PP 28/2025)",
+      "PP 16/2021 (PBG & SLF Komersial)"
+    ],
+    "chapters": [
+      {
+        "name": "Vila Zona Kuning Ingin Sewa Harian",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Syarat Zona Pink, KKPR, PBG & SLF",
+        "startOffset": 8,
+        "endOffset": 16
+      },
+      {
+        "name": "Cek Koordinat RDTR Sebelum Sewa",
+        "startOffset": 16,
+        "endOffset": 24
+      }
+    ],
+    "transcript": [
+      "Vila berdiri di zona kuning permukiman, tapi pemiliknya ingin buka sewa harian di platform wisata?",
+      "Sewa akomodasi harian komersial membutuhkan zonasi pariwisata merah muda, KKPR, PBG, dan SLF yang sesuai.",
+      "Pastikan warna zonasi RDTR lahan sebelum menandatangani perjanjian sewa di Bali. Cek di balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-08",
+    "slug": "b2b-brokers-zoning-before-deposit",
+    "deskRef": "property-cosell-08",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · BROKERS",
+    "title": "For Brokers: Zoning Check Pre-Deposit",
+    "headline": "Protect buyer confidence before closing stalls.",
+    "description": "Independent Bali RDTR zoning and BPN due diligence protects brokerage closings and prevents notary collapses after deposit transfer.",
+    "actionCue": "Attach your partner code and send a pre-deposit RDTR plot eligibility check to international villa buyers.",
+    "durationSec": 16,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Check Plot Eligibility",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the For Brokers: Zoning Check Pre-Deposit briefing and want to run an independent plot check.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Bali RDTR Spatial Zoning Map",
+      "PP 24/1997 (BPN Title Check)"
+    ],
+    "chapters": [
+      {
+        "name": "Send Independent Zoning Check Pre-Deposit",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Prevent Last-Minute Notary Collapses",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Selling Bali villas to international buyers? Send them an independent zoning check before any deposit.",
+      "Transparent due diligence protects your brokerage reputation and prevents last-minute notary collapses. Partner at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-09",
+    "slug": "b2b-developers-pbg-slf-55204",
+    "deskRef": "property-cosell-09",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · DEVELOPERS",
+    "title": "Developers: Align PBG, SLF & 55204",
+    "headline": "Prove Pink zoning, KKPR, and PBG at launch.",
+    "description": "Equip off-plan Bali residential developments with verified Pink zoning, KKPR, PBG, SLF, and commercial 55204 compliance documentation upfront.",
+    "actionCue": "Verify project zoning, KKPR, PBG, and eligible KBLI 55204 structure before opening off-plan reservations.",
+    "durationSec": 16,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Check Plot Eligibility",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Developers PBG, SLF & KBLI 55204 briefing and want to align our project compliance pack.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "PP 16/2021 (PBG & SLF)",
+      "Peraturan BPS 7/2025 (KBLI 55204)"
+    ],
+    "chapters": [
+      {
+        "name": "Pre-Sale Demand For Zoning & PBG Proof",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Compliance Dossier For Sales Teams",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Launching off-plan Bali residences? Sophisticated investors now demand verified Pink zoning, KKPR, and PBG upfront.",
+      "Equip your sales team with a verified compliance dossier before launch day. Connect at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-10",
+    "slug": "b2b-architects-kkpr-setbacks",
+    "deskRef": "property-cosell-10",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · ARCHITECTS",
+    "title": "Architects: Verify KKPR & Setbacks First",
+    "headline": "Lock KDB, KLB, height, and setbacks pre-design.",
+    "description": "Confirm RDTR coverage ratios, height ceilings, cliff and coastal setbacks, and OSS KKPR parameters before drafting architectural masterplans.",
+    "actionCue": "Run an exact coordinate KKPR and setback check prior to schematic design so PBG submissions clear cleanly.",
+    "durationSec": 16,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Check Plot Eligibility",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Architects KKPR & Setbacks briefing and want to check KDB, KLB, and height limits for a site.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "PP 28/2025 (OSS KKPR)",
+      "Bali RDTR KDB / KLB & Sempadan Rules"
+    ],
+    "chapters": [
+      {
+        "name": "Confirm RDTR Coverage & Setbacks Pre-Design",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Align OSS KKPR For Smooth PBG Approval",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Architects and contractors: confirm exact RDTR coverage, height limits, and setbacks before drawing masterplans.",
+      "Early OSS KKPR alignment keeps PBG approvals smooth and client budgets intact. Partner at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-11",
+    "slug": "b2b-hotels-fb-slhs-alcohol",
+    "deskRef": "kbli-cosell-11",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · F&B & HOTELS",
+    "title": "Boutique Hotels: 56101, SLHS & Alcohol",
+    "headline": "Separate room, kitchen hygiene, and bar permits.",
+    "description": "Coordinating accommodation, 56101 restaurant KBLI, Permenkes 11/2025 SLHS hygiene certificates, and alcohol SKPL/NPPBKC for Bali venues.",
+    "actionCue": "Audit every dining and bar outlet KBLI, SLHS hygiene test, and alcohol license before peak-season inspections.",
+    "durationSec": 16,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Browse KBLI 2025 Navigator",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Boutique Hotels 56101, SLHS & Alcohol briefing and want to review hospitality outlet permits.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Permenkes 11/2025 (SLHS Hygiene)",
+      "KBLI 2025 56101 & 56301 + NPPBKC"
+    ],
+    "chapters": [
+      {
+        "name": "Separate Hospitality, Dining & Bar Permits",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Peak-Season Inspection Readiness",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Managing a Bali boutique hotel or beach club? Separate hospitality, restaurant, hygiene, and alcohol permits cleanly.",
+      "Keep every dining outlet inspection-ready before peak season arrives. Coordinate licensing at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-12",
+    "slug": "b2b-relocation-entry-visa-match",
+    "deskRef": "visa-cosell-12",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · RELOCATION",
+    "title": "Relocation: Match Family Entry Visas",
+    "headline": "Prevent avoidable visa runs after client arrival.",
+    "description": "Relocation partner briefing on selecting onshore-convertible entry tracks versus D12 scouting permits and aligning family KITAS/SKTT dates.",
+    "actionCue": "Verify each relocating family member entry track and SKTT timeline before booking flights to Bali.",
+    "durationSec": 16,
+    "funnel": "visa",
+    "serviceHref": "/visa/clock",
+    "serviceLabel": "Check Visa Stay & Paths",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Relocation Entry Visa Match briefing and want to align family KITAS and entry tracks.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Permenkumham 22/2023 jo. 11/2024",
+      "evisa.imigrasi.go.id"
+    ],
+    "chapters": [
+      {
+        "name": "Wrong Entry Visa Forces Offshore Flights",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Unified Kerobokan Immigration & SKTT Desk",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Relocation advisors: choosing the wrong entry visa forces clients onto avoidable offshore flights weeks later.",
+      "Give relocating families a single Kerobokan immigration and SKTT timeline from day one at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-13",
+    "slug": "b2b-villa-managers-pbjt-tax",
+    "deskRef": "tax-cosell-13",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · VILLA MANAGERS",
+    "title": "Villa Managers: PBJT 10% & Owner Tax",
+    "headline": "Separate regional PBJT from owner withholding.",
+    "description": "Villa management briefing distinguishing 10% regional PBJT hospitality tax from landlord rental withholding under PP 34/2017 and PPh 26.",
+    "actionCue": "Separate guest PBJT collections from landlord PPh Final or PPh 26 withholding in monthly owner statements.",
+    "durationSec": 16,
+    "funnel": "tax",
+    "serviceHref": "/taxes/gap",
+    "serviceLabel": "Check Villa Tax Compliance",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Villa Managers PBJT 10% & Owner Tax briefing and want to align our owner statements.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "UU 1/2022 HKPD (PBJT <= 10%)",
+      "PP 34/2017 & UU PPh Pasal 26"
+    ],
+    "chapters": [
+      {
+        "name": "Separate PBJT Guest Tax From Owner Tax",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Clean Monthly Owner Tax Statements",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Managing short-stay Bali villas for overseas owners? Separate ten percent PBJT guest tax from owner withholding.",
+      "Clean tax statements keep foreign owners loyal and regency audits effortless. Partner with us at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-14",
+    "slug": "b2b-family-offices-pma-hgb",
+    "deskRef": "property-cosell-14",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · FAMILY OFFICES",
+    "title": "Family Offices: PT PMA Corporate HGB",
+    "headline": "Bankable corporate title with Permen BKPM 5/2025.",
+    "description": "Cross-border structuring for family offices entering Bali real estate via registered PT PMA HGB, Permen BKPM 5/2025 capital, and treaty tax modeling.",
+    "actionCue": "Reject informal nominees and pair Permen BKPM 5/2025 corporate HGB setup with cross-border treaty modeling.",
+    "durationSec": 16,
+    "funnel": "property",
+    "serviceHref": "/property/eligibility",
+    "serviceLabel": "Check Plot Eligibility",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Family Offices PT PMA HGB briefing and want to structure institutional Bali holdings cleanly.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Permen Investasi/BKPM 5/2025 Pasal 26",
+      "PP 18/2021 & Perda Bali 4/2026"
+    ],
+    "chapters": [
+      {
+        "name": "Reject Nominees, Structure Corporate HGB",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "BKPM 5/2025 Setup & Treaty Modeling",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Advising private wealth entering Indonesia? Reject informal nominee deeds and structure registered corporate HGB cleanly.",
+      "Combine BKPM 5/2025 corporate setup with verified treaty tax modeling through Kerobokan at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-15",
+    "slug": "b2b-retreats-wellness-visas",
+    "deskRef": "visa-cosell-15",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · RETREATS",
+    "title": "Retreat Hosts: Legal Instructor Visas",
+    "headline": "Paid retreat instructors need sponsored permits.",
+    "description": "Bali wellness retreat partner guide covering sponsored E23 work permits or valid speaker visas for visiting instructors and compliant venue permits.",
+    "actionCue": "Confirm venue permits and sponsored instructor visas before opening Bali retreat ticket sales.",
+    "durationSec": 16,
+    "funnel": "visa",
+    "serviceHref": "/visa/clock",
+    "serviceLabel": "Check Retreat Visa Rules",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Retreat Hosts Legal Instructor Visas briefing and want to verify retreat visa compliance.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Permenkumham 22/2023 (E23 & C10)",
+      "evisa.imigrasi.go.id"
+    ],
+    "chapters": [
+      {
+        "name": "Visiting Paid Instructors Need Work Permits",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Verify Venue & Instructor Visas Before Sale",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Hosting Bali wellness retreats? Visiting paid instructors require sponsored E23 work permits, never tourist entry.",
+      "Verify venue permits and visiting instructor visas before selling tickets. Plan clean retreats at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-16",
+    "slug": "b2b-coworking-e33g-desk",
+    "deskRef": "visa-cosell-16",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · CO-WORKING",
+    "title": "Co-Working Hubs: E33G Member Desk",
+    "headline": "Move remote members off repeated tourist runs.",
+    "description": "Co-working and tech community partner program offering 1-year E33G Remote Worker KITAS processing for overseas-employed remote members in Bali.",
+    "actionCue": "Point co-working members working for foreign employers toward the 1-year E33G Remote Worker KITAS.",
+    "durationSec": 16,
+    "funnel": "visa",
+    "serviceHref": "/visa/clock",
+    "serviceLabel": "Check E33G Stay Eligibility",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Co-Working Hubs E33G Member Desk briefing and want to partner on member residency.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "Permenkumham 22/2023 (E33G Remote Worker)",
+      "evisa.imigrasi.go.id"
+    ],
+    "chapters": [
+      {
+        "name": "Stop Tiring Member Tourist Visa Runs",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "One-Year E33G Remote Worker Desk",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Running a Bali coworking hub or tech community? Help remote members switch off tiring tourist runs.",
+      "Our Kerobokan desk processes E33G Remote Worker KITAS cleanly for your entire member base. Visit balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-17",
+    "slug": "b2b-franchisors-trademark-bpom",
+    "deskRef": "kbli-cosell-17",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · F&B BRANDS",
+    "title": "F&B Brands: DJKI Trademark & BPOM",
+    "headline": "Lock IP, KBLI, zoning, SLHS, and BPOM together.",
+    "description": "International hospitality and retail brand entry in Bali: secure DJKI trademark filing, open KBLI codes, Pink/commercial zoning, SLHS, and BPOM.",
+    "actionCue": "File your DJKI trademark and align Bali KBLI, zoning, SLHS, and BPOM permits before announcing locations.",
+    "durationSec": 16,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Browse KBLI 2025 Navigator",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the F&B Brands Trademark, KBLI & BPOM briefing and want to plan our Bali market launch.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "UU 20/2016 (Merek / DJKI)",
+      "Permenkes 11/2025 & Peraturan BPOM"
+    ],
+    "chapters": [
+      {
+        "name": "Lock DJKI Trademark Before Launch",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Align KBLI, Zoning, SLHS & BPOM",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "Bringing an international hospitality or retail brand to Bali? Lock your DJKI trademark before announcing locations.",
+      "Align open Bali KBLIs, commercial zoning, SLHS, and BPOM imports under one desk at balizero.com."
+    ]
+  },
+  {
+    "code": "B2B-18",
+    "slug": "b2b-notaries-post-deed-handoff",
+    "deskRef": "kbli-cosell-18",
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "tag": "B2B CO-SELL · NOTARIES & LEGAL",
+    "title": "Notaries: Post-Deed OSS, Coretax & LKPM",
+    "headline": "Keep new PT PMA clients compliant post-deed.",
+    "description": "Notary and legal partner handoff for OSS RBA activation, PMK 81/2024 Coretax filings, and quarterly Permen BKPM 5/2025 LKPM reporting.",
+    "actionCue": "Connect newly incorporated PT PMA clients to post-deed OSS, Coretax, LKPM, and immigration compliance.",
+    "durationSec": 16,
+    "funnel": "kbli",
+    "serviceHref": "/kbli",
+    "serviceLabel": "Browse KBLI 2025 Navigator",
+    "secondaryHref": "/partner-program",
+    "secondaryLabel": "B2B Partner Co-Sell Program",
+    "whatsappGreeting": "Hi Bali Zero, I watched the Notaries Post-Deed Compliance briefing and want to coordinate post-deed client handoffs.",
+    "videoPath": "",
+    "posterPath": "/static/og-image.jpg",
+    "captionsPath": "",
+    "citations": [
+      "PMK 81/2024 (Coretax DJP)",
+      "Permen Investasi/BKPM 5/2025 (LKPM)"
+    ],
+    "chapters": [
+      {
+        "name": "Post-Deed OSS, Coretax & LKPM Needs",
+        "startOffset": 0,
+        "endOffset": 8
+      },
+      {
+        "name": "Partner Handoff For Year-Round Standing",
+        "startOffset": 8,
+        "endOffset": 16
+      }
+    ],
+    "transcript": [
+      "After executing a clean PT PMA deed, foreign clients still need OSS, Coretax, and quarterly LKPM.",
+      "Partner with our Kerobokan compliance team so your clients stay in spotless standing year after year."
     ]
   }
 ]

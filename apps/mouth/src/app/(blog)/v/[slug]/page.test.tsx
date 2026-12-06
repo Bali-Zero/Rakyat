@@ -50,10 +50,31 @@ const EXPECTED_SLUGS = [
   "slhs-alkohol-restoran-bar-id",
   "kitas-investor-e28a-vs-kerja-e23-id",
   "leasehold-cek-sertifikat-zonasi-id",
+  "ck-lkpm-nihil-tetap-wajib-id",
+  "ck-kbli-55203-56303-pma-id",
+  "ck-batas-spt-op-vs-badan-id",
+  "ck-bahaya-nominee-hak-milik-id",
+  "ck-wajib-epo-erp-kitas-id",
+  "ck-pajak-sewa-10-vs-20-id",
+  "ck-bridging-visa-h3-id",
+  "ck-bpjs-karyawan-pt-pma-id",
+  "ck-hotel-bintang-6000m2-bali-id",
+  "ck-zonasi-kuning-vs-pink-id",
+  "b2b-brokers-zoning-before-deposit",
+  "b2b-developers-pbg-slf-55204",
+  "b2b-architects-kkpr-setbacks",
+  "b2b-hotels-fb-slhs-alcohol",
+  "b2b-relocation-entry-visa-match",
+  "b2b-villa-managers-pbjt-tax",
+  "b2b-family-offices-pma-hgb",
+  "b2b-retreats-wellness-visas",
+  "b2b-coworking-e33g-desk",
+  "b2b-franchisors-trademark-bpom",
+  "b2b-notaries-post-deed-handoff",
 ];
 
 describe("Video briefings manifest and /v/[slug] metadata", () => {
-  it("exposes all 20 canonical slugs (6 Wave 0 + 4 Pilot + 10 Lotto 1) in generateStaticParams", () => {
+  it("exposes all 41 canonical slugs (Wave 0, Pilot, Lotto 1, Lotto 3 ID, Lotto 5 B2B) in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
     for (const slug of EXPECTED_SLUGS) {
@@ -130,7 +151,21 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     ]) {
       expect(raw).not.toContain(forbidden);
     }
-    expect(getAllVideoShorts()).toHaveLength(20);
+    expect(getAllVideoShorts()).toHaveLength(41);
+
+    const wiredB2b = getVideoShortBySlug(
+      "b2b-hgb-via-pma-vs-leasehold",
+      "https://storage.googleapis.com/balizero-public-media",
+    )!;
+    expect(wiredB2b.videoUrl).toBe(
+      "https://storage.googleapis.com/balizero-public-media/shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold_Web_9x16_1080p.mp4",
+    );
+    expect(wiredB2b.posterUrl).toBe(
+      "https://storage.googleapis.com/balizero-public-media/shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold_poster.webp",
+    );
+    expect(wiredB2b.captionsUrl).toBe(
+      "https://storage.googleapis.com/balizero-public-media/shorts/lotto1/B2B-03_b2b-hgb-via-pma-vs-leasehold.vtt",
+    );
   });
 });
 
