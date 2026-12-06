@@ -429,6 +429,9 @@ describe("client upload alerts", () => {
     expect(sections).toHaveLength(2);
     expect(sections[0]).toHaveAccessibleName("Papers from clients");
     expect(sections[1]).toHaveAccessibleName("Proposed by Kita");
+    expect(sections[1]).toHaveTextContent(
+      "Papers proposed from another practice of the case or from intake. Use or decline each one on its practice.",
+    );
     expect(
       within(sections[0]).getByRole("link", { name: /Zz Alpha/ }),
     ).toBeInTheDocument();
