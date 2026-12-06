@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -711,3 +712,61 @@ async def test_apply_shortcut_trash_failure_leaves_the_root_and_a_rerun_converge
     d.fail_trash = set()
     code, _ = await go(d, trash_tree=True, apply=True)
     assert code == 0 and d.items[RET]["trashed"] and d.items["scSub"]["trashed"]
+
+
+@pytest.mark.asyncio
+async def test_folder_form_refuses_the_retired_root_even_when_it_sits_under_the_hr_root():
+    d = world()
+    d.items[RET]["parents"] = [HR]  # the production layout: the retired tree under the HR root
+    d.add("retSub", RET, "01 Dokumen Pribadi", folder=True)
+    for apply in (False, True):
+        code, lines = await go(d, moves=[("fPaper", f"folder:{RET}", "personal")], apply=apply)
+        assert code == 1 and d.writes == []
+        assert f"problem: move fPaper: person folder {RET} is inside the retired tree" in lines
+
+
+@pytest.mark.asyncio
+async def test_folder_form_refuses_a_folder_nested_in_a_tagged_person_folder():
+    d = world()
+    d.add("nest", "pf1", "Nested", folder=True)  # inside member A's tagged person folder
+    d.add("nest-01", "nest", "01 Dokumen Pribadi", folder=True)
+    for apply in (False, True):
+        code, lines = await go(d, moves=[("fPaper", "folder:nest", "personal")], apply=apply)
+        assert code == 1 and d.writes == []
+        assert "problem: move fPaper: person folder nest is inside a tagged person folder" in lines
+
+
+def _svc(pages):
+    from backend.services.integrations.service_account_drive_service import (
+        ServiceAccountDriveService,
+    )
+
+    svc = ServiceAccountDriveService.__new__(ServiceAccountDriveService)
+    svc.service = MagicMock()
+    lister = svc.service.files.return_value.list
+    lister.return_value.execute.side_effect = list(pages)
+    return svc, lister
+
+
+@pytest.mark.asyncio
+async def test_find_shortcuts_to_asks_the_live_shortcuts_of_that_target_and_follows_pages():
+    pages = [{"files": [{"id": "s1"}], "nextPageToken": "t1"}, {"files": [{"id": "s2"}]}]
+    svc, lister = _svc(pages)
+    found = await svc.find_shortcuts_to("tar'get", strict=True)
+    assert [f["id"] for f in found] == ["s1", "s2"]
+    first, second = (c.kwargs for c in lister.call_args_list)
+    assert first["q"] == "shortcutDetails.targetId = 'tar\\'get' and trashed = false"
+    assert first["fields"] == "nextPageToken, files(id, name, parents, shortcutDetails(targetId))"
+    assert first["supportsAllDrives"] is True and first["includeItemsFromAllDrives"] is True
+    assert first["pageSize"] == 100 and "pageToken" not in first
+    assert second["pageToken"] == "t1"
+
+
+@pytest.mark.asyncio
+async def test_find_shortcuts_to_strict_refuses_a_part_and_loose_returns_it():
+    pages = [{"files": [{"id": f"s{i}"}], "nextPageToken": f"t{i}"} for i in range(20)]
+    svc, _ = _svc(pages)
+    with pytest.raises(RuntimeError):
+        await svc.find_shortcuts_to("x", strict=True)
+    svc, _ = _svc(pages)
+    assert len(await svc.find_shortcuts_to("x")) == 20

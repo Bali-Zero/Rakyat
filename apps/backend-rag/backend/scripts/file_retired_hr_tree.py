@@ -1,8 +1,8 @@
 """File the retired HR tree into the person folders (STAFF_CARD.md C13).
 
     PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/file_retired_hr_tree.py --retired FOLDER_ID \
-        [--move FILE=MEMBER:personal|other ...] [--move FILE=folder:PERSON_FOLDER:personal|other ...] \
-        [--trash FILE ...] [--trash-tree] [--apply]
+        [--move FILE=MEMBER:personal|other ...] \
+        [--move FILE=folder:PERSON_FOLDER:personal|other ...] [--trash FILE ...] [--trash-tree] [--apply]
 
 The old tree "DOKUMEN KARYAWAN" is retired: the HR document door files into ONE folder per person,
 the one tagged `nz_hr_member`. What is still in the old tree is listed (check mode, the default)
@@ -19,12 +19,14 @@ lock; a second run is busy), moves with one files.update addParents/removeParent
 nothing is copied) under the door's member advisory lock after re-reading the folder tag and the
 file's parent, and trashes (recoverable, never a delete). A person with no member (a former
 employee) is named by folder: `folder:PERSON_FOLDER` is a live, UNTAGGED folder (a tagged one is
-refused: name its member) whose ancestry reaches the HR root, outside the retired tree, with the
-same subfolder rule; it moves under no member lock, after the same re-reads. --trash-tree then re-walks and trashes the
-retired ROOT only when no live non-folder file is left at any depth. Drive shortcuts OUTSIDE the
-tree that point at a folder INSIDE it would dangle: --trash-tree lists them in check mode and, in
---apply, trashes them (looked up again after the re-walk) before the root; a failure there leaves
-the root alone and a rerun converges.
+refused: name its member) whose single-parent ancestry reaches the HR root with no tagged person
+folder on the way, outside the retired tree, with the same subfolder rule; it moves under no member
+lock, after the same re-reads. --trash-tree then re-walks and trashes the retired ROOT only when no
+live non-folder file is left at any depth. Drive shortcuts OUTSIDE the tree that point at the root
+or at a folder INSIDE it would dangle: --trash-tree lists them in check mode and, in --apply,
+trashes them (looked up again after the re-walk) before the root; a failure there leaves the root
+alone, and a rerun converges once its cause is gone (a shortcut Drive will not let this identity
+trash is removed by hand).
 
 Output: stdout only; nothing goes through the logger. Exit 0, or 1 on any problem, a failed write or
 a refused --trash-tree.
@@ -155,9 +157,11 @@ async def _person_folder(
         if parent == root or parent in items:
             return None, "is inside the retired tree"
         try:
-            cur = await drive.get_file_metadata(parent)
+            cur = await drive.get_file_metadata(parent, app_properties=True)
         except Exception:
             return None, "ancestry could not be read"
+        if hd.MEMBER_PROP in (cur.get("appProperties") or {}):
+            return None, "is inside a tagged person folder"
     return None, "is not under the HR root"
 
 
@@ -469,7 +473,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         fid, sep, rest = value.partition("=")
         member, sep2, section = rest.rpartition(":")
         if not sep or not sep2 or not member or not _DRIVE_ID.fullmatch(fid):
-            parser.error("--move takes FILE=MEMBER:SECTION")
+            parser.error("--move takes FILE=MEMBER:SECTION or FILE=folder:PERSON_FOLDER:SECTION")
         if member.startswith(FOLDER_FORM) and not _DRIVE_ID.fullmatch(member[len(FOLDER_FORM) :]):
             parser.error("--move folder: takes a Drive id")
         moves.append((fid, member, section))
