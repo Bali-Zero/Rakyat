@@ -60,6 +60,8 @@ const parseRupiah = (raw: string): number | null => {
 };
 const inputCls =
   "w-full rounded-md border border-[var(--bz-border)] bg-transparent px-2 py-1.5 text-sm";
+const PHONE_BUTTON_CLASSES =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center";
 
 export function JustifyDialog({
   item,
@@ -149,12 +151,12 @@ export function JustifyDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
     >
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-6 shadow-xl">
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between max-sm:gap-2">
           <h3 className="text-lg font-semibold">Justify this payment</h3>
           <button
             onClick={onClose}
             disabled={busy}
-            className="text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] disabled:opacity-50"
+            className={`text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] disabled:opacity-50 ${PHONE_BUTTON_CLASSES}`}
             aria-label="Close"
           >
             <X className="h-5 w-5" />
@@ -290,7 +292,7 @@ export function JustifyDialog({
                   <button
                     type="button"
                     aria-label={`Remove line ${idx + 1}`}
-                    className="text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
+                    className={`text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] ${PHONE_BUTTON_CLASSES}`}
                     onClick={() =>
                       setLines((ls) => ls.filter((x) => x.key !== l.key))
                     }
@@ -310,6 +312,7 @@ export function JustifyDialog({
               <Button
                 variant="outline"
                 size="sm"
+                className={PHONE_BUTTON_CLASSES}
                 onClick={() =>
                   setLines((ls) => [
                     ...ls,
@@ -354,10 +357,19 @@ export function JustifyDialog({
         </p>
 
         <div className="mt-6 flex justify-end gap-2">
-          <Button variant="outline" onClick={onClose} disabled={busy}>
+          <Button
+            variant="outline"
+            className={PHONE_BUTTON_CLASSES}
+            onClick={onClose}
+            disabled={busy}
+          >
             Cancel
           </Button>
-          <Button onClick={save} disabled={busy || problem !== null}>
+          <Button
+            className={PHONE_BUTTON_CLASSES}
+            onClick={save}
+            disabled={busy || problem !== null}
+          >
             {busy ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (

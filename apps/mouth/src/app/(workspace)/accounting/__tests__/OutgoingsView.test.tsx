@@ -605,6 +605,44 @@ describe("OutgoingsView", () => {
   });
 
   it.each([
+    ["Close", false],
+    ["Add a line", false],
+    ["Cancel", false],
+    ["Save", false],
+    ["Remove line 1", true],
+  ] as const)(
+    "makes the Justify %s button a 44 px phone tap target",
+    async (name, needsLine) => {
+      api.getOutgoings.mockResolvedValue(CASH);
+      render(<OutgoingsView />);
+      await screen.findByTestId("outgoing-9");
+      fireEvent.click(screen.getByTestId("justify-9"));
+      if (needsLine) addLine();
+
+      expectPhoneTapTarget(
+        within(dialog()).getByRole("button", { name }),
+      );
+    },
+  );
+
+  it("keeps neighboring Justify controls at least 8 px apart on a phone", async () => {
+    api.getOutgoings.mockResolvedValue(CASH);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-9");
+    fireEvent.click(screen.getByTestId("justify-9"));
+    addLine();
+
+    const close = within(dialog()).getByRole("button", { name: "Close" });
+    const remove = within(dialog()).getByRole("button", {
+      name: "Remove line 1",
+    });
+    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
+    expect(close.parentElement).toHaveClass("max-sm:gap-2");
+    expect(remove.parentElement).toHaveClass("gap-2");
+    expect(cancel.parentElement).toHaveClass("gap-2");
+  });
+
+  it.each([
     ["2026-11-30", "Mon 30 Nov 2026"],
     ["not-a-date", "not-a-date"],
   ])("shows the bank date %s as %s in the Justify dialog", async (txnDate, expected) => {
@@ -1053,6 +1091,45 @@ describe("OutgoingsView", () => {
       await screen.findByTestId("outgoing-1");
       fireEvent.click(screen.getByTestId("justify-1"));
     };
+
+    it("makes every case search result a 44 px phone tap target", async () => {
+      await open();
+      practices.mockResolvedValue([
+        practice(45, "Contoh Klien", "Contoh Layanan"),
+      ]);
+      type("Case", "Contoh");
+      const list = await within(dialog()).findByRole("list", {
+        name: "Case: cases found",
+      });
+      const result = within(list).getByRole("button", {
+        name: /Contoh Klien/,
+      });
+
+      expect(result).toHaveClass("max-sm:min-h-11", "max-sm:min-w-11");
+      expect(list).toHaveClass("max-sm:space-y-2", "max-sm:divide-y-0");
+    });
+
+    it("makes Change a bordered phone tap target without changing its desktop underline", async () => {
+      await open();
+      practices.mockResolvedValue([
+        practice(45, "Contoh Klien", "Contoh Layanan"),
+      ]);
+      await pickCase("Case", "Contoh", /Contoh Klien/);
+      const change = within(dialog()).getByRole("button", {
+        name: "Change Case",
+      });
+
+      expectPhoneTapTarget(change);
+      expect(change).toHaveClass(
+        "underline",
+        "max-sm:rounded",
+        "max-sm:border",
+        "max-sm:border-[var(--bz-border)]",
+        "max-sm:px-3",
+        "max-sm:text-sm",
+        "max-sm:no-underline",
+      );
+    });
 
     it("searches from two letters and says when nothing is found or the search fails", async () => {
       await open();
