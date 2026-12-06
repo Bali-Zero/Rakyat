@@ -1121,3 +1121,68 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
             assert retry_blocked.value.status_code == 409
             assert retry_blocked.value.detail == "email_delivery_uncertain_verify_sent_first"
             assert zoho_ambig.send_email.await_count == 1
+
+        # --- Probe 5: Fenced failure handlers return 409 when claim was superseded ---
+        for mode in ("preflight_error", "preflight_disconnected", "send_error"):
+            em_fenced = await mod.create_client_draft(
+                payload=mod.ClientDraftCreate(
+                    channel="email",
+                    subject=f"Fenced failure {mode}",
+                    body="Race test",
+                    created_by="naga-ops-worker",
+                ),
+                client_id=101,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+            zoho_fenced = MagicMock()
+            zoho_fenced.oauth_service = MagicMock()
+
+            async def _supersede_claim_in_flight(target_id: int = em_fenced.id) -> None:
+                db.drafts[target_id]["status"] = "dismissed"
+                db.drafts[target_id]["attempt_token"] = None
+
+            if mode == "preflight_error":
+
+                async def _preflight_boom(_uid: str) -> dict[str, Any]:
+                    await _supersede_claim_in_flight()
+                    raise RuntimeError("oauth_store_unavailable")
+
+                zoho_fenced.oauth_service.get_connection_status = _preflight_boom
+                zoho_fenced.send_email = AsyncMock(return_value={"message_id": "unused"})
+            elif mode == "preflight_disconnected":
+
+                async def _preflight_disc(_uid: str) -> dict[str, Any]:
+                    await _supersede_claim_in_flight()
+                    return {"connected": False}
+
+                zoho_fenced.oauth_service.get_connection_status = _preflight_disc
+                zoho_fenced.send_email = AsyncMock(return_value={"message_id": "unused"})
+            else:
+                zoho_fenced.oauth_service.get_connection_status = AsyncMock(
+                    return_value={"connected": True, "email": _addr("advisor.visa")}
+                )
+
+                async def _send_boom(**_kwargs: Any) -> dict[str, Any]:
+                    await _supersede_claim_in_flight()
+                    raise TimeoutError("zoho_timeout_after_superseded")
+
+                zoho_fenced.send_email = _send_boom
+
+            with (
+                patch(
+                    "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+                    return_value=zoho_fenced,
+                ),
+                pytest.raises(mod.HTTPException) as fenced_fail_exc,
+            ):
+                await mod.approve_and_send_client_draft(
+                    payload=mod.ClientDraftApproveSendRequest(),
+                    client_id=101,
+                    draft_id=em_fenced.id,
+                    db_pool=pool,
+                    current_user=human_jwt,
+                )
+            assert fenced_fail_exc.value.status_code == 409, f"Expected 409 for {mode}"
+            assert fenced_fail_exc.value.detail == "draft_claim_superseded_verify_zoho_sent"
+            assert db.drafts[em_fenced.id]["status"] == "dismissed"

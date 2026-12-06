@@ -1457,7 +1457,7 @@ async def approve_and_send_client_draft(
                     try:
                         conn_status = await get_conn_status(human_user_id)
                     except Exception as pre_exc:
-                        await _update_draft_state_fresh(
+                        updated = await _update_draft_state_fresh(
                             db_pool,
                             draft_id=draft_id,
                             client_id=client_id,
@@ -1465,12 +1465,22 @@ async def approve_and_send_client_draft(
                             status="send_failed",
                             send_error=f"zoho_preflight_failed:{type(pre_exc).__name__}"[:120],
                         )
+                        if updated is None:
+                            logger.warning(
+                                "Fenced email preflight failure client_id=%s draft_id=%s",
+                                client_id,
+                                draft_id,
+                            )
+                            raise HTTPException(
+                                status_code=409,
+                                detail="draft_claim_superseded_verify_zoho_sent",
+                            ) from None
                         raise HTTPException(
                             status_code=502,
                             detail="Failed to verify Zoho Mail connection before dispatch; draft marked send_failed",
                         ) from None
                     if not isinstance(conn_status, dict) or not conn_status.get("connected"):
-                        await _update_draft_state_fresh(
+                        updated = await _update_draft_state_fresh(
                             db_pool,
                             draft_id=draft_id,
                             client_id=client_id,
@@ -1478,6 +1488,16 @@ async def approve_and_send_client_draft(
                             status="send_failed",
                             send_error="zoho_mail_not_connected",
                         )
+                        if updated is None:
+                            logger.warning(
+                                "Fenced email disconnected preflight client_id=%s draft_id=%s",
+                                client_id,
+                                draft_id,
+                            )
+                            raise HTTPException(
+                                status_code=409,
+                                detail="draft_claim_superseded_verify_zoho_sent",
+                            )
                         raise HTTPException(
                             status_code=400,
                             detail="Zoho Mail is not connected for this staff account",
@@ -1503,7 +1523,7 @@ async def approve_and_send_client_draft(
                     delivery_completed = True
                 except Exception as exc:
                     err_code = f"email_delivery_uncertain:{type(exc).__name__}"[:120]
-                    await _update_draft_state_fresh(
+                    updated = await _update_draft_state_fresh(
                         db_pool,
                         draft_id=draft_id,
                         client_id=client_id,
@@ -1511,6 +1531,17 @@ async def approve_and_send_client_draft(
                         status="needs_reconciliation",
                         send_error=err_code,
                     )
+                    if updated is None:
+                        logger.warning(
+                            "Fenced email send failure client_id=%s draft_id=%s error_type=%s",
+                            client_id,
+                            draft_id,
+                            type(exc).__name__,
+                        )
+                        raise HTTPException(
+                            status_code=409,
+                            detail="draft_claim_superseded_verify_zoho_sent",
+                        ) from None
                     logger.warning(
                         "Ambiguous email draft send outcome client_id=%s draft_id=%s error_type=%s; "
                         "marked needs_reconciliation",
