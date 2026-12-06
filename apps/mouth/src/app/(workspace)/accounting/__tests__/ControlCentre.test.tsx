@@ -733,7 +733,7 @@ describe("Accounting control centre", () => {
     fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
     const primary = await screen.findByRole("button", {
-      name: "Confirm payment",
+      name: /^Confirm payment/,
     });
     expect(primary).toBeDisabled();
     fireEvent.click(
@@ -741,7 +741,7 @@ describe("Accounting control centre", () => {
     );
     fireEvent.click(screen.getByRole("radio", {name:/Part payment/}));
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeEnabled();
   });
 
@@ -776,7 +776,7 @@ describe("Accounting control centre", () => {
     );
     fireEvent.click(screen.getByRole("radio", {name:/Part payment/}));
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(

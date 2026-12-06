@@ -28,7 +28,7 @@ import {
 import {
   type DifferenceAnswer,
   OtherCompanyQuestion,
-  OldPaymentEmailQuestion,
+  PaymentEmailQuestion,
   PaymentDifference,
   PaymentNote,
   hasDifferenceLines,
@@ -613,7 +613,7 @@ export function OpenedTransfer({
   const [answeredEmailQuestion, setAnsweredEmailQuestion] = useState<
     string | null
   >(null);
-  const [sendOldPaymentEmails, setSendOldPaymentEmails] = useState(false);
+  const [sendPaymentEmails, setSendPaymentEmails] = useState(false);
   if (answeredKey !== stateKey) {
     setAnsweredKey(stateKey);
     setQuery("");
@@ -668,20 +668,21 @@ export function OpenedTransfer({
     !!review?.candidate.issuer_company_name &&
     approvedQuestion === companyQuestion;
   const companyPending = companyQuestion !== null && !approved;
-  const asksOldPaymentEmails =
-    review !== null &&
-    !review.pending &&
-    review.newStatus === "paid" &&
-    isOldPayment(item.txn_date);
+  // Every confirmation paid in full asks whether the 'payment received' emails go out, right above
+  // the button. Each answer starts as the page did before it asked: a recent payment sends them,
+  // an old one (more than 7 days) sends none.
+  const asksPaymentEmails =
+    review !== null && !review.pending && review.newStatus === "paid";
+  const oldPayment = isOldPayment(item.txn_date);
   const emailQuestionKey =
-    asksOldPaymentEmails && !formOpen
+    asksPaymentEmails && !formOpen
       ? `${stateKey}|${review.candidate.invoice_id}`
       : null;
   if (answeredEmailQuestion !== emailQuestionKey) {
     setAnsweredEmailQuestion(emailQuestionKey);
-    setSendOldPaymentEmails(false);
+    setSendPaymentEmails(!oldPayment);
   }
-  const historical = asksOldPaymentEmails && !sendOldPaymentEmails;
+  const historical = asksPaymentEmails && !sendPaymentEmails;
   const payment = useConfirmPayment(
     approved && !formOpen ? companyQuestion : null,
   );
@@ -705,6 +706,8 @@ export function OpenedTransfer({
   ]
     .filter(Boolean)
     .join(" · ");
+  // The button says whose invoice it marks paid: the client of the picked invoice.
+  const client = review?.candidate.client_name?.trim() ?? "";
   const primary = formOpen
     ? setAside
       ? `Set aside for ${setAsideLabel}`
@@ -713,7 +716,10 @@ export function OpenedTransfer({
       ? "Link payment"
       : review?.pending || companyPending
         ? "Choose one above"
-        : "Confirm payment";
+        : client
+          ? `Confirm payment for ${client}`
+          : "Confirm payment";
+  const longLabel = setAside || primary.startsWith("Confirm payment for ");
   const disabled =
     locked ||
     !ready ||
@@ -773,7 +779,7 @@ export function OpenedTransfer({
         <button
           type="button"
           className={
-            setAside
+            longLabel
               ? `${CC_PRIMARY} !h-auto min-h-11 max-w-full !whitespace-normal py-2`
               : CC_PRIMARY
           }
@@ -803,7 +809,7 @@ export function OpenedTransfer({
             <PaymentNote
               review={review}
               historical={historical}
-              showEmailNote={!asksOldPaymentEmails}
+              showEmailNote={!asksPaymentEmails}
             />
             {approved && " It is marked as paid on another company's account."}
           </>
@@ -813,14 +819,14 @@ export function OpenedTransfer({
   );
   // What the pick asks before Confirm sits right under the picked invoice, where her eyes already
   // are; only a pick that no list shows keeps it below the lists.
-  const asksOldEmails = !formOpen && review !== null && asksOldPaymentEmails;
+  const asksEmails = !formOpen && review !== null && asksPaymentEmails;
   const asks =
     !formOpen &&
     ((review !== null &&
       (hasDifferenceLines(review) || companyQuestion !== null)) ||
       verdict?.kind === "refused" ||
       fx !== null ||
-      asksOldEmails);
+      asksEmails);
   const pickId = activePick?.candidate.invoice_id;
   const listed = (rows?: MatchCandidate[]) =>
     !!rows?.some((row) => row.invoice_id === pickId);
@@ -876,14 +882,14 @@ export function OpenedTransfer({
           {rp(100_000)}). The invoice counts as paid.
         </p>
       )}
-      {asksOldEmails && review && (
-        <OldPaymentEmailQuestion
-          movementDate={item.txn_date}
+      {asksEmails && review && (
+        <PaymentEmailQuestion
+          movementDate={oldPayment ? item.txn_date : null}
           review={review}
-          sendEmails={sendOldPaymentEmails}
+          sendEmails={sendPaymentEmails}
           locked={locked}
           onChange={(send) => {
-            if (live()) setSendOldPaymentEmails(send);
+            if (live()) setSendPaymentEmails(send);
           }}
         />
       )}

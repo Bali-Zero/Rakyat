@@ -205,7 +205,7 @@ describe("OpenedTransfer", () => {
     );
     expect(screen.getByTestId("cc-opened")).not.toHaveTextContent("FX");
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeEnabled();
   });
 

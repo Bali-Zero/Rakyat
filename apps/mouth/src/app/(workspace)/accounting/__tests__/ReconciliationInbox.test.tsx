@@ -243,7 +243,7 @@ describe("consecutive transfer writes", () => {
       );
       renderInbox();
       const firstButton = await (action === "confirm" ? confirmButton() : linkButton());
-      const name = action === "confirm" ? "Confirm payment" : "Link payment";
+      const name = action === "confirm" ? /^Confirm payment/ : "Link payment";
       const write = action === "confirm" ? api.confirm : api.linkRecorded;
 
       vi.useFakeTimers();
@@ -347,7 +347,7 @@ describe("ported reconciliation contract", () => {
       expect(row(45)).toHaveAttribute("aria-current", "true");
       expect(row(1)).not.toHaveAttribute("aria-current");
       expect(opened()).toHaveTextContent("ROW GREEN 45");
-      expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled();
     } finally {
       vi.useRealTimers();
     }
@@ -1082,7 +1082,7 @@ describe("ported reconciliation contract", () => {
     renderInbox();
     await ready();
     fireEvent.click(await confirmButton());
-    const confirm = screen.getByRole("button", {name:"Confirm payment"});
+    const confirm = screen.getByRole("button", {name: /^Confirm payment/});
     expect(confirm).toBeDisabled(); fireEvent.click(confirm);
     expect(screen.getByRole("button",{name:"Not a client payment"})).toBeDisabled();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1113,7 +1113,7 @@ describe("ported reconciliation contract", () => {
     );
     fireEvent.click(openRadio);
     const confirmClick = renderedClick(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     );
     fireEvent.click(recordedRadio);
     const link = screen.getByRole("button", { name: "Link payment" });
@@ -1150,7 +1150,7 @@ describe("ported reconciliation contract", () => {
       screen.getByRole("button", { name: "Link payment" }),
     );
     fireEvent.click(openRadio);
-    const confirm = screen.getByRole("button", { name: "Confirm payment" });
+    const confirm = screen.getByRole("button", { name: /^Confirm payment/ });
     act(() => {
       confirm.click();
       recordedRadio.click();
@@ -1164,7 +1164,7 @@ describe("ported reconciliation contract", () => {
     const held = deferred<never>(); api.confirm.mockReturnValueOnce(held.promise);
     renderInbox(); await ready();
     await screen.findByRole("button",{name:"Choose a different invoice"});
-    const confirm = screen.getByRole("button", {name:"Confirm payment"});
+    const confirm = screen.getByRole("button", {name: /^Confirm payment/});
     const control = screen.getByRole("button",{name});
     act(() => { confirm.click(); control.click(); });
     expect(control).toBeDisabled(); expect(screen.queryByTestId("cc-ignore-form")).toBeNull();
@@ -1193,7 +1193,7 @@ describe("ported reconciliation contract", () => {
       await screen.findByRole("button", { name: /Import 3 transactions/i }),
     );
     const primary = screen.getByRole("button", {
-      name: action === "confirm" ? "Confirm payment" : "Link payment",
+      name: action === "confirm" ? /^Confirm payment/ : "Link payment",
     });
     const ignore = screen.getByRole("button", { name: "Not a client payment" });
     expect(primary).toBeDisabled();
@@ -1667,7 +1667,7 @@ describe("ported reconciliation contract", () => {
       "radio",
     );
     const staleConfirm = screen.getByRole("button", {
-      name: "Confirm payment",
+      name: /^Confirm payment/,
     });
     const staleClick = renderedClick(staleConfirm);
     act(() => {
@@ -1745,7 +1745,7 @@ describe("ported reconciliation contract", () => {
     await screen.findAllByText("ROW CONFIRM A");
     await within(opened()).findByText("INV-000000-00001", { exact: false });
     const staleClick = renderedClick(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     );
 
     fireEvent.click(row(102));
@@ -1881,7 +1881,7 @@ describe("ported reconciliation contract", () => {
     fireEvent.click(
       within(await screen.findByTestId("cc-cand-11")).getByRole("radio"),
     );
-    const primary = screen.getByRole("button", { name: "Confirm payment" });
+    const primary = screen.getByRole("button", { name: /^Confirm payment/ });
     expect(primary).toBeEnabled();
 
     fireEvent.change(screen.getByTestId("bank-statement-input"), {
@@ -2378,7 +2378,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(within(opened()).getByTestId("cc-ignore-form")).toBeInTheDocument();
     expect(within(opened()).getByTestId("cc-foot")).toBeInTheDocument();
     expect(
-      within(opened()).queryByRole("button", { name: "Confirm payment" }),
+      within(opened()).queryByRole("button", { name: /^Confirm payment/ }),
     ).toBeNull();
     expect(
       within(opened()).getByRole("button", { name: "Not sure, skip" }),
@@ -2392,7 +2392,7 @@ describe("the transfer acted on (TEST-SPEC T2, T3)", () => {
     expect(within(opened()).queryByTestId("cc-ignore-form")).toBeNull();
     expect(within(opened()).getByTestId("cc-foot")).toBeInTheDocument();
     expect(
-      within(opened()).getByRole("button", { name: "Confirm payment" }),
+      within(opened()).getByRole("button", { name: /^Confirm payment/ }),
     ).toBeInTheDocument();
     expect(
       within(opened()).getByRole("button", { name: "Not sure, skip" }),
@@ -2590,7 +2590,7 @@ describe("email question for old transfers", () => {
       }),
     ).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeInTheDocument();
     const note = screen.getByTestId("confirm-email-note");
     expect(note).toHaveTextContent(PART_PAYMENT_EMAIL_NOTE);
@@ -2604,7 +2604,7 @@ describe("email question for old transfers", () => {
     });
   });
 
-  it("a 2-day-old transfer asks nothing and sends no historical field", async () => {
+  it("a 2-day-old transfer asks the email question with Yes chosen and sends no historical field", async () => {
     api.getReconciliationInbox.mockResolvedValue([
       inboxItem({
         txn_id: 1,
@@ -2617,11 +2617,12 @@ describe("email question for old transfers", () => {
     const onConfirmed = renderInbox();
     expect(await screen.findByTestId("inbox-row-1")).toBeInTheDocument();
     await reviewInvoice();
+    const question = screen.getByRole("group", {
+      name: "Send the 'payment received' emails?",
+    });
     expect(
-      screen.queryByRole("group", {
-        name: /Send the 'payment received' emails/,
-      }),
-    ).toBeNull();
+      within(question).getByRole("radio", { name: "Yes, send them" }),
+    ).toBeChecked();
     expect(screen.getByTestId("confirm-email-note")).toHaveTextContent(
       CONFIRM_EMAIL_NOTE,
     );
@@ -2805,7 +2806,7 @@ describe("plain words before and after every action", () => {
     expect(
       screen.queryByRole("button", { name: "Choose a different invoice" }),
     ).toBeNull();
-    const primary = screen.queryByRole("button", { name: "Confirm payment" });
+    const primary = screen.queryByRole("button", { name: /^Confirm payment/ });
     expect(primary === null || (primary as HTMLButtonElement).disabled).toBe(true);
     expect(api.confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toHaveTextContent(CHANGED_SENTENCE);
@@ -2908,7 +2909,7 @@ describe("plain words before and after every action", () => {
     expect(
       await screen.findByText("Could not load the invoices for this transfer."),
     ).toBeInTheDocument();
-    const primary = screen.queryByRole("button", { name: "Confirm payment" });
+    const primary = screen.queryByRole("button", { name: /^Confirm payment/ });
     expect(primary === null || (primary as HTMLButtonElement).disabled).toBe(true);
     expect(api.confirm).toHaveBeenCalledTimes(1);
 
@@ -3354,7 +3355,7 @@ describe("manual invoice search", () => {
     type("");
     expect(screen.getByTestId("cc-cand-11")).toBeInTheDocument();
     expect(screen.queryByTestId("cc-cand-91")).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled();
   });
 
   it("keeps each company's search group in its own scroll box and names the other issuer", async () => {

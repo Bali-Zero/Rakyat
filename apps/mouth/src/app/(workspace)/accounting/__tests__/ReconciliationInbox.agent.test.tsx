@@ -209,7 +209,7 @@ describe("the agent's tab on the accounting page", () => {
       txn_id, transfer_amount_idr: 500000, candidates: [suggested], recorded_candidates: [],
     }));
     const { again } = renderInbox(SINCE_NOVEMBER);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-confirm");
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
     again(OCTOBER_PERIOD);
@@ -218,7 +218,7 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => {
       const radios = screen.getAllByRole("radio");
       for (const radio of radios) expect(radio).not.toBeChecked();
-      expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled();
     });
   });
 
@@ -244,7 +244,7 @@ describe("the agent's tab on the accounting page", () => {
       expect(fresh).toHaveTextContent("INV-000000-00012");
       expect(fresh).not.toHaveTextContent("INV-000000-00011");
     });
-    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled();
   });
 
   it("turns a suggested payment into a link when a reload finds its invoice already marked paid", async () => {
@@ -265,11 +265,11 @@ describe("the agent's tab on the accounting page", () => {
       .mockResolvedValueOnce({ txn_id: 1, transfer_amount_idr: 500000, candidates: [invoice], recorded_candidates: [] } as never)
       .mockResolvedValue({ txn_id: 1, transfer_amount_idr: 500000, candidates: [], recorded_candidates: [invoice] } as never);
     const { again } = renderInbox(SINCE_NOVEMBER);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled());
-    expect(screen.queryByRole("button", { name: "Confirm payment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Confirm payment/ })).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-link");
   });
 
@@ -288,7 +288,7 @@ describe("the agent's tab on the accounting page", () => {
     fireEvent.change(await screen.findByPlaceholderText(/^Search a client/), { target: { value: "zz" } });
     expect(await screen.findByText(/^No open invoice matches\./)).toBeVisible();
     again(OCTOBER_PERIOD);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     expect(screen.queryByText(/^No open invoice matches\./)).toBeNull();
     expect(screen.queryByPlaceholderText(/^Search a client/)).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveTextContent("INV-000000-00011");
@@ -311,7 +311,7 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled());
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.queryByRole("radio", { name: "Bank interest or other" })).toBeNull();
     expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
