@@ -12,7 +12,10 @@ from pydantic import ValidationError
 
 from backend.app.routers.crm_clients import (
     ClientInternalNoteAppend,
+    ClientUpdate,
+    _preserve_appended_note_lines,
     append_client_internal_note,
+    update_client,
 )
 
 MOD = "backend.app.routers.crm_clients"
@@ -42,9 +45,22 @@ class _FakeConn:
         self.in_tx = False
         self.held_locks: list[asyncio.Lock] = []
         self.sql_log: list[str] = []
+        self.activity_rows: list[tuple[Any, ...]] = []
 
     def transaction(self) -> _Tx:
         return _Tx(self)
+
+    async def fetchval(self, sql: str, *args: Any) -> Any:
+        self.sql_log.append(sql)
+        if "SELECT notes FROM clients" in sql and "FOR UPDATE" in sql:
+            assert self.in_tx, "FOR UPDATE must run inside a transaction"
+            cid = int(args[0])
+            lock = self.locks.setdefault(cid, asyncio.Lock())
+            await lock.acquire()
+            self.held_locks.append(lock)
+            rec = self.store.get(cid)
+            return rec.get("notes") if rec else None
+        return None
 
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         self.sql_log.append(sql)
@@ -58,10 +74,16 @@ class _FakeConn:
             if rec is None or rec.get("deleted_at") is not None:
                 return None
             return dict(rec)
+        if "UPDATE clients" in sql and "RETURNING *" in sql:
+            cid = int(args[-1])
+            self.store[cid]["notes"] = str(args[0])
+            return dict(self.store[cid])
         return None
 
     async def execute(self, sql: str, *args: Any) -> str:
         self.sql_log.append(sql)
+        if "INSERT INTO activity_log" in sql:
+            self.activity_rows.append(args)
         if "UPDATE clients" in sql:
             assert "last_interaction_date" not in sql
             cid = int(args[0])
@@ -98,11 +120,21 @@ def test_payload_validation() -> None:
         ClientInternalNoteAppend(line="No marker here", dedup_marker="[naga:dedup:visa:k1]")
     with pytest.raises(ValidationError):
         ClientInternalNoteAppend(line="Line1\nLine2 [naga:dedup:visa:k1]", dedup_marker="[naga:dedup:visa:k1]")
+    # P2 regression: whitespace-padded short marker MUST fail min_length=8 BEFORE trimming bypass
+    with pytest.raises(ValidationError):
+        ClientInternalNoteAppend(line="Some text x", dedup_marker=(" " * 7) + "x")
     ok = ClientInternalNoteAppend(
         line="[Naga -> VISA] Check docs [naga:dedup:visa:k1]",
         dedup_marker="[naga:dedup:visa:k1]",
     )
     assert ok.dedup_marker in ok.line
+    # Helper preserves marked lines dropped by a stale full-form PATCH
+    preserved = _preserve_appended_note_lines(
+        "Onboarding\n[Naga -> VISA] Check [naga:dedup:visa:k1]",
+        "Onboarding\nCalled client",
+    )
+    assert "Called client" in preserved
+    assert "[naga:dedup:visa:k1]" in preserved
 
 
 @pytest.mark.asyncio
@@ -155,6 +187,63 @@ async def test_atomic_append_idempotency_concurrency_and_no_last_interaction_bum
         r_retry = await append_client_internal_note(p1, client_id=101, db_pool=pool, current_user=ADMIN_USER)
         assert r_retry.appended is False and r_retry.deduped is True
         assert notes.count("[naga:dedup:visa:k1]") == 1
+
+        # P1 regression: activity_log performed_by MUST NOT contain raw staff email
+        all_activity = [row for conn in pool.conns for row in conn.activity_rows]
+        assert len(all_activity) == 2
+        for act in all_activity:
+            assert ADMIN_USER["email"] not in str(act[3])
+            assert "@" not in str(act[3])
+
+
+@pytest.mark.asyncio
+async def test_stale_patch_save_preserves_concurrently_appended_internal_notes() -> None:
+    """Edit Client form loaded before append MUST NOT erase the appended marked line on save."""
+    from datetime import datetime, timezone
+
+    owner_email = "owner" + "@" + "example.test"
+    now = datetime.now(tz=timezone.utc)
+    store: dict[int, dict[str, Any]] = {
+        101: {
+            "id": 101,
+            "uuid": "00000000-0000-0000-0000-000000000101",
+            "full_name": "Example Client",
+            "status": "active",
+            "client_type": "individual",
+            "notes": "Onboarding",
+            "assigned_to": owner_email,
+            "tax_consultant": None,
+            "tags": [],
+            "custom_fields": {},
+            "created_at": now,
+            "updated_at": now,
+            "deleted_at": None,
+        }
+    }
+    pool = _FakePool(store)
+
+    # 1. Staff loads form with notes="Onboarding"; meanwhile append commits a marked line
+    append_payload = ClientInternalNoteAppend(
+        line="[Naga -> VISA] Missing sponsor letter [naga:dedup:visa:k9]",
+        dedup_marker="[naga:dedup:visa:k9]",
+    )
+    with (
+        patch(f"{MOD}.verify_client_access", new=AsyncMock(return_value=None)),
+        patch(f"{MOD}.invalidate_cache", new=AsyncMock(return_value=None)),
+    ):
+        res_append = await append_client_internal_note(
+            append_payload, client_id=101, db_pool=pool, current_user=ADMIN_USER
+        )
+        assert res_append.appended is True
+
+        # 2. Staff saves stale form ("Onboarding\nCalled client") via PATCH /{client_id}
+        stale_patch = ClientUpdate(notes="Onboarding\nCalled client")
+        res_patch = await update_client(
+            updates=stale_patch, client_id=101, db_pool=pool, current_user=ADMIN_USER
+        )
+        assert "Called client" in (res_patch.notes or "")
+        assert "[naga:dedup:visa:k9]" in (res_patch.notes or "")
+        assert "[naga:dedup:visa:k9]" in store[101]["notes"]
 
 
 @pytest.mark.asyncio

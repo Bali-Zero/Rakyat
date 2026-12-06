@@ -51,6 +51,7 @@ from backend.db.repositories.client_repository import (
     incoming_phone_cores,
 )
 from backend.phone_lock import lock_phone_cores, phone_core
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.background import spawn
 from backend.services.crm import client_search
 from backend.services.crm.client_service import ClientService
@@ -1773,6 +1774,7 @@ async def update_client(
             nullable_fields = {"tax_consultant"}
             written: dict[str, Any] = {}
 
+            notes_param_idx: int | None = None
             for field, value in updates.dict(exclude_unset=True).items():
                 if field not in field_mapping:
                     raise HTTPException(status_code=400, detail=f"Invalid field name: {field}")
@@ -1807,6 +1809,8 @@ async def update_client(
                 # Allow explicit NULL assignment for nullable fields
                 if value is not None or field in nullable_fields:
                     column_name = field_mapping[field]
+                    if field == "notes":
+                        notes_param_idx = len(params)
                     update_fields.append(f"{column_name} = ${param_index}")
                     params.append(value)
                     param_index += 1
@@ -1917,6 +1921,24 @@ async def update_client(
                             status_code=409,
                             detail="phone_lock_convergence_failed — concurrent phone writers, retry",
                         )
+                    if notes_param_idx is not None:
+                        _cur_notes = await conn.fetchval(
+                            "SELECT notes FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+                            client_id,
+                        )
+                        params[notes_param_idx] = _preserve_appended_note_lines(
+                            _cur_notes, params[notes_param_idx]
+                        )
+                    row = await conn.fetchrow(query, *params)  # nosemgrep
+            elif notes_param_idx is not None:
+                async with conn.transaction():
+                    _cur_notes = await conn.fetchval(
+                        "SELECT notes FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+                        client_id,
+                    )
+                    params[notes_param_idx] = _preserve_appended_note_lines(
+                        _cur_notes, params[notes_param_idx]
+                    )
                     row = await conn.fetchrow(query, *params)  # nosemgrep
             else:
                 row = await conn.fetchrow(query, *params)  # nosemgrep
@@ -1975,15 +1997,39 @@ async def update_client(
         raise handle_database_error(e) from e
 
 
+_APPENDED_NOTE_MARKER_RE = re.compile(r"\[[a-z0-9._-]+:dedup:[^\s\]]+\]")
+
+
+def _preserve_appended_note_lines(current_notes: str | None, incoming_notes: str | None) -> str:
+    """Keep structured dedup-marked internal lines when a stale full-form PATCH saves notes."""
+    incoming = (incoming_notes or "").rstrip()
+    if not current_notes:
+        return incoming
+    missing_lines: list[str] = []
+    for raw_line in current_notes.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        markers = _APPENDED_NOTE_MARKER_RE.findall(line)
+        if markers and any(m not in incoming for m in markers):
+            missing_lines.append(line)
+    if not missing_lines:
+        return incoming
+    joined = "\n".join(missing_lines)
+    return f"{incoming}\n{joined}" if incoming else joined
+
+
 class ClientInternalNoteAppend(BaseModel):
     """Atomic, idempotent append-only internal note payload for clients.notes."""
 
     line: str = Field(..., min_length=1, max_length=2000)
     dedup_marker: str = Field(..., min_length=8, max_length=160)
 
-    @field_validator("line", "dedup_marker")
+    @field_validator("line", "dedup_marker", mode="before")
     @classmethod
-    def _validate_single_line(cls, value: str) -> str:
+    def _validate_single_line(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("Must be a string")
         if "\n" in value or "\r" in value or "\x00" in value:
             raise ValueError("Must be a single line without newlines or NUL bytes")
         cleaned = value.strip()
@@ -1993,6 +2039,10 @@ class ClientInternalNoteAppend(BaseModel):
 
     @model_validator(mode="after")
     def _ensure_marker_in_line(self) -> "ClientInternalNoteAppend":
+        if not _APPENDED_NOTE_MARKER_RE.fullmatch(self.dedup_marker):
+            raise ValueError(
+                "dedup_marker must match [<namespace>:dedup:<key>] format"
+            )
         if self.dedup_marker not in self.line:
             raise ValueError("dedup_marker must appear verbatim inside line")
         return self
@@ -2017,12 +2067,13 @@ async def append_client_internal_note(
 ) -> ClientInternalNoteAppendResponse:
     """Atomically and idempotently append one internal note line to ``clients.notes``.
 
-    Acquires a ``FOR UPDATE`` row lock on ``clients.id`` inside a transaction so
-    concurrent writers (enrichment, staff edits, retries) can never clobber each
-    other or duplicate a marker. Never triggers client portal notifications and
-    never bumps ``clients.last_interaction_date``.
+    Acquires a ``FOR UPDATE`` row lock on ``clients.id`` inside a transaction;
+    coordinated with ``PATCH /{client_id}`` (which also locks the row and preserves
+    ``[<agent>:dedup:<key>]`` lines on stale full-form saves). Never triggers client
+    portal notifications and never bumps ``clients.last_interaction_date``.
     """
     user_email = (current_user.get("email") or "").lower()
+    actor_token = redact_identifier_for_log(user_email)
     try:
         async with db_pool.acquire() as conn:
             await verify_client_access(
@@ -2072,7 +2123,7 @@ async def append_client_internal_note(
                     "client",
                     client_id,
                     "internal_note_appended",
-                    user_email,
+                    actor_token,
                     "Appended internal note",
                 )
 
