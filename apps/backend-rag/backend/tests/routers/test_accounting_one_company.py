@@ -287,6 +287,19 @@ def test_an_inbox_row_of_an_account_no_company_owns_is_not_counted(mock_db_pool)
     assert _candidates(mock_db_pool, [_inv(13, OTHER)], account=NOBODY_ACCOUNT) == []
 
 
+def test_a_row_whose_account_key_owns_a_paid_invoice_but_no_company_is_counted_zero(
+    mock_db_pool,
+) -> None:
+    # The one way into the inbox's "no company owns the account" branch of the count: the row's
+    # key is the synthetic account key, and a paid invoice carries that very text as its stored
+    # issuer, so the row has a paid invoice of its "own" and no open one. No writer produces such
+    # an issuer; the column is free text. The count is then 0, never a promotion.
+    key = f"account:{NOBODY_ACCOUNT}"
+    item = _inbox_item(mock_db_pool, NOBODY_ACCOUNT, [_inv(13, OTHER)], [_inv(23, key)])
+    assert (item["open_candidates"], item["recorded_candidates"]) == (0, 1)
+    assert item["other_company_candidates"] == 0
+
+
 def test_a_counted_row_with_two_promoted_invoices_gets_two(mock_db_pool) -> None:
     item = _inbox_item(
         mock_db_pool, _account(DEFAULT), [_inv(13, OTHER), _inv(14, OTHER)], PAID
@@ -416,6 +429,16 @@ def test_a_counted_row_with_more_survivors_than_the_cap_is_not_counted(mock_db_p
     assert at_cap["other_company_candidates"] == accounting_module.MAX_PROMOTED
     two = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(2), PAID)
     assert two["other_company_candidates"] == 2
+
+
+def test_the_cap_is_twenty_survivors_whatever_the_constant_reads(mock_db_pool) -> None:
+    # A fixed fixture: 21 survivors are past the cap, 20 are not. A cap read from the module alone
+    # would let a cap of 100 pass.
+    assert accounting_module.OTHER_COMPANY_COUNT_CAP == 20
+    past = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(21), PAID)
+    assert past["other_company_candidates"] is None
+    at = _inbox_item(mock_db_pool, _account(DEFAULT), _survivors(20), PAID)
+    assert at["other_company_candidates"] == 3
 
 
 def test_the_cap_keeps_the_inbox_from_ranking_the_many_survivors(mock_db_pool) -> None:
@@ -648,15 +671,20 @@ def test_the_net_of_pph23_paid_invoice_beyond_twenty_partial_ones_is_listed(mock
     assert body["recorded_cut"] is True
 
 
-def test_twenty_or_fewer_paid_candidates_keep_main_s_list_and_order(mock_db_pool) -> None:
+def test_twenty_or_fewer_paid_candidates_all_show_with_the_counted_one_first(mock_db_pool) -> None:
     # Ranked order on main: the named FX ones first, the unnamed out-of-window exact one last.
-    # With the exact one leading the tier, 20 candidates are all there, none cut.
+    # The first tier puts the exact one at the head; 20 candidates are all there, none cut.
     pool = [*(_fx(n) for n in range(19)), _exact_unnamed()]
     body = _paid_panel(mock_db_pool, pool)
     ids = _ids(body["recorded_candidates"])
     assert sorted(ids) == sorted(i["invoice_id"] for i in pool)
     assert ids[0] == 900 and ids[1:] == [100 + n for n in range(19)]
     assert body["recorded_cut"] is False
+
+
+def test_where_the_counted_paid_invoices_already_lead_the_list_is_main_s_rank_order(
+    mock_db_pool,
+) -> None:
     # Where the first tier already leads, the order is exactly main's rank order.
     named_exact = [{**_inv(300 + n, DEFAULT), "amount_idr": 4_000_000} for n in range(3)]
     mixed = [*(_fx(n) for n in range(10)), *named_exact]
@@ -688,6 +716,36 @@ def test_twenty_or_fewer_paid_candidates_keep_main_s_list_and_order(mock_db_pool
 def test_exactly_twenty_paid_candidates_are_not_a_cut(mock_db_pool) -> None:
     body = _paid_panel(mock_db_pool, [_fx(n) for n in range(20)])
     assert len(body["recorded_candidates"]) == 20 and body["recorded_cut"] is False
+
+
+def test_a_cut_paid_list_keeps_both_tiers_in_rank_order(mock_db_pool) -> None:
+    # 21 FX-band paid invoices (second tier, equal scores: input order is the rank order) and two
+    # unnamed exact ones (the first tier). The list is the two exact ones, then the first 18 FX.
+    pool = [*(_fx(n) for n in range(21)), _exact_unnamed(), _exact_unnamed(902)]
+    body = _paid_panel(mock_db_pool, pool)
+    assert _ids(body["recorded_candidates"]) == [900, 902, *range(100, 118)]
+    assert body["recorded_cut"] is True
+
+
+def test_a_cut_paid_list_asks_link_outcome_for_the_twenty_shown_with_the_remainder(
+    mock_db_pool,
+) -> None:
+    _pool, conn = mock_db_pool
+    # 4,000,000 received, 1,000,000 applied: the remainder 3,000,000 is what each outcome is asked.
+    conn.fetchrow = AsyncMock(return_value={**_txn(_account(DEFAULT)), "applied_idr": 1_000_000})
+    partial = [{**_inv(100 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(20)]
+    pool = [*partial, _exact_unnamed(950, amount_idr=3_000_000), _exact_unnamed(951, amount_idr=3_000_000)]
+    conn.fetch = AsyncMock(side_effect=[[], pool, []])
+    outcome = AsyncMock(return_value=None)
+    with patch.object(accounting_module, "link_outcome", new=outcome):
+        resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    body = resp.json()
+    shown = _ids(body["recorded_candidates"])
+    assert body["recorded_cut"] is True and len(shown) == 20 and shown[:2] == [950, 951]
+    # One query per invoice shown, none for the two the cut dropped, each with the remainder.
+    assert outcome.await_count == 20
+    assert [call.kwargs["invoice_id"] for call in outcome.await_args_list] == shown
+    assert {call.kwargs["transfer_idr"] for call in outcome.await_args_list} == {3_000_000}
 
 
 def test_the_lights_paid_count_equals_the_first_tier_of_the_panel_list(mock_db_pool) -> None:

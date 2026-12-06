@@ -461,9 +461,9 @@ def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[O
 MAX_PROMOTED = 3
 
 # The inbox counts another company's promoted invoices only up to this many survivors of the
-# pre-ranking checks. No real client has that many open invoices of the same amount at another
-# company, all naming the payer; above it the row is not counted (null) and the page keeps it
-# under Pick, never claiming. The panel (match-candidates) is not capped.
+# pre-ranking checks. Above it the row is not counted (null) and the page keeps it under Pick,
+# which is the cautious place: the list never claims a count it did not make. The panel
+# (match-candidates) is not capped.
 OTHER_COMPANY_COUNT_CAP = CANDIDATE_LIMIT
 
 
@@ -820,8 +820,10 @@ class ConfirmRequest(BaseModel):
     rptka_imta_idr: int = 0
     margin_idr: int = 0
     movement_date: date | None = None
-    # Historical mode: a payment that arrived in the past, reconciled now. The same rows are
-    # written; the practice listener sends no email to the client or the team for it.
+    # Historical mode: a paid-in-full confirmation made without the 'payment received' emails: the
+    # accountant answered No to the question every such confirmation asks (an old payment starts
+    # on No, a recent one on Yes). The same rows are written; the practice listener sends no email
+    # to the client or the team for it.
     historical: bool = False
     other_company: bool = False
 

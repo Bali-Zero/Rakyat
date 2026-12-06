@@ -24,8 +24,9 @@ export const NO_EMAIL_NOTE = "No email will be sent.";
 
 /**
  * What a confirmation paid in full does to a case waiting for the payment, said for both answers
- * to the old-payment question: a live confirmation starts the case; an old payment moves no case
- * (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
+ * to the 'payment received' question, which every paid-in-full confirmation asks (a recent
+ * payment starts on Yes, an old one on No): Yes starts the case; No, a payment confirmed without
+ * emails (the request carries `historical`), moves no case (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
  * `require_editable_status`), so Yes, the way to start it with this click, is said before it;
  * the case keeps waiting, and a later transfer linked to the same invoice can still start it (with
  * no email). Said in her words: the case starts or keeps waiting, never the name of a stage of the
@@ -41,7 +42,7 @@ export const oldPaymentEmailQuestion = (day: string) =>
 export const SEND_OLD_PAYMENT_EMAILS = "Yes, send them";
 export const SKIP_OLD_PAYMENT_EMAILS = "No, it is an old payment";
 
-/** The same question for a recent payment, whose answer starts on Yes. */
+/** The same question without the day, as a recent payment (not yet 8 days old) asks it: it starts on Yes. */
 export const PAYMENT_EMAIL_QUESTION = "Send the 'payment received' emails?";
 export const SKIP_PAYMENT_EMAILS = "No, do not send them";
 
