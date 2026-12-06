@@ -651,6 +651,17 @@ async def test_the_window_edge_is_ninety_days_to_the_minute(db_tx, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_document_created_exactly_ninety_days_ago_is_still_proposed(db_tx, monkeypatch):
+    typ = await world(db_tx, monkeypatch)
+    target = await practice(db_tx, typ)
+    edge = await intake(db_tx, key="ik:edge")
+    await db_tx.execute(
+        "UPDATE documents SET created_at = now() - interval '90 days' WHERE id = $1", edge
+    )
+    assert (await by_slot(db_tx, target))["passport"]["document_id"] == edge
+
+
+@pytest.mark.asyncio
 async def test_a_decision_of_another_state_does_not_hide_the_intake_proposal(db_tx, monkeypatch):
     typ = await world(db_tx, monkeypatch)
     target = await practice(db_tx, typ)
