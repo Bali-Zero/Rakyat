@@ -91,6 +91,13 @@ _CONNECT_TIMEOUT_S = 10  # asyncpg's own default is 60 s; a half-open connect is
 # healthy DB (SELECT 1 > this) now forces a reconnect, and NOTIFYs in that window are lost.
 _PING_TIMEOUT_S = 5
 _CLOSE_TIMEOUT_S = 3  # seconds a graceful close may take on stop() before the socket is dropped
+# Seconds one change of a practice may take before it is stopped and the practice's next change
+# goes on in its turn. The sends have their own 30 s timeouts; a pool acquire or a query has none.
+_TURN_TIMEOUT_S = 300
+# Seconds stop() gives the changes already received to finish before it cancels the rest.
+_DRAIN_TIMEOUT_S = 10
+# What the app's shutdown allows this stop(): the graceful close, the drain and a margin.
+STOP_BUDGET_S = _CLOSE_TIMEOUT_S + _DRAIN_TIMEOUT_S + 2
 
 
 @dataclass
@@ -128,7 +135,10 @@ class PracticeStatusListener:
         logger.info("✅ PracticeStatusListener started")
 
     async def stop(self) -> None:
-        """Stop the listener and close the dedicated connection."""
+        """Stop the listener and close the dedicated connection, then let the changes already
+        received finish: they get _DRAIN_TIMEOUT_S, the ones still running after it are
+        cancelled and their practices named in the log, so their emails can be checked by hand.
+        """
         self._running = False
         if self._task and not self._task.done():
             self._task.cancel()
@@ -137,7 +147,33 @@ class PracticeStatusListener:
             except asyncio.CancelledError:
                 logger.debug("practice_status_listener task cancelled during stop() — expected")
         await self._close_conn(graceful=True)
+        await self._drain_handlers()
         logger.info("✅ PracticeStatusListener stopped")
+
+    async def _drain_handlers(self) -> None:
+        """Wait up to _DRAIN_TIMEOUT_S for the handlers in flight, then cancel the rest.
+
+        Runs after the connection is closed, so no new change arrives while it waits. Nothing
+        outlives the listener: if stop() is itself cancelled while waiting, the handlers are
+        cancelled too, before the pool they use is closed.
+        """
+        pending = {task for task in self._handler_tasks if not task.done()}
+        if not pending:
+            return
+        try:
+            _, pending = await asyncio.wait(pending, timeout=_DRAIN_TIMEOUT_S)
+        finally:
+            for task in pending:
+                task.cancel()
+        if not pending:
+            return
+        await asyncio.gather(*pending, return_exceptions=True)
+        logger.error(
+            "PracticeStatusListener stopped before %d change(s) were handled, their emails may "
+            "be missing (email_send_log shows what went out): %s",
+            len(pending),
+            ", ".join(sorted(task.get_name() for task in pending)),
+        )
 
     # ── Internal loop ─────────────────────────────────────────────────────
 
@@ -224,7 +260,9 @@ class PracticeStatusListener:
         via a tracked task so we never block the LISTEN connection, and keep a
         strong reference so the handler cannot be garbage-collected mid-flight.
         """
-        task = asyncio.get_running_loop().create_task(self._handle_notification(payload))
+        task = asyncio.get_running_loop().create_task(
+            self._handle_notification(payload), name="practice_changed"
+        )
         self._handler_tasks.add(task)
         task.add_done_callback(self._handler_tasks.discard)
 
@@ -241,8 +279,23 @@ class PracticeStatusListener:
             logger.warning(f"practice_changed: invalid JSON payload: {payload!r}")
             return
 
-        async with self._practice_turn(data.get("practice_id")):
-            await self._dispatch(data, payload)
+        practice_id = data.get("practice_id")
+        current = asyncio.current_task()
+        if current is not None:
+            current.set_name(f"practice_changed: practice={practice_id}")
+        async with self._practice_turn(practice_id):
+            try:
+                # A turn that stalls (a pool acquire or a query has no timeout of its own) is
+                # stopped, so the practice's next change, waiting behind it, goes on in order.
+                await asyncio.wait_for(self._dispatch(data, payload), _TURN_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                logger.error(
+                    "practice_changed: practice=%s not handled within %ss, stopped so its next "
+                    "change can go on; its emails may be missing (email_send_log shows what "
+                    "went out)",
+                    practice_id,
+                    _TURN_TIMEOUT_S,
+                )
 
     @contextlib.asynccontextmanager
     async def _practice_turn(self, practice_id: Any) -> AsyncIterator[None]:

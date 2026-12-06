@@ -81,13 +81,14 @@ def _assert_roster_source(app: FastAPI) -> None:
 SHUTDOWN_TIMEOUT = 2.0  # seconds per service stop()
 
 
-async def _safe_stop(name: str, coro) -> None:
-    """Stop a service with timeout. Logs warning if it hangs."""
+async def _safe_stop(name: str, coro, timeout: float | None = None) -> None:
+    """Stop a service with timeout (SHUTDOWN_TIMEOUT unless given). Logs warning if it hangs."""
+    timeout = SHUTDOWN_TIMEOUT if timeout is None else timeout
     try:
-        await asyncio.wait_for(coro, timeout=SHUTDOWN_TIMEOUT)
+        await asyncio.wait_for(coro, timeout=timeout)
         logger.info("✅ %s stopped", name)
     except asyncio.TimeoutError:
-        logger.warning("⚠️ %s stop() timed out after %ss — skipping", name, SHUTDOWN_TIMEOUT)
+        logger.warning("⚠️ %s stop() timed out after %ss — skipping", name, timeout)
     except Exception as e:
         logger.warning("⚠️ %s stop() error: %s", name, e)
 
@@ -506,7 +507,12 @@ async def lifespan(app: FastAPI):
     # Shutdown Practice Status Listener (M4 + M5)
     practice_listener = getattr(app.state, "practice_status_listener", None)
     if practice_listener:
-        await _safe_stop("Practice Status Listener", practice_listener.stop())
+        from backend.services.crm.practice_status_listener import STOP_BUDGET_S
+
+        # Its stop() lets the changes already received finish their emails: a longer budget.
+        await _safe_stop(
+            "Practice Status Listener", practice_listener.stop(), timeout=STOP_BUDGET_S
+        )
 
     # Shutdown EventBus
     event_bus = getattr(app.state, "event_bus", None)

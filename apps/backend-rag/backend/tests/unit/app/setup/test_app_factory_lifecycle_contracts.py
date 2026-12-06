@@ -291,3 +291,26 @@ async def test_portal_email_consumer_lifecycle_respects_kill_switch(monkeypatch,
         await asyncio.sleep(0)
         assert started.is_set() is not disabled
     assert stopped.is_set() is not disabled
+
+
+@pytest.mark.asyncio
+async def test_the_practice_listener_gets_its_own_stop_budget(monkeypatch) -> None:
+    """Its stop() waits for the emails in flight: it is not cut at SHUTDOWN_TIMEOUT."""
+    app, _ = _configure_runtime(monkeypatch)
+    monkeypatch.setattr(app_factory.asyncio, "create_task", _close_created_coroutine)
+    monkeypatch.setattr(app_factory, "SHUTDOWN_TIMEOUT", 0.01)
+    monkeypatch.setitem(
+        sys.modules,
+        "backend.services.crm.practice_status_listener",
+        _module("backend.services.crm.practice_status_listener", STOP_BUDGET_S=5.0),
+    )
+    finished = asyncio.Event()
+
+    async def stop() -> None:
+        await asyncio.sleep(0.1)
+        finished.set()
+
+    app.state.practice_status_listener = SimpleNamespace(stop=stop)
+    async with app_factory.lifespan(app):
+        pass
+    assert finished.is_set()
