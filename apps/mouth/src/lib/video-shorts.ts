@@ -183,7 +183,12 @@ export function getVideoShortsForService(
   cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
 ): ResolvedVideoShort[] {
   const targetHref = `/services/${serviceSlug}`;
-  return getAllVideoShorts(cdnBase).filter((entry) => entry.serviceHref === targetHref);
+  return getAllVideoShorts(cdnBase).filter(
+    (entry) =>
+      entry.serviceHref === targetHref &&
+      entry.inLanguage === "en" &&
+      !entry.code.startsWith("B2B-"),
+  );
 }
 
 export function getVideoShortsBySlugs(

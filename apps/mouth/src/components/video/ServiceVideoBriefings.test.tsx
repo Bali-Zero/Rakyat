@@ -25,6 +25,15 @@ describe("ServiceVideoBriefings & service mapping", () => {
     expect(getVideoShortsForService("unknown")).toEqual([]);
   });
 
+  it("excludes Bahasa Indonesia (CK-ID-*) and B2B Co-Sell (B2B-*) entries from /services/[slug]", () => {
+    const taxSlugs = getVideoShortsForService("tax").map((s) => s.slug);
+    expect(taxSlugs).not.toContain("b2b-pph-final-10-vs-pph-26-20");
+    expect(taxSlugs).not.toContain("coretax-spt-nihil-pt-id");
+
+    const visaSlugs = getVideoShortsForService("visa").map((s) => s.slug);
+    expect(visaSlugs).not.toContain("kitas-investor-e28a-vs-kerja-e23-id");
+  });
+
   it("preserves explicit slug order and skips unknown slugs", () => {
     expect(
       getVideoShortsBySlugs([
