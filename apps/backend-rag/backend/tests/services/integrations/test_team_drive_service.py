@@ -33,17 +33,8 @@ class FakeOperations:
     async def get_file_metadata(self, **kwargs: Any) -> dict[str, Any]:
         return {"method": "get_file_metadata", "kwargs": kwargs}
 
-    async def download_file(self, **kwargs: Any) -> bytes:
-        return b"file-bytes"
-
     async def search_files(self, **kwargs: Any) -> list[dict[str, Any]]:
         return [{"method": "search_files", "kwargs": kwargs}]
-
-    async def upload_file(self, **kwargs: Any) -> dict[str, Any]:
-        return {"method": "upload_file", "kwargs": kwargs}
-
-    async def create_folder(self, **kwargs: Any) -> dict[str, Any]:
-        return {"method": "create_folder", "kwargs": kwargs}
 
 
 class FakePermissions:
@@ -123,7 +114,6 @@ async def test_operation_methods_delegate_to_operations_manager() -> None:
         "method": "get_file_metadata",
         "kwargs": {"user_email": "user@example.com", "file_id": "file-1"},
     }
-    assert await service.download_file("user@example.com", "file-1") == b"file-bytes"
     assert await service.search_files("user@example.com", "passport") == [
         {
             "method": "search_files",
@@ -135,18 +125,6 @@ async def test_operation_methods_delegate_to_operations_manager() -> None:
             },
         },
     ]
-
-
-@pytest.mark.asyncio
-async def test_mutating_operation_methods_delegate_to_operations_manager() -> None:
-    service = make_service()
-
-    assert (await service.upload_file("user@example.com", file="file", parent_id="root"))[
-        "method"
-    ] == "upload_file"
-    assert (await service.create_folder("user@example.com", request={"name": "Docs"}))[
-        "method"
-    ] == "create_folder"
 
 
 @pytest.mark.asyncio

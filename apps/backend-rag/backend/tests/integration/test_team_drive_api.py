@@ -168,15 +168,26 @@ class TestTeamDriveRouterConfig:
         # Paths may include router prefix
         assert any("/files" in path for path in paths)
 
-    def test_download_endpoint_defined(self):
-        """Test that download endpoint is defined."""
+    def test_routes_without_a_drive_method_are_gone(self):
+        """The six routes whose facade method pointed at nothing are not served."""
         router, error = safe_import("backend.app.routers.team_drive", "router")
         if error:
             pytest.skip(f"Skipped due to import issue: {error}")
-        paths = [route.path for route in iter_leaf_routes(router)]
-        # Check for download endpoint (may vary in format)
-        has_download = any("download" in path for path in paths)
-        assert has_download or len(paths) > 0  # At least some routes exist
+        served = {
+            (method, route.path)
+            for route in iter_leaf_routes(router)
+            for method in getattr(route, "methods", None) or ()
+        }
+        gone = {
+            ("GET", "/api/drive/files/{file_id}/download"),
+            ("GET", "/api/drive/folders/{folder_id}/path"),
+            ("POST", "/api/drive/files/upload"),
+            ("POST", "/api/drive/folders"),
+            ("POST", "/api/drive/files/create"),
+            ("PATCH", "/api/drive/files/{file_id}/rename"),
+        }
+        assert ("GET", "/api/drive/files") in served
+        assert served & gone == set()
 
 
 # =========================================================================

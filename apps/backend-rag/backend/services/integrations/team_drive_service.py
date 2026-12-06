@@ -113,12 +113,6 @@ class TeamDriveService:
     async def get_storage_stats(self, user_email: str) -> dict[str, Any]:
         return await self.operations.get_storage_stats(user_email=user_email)
 
-    async def download_file(self, user_email: str, file_id: str) -> Any:
-        return await self.operations.download_file(user_email=user_email, file_id=file_id)
-
-    async def get_folder_path(self, user_email: str, folder_id: str) -> list[dict[str, Any]]:
-        return await self.operations.get_folder_path(user_email=user_email, folder_id=folder_id)
-
     async def search_files(
         self,
         user_email: str,
@@ -131,26 +125,6 @@ class TeamDriveService:
             query=query,
             file_type=file_type,
             page_size=page_size,
-        )
-
-    async def upload_file(self, user_email: str, file: Any, parent_id: str) -> dict[str, Any]:
-        return await self.operations.upload_file(
-            user_email=user_email,
-            file=file,
-            parent_id=parent_id,
-        )
-
-    async def create_folder(self, user_email: str, request: Any) -> dict[str, Any]:
-        return await self.operations.create_folder(user_email=user_email, request=request)
-
-    async def create_doc(self, user_email: str, request: Any) -> dict[str, Any]:
-        return await self.operations.create_doc(user_email=user_email, request=request)
-
-    async def rename_file(self, user_email: str, file_id: str, request: Any) -> dict[str, Any]:
-        return await self.operations.rename_file(
-            user_email=user_email,
-            file_id=file_id,
-            request=request,
         )
 
     async def delete_file(
