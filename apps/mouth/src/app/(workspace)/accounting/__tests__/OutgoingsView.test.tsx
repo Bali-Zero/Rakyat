@@ -449,7 +449,7 @@ describe("OutgoingsView", () => {
   });
 
   it("wraps a long unbroken payee inside its phone block", async () => {
-    const longPayee = "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF";
+    const longPayee = "CONTOHPENERIMAYANGSANGATPANJANGSEKALITANPASPASIAPAPUNXXXXX";
     api.getOutgoings.mockResolvedValue({
       ...DATA,
       items: DATA.items.map((item) =>
@@ -499,6 +499,12 @@ describe("OutgoingsView", () => {
     ).getAllByRole("button");
     for (const button of [...stateButtons, ...kindButtons]) {
       expectPhoneTapTarget(button);
+    }
+    // A flex chip would split its text from the amount and drop the space before "Rp":
+    // the whole label stays one element inside the chip.
+    for (const chip of kindButtons) {
+      expect(chip.children).toHaveLength(1);
+      expect(chip.firstElementChild?.textContent).toBe(chip.textContent);
     }
   });
 

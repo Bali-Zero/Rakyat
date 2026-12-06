@@ -135,7 +135,7 @@ function KindButton({
       }`}
     >
       {/* In whole rupiah: "Rp 24M" is 24 million in English and 24 miliar in Indonesian. */}
-      {label} · {n} · <Money value={total} />
+      <span>{label} · {n} · <Money value={total} /></span>
     </button>
   );
 }
