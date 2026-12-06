@@ -596,3 +596,112 @@ async def test_the_header_is_one_statement_for_one_practice_or_twenty(db_tx, mon
     header = await reuse_proposals_to_confirm(spy, None, limit=2**62)
     assert len(spy.sql) == 1
     assert header["total_proposals"] == 1 + extra
+
+
+async def _verified_on(conn, source, kind="passport", name="zz_verified.pdf"):
+    held = await conn.fetchval(
+        "INSERT INTO documents (client_id, practice_id, document_type, file_name, status)"
+        " VALUES ($1, $2, $3, $4, 'active') RETURNING id",
+        CLIENT,
+        source,
+        kind,
+        name,
+    )
+    await conn.execute(
+        "UPDATE practice_required_documents SET status = 'verified', uploaded_file_id = $3"
+        " WHERE practice_id = $1 AND document_type = $2",
+        source,
+        kind,
+        held,
+    )
+    return held
+
+
+@pytest.mark.asyncio
+async def test_a_qualifying_intake_document_never_outranks_a_verified_slot_of_the_case(
+    db_tx, monkeypatch
+):
+    typ = await world(db_tx, monkeypatch)
+    target, source = await practice(db_tx, typ), await practice(db_tx, typ)
+    await in_a_case(db_tx, target, source)
+    held = await _verified_on(db_tx, source)
+    newer = await intake(db_tx, key="ik:newer", days=0)
+    one = (await by_slot(db_tx, target))["passport"]
+    assert (one["source"], one["from_practice_id"], one["document_id"]) == ("case", source, held)
+    assert one["document_id"] != newer
+
+
+@pytest.mark.asyncio
+async def test_the_window_edge_is_ninety_days_to_the_minute(db_tx, monkeypatch):
+    typ = await world(db_tx, monkeypatch)
+    target = await practice(db_tx, typ)
+    inside = await intake(db_tx, key="ik:inside")
+    await db_tx.execute(
+        "UPDATE documents SET created_at = now() - interval '90 days' + interval '1 minute'"
+        " WHERE id = $1",
+        inside,
+    )
+    assert (await by_slot(db_tx, target))["passport"]["document_id"] == inside
+    await db_tx.execute(
+        "UPDATE documents SET created_at = now() - interval '90 days' - interval '1 minute'"
+        " WHERE id = $1",
+        inside,
+    )
+    assert await proposals(db_tx, target) == []
+
+
+@pytest.mark.asyncio
+async def test_a_decision_of_another_state_does_not_hide_the_intake_proposal(db_tx, monkeypatch):
+    typ = await world(db_tx, monkeypatch)
+    target = await practice(db_tx, typ)
+    doc = await intake(db_tx)
+    await db_tx.execute(
+        "INSERT INTO practice_document_reuse_decisions"
+        " (practice_id, document_type, from_practice_id, document_id, state, decided_by)"
+        " VALUES ($1, 'passport', 0, $2, 'confirmed', $3)",
+        target,
+        doc,
+        WHO,
+    )
+    assert (await by_slot(db_tx, target))["passport"]["document_id"] == doc
+    await decline_reuse(db_tx, target, "passport", 0, None, WHO)
+    assert "passport" not in await by_slot(db_tx, target)
+
+
+@pytest.mark.asyncio
+async def test_a_document_never_marked_archived_is_still_proposed(db_tx, monkeypatch):
+    typ = await world(db_tx, monkeypatch)
+    target = await practice(db_tx, typ)
+    doc = await intake(db_tx, is_archived=None)
+    assert await db_tx.fetchval("SELECT is_archived FROM documents WHERE id = $1", doc) is None
+    assert (await by_slot(db_tx, target))["passport"]["document_id"] == doc
+
+
+@pytest.mark.asyncio
+async def test_two_documents_of_the_same_instant_give_the_higher_id(db_tx, monkeypatch):
+    typ = await world(db_tx, monkeypatch)
+    target = await practice(db_tx, typ)
+    first = await intake(db_tx, key="ik:first")
+    second = await intake(db_tx, key="ik:second")
+    await db_tx.execute(
+        "UPDATE documents SET created_at = now() - interval '2 days' WHERE id = ANY($1::int[])",
+        [first, second],
+    )
+    assert second > first
+    assert (await by_slot(db_tx, target))["passport"]["document_id"] == second
+
+
+@pytest.mark.asyncio
+async def test_the_header_lists_intake_only_for_a_practice_the_owners_hold(db_tx, monkeypatch):
+    typ = await world(db_tx, monkeypatch)
+    mine, theirs = await practice(db_tx, typ), await practice(db_tx, typ)
+    await db_tx.execute(
+        "UPDATE practices SET assigned_to = 'other@example.test' WHERE id = $1", theirs
+    )
+    await intake(db_tx)
+    header = await reuse_proposals_to_confirm(db_tx, [WHO], limit=50)
+    assert [x["practice_id"] for x in header["practices"]] == [mine]
+    assert header["total_proposals"] == 1
+    assert [p["source"] for p in header["practices"][0]["proposals"]] == ["whatsapp"]
+    everyone = await reuse_proposals_to_confirm(db_tx, None, limit=50)
+    assert [x["practice_id"] for x in everyone["practices"]] == [theirs, mine]

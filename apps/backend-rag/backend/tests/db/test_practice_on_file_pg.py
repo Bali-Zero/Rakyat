@@ -398,7 +398,7 @@ async def test_the_paper_of_the_opener_is_marked_on_the_extension_and_is_ours_to
     spy = Spy(world.conn)
     await world.portal(conn=spy)
     assert [sql for sql, _args in spy.sql].count(portal.PRACTICES_IN_A_CASE_SQL) == 1
-    assert opener in spy.sql[1][1][0]
+    assert spy.sql[1][1] == (sorted([opener, target]),)
 
 
 @pytest.mark.asyncio
@@ -409,7 +409,6 @@ async def test_a_paper_that_is_not_the_openers_is_not_marked_on_a_practice_that_
     stranger = await world.practice()
     slot = await world.slot(stranger, "zz_passport")
     assert "on_file" not in (await world.portal())[slot]
-    assert opener != stranger
 
 
 @pytest.mark.asyncio
@@ -513,3 +512,51 @@ async def test_an_intake_document_is_ours_to_check_until_it_is_declined(world):
 async def test_the_portal_keeps_asking_for_a_paper_that_only_intake_holds(world):
     _target, slot = await _intake_pair(world)
     assert "on_file" not in (await world.portal())[slot]
+
+
+async def _card_row(world, dtype):
+    await world.conn.execute(
+        """INSERT INTO service_card_documents
+           (practice_type_id, document_type, label, client_text, provider, reuse, source, sort_order)
+           VALUES ($1, $2, 'Zz label', 'Zz text', 'client', 'client_file', 'house', 9)""",
+        world.type_id,
+        dtype,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_portal_reads_a_case_proposal_and_an_intake_only_slot_on_one_practice(world):
+    await _card_row(world, "cv")
+    source, target, passport = await _pair(world)
+    cv = await world.slot(target, "cv")
+    await world.conn.execute(
+        """INSERT INTO documents (client_id, document_type, file_name, status,
+                                  intake_idempotency_key, notes)
+           VALUES ($1, 'cv', 'zz_cv.pdf', 'active', 'ik:zz2', 'intake:drive:zz')""",
+        CLIENT,
+    )
+    items = await world.portal()
+    assert items[passport]["on_file"] == {"from_service": SERVICE}
+    assert "on_file" not in items[cv]
+    assert source not in {item["practice_id"] for item in items.values() if "on_file" in item}
+    got = await world.summary(target)
+    assert got["counts"]["to_check"] == 2
+
+
+@pytest.mark.asyncio
+async def test_the_waiting_list_is_read_for_the_practices_in_a_case_only(world, monkeypatch):
+    _opener, extension, _slot = await _extension(world)
+    first, second = await world.practice(), await world.practice()
+    await world.slot(first, "zz_passport")
+    await world.case(first, second)
+    asked = []
+    real = portal.waits_for_practice
+
+    async def recording(conn, practice_id, owners, **kw):
+        asked.append(practice_id)
+        return await real(conn, practice_id, owners, **kw)
+
+    monkeypatch.setattr(portal, "waits_for_practice", recording)
+    await world.portal()
+    assert sorted(asked) == sorted([first, second])
+    assert extension not in asked

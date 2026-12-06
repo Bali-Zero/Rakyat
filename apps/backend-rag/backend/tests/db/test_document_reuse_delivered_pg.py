@@ -455,3 +455,26 @@ async def test_a_practice_does_not_propose_its_own_result_to_itself(db_tx, monke
     await slot(db_tx, tax, STAY)
     await deliver(db_tx, w, tax)
     assert await sources(db_tx, tax) == []
+
+
+@pytest.mark.asyncio
+async def test_a_delivered_result_beats_an_intake_document_on_the_same_slot(db_tx, monkeypatch):
+    w = await world(db_tx, monkeypatch)
+    tax = await practice(db_tx, w, w["zz_tax_number"])
+    await join(db_tx, w["case"], tax)
+    paper = await slot(db_tx, tax, STAY)
+    await db_tx.execute(
+        "INSERT INTO documents (client_id, document_type, file_name, status,"
+        " intake_idempotency_key, notes)"
+        " VALUES ($1, 'kitas', 'zz_scan.pdf', 'active', 'ik:zz1', 'intake:drive:zz')",
+        w["client"],
+    )
+    [one] = [p for p in await proposals(db_tx, tax) if p["slot_id"] == paper]
+    assert (one["source"], one["from_practice_id"], one["document_id"]) == (
+        "case",
+        w["holder"],
+        w["doc"],
+    )
+    await db_tx.execute("DELETE FROM practice_delivery_completions")
+    [alone] = [p for p in await proposals(db_tx, tax) if p["slot_id"] == paper]
+    assert (alone["source"], alone["from_practice_id"]) == ("drive", 0)
