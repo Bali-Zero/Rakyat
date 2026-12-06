@@ -72,12 +72,13 @@ class _FakeDraftsDB:
         self.wa_outbox: list[dict[str, Any]] = []
         self.activity_log: list[tuple[Any, ...]] = []
         self.fail_activity_log: bool = False
+        self.fail_next_finalizations: int = 0
 
     def transaction(self) -> _FakeTx:
         return _FakeTx()
 
     async def fetchval(self, sql: str, *args: Any) -> Any:
-        if "SELECT COALESCE(notes, '') FROM clients" in sql:
+        if "SELECT COALESCE(notes, '')" in sql and "FROM clients" in sql:
             c = self.clients.get(int(args[0]))
             return (c["notes"] or "") if c and c["deleted_at"] is None else ""
         if "FROM clients WHERE id = $1" in sql:
@@ -100,9 +101,18 @@ class _FakeDraftsDB:
         if "FROM client_outbound_drafts" in sql:
             cid = int(args[0])
             rows = [dict(r) for r in self.drafts.values() if r["client_id"] == cid]
-            if "AND status IN ('pending_review', 'send_failed', 'queued')" in sql:
+            if "'needs_reconciliation'" in sql and "AND status IN (" in sql:
                 rows = [
-                    r for r in rows if r["status"] in ("pending_review", "send_failed", "queued")
+                    r
+                    for r in rows
+                    if r["status"]
+                    in (
+                        "pending_review",
+                        "send_failed",
+                        "needs_reconciliation",
+                        "queued",
+                        "approved_sending",
+                    )
                 ]
             elif "AND status = $2" in sql:
                 rows = [r for r in rows if r["status"] == args[1]]
@@ -131,6 +141,7 @@ class _FakeDraftsDB:
                     "owner_team": args[7],
                     "assigned_backup_email": args[8],
                     "status": "pending_review",
+                    "attempt_token": None,
                     "created_by": args[9],
                     "approved_by": None,
                     "approved_at": None,
@@ -153,6 +164,7 @@ class _FakeDraftsDB:
                     "owner_team": args[6],
                     "assigned_backup_email": args[7],
                     "status": "pending_review",
+                    "attempt_token": None,
                     "created_by": args[8],
                     "approved_by": None,
                     "approved_at": None,
@@ -181,28 +193,73 @@ class _FakeDraftsDB:
         if "UPDATE client_outbound_drafts" in sql:
             did = int(args[0])
             r = self.drafts[did]
+            # Enforce fencing predicate when present!
+            if "AND status = 'approved_sending'" in sql and "AND attempt_token = $" in sql:
+                if self.fail_next_finalizations > 0:
+                    self.fail_next_finalizations -= 1
+                    raise ConnectionError("simulated DB finalization disconnect")
+                expected_token = args[-1]
+                if r["status"] != "approved_sending" or r.get("attempt_token") != expected_token:
+                    return None
             if "SET language = $3" in sql:
                 r["language"], r["subject"], r["body"] = args[2], args[3], args[4]
             elif "SET status = 'dismissed'" in sql:
                 r["status"] = "dismissed"
                 r["approved_by"] = args[2]
+                r["attempt_token"] = None
             elif "approved_by = NULL" in sql:
                 r["status"] = args[2]
                 r["approved_by"] = None
                 r["approved_at"] = None
                 r["send_error"] = args[3]
+                r["attempt_token"] = None
+            elif "SET status = 'needs_reconciliation'" in sql:
+                r["status"] = "needs_reconciliation"
+                r["send_error"] = "stale_claim_verify_zoho_sent_before_retry"
+                r["attempt_token"] = None
+            elif "SET status = 'sent'" in sql and "manual_reconciled_sent" in sql:
+                r["status"] = "sent"
+                r["sent_at"] = r["sent_at"] or now
+                r["external_message_id"] = r["external_message_id"] or "manual_reconciled_sent"
+                r["send_error"] = None
+                r["approved_by"] = args[2]
+                r["approved_at"] = r["approved_at"] or now
+                r["attempt_token"] = None
+            elif "SET status = 'sent'" in sql and "manual_wa_confirmed" in sql:
+                r["status"] = "sent"
+                r["subject"] = args[2]
+                r["body"] = args[3]
+                r["approved_by"] = args[4]
+                r["approved_at"] = now
+                r["sent_at"] = now
+                r["external_message_id"] = "manual_wa_confirmed"
+                r["send_error"] = None
+                r["attempt_token"] = None
+            elif "SET status = 'sent'" in sql and "external_message_id = $6" in sql:
+                r["status"] = "sent"
+                r["subject"] = args[2]
+                r["body"] = args[3]
+                r["approved_by"] = args[4]
+                r["approved_at"] = now
+                r["sent_at"] = now
+                r["external_message_id"] = args[5]
+                r["send_error"] = None
+                r["attempt_token"] = None
             elif "SET status = 'sent'" in sql:
                 r["status"] = "sent"
                 r["sent_at"] = r["sent_at"] or now
                 if len(args) > 2 and args[2] is not None:
                     r["external_message_id"] = args[2]
                 r["send_error"] = None
+                r["attempt_token"] = None
             elif "SET status = 'queued'" in sql:
                 r["status"] = "queued"
                 r["external_message_id"] = args[2]
                 r["send_error"] = None
+                r["attempt_token"] = None
             elif "SET status = 'send_failed'" in sql:
                 r["status"] = "send_failed"
+                r["attempt_token"] = None
                 if "external_message_id = $3" in sql:
                     r["external_message_id"] = args[2]
                     r["send_error"] = args[3]
@@ -212,13 +269,23 @@ class _FakeDraftsDB:
                     r["send_error"] = "stale_claim_recovered_no_wa_message"
                 elif "stale_claim_recovered_note_not_found" in sql:
                     r["send_error"] = "stale_claim_recovered_note_not_found"
-                elif "stale_claim_verify_zoho_sent_before_retry" in sql:
-                    r["send_error"] = "stale_claim_verify_zoho_sent_before_retry"
+            elif "SET status = $3" in sql and "external_message_id = $7" in sql:
+                r["status"] = args[2]
+                r["subject"] = args[3]
+                r["body"] = args[4]
+                r["approved_by"] = args[5]
+                r["approved_at"] = now
+                if args[2] == "sent":
+                    r["sent_at"] = r["sent_at"] or now
+                r["external_message_id"] = args[6]
+                r["send_error"] = None
+                r["attempt_token"] = None
             elif "SET status = $3" in sql:
                 r["status"] = args[2]
                 if args[3] is not None:
                     r["external_message_id"] = args[3]
                 r["send_error"] = args[4]
+                r["attempt_token"] = None
             else:
                 raise AssertionError(f"Unhandled draft UPDATE fetchrow SQL: {sql}")
             r["updated_at"] = now
@@ -242,12 +309,18 @@ class _FakeDraftsDB:
                     return dict(m)
             return None
 
-        if "SELECT id, status, error FROM meta_inbox_messages WHERE idempotency_key = $1" in sql:
-            idem = args[0]
-            for m in self.wa_messages:
-                if m["idempotency_key"] == idem:
-                    return dict(m)
-            return None
+        if "idempotency_key LIKE $2" in sql and "FROM meta_inbox_messages" in sql:
+            exact = args[0]
+            prefix = str(args[1]).rstrip("%")
+            matches = [
+                m
+                for m in self.wa_messages
+                if m["idempotency_key"] == exact or str(m["idempotency_key"]).startswith(prefix)
+            ]
+            if not matches:
+                return None
+            latest = max(matches, key=lambda m: m["id"])
+            return dict(latest)
 
         if "SELECT id, status FROM meta_inbox_messages" in sql:
             tid, idem = int(args[0]), args[1]
@@ -289,6 +362,7 @@ class _FakeDraftsDB:
             r["subject"] = args[2]
             r["body"] = args[3]
             r["approved_by"] = args[4]
+            r["attempt_token"] = args[5]
             r["approved_at"] = now
             r["send_error"] = None
             return
@@ -570,7 +644,7 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
         assert found_ok.status == "sent"
         assert db.clients[101]["last_interaction_date"] is not None
 
-        # 3. Cancellation (BaseException) during Phase 2 recovers approved_sending -> send_failed cleanly!
+        # 3. Cancellation (BaseException) during Zoho I/O recovers to needs_reconciliation (fail-closed!)
         cancelling_zoho = MagicMock()
         cancelling_zoho.send_email = AsyncMock(side_effect=asyncio.CancelledError())
         em_cancel = await mod.create_client_draft(
@@ -595,8 +669,20 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
                 db_pool=pool,
                 current_user=human_jwt,
             )
-        assert db.drafts[em_cancel.id]["status"] == "send_failed"
+        assert db.drafts[em_cancel.id]["status"] == "needs_reconciliation"
         assert "CancelledError" in (db.drafts[em_cancel.id]["send_error"] or "")
+
+        # Plain retry on needs_reconciliation MUST be blocked with 409 (no silent resend!)
+        with pytest.raises(mod.HTTPException) as blocked_exc:
+            await mod.approve_and_send_client_draft(
+                payload=mod.ClientDraftApproveSendRequest(),
+                client_id=101,
+                draft_id=em_cancel.id,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+        assert blocked_exc.value.status_code == 409
+        assert blocked_exc.value.detail == "email_delivery_uncertain_verify_sent_first"
 
         # 4. Phase 3 activity_log failure MUST NOT strand a completed email send in approved_sending!
         ok_zoho = MagicMock()
@@ -607,7 +693,7 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
             return_value=ok_zoho,
         ):
             recovered = await mod.approve_and_send_client_draft(
-                payload=mod.ClientDraftApproveSendRequest(),
+                payload=mod.ClientDraftApproveSendRequest(force_retry_after_reconciliation=True),
                 client_id=101,
                 draft_id=em_cancel.id,
                 db_pool=pool,
@@ -650,6 +736,7 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
             current_user=human_jwt,
         )
         db.drafts[stale_email.id]["status"] = "approved_sending"
+        db.drafts[stale_email.id]["attempt_token"] = "stale-tok-1"
         db.drafts[stale_email.id]["approved_at"] = datetime.now(tz=timezone.utc) - timedelta(
             minutes=10
         )
@@ -657,5 +744,230 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
             client_id=101, status="actionable", limit=25, db_pool=pool, current_user=human_jwt
         )
         found_em = next(d for d in reconciled_em.drafts if d.id == stale_email.id)
-        assert found_em.status == "send_failed"
+        assert found_em.status == "needs_reconciliation"
+        assert db.drafts[stale_email.id]["attempt_token"] is None
         assert "verify_zoho_sent" in (found_em.send_error or "")
+
+
+@pytest.mark.asyncio
+async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> None:
+    """Prove all 3 Round-2 backend invariants:
+    1. Post-Zoho DB finalization failure retries once; if DB stays down, stale reconciliation
+       transitions to non-auto-retryable needs_reconciliation (zero duplicate email send).
+    2. Slow in-flight email worker is fenced by attempt_token and cannot overwrite newer state.
+    3. WhatsApp retry checks the LATEST meta_inbox_messages attempt (never duplicates a queued retry).
+    """
+    db = _FakeDraftsDB()
+    pool = _make_pool(db)
+    human_jwt = {
+        "role": "team",
+        "email": _addr("advisor.visa"),
+        "auth_method": "jwt_header",
+        "user_id": "tm-uuid-42",
+    }
+
+    with (
+        patch("backend.app.routers.crm_client_drafts.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_client_drafts.invalidate_cache", new=AsyncMock()),
+    ):
+        # --- Probe 1: Post-Zoho DB finalization failure -> transient retry succeeds; total outage blocks auto-resend ---
+        em1 = await mod.create_client_draft(
+            payload=mod.ClientDraftCreate(
+                channel="email",
+                subject="Transient blip",
+                body="Body 1",
+                created_by="naga-ops-worker",
+            ),
+            client_id=101,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        zoho1 = MagicMock()
+        zoho1.send_email = AsyncMock(return_value={"message_id": "zoho-blip-1"})
+        db.fail_next_finalizations = 1  # Fails attempt 1, succeeds on attempt 2!
+        with patch(
+            "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+            return_value=zoho1,
+        ):
+            res1 = await mod.approve_and_send_client_draft(
+                payload=mod.ClientDraftApproveSendRequest(),
+                client_id=101,
+                draft_id=em1.id,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+        assert res1.status == "sent"
+        assert res1.external_message_id == "zoho-blip-1"
+        assert zoho1.send_email.await_count == 1
+
+        # Now inject total finalization outage (2 failures) after Zoho succeeds:
+        em2 = await mod.create_client_draft(
+            payload=mod.ClientDraftCreate(
+                channel="email", subject="Outage test", body="Body 2", created_by="naga-ops-worker"
+            ),
+            client_id=101,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        zoho2 = MagicMock()
+        zoho2.send_email = AsyncMock(return_value={"message_id": "zoho-outage-2"})
+        db.fail_next_finalizations = 2
+        with (
+            patch(
+                "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+                return_value=zoho2,
+            ),
+            pytest.raises(mod.HTTPException) as fin_exc,
+        ):
+            await mod.approve_and_send_client_draft(
+                payload=mod.ClientDraftApproveSendRequest(),
+                client_id=101,
+                draft_id=em2.id,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+        assert fin_exc.value.status_code == 503
+        assert db.drafts[em2.id]["status"] == "approved_sending"
+
+        # Even after claim ages >5m, stale reconciliation produces needs_reconciliation -> plain approve MUST 409!
+        db.drafts[em2.id]["approved_at"] = datetime.now(tz=timezone.utc) - timedelta(minutes=10)
+        with (
+            patch(
+                "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+                return_value=zoho2,
+            ),
+            pytest.raises(mod.HTTPException) as rec_exc,
+        ):
+            await mod.approve_and_send_client_draft(
+                payload=mod.ClientDraftApproveSendRequest(),
+                client_id=101,
+                draft_id=em2.id,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+        assert rec_exc.value.status_code == 409
+        assert rec_exc.value.detail == "email_delivery_uncertain_verify_sent_first"
+        assert zoho2.send_email.await_count == 1, "Must NEVER auto-resend uncertain email!"
+
+        # Operator checks Zoho Sent folder and clicks Mark Sent Manually -> sent without calling Zoho again!
+        with patch(
+            "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+            return_value=zoho2,
+        ):
+            manual_resolved = await mod.approve_and_send_client_draft(
+                payload=mod.ClientDraftApproveSendRequest(confirm_manual_sent=True),
+                client_id=101,
+                draft_id=em2.id,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+        assert manual_resolved.status == "sent"
+        assert zoho2.send_email.await_count == 1
+
+        # --- Probe 2: Active slow email worker is fenced by attempt_token ---
+        em3 = await mod.create_client_draft(
+            payload=mod.ClientDraftCreate(
+                channel="email", subject="Fence race", body="Body 3", created_by="naga-ops-worker"
+            ),
+            client_id=101,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        gate_started = asyncio.Event()
+        release_slow = asyncio.Event()
+
+        async def _slow_zoho(**_kwargs: Any) -> dict[str, str]:
+            gate_started.set()
+            await release_slow.wait()
+            return {"message_id": "zoho-late-worker"}
+
+        zoho_slow = MagicMock()
+        zoho_slow.send_email = AsyncMock(side_effect=_slow_zoho)
+        with patch(
+            "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+            return_value=zoho_slow,
+        ):
+            slow_task = asyncio.create_task(
+                mod.approve_and_send_client_draft(
+                    payload=mod.ClientDraftApproveSendRequest(),
+                    client_id=101,
+                    draft_id=em3.id,
+                    db_pool=pool,
+                    current_user=human_jwt,
+                )
+            )
+            await gate_started.wait()
+            # Simulate claim aging >5 min and being reconciled & dismissed while slow worker is still in Zoho
+            db.drafts[em3.id]["approved_at"] = datetime.now(tz=timezone.utc) - timedelta(minutes=10)
+            await mod.list_client_drafts(
+                client_id=101, status="actionable", limit=25, db_pool=pool, current_user=human_jwt
+            )
+            assert db.drafts[em3.id]["status"] == "needs_reconciliation"
+            assert db.drafts[em3.id]["attempt_token"] is None
+            await mod.dismiss_client_draft(
+                client_id=101, draft_id=em3.id, db_pool=pool, current_user=human_jwt
+            )
+            assert db.drafts[em3.id]["status"] == "dismissed"
+
+            # Now release slow worker: its late finalizer MUST be fenced (409) and NOT overwrite 'dismissed'!
+            release_slow.set()
+            with pytest.raises(mod.HTTPException) as fence_exc:
+                await slow_task
+            assert fence_exc.value.status_code == 409
+            assert fence_exc.value.detail == "draft_claim_superseded_verify_zoho_sent"
+            assert db.drafts[em3.id]["status"] == "dismissed"
+
+        # --- Probe 3: WhatsApp retry reconciles LATEST attempt (zero duplicate queued retry!) ---
+        wa_digits = "62" + "800" + "0000" + "0101"
+        db.wa_threads[wa_digits] = 88
+        wa_retry = await mod.create_client_draft(
+            payload=mod.ClientDraftCreate(
+                channel="whatsapp", body="Retry dedup test", created_by="naga-ops-worker"
+            ),
+            client_id=101,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        # First attempt enqueued (msg 1000), then fails:
+        first_q = await mod.approve_and_send_client_draft(
+            payload=mod.ClientDraftApproveSendRequest(),
+            client_id=101,
+            draft_id=wa_retry.id,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        assert first_q.status == "queued"
+        db.wa_messages[-1]["status"] = "failed"
+        db.wa_messages[-1]["error"] = "temporary_meta_500"
+        await mod.list_client_drafts(
+            client_id=101, status="actionable", limit=25, db_pool=pool, current_user=human_jwt
+        )
+        assert db.drafts[wa_retry.id]["status"] == "send_failed"
+
+        # Second attempt creates deterministic retry key draft:{id}:r{failed_id} (msg 1001):
+        second_q = await mod.approve_and_send_client_draft(
+            payload=mod.ClientDraftApproveSendRequest(),
+            client_id=101,
+            draft_id=wa_retry.id,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        assert second_q.status == "queued"
+        retry_msg_count = len(db.wa_messages)
+        retry_msg_id = db.wa_messages[-1]["id"]
+        assert db.wa_messages[-1]["idempotency_key"] == f"draft:{wa_retry.id}:r{retry_msg_id - 1}"
+
+        # Simulate draft somehow flipped back to send_failed while msg 1001 is STILL queued:
+        db.drafts[wa_retry.id]["status"] = "send_failed"
+        reattached = await mod.approve_and_send_client_draft(
+            payload=mod.ClientDraftApproveSendRequest(),
+            client_id=101,
+            draft_id=wa_retry.id,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        assert reattached.status == "queued"
+        assert reattached.external_message_id == f"wa_msg:{retry_msg_id}"
+        assert len(db.wa_messages) == retry_msg_count, (
+            "Must NEVER create a duplicate queued retry when latest attempt is already queued!"
+        )

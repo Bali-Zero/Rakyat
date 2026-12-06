@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Mail,
   MessageCircle,
+  RefreshCw,
   Send,
   StickyNote,
   X,
@@ -16,6 +17,8 @@ import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
 import { Button } from "@/components/ui/button";
 import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
+
+const INFLIGHT_POLL_INTERVAL_MS = 10_000;
 
 interface ClientDraftsCardProps {
   clientId: number;
@@ -55,35 +58,54 @@ export function ClientDraftsCard({
     Record<number, { subject: string; body: string }>
   >({});
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [manualWaIds, setManualWaIds] = useState<Record<number, boolean>>({});
 
-  const loadDrafts = useCallback(async () => {
-    if (typeof api.crm?.getClientDrafts !== "function") return;
-    try {
-      const res = await api.crm.getClientDrafts(clientId, "actionable", 10);
-      const list = res?.drafts ?? [];
-      setDrafts(list);
-      setEdits((prev) => {
-        const next = { ...prev };
-        for (const d of list) {
-          if (!next[d.id]) {
-            next[d.id] = { subject: d.subject ?? "", body: d.body };
+  const loadDrafts = useCallback(
+    async (showSpinner = false) => {
+      if (typeof api.crm?.getClientDrafts !== "function") return;
+      if (showSpinner) setRefreshing(true);
+      try {
+        const res = await api.crm.getClientDrafts(clientId, "actionable", 10);
+        const list = res?.drafts ?? [];
+        setDrafts(list);
+        setEdits((prev) => {
+          const next = { ...prev };
+          for (const d of list) {
+            if (!next[d.id]) {
+              next[d.id] = { subject: d.subject ?? "", body: d.body };
+            }
           }
-        }
-        return next;
-      });
-    } catch (err) {
-      logger.warn("Failed to load client outbound drafts", {
-        component: "ClientDraftsCard",
-        action: "loadDrafts",
-        metadata: { clientId, error: String(err) },
-      });
-    }
-  }, [clientId]);
+          return next;
+        });
+      } catch (err) {
+        logger.warn("Failed to load client outbound drafts", {
+          component: "ClientDraftsCard",
+          action: "loadDrafts",
+          metadata: { clientId, error: String(err) },
+        });
+      } finally {
+        if (showSpinner) setRefreshing(false);
+      }
+    },
+    [clientId],
+  );
 
   useEffect(() => {
-    void loadDrafts();
+    void loadDrafts(false);
   }, [loadDrafts]);
+
+  const hasInflightDraft = drafts.some(
+    (d) => d.status === "queued" || d.status === "approved_sending",
+  );
+
+  useEffect(() => {
+    if (!hasInflightDraft) return;
+    const timer = setInterval(() => {
+      void loadDrafts(false);
+    }, INFLIGHT_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [hasInflightDraft, loadDrafts]);
 
   if (drafts.length === 0) {
     return null;
@@ -91,33 +113,60 @@ export function ClientDraftsCard({
 
   const handleApproveSend = async (
     draft: ClientOutboundDraft,
-    confirmManualWhatsapp = false,
+    options?: {
+      confirmManualWhatsapp?: boolean;
+      confirmManualSent?: boolean;
+      forceRetryAfterReconciliation?: boolean;
+    },
   ) => {
+    const confirmManualWhatsapp = options?.confirmManualWhatsapp ?? false;
+    const confirmManualSent = options?.confirmManualSent ?? false;
+    const forceRetryAfterReconciliation =
+      options?.forceRetryAfterReconciliation ?? false;
     const current = edits[draft.id] ?? {
       subject: draft.subject ?? "",
       body: draft.body,
     };
     setBusyId(draft.id);
     try {
+      const payload: {
+        subject?: string;
+        body?: string;
+        confirm_manual_whatsapp?: boolean;
+        confirm_manual_sent?: boolean;
+        force_retry_after_reconciliation?: boolean;
+      } = {
+        subject: draft.channel === "email" ? current.subject : undefined,
+        body: current.body,
+        confirm_manual_whatsapp: confirmManualWhatsapp,
+      };
+      if (confirmManualSent) {
+        payload.confirm_manual_sent = true;
+      }
+      if (forceRetryAfterReconciliation) {
+        payload.force_retry_after_reconciliation = true;
+      }
       const updated = await api.crm.approveAndSendClientDraft(
         clientId,
         draft.id,
-        {
-          subject: draft.channel === "email" ? current.subject : undefined,
-          body: current.body,
-          confirm_manual_whatsapp: confirmManualWhatsapp,
-        },
+        payload,
       );
       toast.success(
-        draft.channel === "email"
-          ? "Draft approved and sent via your Zoho Mail"
-          : draft.channel === "whatsapp"
-            ? updated.status === "queued"
-              ? "WhatsApp reply queued for delivery"
-              : "Marked as sent via WhatsApp"
-            : "Internal note appended to client",
+        confirmManualSent
+          ? "Draft marked as sent after manual verification"
+          : draft.channel === "email"
+            ? "Draft approved and sent via your Zoho Mail"
+            : draft.channel === "whatsapp"
+              ? updated.status === "queued"
+                ? "WhatsApp reply queued for delivery"
+                : "Marked as sent via WhatsApp"
+              : "Internal note appended to client",
       );
-      if (updated.status === "queued") {
+      if (
+        updated.status === "queued" ||
+        updated.status === "approved_sending" ||
+        updated.status === "needs_reconciliation"
+      ) {
         setDrafts((prev) =>
           prev.map((item) => (item.id === draft.id ? updated : item)),
         );
@@ -136,7 +185,7 @@ export function ClientDraftsCard({
         );
       } else {
         toast.error(msg || "Failed to send draft");
-        void loadDrafts();
+        void loadDrafts(false);
       }
     } finally {
       setBusyId(null);
@@ -182,9 +231,25 @@ export function ClientDraftsCard({
             {drafts.length === 1 ? "draft" : "drafts"}
           </h3>
         </div>
-        <span className="rounded border border-[var(--bz-border)] px-2 py-0.5 text-[11px] text-[var(--tx-secondary)]">
-          Human approval required
-        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={refreshing}
+            onClick={() => void loadDrafts(true)}
+            aria-label="Refresh drafts"
+          >
+            <RefreshCw
+              className={`mr-1 h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            Refresh
+          </Button>
+          <span className="rounded border border-[var(--bz-border)] px-2 py-0.5 text-[11px] text-[var(--tx-secondary)]">
+            Human approval required
+          </span>
+        </div>
       </div>
 
       <div className="space-y-4">
@@ -194,7 +259,9 @@ export function ClientDraftsCard({
             body: draft.body,
           };
           const isBusy = busyId === draft.id;
-          const isQueued = draft.status === "queued";
+          const isInflight =
+            draft.status === "queued" || draft.status === "approved_sending";
+          const isNeedsReconciliation = draft.status === "needs_reconciliation";
           const showManualWa = !!manualWaIds[draft.id];
           const waUrl =
             draft.channel === "whatsapp"
@@ -228,9 +295,19 @@ export function ClientDraftsCard({
                     Queued for WhatsApp delivery
                   </span>
                 )}
+                {draft.status === "approved_sending" && (
+                  <span className="font-semibold text-[var(--state-info)]">
+                    Sending in progress
+                  </span>
+                )}
                 {draft.status === "send_failed" && (
                   <span className="font-semibold text-[var(--state-warning)]">
                     Previous send failed ({draft.send_error || "retry"})
+                  </span>
+                )}
+                {isNeedsReconciliation && (
+                  <span className="font-semibold text-[var(--state-warning)]">
+                    Delivery uncertain — verify Zoho Sent folder before retrying
                   </span>
                 )}
                 <span className="ml-auto">by {draft.created_by}</span>
@@ -247,7 +324,7 @@ export function ClientDraftsCard({
                       [draft.id]: { ...val, subject: e.target.value },
                     }))
                   }
-                  disabled={isBusy || isQueued}
+                  disabled={isBusy || isInflight || isNeedsReconciliation}
                   className="mb-2 w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--tx-pure)]"
                   placeholder="Email subject"
                 />
@@ -263,21 +340,61 @@ export function ClientDraftsCard({
                     [draft.id]: { ...val, body: e.target.value },
                   }))
                 }
-                disabled={isBusy || isQueued}
+                disabled={isBusy || isInflight || isNeedsReconciliation}
                 className="w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-2 text-[13px] leading-relaxed text-[var(--tx-pure)]"
               />
 
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                {!isQueued && (
+                {!isInflight && !isNeedsReconciliation && (
                   <Button
                     type="button"
                     size="sm"
                     disabled={isBusy}
-                    onClick={() => void handleApproveSend(draft, false)}
+                    onClick={() =>
+                      void handleApproveSend(draft, {
+                        confirmManualWhatsapp: false,
+                      })
+                    }
                   >
                     <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     Approve &amp; Send
                   </Button>
+                )}
+
+                {isNeedsReconciliation && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void handleApproveSend(draft, {
+                          confirmManualSent: true,
+                        })
+                      }
+                    >
+                      <Check
+                        className="mr-1.5 h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      Mark Sent Manually
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void handleApproveSend(draft, {
+                          forceRetryAfterReconciliation: true,
+                        })
+                      }
+                    >
+                      <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Retry Send
+                    </Button>
+                  </>
                 )}
 
                 <Button
@@ -291,7 +408,7 @@ export function ClientDraftsCard({
                   Copy
                 </Button>
 
-                {!isQueued && showManualWa && waUrl && (
+                {!isInflight && showManualWa && waUrl && (
                   <a
                     href={waUrl}
                     target="_blank"
@@ -303,20 +420,24 @@ export function ClientDraftsCard({
                   </a>
                 )}
 
-                {!isQueued && showManualWa && (
+                {!isInflight && showManualWa && (
                   <Button
                     type="button"
                     size="sm"
                     variant="secondary"
                     disabled={isBusy}
-                    onClick={() => void handleApproveSend(draft, true)}
+                    onClick={() =>
+                      void handleApproveSend(draft, {
+                        confirmManualWhatsapp: true,
+                      })
+                    }
                   >
                     <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     Mark Sent Manually
                   </Button>
                 )}
 
-                {!isQueued && (
+                {!isInflight && (
                   <Button
                     type="button"
                     size="sm"

@@ -1462,6 +1462,7 @@ export type ClientOutboundDraftStatus =
   | "queued"
   | "sent"
   | "send_failed"
+  | "needs_reconciliation"
   | "dismissed";
 
 export interface ClientOutboundDraft {

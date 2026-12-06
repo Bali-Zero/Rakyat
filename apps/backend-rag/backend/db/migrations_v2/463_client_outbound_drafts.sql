@@ -18,8 +18,17 @@ CREATE TABLE public.client_outbound_drafts (
     ),
     assigned_backup_email TEXT NULL,
     status TEXT NOT NULL DEFAULT 'pending_review' CHECK (
-        status IN ('pending_review', 'approved_sending', 'queued', 'sent', 'send_failed', 'dismissed')
+        status IN (
+            'pending_review',
+            'approved_sending',
+            'queued',
+            'sent',
+            'send_failed',
+            'needs_reconciliation',
+            'dismissed'
+        )
     ),
+    attempt_token TEXT NULL,
     created_by TEXT NOT NULL,
     approved_by TEXT NULL,
     approved_at TIMESTAMPTZ NULL,

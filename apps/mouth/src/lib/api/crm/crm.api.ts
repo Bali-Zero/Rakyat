@@ -1617,6 +1617,7 @@ export class CrmApi {
     status:
       | "pending_review"
       | "queued"
+      | "needs_reconciliation"
       | "actionable"
       | "sent"
       | "dismissed"
@@ -1669,6 +1670,8 @@ export class CrmApi {
       subject?: string;
       body?: string;
       confirm_manual_whatsapp?: boolean;
+      confirm_manual_sent?: boolean;
+      force_retry_after_reconciliation?: boolean;
     },
   ): Promise<ClientOutboundDraft> {
     return this.client.request<ClientOutboundDraft>(
