@@ -998,6 +998,35 @@ class ServiceAccountDriveService:
             raise RuntimeError("lookup truncated")
         return found
 
+    async def find_shortcuts_to(self, target_id: str, strict: bool = False) -> list[dict[str, Any]]:
+        """Every live (not trashed) shortcut whose target is `target_id`, with id, name, parents and
+        shortcutDetails. Caller: the retired HR tree job (backend/scripts/file_retired_hr_tree.py),
+        which trashes the shortcuts that would dangle when it trashes the tree. The lookup reads at
+        most 20 pages; with `strict` a lookup that stopped there with a page still pending raises
+        instead of returning a part."""
+        esc = lambda s: s.replace("\\", "\\\\").replace("'", "\\'")  # noqa: E731
+        query = f"shortcutDetails.targetId = '{esc(target_id)}' and trashed = false"
+        found: list[dict[str, Any]] = []
+        page_token = None
+        for _ in range(20):
+            params: dict[str, Any] = {
+                "q": query,
+                "fields": "nextPageToken, files(id, name, parents, shortcutDetails(targetId))",
+                "supportsAllDrives": True,
+                "includeItemsFromAllDrives": True,
+                "pageSize": 100,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            result = await asyncio.to_thread(self.service.files().list(**params).execute)
+            found.extend(result.get("files", []))
+            page_token = result.get("nextPageToken")
+            if not page_token:
+                break
+        if strict and page_token:
+            raise RuntimeError("lookup truncated")
+        return found
+
     async def list_files_by_app_properties(
         self,
         props: dict[str, str],
