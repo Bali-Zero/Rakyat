@@ -50,7 +50,6 @@ describe("FilesBrowserPanel", () => {
         file({ id: "f-b", name: "b-passport.pdf" }),
         file({ id: "d-a", name: "Tax", is_folder: true }),
       ],
-      breadcrumb: [],
     } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" />);
@@ -68,7 +67,6 @@ describe("FilesBrowserPanel", () => {
   it("opens a file through the kita proxy, never a bare Drive URL", async () => {
     listFiles.mockResolvedValue({
       files: [file({ id: "FILE_9", name: "npwp.pdf" })],
-      breadcrumb: [],
     } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" />);
@@ -84,12 +82,10 @@ describe("FilesBrowserPanel", () => {
       if (params?.folder_id === "SUB_1") {
         return {
           files: [file({ id: "f-in", name: "inside.pdf" })],
-          breadcrumb: [],
         } as never;
       }
       return {
         files: [file({ id: "SUB_1", name: "Setup", is_folder: true })],
-        breadcrumb: [],
       } as never;
     });
 
@@ -124,7 +120,7 @@ describe("FilesBrowserPanel", () => {
   });
 
   it("says so when the folder is empty", async () => {
-    listFiles.mockResolvedValue({ files: [], breadcrumb: [] } as never);
+    listFiles.mockResolvedValue({ files: [] } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" />);
 
@@ -147,7 +143,6 @@ describe("FilesBrowserPanel lazy listing", () => {
     try {
       listFiles.mockResolvedValue({
         files: [file({ id: "f-1", name: "kitas.pdf" })],
-        breadcrumb: [],
       } as never);
       render(<FilesBrowserPanel folderId="FOLDER_123" />);
       expect(listFiles).not.toHaveBeenCalled();
@@ -182,7 +177,6 @@ describe("FilesBrowserPanel write actions (upload / edit / delete)", () => {
   it("renders no Upload, Edit, or Delete controls when actions are omitted", async () => {
     listFiles.mockResolvedValue({
       files: [file({ id: "FILE_1", name: "spt.pdf" })],
-      breadcrumb: [],
     } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" />);
@@ -199,12 +193,10 @@ describe("FilesBrowserPanel write actions (upload / edit / delete)", () => {
       if (params?.folder_id === "SUB_2026") {
         return {
           files: [file({ id: "FILE_OLD", name: "old.pdf" })],
-          breadcrumb: [],
         } as never;
       }
       return {
         files: [file({ id: "SUB_2026", name: "2026", is_folder: true })],
-        breadcrumb: [],
       } as never;
     });
 
@@ -231,7 +223,7 @@ describe("FilesBrowserPanel write actions (upload / edit / delete)", () => {
       maxUploadBytes: 10,
       maxUploadLabel: "10 B",
     };
-    listFiles.mockResolvedValue({ files: [], breadcrumb: [] } as never);
+    listFiles.mockResolvedValue({ files: [] } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" actions={actions} />);
     await screen.findByText("This folder is empty.");
@@ -261,7 +253,6 @@ describe("FilesBrowserPanel write actions (upload / edit / delete)", () => {
         file({ id: "DIR_1", name: "SPT", is_folder: true }),
         file({ id: "FILE_1", name: "draft.pdf" }),
       ],
-      breadcrumb: [],
     } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" actions={actions} />);
@@ -293,7 +284,6 @@ describe("FilesBrowserPanel write actions (upload / edit / delete)", () => {
     const actions = makeActions();
     listFiles.mockResolvedValue({
       files: [file({ id: "FILE_1", name: "old.pdf" })],
-      breadcrumb: [],
     } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" actions={actions} />);
@@ -326,7 +316,6 @@ describe("FilesBrowserPanel write actions (upload / edit / delete)", () => {
     const actions = makeActions();
     listFiles.mockResolvedValue({
       files: [file({ id: "FILE_1", name: "wrong.pdf" })],
-      breadcrumb: [],
     } as never);
 
     render(<FilesBrowserPanel folderId="FOLDER_123" actions={actions} />);

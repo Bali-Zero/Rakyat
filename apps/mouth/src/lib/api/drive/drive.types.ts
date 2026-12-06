@@ -20,15 +20,9 @@ export interface FileItem {
   is_folder: boolean;
 }
 
-export interface BreadcrumbItem {
-  id: string;
-  name: string;
-}
-
 export interface FileListResponse {
   files: FileItem[];
   next_page_token: string | null;
-  breadcrumb: BreadcrumbItem[];
 }
 
 export interface UserFolderResponse {
@@ -47,27 +41,6 @@ export interface DisconnectResponse {
 }
 
 // ============== CRUD Operation Types ==============
-
-export interface UploadProgress {
-  loaded: number;
-  total: number;
-  percentage: number;
-}
-
-export interface CreateFolderRequest {
-  name: string;
-  parent_id: string;
-}
-
-export interface CreateDocRequest {
-  name: string;
-  parent_id: string;
-  doc_type: "document" | "spreadsheet" | "presentation";
-}
-
-export interface RenameRequest {
-  new_name: string;
-}
 
 export interface MoveRequest {
   new_parent_id: string;
@@ -95,12 +68,6 @@ export interface BulkOperationResponse {
 }
 
 export type DocType = "document" | "spreadsheet" | "presentation";
-
-export interface UploadFile {
-  file: File;
-  parentId: string;
-  onProgress?: (progress: UploadProgress) => void;
-}
 
 // ============== Permission Types (Board only) ==============
 

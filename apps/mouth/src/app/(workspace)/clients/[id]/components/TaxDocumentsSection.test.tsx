@@ -54,7 +54,7 @@ function drive(tree: Record<string, FileItem[]>) {
   listFiles.mockImplementation(async (params = {}) => {
     const files = tree[params.folder_id ?? ""];
     if (!files) throw new Error("listing failed");
-    return { files, breadcrumb: [] } as never;
+    return { files } as never;
   });
 }
 
