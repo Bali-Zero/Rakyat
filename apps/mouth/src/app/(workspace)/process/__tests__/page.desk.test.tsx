@@ -5,6 +5,7 @@
 
 import React from "react";
 import {
+  act,
   render,
   screen,
   waitFor,
@@ -193,6 +194,54 @@ describe("Desk view gate", () => {
     expect(localStorage.getItem(VIEW_KEY)).toBe("desk");
   });
 
+  it("a non-admin with nothing stored gets nothing stored, and the view reported is the one shown", async () => {
+    setMode("admin", false);
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalled());
+    expect(
+      screen.getByRole("button", { name: "Kanban Board" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+    expect(vi.mocked(analytics.trackViewModeChange).mock.calls).toEqual([
+      ["kanban"],
+    ]);
+    expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
+  });
+
+  it("while the profile read is pending the page shows Kanban, stores nothing and sends no Desk request", async () => {
+    setMode("admin");
+    let finish: (profile: never) => void = () => {};
+    vi.mocked(api.getProfile).mockReturnValue(
+      new Promise<never>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<PratichePage />);
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Desk" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Kanban Board" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+    expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
+    await act(async () => finish({} as never));
+    await ready();
+    expect(api.crm.getPracticeDesk).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the profile read fails the page shows Kanban, stores nothing and sends no Desk request", async () => {
+    setMode("admin");
+    vi.mocked(api.getProfile).mockRejectedValue(new Error("profile"));
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Desk" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Kanban Board" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+    expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
+  });
+
   it("with the flag off the page is the page of before: no profile read, no Desk request", async () => {
     setMode("off");
     localStorage.setItem(VIEW_KEY, "desk");
@@ -250,9 +299,63 @@ describe("Desk view gate", () => {
     render(<PratichePage />);
     await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalled());
     expect(api.crm.getPracticeDesk).not.toHaveBeenCalled();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Desk" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Desk" }));
     await ready();
     expect(localStorage.getItem(VIEW_KEY)).toBe("desk");
+    expect(api.crm.getPractices).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Kanban Board" }));
+    await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/sorted by whose turn it is/)).toBeNull();
+    expect(localStorage.getItem(VIEW_KEY)).toBe("kanban");
+    expect(api.crm.getPracticeDesk).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Filters panel opened on Kanban does not follow to the Desk", async () => {
+    setMode("admin");
+    localStorage.setItem(VIEW_KEY, "kanban");
+    const user = userEvent.setup();
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPractices).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: /Filters/ }));
+    expect(await screen.findByText(/Assigned To/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Desk" }));
+    await ready();
+    expect(screen.queryByText(/Assigned To/)).toBeNull();
+    expect(screen.queryByText(/Process Type/)).toBeNull();
+  });
+
+  it("drops a Desk answer that arrives after the session changed", async () => {
+    setMode("admin");
+    let finish: (desk: PracticeDesk) => void = () => {};
+    vi.mocked(api.crm.getPracticeDesk).mockReturnValue(
+      new Promise<PracticeDesk>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPracticeDesk).toHaveBeenCalled());
+    localStorage.setItem("auth_token", tokenFor("other-operator"));
+    await act(async () => finish(SAMPLE));
+    expect(screen.queryByText("Zz Client 50")).toBeNull();
+    expect(
+      screen.queryByText("6 open · sorted by whose turn it is"),
+    ).toBeNull();
+  });
+
+  it("drops a Desk error that arrives after the session changed", async () => {
+    setMode("admin");
+    let fail: (error: Error) => void = () => {};
+    vi.mocked(api.crm.getPracticeDesk).mockReturnValue(
+      new Promise<PracticeDesk>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPracticeDesk).toHaveBeenCalled());
+    localStorage.setItem("auth_token", tokenFor("other-operator"));
+    await act(async () => fail(new Error("late")));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -282,6 +385,9 @@ describe("Desk view content", () => {
   it("hides the month tabs, the Filters panel and the export", async () => {
     render(<PratichePage />);
     await ready();
+    for (const name of ["Previous month", "Process month", "Next month"]) {
+      expect(screen.queryByLabelText(name)).toBeNull();
+    }
     expect(screen.queryByRole("button", { name: /Filters/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Export/ })).toBeNull();
     expect(screen.queryByText("Payment")).toBeNull();
@@ -294,6 +400,7 @@ describe("Desk view content", () => {
     expect(card).toHaveAttribute("href", "/process/40");
     expect(card).toHaveTextContent("C1 Tourism");
     expect(card).toHaveTextContent("#40");
+    expect(within(card).getByText("#40")).toHaveClass("font-mono");
     expect(card).toHaveTextContent("Zz Client 40 · Zz Child");
   });
 
@@ -421,6 +528,55 @@ describe("Desk view content", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not say 'No open practice.' while the desk is still loading", async () => {
+    let finish: (desk: PracticeDesk) => void = () => {};
+    vi.mocked(api.crm.getPracticeDesk).mockReturnValue(
+      new Promise<PracticeDesk>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getPracticeDesk).toHaveBeenCalled());
+    expect(screen.queryByText("No open practice.")).toBeNull();
+    await act(async () => finish(deskOf({})));
+    expect(await screen.findByText("No open practice.")).toBeInTheDocument();
+  });
+
+  it("matches the assignee whatever the case or the spaces of the stored address", async () => {
+    vi.mocked(api.crm.getPracticeDesk).mockResolvedValue(
+      deskOf({
+        ours: [
+          row(1, { assigned_to: " Staff.One@Example.test " }),
+          row(2, { assigned_to: "two@example.test" }),
+        ],
+      }),
+    );
+    render(<PratichePage />);
+    await ready();
+    await userEvent
+      .setup()
+      .selectOptions(
+        screen.getByLabelText("Assignee"),
+        "staff.one@example.test",
+      );
+    expect(
+      within(column("Your move"))
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href")),
+    ).toEqual(["/process/1"]);
+    expect(
+      screen.getByText("1 open · sorted by whose turn it is"),
+    ).toBeInTheDocument();
+  });
+
+  it("caps the Type and Assignee selects so they cannot squeeze the Search field", async () => {
+    render(<PratichePage />);
+    await ready();
+    for (const name of ["Type", "Assignee"]) {
+      expect(screen.getByLabelText(name)).toHaveClass("max-w-[9rem]");
+    }
+  });
+
   it("shows an error with Try again, and reads the desk again on it", async () => {
     vi.mocked(api.crm.getPracticeDesk).mockRejectedValueOnce(new Error("boom"));
     render(<PratichePage />);
@@ -432,6 +588,9 @@ describe("Desk view content", () => {
       .setup()
       .click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("Accounting's turn");
+    expect(
+      within(column("Accounting's turn")).getByRole("link"),
+    ).toHaveAttribute("href", "/process/50");
     expect(api.crm.getPracticeDesk).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).toBeNull();
   });
