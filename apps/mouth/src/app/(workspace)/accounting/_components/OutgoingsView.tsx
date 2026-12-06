@@ -457,7 +457,7 @@ export function OutgoingsView() {
   return (
     <section data-testid="outgoings" className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Outgoings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Money out</h1>
         <p className="mt-1 text-sm text-[var(--bz-text-2)]">
           Every payment out of the imported statements, newest first, with what
           the bank wrote. Justify each one; nothing here enters the cash-out.
@@ -479,7 +479,7 @@ export function OutgoingsView() {
         </p>
       )}
 
-      {company && <div role="group" aria-label="Outgoings state" className="flex gap-2">
+      {company && <div role="group" aria-label="Which payments to show" className="flex gap-2">
         {tabButton("to_justify", "To justify", data?.n)}
         {tabButton("justified", "Justified", data?.n_justified)}
       </div>}
@@ -572,13 +572,13 @@ export function OutgoingsView() {
 
       {status === "loading" && (
         <div className="flex items-center p-10 text-[var(--bz-text-2)]">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading outgoings…
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading payments…
         </div>
       )}
 
       {status === "failed" && (
         <div role="alert" className="flex items-center gap-3 text-sm">
-          Could not load the outgoings.
+          Could not load the payments.
           <button
             type="button"
             className="font-semibold underline underline-offset-4"

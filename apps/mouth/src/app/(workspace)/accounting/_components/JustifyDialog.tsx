@@ -11,6 +11,7 @@ import type {
 } from "@/lib/api/workspace/accounting.api";
 import { CasePicker, type PickedCase } from "./CasePicker";
 import { accountingMessage } from "./accountingMessages";
+import { ccFull } from "./ccFormat";
 
 export const CATEGORY_LABELS: Record<OutgoingCategory, string> = {
   pnbp_case: "PNBP for a case",
@@ -144,12 +145,12 @@ export function JustifyDialog({
   return (
     <div
       role="dialog"
-      aria-label="Justify this outgoing"
+      aria-label="Justify this payment"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
     >
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-6 shadow-xl">
         <div className="flex items-start justify-between">
-          <h3 className="text-lg font-semibold">Justify this outgoing</h3>
+          <h3 className="text-lg font-semibold">Justify this payment</h3>
           <button
             onClick={onClose}
             disabled={busy}
@@ -169,7 +170,7 @@ export function JustifyDialog({
           </div>
           <div className="flex justify-between gap-3">
             <dt className="whitespace-nowrap text-[var(--bz-text-2)]">Date</dt>
-            <dd className="font-medium tabular-nums">{item.txn_date}</dd>
+            <dd className="font-medium tabular-nums">{ccFull(item.txn_date)}</dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="whitespace-nowrap text-[var(--bz-text-2)]">
