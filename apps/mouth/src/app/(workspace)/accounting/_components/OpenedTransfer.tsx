@@ -304,7 +304,7 @@ function TableGroups({
   /** What the pick asks before Confirm, shown under the picked row. */
   answer?: ReactNode;
   /** The company whose account received the transfer, whose invoices the lists hold; absent
-   *  for an account no company owns, whose lists hold every company's. */
+   *  for an account no company of the registry owns, whose lists hold none. */
   receiver?: string;
   item: ReconciliationInboxItem;
   situation: Situation;
@@ -723,7 +723,13 @@ export function OpenedTransfer({
     typeof item.payer_name === "string" ? item.payer_name.trim() : "";
   const memo = item.description?.trim() ? item.description : "";
   const unassigned = item.company_key === null || item.company_key === "other";
-  const receiver = unassigned ? undefined : company?.company_name || undefined;
+  // Only a company of the registry has invoices on the lists: an account it does not hold (no key,
+  // "other", or "account:<digits>") gets none, and the search finds none for it either.
+  const owned =
+    item.company_key !== null &&
+    item.company_key !== "other" &&
+    !item.company_key.startsWith("account:");
+  const receiver = owned ? company?.company_name || undefined : undefined;
   const metadata = [
     ccDayDate(item.txn_date),
     company?.bank_name,

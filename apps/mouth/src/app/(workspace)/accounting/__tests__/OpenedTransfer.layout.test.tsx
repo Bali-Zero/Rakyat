@@ -627,13 +627,17 @@ describe("a line that says no invoice fits names the company it looked at, and l
     );
   });
 
-  it.each([null, "other"])(
-    "on an account no company owns (%s) the lists hold every company's invoices: the line stays as it was",
+  it.each([null, "other", "account:999000111"])(
+    "on an account no company of the registry owns (%s) the line stays as it was, with no link",
     (key) => {
       renderPanel({
         situation: "nomatch",
         candidates: [],
-        company: ours,
+        company: {
+          ...ours,
+          key: key ?? "other",
+          company_name: "Unassigned bank account",
+        },
         item: inboxItem({ amount_idr: 3_300_000, company_key: key }),
       });
       expect(screen.getByTestId("cc-nothing").textContent).toBe(
