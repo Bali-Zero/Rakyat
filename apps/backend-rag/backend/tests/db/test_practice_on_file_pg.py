@@ -548,6 +548,7 @@ async def test_the_waiting_list_is_read_for_the_practices_in_a_case_only(world, 
     _opener, extension, _slot = await _extension(world)
     first, second = await world.practice(), await world.practice()
     await world.slot(first, "zz_passport")
+    await world.slot(second, "zz_passport")
     await world.case(first, second)
     asked = []
     real = portal.waits_for_practice
