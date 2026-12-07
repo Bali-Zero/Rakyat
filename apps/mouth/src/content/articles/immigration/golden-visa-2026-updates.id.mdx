@@ -74,65 +74,72 @@ canonicalUrl: "https://balizero.com/immigration/golden-visa-2026-updates"
 ogImage: "/static/blog/golden-visa.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "0f57bca029dfc1893e86f3e84b5d17bf31a8b9708553174f6665b4559b72bc6a"
+source_sha256: "67873e28719e677fe10c41455bce970047f22ecef50e9fac1f66662d7955de61"
 ---
+
+import {
+  ComparisonTable,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Golden Visa 2026: Satu Tahun Kemudian
 
-Indonesia meluncurkan program **Golden Visa** pada akhir tahun 2024, menjanjikan jalur cepat menuju residensi jangka panjang bagi individu dan investor berkecayaan tinggi. Setelah 12 bulan, kami memiliki cukup data untuk menilai apa yang berjalan baik, apa yang tidak, dan apakah investasi ini masuk akal.
+Indonesia meluncurkan program **Golden Visa** pada akhir 2024, menjanjikan jalur cepat menuju izin tinggal jangka panjang bagi individu beraset tinggi dan investor. Setelah 12 bulan, kita memiliki cukup data untuk menilai apa yang berjalan baik, apa yang tidak, dan apakah investasi tersebut masuk akal.
 
 ---
 
-## Angka-Angka Sejauh Ini
+## Angka Sejauh Ini
 
-<InfoCard variant="highlight" title="Statistik Tahun Pertama">
-Sejak Januari 2026, data awal menunjukkan:
+<InfoCard variant="highlight" title="First Year Statistics">
+Per Januari 2026, data awal menunjukkan:
 
-- **Persetujuan**: Beberapa ratus telah diterbitkan (angka pasti belum diumumkan secara publik)
-- **Rata-rata waktu pemrosesan**: 2-4 minggu untuk aplikasi lengkap
-- **Pelamar utama**: Investor dari Singapura, Australia, Tiongkok, dan Eropa
+- **Persetujuan**: Beberapa ratus telah diterbitkan (angka pasti tidak diungkapkan kepada publik)
+- **Rata-rata waktu pemrosesan**: 2-4 minggu untuk permohonan yang lengkap
+- **Pemohon utama**: Investor dari Singapore, Australia, China, dan Eropa
 - **Sektor investasi teratas**: Properti, perhotelan, startup teknologi
 </InfoCard>
 
 ---
 
-## Penjelasan Tingkat Investasi
+## Penjelasan Tingkatan Investasi
 
 <ComparisonTable
-  title="Pilihan Investasi Golden Visa"
-  description="Bandingkan berbagai jalur menuju Golden Visa Indonesia"
+  title="Golden Visa Investment Options"
+  description="Compare the different pathways to Indonesia's Golden Visa"
   items={[
     {
-      name: "Tier 1 - Individu",
-      subtitle: "Investasi pribadi",
+      name: "Tier 1 - Individual",
+      subtitle: "Personal investment",
       values: {
         "Minimum Investment": "USD 350,000",
-        Duration: "5 tahun",
-        "Work Rights": "Ya (dengan KITAS)",
-        "Family Included": "Suami/istri + anak",
-        "Path to Extension": "Dapat diperpanjang",
+        Duration: "5 years",
+        "Work Rights": "Yes (with KITAS)",
+        "Family Included": "Spouse + children",
+        "Path to Extension": "Renewable",
       },
     },
     {
       name: "Tier 2 - Premium",
-      subtitle: "Investasi lebih tinggi",
+      subtitle: "Higher investment",
       values: {
         "Minimum Investment": "USD 700,000",
-        Duration: "10 tahun",
-        "Work Rights": "Ya (dengan KITAS)",
-        "Family Included": "Suami/istri + anak",
-        "Path to Extension": "Dapat diperpanjang",
+        Duration: "10 years",
+        "Work Rights": "Yes (with KITAS)",
+        "Family Included": "Spouse + children",
+        "Path to Extension": "Renewable",
       },
     },
     {
-      name: "Direktur Korporat",
-      subtitle: "Jalur bisnis",
+      name: "Corporate Director",
+      subtitle: "Business route",
       values: {
-        "Minimum Investment": "Perusahaan dengan modal USD 2,5M+",
-        Duration: "5 tahun",
-        "Work Rights": "Ya (KITAS Direktur)",
-        "Family Included": "Suami/istri + anak",
-        "Path to Extension": "Terkait dengan perusahaan",
+        "Minimum Investment": "Company with USD 2.5M+ capital",
+        Duration: "5 years",
+        "Work Rights": "Yes (Director KITAS)",
+        "Family Included": "Spouse + children",
+        "Path to Extension": "Tied to company",
       },
     },
   ]}
@@ -140,59 +147,59 @@ Sejak Januari 2026, data awal menunjukkan:
 
 ---
 
-## Apa yang Sebenarnya Anda Butuhkan
+## Yang Sebenarnya Anda Butuhkan
 
 <Checklist
-  title="Persyaratan Golden Visa"
-  description="Daftar periksa lengkap untuk investor individu"
+  title="Golden Visa Requirements"
+  description="Complete checklist for individual investors"
   persistKey="golden-visa-checklist"
   items={[
     {
       id: "passport",
-      label: "Paspor berlaku (24+ bulan)",
-      description: "Dari negara yang memenuhi syarat",
+      label: "Valid passport (24+ months)",
+      description: "From eligible country",
       required: true,
       category: "documents",
     },
     {
       id: "investment-proof",
-      label: "Bukti investasi",
-      description: "Laporan rekening bank, akta properti, atau sertifikat saham",
+      label: "Proof of investment",
+      description: "Bank statements, property deeds, or share certificates",
       required: true,
       category: "financial",
     },
     {
       id: "funds",
-      label: "Investasi USD 350.000+ di Indonesia",
-      description: "Properti, obligasi pemerintah, atau saham perusahaan",
+      label: "USD 350,000+ invested in Indonesia",
+      description: "Property, government bonds, or company shares",
       required: true,
       category: "financial",
     },
     {
       id: "health-insurance",
-      label: "Asuransi kesehatan",
-      description: "Berlaku untuk Indonesia",
+      label: "Health insurance coverage",
+      description: "Valid for Indonesia",
       required: true,
       category: "documents",
     },
     {
       id: "clean-record",
-      label: "Sertifikat catatan kepolisian",
-      description: "Dari negara asal",
+      label: "Police clearance certificate",
+      description: "From home country",
       required: true,
       category: "documents",
     },
     {
       id: "cv",
       label: "Curriculum vitae",
-      description: "Latar belakang profesional",
+      description: "Professional background",
       required: true,
       category: "documents",
     },
   ]}
   categories={[
-    { id: "documents", label: "Dokumen", color: "blue" },
-    { id: "financial", label: "Keuangan", color: "green" },
+    { id: "documents", label: "Documents", color: "blue" },
+    { id: "financial", label: "Financial", color: "green" },
   ]}
   showProgress={true}
 />
@@ -201,46 +208,46 @@ Sejak Januari 2026, data awal menunjukkan:
 
 ## Penilaian Jujur
 
-<InfoCard variant="warning" title="Apa yang Tidak Mereka Ceritakan">
+<InfoCard variant="warning" title="What They Don't Tell You">
 **$350K hanyalah permulaan.**
 
-Biaya nyata sering kali mencakup:
+Biaya sebenarnya sering kali mencakup:
 
-- **Biaya pembelian properti**: 5-10% di atas harga beli
+- **Biaya pembelian properti**: 5-10% di atas harga pembelian
 - **Biaya hukum dan notaris**: IDR 50-100 juta
 - **Pajak properti tahunan**: 0,5% dari nilai NJOP
 - **Biaya pemrosesan visa**: IDR 10-20 juta
 - **Biaya agen/konsultan**: IDR 30-100 juta
 
-Total biaya tahun pertama dapat mencapai **$380.000-$420.000** tergantung pada pengaturan Anda.
+Total biaya tahun pertama dapat mencapai **$380,000-$420,000**, bergantung pada pengaturan Anda.
 
 </InfoCard>
 
 ---
 
-## Siapa yang Seharusnya Mempertimbangkannya?
+## Siapa yang Perlu Mempertimbangkan Ini?
 
 Golden Visa masuk akal jika Anda:
 
-1. **Sudah merencanakan untuk berinvestasi** dalam properti atau bisnis Indonesia
+1. **Memang sudah berencana berinvestasi** dalam properti atau bisnis Indonesia
 2. **Membutuhkan stabilitas jangka panjang** tanpa perpanjangan tahunan
-3. **Mengotorisasi kerja** (datang dengan konversi KITAS)
-4. **Menilai inklusi keluarga** dalam satu paket
-5. **Merencanakan menghabiskan waktu signifikan** di Indonesia
+3. **Menginginkan izin kerja** (diperoleh melalui konversi KITAS)
+4. **Menghargai penyertaan keluarga** dalam satu paket
+5. **Berencana menghabiskan waktu yang signifikan** di Indonesia
 
 ---
 
-## Siapa yang Seharusnya Mencari Alternatif Lain?
+## Siapa yang Sebaiknya Mencari Pilihan Lain?
 
-<InfoCard variant="note" title="Alternatif Lebih Baik Mungkin Ada">
-Pertimbangkan opsi lain jika:
+<InfoCard variant="note" title="Better Alternatives May Exist">
+Pertimbangkan pilihan lain jika:
 
-- **Anggaran terbatas**: Second Home Visa hanya memerlukan bukti dana $130K (bukan investasi)
-- **Anda berusia 55+**: KITAS pensiun lebih sederhana dan murah
-- **Tidak perlu bekerja**: VOA dengan perpanjangan atau visa bisnis D12 mungkin sudah cukup
-- **Asal Indonesia**: Program GCI baru menawarkan residensi permanen
+- **Anggaran terbatas**: Second Home Visa hanya memerlukan bukti dana sebesar $130K (bukan investasi)
+- **Anda berusia 55+**: KITAS Pensiun lebih sederhana dan lebih murah
+- **Tidak memerlukan izin kerja**: VOA dengan perpanjangan atau visa Bisnis D12 mungkin cukup
+- **Memiliki keturunan Indonesia**: Program GCI baru menawarkan izin tinggal tetap
 
-Golden Visa berbiaya premium untuk fleksibilitas premium. Jika Anda tidak membutuhkan semua fitur, jangan bayar untuk itu.
+Golden Visa memiliki harga premium untuk fleksibilitas premium. Jika Anda tidak membutuhkan semua fiturnya, jangan membayarnya.
 
 </InfoCard>
 
@@ -248,39 +255,45 @@ Golden Visa berbiaya premium untuk fleksibilitas premium. Jika Anda tidak membut
 
 ## Realitas Pemrosesan
 
-| Tahapan                   | Jadwal Resmi | Pengalaman Nyata |
-| ------------------------- | ------------ | ----------------- |
-| Persiapan dokumen         | 1-2 minggu    | 2-4 minggu        |
-| Pengajuan awal            | Segera        | 1-3 hari          |
-| Tinjauan imigrasi         | 5 hari kerja  | 1-2 minggu        |
-| Verifikasi investasi      | Beragam       | 1-3 minggu        |
-| Penerbitan visa           | 3 hari kerja  | 3-5 hari          |
-| **Total**                 | **~3 minggu** | **4-8 minggu**    |
+| Tahap                   | Jadwal Resmi      | Pengalaman Aktual |
+| ----------------------- | ----------------- | ----------------- |
+| Persiapan dokumen       | 1-2 minggu        | 2-4 minggu        |
+| Pengajuan awal          | Segera            | 1-3 hari          |
+| Peninjauan imigrasi     | 5 hari kerja      | 1-2 minggu        |
+| Verifikasi investasi    | Bervariasi        | 1-3 minggu        |
+| Penerbitan visa         | 3 hari kerja      | 3-5 hari          |
+| **Total**               | **~3 minggu**     | **4-8 minggu**    |
 
 ---
 
 ## Layanan Kami
 
-| Item                         | Biaya                                                                       |
+| Item                         | Biaya                                                                      |
 | ---------------------------- | -------------------------------------------------------------------------- |
-| Layanan Lengkap Golden Visa | **IDR 75.000.000**                                                         |
+| Layanan Lengkap Golden Visa  | **IDR 75,000,000**                                                         |
 | Termasuk                     | Persiapan dokumen, saran struktur investasi, pengajuan, tindak lanjut     |
-| Biaya pemerintah            | Tambahan (beragam per tier)                                                |
-| Konsultasi investasi         | Rujukan ke mitra berlisensi                                                |
+| Biaya pemerintah             | Tambahan (bervariasi menurut tingkatan)                                    |
+| Konsultasi investasi         | Rujukan kepada mitra berlisensi                                            |
 
 ---
 
-## Kesimpulan Akhir
+## Kesimpulannya
 
-<InfoCard variant="success" title="Verdict Satu Tahun">
-Golden Visa memberikan apa yang dijanjikan: **stabilitas jangka panjang dan hak kerja bagi investor serius**.
+<InfoCard variant="success" title="One Year Verdict">
+Golden Visa memberikan apa yang dijanjikannya: **stabilitas jangka panjang dan hak kerja bagi investor serius**.
 
-Apakah ini sepadan dengan $350K+? Itu sepenuhnya tergantung pada situasi Anda:
+Apakah senilai $350K+? Itu sepenuhnya bergantung pada situasi Anda:
 
-- Jika Anda berinvestasi regardless, **ya**.
-- Jika Anda membeli visa, **mungkin tidak** — ada opsi yang lebih murah.
+- Jika Anda memang akan berinvestasi, **ya**.
+- Jika Anda membeli visa, **mungkin tidak** — terdapat pilihan yang lebih murah.
 
-Program ini sah, pemrosesan membaik, dan persetujuan terjadi. Namun, masuklah dengan harapan realistis mengenai biaya dan jadwal.
+Program ini sah, pemrosesannya membaik, dan persetujuan sedang diberikan. Namun, mulailah dengan ekspektasi realistis mengenai biaya dan jadwal.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Want your Golden Visa application handled?">
+
+Pengecekan kelayakan, persiapan berkas, dan pendampingan permohonan hingga selesai merupakan bagian dari layanan visa kami. [Lihat layanan visa dan KITAS kami](/services/visa).
 
 </InfoCard>
 
@@ -290,12 +303,12 @@ Program ini sah, pemrosesan membaik, dan persetujuan terjadi. Namun, masuklah de
 
 <AskZantara
   context="Golden Visa Indonesia, investment visa, long-term residency, $350K investment, visa requirements"
-  placeholder="Tanya tentang Golden Visa..."
+  placeholder="Ask about Golden Visa..."
   suggestedQuestions={[
-    "Apa yang dianggap sebagai investasi yang memenuhi syarat?",
-    "Bisakah saya membeli properti untuk Golden Visa?",
+    "What counts as qualifying investment?",
+    "Can I buy property for Golden Visa?",
     "Golden Visa vs Second Home Visa?",
-    "Berapa lama waktu persetujuan?",
+    "How long does approval take?",
   ]}
 />
 
@@ -303,6 +316,6 @@ Program ini sah, pemrosesan membaik, dan persetujuan terjadi. Namun, masuklah de
 
 ## Artikel Terkait
 
-- [Kewarganegaraan Global Indonesia](/insights/immigration/global-citizenship-indonesia)
+- [Global Citizenship Indonesia](/insights/immigration/global-citizenship-indonesia)
 - [Panduan Investor KITAS](/insights/immigration/investor-kitas-guide)
 - [Second Home Visa](/visas/second-home-visa-indonesia)
