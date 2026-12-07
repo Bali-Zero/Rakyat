@@ -245,7 +245,7 @@ describe("Done today: Undo on any day", () => {
     await previous();
     fireEvent.click(screen.getByTestId("done-today-undo-cash-77"));
     const ask = screen.getByRole("group", { name: "Undo this cash receipt" });
-    expect(ask).toHaveTextContent("cash-out row is cancelled");
+    expect(ask).toHaveTextContent("cash book row is cancelled");
     expect(ask).toHaveTextContent("that email is not taken back");
     fireEvent.click(screen.getByTestId("done-today-undo-confirm-cash-77"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Cash receipt undone"));

@@ -7,7 +7,7 @@
  * cash withdrawal the recipient and a breakdown that sums to the debit) and can undo it the
  * same day (WITA). The PNBP debits can be justified in one go and that batch undone the same day;
  * a PNBP whose e-billing code was debited more than once is flagged and left to justify by hand.
- * Nothing here enters the cash-out.
+ * Nothing here goes into the cash book.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -464,7 +464,7 @@ export function OutgoingsView() {
         <h1 className="text-2xl font-semibold tracking-tight">Money out</h1>
         <p className="mt-1 text-sm text-[var(--bz-text-2)]">
           Every payment out of the imported statements, newest first, with what
-          the bank wrote. Justify each one; nothing here enters the cash-out.
+          the bank wrote. Justify each one; nothing here goes into the cash book.
         </p>
       </div>
 
