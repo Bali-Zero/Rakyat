@@ -78,6 +78,32 @@ describe("sendReferralMetric", () => {
     expect(accepted.sort()).toEqual(keys);
   });
 
+  it("can acknowledge a slow request after the visitor's ten-second handoff", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED", "true");
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    try {
+      const fetchMock = vi.fn((_url: string, { signal }: RequestInit) => new Promise<Response>((resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("timed out")), { once: true });
+        setTimeout(() => resolve(new Response(null, { status: 204 })), 12_000);
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const delivery = sendReferralMetric({
+        event: "whatsapp_opened", reason: "human_review",
+        referralKey: "11111111-1111-4111-8111-111111111111",
+      });
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await expect(delivery).resolves.toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("resends an identical proof after an unavailable database and a lost reply", async () => {
     vi.useFakeTimers();
     vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED", "true");

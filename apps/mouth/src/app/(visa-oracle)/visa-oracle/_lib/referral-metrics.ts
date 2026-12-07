@@ -14,6 +14,8 @@ const REFERRAL_EVENTS_URL = "/api/visa-oracle/referral-events";
 
 // The backend accepts the original evaluation proof for at most 24 hours.
 const MAX_RETRY_AGE_MS = 24 * 60 * 60 * 1000;
+// Leave the in-flight keepalive request time to finish after the 10s handoff.
+const REQUEST_TIMEOUT_MS = 30_000;
 
 async function deliver(body: string): Promise<boolean> {
   const deadline = Date.now() + MAX_RETRY_AGE_MS;
@@ -27,7 +29,7 @@ async function deliver(body: string): Promise<boolean> {
         body,
         credentials: "omit",
         keepalive: true,
-        signal: AbortSignal.timeout?.(10_000),
+        signal: AbortSignal.timeout?.(REQUEST_TIMEOUT_MS),
       });
       if (response.status === 204) return true;
       if (response.status !== 429 && response.status < 500) return false;
