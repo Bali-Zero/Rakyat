@@ -51,13 +51,42 @@ HeartbeatStatus = Literal["healthy", "idle", "acted", "degraded", "blocked", "of
 
 _ASSISTANT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,63}$")
 _HOST_RE = re.compile(r"^[a-zA-Z0-9._:-]{1,64}$")
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LONG_ID_OR_PHONE_RE = re.compile(r"(?:\+\d[\d\s().-]{6,}\d|\b\d[\d\s().-]{8,}\d\b)")
+_PASSPORT_RE = re.compile(r"\b[A-Z]{1,2}\d{6,9}\b")
+_SECRET_TOKEN_RE = re.compile(
+    r"(?:sk-[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{10,}|Bearer\s+\S+|eyJ[A-Za-z0-9_-]{10,}|AIza[A-Za-z0-9_-]{10,})"
+)
 _FORBIDDEN_LINE_SEPS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00")
 _HUMAN_AUTH_METHODS = frozenset({"jwt_header", "jwt_cookie"})
 _TRUSTED_FLEET_ADMIN_ROLES = frozenset({"admin", "founder", "board", "superadmin", "owner"})
 _SERVICE_IDENTITIES = frozenset({"admin", "admin@internal", "wa-mirror-internal"})
 _STALE_HEARTBEAT_MINUTES = 60
 _MAX_META_KEYS = 16
-_MAX_META_BYTES = 2048
+_MAX_META_BYTES = 512
+_MAX_META_STR_LEN = 120
+_ALLOWED_META_KEYS = frozenset(
+    {
+        "run_ms",
+        "duration_ms",
+        "dry_run",
+        "exit_code",
+        "worker_version",
+        "model",
+        "cadence_sec",
+        "queue_pending",
+        "queue_reconcile",
+        "drafts_created",
+        "drafts_deduped",
+        "errors_count",
+        "warnings_count",
+        "skipped_count",
+        "processed_count",
+        "pr_number",
+        "sha",
+        "branch",
+    }
+)
 
 # Canonical 6-boundary x 4-engine fleet catalog (matches multi-engine blueprint 2026-12-08).
 CANONICAL_ASSISTANTS: tuple[dict[str, Any], ...] = (
@@ -233,6 +262,24 @@ def _clean_single_line(value: Any, *, field_name: str, max_len: int) -> str:
     return cleaned
 
 
+def _reject_pii_or_secret(value: str, *, field_name: str) -> str:
+    """Reject emails, phone/NIK/NPWP/passport-like identifiers, and secret tokens."""
+    if _EMAIL_RE.search(value):
+        raise ValueError(f"{field_name} must not contain email addresses (non-PII telemetry only)")
+    if _SECRET_TOKEN_RE.search(value):
+        raise ValueError(f"{field_name} must not contain credentials or bearer tokens")
+    if _PASSPORT_RE.search(value):
+        raise ValueError(f"{field_name} must not contain passport-like identifiers")
+    for match in _LONG_ID_OR_PHONE_RE.finditer(value):
+        token = match.group(0)
+        digits = sum(ch.isdigit() for ch in token)
+        if (token.startswith("+") and digits >= 7) or digits >= 9:
+            raise ValueError(
+                f"{field_name} must not contain phone, NIK, NPWP, or numeric personal identifiers"
+            )
+    return value
+
+
 class AssistantHeartbeatUpsert(BaseModel):
     """Non-PII operational heartbeat payload reported by any engine or local worker."""
 
@@ -242,7 +289,7 @@ class AssistantHeartbeatUpsert(BaseModel):
     security_boundary: SecurityBoundary
     host: str = Field(..., min_length=1, max_length=64)
     status: HeartbeatStatus
-    last_outcome: str | None = Field(default=None, max_length=240)
+    last_outcome: str | None = Field(default=None, max_length=160)
     actions_count: int = Field(default=0, ge=0, le=1_000_000)
     queue_depth: int = Field(default=0, ge=0, le=1_000_000)
     meta_json: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
@@ -258,7 +305,8 @@ class AssistantHeartbeatUpsert(BaseModel):
     @field_validator("display_name", mode="before")
     @classmethod
     def _validate_display_name(cls, value: Any) -> str:
-        return _clean_single_line(value, field_name="display_name", max_len=80)
+        cleaned = _clean_single_line(value, field_name="display_name", max_len=80)
+        return _reject_pii_or_secret(cleaned, field_name="display_name")
 
     @field_validator("host", mode="before")
     @classmethod
@@ -275,7 +323,8 @@ class AssistantHeartbeatUpsert(BaseModel):
             return None
         if isinstance(value, str) and not value.strip():
             return None
-        return _clean_single_line(value, field_name="last_outcome", max_len=240)
+        cleaned = _clean_single_line(value, field_name="last_outcome", max_len=160)
+        return _reject_pii_or_secret(cleaned, field_name="last_outcome")
 
     @field_validator("meta_json")
     @classmethod
@@ -284,10 +333,24 @@ class AssistantHeartbeatUpsert(BaseModel):
     ) -> dict[str, str | int | float | bool | None]:
         if len(value) > _MAX_META_KEYS:
             raise ValueError(f"meta_json supports at most {_MAX_META_KEYS} keys")
-        encoded = json.dumps(value, separators=(",", ":"), ensure_ascii=True)
+        unknown_keys = sorted(k for k in value if k not in _ALLOWED_META_KEYS)
+        if unknown_keys:
+            raise ValueError(
+                f"meta_json contains unsupported telemetry keys: {', '.join(unknown_keys)}"
+            )
+        sanitized: dict[str, str | int | float | bool | None] = {}
+        for key, item in value.items():
+            if isinstance(item, str):
+                cleaned = _clean_single_line(
+                    item, field_name=f"meta_json.{key}", max_len=_MAX_META_STR_LEN
+                )
+                sanitized[key] = _reject_pii_or_secret(cleaned, field_name=f"meta_json.{key}")
+            else:
+                sanitized[key] = item
+        encoded = json.dumps(sanitized, separators=(",", ":"), ensure_ascii=True)
         if len(encoded.encode("utf-8")) > _MAX_META_BYTES:
             raise ValueError(f"meta_json exceeds {_MAX_META_BYTES} bytes")
-        return value
+        return sanitized
 
 
 class AssistantHeartbeatOut(BaseModel):

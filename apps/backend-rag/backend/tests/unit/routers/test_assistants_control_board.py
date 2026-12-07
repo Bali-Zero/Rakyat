@@ -93,10 +93,10 @@ def test_heartbeat_payload_validation() -> None:
         security_boundary="hermes:growth",
         host="Mini-Pro2",
         status="acted",
-        last_outcome="3 regulatory deltas queued",
+        last_outcome="3 regulatory deltas queued 2026-12-08",
         actions_count=3,
         queue_depth=1,
-        meta_json={"run_ms": 420, "dry_run": False},
+        meta_json={"run_ms": 420, "dry_run": False, "sha": "84dc9fd2b6"},
     )
     assert ok.assistant_id == "hermes-grok-pulse"
 
@@ -110,6 +110,19 @@ def test_heartbeat_payload_validation() -> None:
             status="healthy",
         )
 
+    # Unknown / arbitrary metadata keys MUST be rejected (strict telemetry allowlist)
+    with pytest.raises(ValidationError):
+        mod.AssistantHeartbeatUpsert(
+            assistant_id="arbitrary-meta",
+            display_name="Arbitrary Meta",
+            engine="kimi_claw",
+            security_boundary="athena:team",
+            host="Mini",
+            status="healthy",
+            meta_json={"client_name": "Synthetic Name"},
+        )
+
+    # Oversize allowlisted meta_json MUST be rejected (> 512 bytes)
     with pytest.raises(ValidationError):
         mod.AssistantHeartbeatUpsert(
             assistant_id="oversize-meta",
@@ -118,7 +131,57 @@ def test_heartbeat_payload_validation() -> None:
             security_boundary="athena:team",
             host="Mini",
             status="healthy",
-            meta_json={f"k{i}": "x" * 200 for i in range(15)},
+            meta_json={
+                "worker_version": "v" * 120,
+                "model": "m" * 120,
+                "sha": "a" * 120,
+                "branch": "b" * 120,
+            },
+        )
+
+    # PII / personal identifiers / secrets in last_outcome, display_name, or meta_json MUST be rejected
+    synthetic_email = _addr("person.synthetic", "example.test")
+    synthetic_phone = "+99" + " 555-010-2030"
+    synthetic_nik = "9" * 16
+    synthetic_passport = "ZZ" + "1234567"
+    synthetic_jwt = "eyJ" + "hbGciOiJIUzI1NiJ9.payload"
+    for bad_outcome in (
+        f"notified {synthetic_email}",
+        f"dialed {synthetic_phone}",
+        f"nik {synthetic_nik}",
+        f"doc {synthetic_passport}",
+        f"auth {synthetic_jwt}",
+    ):
+        with pytest.raises(ValidationError):
+            mod.AssistantHeartbeatUpsert(
+                assistant_id="pii-guard-test",
+                display_name="Guard Test",
+                engine="local_worker",
+                security_boundary="naga:ops",
+                host="Mini",
+                status="acted",
+                last_outcome=bad_outcome,
+            )
+
+    with pytest.raises(ValidationError):
+        mod.AssistantHeartbeatUpsert(
+            assistant_id="pii-meta-val",
+            display_name="Guard Test",
+            engine="local_worker",
+            security_boundary="naga:ops",
+            host="Mini",
+            status="acted",
+            meta_json={"branch": synthetic_email},
+        )
+
+    with pytest.raises(ValidationError):
+        mod.AssistantHeartbeatUpsert(
+            assistant_id="pii-display",
+            display_name=f"Worker {synthetic_email}",
+            engine="local_worker",
+            security_boundary="naga:ops",
+            host="Mini",
+            status="acted",
         )
 
 
@@ -269,6 +332,32 @@ async def test_request_level_composite_heartbeats_and_boundary_isolation() -> No
             assert hb_dot.status_code == 200
             assert hb_agy.status_code == 200
             assert len(db.heartbeats) == 3
+
+            # 4. Non-PII / strict telemetry enforcement at HTTP layer: rejects with 422 before UPSERT!
+            before_count = len(db.heartbeats)
+            for bad_payload in (
+                {
+                    "assistant_id": "pii-http-1",
+                    "display_name": "Naga Ops Worker",
+                    "engine": "local_worker",
+                    "security_boundary": "naga:ops",
+                    "host": "Mini-Pro2",
+                    "status": "acted",
+                    "last_outcome": f"emailed {_addr('client.synthetic')}",
+                },
+                {
+                    "assistant_id": "pii-http-2",
+                    "display_name": "Naga Ops Worker",
+                    "engine": "local_worker",
+                    "security_boundary": "naga:ops",
+                    "host": "Mini-Pro2",
+                    "status": "acted",
+                    "meta_json": {"client_name": "Synthetic Client"},
+                },
+            ):
+                rej = await client.post("/api/assistants/heartbeat", json=bad_payload)
+                assert rej.status_code == 422
+            assert len(db.heartbeats) == before_count
 
 
 @pytest.mark.asyncio
