@@ -73,7 +73,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/freelancer-tax-guide"
 ogImage: "/static/insights/tax/freelancer-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "cb9d5efccf720d2e94619d62ccc4687f7ed01e442bfe3a5f5967d04263abc005"
+source_sha256: "28e425c79d8699c726bd6dbfe68e865eb80a5347a67a110a1672239f9dfdc90c"
 ---
 
 import {
@@ -86,33 +86,33 @@ import {
 
 # Pajak Freelancer di Indonesia 2026
 
-Freelancing menciptakan kewajiban pajak yang berbeda dengan pekerjaan. Berikut cara kerja pajak untuk individu yang bekerja sendiri di Indonesia.
+Freelancing menimbulkan kewajiban pajak yang berbeda dibandingkan pekerjaan sebagai karyawan. Berikut cara kerja pajak bagi individu yang bekerja mandiri di Indonesia.
 
 ## Dua Skenario
 
 <ComparisonTable
-  title="Skenario Pajak Freelancer"
-  description="Situasi Anda menentukan kewajiban Anda"
+  title="Freelancer Tax Scenarios"
+  description="Your situation determines your obligations"
   items={[
     {
-      name: "Klien Internasional Saja",
-      subtitle: "Semua pendapatan dari luar Indonesia",
+      name: "International Clients Only",
+      subtitle: "All income from outside Indonesia",
       values: {
-        "Pajak Indonesia?": "Ya, jika wajib pajak",
-        Withholding: "Tidak (dibayar langsung)",
-        Reporting: "SPT Tahunan",
-        Complexity: "Lebih rendah",
+        "Indonesian Tax?": "Yes, if tax resident",
+        Withholding: "No (paid directly)",
+        Reporting: "Annual SPT",
+        Complexity: "Lower",
       },
       highlight: true,
     },
     {
-      name: "Klien Indonesia",
-      subtitle: "Pendapatan dari dalam Indonesia",
+      name: "Indonesian Clients",
+      subtitle: "Income from within Indonesia",
       values: {
-        "Pajak Indonesia?": "Ya, selalu",
-        Withholding: "PPh 21/23 oleh klien",
-        Reporting: "SPT Tahunan + kepatuhan",
-        Complexity: "Lebih tinggi",
+        "Indonesian Tax?": "Yes, always",
+        Withholding: "PPh 21/23 by client",
+        Reporting: "Annual SPT + compliance",
+        Complexity: "Higher",
       },
     },
   ]}
@@ -122,24 +122,24 @@ Freelancing menciptakan kewajiban pajak yang berbeda dengan pekerjaan. Berikut c
 
 ## Freelancer Internasional
 
-Jika Anda adalah wajib pajak yang bekerja sebagai **freelancer untuk klien internasional saja**:
+Jika Anda adalah wajib pajak dalam negeri yang bekerja lepas hanya untuk **klien internasional**:
 
 ### Kewajiban Anda
 
-1. Mendaftar NPWP
-2. Melaporkan pendapatan pada SPT Tahunan (Form 1770)
-3. Membayar pajak atas pendapatan dunia
-4. Dapat mengklaim kredit pajak asing
+1. Mendaftarkan NPWP
+2. Melaporkan penghasilan dalam SPT tahunan (Formulir 1770)
+3. Membayar pajak atas penghasilan dari seluruh dunia
+4. Dapat mengklaim kredit pajak luar negeri
 
 ### Perhitungan Pajak
 
 <Calculator
-  title="Kalkulator Pajak Freelancer"
-  description="Perkirakan pajak tahunan Anda atas pendapatan freelance"
+  title="Freelancer Tax Calculator"
+  description="Estimate your annual tax on freelance income"
   fields={[
     {
       id: "annual",
-      label: "Pendapatan Freelance Tahunan (IDR)",
+      label: "Annual Freelance Income (IDR)",
       type: "number",
       defaultValue: 300000000,
       min: 0,
@@ -148,7 +148,7 @@ Jika Anda adalah wajib pajak yang bekerja sebagai **freelancer untuk klien inter
     },
     {
       id: "expenses",
-      label: "Biaya Bisnis (IDR)",
+      label: "Business Expenses (IDR)",
       type: "number",
       defaultValue: 50000000,
       min: 0,
@@ -157,13 +157,13 @@ Jika Anda adalah wajib pajak yang bekerja sebagai **freelancer untuk klien inter
     },
     {
       id: "status",
-      label: "Status PTKP",
+      label: "PTKP Status",
       type: "select",
       options: [
-        { value: "TK0", label: "Tunggal (TK/0)" },
-        { value: "K0", label: "Menikah (K/0)" },
-        { value: "K1", label: "Menikah + 1 anak" },
-        { value: "K2", label: "Menikah + 2 anak" }
+        { value: "TK0", label: "Single (TK/0)" },
+        { value: "K0", label: "Married (K/0)" },
+        { value: "K1", label: "Married + 1 child" },
+        { value: "K2", label: "Married + 2 children" }
       ],
       defaultValue: "TK0"
     }
@@ -191,15 +191,15 @@ Jika Anda adalah wajib pajak yang bekerja sebagai **freelancer untuk klien inter
     return {
       total: tax,
       breakdown: [
-        { label: "Pendapatan Kotor", amount: income },
-        { label: "Biaya", amount: -expenses },
-        { label: "Pendapatan Bersih", amount: netIncome },
-        { label: "Pengurangan PTKP", amount: -ptkp },
-        { label: "Pendapatan Kena Pajak", amount: taxable },
-        { label: "Pajak Tahunan", amount: tax }
+        { label: "Gross Income", amount: income },
+        { label: "Expenses", amount: -expenses },
+        { label: "Net Income", amount: netIncome },
+        { label: "PTKP Deduction", amount: -ptkp },
+        { label: "Taxable Income", amount: taxable },
+        { label: "Annual Tax", amount: tax }
       ],
       currency: "IDR",
-      note: `Tarif pajak efektif atas pendapatan bersih: ${effectiveRate}%`
+      note: `Effective tax rate on net income: ${effectiveRate}%`
     };
 
 }}
@@ -209,79 +209,80 @@ Jika Anda adalah wajib pajak yang bekerja sebagai **freelancer untuk klien inter
 
 ## Klien Indonesia
 
-Jika Anda memiliki **klien Indonesia**, mereka diwajibkan untuk memotong pajak:
+Jika Anda memiliki **klien Indonesia**, mereka wajib melakukan pemotongan pajak:
 
 ### PPh 21 atau PPh 23?
 
-| Situasi                                | Jenis Pajak | Tarif                |
-| ---------------------------------------- | -------- | ------------------- |
-| Freelancer individu menyediakan jasa | PPh 21   | Progresif (5-35%) |
-| Jasa ke perusahaan                      | PPh 23   | 2% dari kotor         |
-| Teknis/Manajemen/Konsultasi          | PPh 23   | 2% dari kotor         |
+| Situasi                                  | Jenis Pajak | Tarif               |
+| ---------------------------------------- | ----------- | ------------------- |
+| Freelancer perorangan yang menyediakan jasa | PPh 21    | Progresif (5-35%)   |
+| Jasa kepada perusahaan                   | PPh 23      | 2% dari bruto       |
+| Teknis/manajemen/konsultasi              | PPh 23      | 2% dari bruto       |
 
-<InfoCard variant="note" title="PPh 23 Bukan Pajak Akhir">
+<InfoCard variant="note" title="PPh 23 is Not Final">
 
-  PPh 23 (2%) adalah **pembayaran awal**, bukan pajak akhir. Anda tetap harus mengajukan SPT dan
-  mungkin harus membayar pajak tambahan atau mendapatkan pengembalian tergantung pada total pendapatan.
+PPh 23 (2%) adalah **pembayaran di muka**, bukan pajak final. Anda tetap harus menyampaikan SPT dan
+mungkin perlu membayar pajak tambahan atau memperoleh pengembalian, tergantung pada total penghasilan.
+
 </InfoCard>
 
 ---
 
-## Pelacakan dan Rekam
+## Pencatatan dan Dokumen
 
 <Checklist
-  title="Pemeliharaan Rekam Freelancer"
-  description="Apa yang perlu dilacak untuk tujuan pajak"
+  title="Freelancer Record Keeping"
+  description="What to track for tax purposes"
   persistKey="freelancer-records"
   items={[
     {
       id: "income",
-      label: "Semua pendapatan yang diterima",
-      description: "Lacak berdasarkan klien, tanggal, jumlah",
+      label: "All income received",
+      description: "Track by client, date, amount",
       required: true,
       category: "income",
     },
     {
       id: "invoices",
-      label: "Salinan faktur",
-      description: "Simpan semua faktur yang dikeluarkan",
+      label: "Copies of invoices",
+      description: "Keep all invoices issued",
       required: true,
       category: "income",
     },
     {
       id: "bukti-potong",
-      label: "Bukti Potong dari klien",
-      description: "Sertifikat pemotongan pajak",
+      label: "Bukti Potong from clients",
+      description: "Tax withholding certificates",
       required: true,
       category: "tax",
     },
     {
       id: "expenses",
-      label: "Bukti penerimaan biaya bisnis",
-      description: "Biaya yang dapat dikurangkan",
+      label: "Business expense receipts",
+      description: "Deductible costs",
       required: true,
       category: "expenses",
     },
     {
       id: "bank",
-      label: "Pernyataan bank",
-      description: "Menunjukkan pendapatan dan biaya",
+      label: "Bank statements",
+      description: "Shows income and expenses",
       required: true,
       category: "financial",
     },
     {
       id: "foreign-proof",
-      label: "Bukti pendapatan asing",
-      description: "PayPal, Wise, transfer bank",
+      label: "Foreign income proof",
+      description: "PayPal, Wise, bank transfers",
       required: false,
       category: "income",
     },
   ]}
   categories={[
-    { id: "income", label: "Pendapatan", color: "green" },
-    { id: "expenses", label: "Biaya", color: "amber" },
-    { id: "tax", label: "Dokumen Pajak", color: "blue" },
-    { id: "financial", label: "Keuangan", color: "purple" },
+    { id: "income", label: "Income", color: "green" },
+    { id: "expenses", label: "Expenses", color: "amber" },
+    { id: "tax", label: "Tax Docs", color: "blue" },
+    { id: "financial", label: "Financial", color: "purple" },
   ]}
   showProgress={true}
 />
@@ -294,31 +295,37 @@ Sebagai freelancer, Anda dapat mengurangkan biaya yang terkait dengan bisnis:
 
 ### Dapat Dikurangkan
 
-- Biaya kantor/koworking
+- Biaya kantor/coworking
 - Peralatan untuk bekerja
 - Langganan perangkat lunak
 - Pengembangan profesional
-- Perjalanan untuk bekerja
+- Perjalanan untuk pekerjaan
 - Biaya komunikasi
 
 ### Tidak Dapat Dikurangkan
 
-- Biaya pribadi
+- Pengeluaran pribadi
 - Hiburan (terbatas)
-- Denda atau sanksi
+- Denda atau penalti
+
+<InfoCard variant="tip" title="Need your freelance tax filing handled?">
+
+Pendaftaran NPWP, pelaporan bulanan, dan SPT tahunan bagi warga negara asing yang bekerja mandiri merupakan bagian dari layanan perpajakan kami. [Lihat layanan pajak dan BPJS kami](/services/tax).
+
+</InfoCard>
 
 ---
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Pajak freelancer, wirausaha Indonesia, PPh 23, pajak kontraktor independen"
-  placeholder="Tanyakan tentang pajak freelancer..."
+  context="Freelancer tax, self-employed Indonesia, PPh 23, independent contractor tax"
+  placeholder="Ask about freelancer taxes..."
   suggestedQuestions={[
-    "Apakah saya perlu memungut PPN?",
-    "Seberapa sering saya harus membayar pajak?",
-    "Apakah saya dapat mengurangkan laptop saya?",
-    "Apa yang harus dilakukan jika klien tidak memotong pajak?",
+    "Do I need to charge VAT?",
+    "How often do I pay taxes?",
+    "Can I deduct my laptop?",
+    "What if clients don't withhold tax?",
   ]}
 />
 
@@ -326,7 +333,7 @@ Sebagai freelancer, Anda dapat mengurangkan biaya yang terkait dengan bisnis:
 
 ## Artikel Terkait
 
-- [Panduan Pajak Indonesia untuk Orang Asing](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
-- [NPWP untuk Orang Asing](/insights/tax-legal/npwp-foreigners-guide)
-- [Panduan Pengajuan Pajak Tahunan (SPT)](/insights/tax-legal/annual-tax-return-guide)
-- [Bekerja sebagai Freelancer secara Legal di Indonesia](/insights/lifestyle/freelancing-legally-indonesia)
+- [Panduan Pajak Indonesia untuk Warga Negara Asing](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
+- [NPWP untuk Warga Negara Asing](/insights/tax-legal/npwp-foreigners-guide)
+- [Panduan Surat Pemberitahuan Tahunan (SPT)](/insights/tax-legal/annual-tax-return-guide)
+- [Bekerja Lepas Secara Legal di Indonesia](/insights/lifestyle/freelancing-legally-indonesia)
