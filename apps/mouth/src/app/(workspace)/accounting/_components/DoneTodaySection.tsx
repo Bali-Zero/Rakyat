@@ -271,19 +271,19 @@ const refOf = (entry: Entry): DoneUndoRef =>
 const UNDO_WORDS = {
   cash: {
     question: "Undo this cash receipt",
-    what: "The cash receipt is taken back: its cash-out row is cancelled and the invoice's paid amount goes back to what it was before.",
+    what: "The cash receipt is taken back: its cash book row is cancelled and the invoice's paid amount goes back to what it was before.",
     button: "Undo cash receipt",
     money: true,
   },
   confirmed: {
     question: "Undo this confirmation",
-    what: "The transfer goes back to your to-do list, and the payment, the cash-out row and the invoice's paid amount are taken back.",
+    what: "The transfer goes back to your to-do list, and the payment, the cash book row and the invoice's paid amount are taken back.",
     button: "Undo confirmation",
     money: true,
   },
   linked: {
     question: "Undo this link",
-    what: "The transfer goes back to your to-do list and the link's cash-out row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
+    what: "The transfer goes back to your to-do list and the link's cash book row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
     button: "Undo link",
     money: false,
   },

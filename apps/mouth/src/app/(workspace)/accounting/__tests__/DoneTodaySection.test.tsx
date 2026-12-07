@@ -714,7 +714,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     fireEvent.click(screen.getByTestId("done-today-undo-2"));
     const ask = screen.getByRole("group", { name: "Undo this link" });
     expect(ask).toHaveTextContent(
-      "The transfer goes back to your to-do list and the link's cash-out row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
+      "The transfer goes back to your to-do list and the link's cash book row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
     );
     // a link sent no email and took no payment: neither line is said
     expect(ask).not.toHaveTextContent("email");
