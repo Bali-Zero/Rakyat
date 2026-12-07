@@ -304,7 +304,7 @@ async def test_the_kinds_and_not_the_place_in_the_union_put_the_opener_before_in
 ):
     typ = await world(db_tx, monkeypatch)
     opener, target, passport, _photo = await opened(db_tx, typ)
-    await intake(db_tx)
+    scan = await intake(db_tx)
 
     async def read_once():
         spy = Spy(db_tx)
@@ -322,6 +322,8 @@ async def test_the_kinds_and_not_the_place_in_the_union_put_the_opener_before_in
     swapped = await read_once()
     assert sorted([as_written[0], swapped[0]]) == [False, True]
     assert as_written[1] == swapped[1] == ("case", opener, passport)
+    await decline_reuse(db_tx, target, "passport", opener, None, WHO)
+    assert (await by_slot(db_tx, target))["passport"]["document_id"] == scan
 
 
 @pytest.mark.asyncio
