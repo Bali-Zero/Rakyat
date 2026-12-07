@@ -149,25 +149,35 @@ def _require_heartbeat_writer_for_boundary(
     - ``api_key`` and portal roles (``client`` / ``partner``) are always forbidden.
     """
     auth_method = str(current_user.get("auth_method") or "").strip().lower()
+    has_allowed_claim = "allowed_boundaries" in current_user or (
+        isinstance(state_user, dict) and "allowed_boundaries" in state_user
+    )
     raw_allowed = current_user.get("allowed_boundaries")
     if raw_allowed is None and isinstance(state_user, dict):
         raw_allowed = state_user.get("allowed_boundaries")
-    single_boundary = (
-        str(
-            current_user.get("assistant_boundary")
-            or (state_user.get("assistant_boundary") if isinstance(state_user, dict) else "")
-            or ""
-        )
-        .strip()
-        .lower()
+    has_single_claim = "assistant_boundary" in current_user or (
+        isinstance(state_user, dict) and "assistant_boundary" in state_user
     )
+    raw_single = current_user.get("assistant_boundary")
+    if raw_single is None and isinstance(state_user, dict):
+        raw_single = state_user.get("assistant_boundary")
+
     explicit_boundaries: set[str] | None = None
-    if isinstance(raw_allowed, (list, tuple, set, frozenset)):
-        explicit_boundaries = {
-            str(item).strip().lower() for item in raw_allowed if str(item).strip()
-        }
-    elif single_boundary:
-        explicit_boundaries = {single_boundary}
+    if has_allowed_claim:
+        if isinstance(raw_allowed, (list, tuple, set, frozenset)):
+            explicit_boundaries = {
+                str(item).strip().lower()
+                for item in raw_allowed
+                if isinstance(item, str) and item.strip()
+            }
+        else:
+            # Fail closed on malformed allowed_boundaries claim.
+            explicit_boundaries = set()
+    elif has_single_claim:
+        if isinstance(raw_single, str) and raw_single.strip():
+            explicit_boundaries = {raw_single.strip().lower()}
+        else:
+            explicit_boundaries = set()
 
     if auth_method == "admin_key":
         if explicit_boundaries is not None and security_boundary not in explicit_boundaries:

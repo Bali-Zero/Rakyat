@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+import jwt
 import pytest
 from fastapi import FastAPI, Request
 from pydantic import ValidationError
@@ -15,7 +16,9 @@ from pydantic import ValidationError
 from backend.app.dependencies import get_database_pool
 from backend.app.routers import assistants_control_board as mod
 from backend.app.setup.router_manifest import ROUTER_MANIFEST, routers_for_group
+from backend.app.utils.cookie_auth import JWT_COOKIE_NAME
 from backend.db.migration_base import split_migration_sql
+from backend.middleware.hybrid_auth import HybridAuthMiddleware
 
 
 def _addr(user: str, domain: str = "example.test") -> str:
@@ -407,3 +410,133 @@ async def test_request_level_composite_heartbeats_boundary_isolation_and_readonl
             assert fj["unpaid_practices"][0]["has_active_draft"] is True
             assert len(fj["unmatched_transactions"]) == 1
             assert fj["unmatched_transactions"][0]["direction"] == "credit"
+
+
+@pytest.mark.asyncio
+async def test_real_hybrid_auth_middleware_preserves_jwt_boundary_restrictions() -> None:
+    """Regression test: real HybridAuthMiddleware (header + cookie JWT) and get_current_user
+    fallback MUST preserve allowed_boundaries / assistant_boundary so scoped admin JWTs
+    cannot bypass boundary isolation with 200.
+    """
+    db = _FakeControlBoardDB()
+    pool = _make_pool(db)
+    signing_key = "k" * 40
+
+    app = FastAPI()
+    app.add_middleware(HybridAuthMiddleware)
+    app.include_router(mod.router)
+    app.dependency_overrides[get_database_pool] = lambda: pool
+
+    exp_ts = int(datetime.now(tz=timezone.utc).timestamp()) + 3600
+    scoped_admin_jwt = jwt.encode(
+        {
+            "sub": "tm-admin-1",
+            "user_id": "tm-admin-1",
+            "email": _addr("fleet.admin"),
+            "role": "admin",
+            "type": "access",
+            "allowed_boundaries": ["naga:ops"],
+            "exp": exp_ts,
+        },
+        signing_key,
+        algorithm="HS256",
+    )
+    malformed_scope_jwt = jwt.encode(
+        {
+            "sub": "tm-admin-2",
+            "user_id": "tm-admin-2",
+            "email": _addr("fleet.admin2"),
+            "role": "admin",
+            "type": "access",
+            "allowed_boundaries": "naga:ops",  # malformed non-list -> MUST fail closed (403)!
+            "exp": exp_ts,
+        },
+        signing_key,
+        algorithm="HS256",
+    )
+    finance_body = {
+        "assistant_id": "finance-probe",
+        "display_name": "Finance Probe",
+        "engine": "remote_antigravity",
+        "security_boundary": "finance:ops",
+        "host": "Mini",
+        "status": "healthy",
+    }
+    naga_body = {
+        "assistant_id": "naga-scoped",
+        "display_name": "Naga Scoped",
+        "engine": "dot_openai",
+        "security_boundary": "naga:ops",
+        "host": "Mini",
+        "status": "healthy",
+    }
+
+    with (
+        patch("backend.app.core.config.settings.jwt_secret_key", signing_key),
+        patch("backend.app.core.config.settings.csrf_enabled", False),
+        patch(
+            "backend.middleware.hybrid_auth.is_session_revoked", new=AsyncMock(return_value=False)
+        ),
+        patch("backend.app.deps.auth.is_session_revoked_sync", return_value=False),
+    ):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Header Bearer JWT through REAL HybridAuthMiddleware
+            r_hdr_cross = await client.post(
+                "/api/assistants/heartbeat",
+                headers={"Authorization": f"Bearer {scoped_admin_jwt}"},
+                json=finance_body,
+            )
+            assert r_hdr_cross.status_code == 403
+
+            r_hdr_own = await client.post(
+                "/api/assistants/heartbeat",
+                headers={"Authorization": f"Bearer {scoped_admin_jwt}"},
+                json=naga_body,
+            )
+            assert r_hdr_own.status_code == 200
+
+            # 2. Cookie JWT through REAL HybridAuthMiddleware
+            r_ck_cross = await client.post(
+                "/api/assistants/heartbeat",
+                cookies={JWT_COOKIE_NAME: scoped_admin_jwt},
+                json=finance_body,
+            )
+            assert r_ck_cross.status_code == 403
+
+            r_ck_own = await client.post(
+                "/api/assistants/heartbeat",
+                cookies={JWT_COOKIE_NAME: scoped_admin_jwt},
+                json=naga_body,
+            )
+            assert r_ck_own.status_code == 200
+
+            # 3. Malformed allowed_boundaries fails closed (403 even on naga:ops!)
+            r_malformed = await client.post(
+                "/api/assistants/heartbeat",
+                headers={"Authorization": f"Bearer {malformed_scope_jwt}"},
+                json=naga_body,
+            )
+            assert r_malformed.status_code == 403
+
+        # 4. Priority-2 get_current_user fallback (no HybridAuthMiddleware) also preserves boundary claims
+        bare_app = FastAPI()
+        bare_app.include_router(mod.router)
+        bare_app.dependency_overrides[get_database_pool] = lambda: pool
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=bare_app), base_url="http://test"
+        ) as bare_client:
+            assert (
+                await bare_client.post(
+                    "/api/assistants/heartbeat",
+                    headers={"Authorization": f"Bearer {scoped_admin_jwt}"},
+                    json=finance_body,
+                )
+            ).status_code == 403
+            assert (
+                await bare_client.post(
+                    "/api/assistants/heartbeat",
+                    headers={"Authorization": f"Bearer {scoped_admin_jwt}"},
+                    json=naga_body,
+                )
+            ).status_code == 200
