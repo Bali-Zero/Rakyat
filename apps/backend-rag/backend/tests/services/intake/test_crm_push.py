@@ -762,3 +762,19 @@ async def test_company_rbac_403_falls_back_without_the_attestation_warning(
     assert result.ok is True
     assert len(requests) == 2
     assert "company_attestation_refused" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "content", "expected"),
+    [
+        (403, b'{"detail": "intake_key_requires_attestation"}', True),
+        (401, b'{"detail": "intake_key_requires_attestation"}', False),
+        (403, b'{"detail": "Insufficient permissions"}', False),
+        (403, b"not json", False),
+        (403, b"[" * 5000 + b"]" * 5000, False),
+    ],
+    ids=["attestation-403", "same-detail-401", "rbac-403", "not-json", "deeply-nested"],
+)
+def test_only_a_403_naming_the_attestation_is_an_attestation_refusal(status, content, expected):
+    resp = httpx.Response(status, content=content)
+    assert crm_push._is_attestation_refusal(resp) is expected

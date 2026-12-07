@@ -184,9 +184,11 @@ def _is_ik(key: str | None) -> bool:
 
 def _is_attestation_refusal(resp: httpx.Response) -> bool:
     """True when a 403 body says the intake key lacked a valid attestation."""
+    if resp.status_code != 403:
+        return False
     try:
         body = resp.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     return isinstance(body, dict) and body.get("detail") == "intake_key_requires_attestation"
 
