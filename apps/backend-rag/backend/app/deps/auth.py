@@ -61,13 +61,18 @@ def get_current_user(
     # Priority 1: Use user from middleware if available (cookie JWT auth)
     if hasattr(request.state, "user") and request.state.user:
         user = request.state.user
-        return {
+        result: dict[str, Any] = {
             "email": user.get("email"),
             "user_id": user.get("id") or user.get("user_id") or user.get("email"),
             "role": user.get("role", "user"),
             "permissions": user.get("permissions", []),
             "auth_method": user.get("auth_method") or getattr(request.state, "auth_type", None),
         }
+        if "allowed_boundaries" in user:
+            result["allowed_boundaries"] = user["allowed_boundaries"]
+        if "assistant_boundary" in user:
+            result["assistant_boundary"] = user["assistant_boundary"]
+        return result
 
     # Priority 2: Fallback to Authorization header token (backward compatibility)
     if not credentials:
@@ -102,13 +107,18 @@ def get_current_user(
             logger.warning("Rejected revoked JWT session")
             raise HTTPException(status_code=401, detail="Session revoked")
 
-        return {
+        result = {
             "email": user_email,
             "user_id": payload.get("user_id", user_email),
             "role": payload.get("role", "user"),
             "permissions": payload.get("permissions", []),
             "auth_method": "jwt_header",
         }
+        if "allowed_boundaries" in payload:
+            result["allowed_boundaries"] = payload["allowed_boundaries"]
+        if "assistant_boundary" in payload:
+            result["assistant_boundary"] = payload["assistant_boundary"]
+        return result
     except PyJWTError as e:
         logger.warning("JWT validation failed: %s", e)
         raise HTTPException(

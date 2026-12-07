@@ -746,7 +746,7 @@ class HybridAuthMiddleware(BaseHTTPMiddleware):
                 return None
 
             # Construct user context from token
-            return {
+            user_ctx: dict[str, Any] = {
                 "id": payload.get("sub"),
                 "email": payload.get("email"),
                 # An absent role claim is NOT a colleague: "member" is a real staff
@@ -756,6 +756,11 @@ class HybridAuthMiddleware(BaseHTTPMiddleware):
                 "name": payload.get("name", payload.get("email").split("@")[0]),
                 "status": "active",
             }
+            if "allowed_boundaries" in payload:
+                user_ctx["allowed_boundaries"] = payload["allowed_boundaries"]
+            if "assistant_boundary" in payload:
+                user_ctx["assistant_boundary"] = payload["assistant_boundary"]
+            return user_ctx
 
         except PyJWTError as e:
             logger.warning("JWT token validation failed: %s", e)
@@ -799,7 +804,7 @@ class HybridAuthMiddleware(BaseHTTPMiddleware):
                 return None
 
             # Construct user context from token
-            return {
+            user_ctx = {
                 "id": payload.get("sub"),
                 "email": payload.get("email"),
                 # An absent role claim is NOT a colleague: "member" is a real staff
@@ -810,6 +815,11 @@ class HybridAuthMiddleware(BaseHTTPMiddleware):
                 "name": payload.get("name", payload.get("email").split("@")[0]),
                 "status": "active",
             }
+            if "allowed_boundaries" in payload:
+                user_ctx["allowed_boundaries"] = payload["allowed_boundaries"]
+            if "assistant_boundary" in payload:
+                user_ctx["assistant_boundary"] = payload["assistant_boundary"]
+            return user_ctx
 
         except PyJWTError as e:
             logger.debug("JWT validation failed: %s", e)
