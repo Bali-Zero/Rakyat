@@ -441,19 +441,6 @@ async def test_real_hybrid_auth_middleware_preserves_jwt_boundary_restrictions()
         signing_key,
         algorithm="HS256",
     )
-    malformed_scope_jwt = jwt.encode(
-        {
-            "sub": "tm-admin-2",
-            "user_id": "tm-admin-2",
-            "email": _addr("fleet.admin2"),
-            "role": "admin",
-            "type": "access",
-            "allowed_boundaries": "naga:ops",  # malformed non-list -> MUST fail closed (403)!
-            "exp": exp_ts,
-        },
-        signing_key,
-        algorithm="HS256",
-    )
     finance_body = {
         "assistant_id": "finance-probe",
         "display_name": "Finance Probe",
@@ -511,15 +498,46 @@ async def test_real_hybrid_auth_middleware_preserves_jwt_boundary_restrictions()
             )
             assert r_ck_own.status_code == 200
 
-            # 3. Malformed allowed_boundaries fails closed (403 even on naga:ops!)
-            r_malformed = await client.post(
-                "/api/assistants/heartbeat",
-                headers={"Authorization": f"Bearer {malformed_scope_jwt}"},
-                json=naga_body,
+            # 3. Malformed/partial boundary claims fail closed (403 even on naga:ops!)
+            #    across Bearer, Cookie, and Priority-2 fallback!
+            bad_claim_payloads: tuple[dict[str, Any], ...] = (
+                {"allowed_boundaries": "naga:ops"},
+                {"allowed_boundaries": ["naga:ops", 123]},
+                {"allowed_boundaries": ["naga:ops", ""]},
+                {"allowed_boundaries": ["naga:ops"], "assistant_boundary": ""},
+                {"allowed_boundaries": ["naga:ops"], "assistant_boundary": "finance:ops"},
+                {"assistant_boundary": ""},
             )
-            assert r_malformed.status_code == 403
+            for idx, extra_claims in enumerate(bad_claim_payloads):
+                bad_tok = jwt.encode(
+                    {
+                        "sub": f"tm-admin-bad-{idx}",
+                        "user_id": f"tm-admin-bad-{idx}",
+                        "email": _addr(f"fleet.bad{idx}"),
+                        "role": "admin",
+                        "type": "access",
+                        "exp": exp_ts,
+                        **extra_claims,
+                    },
+                    signing_key,
+                    algorithm="HS256",
+                )
+                assert (
+                    await client.post(
+                        "/api/assistants/heartbeat",
+                        headers={"Authorization": f"Bearer {bad_tok}"},
+                        json=naga_body,
+                    )
+                ).status_code == 403, f"Bearer failed to reject {extra_claims}"
+                assert (
+                    await client.post(
+                        "/api/assistants/heartbeat",
+                        cookies={JWT_COOKIE_NAME: bad_tok},
+                        json=naga_body,
+                    )
+                ).status_code == 403, f"Cookie failed to reject {extra_claims}"
 
-        # 4. Priority-2 get_current_user fallback (no HybridAuthMiddleware) also preserves boundary claims
+        # 4. Priority-2 get_current_user fallback (no HybridAuthMiddleware) also preserves & validates claims
         bare_app = FastAPI()
         bare_app.include_router(mod.router)
         bare_app.dependency_overrides[get_database_pool] = lambda: pool
@@ -540,3 +558,24 @@ async def test_real_hybrid_auth_middleware_preserves_jwt_boundary_restrictions()
                     json=naga_body,
                 )
             ).status_code == 200
+            for idx, extra_claims in enumerate(bad_claim_payloads):
+                bad_tok = jwt.encode(
+                    {
+                        "sub": f"tm-admin-bare-{idx}",
+                        "user_id": f"tm-admin-bare-{idx}",
+                        "email": _addr(f"fleet.bare{idx}"),
+                        "role": "admin",
+                        "type": "access",
+                        "exp": exp_ts,
+                        **extra_claims,
+                    },
+                    signing_key,
+                    algorithm="HS256",
+                )
+                assert (
+                    await bare_client.post(
+                        "/api/assistants/heartbeat",
+                        headers={"Authorization": f"Bearer {bad_tok}"},
+                        json=naga_body,
+                    )
+                ).status_code == 403, f"Priority-2 fallback failed to reject {extra_claims}"

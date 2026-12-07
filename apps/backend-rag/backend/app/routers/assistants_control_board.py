@@ -164,19 +164,24 @@ def _require_heartbeat_writer_for_boundary(
 
     explicit_boundaries: set[str] | None = None
     if has_allowed_claim:
-        if isinstance(raw_allowed, (list, tuple, set, frozenset)):
-            explicit_boundaries = {
-                str(item).strip().lower()
-                for item in raw_allowed
-                if isinstance(item, str) and item.strip()
-            }
+        if (
+            isinstance(raw_allowed, (list, tuple, set, frozenset))
+            and len(raw_allowed) > 0
+            and all(isinstance(item, str) and item.strip() for item in raw_allowed)
+        ):
+            explicit_boundaries = {item.strip().lower() for item in raw_allowed}
         else:
-            # Fail closed on malformed allowed_boundaries claim.
+            # Fail closed on non-list, empty, or containing any non-string/blank member.
             explicit_boundaries = set()
-    elif has_single_claim:
+
+    if has_single_claim:
         if isinstance(raw_single, str) and raw_single.strip():
-            explicit_boundaries = {raw_single.strip().lower()}
+            single_set = {raw_single.strip().lower()}
+            explicit_boundaries = (
+                single_set if explicit_boundaries is None else explicit_boundaries & single_set
+            )
         else:
+            # Fail closed if assistant_boundary is present but non-string/blank.
             explicit_boundaries = set()
 
     if auth_method == "admin_key":
