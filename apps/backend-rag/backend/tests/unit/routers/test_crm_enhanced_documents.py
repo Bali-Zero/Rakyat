@@ -993,9 +993,7 @@ async def test_get_client_ocr_status_preserves_recent_poll_window(mock_db_pool, 
         for document_id in range(1, 11)
     ]
 
-    with patch(
-        "backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()
-    ):
+    with patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()):
         result = await get_client_ocr_status(
             client_id=1,
             pool=mock_db_pool,
@@ -1026,9 +1024,7 @@ async def test_get_client_ocr_status_filters_exact_historical_document(
         }
     ]
 
-    with patch(
-        "backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()
-    ):
+    with patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()):
         result = await get_client_ocr_status(
             client_id=1,
             pool=mock_db_pool,
@@ -2383,10 +2379,10 @@ async def _status(coro):
     return exc_info.value.status_code, exc_info.value.detail
 
 
-def _att(scope, key):
+def _att(kind, scope, key):
     from backend.app.deps.crm_service_write import intake_attestation
 
-    return intake_attestation(_WRITE_KEY, scope, key)
+    return intake_attestation(_WRITE_KEY, kind, scope, key)
 
 
 @pytest.mark.asyncio
@@ -2397,14 +2393,16 @@ async def test_public_upload_ik_key_without_attestation_is_403(_write_key):
 
 @pytest.mark.asyncio
 async def test_public_upload_ik_key_with_valid_attestation_proceeds(_write_key):
-    got = await _status(_public_upload(key="ik:abc", attestation=_att(1, "ik:abc")))
+    got = await _status(_public_upload(key="ik:abc", attestation=_att("client", 1, "ik:abc")))
     assert got[0] == 400  # past the check: the dummy file fails to decode
 
 
 @pytest.mark.asyncio
 async def test_public_upload_attestation_for_another_client_or_key_is_403(_write_key):
-    other_client = await _status(_public_upload(key="ik:abc", attestation=_att(2, "ik:abc")))
-    other_key = await _status(_public_upload(key="ik:abc", attestation=_att(1, "ik:zzz")))
+    other_client = await _status(
+        _public_upload(key="ik:abc", attestation=_att("client", 2, "ik:abc"))
+    )
+    other_key = await _status(_public_upload(key="ik:abc", attestation=_att("client", 1, "ik:zzz")))
     assert other_client == other_key == (403, "intake_key_requires_attestation")
 
 
@@ -2426,7 +2424,7 @@ async def test_public_upload_ik_key_refused_when_no_write_key_configured(monkeyp
     from backend.app.core.config import settings
 
     monkeypatch.setattr(settings, "wa_mirror_crm_write_key", None, raising=False)
-    got = await _status(_public_upload(key="ik:abc", attestation=_att(1, "ik:abc")))
+    got = await _status(_public_upload(key="ik:abc", attestation=_att("client", 1, "ik:abc")))
     assert got == (403, "intake_key_requires_attestation")
 
 
@@ -2453,7 +2451,120 @@ async def _company_upload(role="admin", attestation=None, ref=5):
 @pytest.mark.asyncio
 async def test_company_upload_ik_key_needs_attestation(_write_key):
     refused = await _status(_company_upload())
-    wrong_scope = await _status(_company_upload(attestation=_att(6, "ik:abc")))
-    ok = await _status(_company_upload(attestation=_att(5, "ik:abc")))
+    wrong_scope = await _status(_company_upload(attestation=_att("company", 6, "ik:abc")))
+    ok = await _status(_company_upload(attestation=_att("company", 5, "ik:abc")))
     assert refused == wrong_scope == (403, "intake_key_requires_attestation")
     assert ok[0] == 400
+
+
+@pytest.mark.asyncio
+async def test_attestation_is_bound_to_its_entity_kind(_write_key):
+    client_att_on_company = await _status(_company_upload(attestation=_att("client", 5, "ik:abc")))
+    company_att_on_client = await _status(
+        _public_upload(key="ik:abc", client_id=5, attestation=_att("company", 5, "ik:abc"))
+    )
+    company_on_company = await _status(_company_upload(attestation=_att("company", 5, "ik:abc")))
+    client_on_client = await _status(
+        _public_upload(key="ik:abc", client_id=5, attestation=_att("client", 5, "ik:abc"))
+    )
+    assert (
+        client_att_on_company == company_att_on_client == (403, "intake_key_requires_attestation")
+    )
+    assert company_on_company[0] == client_on_client[0] == 400
+
+
+def test_the_untagged_attestation_form_is_no_longer_accepted(_write_key):
+    import hashlib
+    import hmac
+
+    from backend.app.deps.crm_service_write import require_intake_attestation
+
+    legacy = hmac.new(_WRITE_KEY.encode(), b"5:ik:abc", hashlib.sha256).hexdigest()
+    with pytest.raises(HTTPException) as exc_info:
+        require_intake_attestation({"role": "admin"}, "client", 5, "ik:abc", legacy)
+    assert exc_info.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_company_upload_default_attestation_argument_is_refused(_write_key):
+    from backend.app.routers.crm_enhanced_documents import (
+        CompanyDocumentUploadBase64,
+        _upload_company_document_impl,
+    )
+
+    got = await _status(
+        _upload_company_document_impl(
+            company_ref=5,
+            data=CompanyDocumentUploadBase64(
+                file="not-base64",
+                file_name="deed.pdf",
+                document_type="deed",
+                intake_idempotency_key="ik:abc",
+            ),
+            pool=MagicMock(),
+            current_user={"email": "zz@example.test", "role": "admin"},
+        )
+    )
+    assert got == (403, "intake_key_requires_attestation")
+
+
+@pytest.fixture
+def _upload_http_client(mock_db_pool):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.app.dependencies import get_current_user, get_database_pool
+    from backend.app.routers.crm_enhanced_documents import router
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {
+        "id": "user-uuid-123",
+        "email": "zz@example.test",
+        "role": "admin",
+    }
+    app.dependency_overrides[get_database_pool] = lambda: mock_db_pool
+    return TestClient(app)
+
+
+_UPLOAD_ROUTES = [
+    ("/api/crm/clients/5/documents/upload", "client", 5, "passport.pdf", "passport"),
+    (
+        "/api/crm/companies/5/documents/upload",
+        "company",
+        5,
+        "deed.pdf",
+        "deed",
+    ),
+]
+
+
+@pytest.mark.parametrize(("path", "kind", "scope", "file_name", "doc_type"), _UPLOAD_ROUTES)
+def test_http_header_alias_gates_the_ik_upload(
+    _write_key, _upload_http_client, path, kind, scope, file_name, doc_type
+):
+    body = {
+        "file": "not-base64",
+        "file_name": file_name,
+        "document_type": doc_type,
+        "intake_idempotency_key": "ik:abc",
+    }
+    missing = _upload_http_client.post(path, json=body)
+    empty = _upload_http_client.post(path, json=body, headers={"X-Intake-Attestation": ""})
+    wrong_kind = _upload_http_client.post(
+        path,
+        json=body,
+        headers={
+            "X-Intake-Attestation": _att(
+                "company" if kind == "client" else "client", scope, "ik:abc"
+            )
+        },
+    )
+    valid = _upload_http_client.post(
+        path, json=body, headers={"X-Intake-Attestation": _att(kind, scope, "ik:abc")}
+    )
+    for refused in (missing, empty, wrong_kind):
+        assert refused.status_code == 403
+        assert refused.json()["detail"] == "intake_key_requires_attestation"
+    assert valid.status_code != 403
+    assert valid.status_code == 400

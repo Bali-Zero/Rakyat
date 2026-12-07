@@ -182,6 +182,17 @@ def _is_ik(key: str | None) -> bool:
     return bool(key) and str(key).startswith("ik:")
 
 
+def _is_attestation_refusal(resp: httpx.Response) -> bool:
+    """True when a 403 body says the intake key lacked a valid attestation."""
+    if resp.status_code != 403:
+        return False
+    try:
+        body = resp.json()
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(body, dict) and body.get("detail") == "intake_key_requires_attestation"
+
+
 def _attestation_unavailable() -> CrmPushResult:
     return CrmPushResult(
         ok=False,
@@ -395,6 +406,7 @@ async def push_committed_document(
     401/403 → ``denied_rbac`` (no retry). Other 4xx → ``rejected``.
     NEVER raises for delivery failures — always returns a CrmPushResult.
     """
+    crm_write_key = (crm_write_key or "").strip() or None
     if not bearer_token and not crm_write_key:
         return CrmPushResult(
             ok=False,
@@ -481,7 +493,7 @@ async def push_committed_document(
             bearer_headers = {"Authorization": f"Bearer {bearer_token}"}
             if attestation_key and _is_ik(intake_idempotency_key):
                 bearer_headers["X-Intake-Attestation"] = intake_attestation(
-                    attestation_key, cid, str(intake_idempotency_key)
+                    attestation_key, "client", cid, str(intake_idempotency_key)
                 )
             return (f"{base}/api/crm/clients/{cid}/documents/upload", bearer_headers)
         return (
@@ -662,6 +674,7 @@ async def push_committed_company_document(
     intake_idempotency_key: str | None = None,
 ) -> CrmPushResult:
     """Deliver a standalone company document via canonical company UUID on Fly."""
+    crm_write_key = (crm_write_key or "").strip() or None
     if not bearer_token and not crm_write_key:
         return CrmPushResult(
             ok=False,
@@ -725,7 +738,7 @@ async def push_committed_company_document(
         headers = {"Authorization": f"Bearer {bearer_token}"}
         if attestation_key and _is_ik(intake_idempotency_key):
             headers["X-Intake-Attestation"] = intake_attestation(
-                attestation_key, canonical_uuid, str(intake_idempotency_key)
+                attestation_key, "company", canonical_uuid, str(intake_idempotency_key)
             )
     else:
         url = f"{base}/api/crm/internal/companies/{canonical_uuid}/documents/upload"
@@ -754,6 +767,11 @@ async def push_committed_company_document(
 
             if resp.status_code in (401, 403):
                 if using_bearer and crm_write_key and not fallback_service_key_used:
+                    if _is_attestation_refusal(resp):
+                        logger.warning(
+                            "intake.crm_push.company_attestation_refused company=%s",
+                            company_id,
+                        )
                     fallback_service_key_used = True
                     using_bearer = False
                     url = f"{base}/api/crm/internal/companies/{canonical_uuid}/documents/upload"
