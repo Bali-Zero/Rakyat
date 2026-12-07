@@ -52,11 +52,13 @@ HeartbeatStatus = Literal["healthy", "idle", "acted", "degraded", "blocked", "of
 _ASSISTANT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,63}$")
 _HOST_RE = re.compile(r"^[a-zA-Z0-9._:-]{1,64}$")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_LONG_ID_OR_PHONE_RE = re.compile(r"(?:\+\d[\d\s().-]{6,}\d|\b\d[\d\s().-]{8,}\d\b)")
-_PASSPORT_RE = re.compile(r"\b[A-Z]{1,2}\d{6,9}\b")
+_LONG_ID_OR_PHONE_RE = re.compile(r"(?:\+\d[\d\s().-]{5,}\d|(?<!\d)\d[\d\s().-]{7,}\d(?!\d))")
+_PASSPORT_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,2}\d{6,9}(?![A-Za-z0-9])")
 _SECRET_TOKEN_RE = re.compile(
-    r"(?:sk-[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{10,}|Bearer\s+\S+|eyJ[A-Za-z0-9_-]{10,}|AIza[A-Za-z0-9_-]{10,})"
+    r"(?:sk-[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{10,}|(?i:bearer)\s+\S+|eyJ[A-Za-z0-9_-]{10,}|AIza[A-Za-z0-9_-]{10,})"
 )
+_SAFE_META_STR_RE = re.compile(r"^[A-Za-z0-9._/:+-]{1,80}$")
+_SAFE_SHA_RE = re.compile(r"^[0-9a-f]{7,12}$")
 _FORBIDDEN_LINE_SEPS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00")
 _HUMAN_AUTH_METHODS = frozenset({"jwt_header", "jwt_cookie"})
 _TRUSTED_FLEET_ADMIN_ROLES = frozenset({"admin", "founder", "board", "superadmin", "owner"})
@@ -64,15 +66,14 @@ _SERVICE_IDENTITIES = frozenset({"admin", "admin@internal", "wa-mirror-internal"
 _STALE_HEARTBEAT_MINUTES = 60
 _MAX_META_KEYS = 16
 _MAX_META_BYTES = 512
-_MAX_META_STR_LEN = 120
-_ALLOWED_META_KEYS = frozenset(
+_MAX_META_STR_LEN = 80
+_MAX_META_INT = 86_400_000
+_META_BOOL_KEYS = frozenset({"dry_run"})
+_META_INT_KEYS = frozenset(
     {
         "run_ms",
         "duration_ms",
-        "dry_run",
         "exit_code",
-        "worker_version",
-        "model",
         "cadence_sec",
         "queue_pending",
         "queue_reconcile",
@@ -83,10 +84,10 @@ _ALLOWED_META_KEYS = frozenset(
         "skipped_count",
         "processed_count",
         "pr_number",
-        "sha",
-        "branch",
     }
 )
+_META_STR_KEYS = frozenset({"worker_version", "model", "sha", "branch"})
+_ALLOWED_META_KEYS = _META_BOOL_KEYS | _META_INT_KEYS | _META_STR_KEYS
 
 # Canonical 6-boundary x 4-engine fleet catalog (matches multi-engine blueprint 2026-12-08).
 CANONICAL_ASSISTANTS: tuple[dict[str, Any], ...] = (
@@ -292,7 +293,7 @@ class AssistantHeartbeatUpsert(BaseModel):
     last_outcome: str | None = Field(default=None, max_length=160)
     actions_count: int = Field(default=0, ge=0, le=1_000_000)
     queue_depth: int = Field(default=0, ge=0, le=1_000_000)
-    meta_json: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+    meta_json: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("assistant_id", mode="before")
     @classmethod
@@ -328,9 +329,7 @@ class AssistantHeartbeatUpsert(BaseModel):
 
     @field_validator("meta_json")
     @classmethod
-    def _validate_meta_json(
-        cls, value: dict[str, str | int | float | bool | None]
-    ) -> dict[str, str | int | float | bool | None]:
+    def _validate_meta_json(cls, value: dict[str, Any]) -> dict[str, str | int | bool]:
         if len(value) > _MAX_META_KEYS:
             raise ValueError(f"meta_json supports at most {_MAX_META_KEYS} keys")
         unknown_keys = sorted(k for k in value if k not in _ALLOWED_META_KEYS)
@@ -338,15 +337,36 @@ class AssistantHeartbeatUpsert(BaseModel):
             raise ValueError(
                 f"meta_json contains unsupported telemetry keys: {', '.join(unknown_keys)}"
             )
-        sanitized: dict[str, str | int | float | bool | None] = {}
+        sanitized: dict[str, str | int | bool] = {}
         for key, item in value.items():
-            if isinstance(item, str):
+            if key in _META_BOOL_KEYS:
+                if not isinstance(item, bool):
+                    raise ValueError(f"meta_json.{key} must be a boolean")
+                sanitized[key] = item
+            elif key in _META_INT_KEYS:
+                if isinstance(item, bool) or not isinstance(item, int):
+                    raise ValueError(f"meta_json.{key} must be an integer")
+                if key == "exit_code":
+                    if not (-128 <= item <= 255):
+                        raise ValueError("meta_json.exit_code must be between -128 and 255")
+                elif not (0 <= item <= _MAX_META_INT):
+                    raise ValueError(f"meta_json.{key} must be between 0 and {_MAX_META_INT}")
+                sanitized[key] = item
+            else:
+                if not isinstance(item, str):
+                    raise ValueError(f"meta_json.{key} must be a string")
                 cleaned = _clean_single_line(
                     item, field_name=f"meta_json.{key}", max_len=_MAX_META_STR_LEN
                 )
+                if key == "sha":
+                    if (
+                        not _SAFE_SHA_RE.fullmatch(cleaned)
+                        or sum(ch.isdigit() for ch in cleaned) > 8
+                    ):
+                        raise ValueError("meta_json.sha must be a 7-12 char lowercase git hex SHA")
+                elif not _SAFE_META_STR_RE.fullmatch(cleaned):
+                    raise ValueError(f"meta_json.{key} contains invalid characters")
                 sanitized[key] = _reject_pii_or_secret(cleaned, field_name=f"meta_json.{key}")
-            else:
-                sanitized[key] = item
         encoded = json.dumps(sanitized, separators=(",", ":"), ensure_ascii=True)
         if len(encoded.encode("utf-8")) > _MAX_META_BYTES:
             raise ValueError(f"meta_json exceeds {_MAX_META_BYTES} bytes")

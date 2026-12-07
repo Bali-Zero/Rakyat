@@ -96,7 +96,7 @@ def test_heartbeat_payload_validation() -> None:
         last_outcome="3 regulatory deltas queued 2026-12-08",
         actions_count=3,
         queue_depth=1,
-        meta_json={"run_ms": 420, "dry_run": False, "sha": "84dc9fd2b6"},
+        meta_json={"run_ms": 420, "dry_run": False, "sha": "aaaa111"},
     )
     assert ok.assistant_id == "hermes-grok-pulse"
 
@@ -122,34 +122,45 @@ def test_heartbeat_payload_validation() -> None:
             meta_json={"client_name": "Synthetic Name"},
         )
 
-    # Oversize allowlisted meta_json MUST be rejected (> 512 bytes)
-    with pytest.raises(ValidationError):
-        mod.AssistantHeartbeatUpsert(
-            assistant_id="oversize-meta",
-            display_name="Oversize",
-            engine="kimi_claw",
-            security_boundary="athena:team",
-            host="Mini",
-            status="healthy",
-            meta_json={
-                "worker_version": "v" * 120,
-                "model": "m" * 120,
-                "sha": "a" * 120,
-                "branch": "b" * 120,
-            },
-        )
+    # Out-of-bounds / mistyped numeric or boolean meta_json values MUST be rejected
+    oversize_int = 10**15
+    ten_digit_str = "1" * 10
+    for bad_meta in (
+        {"run_ms": oversize_int},
+        {"run_ms": -1},
+        {"run_ms": True},
+        {"run_ms": 12.5},
+        {"dry_run": "yes"},
+        {"dry_run": 1},
+        {"worker_version": "v" * 81},
+        {"sha": ten_digit_str},
+    ):
+        with pytest.raises(ValidationError):
+            mod.AssistantHeartbeatUpsert(
+                assistant_id="bad-typed-meta",
+                display_name="Typed Meta Guard",
+                engine="kimi_claw",
+                security_boundary="athena:team",
+                host="Mini",
+                status="healthy",
+                meta_json=bad_meta,
+            )
 
     # PII / personal identifiers / secrets in last_outcome, display_name, or meta_json MUST be rejected
     synthetic_email = _addr("person.synthetic", "example.test")
     synthetic_phone = "+99" + " 555-010-2030"
+    synthetic_nine_digit = "00" + "1" * 7
     synthetic_nik = "9" * 16
-    synthetic_passport = "ZZ" + "1234567"
+    synthetic_passport_upper = "ZZ" + "1" * 7
+    synthetic_passport_lower = "zz" + "1" * 7
     synthetic_jwt = "eyJ" + "hbGciOiJIUzI1NiJ9.payload"
     for bad_outcome in (
         f"notified {synthetic_email}",
         f"dialed {synthetic_phone}",
+        f"dialed {synthetic_nine_digit}",
         f"nik {synthetic_nik}",
-        f"doc {synthetic_passport}",
+        f"doc {synthetic_passport_upper}",
+        f"doc {synthetic_passport_lower}",
         f"auth {synthetic_jwt}",
     ):
         with pytest.raises(ValidationError):
@@ -353,6 +364,33 @@ async def test_request_level_composite_heartbeats_and_boundary_isolation() -> No
                     "host": "Mini-Pro2",
                     "status": "acted",
                     "meta_json": {"client_name": "Synthetic Client"},
+                },
+                {
+                    "assistant_id": "pii-http-3",
+                    "display_name": "Naga Ops Worker",
+                    "engine": "local_worker",
+                    "security_boundary": "naga:ops",
+                    "host": "Mini-Pro2",
+                    "status": "acted",
+                    "meta_json": {"run_ms": 10**15},
+                },
+                {
+                    "assistant_id": "pii-http-4",
+                    "display_name": "Naga Ops Worker",
+                    "engine": "local_worker",
+                    "security_boundary": "naga:ops",
+                    "host": "Mini-Pro2",
+                    "status": "acted",
+                    "last_outcome": "call " + "00" + "1" * 7,
+                },
+                {
+                    "assistant_id": "pii-http-5",
+                    "display_name": "Naga Ops Worker",
+                    "engine": "local_worker",
+                    "security_boundary": "naga:ops",
+                    "host": "Mini-Pro2",
+                    "status": "acted",
+                    "last_outcome": "doc " + "zz" + "1" * 7,
                 },
             ):
                 rej = await client.post("/api/assistants/heartbeat", json=bad_payload)
