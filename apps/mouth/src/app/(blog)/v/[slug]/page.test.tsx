@@ -377,9 +377,9 @@ describe("ZeroVideoPlayer", () => {
     expect(video?.getAttribute("loading")).toBeNull();
 
     const track = container.querySelector('track[kind="captions"]');
-    expect(track?.getAttribute("src")).toContain("P1_activity-code-trap.vtt");
+    expect(track?.getAttribute("src")).toContain("shorts/wave0_v3/P1_activity-code-trap.vtt");
     expect(
-      screen.getByText(/Lock your KBLI codes first, then the notary/i),
+      screen.getByText(/Foreign venues operate full restaurants under 56101/i),
     ).toBeDefined();
   });
 
@@ -447,6 +447,33 @@ describe("ZeroVideoPlayer", () => {
 
     expect(container.querySelector("video")).toBeNull();
     expect(screen.getByText("Check the colour before the contract.")).toBeDefined();
-    expect(screen.getByText(/Foreigners can't own freehold land in Bali/i)).toBeDefined();
+    expect(
+      screen.getByText(/Commercial nightly villa accommodation requires Pink Tourism RDTR zoning/i),
+    ).toBeDefined();
+  });
+
+  it("wires all 6 Wave 0 replacement slots (P1..P6) to immutable shorts/wave0_v3/ assets", () => {
+    for (const [code, slug] of [
+      ["P1", "activity-code-trap"],
+      ["P2", "coretax-residency-check"],
+      ["P3", "remote-worker-kitas"],
+      ["P4", "family-retirement-permit"],
+      ["P5", "zoning-before-price"],
+      ["P6", "permit-ending-exit"],
+    ] as const) {
+      const entry = getVideoShortBySlug(
+        slug,
+        "https://storage.googleapis.com/balizero-public-media",
+      )!;
+      expect(entry.videoUrl).toBe(
+        `https://storage.googleapis.com/balizero-public-media/shorts/wave0_v3/${code}_${slug}_Web_9x16_1080p.mp4`,
+      );
+      expect(entry.posterUrl).toBe(
+        `https://storage.googleapis.com/balizero-public-media/shorts/wave0_v3/${code}_${slug}_poster.webp`,
+      );
+      expect(entry.captionsUrl).toBe(
+        `https://storage.googleapis.com/balizero-public-media/shorts/wave0_v3/${code}_${slug}.vtt`,
+      );
+    }
   });
 });
