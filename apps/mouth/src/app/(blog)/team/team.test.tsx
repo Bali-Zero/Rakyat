@@ -106,7 +106,9 @@ describe("/team — the public directory", () => {
     const section = leadership.closest("section")!;
     const cards = section.querySelectorAll("h3");
     const words = ["no", "one", "two", "three", "four", "five", "six"];
-    expect(section.textContent).toContain(`The ${words[cards.length]} people who set direction`);
+    expect(section.textContent).toContain(
+      `The ${words[cards.length]} people who set direction`,
+    );
     expect(cards.length).toBeGreaterThan(0);
   });
 
@@ -119,10 +121,11 @@ describe("/team — the public directory", () => {
     expect(evoa).toHaveAttribute("href", "/visa/voa");
   });
 
-  it("keeps the reviews block and the trust figures it already showed", async () => {
+  it("keeps the reviews block and the sourced trust figures", async () => {
     await renderTeamPage();
 
-    expect(screen.getAllByText(/5,000\+/).length).toBeGreaterThan(0);
+    // DK-21: the unsourced client count is gone from the trust pill.
+    expect(screen.queryAllByText(/5[,.]?000\+/)).toHaveLength(0);
     expect(screen.getByText(/Licensed since 2020/)).toBeInTheDocument();
     // the curated Google reviews block still renders under the directory
     expect(screen.getByText(/Marco R\./)).toBeInTheDocument();

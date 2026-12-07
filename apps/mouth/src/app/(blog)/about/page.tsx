@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { MapPin, Users, BadgeCheck, Calendar } from "lucide-react";
+import { MapPin, BadgeCheck, Calendar } from "lucide-react";
 import { rosterBySlug } from "@/data/team-roster";
 import { publicEntries } from "@/lib/team-public-listing";
 
@@ -12,7 +12,6 @@ export const metadata: Metadata = {
 };
 
 const STATS = [
-  { value: "5,000+", label: "Clients served", icon: Users },
   { value: "2019", label: "Founded", icon: Calendar },
   { value: "18+", label: "Team members", icon: BadgeCheck },
   { value: "Bali", label: "Headquartered", icon: MapPin },
@@ -110,7 +109,7 @@ export default function AboutPage() {
 
       {/* Stats */}
       <section className="max-w-4xl mx-auto px-6 md:px-10 pb-16">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           {STATS.map((s) => (
             <div
               key={s.label}

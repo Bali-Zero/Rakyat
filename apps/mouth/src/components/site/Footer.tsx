@@ -98,7 +98,7 @@ export function Footer({
               style={{ color: "var(--text-tertiary)" }}
             >
               Your trusted partner for business, immigration, and investment in
-              Indonesia since 2020. Trusted by 5,000+ clients.
+              Indonesia since 2020.
             </p>
           </div>
 

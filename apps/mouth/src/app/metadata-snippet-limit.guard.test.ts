@@ -70,6 +70,6 @@ describe("served metadata fits the search snippet", () => {
     expect(PAGES[0].description).toMatch(
       /Trusted by 5000\+ clients since 2020\.$/,
     );
-    expect(PAGES[1].description).toMatch(/Trusted by 5000\+ clients\.$/);
+    expect(PAGES[1].description).toMatch(/Serving clients since 2020\.$/);
   });
 });

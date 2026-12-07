@@ -365,8 +365,6 @@ export default function TeamPage() {
               <span className={styles.trustMuted}>{`· ${reviewsLabel()}`}</span>
             </span>
             <span className={styles.trustDivider} />
-            <span>5,000+ cases</span>
-            <span className={styles.trustDivider} />
             <span>Licensed since 2020</span>
           </div>
 
@@ -386,8 +384,8 @@ export default function TeamPage() {
             <span className={styles.eyebrow}>Leadership</span>
             <h2 id="leadership">The founders, the advisor and the managers</h2>
             <p className={styles.sectionSubtitle}>
-              The {LEADERSHIP_COUNT_WORD} people who set direction and sign off on
-              every high-risk file.
+              The {LEADERSHIP_COUNT_WORD} people who set direction and sign off
+              on every high-risk file.
             </p>
           </div>
           <div className={styles.leadershipGrid}>
