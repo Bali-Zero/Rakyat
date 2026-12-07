@@ -66,6 +66,7 @@ import { PracticeGroupStrip } from "./PracticeGroupStrip";
 import { PracticeLeadsTo } from "./PracticeLeadsTo";
 import { PracticeSubjectLine } from "./PracticeSubjectLine";
 import { ProcessingLockNote } from "./ProcessingLockNote";
+import { DoneLockNote } from "./DoneLockNote";
 import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
@@ -1460,6 +1461,11 @@ function StaffProcessDetail({
           />
         )}
 
+      <DoneLockNote
+        status={practice.status}
+        paymentStatus={practice.payment_status}
+      />
+
       {caseId && getStatusColumn(practice.status) === "completed" && (
         <StayCard
           practiceId={caseId}
@@ -1479,7 +1485,8 @@ function StaffProcessDetail({
                 ? {
                     ...previous,
                     beneficiary_documents: updated.beneficiary_documents,
-                    confirmed_company_payments: updated.confirmed_company_payments,
+                    confirmed_company_payments:
+                      updated.confirmed_company_payments,
                   }
                 : previous,
             );
