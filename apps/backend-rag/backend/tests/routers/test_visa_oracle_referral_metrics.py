@@ -52,6 +52,18 @@ def test_wire_shape_and_private_log_path(endpoint):
     )
 
 
+@pytest.mark.parametrize("error", [TimeoutError(), OSError()])
+def test_storage_interruption_requests_retry_without_an_acknowledgment(endpoint, error):
+    client, pool = endpoint
+    pool.fetchval.side_effect = error
+    response = client.post(
+        VISA_ORACLE_REFERRAL_PATH,
+        json={"event": "displayed", "reason": "human_review", "referral_key": str(uuid4())},
+    )
+    assert response.status_code == 503 and response.content == b""
+    assert response.headers["Retry-After"] == "5"
+
+
 @pytest.mark.parametrize("flag", ["false", "", "True"])
 def test_disabled_never_reaches_db(endpoint, monkeypatch, flag):
     client, pool = endpoint
