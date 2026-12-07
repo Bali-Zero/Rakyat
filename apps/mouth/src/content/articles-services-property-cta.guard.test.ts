@@ -24,6 +24,16 @@ const ARTICLES: [file: string, topic: string][] = [
   ["property/property-notary-ppat-indonesia.mdx", "AJB"],
   ["property/strata-title-explained.mdx", "PPJB"],
   ["property/property-investment-guide.mdx", "Leasehold"],
+  // Five villa, lease and property-tax guides (7 Dec 2026). Their topic word is
+  // one the card itself does not contain. No twin is pinned by a test.
+  ["property/property-tax-guide.mdx", "BPHTB"],
+  ["property/bali-villa-listings-changing-investment-cycle.mdx", "BVRMA"],
+  ["business/bali-villa-lease-without-pt-pma-legal-checks.mdx", "KBLI"],
+  [
+    "business/bali-villa-leasehold-12-document-checks-foreign-buyers.mdx",
+    "Hak Milik",
+  ],
+  ["business/bali-developer-contractor-villa-buyer-checks.mdx", "contractor"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/property)";
