@@ -41,3 +41,4 @@ export { PortalNewsRail, relevantCategories } from "./PortalNewsRail";
 
 export { PortalEmptyState } from "./PortalEmptyState";
 export { PortalBackButton } from "./PortalBackButton";
+export { Term } from "./Term";
