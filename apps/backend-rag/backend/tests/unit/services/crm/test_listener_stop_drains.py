@@ -1,8 +1,9 @@
 """The listener's stop() (Rakyat #1652 follow-up c).
 
 stop() closes the connection, lets the notifications asyncpg already queued create their
-handlers, stops accepting, gives the handlers in flight _DRAIN_TIMEOUT_S, cancels the rest, waits
-_CANCEL_GRACE_S for them to unwind and names their practices, also when stop() itself is cut short.
+handlers, stops accepting, gives the handlers in flight _DRAIN_TIMEOUT_S (cut to what its
+_STOP_DEADLINE_S leaves), cancels the rest, names their practices and waits _CANCEL_GRACE_S for
+them to unwind, also when stop() itself is cut short.
 All data is invented.
 """
 
@@ -136,6 +137,56 @@ async def test_a_stop_cancelled_while_closing_the_connection_still_drains(listen
 
 
 @pytest.mark.asyncio
+async def test_a_stop_cut_short_during_the_grace_has_already_named_the_practices(listener):
+    async def dispatch(_data, _payload):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(10)  # an unwinding that outlasts the grace (a pool release)
+
+    listener._dispatch = AsyncMock(side_effect=dispatch)
+    _deliver(listener, 7)
+    await _settle()
+    (handler,) = listener._handler_tasks
+
+    with (
+        patch.object(mod, "_DRAIN_TIMEOUT_S", 0.01),
+        patch.object(mod, "logger") as log,
+        pytest.raises(asyncio.TimeoutError),
+    ):
+        await asyncio.wait_for(listener.stop(), 0.2)  # cut during the 1 s grace
+    log.error.assert_called_once()
+    assert log.error.call_args.args[2] == "practice_changed: practice=7"
+    handler.cancel()
+    await asyncio.wait({handler}, timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_a_slow_close_shortens_the_drain_and_the_stop_keeps_its_deadline(listener):
+    async def slow_close(*_args, **_kwargs):
+        await asyncio.sleep(0.3)
+
+    listener._dispatch = AsyncMock(side_effect=_forever)
+    listener._close_conn = AsyncMock(side_effect=slow_close)
+    _deliver(listener, 7)
+    await _settle()
+    (handler,) = listener._handler_tasks
+
+    loop = asyncio.get_running_loop()
+    with (
+        patch.object(mod, "_STOP_DEADLINE_S", 0.5),
+        patch.object(mod, "_CANCEL_GRACE_S", 0.1),
+        patch.object(mod, "logger") as log,
+    ):
+        started = loop.time()
+        await listener.stop()
+        elapsed = loop.time() - started
+    assert elapsed < 0.65  # the 3 s drain was cut to what the deadline left
+    assert handler.cancelled()
+    assert log.error.call_args.args[2] == "practice_changed: practice=7"
+
+
+@pytest.mark.asyncio
 async def test_a_notification_queued_before_the_close_is_drained(listener):
     listener._dispatch = AsyncMock()
     asyncio.get_running_loop().call_soon(
@@ -164,6 +215,8 @@ def test_a_payload_without_a_readable_practice_is_named_with_a_question_mark(pay
     assert mod._practice_of(payload) == "?"
 
 
-def test_the_budget_covers_the_stop_and_the_drain_fits_the_default_kill_timeout():
-    assert mod.STOP_BUDGET_S > mod._CLOSE_TIMEOUT_S + mod._DRAIN_TIMEOUT_S + mod._CANCEL_GRACE_S
-    assert mod._DRAIN_TIMEOUT_S + mod._CANCEL_GRACE_S < 5  # Fly's default kill_timeout
+def test_the_whole_stop_fits_the_default_kill_timeout():
+    assert mod._STOP_DEADLINE_S < 5  # Fly's default kill_timeout
+    assert mod.STOP_BUDGET_S > mod._STOP_DEADLINE_S  # the lifespan never cuts it first
+    # a close that takes its whole timeout still leaves the grace and the log line in time
+    assert mod._CLOSE_TIMEOUT_S + mod._CANCEL_GRACE_S <= mod._STOP_DEADLINE_S

@@ -97,8 +97,11 @@ _CLOSE_TIMEOUT_S = 3  # seconds a graceful close may take on stop() before the s
 _DRAIN_TIMEOUT_S = 3
 # Seconds the cancelled handlers get to unwind (a pool release can wait) before stop() returns.
 _CANCEL_GRACE_S = 1
-# What the app's shutdown allows this stop(): the graceful close, the drain, the grace, a margin.
-STOP_BUDGET_S = _CLOSE_TIMEOUT_S + _DRAIN_TIMEOUT_S + _CANCEL_GRACE_S + 1
+# The whole stop() (close, drain, grace) ends within this many seconds of its start, under Fly's
+# default kill_timeout: a slow close shortens the drain, never the grace or the log line.
+_STOP_DEADLINE_S = 4
+# What the app's shutdown allows this stop(): its own deadline and a margin.
+STOP_BUDGET_S = _STOP_DEADLINE_S + 1
 
 
 def _practice_of(payload: str) -> Any:
@@ -152,6 +155,7 @@ class PracticeStatusListener:
         cancelled and their practices named in the log, so their emails can be checked by hand.
         """
         self._running = False
+        deadline = asyncio.get_running_loop().time() + _STOP_DEADLINE_S
         try:
             if self._task and not self._task.done():
                 self._task.cancel()
@@ -166,33 +170,38 @@ class PracticeStatusListener:
         finally:
             # Also when stop() is cancelled before here: what was received is still drained.
             self._accepting = False
-            await self._drain_handlers()
+            await self._drain_handlers(deadline)
         logger.info("✅ PracticeStatusListener stopped")
 
-    async def _drain_handlers(self) -> None:
-        """Wait up to _DRAIN_TIMEOUT_S for the handlers in flight, then cancel the rest.
+    async def _drain_handlers(self, deadline: float) -> None:
+        """Wait for the handlers in flight, up to _DRAIN_TIMEOUT_S and no later than the stop's
+        deadline less the grace, then cancel the rest.
 
-        No new handler starts once the listener stops accepting, so the set is complete. Nothing
-        outlives the listener: if stop() is itself cancelled while waiting, the rest is cancelled
-        all the same, and the cancelled handlers get _CANCEL_GRACE_S to unwind and are named in
-        the log before stop() returns and the pool they use is closed.
+        No new handler starts once the listener stops accepting, so the set is complete. If
+        stop() is itself cancelled while waiting, the rest is cancelled all the same. The
+        cancelled handlers are named in the log first, then get _CANCEL_GRACE_S to unwind: a
+        stop cut short during the grace has already named them, and a handler whose unwinding
+        outlasts the grace (a pool release that waits) finishes it after stop() returns.
         """
         pending = {task for task in self._handler_tasks if not task.done()}
         if not pending:
             return
+        left = deadline - asyncio.get_running_loop().time() - _CANCEL_GRACE_S
         try:
-            _, pending = await asyncio.wait(pending, timeout=_DRAIN_TIMEOUT_S)
+            _, pending = await asyncio.wait(
+                pending, timeout=max(0.0, min(float(_DRAIN_TIMEOUT_S), left))
+            )
         finally:
             if pending:
                 for task in pending:
                     task.cancel()
-                await asyncio.wait(pending, timeout=_CANCEL_GRACE_S)
                 logger.error(
                     "PracticeStatusListener stopped before %d change(s) were handled, their "
                     "emails may be missing (email_send_log shows what went out): %s",
                     len(pending),
                     ", ".join(sorted(task.get_name() for task in pending)),
                 )
+                await asyncio.wait(pending, timeout=_CANCEL_GRACE_S)
 
     # ── Internal loop ─────────────────────────────────────────────────────
 

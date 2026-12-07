@@ -413,10 +413,11 @@ async def lifespan(app: FastAPI):
             "Practice Status Listener", practice_listener.stop(), timeout=STOP_BUDGET_S
         )
 
-    # Flush Langfuse FIRST — before httpx clients close, so the SDK can
-    # still POST its span buffer to cloud.langfuse.com. Fly kill_timeout
-    # is 30s; Langfuse flush is bounded by LANGFUSE_FLUSH_INTERVAL (1s
-    # default). Runs off-loop to avoid blocking the event loop on HTTP.
+    # Flush Langfuse next — before httpx clients close, so the SDK can
+    # still POST its span buffer to cloud.langfuse.com. The machines run
+    # with Fly's default kill_timeout (5 s); Langfuse flush is bounded by
+    # LANGFUSE_FLUSH_INTERVAL (1s default). Runs off-loop to avoid blocking
+    # the event loop on HTTP.
     try:
         from backend.core.observability import shutdown_observability
 
