@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Circle,
   TrendingUp,
+  Bot,
 } from "lucide-react";
 
 interface TeamMember {
@@ -203,6 +204,14 @@ export default function AdminPage() {
           >
             <Users className="w-4 h-4 mr-2" />
             Related registry
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push("/admin/assistants")}
+          >
+            <Bot className="w-4 h-4 mr-2" />
+            Assistants
           </Button>
           <Button variant="outline" size="sm" onClick={handleExport}>
             <Download className="w-4 h-4 mr-2" />
