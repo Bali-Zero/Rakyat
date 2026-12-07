@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -566,3 +566,281 @@ async def test_real_hybrid_auth_middleware_preserves_jwt_boundary_restrictions()
                         json=naga_body,
                     )
                 ).status_code == 403, f"Priority-2 fallback failed to reject {extra_claims}"
+
+
+class _FakeControlBoardReadDB(_FakeHeartbeatDB):
+    """In-memory asyncpg connection supporting control-board & finance-queue read queries."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        now = datetime.now(tz=timezone.utc)
+        self.drafts: list[dict[str, Any]] = [
+            {
+                "id": 11,
+                "client_id": 101,
+                "client_name": "Synthetic Client A",
+                "practice_id": 501,
+                "channel": "whatsapp",
+                "language": "en",
+                "owner_team": "visa",
+                "status": "pending_review",
+                "created_by": "naga-ops-worker",
+                "created_at": now,
+            },
+            {
+                "id": 12,
+                "client_id": 102,
+                "client_name": "Synthetic Client B",
+                "practice_id": 502,
+                "channel": "email",
+                "language": "it",
+                "owner_team": "accounting",
+                "status": "needs_reconciliation",
+                "created_by": "naga-ops-worker",
+                "created_at": now - timedelta(minutes=15),
+            },
+        ]
+        self.unpaid_practices: list[dict[str, Any]] = [
+            {
+                "practice_id": 502,
+                "client_id": 102,
+                "client_name": "Synthetic Client B",
+                "practice_type": "KITAS E33",
+                "status": "sending_invoice",
+                "payment_status": "unpaid",
+                "quoted_price_idr": 15000000.0,
+                "paid_amount_idr": 0.0,
+                "assigned_to": "accounting-staff",
+                "updated_at": now - timedelta(days=3),
+                "has_active_draft": True,
+            }
+        ]
+        self.bank_txns: list[dict[str, Any]] = [
+            {
+                "id": 9001,
+                "txn_date": now.date(),
+                "direction": "credit",
+                "amount_idr": 15000000,
+                "bank_account_id": "bca-main",
+                "description": "INCOMING TRANSFER REF 502",
+                "reconciled_status": "unmatched",
+            },
+            {
+                "id": 9002,
+                "txn_date": now.date(),
+                "direction": "debit",
+                "amount_idr": 2500000,
+                "bank_account_id": "bca-main",
+                "description": "PNBP FILING FEE",
+                "reconciled_status": "unmatched",
+            },
+        ]
+
+    async def fetchval(self, sql: str, *_args: Any) -> Any:
+        if "FROM practices p" in sql and "COUNT(*)" in sql:
+            return len(self.unpaid_practices)
+        raise AssertionError(f"Unexpected fetchval SQL: {sql}")
+
+    async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+        if "FROM assistant_heartbeats" in sql:
+            return [dict(r) for r in self.heartbeats.values()]
+        if "SELECT status, COUNT(*) AS cnt" in sql and "FROM client_outbound_drafts" in sql:
+            counts: dict[str, int] = {}
+            for d in self.drafts:
+                counts[d["status"]] = counts.get(d["status"], 0) + 1
+            return [{"status": k, "cnt": v} for k, v in counts.items()]
+        if "COALESCE(owner_team, 'unassigned')" in sql:
+            counts = {}
+            for d in self.drafts:
+                team = d["owner_team"] or "unassigned"
+                counts[team] = counts.get(team, 0) + 1
+            return [{"team_key": k, "cnt": v} for k, v in counts.items()]
+        if "FROM practices p" in sql and "has_active_draft" in sql:
+            limit = int(args[0])
+            return [dict(p) for p in self.unpaid_practices[:limit]]
+        if "FROM client_outbound_drafts d" in sql:
+            limit = int(args[0])
+            return [dict(d) for d in self.drafts[:limit]]
+        if "FROM bank_transactions" in sql and "GROUP BY direction" in sql:
+            grouped: dict[str, list[int]] = {}
+            for t in self.bank_txns:
+                if t["reconciled_status"] == "unmatched":
+                    grouped.setdefault(t["direction"], []).append(int(t["amount_idr"]))
+            return [
+                {"direction": k, "cnt": len(v), "total_idr": sum(v)} for k, v in grouped.items()
+            ]
+        if "FROM bank_transactions" in sql and "reconciled_status = 'unmatched'" in sql:
+            rows = [dict(t) for t in self.bank_txns if t["reconciled_status"] == "unmatched"]
+            if "AND direction = $1" in sql:
+                rows = [r for r in rows if r["direction"] == args[0]]
+                return rows[: int(args[1])]
+            return rows[: int(args[0])]
+        raise AssertionError(f"Unexpected fetch SQL: {sql}")
+
+
+def test_readonly_control_board_and_finance_route_surface() -> None:
+    """Legge 5: /control-board and /finance-queue expose GET ONLY (zero mutating routes)."""
+    for suffix in ("control-board", "finance-queue"):
+        methods = {
+            method
+            for route in mod.router.routes
+            if suffix in getattr(route, "path", "")
+            for method in getattr(route, "methods", set())
+        }
+        assert methods == {"GET"}, f"Expected GET-only on /{suffix}, got {methods}"
+
+
+@pytest.mark.asyncio
+async def test_control_board_and_finance_queue_crm_admin_rbac_and_readonly_queries() -> None:
+    """Verify is_crm_admin RBAC (matching /accounting) and read-only board/finance payloads."""
+    db = _FakeControlBoardReadDB()
+    pool = _make_pool(db)
+    app = FastAPI()
+    app.include_router(mod.router)
+    app.dependency_overrides[get_database_pool] = lambda: pool
+
+    injected_user: dict[str, Any] = {}
+
+    @app.middleware("http")
+    async def _attach_user(request: Request, call_next: Any) -> Any:
+        if injected_user:
+            request.state.user = dict(injected_user)
+            request.state.auth_type = injected_user.get("auth_method", "unknown")
+        return await call_next(request)
+
+    with patch("backend.app.deps.auth.is_session_revoked_sync", return_value=False):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # Seed 2 engines under narsil:eng via admin_key
+            injected_user.update(
+                {
+                    "role": "admin",
+                    "email": _addr("admin", "internal"),
+                    "auth_method": "admin_key",
+                    "user_id": "admin",
+                }
+            )
+            for engine_name in ("dot_openai", "remote_antigravity"):
+                r = await client.post(
+                    "/api/assistants/heartbeat",
+                    json={
+                        "assistant_id": "narsil-main",
+                        "display_name": f"Narsil {engine_name}",
+                        "engine": engine_name,
+                        "security_boundary": "narsil:eng",
+                        "host": "Pro",
+                        "status": "healthy",
+                    },
+                )
+                assert r.status_code == 200
+
+            # 1. Non-admin team roles, portal roles, api_key, internal_key, monitoring MUST get 403!
+            for forbidden in (
+                {
+                    "role": "team",
+                    "email": _addr("ops.member"),
+                    "auth_method": "jwt_cookie",
+                    "user_id": "tm-team-1",
+                },
+                {
+                    "role": "Consultant",
+                    "email": _addr("consultant.one"),
+                    "auth_method": "jwt_header",
+                    "user_id": "tm-cons-1",
+                },
+                {
+                    "role": "client",
+                    "email": _addr("client101"),
+                    "auth_method": "jwt_cookie",
+                    "user_id": "client-101",
+                },
+                {
+                    "role": "partner",
+                    "email": _addr("partner1"),
+                    "auth_method": "jwt_cookie",
+                    "user_id": "partner-1",
+                },
+                {
+                    "role": "monitoring",
+                    "email": _addr("probe.svc", "internal"),
+                    "auth_method": "jwt_cookie",
+                    "user_id": "mon-1",
+                },
+                {
+                    "role": "admin",
+                    "email": _addr("svc.api", "internal"),
+                    "auth_method": "api_key",
+                    "user_id": "svc-api",
+                },
+                {
+                    "role": "admin",
+                    "email": _addr("svc.int", "internal"),
+                    "auth_method": "internal_key",
+                    "user_id": "svc-int",
+                },
+            ):
+                injected_user.clear()
+                injected_user.update(forbidden)
+                assert (await client.get("/api/assistants/control-board")).status_code == 403
+                assert (await client.get("/api/assistants/finance-queue")).status_code == 403
+
+            # 2. CRM admin roles (admin, CEO, Board Member, Founder) and admin_key get 200!
+            for allowed in (
+                {
+                    "role": "admin",
+                    "email": _addr("crm.admin"),
+                    "auth_method": "jwt_cookie",
+                    "user_id": "tm-admin-1",
+                },
+                {
+                    "role": "CEO",
+                    "email": _addr("ceo.exec"),
+                    "auth_method": "jwt_header",
+                    "user_id": "tm-ceo-1",
+                },
+                {
+                    "role": "Board Member",
+                    "email": _addr("board.exec"),
+                    "auth_method": "jwt_cookie",
+                    "user_id": "tm-board-1",
+                },
+                {
+                    "role": "admin",
+                    "email": _addr("admin", "internal"),
+                    "auth_method": "admin_key",
+                    "user_id": "admin",
+                },
+            ):
+                injected_user.clear()
+                injected_user.update(allowed)
+                board = await client.get("/api/assistants/control-board")
+                assert board.status_code == 200
+                bj = board.json()
+                assert len(bj["boundaries"]) == 6
+                narsil_b = next(
+                    b for b in bj["boundaries"] if b["security_boundary"] == "narsil:eng"
+                )
+                assert {w["engine"] for w in narsil_b["workers"]} == {
+                    "dot_openai",
+                    "remote_antigravity",
+                }
+                assert bj["drafts_summary"]["total_actionable"] == 2
+                assert bj["drafts_summary"]["by_status"]["needs_reconciliation"] == 1
+                assert bj["finance_summary"]["read_only"] is True
+                assert bj["finance_summary"]["unpaid_practices_count"] == 1
+                assert bj["finance_summary"]["unmatched_credit_count"] == 1
+                assert bj["finance_summary"]["unmatched_debit_count"] == 1
+
+                fq_credit = await client.get("/api/assistants/finance-queue?direction=credit")
+                assert fq_credit.status_code == 200
+                fj = fq_credit.json()
+                assert fj["read_only"] is True
+                assert len(fj["unpaid_practices"]) == 1
+                assert fj["unpaid_practices"][0]["has_active_draft"] is True
+                assert len(fj["unmatched_transactions"]) == 1
+                assert fj["unmatched_transactions"][0]["direction"] == "credit"
+
+                fq_debit = await client.get("/api/assistants/finance-queue?direction=debit")
+                assert fq_debit.status_code == 200
+                assert len(fq_debit.json()["unmatched_transactions"]) == 1
+                assert fq_debit.json()["unmatched_transactions"][0]["direction"] == "debit"

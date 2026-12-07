@@ -1,15 +1,20 @@
-"""Assistants Control Board — Multi-Engine Heartbeat Substrate (Wave 3A-1).
+"""Assistants Control Board & Read-Only Finance Queue Router (Wave 3A-1 + 3A-2).
 
-Provides the engine-agnostic, boundary-isolated operational heartbeat intake
+Provides the engine-agnostic, boundary-isolated operational control plane
 across all 6 canonical security boundaries and 4 engines (DOT OpenAI, Remote
 Antigravity, GrokBot, Kimi Claw, plus local workers) under strict Legge 5 and
 Builder Contract §4:
 - ``POST /api/assistants/heartbeat``: accepts non-PII operational telemetry
   keyed by composite PK ``(security_boundary, engine, assistant_id)``.
   Enforces credential-to-boundary isolation fail-closed across ``admin_key``,
-  ``internal_key``, and signed human JWT sessions (header, cookie, and
-  Priority-2 fallback). Rejects ``api_key``, portal roles, and malformed or
-  cross-boundary claims with HTTP 403.
+  ``internal_key``, and signed human JWT sessions.
+- ``GET /api/assistants/control-board``: CRM-admin read-only fleet status
+  across all 6 canonical boundaries + global ``client_outbound_drafts`` summary
+  + read-only Finance summary counters.
+- ``GET /api/assistants/finance-queue``: CRM-admin STRICTLY READ-ONLY queue of
+  unpaid ``sending_invoice`` practices and ``unmatched`` ``bank_transactions``
+  (``credit`` / ``debit``). Zero accounting-mutation endpoints exist here;
+  human accountants exclusively act in ``/accounting``.
 """
 
 from __future__ import annotations
@@ -20,10 +25,11 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 import asyncpg
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
@@ -48,6 +54,7 @@ SecurityBoundary = Literal[
     "finance:ops",
 ]
 HeartbeatStatus = Literal["healthy", "idle", "acted", "degraded", "blocked", "offline"]
+FinanceDirectionFilter = Literal["all", "credit", "debit"]
 
 _ASSISTANT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,63}$")
 _HOST_RE = re.compile(r"^[a-zA-Z0-9._:-]{1,64}$")
@@ -247,6 +254,23 @@ def _require_heartbeat_writer_for_boundary(
     raise HTTPException(
         status_code=403,
         detail="Assistants Control Board heartbeat requires authorized admin or boundary-scoped credential.",
+    )
+
+
+def _require_control_board_admin(current_user: dict[str, Any]) -> None:
+    """Gate cross-client control board and finance queue to CRM admins or trusted admin_key.
+
+    Matches ``accounting.py:_require_accounting_access`` (``is_crm_admin``) so non-admin
+    team roles, portal sessions, ``api_key``, and ``internal_key`` fail closed with 403.
+    """
+    auth_method = str(current_user.get("auth_method") or "").strip().lower()
+    if auth_method == "admin_key":
+        return
+    if _is_human_staff(current_user) and is_crm_admin(current_user):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Assistants Control Board access denied — CRM admin role required.",
     )
 
 
@@ -482,6 +506,421 @@ async def upsert_assistant_heartbeat(
                 meta_serialized,
             )
         return _serialize_heartbeat(row, now_utc)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise handle_database_error(exc) from exc
+
+
+class BoundaryBoardEntry(BaseModel):
+    security_boundary: SecurityBoundary
+    code_name: str
+    domain: str
+    primary_engines: list[AssistantEngine]
+    default_host: str
+    legge5_mode: str
+    live_status: str
+    is_stale: bool
+    workers: list[AssistantHeartbeatOut] = Field(default_factory=list)
+
+
+class DraftBoardItem(BaseModel):
+    id: int
+    client_id: int
+    client_name: str | None = None
+    practice_id: int | None = None
+    channel: str
+    language: str
+    owner_team: str | None = None
+    status: str
+    created_by: str
+    created_at: str
+
+
+class DraftsQueueSummary(BaseModel):
+    total_actionable: int
+    by_status: dict[str, int]
+    by_team: dict[str, int]
+    recent_actionable: list[DraftBoardItem]
+
+
+class FinanceReadOnlySummary(BaseModel):
+    read_only: bool = True
+    unpaid_practices_count: int
+    unmatched_credit_count: int
+    unmatched_credit_idr: int
+    unmatched_debit_count: int
+    unmatched_debit_idr: int
+
+
+class AssistantsControlBoardOut(BaseModel):
+    generated_at: str
+    engines_supported: list[AssistantEngine]
+    boundaries: list[BoundaryBoardEntry]
+    drafts_summary: DraftsQueueSummary
+    finance_summary: FinanceReadOnlySummary
+    legge5_notice: str
+
+
+class FinancePracticeItem(BaseModel):
+    practice_id: int
+    client_id: int
+    client_name: str | None = None
+    practice_type: str | None = None
+    status: str
+    payment_status: str | None = None
+    quoted_price_idr: float | None = None
+    paid_amount_idr: float | None = None
+    assigned_to: str | None = None
+    has_active_draft: bool = False
+    updated_at: str | None = None
+
+
+class FinanceBankTxnItem(BaseModel):
+    id: int
+    txn_date: str | None = None
+    direction: str
+    amount_idr: int
+    bank_account_id: str | None = None
+    description: str | None = None
+    reconciled_status: str
+
+
+class FinanceReadOnlyQueueOut(BaseModel):
+    generated_at: str
+    read_only: bool = True
+    legge5_notice: str
+    summary: FinanceReadOnlySummary
+    unpaid_practices: list[FinancePracticeItem]
+    unmatched_transactions: list[FinanceBankTxnItem]
+
+
+async def _fetch_finance_summary(conn: asyncpg.Connection) -> FinanceReadOnlySummary:
+    unpaid_count = await conn.fetchval(
+        """
+        SELECT COUNT(*)
+        FROM practices p
+        JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
+        WHERE p.status = 'sending_invoice'
+          AND COALESCE(p.payment_status, 'unpaid') != 'paid'
+        """
+    )
+    bank_rows = await conn.fetch(
+        """
+        SELECT direction,
+               COUNT(*) AS cnt,
+               COALESCE(SUM(amount_idr), 0) AS total_idr
+        FROM bank_transactions
+        WHERE reconciled_status = 'unmatched'
+        GROUP BY direction
+        """
+    )
+    credit_cnt = 0
+    credit_idr = 0
+    debit_cnt = 0
+    debit_idr = 0
+    for row in bank_rows:
+        direction = str(row["direction"] or "").lower()
+        if direction == "credit":
+            credit_cnt = int(row["cnt"] or 0)
+            credit_idr = int(row["total_idr"] or 0)
+        elif direction == "debit":
+            debit_cnt = int(row["cnt"] or 0)
+            debit_idr = int(row["total_idr"] or 0)
+    return FinanceReadOnlySummary(
+        read_only=True,
+        unpaid_practices_count=int(unpaid_count or 0),
+        unmatched_credit_count=credit_cnt,
+        unmatched_credit_idr=credit_idr,
+        unmatched_debit_count=debit_cnt,
+        unmatched_debit_idr=debit_idr,
+    )
+
+
+@router.get("/control-board", response_model=AssistantsControlBoardOut)
+async def get_assistants_control_board(
+    drafts_limit: int = Query(default=20, ge=1, le=50),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> AssistantsControlBoardOut:
+    """CRM-admin unified multi-engine Control Board (6 boundaries x 4 engines, drafts, Finance)."""
+    _require_control_board_admin(current_user)
+    now_utc = datetime.now(tz=timezone.utc)
+    try:
+        async with db_pool.acquire() as conn:
+            hb_rows = await conn.fetch(
+                """
+                SELECT *
+                FROM assistant_heartbeats
+                ORDER BY security_boundary ASC, last_run_at DESC
+                """
+            )
+            by_boundary: dict[str, list[AssistantHeartbeatOut]] = {}
+            for hb_row in hb_rows:
+                hb = _serialize_heartbeat(hb_row, now_utc)
+                by_boundary.setdefault(hb.security_boundary, []).append(hb)
+
+            boundaries: list[BoundaryBoardEntry] = []
+            for spec in CANONICAL_ASSISTANTS:
+                boundary_key = spec["security_boundary"]
+                workers = by_boundary.get(boundary_key, [])
+                if not workers:
+                    live_status = "planned"
+                    stale = False
+                elif any(w.status == "degraded" for w in workers):
+                    live_status = "degraded"
+                    stale = all(w.is_stale for w in workers)
+                elif any(w.status == "blocked" for w in workers):
+                    live_status = "blocked"
+                    stale = all(w.is_stale for w in workers)
+                elif all(w.is_stale for w in workers):
+                    live_status = "stale"
+                    stale = True
+                else:
+                    live_status = workers[0].status
+                    stale = False
+                boundaries.append(
+                    BoundaryBoardEntry(
+                        security_boundary=boundary_key,
+                        code_name=spec["code_name"],
+                        domain=spec["domain"],
+                        primary_engines=list(spec["primary_engines"]),
+                        default_host=spec["default_host"],
+                        legge5_mode=spec["legge5_mode"],
+                        live_status=live_status,
+                        is_stale=stale,
+                        workers=workers,
+                    )
+                )
+
+            draft_status_rows = await conn.fetch(
+                """
+                SELECT status, COUNT(*) AS cnt
+                FROM client_outbound_drafts
+                WHERE status IN (
+                    'pending_review',
+                    'send_failed',
+                    'needs_reconciliation',
+                    'queued',
+                    'approved_sending'
+                )
+                GROUP BY status
+                """
+            )
+            by_status: dict[str, int] = {
+                "pending_review": 0,
+                "needs_reconciliation": 0,
+                "send_failed": 0,
+                "queued": 0,
+                "approved_sending": 0,
+            }
+            for row in draft_status_rows:
+                st = str(row["status"])
+                by_status[st] = int(row["cnt"] or 0)
+
+            draft_team_rows = await conn.fetch(
+                """
+                SELECT COALESCE(owner_team, 'unassigned') AS team_key, COUNT(*) AS cnt
+                FROM client_outbound_drafts
+                WHERE status IN (
+                    'pending_review',
+                    'send_failed',
+                    'needs_reconciliation',
+                    'queued',
+                    'approved_sending'
+                )
+                GROUP BY COALESCE(owner_team, 'unassigned')
+                """
+            )
+            by_team = {str(r["team_key"]): int(r["cnt"] or 0) for r in draft_team_rows}
+
+            recent_rows = await conn.fetch(
+                """
+                SELECT d.id, d.client_id, c.full_name AS client_name, d.practice_id,
+                       d.channel, d.language, d.owner_team, d.status, d.created_by, d.created_at
+                FROM client_outbound_drafts d
+                LEFT JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
+                WHERE d.status IN (
+                    'pending_review',
+                    'send_failed',
+                    'needs_reconciliation',
+                    'queued',
+                    'approved_sending'
+                )
+                ORDER BY
+                    CASE d.status
+                        WHEN 'needs_reconciliation' THEN 1
+                        WHEN 'pending_review' THEN 2
+                        WHEN 'send_failed' THEN 3
+                        WHEN 'queued' THEN 4
+                        ELSE 5
+                    END,
+                    d.created_at DESC
+                LIMIT $1
+                """,
+                drafts_limit,
+            )
+            recent_items = [
+                DraftBoardItem(
+                    id=int(r["id"]),
+                    client_id=int(r["client_id"]),
+                    client_name=r["client_name"],
+                    practice_id=int(r["practice_id"]) if r["practice_id"] is not None else None,
+                    channel=str(r["channel"]),
+                    language=str(r["language"]),
+                    owner_team=r["owner_team"],
+                    status=str(r["status"]),
+                    created_by=str(r["created_by"]),
+                    created_at=_iso(r["created_at"]) or "",
+                )
+                for r in recent_rows
+            ]
+
+            finance_summary = await _fetch_finance_summary(conn)
+
+        return AssistantsControlBoardOut(
+            generated_at=now_utc.isoformat(),
+            engines_supported=[
+                "dot_openai",
+                "remote_antigravity",
+                "grokbot",
+                "kimi_claw",
+                "local_worker",
+            ],
+            boundaries=boundaries,
+            drafts_summary=DraftsQueueSummary(
+                total_actionable=sum(by_status.values()),
+                by_status=by_status,
+                by_team=by_team,
+                recent_actionable=recent_items,
+            ),
+            finance_summary=finance_summary,
+            legge5_notice=(
+                "Legge 5 active: assistants never send external client messages or confirm "
+                "accounting movements. Human staff approves drafts in /clients/{id} and "
+                "reconciles transactions in /accounting."
+            ),
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise handle_database_error(exc) from exc
+
+
+@router.get("/finance-queue", response_model=FinanceReadOnlyQueueOut)
+async def get_finance_readonly_queue(
+    direction: FinanceDirectionFilter = Query(default="all"),
+    limit: int = Query(default=25, ge=1, le=50),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> FinanceReadOnlyQueueOut:
+    """Strictly read-only CRM-admin Finance pre-match & unpaid-invoice queue (Legge 5)."""
+    _require_control_board_admin(current_user)
+    now_utc = datetime.now(tz=timezone.utc)
+    try:
+        async with db_pool.acquire() as conn:
+            summary = await _fetch_finance_summary(conn)
+
+            practice_rows = await conn.fetch(
+                """
+                SELECT p.id AS practice_id,
+                       p.client_id,
+                       c.full_name AS client_name,
+                       pt.name AS practice_type,
+                       p.status,
+                       p.payment_status,
+                       COALESCE(p.actual_price, p.quoted_price) AS quoted_price_idr,
+                       p.paid_amount AS paid_amount_idr,
+                       p.assigned_to,
+                       p.updated_at,
+                       EXISTS (
+                           SELECT 1
+                           FROM client_outbound_drafts d
+                           WHERE d.practice_id = p.id
+                             AND d.status IN ('pending_review', 'queued', 'needs_reconciliation')
+                       ) AS has_active_draft
+                FROM practices p
+                JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
+                LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
+                WHERE p.status = 'sending_invoice'
+                  AND COALESCE(p.payment_status, 'unpaid') != 'paid'
+                ORDER BY p.updated_at ASC NULLS FIRST
+                LIMIT $1
+                """,
+                limit,
+            )
+
+            if direction == "all":
+                txn_rows = await conn.fetch(
+                    """
+                    SELECT id, txn_date, direction, amount_idr, bank_account_id,
+                           description, reconciled_status
+                    FROM bank_transactions
+                    WHERE reconciled_status = 'unmatched'
+                    ORDER BY txn_date DESC NULLS LAST, id DESC
+                    LIMIT $1
+                    """,
+                    limit,
+                )
+            else:
+                txn_rows = await conn.fetch(
+                    """
+                    SELECT id, txn_date, direction, amount_idr, bank_account_id,
+                           description, reconciled_status
+                    FROM bank_transactions
+                    WHERE reconciled_status = 'unmatched'
+                      AND direction = $1
+                    ORDER BY txn_date DESC NULLS LAST, id DESC
+                    LIMIT $2
+                    """,
+                    direction,
+                    limit,
+                )
+
+        unpaid_practices = [
+            FinancePracticeItem(
+                practice_id=int(r["practice_id"]),
+                client_id=int(r["client_id"]),
+                client_name=r["client_name"],
+                practice_type=r["practice_type"],
+                status=str(r["status"]),
+                payment_status=r["payment_status"],
+                quoted_price_idr=float(r["quoted_price_idr"])
+                if r["quoted_price_idr"] is not None
+                else None,
+                paid_amount_idr=float(r["paid_amount_idr"])
+                if r["paid_amount_idr"] is not None
+                else None,
+                assigned_to=r["assigned_to"],
+                has_active_draft=bool(r["has_active_draft"]),
+                updated_at=_iso(r["updated_at"]),
+            )
+            for r in practice_rows
+        ]
+        unmatched_txns = [
+            FinanceBankTxnItem(
+                id=int(r["id"]),
+                txn_date=_iso(r["txn_date"]),
+                direction=str(r["direction"] or ""),
+                amount_idr=int(r["amount_idr"] or 0),
+                bank_account_id=r["bank_account_id"],
+                description=r["description"],
+                reconciled_status=str(r["reconciled_status"] or ""),
+            )
+            for r in txn_rows
+        ]
+        return FinanceReadOnlyQueueOut(
+            generated_at=now_utc.isoformat(),
+            read_only=True,
+            legge5_notice=(
+                "Read-only Finance queue (Legge 5): no confirmation, justification, or "
+                "outbound billing action is executed here. Human accountants act in /accounting "
+                "or approve client drafts in /clients/{id}."
+            ),
+            summary=summary,
+            unpaid_practices=unpaid_practices,
+            unmatched_transactions=unmatched_txns,
+        )
     except HTTPException:
         raise
     except Exception as exc:
