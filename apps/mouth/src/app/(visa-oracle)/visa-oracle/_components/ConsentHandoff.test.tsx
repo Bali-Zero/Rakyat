@@ -34,6 +34,28 @@ describe("ConsentHandoff", () => {
     vi.restoreAllMocks();
   });
 
+  it("gives the new tab its own deadline and follows the acknowledged link without a referrer", async () => {
+    const doc = document.implementation.createHTMLDocument();
+    const tab = { document: doc, opener: window, closed: false };
+    vi.stubGlobal("open", vi.fn(() => tab));
+    const navigations: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      navigations.push(this);
+    });
+    render(<ConsentHandoff language="id" state="HUMAN_REVIEW_REQUIRED"
+      whatsappNumber="628400022000" onWhatsAppOpen={() => Promise.resolve(true)} />);
+    fireEvent.click(screen.getByRole("checkbox"));
+    const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Buka WhatsApp" });
+    fireEvent.click(link);
+    expect(tab.opener).toBeNull();
+    expect(doc.documentElement.lang).toBe("id");
+    expect(doc.querySelector('meta[http-equiv="refresh"]')?.getAttribute("content")).toBe("10;url=" + link.href);
+    await waitFor(() => expect(navigations).toHaveLength(1));
+    expect(navigations[0].ownerDocument).toBe(doc);
+    expect(navigations[0].href).toBe(link.href);
+    expect(navigations[0].rel).toBe("noreferrer");
+  });
+
   it.each([200, 10_000])("navigates once on acknowledgement or the %i ms deadline when popups are blocked", async (waitMs) => {
     vi.useFakeTimers();
     vi.stubGlobal("open", vi.fn(() => null));
