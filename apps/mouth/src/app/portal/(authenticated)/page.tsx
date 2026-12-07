@@ -42,7 +42,9 @@ import {
   PortalEmptyState,
   PortalListSkeleton,
   PracticeRecapCard,
+  Term,
 } from "@/components/portal";
+import { PORTAL_GLOSSARY_TERMS } from "@/lib/portal/glossary";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -527,6 +529,16 @@ export default function PortalHomePage() {
             Show {timeline.length - TIMELINE_PREVIEW_COUNT} more events
           </button>
         )}
+      </section>
+
+      {/* 8 · the words this portal uses, each with its definition */}
+      <section aria-label="Words you'll see">
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-2 text-[13px] text-[var(--tx-secondary)]">
+          <span className={EYEBROW}>Words you&apos;ll see</span>
+          {PORTAL_GLOSSARY_TERMS.map((term) => (
+            <Term key={term} term={term} className="text-[var(--tx-primary)]" />
+          ))}
+        </p>
       </section>
     </div>
   );

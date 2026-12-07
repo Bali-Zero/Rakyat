@@ -521,4 +521,22 @@ describe("PortalHomePage", () => {
     ).toBeNull();
     expect(screen.queryAllByRole("link", { name: "Ask the team" })).toEqual([]);
   });
+
+  it.each(["KITAS", "KITAP", "LKPM", "NPWP", "Vault"])(
+    "the dashboard explains %s with a glossary term",
+    async (term) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+
+      renderWithQueryClient(<PortalHomePage />);
+
+      const words = await screen.findByRole("region", {
+        name: "Words you'll see",
+      });
+      const trigger = within(words).getByRole("button", { name: term });
+      expect(trigger).toHaveAttribute("aria-describedby");
+      fireEvent.click(trigger);
+      expect(screen.getByRole("tooltip")).toBeVisible();
+    },
+  );
 });
