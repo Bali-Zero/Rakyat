@@ -291,3 +291,31 @@ async def test_portal_email_consumer_lifecycle_respects_kill_switch(monkeypatch,
         await asyncio.sleep(0)
         assert started.is_set() is not disabled
     assert stopped.is_set() is not disabled
+
+
+@pytest.mark.asyncio
+async def test_the_practice_listener_gets_its_own_stop_budget(monkeypatch) -> None:
+    """Its stop() waits for the emails in flight: it gets its own budget and goes first."""
+    app, _ = _configure_runtime(monkeypatch)
+    monkeypatch.setattr(app_factory.asyncio, "create_task", _close_created_coroutine)
+    monkeypatch.setattr(app_factory, "SHUTDOWN_TIMEOUT", 0.01)
+    monkeypatch.setitem(
+        sys.modules,
+        "backend.services.crm.practice_status_listener",
+        _module("backend.services.crm.practice_status_listener", STOP_BUDGET_S=5.0),
+    )
+    order: list[str] = []
+
+    async def stop() -> None:
+        await asyncio.sleep(0.1)
+        order.append("listener stopped")
+
+    async def other_stop() -> None:
+        order.append("confirmation service stopped")
+
+    app.state.practice_status_listener = SimpleNamespace(stop=stop)
+    app.state.confirmation_service = SimpleNamespace(stop=other_stop)
+    async with app_factory.lifespan(app):
+        pass
+    # not cut at SHUTDOWN_TIMEOUT, and first: the pool and the HTTP clients are still open
+    assert order == ["listener stopped", "confirmation service stopped"]

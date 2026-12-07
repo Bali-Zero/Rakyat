@@ -81,13 +81,14 @@ def _assert_roster_source(app: FastAPI) -> None:
 SHUTDOWN_TIMEOUT = 2.0  # seconds per service stop()
 
 
-async def _safe_stop(name: str, coro) -> None:
-    """Stop a service with timeout. Logs warning if it hangs."""
+async def _safe_stop(name: str, coro, timeout: float | None = None) -> None:
+    """Stop a service with timeout (SHUTDOWN_TIMEOUT unless given). Logs warning if it hangs."""
+    timeout = SHUTDOWN_TIMEOUT if timeout is None else timeout
     try:
-        await asyncio.wait_for(coro, timeout=SHUTDOWN_TIMEOUT)
+        await asyncio.wait_for(coro, timeout=timeout)
         logger.info("✅ %s stopped", name)
     except asyncio.TimeoutError:
-        logger.warning("⚠️ %s stop() timed out after %ss — skipping", name, SHUTDOWN_TIMEOUT)
+        logger.warning("⚠️ %s stop() timed out after %ss — skipping", name, timeout)
     except Exception as e:
         logger.warning("⚠️ %s stop() error: %s", name, e)
 
@@ -401,10 +402,22 @@ async def lifespan(app: FastAPI):
     # ========== SHUTDOWN PHASE ==========
     logger.info("🛑 Shutting down ZANTARA services...")
 
-    # Flush Langfuse FIRST — before httpx clients close, so the SDK can
-    # still POST its span buffer to cloud.langfuse.com. Fly kill_timeout
-    # is 30s; Langfuse flush is bounded by LANGFUSE_FLUSH_INTERVAL (1s
-    # default). Runs off-loop to avoid blocking the event loop on HTTP.
+    # Practice Status Listener (M4 + M5) FIRST: it stops receiving, lets the changes already
+    # received finish their emails within its own budget and names the rest, while the pool and
+    # the HTTP clients are still open and before the machine's kill_timeout runs out.
+    practice_listener = getattr(app.state, "practice_status_listener", None)
+    if practice_listener:
+        from backend.services.crm.practice_status_listener import STOP_BUDGET_S
+
+        await _safe_stop(
+            "Practice Status Listener", practice_listener.stop(), timeout=STOP_BUDGET_S
+        )
+
+    # Flush Langfuse next — before httpx clients close, so the SDK can
+    # still POST its span buffer to cloud.langfuse.com. The machines run
+    # with Fly's default kill_timeout (5 s); Langfuse flush is bounded by
+    # LANGFUSE_FLUSH_INTERVAL (1s default). Runs off-loop to avoid blocking
+    # the event loop on HTTP.
     try:
         from backend.core.observability import shutdown_observability
 
@@ -502,11 +515,6 @@ async def lifespan(app: FastAPI):
             "Attendance Monitor",
             attendance_monitor.stop_schedulers(),
         )
-
-    # Shutdown Practice Status Listener (M4 + M5)
-    practice_listener = getattr(app.state, "practice_status_listener", None)
-    if practice_listener:
-        await _safe_stop("Practice Status Listener", practice_listener.stop())
 
     # Shutdown EventBus
     event_bus = getattr(app.state, "event_bus", None)

@@ -91,6 +91,26 @@ _CONNECT_TIMEOUT_S = 10  # asyncpg's own default is 60 s; a half-open connect is
 # healthy DB (SELECT 1 > this) now forces a reconnect, and NOTIFYs in that window are lost.
 _PING_TIMEOUT_S = 5
 _CLOSE_TIMEOUT_S = 3  # seconds a graceful close may take on stop() before the socket is dropped
+# Seconds stop() gives the changes already received to finish before it cancels the rest. The
+# machines run with Fly's default kill_timeout (5 s: fly.toml sets one only inside
+# [http_service], where it does not apply), so the listener stops first and keeps this short.
+_DRAIN_TIMEOUT_S = 3
+# Seconds the cancelled handlers get to unwind (a pool release can wait) before stop() returns.
+_CANCEL_GRACE_S = 1
+# The whole stop() (close, drain, grace) ends within this many seconds of its start, under Fly's
+# default kill_timeout: a slow close shortens the drain, never the grace or the log line.
+_STOP_DEADLINE_S = 4
+# What the app's shutdown allows this stop(): its own deadline and a margin.
+STOP_BUDGET_S = _STOP_DEADLINE_S + 1
+
+
+def _practice_of(payload: str) -> Any:
+    """The practice a notification names, for a log line; "?" when it cannot be read."""
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return "?"
+    return data.get("practice_id", "?") if isinstance(data, dict) else "?"
 
 
 @dataclass
@@ -115,6 +135,7 @@ class PracticeStatusListener:
         self._task: asyncio.Task | None = None
         self._handler_tasks: set[asyncio.Task] = set()
         self._practice_turns: dict[Any, _PracticeTurn] = {}
+        self._accepting = True
         self._process_svc = ProcessAutomationService(db_pool)
 
     # ── Public lifecycle ──────────────────────────────────────────────────
@@ -124,20 +145,63 @@ class PracticeStatusListener:
         if self._running:
             return
         self._running = True
+        self._accepting = True
         self._task = asyncio.create_task(self._run_loop(), name="practice_status_listener")
         logger.info("✅ PracticeStatusListener started")
 
     async def stop(self) -> None:
-        """Stop the listener and close the dedicated connection."""
+        """Stop the listener and close the dedicated connection, then let the changes already
+        received finish: they get _DRAIN_TIMEOUT_S, the ones still running after it are
+        cancelled and their practices named in the log, so their emails can be checked by hand.
+        """
         self._running = False
-        if self._task and not self._task.done():
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                logger.debug("practice_status_listener task cancelled during stop() — expected")
-        await self._close_conn(graceful=True)
+        deadline = asyncio.get_running_loop().time() + _STOP_DEADLINE_S
+        try:
+            if self._task and not self._task.done():
+                self._task.cancel()
+                try:
+                    await self._task
+                except asyncio.CancelledError:
+                    logger.debug("practice_status_listener task cancelled during stop() — expected")
+            await self._close_conn(graceful=True)
+            # asyncpg hands a notification to its callback with call_soon: one turn of the loop
+            # lets the ones it queued before the close create their tasks, so the drain sees them.
+            await asyncio.sleep(0)
+        finally:
+            # Also when stop() is cancelled before here: what was received is still drained.
+            self._accepting = False
+            await self._drain_handlers(deadline)
         logger.info("✅ PracticeStatusListener stopped")
+
+    async def _drain_handlers(self, deadline: float) -> None:
+        """Wait for the handlers in flight, up to _DRAIN_TIMEOUT_S and no later than the stop's
+        deadline less the grace, then cancel the rest.
+
+        No new handler starts once the listener stops accepting, so the set is complete. If
+        stop() is itself cancelled while waiting, the rest is cancelled all the same. The
+        cancelled handlers are named in the log first, then get _CANCEL_GRACE_S to unwind: a
+        stop cut short during the grace has already named them, and a handler whose unwinding
+        outlasts the grace (a pool release that waits) finishes it after stop() returns.
+        """
+        pending = {task for task in self._handler_tasks if not task.done()}
+        if not pending:
+            return
+        left = deadline - asyncio.get_running_loop().time() - _CANCEL_GRACE_S
+        try:
+            _, pending = await asyncio.wait(
+                pending, timeout=max(0.0, min(float(_DRAIN_TIMEOUT_S), left))
+            )
+        finally:
+            if pending:
+                for task in pending:
+                    task.cancel()
+                logger.error(
+                    "PracticeStatusListener stopped before %d change(s) were handled, their "
+                    "emails may be missing (email_send_log shows what went out): %s",
+                    len(pending),
+                    ", ".join(sorted(task.get_name() for task in pending)),
+                )
+                await asyncio.wait(pending, timeout=_CANCEL_GRACE_S)
 
     # ── Internal loop ─────────────────────────────────────────────────────
 
@@ -224,7 +288,16 @@ class PracticeStatusListener:
         via a tracked task so we never block the LISTEN connection, and keep a
         strong reference so the handler cannot be garbage-collected mid-flight.
         """
-        task = asyncio.get_running_loop().create_task(self._handle_notification(payload))
+        if not self._accepting:
+            logger.error(
+                "practice_changed: practice=%s arrived while the listener was stopping, not "
+                "handled; its emails may be missing (email_send_log shows what went out)",
+                _practice_of(payload),
+            )
+            return
+        task = asyncio.get_running_loop().create_task(
+            self._handle_notification(payload), name="practice_changed"
+        )
         self._handler_tasks.add(task)
         task.add_done_callback(self._handler_tasks.discard)
 
@@ -241,7 +314,11 @@ class PracticeStatusListener:
             logger.warning(f"practice_changed: invalid JSON payload: {payload!r}")
             return
 
-        async with self._practice_turn(data.get("practice_id")):
+        practice_id = data.get("practice_id")
+        current = asyncio.current_task()
+        if current is not None:
+            current.set_name(f"practice_changed: practice={practice_id}")
+        async with self._practice_turn(practice_id):
             await self._dispatch(data, payload)
 
     @contextlib.asynccontextmanager
