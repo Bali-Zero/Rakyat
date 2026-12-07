@@ -175,7 +175,7 @@ async def test_a_stop_cut_short_during_the_grace_has_already_named_the_practices
 @pytest.mark.asyncio
 async def test_a_slow_close_shortens_the_drain_and_the_stop_keeps_its_deadline(listener):
     async def slow_close(*_args, **_kwargs):
-        await asyncio.sleep(0.25)
+        await asyncio.sleep(0.5)
 
     async def dispatch(_data, _payload):
         try:
@@ -191,16 +191,17 @@ async def test_a_slow_close_shortens_the_drain_and_the_stop_keeps_its_deadline(l
 
     loop = asyncio.get_running_loop()
     with (
-        patch.object(mod, "_STOP_DEADLINE_S", 0.8),
-        patch.object(mod, "_CANCEL_GRACE_S", 0.25),
+        patch.object(mod, "_STOP_DEADLINE_S", 1.1),
+        patch.object(mod, "_CANCEL_GRACE_S", 0.5),
         patch.object(mod, "logger") as log,
     ):
         started = loop.time()
         await listener.stop()
         elapsed = loop.time() - started
-    # close 0.25 s, then the 3 s drain cut to 0.3 s so the 0.25 s grace still ends at the
-    # deadline; a drain that kept no time for the grace would end stop() 0.25 s late
-    assert elapsed < 0.92
+    # close 0.5 s, then the 3 s drain cut to 0.1 s so the 0.5 s grace still ends at the 1.1 s
+    # deadline. A drain that keeps no time for the grace, or a deadline taken after the close,
+    # ends stop() 0.5 s late: the bound sits halfway, 0.25 s from each.
+    assert elapsed < 1.35
     assert log.error.call_args.args[2] == "practice_changed: practice=7"
     handler.cancel()
     await asyncio.wait({handler}, timeout=1)
