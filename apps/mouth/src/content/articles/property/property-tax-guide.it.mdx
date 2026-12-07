@@ -75,58 +75,66 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/property-tax-guide"
 ogImage: "/static/insights/property/property-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "7ef74c7c59d824708f289ff20cfc52fea3f5dff1ab897abff314e4d36bce4e06"
+source_sha256: "1648974ed60a8fa2acb5746ffcdd48edadd12d86658df9fba0b14734cf43f9df"
 ---
 
-# Tasse Immobiliari in Indonesia 2026: Guida Completa
+import {
+  ComparisonTable,
+  Calculator,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
+
+# Tassa sugli immobili in Indonesia 2026: Guida completa
 
 La proprietà immobiliare in Indonesia comporta obblighi fiscali. Ecco tutto ciò che devi sapere.
 
-## Panoramica sulle Tasse Immobiliari
+## Panoramica delle imposte immobiliari
 
 <ComparisonTable
-  title="Tipi di Tasse Immobiliari"
-  description="Quando si applicano ciascuna"
+  title="Property Tax Types"
+  description="When each applies"
   items={[
     {
       name: "PBB",
-      subtitle: "Tassa annuale su terra/edificio",
+      subtitle: "Annual land/building tax",
       values: {
-        When: "Ogni anno",
-        Rate: "~0.1-0.5% del NJOP",
-        "Paid by": "Proprietario",
-        Due: "Fine agosto",
+        When: "Every year",
+        Rate: "~0.1-0.5% of NJOP",
+        "Paid by": "Owner",
+        Due: "End of August",
       },
       highlight: true,
     },
     {
       name: "BPHTB",
-      subtitle: "Tassa su trasferimento/acquisizione",
+      subtitle: "Transfer/acquisition tax",
       values: {
-        When: "All'acquisto",
-        Rate: "5% del valore",
-        "Paid by": "Acquirente",
-        Due: "Prima del trasferimento",
+        When: "On purchase",
+        Rate: "5% of value",
+        "Paid by": "Buyer",
+        Due: "Before transfer",
       },
     },
     {
       name: "PPh Final",
-      subtitle: "Tassa sul reddito del venditore",
+      subtitle: "Seller's income tax",
       values: {
-        When: "Alla vendita",
-        Rate: "2.5% del valore",
-        "Paid by": "Venditore",
-        Due: "Prima del trasferimento",
+        When: "On sale",
+        Rate: "2.5% of value",
+        "Paid by": "Seller",
+        Due: "Before transfer",
       },
     },
     {
-      name: "Reddito da Locazione",
-      subtitle: "Tassa sui canoni ricevuti",
+      name: "Rental Income",
+      subtitle: "Tax on rent received",
       values: {
-        When: "Sul reddito da locazione",
-        Rate: "10% finale",
-        "Paid by": "Proprietario",
-        Due: "Mensilmente/annualmente",
+        When: "On rental income",
+        Rate: "10% final",
+        "Paid by": "Owner",
+        Due: "Monthly/annually",
       },
     },
   ]}
@@ -134,51 +142,51 @@ La proprietà immobiliare in Indonesia comporta obblighi fiscali. Ecco tutto ci�
 
 ---
 
-## Tassa Annuale sulla Proprietà (PBB)
+## Imposta immobiliare annuale (PBB)
 
 ### Cos'è il PBB?
 
-<InfoCard variant="note" title="Imposta su Terra e Edifici">
-**PBB** (Imposta su Terra e Edifici) è:
-- Tassa annuale sulla proprietà immobiliare
+<InfoCard variant="note" title="Pajak Bumi dan Bangunan">
+**PBB** (Imposta su terreni e fabbricati) è:
+- Un'imposta annuale sulla proprietà immobiliare
 - Basata sul valore stimato dal governo (NJOP)
 - Pagata dal proprietario dell'immobile
-- Dovuta entro agosto ogni anno
+- Da pagare entro agosto di ogni anno
 
-Tutti i proprietari di terreni e edifici devono pagare il PBB.
+Tutti i proprietari di terreni e fabbricati devono pagare il PBB.
 
 </InfoCard>
 
 ### Calcolo del PBB
 
-| Componente     | Spiegazione                           |
-| ------------- | ------------------------------------- |
-| NJOP          | Valore stimato dal governo             |
-| NJOPTKP       | Soglia esente da tasse (varia per regione) |
-| Valore imponibile | NJOP meno NJOPTKP                    |
-| Aliquota fiscale      | 0.1-0.5% (varia per regione e valore) |
+| Componente     | Spiegazione                                |
+| -------------- | ------------------------------------------- |
+| NJOP           | Valore stimato dal governo                  |
+| NJOPTKP        | Soglia esente da imposta (varia per regione) |
+| Valore imponibile | NJOP meno NJOPTKP                        |
+| Aliquota fiscale | 0,1-0,5% (varia per regione e valore)    |
 
 ### Calcolatore PBB
 
 <Calculator
-  title="Stima PBB"
-  description="Stima la tua tassa annuale sulla proprietà"
+  title="PBB Estimate"
+  description="Estimate your annual property tax"
   fields={[
     {
       id: "njop",
-      label: "Valore NJOP (IDR)",
+      label: "NJOP Value (IDR)",
       type: "number",
       defaultValue: 500000000,
       min: 0
     },
     {
       id: "region",
-      label: "Regione",
+      label: "Region",
       type: "select",
       options: [
         { value: "jakarta", label: "Jakarta" },
         { value: "bali", label: "Bali" },
-        { value: "other", label: "Altro" }
+        { value: "other", label: "Other" }
       ],
       defaultValue: "bali"
     }
@@ -209,14 +217,14 @@ Tutti i proprietari di terreni e edifici devono pagare il PBB.
     return {
       total: Math.round(tax),
       breakdown: [
-        { label: "Valore NJOP", amount: values.njop },
-        { label: "NJOPTKP (soglia)", amount: threshold },
-        { label: "Valore imponibile", amount: taxable },
-        { label: "Aliquota effettiva", amount: `${(rate * 100).toFixed(2)}%` },
-        { label: "PBB Annuale", amount: Math.round(tax) }
+        { label: "NJOP Value", amount: values.njop },
+        { label: "NJOPTKP (threshold)", amount: threshold },
+        { label: "Taxable value", amount: taxable },
+        { label: "Effective rate", amount: `${(rate * 100).toFixed(2)}%` },
+        { label: "Annual PBB", amount: Math.round(tax) }
       ],
       currency: "IDR",
-      note: "La tassa reale può variare in base alle normative locali"
+      note: "Actual tax may vary based on local regulations"
     };
 
 }}
@@ -224,252 +232,259 @@ Tutti i proprietari di terreni e edifici devono pagare il PBB.
 
 ### Pagamento del PBB
 
-| Metodo         | Dettagli                 |
-| -------------- | ----------------------- |
-| Banca          | BCA, Mandiri, BNI, ecc. |
-| Online         | Vari app di pagamento   |
-| Ufficio Postale | Di persona               |
-| Ufficio del Villaggio | Punto di pagamento locale     |
+| Metodo         | Dettagli                    |
+| -------------- | --------------------------- |
+| Banca          | BCA, Mandiri, BNI, ecc.     |
+| Online         | Varie app di pagamento      |
+| Ufficio postale | Di persona                 |
+| Ufficio del villaggio | Punto di pagamento locale |
 
-Conserva la tua SPPT (avviso di tassa) come riferimento per il pagamento.
+Conserva il tuo SPPT (avviso fiscale) come riferimento per il pagamento.
 
 ---
 
-## Tassa su Trasferimento/Acquisizione (BPHTB)
+## Imposta sul trasferimento/acquisizione (BPHTB)
 
-### Cosa Pagano gli Acquirenti
+### Cosa pagano gli acquirenti
 
-<InfoCard variant="warning" title="BPHTB - Tassa sul Trasferimento 5%">
-**BPHTB** si applica quando acquisti un immobile:
+<InfoCard variant="warning" title="BPHTB - 5% Transfer Tax">
+**BPHTB** si applica quando acquisisci un immobile:
 - Acquisto
 - Donazione
 - Eredità
-- Scambio
+- Permuta
 
-**Aliquota:** 5% del valore del trasferimento meno NJOPTKP
+**Aliquota:** 5% del valore di trasferimento meno NJOPTKP
 **Pagata da:** Acquirente/beneficiario
-**Quando:** Prima del trasferimento dei titoli
+**Quando:** Prima del trasferimento del titolo
 
 </InfoCard>
 
 ### Calcolo del BPHTB
 
-| Elemento           | Calcolo             |
-| ----------------- | ----------------------- |
-| Valore dell'operazione | Maggiore tra prezzo o NJOP |
-| Minus NJOPTKP     | Soglia esente da tasse      |
-| Base imponibile          | Risultato                  |
-| BPHTB             | 5% della base imponibile          |
+| Elemento           | Calcolo                              |
+| ------------------ | ------------------------------------ |
+| Valore della transazione | Il maggiore tra prezzo o NJOP |
+| Meno NJOPTKP       | Soglia esente da imposta             |
+| Base imponibile    | Risultato                            |
+| BPHTB              | 5% della base imponibile             |
 
 ### Esempio
 
 | Voce             | Importo             |
-| ---------------- | ------------------ |
-| Prezzo di acquisto   | IDR 2.000.000.000  |
-| NJOP             | IDR 1.500.000.000  |
-| Usa il valore più alto | IDR 2.000.000.000  |
-| NJOPTKP          | IDR 60.000.000     |
-| Base imponibile         | IDR 1.940.000.000  |
-| **BPHTB (5%)**   | **IDR 97.000.000** |
+| ---------------- | ------------------- |
+| Prezzo d'acquisto | IDR 2,000,000,000  |
+| NJOP             | IDR 1,500,000,000   |
+| Usa il valore più alto | IDR 2,000,000,000 |
+| NJOPTKP          | IDR 60,000,000      |
+| Base imponibile  | IDR 1,940,000,000   |
+| **BPHTB (5%)**   | **IDR 97,000,000**  |
 
 ---
 
-## Tassa del Venditore (PPh Final)
+## Imposta del venditore (PPh Final)
 
-### Cosa Pagano i Venditori
+### Cosa pagano i venditori
 
-| Operazione   | Aliquota Fiscale                  |
-| ------------- | --------------------------------- |
-| Vendita immobiliare | 2.5% del valore dell'operazione |
-| Vendita di terreni     | 2.5% del valore dell'operazione |
+| Transazione       | Aliquota fiscale             |
+| ----------------- | ---------------------------- |
+| Vendita di immobile | 2,5% del valore della transazione |
+| Vendita di terreno | 2,5% del valore della transazione |
 
-<InfoCard variant="note" title="Tassa sul Venditore">
+<InfoCard variant="note" title="Seller Tax">
 
-  **PPh Final 2.5%** è: - Pagata dal venditore - Basata sul valore dell'operazione (o NJOP se più alto) - Dovuta prima del trasferimento dei titoli - Finale (nessuna ulteriore tassa sul reddito per il guadagno)
+  **PPh Final 2.5%** è: - Pagata dal venditore - Basata sul valore della transazione (o sul NJOP
+  se superiore) - Dovuta prima del trasferimento del titolo - Finale (nessuna ulteriore imposta sul reddito sulla plusvalenza)
 </InfoCard>
 
 ---
 
-## Costi Totali di Trasferimento
+## Costi totali di trasferimento
 
 <Checklist
-  title="Costi di Trasferimento Immobiliare"
-  description="Obblighi dell'acquirente e del venditore"
+  title="Property Transfer Costs"
+  description="Buyer and seller obligations"
   persistKey="transfer-costs-checklist"
   items={[
     {
       id: "bphtb",
       label: "BPHTB (5%)",
-      description: "Pagata dall'acquirente",
+      description: "Buyer pays",
       required: true,
       category: "buyer",
     },
     {
       id: "notary-buyer",
-      label: "Onorario notarile (~1%)",
-      description: "Tipicamente pagata dall'acquirente",
+      label: "Notary fee (~1%)",
+      description: "Buyer typically pays",
       required: true,
       category: "buyer",
     },
     {
       id: "registration",
-      label: "Registrazione BPN",
-      description: "Pagata dall'acquirente",
+      label: "BPN registration",
+      description: "Buyer pays",
       required: true,
       category: "buyer",
     },
     {
       id: "pph-seller",
       label: "PPh Final (2.5%)",
-      description: "Pagata dal venditore",
+      description: "Seller pays",
       required: true,
       category: "seller",
     },
     {
       id: "pbb-clear",
-      label: "Saldo arretrati PBB",
-      description: "Il venditore deve saldarli",
+      label: "Clear PBB arrears",
+      description: "Seller must clear",
       required: true,
       category: "seller",
     },
     {
       id: "agent",
-      label: "Commissione agente (se applicabile)",
-      description: "Di solito pagata dal venditore",
+      label: "Agent fee (if any)",
+      description: "Usually seller pays",
       required: false,
       category: "seller",
     },
   ]}
   categories={[
-    { id: "buyer", label: "Pagato dall'Acquirente", color: "blue" },
-    { id: "seller", label: "Pagato dal Venditore", color: "green" },
+    { id: "buyer", label: "Buyer Pays", color: "blue" },
+    { id: "seller", label: "Seller Pays", color: "green" },
   ]}
   showProgress={false}
 />
 
-### Riepilogo dei Costi Totali
+### Riepilogo dei costi totali
 
-| Parte  | Costo Approssimativo                      |
-| ------ | ----------------------------------------- |
-| Acquirente  | 6-7% del valore (BPHTB + notaio + spese) |
-| Venditore | 2.5-5% del valore (PPh + agente se applicabile)  |
+| Parte  | Costo approssimativo                         |
+| ------ | -------------------------------------------- |
+| Acquirente | 6-7% del valore (BPHTB + notaio + commissioni) |
+| Venditore | 2,5-5% del valore (PPh + agente, se previsto) |
 
 ---
 
-## Tassa sul Reddito da Locazione
+## Imposta sui redditi da locazione
 
-### Tassa sui Canoni Ricevuti
+### Imposta sui canoni ricevuti
 
-<InfoCard variant="note" title="Tassa Finale 10%">
-Il reddito da locazione degli immobili è soggetto a:
+<InfoCard variant="note" title="10% Final Tax">
+Il reddito da locazione di immobili è soggetto a:
 
-**10% PPh Finale** sul canone lordo di locazione
+**PPh Final al 10%** sul reddito lordo da locazione
 
-- Si applica a terreni e edifici
+- Si applica a terreni e fabbricati
 - Nessuna deduzione per le spese
-- Finale (non aggiunta ad altri redditi)
-- Dovrebbe essere trattenuta dai locatori aziendali
+- Finale (non viene aggiunto ad altri redditi)
+- Dovrebbe essere trattenuta dagli inquilini societari
 </InfoCard>
 
-### Chi Trattiene?
+### Chi effettua la ritenuta?
 
-| Tipo di Locatario       | Trattamento Fiscale          |
-| ----------------------- | ---------------------------- |
-| Locatario aziendale     | Deve trattenere il 10%       |
-| Locatario privato       | Il locatore si autodeclara   |
+| Tipo di inquilino       | Trattamento fiscale             |
+| ----------------------- | ------------------------------- |
+| Inquilino societario    | Deve trattenere il 10%          |
+| Inquilino privato       | Il locatore calcola e versa autonomamente |
 
-### Segnalazione
+### Dichiarazione
 
-| Situazione         | Azione                    |
-| ----------------- | ------------------------- |
-| Locatario aziendale     | Emettono la prova di trattenuta (bukti potong) |
-| Locatario privato       | Tu devi dichiarare e pagare |
-| Misto             | Dichiarare tutto nella dichiarazione annuale SPT |
+| Situazione         | Azione                         |
+| ----------------- | ------------------------------ |
+| Inquilino societario | Emette il bukti potong       |
+| Inquilino privato | Dichiari e paghi               |
+| Misto             | Dichiara tutto nello SPT annuale |
 
 ---
 
-## NJOP Spiegato
+## NJOP spiegato
 
 ### Cos'è il NJOP?
 
-<InfoCard variant="note" title="Valore Stimato dal Governo">
+<InfoCard variant="note" title="Government Assessed Value">
 **NJOP** (Nilai Jual Objek Pajak) è:
-- Valore dell'immobile stimato dal governo
+- Il valore immobiliare stimato dal governo
 - Utilizzato per i calcoli fiscali
-- Di solito inferiore al valore di mercato
+- Solitamente inferiore al valore di mercato
 - Aggiornato periodicamente
 
-Trova il tuo NJOP sulla tua SPPT (avviso di tassa) o controlla presso l'ufficio delle imposte locale.
+Trova il tuo NJOP sul tuo SPPT (avviso fiscale) oppure verifica presso l'ufficio fiscale locale.
 
 </InfoCard>
 
-### NJOP vs Valore di Mercato
+### NJOP rispetto al valore di mercato
 
-| Aspetto           | NJOP             | Valore di Mercato |
-| ---------------- | ---------------- | ----------------- |
-| Stabilizzato da  | Governo          | Mercato           |
-| Livello tipico   | 50-80% del mercato | 100%              |
-| Frequenza aggiornamento | Periodico         | In tempo reale    |
-| Utilizzato per   | Tasse            | Transazioni       |
+| Aspetto           | NJOP             | Valore di mercato |
+| ----------------- | ---------------- | ----------------- |
+| Stabilito da      | Governo          | Mercato           |
+| Livello tipico    | 50-80% del mercato | 100%            |
+| Frequenza di aggiornamento | Periodica | In tempo reale    |
+| Utilizzato per    | Imposte          | Transazioni       |
 
 ---
 
-## Consigli di Pianificazione Fiscale
+## Suggerimenti per la pianificazione fiscale
 
-### Modi Legali per Ridurre
+### Modi legali per ridurre al minimo le imposte
 
-| Strategia            | Come Funziona                |
-| ------------------- | --------------------------- |
-| Tempistica dell'acquisizione    | La fine dell'anno può permettere la pianificazione |
-| Struttura della proprietà | PT PMA vs personale          |
-| Usa NJOPTKP         | Assicurati che la soglia sia applicata    |
-| Salda il PBB in tempo   | Evita sanzioni             |
-| Documenta le spese   | Per la base di vendita futura       |
+| Strategia            | Come funziona                    |
+| -------------------- | -------------------------------- |
+| Tempistica dell'acquisizione | La fine dell'anno può consentire pianificazione |
+| Struttura della proprietà | PT PMA rispetto a personale  |
+| Usa NJOPTKP          | Assicurati che venga applicata la soglia |
+| Paga il PBB in tempo | Evita sanzioni                   |
+| Documenta le spese   | Per la base di una futura vendita |
 
-<InfoCard variant="warning" title="Conformità Fiscale">
+<InfoCard variant="warning" title="Tax Compliance">
 **Non:**
-- Sottostimare i valori delle operazioni
+- Dichiarare valori delle transazioni inferiori al reale
 - Nascondere la proprietà immobiliare
-- Non pagare il PBB
+- Omettere il pagamento del PBB
 - Ignorare il reddito da locazione
 
-Le autorità fiscali incrociano i dati con i registri BPN e notarili. La non conformità crea problemi quando vuoi vendere.
+Le autorità fiscali effettuano controlli incrociati con i registri BPN e notarili. La non conformità crea problemi quando desideri vendere.
 
 </InfoCard>
 
 ---
 
-## Proprietà tramite PT PMA
+## Immobili tramite PT PMA
 
-### Trattamento Diverso
+### Trattamento diverso
 
 | Aspetto        | Personale   | PT PMA             |
-| ------------- | ---------- | ------------------ |
-| PBB           | Stesso     | Stesso               |
-| BPHTB         | Stesso     | Stesso               |
-| Vendita PPh    | 2.5% finale | Tassa sul reddito aziendale |
-| Reddito da locazione | 10% finale  | Tassa sul reddito aziendale |
-| Ammortamento  | Nessuno     | Sì, per gli edifici |
+| -------------- | ----------- | ------------------ |
+| PBB            | Uguale      | Uguale             |
+| BPHTB          | Uguale      | Uguale             |
+| PPh sulla vendita | 2,5% finale | Imposta sul reddito societario |
+| Reddito da locazione | 10% finale | Imposta sul reddito societario |
+| Ammortamento   | Nessuno     | Sì, per i fabbricati |
+
+<InfoCard variant="tip" title="Want your property taxes set up before you buy?">
+
+Le verifiche del titolo, le strutture proprietarie e la consulenza per l'acquisto fanno parte del nostro lavoro immobiliare. [Scopri il nostro servizio immobiliare](/services/property).
+
+</InfoCard>
 
 ---
 
-## Domande Frequenti
+## Domande comuni
 
 <AskZantara
-  context="Tasse sulla proprietà in Indonesia, PBB, BPHTB, tassa sul reddito da locazione, trasferimento immobiliare"
-  placeholder="Chiedi sulle tasse sulla proprietà..."
+  context="Property tax Indonesia, PBB, BPHTB, rental income tax, property transfer"
+  placeholder="Ask about property taxes..."
   suggestedQuestions={[
-    "Quando è scaduto il PBB?",
-    "Quanto è la tassa sul trasferimento della proprietà?",
-    "Devo pagare una tassa sul reddito da locazione?",
-    "Cosa succede se non pago il PBB?",
+    "When is PBB due?",
+    "How much is transfer tax on property?",
+    "Do I pay tax on rental income?",
+    "What happens if I don't pay PBB?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida all'Investimento Immobiliare](/insights/property/property-investment-guide)
-- [Regole sulla Proprietà Terreni](/insights/property/land-ownership-rules)
-- [Guida alla Tassa sul Reddito Personale](/taxes/pph-21-expat-guide)
+- [Guida agli investimenti immobiliari](/insights/property/property-investment-guide)
+- [Regole sulla proprietà dei terreni](/insights/property/land-ownership-rules)
+- [Guida all'imposta sul reddito delle persone fisiche](/taxes/pph-21-expat-guide)

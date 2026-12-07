@@ -63,65 +63,72 @@ faq:
     answer: "L'elaborazione tipica richiede da 3 a 6 mesi, includendo la verifica dell'investimento e i controlli di sicurezza."
   - question: "I titolari di Golden Visa possono lavorare in Indonesia?"
     answer: "Sì, il visto garantisce diritti di residenza e gestione degli investimenti. Per ruoli operativi specifici potrebbe essere necessario integrare un KITAS di lavoro."
-source_sha256: "0f57bca029dfc1893e86f3e84b5d17bf31a8b9708553174f6665b4559b72bc6a"
+source_sha256: "67873e28719e677fe10c41455bce970047f22ecef50e9fac1f66662d7955de61"
 ---
 
-# Golden Visa 2026: Un Anno Dopo
+import {
+  ComparisonTable,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-L'Indonesia ha lanciato il suo programma **Golden Visa** alla fine del 2024, promettendo una via rapida per la residenza di lunga durata ad individui ad alto patrimonio e investitori. Dopo 12 mesi, abbiamo dati sufficienti per valutare cosa funziona, cosa no, e se l'investimento ne vale la pena.
+# Golden Visa 2026: Un anno dopo
+
+Indonesia ha lanciato il programma **Golden Visa** alla fine del 2024, promettendo una corsia preferenziale verso la residenza di lungo periodo per individui con elevato patrimonio netto e investitori. Dopo 12 mesi, disponiamo di dati sufficienti per valutare cosa funziona, cosa no e se l'investimento ha senso.
 
 ---
 
-## I Numeri Finora
+## I numeri finora
 
-<InfoCard variant="highlight" title="Statistiche del Primo Anno">
-A gennaio 2026, i primi dati suggeriscono:
+<InfoCard variant="highlight" title="First Year Statistics">
+A gennaio 2026, i dati preliminari suggeriscono:
 
-- **Approvazioni**: Diverso centinaia emesse (dati esatti non divulgati pubblicamente)
-- **Tempo medio di elaborazione**: 2-4 settimane per le applicazioni complete
-- **Principali richiedenti**: Investitori da Singapore, Australia, Cina e Europa
-- **Settori di investimento principali**: Immobili, ospitalità, startup tecnologiche
+- **Approvazioni**: Diverse centinaia rilasciate (le cifre esatte non sono divulgate pubblicamente)
+- **Tempo medio di elaborazione**: 2-4 settimane per domande complete
+- **Principali richiedenti**: Investitori provenienti da Singapore, Australia, Cina ed Europa
+- **Principali settori d'investimento**: Immobiliare, ospitalità, startup tecnologiche
 </InfoCard>
 
 ---
 
-## Livelli di Investimento Spiegati
+## Spiegazione delle fasce di investimento
 
 <ComparisonTable
-  title="Opzioni di Investimento per il Golden Visa"
-  description="Confronta le diverse vie per ottenere il Golden Visa dell'Indonesia"
+  title="Golden Visa Investment Options"
+  description="Compare the different pathways to Indonesia's Golden Visa"
   items={[
     {
-      name: "Livello 1 - Individuale",
-      subtitle: "Investimento personale",
+      name: "Tier 1 - Individual",
+      subtitle: "Personal investment",
       values: {
-        "Investimento Minimo": "USD 350.000",
-        Durata: "5 anni",
-        "Diritti di Lavoro": "Sì (con KITAS)",
-        "Famiglia Inclusa": "Coniuge + figli",
-        "Percorso per Estensione": "Rinnovabile",
+        "Minimum Investment": "USD 350,000",
+        Duration: "5 years",
+        "Work Rights": "Yes (with KITAS)",
+        "Family Included": "Spouse + children",
+        "Path to Extension": "Renewable",
       },
     },
     {
-      name: "Livello 2 - Premium",
-      subtitle: "Investimento più elevato",
+      name: "Tier 2 - Premium",
+      subtitle: "Higher investment",
       values: {
-        "Investimento Minimo": "USD 700.000",
-        Durata: "10 anni",
-        "Diritti di Lavoro": "Sì (con KITAS)",
-        "Famiglia Inclusa": "Coniuge + figli",
-        "Percorso per Estensione": "Rinnovabile",
+        "Minimum Investment": "USD 700,000",
+        Duration: "10 years",
+        "Work Rights": "Yes (with KITAS)",
+        "Family Included": "Spouse + children",
+        "Path to Extension": "Renewable",
       },
     },
     {
-      name: "Direttore Aziendale",
-      subtitle: "Via imprenditoriale",
+      name: "Corporate Director",
+      subtitle: "Business route",
       values: {
-        "Investimento Minimo": "Azienda con capitale di USD 2,5M+",
-        Durata: "5 anni",
-        "Diritti di Lavoro": "Sì (KITAS per Direttore)",
-        "Famiglia Inclusa": "Coniuge + figli",
-        "Percorso per Estensione": "Vincolato all'azienda",
+        "Minimum Investment": "Company with USD 2.5M+ capital",
+        Duration: "5 years",
+        "Work Rights": "Yes (Director KITAS)",
+        "Family Included": "Spouse + children",
+        "Path to Extension": "Tied to company",
       },
     },
   ]}
@@ -129,105 +136,105 @@ A gennaio 2026, i primi dati suggeriscono:
 
 ---
 
-## Cosa Ti Serve Davvero
+## Cosa ti serve davvero
 
 <Checklist
-  title="Requisiti per il Golden Visa"
-  description="Checklist completa per gli investitori individuali"
+  title="Golden Visa Requirements"
+  description="Complete checklist for individual investors"
   persistKey="golden-visa-checklist"
   items={[
     {
       id: "passport",
-      label: "Passaporto valido (24+ mesi)",
-      description: "Da paese idoneo",
+      label: "Valid passport (24+ months)",
+      description: "From eligible country",
       required: true,
       category: "documents",
     },
     {
       id: "investment-proof",
-      label: "Prova dell'investimento",
-      description: "Estratti conto bancari, titoli di proprietà o certificati azionari",
+      label: "Proof of investment",
+      description: "Bank statements, property deeds, or share certificates",
       required: true,
       category: "financial",
     },
     {
       id: "funds",
-      label: "Investimento di USD 350.000+ in Indonesia",
-      description: "Immobili, obbligazioni governative o azioni aziendali",
+      label: "USD 350,000+ invested in Indonesia",
+      description: "Property, government bonds, or company shares",
       required: true,
       category: "financial",
     },
     {
       id: "health-insurance",
-      label: "Copertura assicurativa sanitaria",
-      description: "Valida per l'Indonesia",
+      label: "Health insurance coverage",
+      description: "Valid for Indonesia",
       required: true,
       category: "documents",
     },
     {
       id: "clean-record",
-      label: "Certificato di casellario giudiziale",
-      description: "Dal paese di residenza",
+      label: "Police clearance certificate",
+      description: "From home country",
       required: true,
       category: "documents",
     },
     {
       id: "cv",
       label: "Curriculum vitae",
-      description: "Antecedenti professionali",
+      description: "Professional background",
       required: true,
       category: "documents",
     },
   ]}
   categories={[
-    { id: "documents", label: "Documenti", color: "blue" },
-    { id: "financial", label: "Finanziario", color: "green" },
+    { id: "documents", label: "Documents", color: "blue" },
+    { id: "financial", label: "Financial", color: "green" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## La Valutazione Onesta
+## La valutazione onesta
 
-<InfoCard variant="warning" title="Cosa Non Ti Dicono">
-**I 350K sono solo l'inizio.**
+<InfoCard variant="warning" title="What They Don't Tell You">
+**I $350.000 sono solo l'inizio.**
 
 I costi reali spesso includono:
 
-- **Commissioni di acquisto immobiliare**: 5-10% in più sul prezzo d'acquisto
+- **Spese di acquisto dell'immobile**: 5-10% oltre al prezzo d'acquisto
 - **Spese legali e notarili**: IDR 50-100 milioni
-- **Tasse annuali sugli immobili**: 0,5% del valore NJOP
-- **Commissioni per l'elaborazione del visto**: IDR 10-20 milioni
-- **Commissioni per agenti/consulenti**: IDR 30-100 milioni
+- **Imposte annuali sulla proprietà**: 0,5% del valore NJOP
+- **Spese di elaborazione del visto**: IDR 10-20 milioni
+- **Compensi di agenti/consulenti**: IDR 30-100 milioni
 
-Il costo totale del primo anno può raggiungere **USD 380.000-$420.000** a seconda della tua configurazione.
+Il costo totale del primo anno può raggiungere **$380.000-$420.000**, a seconda della configurazione scelta.
 
 </InfoCard>
 
 ---
 
-## A Chi Rivolgersi?
+## Chi dovrebbe prenderlo in considerazione?
 
 Il Golden Visa ha senso se:
 
-1. **Pianificavi già di investire** in immobili o imprese indonesiane
+1. **Avevi già pianificato di investire** in immobili o attività in Indonesia
 2. **Hai bisogno di stabilità a lungo termine** senza rinnovi annuali
-3. **Desideri l'autorizzazione al lavoro** (inclusa nella conversione KITAS)
-4. **Valuti l'inclusione familiare** in un unico pacchetto
-5. **Pianisci di trascorrere tempo significativo** in Indonesia
+3. **Desideri l'autorizzazione al lavoro** (ottenibile con la conversione in KITAS)
+4. **Attribuisci valore all'inclusione della famiglia** in un unico pacchetto
+5. **Prevedi di trascorrere molto tempo** in Indonesia
 
 ---
 
-## A Chi Guardare Altrove?
+## Chi dovrebbe cercare altrove?
 
-<InfoCard variant="note" title="Esistono Alternative Migliori">
-Valuta altre opzioni se:
+<InfoCard variant="note" title="Better Alternatives May Exist">
+Considera altre opzioni se:
 
-- **Il budget è limitato**: Il Second Home Visa richiede solo la prova di disponibilità di fondi da USD 130K (non un investimento)
-- **Hai più di 55 anni**: Il KITAS per pensionati è più semplice ed economico
-- **Non ti serve lavorare**: Un VOA con estensioni o il visto D12 Business potrebbe bastare
-- **Hai origini indonesiane**: Il nuovo programma GCI offre la residenza permanente
+- **Il budget è limitato**: il Second Home Visa richiede solo una prova di fondi di $130.000 (non un investimento)
+- **Hai 55 anni o più**: il Retirement KITAS è più semplice ed economico
+- **Non hai bisogno di lavorare**: il VOA con estensioni o il visto d'affari D12 possono essere sufficienti
+- **Hai origini indonesiane**: il nuovo programma GCI offre la residenza permanente
 
 Il Golden Visa ha un prezzo premium per una flessibilità premium. Se non ti servono tutte le funzionalità, non pagarle.
 
@@ -235,41 +242,47 @@ Il Golden Visa ha un prezzo premium per una flessibilità premium. Se non ti ser
 
 ---
 
-## Realtà dell'Elaborazione
+## La realtà dell'elaborazione
 
-| Stage                   | Timeline Ufficiale | Esperienza Reale |
-| ----------------------- | ----------------- | ----------------- |
-| Preparazione documenti    | 1-2 settimane         | 2-4 settimane         |
-| Sottomissione iniziale      | Immediata         | 1-3 giorni          |
-| Revisione immigrazione      | 5 giorni lavorativi    | 1-2 settimane         |
-| Verifica dell'investimento | Variabile            | 1-3 settimane         |
-| Emissione del visto           | 3 giorni lavorativi    | 3-5 giorni          |
-| **Totale**               | **~3 settimane**      | **4-8 settimane**     |
+| Fase                      | Tempistica ufficiale | Esperienza effettiva |
+| ------------------------- | -------------------- | -------------------- |
+| Preparazione dei documenti | 1-2 settimane       | 2-4 settimane        |
+| Presentazione iniziale    | Immediata            | 1-3 giorni           |
+| Revisione dell'immigrazione | 5 giorni lavorativi | 1-2 settimane        |
+| Verifica dell'investimento | Variabile           | 1-3 settimane        |
+| Rilascio del visto        | 3 giorni lavorativi  | 3-5 giorni           |
+| **Totale**                | **~3 settimane**     | **4-8 settimane**    |
 
 ---
 
-## Il Nostro Servizio
+## Il nostro servizio
 
-| Item                         | Costo                                                                       |
+| Voce                         | Costo                                                                       |
 | ---------------------------- | -------------------------------------------------------------------------- |
-| Servizio Completo Golden Visa | **IDR 75.000.000**                                                         |
-| Include                     | Preparazione documenti, consulenza strutturale dell'investimento, sottomissione, follow-up |
-| Spese governative              | Aggiuntive (variano per livello)                                                |
-| Consulenza investimenti          | Invio a partner autorizzati                                              |
+| Servizio completo Golden Visa | **IDR 75.000.000**                                                        |
+| Include                      | Preparazione dei documenti, consulenza sulla struttura dell'investimento, presentazione, follow-up |
+| Spese governative            | Aggiuntive (variano in base alla fascia)                                  |
+| Consulenza per gli investimenti | Referenza a partner autorizzati                                         |
 
 ---
 
-## Il Verdetto Finale
+## In sintesi
 
-<InfoCard variant="success" title="Sentenza di Un Anno">
-Il Golden Visa consegna ciò che promette: **stabilità a lungo termine e diritti di lavoro per investitori seri**.
+<InfoCard variant="success" title="One Year Verdict">
+Il Golden Visa mantiene ciò che promette: **stabilità a lungo termine e diritti di lavoro per investitori seri**.
 
-Ne vale la pena USD 350K+? Dipende interamente dalla tua situazione:
+Vale $350.000+? Dipende interamente dalla tua situazione:
 
-- Se investivi comunque, **sì**.
-- Se stai comprando un visto, **probabilmente no** — esistono opzioni più economiche.
+- Se avevi comunque intenzione di investire, **sì**.
+- Se stai acquistando un visto, **probabilmente no** — esistono opzioni più economiche.
 
-Il programma è legittimo, l'elaborazione sta migliorando e le approvazioni avvengono. Ma approccialo con aspettative realistiche su costi e tempistiche.
+Il programma è legittimo, l'elaborazione sta migliorando e le approvazioni vengono rilasciate. Tuttavia, affrontalo con aspettative realistiche riguardo a costi e tempistiche.
+
+</InfoCard>
+
+<InfoCard variant="tip" title="Want your Golden Visa application handled?">
+
+La verifica dell'idoneità, la preparazione della pratica e il monitoraggio della domanda fino alla conclusione fanno parte del nostro lavoro sui visti. [Scopri il nostro servizio per visti e KITAS](/services/visa).
 
 </InfoCard>
 
@@ -279,19 +292,19 @@ Il programma è legittimo, l'elaborazione sta migliorando e le approvazioni avve
 
 <AskZantara
   context="Golden Visa Indonesia, investment visa, long-term residency, $350K investment, visa requirements"
-  placeholder="Chiedi sul Golden Visa..."
+  placeholder="Ask about Golden Visa..."
   suggestedQuestions={[
-    "Cosa conta come investimento qualificante?",
-    "Posso comprare un immobile per il Golden Visa?",
+    "What counts as qualifying investment?",
+    "Can I buy property for Golden Visa?",
     "Golden Visa vs Second Home Visa?",
-    "Quanto tempo ci vuole per l'approvazione?",
+    "How long does approval take?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
 - [Global Citizenship Indonesia](/insights/immigration/global-citizenship-indonesia)
-- [Guida Investor KITAS](/insights/immigration/investor-kitas-guide)
+- [Guida al KITAS per investitori](/insights/immigration/investor-kitas-guide)
 - [Second Home Visa](/visas/second-home-visa-indonesia)
