@@ -61,7 +61,7 @@ export const metadata: Metadata = {
     template: "%s | Bali Zero",
   },
   description:
-    "Bali's AI-powered visa agency. KITAS, KITAP, PT PMA company setup, Golden Visa, KBLI 2025 compliance, tax consulting. Transparent pricing. Trusted by 5000+ clients since 2020.",
+    "Bali's AI-powered visa agency. KITAS, KITAP, PT PMA company setup, Golden Visa, KBLI 2025 compliance, tax consulting. Transparent pricing. Serving clients since 2020.",
   keywords: [
     // Primary keywords
     "bali visa",
@@ -110,7 +110,7 @@ export const metadata: Metadata = {
     url: appUrl,
     title: "Bali Zero | Visa & Business Experts in Bali, Indonesia",
     description:
-      "Bali's AI-powered visa agency. KITAS, KITAP, PT PMA, Golden Visa, KBLI 2025, tax consulting. 5000+ clients since 2020.",
+      "Bali's AI-powered visa agency. KITAS, KITAP, PT PMA, Golden Visa, KBLI 2025, tax consulting. Serving clients since 2020.",
     siteName: "Bali Zero",
     images: [
       {
@@ -126,7 +126,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Bali Zero | Visa & Business Experts in Bali",
     description:
-      "Expert visa, immigration, company setup services in Bali. Trusted by 5000+ clients.",
+      "Expert visa, immigration, company setup services in Bali. Serving clients since 2020.",
     images: ["/static/og-image.jpg"],
     creator: "@balizero",
     site: "@balizero",

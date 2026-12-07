@@ -508,6 +508,31 @@ describe("PortalHomePage", () => {
     }
   });
 
+  it.each([
+    ["Immigration status", "Upload your passport"],
+    ["Company status", "Upload company documents"],
+    ["Tax status", "Upload your NPWP"],
+  ])(
+    "the empty %s card leads with one primary action, Ask the team second",
+    async (cardName, primaryLabel) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+
+      renderWithQueryClient(<PortalHomePage />);
+
+      const card = await screen.findByLabelText(cardName);
+      const links = within(card).getAllByRole("link");
+      expect(links.map((l) => l.textContent)).toEqual([
+        primaryLabel,
+        "Ask the team",
+      ]);
+      expect(links[0]).toHaveAttribute("href", "/portal/vault");
+      // Ask the team only opens Messages; nothing is sent on its own
+      expect(links[1]).toHaveAttribute("href", "/portal/messages");
+      expect(links[0].closest("button")).toBeNull();
+    },
+  );
+
   it("a tracked status card keeps its click-through and adds no empty-state action", async () => {
     mockGetDashboard.mockResolvedValue(createMockDashboard());
     mockGetTimeline.mockResolvedValue({ entries: [] });
@@ -521,4 +546,22 @@ describe("PortalHomePage", () => {
     ).toBeNull();
     expect(screen.queryAllByRole("link", { name: "Ask the team" })).toEqual([]);
   });
+
+  it.each(["KITAS", "KITAP", "LKPM", "NPWP", "Vault"])(
+    "the dashboard explains %s with a glossary term",
+    async (term) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+
+      renderWithQueryClient(<PortalHomePage />);
+
+      const words = await screen.findByRole("region", {
+        name: "Words you'll see",
+      });
+      const trigger = within(words).getByRole("button", { name: term });
+      expect(trigger).toHaveAttribute("aria-describedby");
+      fireEvent.click(trigger);
+      expect(screen.getByRole("tooltip")).toBeVisible();
+    },
+  );
 });

@@ -67,6 +67,20 @@ const ARTICLES: [file: string, topic: string][] = [
     "business/oss-deemed-approval-bali-pt-pma-deadline-checks.mdx",
     "fiktif positif",
   ],
+  // Five OSS, PMA reporting and KBLI migration guides (7 Dec 2026). Their topic
+  // word is one the card itself does not contain. No twin is pinned by a test.
+  // The KBLI guide is editorial content, not the KBLI data model.
+  ["business/576-rdtr-oss-spatial-plans-bali-investor-checks.mdx", "RDTR"],
+  ["business/amdalnet-oss-screening-review-bali-pma.mdx", "UKL-UPL"],
+  [
+    "business/indonesia-corporate-data-integration-bali-pma-record-check.mdx",
+    "AHU",
+  ],
+  [
+    "business/indonesias-july-15-lkpm-deadline-four-days-left-for-foreign-investors.mdx",
+    "LKPM",
+  ],
+  ["business/kbli-2020-to-2025-migration-guide.mdx", "ISIC"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
