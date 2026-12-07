@@ -305,18 +305,23 @@ async def test_the_kinds_and_not_the_place_in_the_union_put_the_opener_before_in
     typ = await world(db_tx, monkeypatch)
     opener, target, passport, _photo = await opened(db_tx, typ)
     await intake(db_tx)
+
+    async def read_once():
+        spy = Spy(db_tx)
+        one = {p["document_type"]: p for p in await proposals(spy, target)}["passport"]
+        [read] = [sql for sql, _args in spy.sql if "practice_stay_dates carried" in sql]
+        intake_placed_first = read.index("intake_idempotency_key") < read.index(
+            "practice_stay_dates carried"
+        )
+        return intake_placed_first, (one["source"], one["from_practice_id"], one["document_id"])
+
+    as_written = await read_once()
     carried_branch, intake_branch = document_reuse._carried_branch, document_reuse._intake_branch
     monkeypatch.setattr(document_reuse, "_carried_branch", lambda live, _scope: intake_branch(live))
     monkeypatch.setattr(document_reuse, "_intake_branch", lambda live: carried_branch(live, ""))
-    spy = Spy(db_tx)
-    one = {p["document_type"]: p for p in await proposals(spy, target)}["passport"]
-    [read] = [sql for sql, _args in spy.sql if "practice_stay_dates carried" in sql]
-    assert read.index("intake_idempotency_key") < read.index("practice_stay_dates carried")
-    assert (one["source"], one["from_practice_id"], one["document_id"]) == (
-        "case",
-        opener,
-        passport,
-    )
+    swapped = await read_once()
+    assert sorted([as_written[0], swapped[0]]) == [False, True]
+    assert as_written[1] == swapped[1] == ("case", opener, passport)
 
 
 @pytest.mark.asyncio
