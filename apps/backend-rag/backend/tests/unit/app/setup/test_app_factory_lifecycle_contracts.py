@@ -313,9 +313,17 @@ async def test_the_practice_listener_gets_its_own_stop_budget(monkeypatch) -> No
     async def other_stop() -> None:
         order.append("confirmation service stopped")
 
+    flush = sys.modules["backend.core.observability"].shutdown_observability
+
+    async def to_thread(func, *_args, **_kwargs) -> None:
+        if func is flush:
+            order.append("langfuse flushed")
+
+    monkeypatch.setattr(app_factory.asyncio, "to_thread", to_thread)
     app.state.practice_status_listener = SimpleNamespace(stop=stop)
     app.state.confirmation_service = SimpleNamespace(stop=other_stop)
     async with app_factory.lifespan(app):
         pass
-    # not cut at SHUTDOWN_TIMEOUT, and first: the pool and the HTTP clients are still open
-    assert order == ["listener stopped", "confirmation service stopped"]
+    # not cut at SHUTDOWN_TIMEOUT, and first: before the Langfuse flush takes its share of the
+    # machine's 5 s kill_timeout, while the pool and the HTTP clients are still open
+    assert order == ["listener stopped", "langfuse flushed", "confirmation service stopped"]
