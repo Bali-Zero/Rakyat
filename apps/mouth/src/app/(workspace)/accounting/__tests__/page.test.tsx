@@ -474,6 +474,24 @@ describe("AccountingPage", () => {
     expect(text).not.toMatch(/money out/i);
   });
 
+  it("leaves out of the Note column the note migration 374 wrote on the rows it added", async () => {
+    api.getCashout.mockResolvedValue([
+      cashoutRow(1, { description: "older link, added to the cash-out by migration 374" }),
+      cashoutRow(2, { description: "CONTOH CATATAN" }),
+    ]);
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const note = async (name: string) =>
+      ((await screen.findByText(name)).closest("tr")?.querySelectorAll("td")[8] as HTMLElement)
+        .textContent;
+    expect(await note("CONTOH KLIEN 1")).toBe("");
+    expect(await note("CONTOH KLIEN 2")).toBe("CONTOH CATATAN");
+    const importButton = screen.getByRole("button", { name: /import cashout pdf/i });
+    const text = (document.body.textContent ?? "").replace(importButton.textContent ?? "", "");
+    expect(text).not.toMatch(/cash-?out|migration/i);
+  });
+
   it("says it is loading the cash book while its rows are on their way", async () => {
     api.getCashout.mockReturnValue(new Promise(() => {}));
     render(<AccountingPage />);

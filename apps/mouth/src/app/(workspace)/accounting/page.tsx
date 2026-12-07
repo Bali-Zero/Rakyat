@@ -127,6 +127,15 @@ function SummaryCards({ summary }: { summary: CashbookSummary | null }) {
 
 // ── Weekly Cashout table ─────────────────────────────────────────────────────
 
+// A note the system wrote on rows it added itself is not for the accountant: migration 374
+// added the cash book rows of transfers linked before PR 553, and a link made today writes none.
+// The stored text stays as it is (374's rollback matches it); only the Note column leaves it out.
+const SYSTEM_NOTES = new Set(["older link, added to the cash-out by migration 374"]);
+
+function noteOf(r: CashoutRow): string {
+  return r.description && !SYSTEM_NOTES.has(r.description) ? r.description : "";
+}
+
 function CashoutTable({ rows }: { rows: CashoutRow[] }) {
   if (rows.length === 0) {
     return (
@@ -201,7 +210,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
                 <Money value={r.final_price_idr || r.amount_idr} />
               </td>
               <td className="max-w-[200px] truncate px-3 py-2 text-[var(--bz-text-2)]">
-                {r.description ?? ""}
+                {noteOf(r)}
               </td>
             </tr>
           ))}
