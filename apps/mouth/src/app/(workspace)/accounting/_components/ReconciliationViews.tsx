@@ -192,7 +192,7 @@ export function ReconciliationMore({
         className="flex h-20 items-center gap-4 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] px-6"
       >
         <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--cc-wash)] text-[var(--cc-tx-2)]">
-          <CcGlyph name="out" className="h-[18px] w-[18px]" />
+          <CcGlyph name="book" className="h-[18px] w-[18px]" />
         </span>
         <p className="text-sm font-semibold text-[var(--cc-tx-2)]">
           Cash book

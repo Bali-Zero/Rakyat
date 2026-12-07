@@ -8,7 +8,8 @@ export type CcGlyphName =
   | "lock"
   | "tick"
   | "undo"
-  | "out";
+  | "out"
+  | "book";
 
 export const CC_PRIMARY =
   "inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--cc-act)] px-[22px] text-sm font-bold text-[var(--cc-act-on)] disabled:opacity-50";
@@ -144,6 +145,15 @@ export function CcGlyph({
       ) : name === "undo" ? (
         <path
           d="M4 9h11a5 5 0 0 1 0 10H9M4 9l4-4M4 9l4 4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : name === "book" ? (
+        <path
+          d="M6.5 3.5h11a1.5 1.5 0 0 1 1.5 1.5v15a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5a1.5 1.5 0 0 1 1.5-1.5ZM9 3.5v18M12 8h4M12 12h4"
           fill="none"
           stroke="currentColor"
           strokeWidth="2"

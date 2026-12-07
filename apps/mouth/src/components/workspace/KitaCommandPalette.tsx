@@ -39,7 +39,7 @@ export function KitaCommandPalette() {
         ? [
             {
               id: "go-accounting",
-              label: "Accounting · Weekly Cashout",
+              label: "Accounting",
               group: t("commandPalette.groups.navigation"),
               run: () => router.push("/accounting"),
             },

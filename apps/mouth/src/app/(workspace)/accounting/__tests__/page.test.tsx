@@ -335,7 +335,7 @@ describe("AccountingPage", () => {
     expect(api.getCashout).toHaveBeenCalledTimes(cashoutLoads);
   });
 
-  it("the cashout Process column names the case's service before the raw type", async () => {
+  it("the cashout Process column names the case's service before the kind in words", async () => {
     const row = cashoutRow;
     api.getCashout.mockResolvedValue([
       row(1, { service_name: "Contoh Layanan" }),
@@ -352,7 +352,7 @@ describe("AccountingPage", () => {
       ).map((td) => td.textContent);
     expect((await cells("CONTOH KLIEN 1"))[2]).toBe("Contoh Layanan");
     expect((await cells("CONTOH KLIEN 2"))[2]).toBe("Contoh Kategori");
-    expect((await cells("CONTOH KLIEN 3"))[2]).toBe("invoice_payment");
+    expect((await cells("CONTOH KLIEN 3"))[2]).toBe("Invoice payment");
   });
 
   it("says in plain words why worksheet drafts are not in the totals", async () => {
@@ -413,6 +413,26 @@ describe("AccountingPage", () => {
     const sheet = await breakdown("CONTOH KLIEN 2");
     expect(sheet[0]).not.toBe("—");
     expect(sheet[3]).not.toBe("—");
+  });
+
+  it("the Process cell says a row's kind in words when it has no category or service", async () => {
+    api.getCashout.mockResolvedValue([
+      cashoutRow(1, { type: "invoice_payment" }),
+      cashoutRow(2, { type: "cashout_worksheet" }),
+      cashoutRow(3, { type: "manual" }),
+      cashoutRow(4, { type: "invoice_payment", category: "Contoh Kategori" }),
+    ]);
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const processCell = async (name: string) =>
+      (await screen.findByText(name)).closest("tr")?.querySelectorAll("td")[2] as HTMLElement;
+    expect((await processCell("CONTOH KLIEN 1")).textContent).toBe("Invoice payment");
+    const sheet = await processCell("CONTOH KLIEN 2");
+    expect(sheet.textContent).toBe("Worksheet");
+    expect((await processCell("CONTOH KLIEN 3")).textContent).toBe("Manual");
+    expect((await processCell("CONTOH KLIEN 4")).textContent).toBe("Contoh Kategori");
+    expect(document.body.textContent).not.toMatch(/invoice_payment|cashout_worksheet/);
   });
 
   it("an outgoing cashout row carries a minus sign; an incoming one does not", async () => {
