@@ -1186,3 +1186,35 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
             assert fenced_fail_exc.value.status_code == 409, f"Expected 409 for {mode}"
             assert fenced_fail_exc.value.detail == "draft_claim_superseded_verify_zoho_sent"
             assert db.drafts[em_fenced.id]["status"] == "dismissed"
+
+        # --- Probe 6: confirm_manual_sent=True outside needs_reconciliation returns 409 (zero Zoho send!) ---
+        em_stale_click = await mod.create_client_draft(
+            payload=mod.ClientDraftCreate(
+                channel="email",
+                subject="Stale manual-sent click",
+                body="Must never send via Zoho on confirm_manual_sent",
+                created_by="naga-ops-worker",
+            ),
+            client_id=101,
+            db_pool=pool,
+            current_user=human_jwt,
+        )
+        zoho_guard = MagicMock()
+        zoho_guard.send_email = AsyncMock(return_value={"message_id": "must-never-fire"})
+        with (
+            patch(
+                "backend.app.routers.crm_client_drafts._get_zoho_email_service",
+                return_value=zoho_guard,
+            ),
+            pytest.raises(mod.HTTPException) as manual_guard_exc,
+        ):
+            await mod.approve_and_send_client_draft(
+                payload=mod.ClientDraftApproveSendRequest(confirm_manual_sent=True),
+                client_id=101,
+                draft_id=em_stale_click.id,
+                db_pool=pool,
+                current_user=human_jwt,
+            )
+        assert manual_guard_exc.value.status_code == 409
+        assert manual_guard_exc.value.detail == "confirm_manual_sent_requires_needs_reconciliation"
+        assert zoho_guard.send_email.await_count == 0

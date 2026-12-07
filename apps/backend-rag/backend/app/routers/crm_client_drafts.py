@@ -1160,6 +1160,11 @@ async def approve_and_send_client_draft(
                         status_code=409,
                         detail=f"Draft is already in status '{draft_status}'",
                     )
+                elif payload.confirm_manual_sent:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="confirm_manual_sent_requires_needs_reconciliation",
+                    )
 
                 if final_row is None:
                     client_row = await conn.fetchrow(
