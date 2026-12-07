@@ -1137,7 +1137,7 @@ async def upload_document_base64(
     Handles Google Drive upload and document creation.
     """
     require_intake_attestation(
-        current_user, client_id, data.intake_idempotency_key, intake_attestation
+        current_user, "client", client_id, data.intake_idempotency_key, intake_attestation
     )
     # A direct call that omits the kwarg gets the unresolved Depends marker.
     source = "client" if uploaded_source == "client" else "team"
@@ -1869,7 +1869,7 @@ async def _upload_company_document_impl(
 ) -> dict[str, Any]:
     """Upload a standalone company document to Drive and ``company_documents``."""
     require_intake_attestation(
-        current_user, str(company_ref), data.intake_idempotency_key, intake_attestation
+        current_user, "company", str(company_ref), data.intake_idempotency_key, intake_attestation
     )
     try:
         file_content = base64.b64decode(data.file)

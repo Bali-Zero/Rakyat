@@ -262,9 +262,7 @@ async def test_oversize_blob_too_large_without_http_call(mock_client, blob, monk
 
 async def test_missing_blob_no_http_call(mock_client, tmp_path):
     requests = mock_client(lambda r: httpx.Response(200, json={"success": True}))
-    result = await crm_push.push_committed_document(
-        **_push_kwargs(tmp_path / "ghost.pdf")
-    )
+    result = await crm_push.push_committed_document(**_push_kwargs(tmp_path / "ghost.pdf"))
 
     assert result.ok is False
     assert result.status == "missing_blob"
@@ -321,9 +319,7 @@ async def test_phone_first_resolution_never_addresses_local_pk(mock_client, blob
             return httpx.Response(
                 200, json={"client_id": FLY_CLIENT_ID, "was_created": True, "matched_count": 0}
             )
-        return httpx.Response(
-            200, json={"success": True, "document_id": 55, "file_url": DRIVE_URL}
-        )
+        return httpx.Response(200, json={"success": True, "document_id": 55, "file_url": DRIVE_URL})
 
     requests = mock_client(handler)
     result = await crm_push.push_committed_document(
@@ -363,9 +359,7 @@ async def test_service_key_without_phone_fails_closed(mock_client, blob):
 
     requests = mock_client(handler)
     result = await crm_push.push_committed_document(
-        **_push_kwargs(
-            blob, bearer_token=None, crm_write_key="service-key-abc", sender_phone=None
-        )
+        **_push_kwargs(blob, bearer_token=None, crm_write_key="service-key-abc", sender_phone=None)
     )
     assert result.ok is False
     assert result.status == "identity_unresolved"
@@ -422,9 +416,7 @@ async def test_bearer_without_phone_fails_closed(mock_client, blob):
         raise AssertionError("no HTTP call may be made without a resolved identity")
 
     requests = mock_client(handler)
-    result = await crm_push.push_committed_document(
-        **_push_kwargs(blob, sender_phone=None)
-    )
+    result = await crm_push.push_committed_document(**_push_kwargs(blob, sender_phone=None))
     assert result.ok is False
     assert result.status == "identity_unresolved"
     assert len(requests) == 0
@@ -443,9 +435,7 @@ async def test_shared_phone_ambiguity_fails_closed(mock_client, blob):
         raise AssertionError("upload must not run on an ambiguous identity")
 
     requests = mock_client(handler)
-    result = await crm_push.push_committed_document(
-        **_push_kwargs(blob, bearer_token=None)
-    )
+    result = await crm_push.push_committed_document(**_push_kwargs(blob, bearer_token=None))
     assert result.ok is False
     assert result.status == "identity_unresolved"
     assert [r.url.path for r in requests] == ["/api/crm/clients/upsert-by-phone"]
@@ -473,9 +463,7 @@ async def test_archived_fly_match_fails_closed(mock_client, blob):
         raise AssertionError("upload must not run on an archived identity")
 
     requests = mock_client(handler)
-    result = await crm_push.push_committed_document(
-        **_push_kwargs(blob, bearer_token=None)
-    )
+    result = await crm_push.push_committed_document(**_push_kwargs(blob, bearer_token=None))
     assert result.ok is False
     assert result.status == "identity_unresolved"
     assert [r.url.path for r in requests] == ["/api/crm/clients/upsert-by-phone"]
@@ -585,11 +573,13 @@ async def test_confirmed_kitas_holder_upload_uses_canonical_id_without_lead_upse
 ATTEST_KEY = "ik:" + "ab" * 8
 
 
-def _expected_attestation(scope, key=ATTEST_KEY):
+def _expected_attestation(kind, scope, key=ATTEST_KEY, write_key="zz-test-write-key"):
     import hashlib
     import hmac
 
-    return hmac.new(b"zz-test-write-key", f"{scope}:{key}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(
+        write_key.encode(), f"{kind}:{scope}:{key}".encode(), hashlib.sha256
+    ).hexdigest()
 
 
 async def test_bearer_push_with_ik_key_sends_attestation(mock_client, blob):
@@ -600,7 +590,9 @@ async def test_bearer_push_with_ik_key_sends_attestation(mock_client, blob):
         **_push_kwargs(blob, crm_write_key="zz-test-write-key", intake_idempotency_key=ATTEST_KEY)
     )
     assert result.ok is True
-    assert requests[1].headers["x-intake-attestation"] == _expected_attestation(FLY_CLIENT_ID)
+    assert requests[1].headers["x-intake-attestation"] == _expected_attestation(
+        "client", FLY_CLIENT_ID
+    )
 
 
 async def test_bearer_push_with_ik_key_and_no_write_key_fails_closed(
@@ -645,8 +637,128 @@ async def test_company_bearer_push_attests_over_the_company_uuid(mock_client, bl
     }
     result = await crm_push.push_committed_company_document(**kwargs)
     assert result.ok is True
-    assert requests[0].headers["x-intake-attestation"] == _expected_attestation(uuid)
+    assert requests[0].headers["x-intake-attestation"] == _expected_attestation("company", uuid)
     requests.clear()
     result = await crm_push.push_committed_company_document(**{**kwargs, "crm_write_key": None})
     assert result.status == "attestation_unavailable"
     assert requests == []
+
+
+_ENV_KEY = "zz-env-write-key"
+_COMPANY_UUID = "11111111-2222-4333-8444-555555555555"
+
+
+def _clear_write_key_env(monkeypatch):
+    for name in ("INTAKE_CRM_PUSH_WRITE_KEY", "WA_MIRROR_CRM_WRITE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _company_kwargs(blob: Path, **overrides: object) -> dict:
+    kwargs: dict = {
+        "bearer_token": "jwt-token-abc",
+        "company_uuid": _COMPANY_UUID,
+        "file_name": "deed.pdf",
+        "document_type": "deed",
+        "blob_path": str(blob),
+        "base_url": "http://fly.test",
+        "intake_idempotency_key": ATTEST_KEY,
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
+async def test_client_bearer_push_falls_back_to_the_env_write_key(mock_client, blob, monkeypatch):
+    _clear_write_key_env(monkeypatch)
+    monkeypatch.setenv("INTAKE_CRM_PUSH_WRITE_KEY", _ENV_KEY)
+    requests = mock_client(
+        _serve_upsert(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    )
+    result = await crm_push.push_committed_document(
+        **_push_kwargs(blob, crm_write_key=None, intake_idempotency_key=ATTEST_KEY)
+    )
+    assert result.ok is True
+    assert requests[1].headers["x-intake-attestation"] == _expected_attestation(
+        "client", FLY_CLIENT_ID, write_key=_ENV_KEY
+    )
+
+
+async def test_company_bearer_push_falls_back_to_the_env_write_key(mock_client, blob, monkeypatch):
+    _clear_write_key_env(monkeypatch)
+    monkeypatch.setenv("INTAKE_CRM_PUSH_WRITE_KEY", _ENV_KEY)
+    requests = mock_client(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    result = await crm_push.push_committed_company_document(**_company_kwargs(blob))
+    assert result.ok is True
+    assert requests[0].headers["x-intake-attestation"] == _expected_attestation(
+        "company", _COMPANY_UUID, write_key=_ENV_KEY
+    )
+
+
+async def test_a_padded_write_key_attests_like_the_stripped_one(mock_client, blob, monkeypatch):
+    _clear_write_key_env(monkeypatch)
+    requests = mock_client(
+        _serve_upsert(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    )
+    await crm_push.push_committed_document(
+        **_push_kwargs(
+            blob, crm_write_key="  zz-test-write-key \n", intake_idempotency_key=ATTEST_KEY
+        )
+    )
+    assert requests[1].headers["x-intake-attestation"] == _expected_attestation(
+        "client", FLY_CLIENT_ID
+    )
+    requests.clear()
+    await crm_push.push_committed_company_document(
+        **_company_kwargs(blob, crm_write_key="  zz-test-write-key \n")
+    )
+    assert requests[0].headers["x-intake-attestation"] == _expected_attestation(
+        "company", _COMPANY_UUID
+    )
+
+
+async def test_a_padded_write_key_reaches_the_internal_route_stripped(mock_client, blob):
+    requests = mock_client(lambda r: httpx.Response(200, json={"success": True, "document_id": 9}))
+    result = await crm_push.push_committed_company_document(
+        **_company_kwargs(blob, bearer_token=None, crm_write_key=" zz-test-write-key ")
+    )
+    assert result.ok is True
+    assert requests[0].headers["x-crm-write-key"] == "zz-test-write-key"
+
+
+async def test_company_attestation_403_logs_a_distinct_warning_then_falls_back(
+    mock_client, blob, monkeypatch, caplog
+):
+    _clear_write_key_env(monkeypatch)
+
+    def handler(request):
+        if "/internal/" in request.url.path:
+            return httpx.Response(200, json={"success": True, "document_id": 9})
+        return httpx.Response(403, json={"detail": "intake_key_requires_attestation"})
+
+    requests = mock_client(handler)
+    with caplog.at_level("WARNING", logger=crm_push.logger.name):
+        result = await crm_push.push_committed_company_document(
+            **_company_kwargs(blob, crm_write_key="zz-test-write-key", company_id=31)
+        )
+    assert result.ok is True
+    assert len(requests) == 2
+    assert "intake.crm_push.company_attestation_refused company=31" in caplog.text
+
+
+async def test_company_rbac_403_falls_back_without_the_attestation_warning(
+    mock_client, blob, monkeypatch, caplog
+):
+    _clear_write_key_env(monkeypatch)
+
+    def handler(request):
+        if "/internal/" in request.url.path:
+            return httpx.Response(200, json={"success": True, "document_id": 9})
+        return httpx.Response(403, json={"detail": "forbidden"})
+
+    requests = mock_client(handler)
+    with caplog.at_level("WARNING", logger=crm_push.logger.name):
+        result = await crm_push.push_committed_company_document(
+            **_company_kwargs(blob, crm_write_key="zz-test-write-key", company_id=31)
+        )
+    assert result.ok is True
+    assert len(requests) == 2
+    assert "company_attestation_refused" not in caplog.text

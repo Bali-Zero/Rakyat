@@ -28,13 +28,19 @@ async def verify_crm_write_key(request: Request) -> str:
     return "wa-mirror-crm-writer@balizero.com"
 
 
-def intake_attestation(write_key: str, scope_id: str | int, key: str) -> str:
-    """Hex HMAC-SHA256 of ``scope_id:key`` under the CRM write key."""
-    return hmac.new(write_key.encode(), f"{scope_id}:{key}".encode(), hashlib.sha256).hexdigest()
+def intake_attestation(write_key: str, kind: str, scope_id: str | int, key: str) -> str:
+    """Hex HMAC-SHA256 of ``kind:scope_id:key`` under the CRM write key.
+
+    ``kind`` is ``client`` or ``company``: an attestation made for one entity
+    never verifies on the other, even when both share the same id and key.
+    """
+    return hmac.new(
+        write_key.encode(), f"{kind}:{scope_id}:{key}".encode(), hashlib.sha256
+    ).hexdigest()
 
 
 def require_intake_attestation(
-    current_user: dict, scope_id: str | int, key: str | None, provided: object
+    current_user: dict, kind: str, scope_id: str | int, key: str | None, provided: object
 ) -> None:
     """Refuse an ``ik:`` intake key on a public route without a valid attestation.
 
@@ -51,7 +57,7 @@ def require_intake_attestation(
         not configured
         or not supplied
         or not hmac.compare_digest(
-            supplied.encode(), intake_attestation(configured, scope_id, key).encode()
+            supplied.encode(), intake_attestation(configured, kind, scope_id, key).encode()
         )
     ):
         raise HTTPException(status_code=403, detail="intake_key_requires_attestation")
