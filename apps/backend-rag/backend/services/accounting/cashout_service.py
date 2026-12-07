@@ -144,6 +144,18 @@ async def list_bank_transactions(
     return [dict(r) for r in rows]
 
 
+# A note the system wrote on cash book rows it added itself is not words for the accountant:
+# migration 374 added the cash book rows of the transfers linked before PR 553 with this one.
+# The stored text stays as it is (it is the only mark of the rows 374 added); the export
+# leaves it out, as the Cash book's Note column does since PR 1725.
+SYSTEM_NOTES: frozenset[str] = frozenset({"older link, added to the cash-out by migration 374"})
+
+
+def _export_note(row: dict[str, Any]) -> str:
+    note = str(row.get("description") or "")
+    return "" if note in SYSTEM_NOTES else note
+
+
 # Header row for the Google Sheets export — mirrors Asya's "Weekly Cashout"
 # sheet column order. Kept here (data layer) so the router stays thin.
 EXPORT_HEADERS: list[str] = [
@@ -181,7 +193,7 @@ def build_export_rows(rows: list[dict[str, Any]]) -> list[list[str]]:
                 str(int(r.get("rptka_imta_idr") or 0)),
                 str(int(r.get("margin_idr") or 0)),
                 str(int(r.get("final_price_idr") or r.get("amount_idr") or 0)),
-                str(r.get("description") or ""),
+                _export_note(r),
             ]
         )
     return out
