@@ -353,7 +353,7 @@ export function JustifyDialog({
         )}
         <p className="mt-4 text-xs text-[var(--bz-text-2)]">
           This records why the money left the account. It does not touch the
-          cash-out. You can undo it.
+          cash book. You can undo it.
         </p>
 
         <div className="mt-6 flex justify-end gap-2">

@@ -610,9 +610,18 @@ describe("OutgoingsView", () => {
     render(<OutgoingsView />);
     await screen.findByTestId("outgoing-1");
     fireEvent.click(screen.getByTestId("justify-1"));
-    const note = await screen.findByText(/It does not touch the cash-out\./);
-    expect(note.textContent).toMatch(/cash-out\. You can undo it\.$/);
+    const note = await screen.findByText(/It does not touch the cash book\./);
+    expect(note.textContent).toMatch(/cash book\. You can undo it\.$/);
     expect(note.textContent).not.toMatch(/today/i);
+  });
+
+  it("says in its header that nothing here goes into the cash book", async () => {
+    api.getOutgoings.mockResolvedValue(DATA);
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const view = screen.getByTestId("outgoings");
+    expect(view).toHaveTextContent("Justify each one; nothing here goes into the cash book.");
+    expect(view.textContent).not.toMatch(/cash-?out/i);
   });
 
   it.each([

@@ -291,7 +291,7 @@ describe("AccountingPage", () => {
     expect(screen.queryByText("Paid out")).toBeNull();
     expect(screen.queryByText("Weekly Cashout")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(await screen.findByText("No cashout rows yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing in the cash book yet.")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /import cashout pdf/i }),
     ).toBeInTheDocument();
@@ -331,7 +331,7 @@ describe("AccountingPage", () => {
       await screen.findByRole("heading", { name: "CONTOH TRANSFER" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Record cash received" })).toBeNull();
-    // Cancel is not "done": the cash-out register is not reloaded and not shown
+    // Cancel is not "done": the cash book is not reloaded and not shown
     expect(api.getCashout).toHaveBeenCalledTimes(cashoutLoads);
   });
 
@@ -431,14 +431,14 @@ describe("AccountingPage", () => {
     };
     const incoming = await finalPrice("CONTOH KLIEN 1");
     const outgoing = await finalPrice("CONTOH KLIEN 2");
-    expect(outgoing.textContent).toMatch(/^Money out: −/);
+    expect(outgoing.textContent).toMatch(/^Paid out: −/);
     expect(outgoing.className).toContain("--state-danger");
     expect(incoming.textContent).not.toContain("−");
-    expect(incoming.textContent).not.toContain("Money out");
+    expect(incoming.textContent).not.toContain("Paid out");
     expect(incoming.className).not.toContain("--state-danger");
   });
 
-  it("keeps a money-out row's hidden label inside the cash book table's box on a phone", async () => {
+  it("keeps a paid-out row's hidden label inside the cash book table's box on a phone", async () => {
     api.getCashout.mockResolvedValue([
       cashoutRow(1, {}),
       cashoutRow(2, { direction: "out", type: "manual" }),
@@ -453,9 +453,33 @@ describe("AccountingPage", () => {
 
     // The label is position: absolute (sr-only). Without a positioned box it
     // escapes the table's horizontal scroll and widens the page on a phone.
-    expect(box.querySelector(".sr-only")?.textContent).toBe("Money out: ");
+    expect(box.querySelector(".sr-only")?.textContent).toBe("Paid out: ");
     expect(box).toHaveClass("max-sm:relative");
     expectDesktopClassTokens(box, ["overflow-x-auto", "rounded-lg", "border"]);
+  });
+
+  it("the cash book view says cash book, never cash-out, outside the name of Asya's worksheet", async () => {
+    api.getCashout.mockResolvedValue([
+      cashoutRow(1, {}),
+      cashoutRow(2, { direction: "out", type: "manual" }),
+    ]);
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 2");
+    // The import button names her own "Weekly Cashout" worksheet PDF; nothing else may.
+    const importButton = screen.getByRole("button", { name: /import cashout pdf/i });
+    const text = (document.body.textContent ?? "").replace(importButton.textContent ?? "", "");
+    expect(text).not.toMatch(/cash-?out/i);
+    expect(text).not.toMatch(/money out/i);
+  });
+
+  it("says it is loading the cash book while its rows are on their way", async () => {
+    api.getCashout.mockReturnValue(new Promise(() => {}));
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByText(/Loading the cash book…/)).toBeInTheDocument();
   });
 
   it("U6: the cashout import still calls importCashout with the chosen file", async () => {
@@ -468,13 +492,16 @@ describe("AccountingPage", () => {
     const { container } = render(<AccountingPage />);
     await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    await screen.findByText("No cashout rows yet.");
+    await screen.findByText("Nothing in the cash book yet.");
     const pdf = new File(["x"], "contoh.pdf", { type: "application/pdf" });
     const el = container.querySelector(
       'input[accept="application/pdf,.pdf"]',
     ) as HTMLInputElement;
     fireEvent.change(el, { target: { files: [pdf] } });
     await vi.waitFor(() => expect(api.importCashout).toHaveBeenCalledWith(pdf));
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Worksheet imported", "1 row(s)"),
+    );
   });
 
   it("an import from the inbox card reloads the inbox list and the page summary", async () => {

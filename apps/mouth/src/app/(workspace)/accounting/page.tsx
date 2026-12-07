@@ -131,7 +131,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
   if (rows.length === 0) {
     return (
       <div className="rounded-lg border p-10 text-center text-[var(--bz-text-2)]">
-        No cashout rows yet.
+        Nothing in the cash book yet.
       </div>
     );
   }
@@ -194,7 +194,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
               >
                 {r.direction === "out" && (
                   <>
-                    <span className="sr-only">Money out: </span>
+                    <span className="sr-only">Paid out: </span>
                     <span aria-hidden="true">−</span>
                   </>
                 )}
@@ -315,7 +315,7 @@ function AccountingWorkspace({
       const res = await accountingApi.importCashout(file);
       const weeks = res.weeks.length ? ` (${res.weeks.join(", ")})` : "";
       const replaced = res.replaced ? `, replaced ${res.replaced} prior` : "";
-      success("Cashout imported", `${res.imported} row(s)${weeks}${replaced}`);
+      success("Worksheet imported", `${res.imported} row(s)${weeks}${replaced}`);
       loadCashout();
     } catch (err) {
       // 422 = undated / non-cashout PDF; importCashout surfaces the backend
@@ -439,7 +439,7 @@ function AccountingWorkspace({
 
           {loading ? (
             <div className="flex items-center justify-center p-10 text-[var(--bz-text-2)]">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading cashout…
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading the cash book…
             </div>
           ) : (
             <CashoutTable rows={cashout} />

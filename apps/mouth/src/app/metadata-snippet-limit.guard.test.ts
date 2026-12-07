@@ -64,12 +64,11 @@ describe("served metadata fits the search snippet", () => {
     expect(description.length).toBeLessThanOrEqual(DESCRIPTION_LIMIT);
   });
 
-  // The client figure waits for its source (a separate decision): shortening
-  // must neither drop it nor change it.
-  it("keeps the client figure of the homepage and /property as it was", () => {
-    expect(PAGES[0].description).toMatch(
-      /Trusted by 5000\+ clients since 2020\.$/,
-    );
+  // Shortening must not cut the end of a description: each is held to its
+  // exact served ending. DK-21 removes the unsourced client figure page by
+  // page; the claim-5000 guards hold its absence.
+  it("holds the served ending of the homepage and /property descriptions", () => {
+    expect(PAGES[0].description).toMatch(/Serving clients since 2020\.$/);
     expect(PAGES[1].description).toMatch(/Serving clients since 2020\.$/);
   });
 });
