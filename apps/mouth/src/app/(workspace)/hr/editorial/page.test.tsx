@@ -262,11 +262,11 @@ describe("/hr/editorial", () => {
       const t = await table();
       const row = rowOf(t, "Pending piece");
       const other = rowOf(t, "Other pending piece");
-      const button = await enabled(row, "Approve · 6k");
+      const button = await enabled(row, "Approve · Rp\u00a06.000");
       read.arm();
       fireEvent.click(button);
       expect(row.getByRole("button", { name: "Saving…" })).toBeDisabled();
-      expect(other.getByRole("button", { name: "Approve · 6k" })).toBeEnabled();
+      expect(other.getByRole("button", { name: "Approve · Rp\u00a06.000" })).toBeEnabled();
       await waitFor(() =>
         expect(post).toHaveBeenCalledWith(
           "/api/hr/editorial/entries/e1/review",
@@ -280,7 +280,7 @@ describe("/hr/editorial", () => {
       expect(toast.success).toHaveBeenCalledWith(
         "Approved and booked in the bonus ledger",
       );
-      expect(other.getByRole("button", { name: "Approve · 6k" })).toBeEnabled();
+      expect(other.getByRole("button", { name: "Approve · Rp\u00a06.000" })).toBeEnabled();
       read.release();
     });
 
@@ -292,7 +292,7 @@ describe("/hr/editorial", () => {
       const row = rowOf(await table(), "Pending piece");
       const reads = () =>
         get.mock.calls.filter((c) => String(c[0]).includes("/entries?")).length;
-      fireEvent.click(await enabled(row, "Approve · 6k"));
+      fireEvent.click(await enabled(row, "Approve · Rp\u00a06.000"));
       const before = reads();
       await waitFor(() => expect(toast.success).toHaveBeenCalled());
       await waitFor(() => expect(reads()).toBeGreaterThan(before));
@@ -313,19 +313,48 @@ describe("/hr/editorial", () => {
       post.mockResolvedValue(entry({ id: "c1", status: "approved" }));
       render(<EditorialPage />);
       const row = rowOf(await table(), "Carousel piece");
-      await enabled(row, "Good · 55k");
+      await enabled(row, "Good · Rp\u00a055.000");
       expect(
-        row.getByRole("button", { name: "Excellent · 120k" }),
+        row.getByRole("button", { name: "Excellent · Rp\u00a0120.000" }),
       ).toBeEnabled();
       fireEvent.click(row.getByRole("button", { name: "Amount" }));
       fireEvent.change(row.getByLabelText("Bonus amount for Carousel piece"), {
         target: { value: "75.000" },
       });
-      fireEvent.click(row.getByRole("button", { name: "Excellent · 75k" }));
+      fireEvent.click(row.getByRole("button", { name: "Excellent · Rp\u00a075.000" }));
       await waitFor(() =>
         expect(post).toHaveBeenCalledWith(
           "/api/hr/editorial/entries/c1/review",
           { decision: "excellent", amount_idr: 75000, version: 4 },
+        ),
+      );
+    });
+
+    it("GUILT: a typed amount above a million shows exactly on the button it books", async () => {
+      asAdmin();
+      serve(REVIEWER, [
+        entry({
+          id: "c1",
+          kind: "carousel",
+          origin: "wr2",
+          title: "Carousel piece",
+        }),
+      ]);
+      post.mockResolvedValue(entry({ id: "c1", status: "approved" }));
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Carousel piece");
+      await enabled(row, "Good · Rp\u00a055.000");
+      fireEvent.click(row.getByRole("button", { name: "Amount" }));
+      fireEvent.change(row.getByLabelText("Bonus amount for Carousel piece"), {
+        target: { value: "1.234.567" },
+      });
+      fireEvent.click(
+        row.getByRole("button", { name: "Excellent · Rp\u00a01.234.567" }),
+      );
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          "/api/hr/editorial/entries/c1/review",
+          { decision: "excellent", amount_idr: 1234567, version: 4 },
         ),
       );
     });
@@ -335,7 +364,7 @@ describe("/hr/editorial", () => {
       serve(REVIEWER, [ITEMS[0]]);
       render(<EditorialPage />);
       const row = rowOf(await table(), "Pending piece");
-      await enabled(row, "Approve · 6k");
+      await enabled(row, "Approve · Rp\u00a06.000");
       fireEvent.click(row.getByRole("button", { name: "Amount" }));
       fireEvent.change(row.getByLabelText("Bonus amount for Pending piece"), {
         target: { value: "12x" },
@@ -355,7 +384,7 @@ describe("/hr/editorial", () => {
       const read = deferredRead();
       render(<EditorialPage />);
       const row = rowOf(await table(), "Pending piece");
-      await enabled(row, "Approve · 6k");
+      await enabled(row, "Approve · Rp\u00a06.000");
       read.arm();
       fireEvent.click(row.getByRole("button", { name: "Reject" }));
       fireEvent.change(row.getByLabelText("Rejection note (optional)"), {
@@ -380,9 +409,9 @@ describe("/hr/editorial", () => {
       );
       render(<EditorialPage />);
       const row = rowOf(await table(), "Pending piece");
-      fireEvent.click(await enabled(row, "Approve · 6k"));
+      fireEvent.click(await enabled(row, "Approve · Rp\u00a06.000"));
       await waitFor(() => expect(toast.error).toHaveBeenCalled());
-      await enabled(row, "Approve · 6k");
+      await enabled(row, "Approve · Rp\u00a06.000");
     });
 
     it("gives the reviewer's own pending entry no decision, only Edit and Delete", async () => {
@@ -397,7 +426,7 @@ describe("/hr/editorial", () => {
       ).toBeNull();
       expect(
         rowOf(t, "Other pending piece").getByRole("button", {
-          name: "Approve · 6k",
+          name: "Approve · Rp\u00a06.000",
         }),
       ).toBeInTheDocument();
     });
@@ -510,13 +539,13 @@ describe("/hr/editorial", () => {
           ),
         );
         expect(
-          await row.findByRole("button", { name: "Approve · 6k" }),
+          await row.findByRole("button", { name: "Approve · Rp\u00a06.000" }),
         ).toBeEnabled();
         expect(row.queryByRole("button", { name: "Change" })).toBeNull();
         expect(row.getByText("Pending")).toBeInTheDocument();
         // The reopened entry has a new version, so it is decidable again.
         post.mockResolvedValueOnce(APPROVED);
-        fireEvent.click(row.getByRole("button", { name: "Approve · 6k" }));
+        fireEvent.click(row.getByRole("button", { name: "Approve · Rp\u00a06.000" }));
         await waitFor(() =>
           expect(post).toHaveBeenLastCalledWith(
             "/api/hr/editorial/entries/e1/review",
@@ -574,7 +603,7 @@ describe("/hr/editorial", () => {
         fireEvent.click(await card.findByRole("button", { name: "Change" }));
         fireEvent.click(card.getByRole("button", { name: "Yes, change" }));
         expect(
-          await card.findByRole("button", { name: "Approve · 6k" }),
+          await card.findByRole("button", { name: "Approve · Rp\u00a06.000" }),
         ).toBeInTheDocument();
       });
     });
@@ -593,7 +622,7 @@ describe("/hr/editorial", () => {
           .querySelector("li")!,
       );
       fireEvent.click(
-        await card.findByRole("button", { name: "Approve · 6k" }),
+        await card.findByRole("button", { name: "Approve · Rp\u00a06.000" }),
       );
       expect(await card.findByText("Approved · #764")).toBeInTheDocument();
     });
@@ -632,7 +661,7 @@ describe("/hr/editorial", () => {
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      (await screen.findAllByRole("button", { name: "Approve · 6k" })).length,
+      (await screen.findAllByRole("button", { name: "Approve · Rp\u00a06.000" })).length,
     ).toBeGreaterThan(0);
   });
 
@@ -868,7 +897,7 @@ describe("/hr/editorial", () => {
       const december = rowOf(await table(), "December piece");
       fireEvent.click(
         await waitFor(() => {
-          const found = december.getByRole("button", { name: "Approve · 6k" });
+          const found = december.getByRole("button", { name: "Approve · Rp\u00a06.000" });
           expect(found).toBeEnabled();
           return found;
         }),
