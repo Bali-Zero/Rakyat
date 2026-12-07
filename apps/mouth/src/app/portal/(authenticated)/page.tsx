@@ -360,6 +360,10 @@ export default function PortalHomePage() {
           expiry={defaultDashboard.visa.expiryDate}
           daysRemaining={defaultDashboard.visa.daysRemaining}
           emptyHint="When your team files a visa or KITAS for you, its status and expiry show here."
+          emptyAction={{
+            label: "Upload your passport",
+            href: "/portal/vault",
+          }}
           onClick={() => router.push("/portal/visa")}
         />
         <StatusCard
@@ -369,6 +373,10 @@ export default function PortalHomePage() {
           label={defaultDashboard.company.primaryCompanyName || "No Company"}
           subLabel={`${defaultDashboard.company.totalCompanies} compan${defaultDashboard.company.totalCompanies !== 1 ? "ies" : "y"}`}
           emptyHint="When a company is set up or linked for you, it shows here."
+          emptyAction={{
+            label: "Upload company documents",
+            href: "/portal/vault",
+          }}
           onClick={() => router.push("/portal/companies")}
         />
         <StatusCard
@@ -389,6 +397,7 @@ export default function PortalHomePage() {
               : "None tracked"
           }
           emptyHint="When your team tracks a tax deadline for you, the next one shows here."
+          emptyAction={{ label: "Upload your NPWP", href: "/portal/vault" }}
           onClick={() => router.push("/portal/taxes")}
         />
       </section>
@@ -544,6 +553,7 @@ function StatusCard({
   expiry,
   daysRemaining,
   emptyHint,
+  emptyAction,
   onClick,
   "aria-label": ariaLabel,
 }: {
@@ -563,6 +573,12 @@ function StatusCard({
   daysRemaining?: number | null;
   /** What fills this card, said while nothing is tracked yet. */
   emptyHint?: string;
+  /**
+   * The one primary next step on an empty card — something the client can
+   * do now (put the paper the team needs in the Vault). "Ask the team"
+   * stays beside it as the secondary step.
+   */
+  emptyAction?: { label: string; href: string };
   onClick?: () => void;
   // Callers already passed aria-label but it was silently dropped (WS3 a11y
   // fix): forward it to the button so the card has an accessible name.
@@ -643,6 +659,17 @@ function StatusCard({
         <p className="text-[13px] text-[var(--tx-secondary)]">{emptyHint}</p>
         <span className="mt-auto flex flex-wrap items-center gap-3 pt-3">
           <StatePill tone={state.tone} label={state.label} />
+          {emptyAction ? (
+            <a
+              href={emptyAction.href}
+              className={cn(
+                "inline-flex h-10 items-center rounded-full border border-[var(--bz-copper)] px-4 text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)]",
+                FOCUS,
+              )}
+            >
+              {emptyAction.label}
+            </a>
+          ) : null}
           <a
             href="/portal/messages"
             className={cn(
