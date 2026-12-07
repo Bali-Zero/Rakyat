@@ -10,11 +10,13 @@ Also covers the pure Sheets-export row formatter (cashout_service.build_export_r
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from backend.services.accounting.cashout_service import (
     EXPORT_HEADERS,
+    SYSTEM_NOTES,
     build_export_rows,
 )
 from backend.services.accounting.matcher import (
@@ -250,6 +252,39 @@ class TestExportRows:
         rows = [{"movement_date": "2026-06-25", "pnbp_idr": 5, "amount_idr": 5}]
         out = build_export_rows(rows)
         assert all(isinstance(cell, str) for row in out for cell in row)
+
+    def test_note_column_keeps_the_accountants_note(self) -> None:
+        out = build_export_rows([{"description": "ref CIMB-1"}])
+        assert out[0][9] == "NOTE"
+        assert out[1][9] == "ref CIMB-1"
+
+    def test_note_column_leaves_out_migration_374s_system_note(self) -> None:
+        rows = [
+            {
+                "description": "older link, added to the cash-out by migration 374",
+                "amount_idr": 5_000_000,
+            }
+        ]
+        out = build_export_rows(rows)
+        assert out[1][9] == ""
+        assert out[1][8] == "5000000"  # the row itself is still exported
+
+    def test_a_note_that_only_contains_the_system_note_is_kept(self) -> None:
+        note = "older link, added to the cash-out by migration 374; checked by hand"
+        out = build_export_rows([{"description": note}])
+        assert out[1][9] == note
+
+    def test_system_note_is_the_text_migration_374_stores(self) -> None:
+        # Byte for byte, or the export would write the stored note again.
+        sql = (
+            Path(__file__).resolve().parents[2]
+            / "db"
+            / "migrations_v2"
+            / "374_link_cashout_backfill.sql"
+        ).read_text()
+        assert SYSTEM_NOTES
+        for note in SYSTEM_NOTES:
+            assert f"'{note}'" in sql
 
 
 class TestEqualConfidenceClosestAmountFirst:
