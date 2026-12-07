@@ -69,6 +69,6 @@ describe("served metadata fits the search snippet", () => {
   // page; the claim-5000 guards hold its absence.
   it("holds the served ending of the homepage and /property descriptions", () => {
     expect(PAGES[0].description).toMatch(/Serving clients since 2020\.$/);
-    expect(PAGES[1].description).toMatch(/Trusted by 5000\+ clients\.$/);
+    expect(PAGES[1].description).toMatch(/Serving clients since 2020\.$/);
   });
 });
