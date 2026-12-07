@@ -247,7 +247,7 @@ jobs:
               continue
             fi
 
-            # Only "error releasing builder" is depot-specific.
+            # Only "error releasing builder" and "connecting to Depot builder" are depot-specific.
             #
             # MEASURED, 2026-08-31, against real job logs: "Waiting for depot builder" is the
             # routine build-phase banner -- it appears in a SUCCESSFUL deploy (job 99361567807)
@@ -263,7 +263,14 @@ jobs:
             # term would make a broken Dockerfile burn two pointless retries and delay the
             # failure alert. "error releasing builder" was present in all four real depot
             # incidents and absent from every clean sample.
-            if grep -Eiq "error releasing builder" fly-deploy.log && [ "$attempt" -lt 3 ]; then
+            #
+            # MEASURED, 2026-12-07: a fifth depot incident had a different signature. Run
+            # 47923464986 waited twice for the builder (flyctl's own fresh-Depot retry included)
+            # and died on "error building: connecting to Depot builder: timed out connecting to
+            # machine: ... authentication handshake failed: EOF", with no "error releasing
+            # builder", so the job ended on attempt 1. The successful deploy right after it (run
+            # 47924805192, same builder) has no "connecting to Depot builder" line.
+            if grep -Eiq "error releasing builder|connecting to Depot builder" fly-deploy.log && [ "$attempt" -lt 3 ]; then
               echo "::warning::Fly depot builder unreachable; retrying on the non-depot remote builder"
               depot_flag="--depot=false"
               continue
