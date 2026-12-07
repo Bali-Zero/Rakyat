@@ -129,7 +129,8 @@ function SummaryCards({ summary }: { summary: CashbookSummary | null }) {
 
 // A note the system wrote on rows it added itself is not for the accountant: migration 374
 // added the cash book rows of transfers linked before PR 553, and a link made today writes none.
-// The stored text stays as it is (374's rollback matches it); only the Note column leaves it out.
+// The stored text stays as it is: it is the only mark of the rows 374 added (their recorded_by
+// and recorded_at are the link's). Only the Note column leaves it out.
 const SYSTEM_NOTES = new Set(["older link, added to the cash-out by migration 374"]);
 
 function noteOf(r: CashoutRow): string {
