@@ -340,4 +340,157 @@ describe("admin/assistants control board", () => {
       screen.queryByRole("button", { name: /Confirm|Reconcile|Justify/i }),
     ).not.toBeInTheDocument();
   });
+
+  it("keeps 403 denial sticky when concurrent 200 resolves after 403 (both orders)", async () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    // Order A: initial load succeeds, switch to Finance tab, trigger Refresh ->
+    // board rejects 403 first, then finance resolves 200 later -> MUST remain forbidden.
+    const { unmount } = render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Assistants Control Board"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: /Finance Queue \(Read-Only\)/i }),
+    );
+    expect(
+      await screen.findByText(/INCOMING TRANSFER REF 502/i),
+    ).toBeInTheDocument();
+
+    const boardReqA = deferred<AssistantsControlBoardOut>();
+    const financeReqA = deferred<FinanceReadOnlyQueueOut>();
+    mocks.getAssistantsControlBoard.mockReturnValueOnce(boardReqA.promise);
+    mocks.getFinanceReadOnlyQueue.mockReturnValueOnce(financeReqA.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/i }));
+
+    boardReqA.reject(Object.assign(new Error("Forbidden"), { status: 403 }));
+    expect(
+      await screen.findByText(/Admin access required/i),
+    ).toBeInTheDocument();
+
+    financeReqA.resolve(SAMPLE_FINANCE_ALL);
+    await waitFor(() => {
+      expect(screen.getByText(/Admin access required/i)).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(/INCOMING TRANSFER REF 502/i),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // Order B: finance resolves 200 first (or board resolves 200 first), then the other rejects 403 ->
+    // MUST lock into Admin access required and drop prior data.
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Assistants Control Board"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: /Finance Queue \(Read-Only\)/i }),
+    );
+    expect(
+      await screen.findByText(/INCOMING TRANSFER REF 502/i),
+    ).toBeInTheDocument();
+
+    const boardReqB = deferred<AssistantsControlBoardOut>();
+    const financeReqB = deferred<FinanceReadOnlyQueueOut>();
+    mocks.getAssistantsControlBoard.mockReturnValueOnce(boardReqB.promise);
+    mocks.getFinanceReadOnlyQueue.mockReturnValueOnce(financeReqB.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/i }));
+
+    boardReqB.resolve(SAMPLE_BOARD);
+    await waitFor(() => {
+      expect(screen.getByText("Assistants Control Board")).toBeInTheDocument();
+    });
+
+    financeReqB.reject(Object.assign(new Error("Forbidden"), { status: 403 }));
+    expect(
+      await screen.findByText(/Admin access required/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/INCOMING TRANSFER REF 502/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("ignores stale out-of-order finance direction responses", async () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Assistants Control Board"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: /Finance Queue \(Read-Only\)/i }),
+    );
+    expect(
+      await screen.findByText(/INCOMING TRANSFER REF 502/i),
+    ).toBeInTheDocument();
+
+    const slowCredit = deferred<FinanceReadOnlyQueueOut>();
+    const fastDebit = deferred<FinanceReadOnlyQueueOut>();
+    mocks.getFinanceReadOnlyQueue
+      .mockReturnValueOnce(slowCredit.promise)
+      .mockReturnValueOnce(fastDebit.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: "Credits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Debits" }));
+
+    fastDebit.resolve({
+      ...SAMPLE_FINANCE_ALL,
+      unmatched_transactions: [
+        {
+          id: 9099,
+          txn_date: "2026-12-08",
+          direction: "debit",
+          amount_idr: 2500000,
+          bank_account_id: "bca-main",
+          description: "NEWEST DEBIT PNBP FEE",
+          reconciled_status: "unmatched",
+        },
+      ],
+    });
+    expect(
+      await screen.findByText(/NEWEST DEBIT PNBP FEE/i),
+    ).toBeInTheDocument();
+
+    // Now the older slow credit response arrives late — MUST be ignored!
+    slowCredit.resolve({
+      ...SAMPLE_FINANCE_ALL,
+      unmatched_transactions: [
+        {
+          id: 9098,
+          txn_date: "2026-12-06",
+          direction: "credit",
+          amount_idr: 9999000,
+          bank_account_id: "bca-main",
+          description: "STALE CREDIT RESPONSE",
+          reconciled_status: "unmatched",
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/NEWEST DEBIT PNBP FEE/i)).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(/STALE CREDIT RESPONSE/i),
+    ).not.toBeInTheDocument();
+  });
 });

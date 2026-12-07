@@ -70,60 +70,95 @@ export default function AssistantsControlBoardPage() {
 
   const boardEpoch = useRef(0);
   const financeEpoch = useRef(0);
+  const forbiddenRef = useRef(false);
+
+  const markForbidden = useCallback(() => {
+    forbiddenRef.current = true;
+    boardEpoch.current += 1;
+    financeEpoch.current += 1;
+    setBoard(null);
+    setFinanceQueue(null);
+    setError(null);
+    setIsLoading(false);
+    setIsFinanceLoading(false);
+    setForbidden(true);
+  }, []);
 
   const loadBoard = useCallback(async () => {
+    if (forbiddenRef.current) return;
     const reqId = ++boardEpoch.current;
     setIsLoading(true);
     setError(null);
     try {
       const data = await getAssistantsControlBoard(25);
-      if (reqId !== boardEpoch.current) return;
+      if (forbiddenRef.current || reqId !== boardEpoch.current) return;
       setBoard(data);
-      setForbidden(false);
     } catch (err) {
+      if (forbiddenRef.current) return;
+      if (isForbiddenError(err)) {
+        logger.error(
+          "Assistants control board access denied",
+          {},
+          err as Error,
+        );
+        markForbidden();
+        return;
+      }
       if (reqId !== boardEpoch.current) return;
       logger.error("Failed to load assistants control board", {}, err as Error);
-      if (isForbiddenError(err)) {
-        setForbidden(true);
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load assistants control board",
-        );
-      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load assistants control board",
+      );
     } finally {
-      if (reqId === boardEpoch.current) {
+      if (!forbiddenRef.current && reqId === boardEpoch.current) {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [markForbidden]);
 
-  const loadFinance = useCallback(async (dir: FinanceDirectionFilter) => {
-    const reqId = ++financeEpoch.current;
-    setIsFinanceLoading(true);
-    setError(null);
-    try {
-      const data = await getFinanceReadOnlyQueue({ direction: dir, limit: 25 });
-      if (reqId !== financeEpoch.current) return;
-      setFinanceQueue(data);
-      setForbidden(false);
-    } catch (err) {
-      if (reqId !== financeEpoch.current) return;
-      logger.error("Failed to load read-only finance queue", {}, err as Error);
-      if (isForbiddenError(err)) {
-        setForbidden(true);
-      } else {
+  const loadFinance = useCallback(
+    async (dir: FinanceDirectionFilter) => {
+      if (forbiddenRef.current) return;
+      const reqId = ++financeEpoch.current;
+      setIsFinanceLoading(true);
+      setError(null);
+      try {
+        const data = await getFinanceReadOnlyQueue({
+          direction: dir,
+          limit: 25,
+        });
+        if (forbiddenRef.current || reqId !== financeEpoch.current) return;
+        setFinanceQueue(data);
+      } catch (err) {
+        if (forbiddenRef.current) return;
+        if (isForbiddenError(err)) {
+          logger.error(
+            "Read-only finance queue access denied",
+            {},
+            err as Error,
+          );
+          markForbidden();
+          return;
+        }
+        if (reqId !== financeEpoch.current) return;
+        logger.error(
+          "Failed to load read-only finance queue",
+          {},
+          err as Error,
+        );
         setError(
           err instanceof Error ? err.message : "Failed to load finance queue",
         );
+      } finally {
+        if (!forbiddenRef.current && reqId === financeEpoch.current) {
+          setIsFinanceLoading(false);
+        }
       }
-    } finally {
-      if (reqId === financeEpoch.current) {
-        setIsFinanceLoading(false);
-      }
-    }
-  }, []);
+    },
+    [markForbidden],
+  );
 
   useEffect(() => {
     if (session === "anonymous") {
@@ -132,17 +167,17 @@ export default function AssistantsControlBoardPage() {
     }
     if (session !== "authenticated") return;
     if (!api.isAdmin()) {
-      setForbidden(true);
-      setIsLoading(false);
+      markForbidden();
       return;
     }
     void loadBoard();
-  }, [session, router, loadBoard]);
+  }, [session, router, loadBoard, markForbidden]);
 
   useEffect(() => {
     if (
       session !== "authenticated" ||
       forbidden ||
+      forbiddenRef.current ||
       !api.isAdmin() ||
       activeTab !== "finance"
     ) {
@@ -152,6 +187,7 @@ export default function AssistantsControlBoardPage() {
   }, [session, forbidden, activeTab, direction, loadFinance]);
 
   const handleRefresh = () => {
+    if (forbiddenRef.current) return;
     void loadBoard();
     if (activeTab === "finance") {
       void loadFinance(direction);
