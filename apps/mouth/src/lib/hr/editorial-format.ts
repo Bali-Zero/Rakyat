@@ -56,13 +56,6 @@ export function parseIdr(text: string): number | null {
   return amount >= 1 && amount <= EDITORIAL_MAX_IDR ? amount : null;
 }
 
-/** 50000 -> "50k", 7500 -> "7,500" */
-export function shortIdr(amount: number): string {
-  return amount % 1000 === 0
-    ? `${(amount / 1000).toLocaleString("en-US")}k`
-    : amount.toLocaleString("en-US");
-}
-
 /** Months from the first editorial month to the month of `today` (YYYY-MM-DD), newest first. */
 export function editorialMonths(today: string): string[] {
   const months: string[] = [];

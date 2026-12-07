@@ -15,7 +15,6 @@ import { ApiError } from "@/lib/api/error-handler";
 import {
   editorialCodeLabel,
   parseIdr,
-  shortIdr,
 } from "@/lib/hr/editorial-format";
 import type { Bonus, BonusRun } from "@/types/hr";
 import { BonusRuns } from "../../payroll/_components/bonus-runs";
@@ -64,8 +63,6 @@ describe("editorial ledger labels", () => {
     expect(parseIdr("5000")).toBe(5000);
     expect(parseIdr("5.00")).toBeNull();
     expect(parseIdr("1e5")).toBeNull();
-    expect(shortIdr(50000)).toBe("50k");
-    expect(shortIdr(7500)).toBe("7,500");
   });
 });
 

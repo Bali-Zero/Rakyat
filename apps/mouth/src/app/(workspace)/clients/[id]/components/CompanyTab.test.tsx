@@ -1214,3 +1214,33 @@ describe("CompanyTab — Drive source attribution", () => {
     ]);
   });
 });
+
+// Owner 2026-12-07: amounts read "Rp 1.500.000", the short form says "jt".
+describe("CompanyTab — amounts", () => {
+  it("GUILT: the par value is the stored amount with dots, not a rounded million with commas", async () => {
+    mockGetClientCompanies.mockResolvedValueOnce([
+      link({ shares_count: 1000, share_nominal_value: 500000 }),
+    ]);
+    renderTab();
+    expect(
+      await screen.findByText("Rp 500.000 par value per share"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/,000,000/)).not.toBeInTheDocument();
+  });
+
+  it("GUILT: the amendment line writes the short capital in jt, never M", async () => {
+    mockGetClientCompanies.mockResolvedValueOnce([
+      link({
+        shares_count: 50,
+        share_nominal_value: 1000000,
+        akta_perubahan_no: "30",
+        akta_perubahan_date: "2022-08-01",
+      }),
+    ]);
+    renderTab();
+    expect(
+      await screen.findByText(/Authorized capital updated to Rp 50 jt\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Rp 50M/)).not.toBeInTheDocument();
+  });
+});

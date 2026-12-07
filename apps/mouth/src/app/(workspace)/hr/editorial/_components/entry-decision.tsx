@@ -4,7 +4,8 @@ import type {
   EditorialEntry,
   EditorialRates,
 } from "@/lib/api/hr/editorial";
-import { groupedIdr, parseIdr, shortIdr } from "@/lib/hr/editorial-format";
+import { formatIDRCompact } from "@balizero/core/utils";
+import { groupedIdr, parseIdr } from "@/lib/hr/editorial-format";
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD } from "./entry-ui";
 
 const BTN_DANGER =
@@ -59,7 +60,7 @@ export function EntryDecision({
         ? "Saving…"
         : rate === undefined
           ? label
-          : `${label} · ${shortIdr(amountFor(rate))}`}
+          : `${label} · ${formatIDRCompact(amountFor(rate))}`}
     </button>
   );
 

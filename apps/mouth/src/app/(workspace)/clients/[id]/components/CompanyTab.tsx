@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Edit2, Loader2, Plus, RefreshCw } from "lucide-react";
+import { formatIDR } from "@balizero/core/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -902,7 +903,7 @@ export function CompanyTab({
                 value={`${co.shares_count.toLocaleString()} shares`}
                 sub={
                   co.share_nominal_value
-                    ? `Rp ${(co.share_nominal_value / 1e6).toFixed(0)},000,000 par value per share`
+                    ? `${formatIDR(co.share_nominal_value)} par value per share`
                     : undefined
                 }
               />
