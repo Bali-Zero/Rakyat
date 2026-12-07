@@ -4,7 +4,7 @@ import type {
   EditorialEntry,
   EditorialRates,
 } from "@/lib/api/hr/editorial";
-import { formatIDRCompact } from "@balizero/core/utils";
+import { formatIDR } from "@balizero/core/utils";
 import { groupedIdr, parseIdr } from "@/lib/hr/editorial-format";
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD } from "./entry-ui";
 
@@ -60,7 +60,7 @@ export function EntryDecision({
         ? "Saving…"
         : rate === undefined
           ? label
-          : `${label} · ${formatIDRCompact(amountFor(rate))}`}
+          : `${label} · ${formatIDR(amountFor(rate))}`}
     </button>
   );
 

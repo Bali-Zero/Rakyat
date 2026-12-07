@@ -330,6 +330,35 @@ describe("/hr/editorial", () => {
       );
     });
 
+    it("GUILT: a typed amount above a million shows exactly on the button it books", async () => {
+      asAdmin();
+      serve(REVIEWER, [
+        entry({
+          id: "c1",
+          kind: "carousel",
+          origin: "wr2",
+          title: "Carousel piece",
+        }),
+      ]);
+      post.mockResolvedValue(entry({ id: "c1", status: "approved" }));
+      render(<EditorialPage />);
+      const row = rowOf(await table(), "Carousel piece");
+      await enabled(row, "Good · Rp\u00a055.000");
+      fireEvent.click(row.getByRole("button", { name: "Amount" }));
+      fireEvent.change(row.getByLabelText("Bonus amount for Carousel piece"), {
+        target: { value: "1.234.567" },
+      });
+      fireEvent.click(
+        row.getByRole("button", { name: "Excellent · Rp\u00a01.234.567" }),
+      );
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          "/api/hr/editorial/entries/c1/review",
+          { decision: "excellent", amount_idr: 1234567, version: 4 },
+        ),
+      );
+    });
+
     it("blocks an invalid typed amount", async () => {
       asAdmin();
       serve(REVIEWER, [ITEMS[0]]);

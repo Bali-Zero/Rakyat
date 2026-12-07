@@ -248,6 +248,26 @@ describe("bonuses page: editorial tabs", () => {
     });
   });
 
+  it("GUILT: a typed amount above a million shows exactly on the buttons it books", async () => {
+    await openQueue();
+    fireEvent.change(amountOf("Carousel piece"), {
+      target: { value: "1234567" },
+    });
+    const carousel = card("Carousel piece");
+    expect(
+      carousel.getByRole("button", { name: "Excellent (Rp\u00a01.234.567)" }),
+    ).toBeEnabled();
+    fireEvent.click(
+      carousel.getByRole("button", { name: "Good (Rp\u00a01.234.567)" }),
+    );
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toEqual({
+      decision: "good",
+      amount_idr: 1234567,
+      version: 7,
+    });
+  });
+
   it.each(["", "0", "100000001", "5000.50", "50,000", "-1"])(
     "refuses to approve the amount %j",
     async (value) => {
