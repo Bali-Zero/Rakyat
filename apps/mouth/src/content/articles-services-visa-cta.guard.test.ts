@@ -84,6 +84,26 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/indonesia-kills-online-only-visa-extensions-what-the-june-2025-shift-means.mdx",
     "Circular Letter",
   ],
+  // Five KITAS status-change guides (7 Dec 2026): address or sponsor change,
+  // visitor to resident, divorce and overstay. A topic word the card itself
+  // does not contain. No twin is pinned by a test.
+  [
+    "immigration/changing-address-or-sponsor-on-kitas-timelines-offices.mdx",
+    "Kantor Imigrasi",
+  ],
+  [
+    "immigration/from-visitor-to-resident-bali-visas-vskitas.mdx",
+    "digital nomads",
+  ],
+  ["immigration/divorce-kitas-implications.mdx", "custody"],
+  [
+    "immigration/divorce-in-indonesia-what-happens-to-your-spouse-kitas-e31a.mdx",
+    "E31A",
+  ],
+  [
+    "immigration/bali-overstay-case-visa-validity-stay-permit-checks.mdx",
+    "overstay",
+  ],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),

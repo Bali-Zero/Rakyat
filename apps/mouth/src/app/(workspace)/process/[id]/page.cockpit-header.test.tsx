@@ -764,3 +764,36 @@ describe("why Processing is locked, written on the page (K140)", () => {
     });
   });
 });
+
+describe("why Done is locked until Accounting records it paid", () => {
+  const drawPage = async (over: Partial<Practice>) => {
+    serve({ practice: practice(over) });
+    render(<CaseDetailPage />);
+    await screen.findByTestId("documents-change");
+  };
+
+  it.each([
+    ["on_process", "unpaid", "belum dibayar"],
+    ["in_progress", "partial", "sebagian"],
+    ["submitted_to_gov", "", "belum dibayar"],
+    ["approved", "unpaid", "belum dibayar"],
+  ])(
+    "a %s practice with payment %s says so on the page",
+    async (status, payment, words) => {
+      await drawPage({ status, payment_status: payment });
+      const note = screen.getByTestId("done-lock-note");
+      expect(note).toBeVisible();
+      expect(note).toHaveAttribute("role", "note");
+      expect(note.querySelector("strong")).toHaveTextContent(words);
+    },
+  );
+
+  it.each([
+    ["on_process", "paid"],
+    ["completed", "unpaid"],
+    ["sending_invoice", "unpaid"],
+  ])("a %s practice with payment %s says nothing", async (status, payment) => {
+    await drawPage({ status, payment_status: payment });
+    expect(screen.queryByTestId("done-lock-note")).toBeNull();
+  });
+});
