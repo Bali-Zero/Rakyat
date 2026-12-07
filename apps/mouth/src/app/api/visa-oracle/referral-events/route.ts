@@ -27,10 +27,10 @@ function backendBase(): string {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const empty = () =>
+  const empty = (status = 204, retryAfter?: string) =>
     new NextResponse(null, {
-      status: 204,
-      headers: { "Cache-Control": "no-store" },
+      status,
+      headers: { "Cache-Control": "no-store", ...(retryAfter ? { "Retry-After": retryAfter } : {}) },
     });
   if (
     process.env.NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED !== "true" ||
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         referral_key: value.referral_key,
       };
   try {
-    await fetch(`${backendBase()}/api/visa-oracle/referral-events`, {
+    const upstream = await fetch(`${backendBase()}/api/visa-oracle/referral-events`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(closedBody),
@@ -96,8 +96,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       credentials: "omit",
       signal: AbortSignal.timeout(3000),
     });
+    if (upstream.status === 204) return empty();
+    const retryAfter = upstream.headers.get("Retry-After");
+    return empty(
+      upstream.status === 429 ? 429 : 503,
+      retryAfter && /^\d{1,6}$/.test(retryAfter) ? retryAfter : "5",
+    );
   } catch {
-    // A best-effort counter must not reveal upstream availability.
+    return empty(503, "5");
   }
-  return empty();
 }

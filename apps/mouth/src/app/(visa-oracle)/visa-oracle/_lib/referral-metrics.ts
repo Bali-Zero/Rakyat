@@ -12,10 +12,42 @@ export interface ReferralMetric {
 
 const REFERRAL_EVENTS_URL = "/api/visa-oracle/referral-events";
 
-/** Browser-only, best-effort measurement. It deliberately shares the
- * evaluation client's first-party relative API policy and never carries
- * interview data, visitor identity, or a key in a URL. */
-export function sendReferralMetric(metric: ReferralMetric): void {
+// The backend accepts the original evaluation proof for at most 24 hours.
+const MAX_RETRY_AGE_MS = 24 * 60 * 60 * 1000;
+
+async function deliver(body: string): Promise<boolean> {
+  const deadline = Date.now() + MAX_RETRY_AGE_MS;
+  let backoff = 1000;
+  while (Date.now() < deadline) {
+    let delay = backoff;
+    try {
+      const response = await fetch(REFERRAL_EVENTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        credentials: "omit",
+        keepalive: true,
+        signal: AbortSignal.timeout?.(10_000),
+      });
+      if (response.status === 204) return true;
+      if (response.status !== 429 && response.status < 500) return false;
+      const retryAfter = response.headers.get("Retry-After");
+      if (retryAfter && /^\d{1,6}$/.test(retryAfter)) {
+        delay = Math.max(delay, Number(retryAfter) * 1000);
+      }
+    } catch {
+      // A lost reply can follow a commit. The server deduplicates the same proof.
+    }
+    delay += Math.floor(Math.random() * 1000);
+    if (Date.now() + delay >= deadline) break;
+    await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    backoff = Math.min(backoff * 2, 60_000);
+  }
+  return false;
+}
+
+/** Retry within the current page's lifetime. No proof is written to the device. */
+export function sendReferralMetric(metric: ReferralMetric): Promise<boolean> | undefined {
   if (process.env.NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED !== "true") {
     return;
   }
@@ -27,13 +59,5 @@ export function sendReferralMetric(metric: ReferralMetric): void {
   if (metric.event === "supported" && metric.outcomeKey) {
     body.outcome_key = metric.outcomeKey;
   }
-  void fetch(REFERRAL_EVENTS_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    credentials: "omit",
-    keepalive: true,
-  }).catch(() => {
-    // Measurement must never affect a verdict, consent, or a handoff.
-  });
+  return deliver(JSON.stringify(body));
 }

@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { sendReferralMetric } from "./referral-metrics";
 
 describe("sendReferralMetric", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   it("does nothing while the public flag is off", () => {
     vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED", "false");
@@ -44,5 +48,53 @@ describe("sendReferralMetric", () => {
         }),
       }),
     );
+  });
+
+  it("retries all 64 distinct events behind one 30-per-minute egress while the page is open", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED", "true");
+    const byMinute = new Map<number, number>();
+    const accepted: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, request: RequestInit) => {
+      const minute = Math.floor(Date.now() / 60_000);
+      const used = byMinute.get(minute) ?? 0;
+      if (used >= 30) {
+        return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+      }
+      byMinute.set(minute, used + 1);
+      accepted.push(JSON.parse(String(request.body)).referral_key);
+      return new Response(null, { status: 204 });
+    }));
+    const keys = Array.from({ length: 64 }, (_, i) =>
+      `11111111-1111-4111-8111-${String(i).padStart(12, "0")}`,
+    );
+    for (const referralKey of keys) {
+      sendReferralMetric({ event: "displayed", reason: "human_review", referralKey });
+    }
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(accepted).toHaveLength(30);
+    await vi.advanceTimersByTimeAsync(63_001);
+    expect(accepted.sort()).toEqual(keys);
+  });
+
+  it("resends an identical proof after an unavailable database and a lost reply", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_REFERRAL_METRICS_ENABLED", "true");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": "10" } }))
+      .mockRejectedValueOnce(new TypeError("connection closed"))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    sendReferralMetric({
+      event: "whatsapp_opened",
+      reason: "human_review",
+      referralKey: "11111111-1111-4111-8111-111111111111",
+    });
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(new Set(fetchMock.mock.calls.map(([, request]) => request.body)).size).toBe(1);
   });
 });

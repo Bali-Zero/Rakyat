@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -68,14 +69,17 @@ async def referral_event(
 ) -> Response:
     if pool is not None:
         try:
-            await pool.fetchval(
-                "SELECT public.record_visa_referral_metric($1, $2, $3, $4)",
-                hash_idempotency_key(str(body.referral_key)),
-                hash_idempotency_key(str(body.outcome_key)) if body.outcome_key else None,
-                body.event,
-                body.reason,
-                timeout=3,
-            )
+            # Bound pool acquisition as well as execution under peak traffic.
+            async with asyncio.timeout(3):
+                await pool.fetchval(
+                    "SELECT public.record_visa_referral_metric($1, $2, $3, $4)",
+                    hash_idempotency_key(str(body.referral_key)),
+                    hash_idempotency_key(str(body.outcome_key)) if body.outcome_key else None,
+                    body.event,
+                    body.reason,
+                    timeout=3,
+                )
+            return Response(status_code=204)
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
             logger.warning("Visa Oracle referral counters unavailable")
-    return Response(status_code=204)
+    return Response(status_code=503, headers={"Retry-After": "5", "Cache-Control": "no-store"})

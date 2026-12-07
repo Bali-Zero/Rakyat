@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { MessageCircle } from "lucide-react";
 import QRCode from "qrcode";
 import type { OracleFacts } from "../_lib/tree";
@@ -22,6 +22,7 @@ import {
 
 const WHATSAPP_NUMBER_PATTERN = /^\d{8,15}$/;
 const PUBLIC_DECISION_ID_PATTERN = /^[a-z0-9]{16,20}$/;
+const WHATSAPP_WAIT_MS = 10_000;
 const systemNow = () => new Date();
 const systemReceiptId = () => crypto.randomUUID();
 
@@ -34,7 +35,7 @@ interface SharedHandoffProps {
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   now?: () => Date;
   createReceiptId?: () => string;
-  onWhatsAppOpen?: () => void;
+  onWhatsAppOpen?: () => Promise<boolean> | undefined;
 }
 
 export type ConsentHandoffProps = SharedHandoffProps &
@@ -69,6 +70,7 @@ const COPY = {
     localReceipt:
       "This consent receipt stays in this browser session for up to 2 hours. No CRM record is created by this screen.",
     open: "Open WhatsApp",
+    opening: "Opening WhatsApp…",
     unavailable:
       "WhatsApp is not available from this page right now. You can print or save this result and bring it to a Bali Zero consultant.",
     consultationUnavailable:
@@ -94,6 +96,7 @@ const COPY = {
     localReceipt:
       "Tanda terima persetujuan ini tersimpan di sesi browser ini hingga 2 jam. Layar ini tidak membuat catatan CRM.",
     open: "Buka WhatsApp",
+    opening: "Membuka WhatsApp…",
     unavailable:
       "WhatsApp belum tersedia dari halaman ini saat ini. Anda dapat mencetak atau menyimpan hasil ini dan membawanya ke konsultan Bali Zero.",
     consultationUnavailable:
@@ -321,7 +324,7 @@ export function ConsentHandoff({
       });
   };
 
-  const trackOpen = () => {
+  const trackOpen = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!activeReceipt) return;
     void nonReversibleHash(activeReceipt.receiptId)
       .then((correlationHash) => {
@@ -334,7 +337,61 @@ export function ConsentHandoff({
       .catch(() => {
         // No telemetry is safer than a reversible fallback correlator.
       });
-    onWhatsAppOpen?.();
+    const delivery = onWhatsAppOpen?.();
+    if (!delivery) return;
+    event.preventDefault();
+    const anchor = event.currentTarget;
+    const url = anchor.href;
+    const deadline = performance.now() + WHATSAPP_WAIT_MS;
+    // Reserve the tab during the gesture; a delayed window.open can be blocked.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) {
+      tab.opener = null;
+      const doc = tab.document;
+      const policy = doc.createElement("meta");
+      policy.name = "referrer";
+      policy.content = "no-referrer";
+      doc.head.append(policy);
+      doc.documentElement.lang = language;
+      doc.title = copy.opening;
+      doc.body.textContent = copy.opening;
+      // The new tab keeps its own deadline even if the interview tab closes.
+      const expiry = doc.createElement("meta");
+      expiry.httpEquiv = "refresh";
+      expiry.content = `${WHATSAPP_WAIT_MS / 1000};url=${url}`;
+      doc.head.append(expiry);
+      void delivery.then((acknowledged) => {
+        if (!acknowledged || tab.closed || performance.now() >= deadline) return;
+        try {
+          if (tab.document === doc) {
+            const link = doc.createElement("a");
+            link.href = url;
+            link.rel = "noreferrer";
+            link.click();
+          }
+        } catch {
+          // The visitor or the deadline already navigated the tab.
+        }
+      });
+      return;
+    }
+    // Popup blocking leaves the approved link usable in the current tab.
+    let finished = false;
+    const navigate = () => {
+      if (finished || !anchor.isConnected || anchor.href !== url) return;
+      finished = true;
+      const link = document.createElement("a");
+      link.href = url;
+      link.rel = "noreferrer";
+      link.click();
+    };
+    const timer = window.setTimeout(navigate, WHATSAPP_WAIT_MS);
+    void delivery.then((acknowledged) => {
+      if (acknowledged) {
+        window.clearTimeout(timer);
+        navigate();
+      }
+    });
   };
 
   return (

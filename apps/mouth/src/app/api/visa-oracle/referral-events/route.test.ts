@@ -51,6 +51,32 @@ describe("POST /api/visa-oracle/referral-events", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [429, "38", 429, "38"],
+    [500, null, 503, "5"],
+    [200, null, 503, "5"],
+    [null, null, 503, "5"],
+  ] as const)("preserves retryable delivery for upstream %s", async (status, delay, expected, retry) => {
+    const upstream = status === null
+      ? vi.fn().mockRejectedValue(new Error("unavailable"))
+      : vi.fn().mockResolvedValue(new Response(null, {
+          status,
+          headers: delay ? { "Retry-After": delay } : {},
+        }));
+    vi.stubGlobal("fetch", upstream);
+    const response = await POST(new NextRequest("http://localhost/api/visa-oracle/referral-events", {
+      method: "POST",
+      body: JSON.stringify({
+        event: "displayed",
+        reason: "human_review",
+        referral_key: "11111111-1111-4111-8111-111111111111",
+      }),
+    }));
+    expect(response.status).toBe(expected);
+    expect(response.headers.get("Retry-After")).toBe(retry);
+    expect(await response.text()).toBe("");
+  });
+
   it("forwards the validated closed body only", async () => {
     vi.stubEnv("NUZANTARA_API_URL", " ");
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://example.test/api/");

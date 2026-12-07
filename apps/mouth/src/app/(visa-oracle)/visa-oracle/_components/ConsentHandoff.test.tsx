@@ -31,6 +31,32 @@ describe("ConsentHandoff", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([200, 10_000])("navigates once on acknowledgement or the %i ms deadline when popups are blocked", async (waitMs) => {
+    vi.useFakeTimers();
+    vi.stubGlobal("open", vi.fn(() => null));
+    let confirm!: (received: boolean) => void;
+    const delivery = new Promise<boolean>((resolve) => { confirm = resolve; });
+    render(<ConsentHandoff language="en" state="HUMAN_REVIEW_REQUIRED"
+      whatsappNumber="628400022000" onWhatsAppOpen={() => delivery} />);
+    fireEvent.click(screen.getByRole("checkbox"));
+    const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Open WhatsApp" });
+    const opened: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.href);
+      expect(this.rel).toContain("noreferrer");
+    });
+    fireEvent.click(link);
+    await vi.advanceTimersByTimeAsync(waitMs - 1);
+    expect(opened).toEqual([]);
+    if (waitMs < 10_000) confirm(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(opened).toEqual([link.href]);
+    confirm(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(opened).toEqual([link.href]);
   });
 
   it.each([

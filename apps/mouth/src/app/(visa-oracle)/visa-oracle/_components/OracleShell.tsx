@@ -452,7 +452,7 @@ function OracleShellRuntime({
     referralKey: string;
     channelCorrected: boolean;
     lastSupportedKey?: string;
-    whatsappOpened: boolean;
+    whatsappDelivery?: Promise<boolean>;
   } | null>(null);
   const memoryIdentityStorageRef = useRef<EvaluationIdentityStorage | null>(
     null,
@@ -713,7 +713,6 @@ function OracleShellRuntime({
         reason,
         referralKey: outcomeKey,
         channelCorrected: false,
-        whatsappOpened: false,
       };
       sendReferralMetric({ event: "displayed", reason, referralKey: outcomeKey });
       return;
@@ -754,13 +753,13 @@ function OracleShellRuntime({
 
   const trackReferralWhatsappOpen = useCallback(() => {
     const referral = referralRef.current;
-    if (!referral || referral.attempt !== state.attempt || referral.whatsappOpened) return;
-    referral.whatsappOpened = true;
-    sendReferralMetric({
+    if (!referral || referral.attempt !== state.attempt) return;
+    referral.whatsappDelivery ??= sendReferralMetric({
       event: "whatsapp_opened",
       reason: referral.reason,
       referralKey: referral.referralKey,
     });
+    return referral.whatsappDelivery;
   }, [state.attempt]);
 
   const revealVerdict = useCallback(() => {

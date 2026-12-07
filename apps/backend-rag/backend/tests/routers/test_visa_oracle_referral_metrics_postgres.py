@@ -188,3 +188,34 @@ async def test_supported_requires_later_distinct_persisted_decision_of_same_traf
             )
             == 2
         )
+
+
+async def test_burst_and_replays_count_each_verified_step_once_in_postgres(sandbox):
+    journeys = []
+    async with sandbox("visa_ledger_owner") as owner:
+        for _ in range(64):
+            original = await seed(owner, "NO_SUPPORTED_PATH", "synthetic_driver")
+            later = await seed(owner, "SUPPORTED_CANDIDATES", "synthetic_driver", offset=60)
+            journeys.append((original, later))
+
+    events = ("whatsapp_opened", "supported", "channel_corrected", "displayed")
+
+    async def deliver(group):
+        async with sandbox("backend_rag_v2") as app:
+            for original, later in group:
+                for event in events:
+                    outcome = later if event == "supported" else None
+                    await app.fetchval(RECORD, original, outcome, event, "filing_channel")
+
+    # Mix original and duplicate deliveries across independent connections.
+    for batch in (journeys, list(reversed(journeys))):
+        await asyncio.gather(*(deliver(batch[index::8]) for index in range(8)))
+
+    async with sandbox("nuzantara_readonly") as reader:
+        rows = await reader.fetch(
+            "SELECT traffic_class, event, SUM(count) AS total "
+            "FROM public.visa_referral_metric_buckets GROUP BY traffic_class, event"
+        )
+    assert {(row["traffic_class"], row["event"]): row["total"] for row in rows} == {
+        ("synthetic", event): len(journeys) for event in events
+    }
