@@ -1,4 +1,4 @@
-"""The listener's stop() (Rakyat #1652 follow-up c).
+"""The listener's stop() (Rakyat #1652 follow-up c, and what the reviewers of #1665 left).
 
 stop() closes the connection, lets the notifications asyncpg already queued create their
 handlers, stops accepting, gives the handlers in flight _DRAIN_TIMEOUT_S (cut to what its
@@ -120,8 +120,17 @@ async def test_a_stop_cut_short_by_the_shutdown_budget_finishes_its_cleanup(list
 
 @pytest.mark.asyncio
 async def test_a_stop_cancelled_while_closing_the_connection_still_drains(listener):
+    close_cut: list[bool] = []
+
+    async def blocking_close(*_args, **_kwargs):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            close_cut.append(True)
+            raise
+
     listener._dispatch = AsyncMock(side_effect=_forever)
-    listener._close_conn = AsyncMock(side_effect=_forever)
+    listener._close_conn = AsyncMock(side_effect=blocking_close)
     _deliver(listener, 7)
     await _settle()
     (handler,) = listener._handler_tasks
@@ -132,6 +141,8 @@ async def test_a_stop_cancelled_while_closing_the_connection_still_drains(listen
         pytest.raises(asyncio.TimeoutError),
     ):
         await asyncio.wait_for(listener.stop(), 0.05)
+    listener._close_conn.assert_awaited_once_with(graceful=True)
+    assert close_cut == [True]  # the cancel came inside the close, not before it
     assert handler.cancelled()
     assert log.error.call_args.args[2] == "practice_changed: practice=7"
 
@@ -164,9 +175,15 @@ async def test_a_stop_cut_short_during_the_grace_has_already_named_the_practices
 @pytest.mark.asyncio
 async def test_a_slow_close_shortens_the_drain_and_the_stop_keeps_its_deadline(listener):
     async def slow_close(*_args, **_kwargs):
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.5)
 
-    listener._dispatch = AsyncMock(side_effect=_forever)
+    async def dispatch(_data, _payload):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(10)  # its unwinding takes the whole grace
+
+    listener._dispatch = AsyncMock(side_effect=dispatch)
     listener._close_conn = AsyncMock(side_effect=slow_close)
     _deliver(listener, 7)
     await _settle()
@@ -174,16 +191,50 @@ async def test_a_slow_close_shortens_the_drain_and_the_stop_keeps_its_deadline(l
 
     loop = asyncio.get_running_loop()
     with (
-        patch.object(mod, "_STOP_DEADLINE_S", 0.5),
-        patch.object(mod, "_CANCEL_GRACE_S", 0.1),
+        patch.object(mod, "_STOP_DEADLINE_S", 1.1),
+        patch.object(mod, "_CANCEL_GRACE_S", 0.5),
         patch.object(mod, "logger") as log,
     ):
         started = loop.time()
         await listener.stop()
         elapsed = loop.time() - started
-    assert elapsed < 0.65  # the 3 s drain was cut to what the deadline left
-    assert handler.cancelled()
+    # close 0.5 s, then the 3 s drain cut to 0.1 s so the 0.5 s grace still ends at the 1.1 s
+    # deadline. A drain that keeps no time for the grace, or a deadline taken after the close,
+    # ends stop() 0.5 s late: the bound sits halfway, 0.25 s from each.
+    assert elapsed < 1.35
     assert log.error.call_args.args[2] == "practice_changed: practice=7"
+    handler.cancel()
+    await asyncio.wait({handler}, timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_a_drain_cut_short_names_only_the_changes_still_running(listener):
+    release = asyncio.Event()
+
+    async def dispatch(data, _payload):
+        if data["practice_id"] == 7:
+            await release.wait()
+        else:
+            await asyncio.Event().wait()
+
+    listener._dispatch = AsyncMock(side_effect=dispatch)
+    _deliver(listener, 7)
+    _deliver(listener, 8)
+    await _settle()
+
+    with patch.object(mod, "logger") as log:
+        stopping = asyncio.create_task(listener.stop())
+        await _settle()  # stop() waits in the drain
+        release.set()
+        await _settle()  # practice 7 finishes during it
+        assert [task.get_name() for task in listener._handler_tasks] == [
+            "practice_changed: practice=8"
+        ]
+        stopping.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopping
+    log.error.assert_called_once()
+    assert log.error.call_args.args[1:] == (1, "practice_changed: practice=8")
 
 
 @pytest.mark.asyncio

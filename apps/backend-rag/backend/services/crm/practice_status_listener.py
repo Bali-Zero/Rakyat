@@ -192,6 +192,9 @@ class PracticeStatusListener:
                 pending, timeout=max(0.0, min(float(_DRAIN_TIMEOUT_S), left))
             )
         finally:
+            # A wait cut short leaves the snapshot taken before it: what finished meanwhile is
+            # not named.
+            pending = {task for task in pending if not task.done()}
             if pending:
                 for task in pending:
                     task.cancel()
