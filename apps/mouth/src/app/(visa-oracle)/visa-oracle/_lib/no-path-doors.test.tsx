@@ -147,7 +147,7 @@ describe("no-path doors — the evidence behind every named alternative", () => 
     ).toBe(replay.walk_corpus_fingerprint);
   });
 
-  it("covers the 29 dead ends, 4 held walks and 5 missing-input walks the current census reports", () => {
+  it("covers the 30 dead ends, 4 held walks and 5 missing-input walks the current census reports", () => {
     // D19 (2026-09-16): the corpus regeneration this pin depends on surfaced
     // one walk the previous evidence had omitted —
     // `offshore_business_exploring_sponsor_no_no_route.json`, D12_NOT_CONVERTIBLE —
@@ -236,7 +236,7 @@ describe("no-path doors — the evidence behind every named alternative", () => 
     const states = replay.walks.map((walk) => walk.state);
     expect(
       states.filter((state) => state === "NO_SUPPORTED_PATH"),
-    ).toHaveLength(29);
+    ).toHaveLength(30);
     expect(
       states.filter((state) => state === "HUMAN_REVIEW_REQUIRED"),
     ).toHaveLength(4);
@@ -247,7 +247,20 @@ describe("no-path doors — the evidence behind every named alternative", () => 
       state: "NEEDS_INPUT",
       missing_facts: ["family.sponsor_confirmed"],
     });
-    expect(replay.pack.file).toBe("rulepack-prod-036.signed.json");
+    expect(
+      replay.walks.find(
+        (walk) =>
+          walk.label === "offshore/business/exploring/sponsor_no/no_route",
+      ),
+    ).toMatchObject({
+      state: "NO_SUPPORTED_PATH",
+      no_path_reason_codes: [
+        "C12_GUARANTOR_REQUIRED",
+        "C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE",
+        "D12_NOT_CONVERTIBLE",
+      ],
+    });
+    expect(replay.pack.file).toBe("rulepack-prod-037.signed.json");
   });
 
   for (const walk of replay.walks.filter(

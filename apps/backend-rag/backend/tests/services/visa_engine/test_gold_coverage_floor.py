@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 
-from backend.scripts.visa_engine import gold_coverage_eval
 from backend.scripts.visa_engine import gold_coverage_replay as replay
 from backend.scripts.visa_engine.gold_coverage_eval import _evaluate, _verified_compiled_pack
 from backend.scripts.visa_engine.gold_replay_driver import (
@@ -31,7 +30,6 @@ from backend.services.visa_engine.enums import DecisionState
 from backend.services.visa_engine.fact_registry import DEFAULT_FACT_REGISTRY
 from backend.tests.services.visa_engine.test_evaluator_gold import Persona
 from backend.tests.services.visa_engine.test_interview_walk_census import (
-    _candidate_pack,
     _route_not_assessed_codes,
 )
 
@@ -52,11 +50,6 @@ CORPUS_DIR = Path(__file__).resolve().parent / "gold_coverage" / "personas"
 # instant.
 _, _HIGHEST_SIGNED_PACK = select_highest_repository_pack(PACKS_DIR)
 _AS_OF = _HIGHEST_SIGNED_PACK["protected"]["signed_at"]
-# A staged persona enters the ordinary signed floor as soon as its signed pack is present.
-_CANDIDATE_ONLY_PRODUCT_SEQUENCES = {
-    code: sequence for code, sequence in {"C12": 37}.items()
-    if _HIGHEST_SIGNED_PACK["payload"]["sequence"] < sequence
-}
 
 
 def _run_corpus(capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
@@ -83,9 +76,7 @@ def test_every_corpus_persona_is_supported_for_its_product(
     failed = [
         p
         for p in report.get("personas", [])
-        if not p.get("pass")
-        and p.get("product_code") not in parked
-        and p.get("product_code") not in _CANDIDATE_ONLY_PRODUCT_SEQUENCES
+        if not p.get("pass") and p.get("product_code") not in parked
     ]
     assert not failed, "gold-coverage floor broken: " + "; ".join(
         f"{p.get('file')} ({p.get('product_code')}): state={p.get('actual', {}).get('state')} "
@@ -100,34 +91,20 @@ def test_every_corpus_persona_is_supported_for_its_product(
             assert not p.get("pass"), p.get("file")
 
 
-@pytest.mark.parametrize("code, sequence", sorted(_CANDIDATE_ONLY_PRODUCT_SEQUENCES.items()))
-def test_candidate_only_persona_is_exactly_supported_by_its_named_unsigned_pack(
-    code: str, sequence: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A staged persona is neither excused on the signed pack nor accepted by
-    an arbitrary future candidate: its exact named candidate must support it."""
-    candidate = _candidate_pack()
-    assert candidate is not None and candidate.compiled.sequence == sequence
-    _, signed = _verified_compiled_pack(_parse_utc(_AS_OF))
-    assert code not in {product.product_code for product in signed.products}
-    spec = _persona_spec(code)
-    monkeypatch.setattr(
-        gold_coverage_eval,
-        "_verified_compiled_pack",
-        lambda _: (Path(f"seq{sequence}"), candidate.compiled),
-    )
-    actual = _evaluate(spec["overrides"], spec["label"], as_of=candidate.as_of)["actual"]
-    assert actual["state"] == spec["expected_state"]
-    assert actual["candidates"] == spec["expected_candidates"]
-
-
 def _persona_spec(code: str) -> dict:
     return json.loads((CORPUS_DIR / f"{code}.json").read_text(encoding="utf-8"))
 
 
-def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_36() -> None:
+def test_signed_sponsored_survey_names_c12_before_d12() -> None:
+    spec = _persona_spec("C12")
+    actual = _evaluate(spec["overrides"], spec["label"], as_of=_parse_utc(_AS_OF))["actual"]
+    assert actual["state"] == "SUPPORTED_CANDIDATES"
+    assert actual["candidates"] == ["C12", "D12"]
+
+
+def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_37() -> None:
     """The carve-out set is derived from the pack and pinned: it may not grow silently."""
-    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] == 36
+    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] == 37
     assert set(_route_not_assessed_codes()) == {"E30E", "E30F"}
 
 

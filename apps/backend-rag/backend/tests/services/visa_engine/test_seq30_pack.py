@@ -35,6 +35,7 @@ from backend.services.visa_engine.pricing_adapter import resolve_candidate_prici
 from backend.tests.services.visa_engine import test_interview_walk_census as census
 from backend.tests.services.visa_engine.test_seq28_pack import (
     PROD_TRUST_STORE_JSON,
+    _assert_gold_persona_candidates,
     _Catalog,
     _decide,
     _known,
@@ -530,11 +531,7 @@ class TestGoldPersonasOnTheCandidate:
             persona = _read_json(path)
             actual = _decide(pack, persona["overrides"])
             assert actual["state"] == persona["expected_state"], path.name
-            if path.name == "C12.json":
-                # The same sponsored survey predates the single-entry product on seq-30.
-                assert set(actual["candidates"]) == {"C2", "D12"}
-            else:
-                assert set(persona["expected_candidates"]) <= set(actual["candidates"]), path.name
+            _assert_gold_persona_candidates(pack.compiled.sequence, path.name, persona, actual["candidates"])
             checked += 1
         assert checked == len(list(_PERSONAS.glob("*.json"))) >= 28
 

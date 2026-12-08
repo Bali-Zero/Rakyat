@@ -1,4 +1,4 @@
-"""Seq-37 source parity while its production signature is intentionally absent."""
+"""The distributed sequence 37 envelope binds the reviewed survey policy to signed 36."""
 
 from __future__ import annotations
 
@@ -14,8 +14,6 @@ from backend.services.visa_engine.models import RulePackPayload
 
 
 def test_seq37_source_is_a_deterministic_successor_of_verified_seq36() -> None:
-    """The unsigned candidate has a verified parent; this asserts no signature
-    or digest for seq-37 before the authorized signing step creates one."""
     source = json.loads((PACKS_DIR / "rulepack-prod-037.source.json").read_bytes())
     parent_signed = json.loads((PACKS_DIR / "rulepack-prod-036.signed.json").read_bytes())
     parent = verify_rule_pack(
@@ -31,9 +29,6 @@ def test_seq37_source_is_a_deterministic_successor_of_verified_seq36() -> None:
     assert compile_rule_pack(candidate).ok
 
     signed_path = PACKS_DIR / "rulepack-prod-037.signed.json"
-    if not signed_path.exists():
-        return
-
     signed = json.loads(signed_path.read_bytes())
     observed_at = datetime.fromisoformat(signed["protected"]["signed_at"])
     verified = verify_rule_pack(

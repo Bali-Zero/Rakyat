@@ -1,19 +1,31 @@
 {
   "generator": "apps/mouth/scripts/visa-oracle/replay-no-path-doors.py",
   "pack": {
-    "file": "rulepack-prod-036.signed.json",
-    "sequence": 36,
-    "version": "2026.12.5"
+    "file": "rulepack-prod-037.signed.json",
+    "sequence": 37,
+    "version": "2026.12.8"
   },
-  "as_of": "2026-12-05 09:45:21.463074+00:00",
+  "as_of": "2026-12-08 16:28:10.941647+00:00",
   "age_55_birth_date": "1971-09-01",
-  "walk_corpus_fingerprint": "d2ef97151060f8149480cd3c65e1a6584e5cfbe2e3332deeebfbd089b99eadf7",
+  "walk_corpus_fingerprint": "63c827bd275e613f2202ed1346d94d6d5eafc94ef292f37ec067959a756e8f38",
   "walks": [
     {
       "label": "offshore/business",
       "walk_fixture": "offshore_business.json",
       "state": "NO_SUPPORTED_PATH",
       "no_path_reason_codes": ["BUSINESS_LOCAL_COMPENSATION_NOT_ALLOWED"],
+      "missing_facts": [],
+      "doors": { "TOURISM": ["C1"], "SECOND_HOME": [], "AGE_55": [] }
+    },
+    {
+      "label": "offshore/business/exploring/sponsor_no/no_route",
+      "walk_fixture": "offshore_business_exploring_sponsor_no_no_route.json",
+      "state": "NO_SUPPORTED_PATH",
+      "no_path_reason_codes": [
+        "C12_GUARANTOR_REQUIRED",
+        "C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE",
+        "D12_NOT_CONVERTIBLE"
+      ],
       "missing_facts": [],
       "doors": { "TOURISM": ["C1"], "SECOND_HOME": [], "AGE_55": [] }
     },
