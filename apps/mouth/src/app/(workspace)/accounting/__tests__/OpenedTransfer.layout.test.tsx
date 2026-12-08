@@ -369,9 +369,9 @@ describe("opened transfer payment panel", () => {
 
   it("opens classification for no match and keeps the correct footer actions", () => {
     renderPanel({ situation: "nomatch", candidates: [] });
-    expect(
-      screen.getByText("No open invoice fits this amount."),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("cc-nothing")).toHaveTextContent(
+      "No open invoice of the receiving company fits this amount.",
+    );
     expect(screen.getByText("What is this money?")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Not sure, skip" }),
@@ -650,7 +650,7 @@ describe("a line that says no invoice fits names the company it looked at, and l
     },
   );
 
-  it("with no company known, the line stays as it was", () => {
+  it("on an owned account whose company list has not loaded, the line speaks of the receiving company and keeps the search", () => {
     renderPanel({
       item: inboxItem({ amount_idr: 3_300_000, company_key: "contoh" }),
       candidates: [
@@ -661,9 +661,21 @@ describe("a line that says no invoice fits names the company it looked at, and l
       ],
     });
     expect(screen.getByTestId("cc-no-same-amount").textContent).toBe(
-      "No open invoice fits this amount.",
+      `No open invoice of the receiving company fits this amount. ${every}`,
     );
-    expect(screen.queryByTestId("cc-no-same-search")).toBeNull();
+    fireEvent.click(screen.getByTestId("cc-no-same-search"));
+    expect(searchField()).toHaveFocus();
+  });
+
+  it("a company row without a name reads the same as one not loaded yet", () => {
+    renderPanel({
+      situation: "nomatch",
+      candidates: [],
+      company: { ...ours, company_name: "" },
+    });
+    expect(screen.getByTestId("cc-nothing").textContent).toBe(
+      `No open invoice of the receiving company fits this amount. ${every}`,
+    );
   });
 });
 
@@ -745,6 +757,29 @@ describe("a full list when the light counted no open invoice of the amount", () 
       `${FULL_OF} Search by name for the others.`,
     );
     expect(screen.getByTestId("cc-no-same-search")).toBeInTheDocument();
+  });
+
+  it("(e) an owned account, company list not loaded: the lines speak of the receiving company", () => {
+    const loading = (open: number, withPaid: boolean) =>
+      renderPanel({
+        item: inboxItem({
+          amount_idr: 3_300_000,
+          company_key: "contoh",
+          open_candidates: open,
+          recorded_candidates: withPaid ? 1 : 0,
+        }),
+        candidates: twenty,
+        recorded: withPaid ? paid : [],
+      });
+    const { unmount } = loading(0, true);
+    expect(line().textContent).toBe(
+      `No open invoice of the receiving company has this amount. ${PAID_ONE}`,
+    );
+    unmount();
+    loading(2, false);
+    expect(line().textContent).toBe(
+      "None of the 20 likeliest open invoices of the receiving company has this amount. Search by name for the others.",
+    );
   });
 
   it("(e) no receiver: the same lines without a company", () => {

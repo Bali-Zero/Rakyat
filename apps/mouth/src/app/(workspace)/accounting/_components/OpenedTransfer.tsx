@@ -266,6 +266,9 @@ const SEARCH_LINK =
 const SEARCH_EVERY_COMPANY =
   "Search by name: it also finds the other companies' invoices.";
 
+/** The company that received the transfer, said while the company list has not given its name. */
+const RECEIVING_COMPANY = "the receiving company";
+
 /** A text button whose label wraps on a narrow phone instead of running off the screen. */
 export const MORE_LINK =
   "mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
@@ -782,7 +785,11 @@ export function OpenedTransfer({
     item.company_key !== null &&
     item.company_key !== "other" &&
     !item.company_key.startsWith("account:");
-  const receiver = owned ? company?.company_name || undefined : undefined;
+  // The lists hold that company's invoices alone, so their lines speak of it even before the
+  // company list gives its name (still loading, or failed), and keep the search of every company.
+  const receiver = owned
+    ? company?.company_name || RECEIVING_COMPANY
+    : undefined;
   const metadata = [
     ccDayDate(item.txn_date),
     company?.bank_name,

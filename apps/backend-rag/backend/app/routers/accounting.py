@@ -841,10 +841,10 @@ class ConfirmRequest(BaseModel):
     rptka_imta_idr: int = 0
     margin_idr: int = 0
     movement_date: date | None = None
-    # Historical mode: a paid-in-full confirmation made without the 'payment received' emails: the
-    # accountant answered No to the question every such confirmation asks (an old payment starts
-    # on No, a recent one on Yes). The same rows are written; the practice listener sends no email
-    # to the client or the team for it.
+    # Historical mode: a confirmation made without the 'payment received' emails. The page sends it
+    # on a paid-in-full confirmation whose question the accountant answered No (an old payment
+    # starts on No, a recent one on Yes); the server takes it with any new_status. The same rows
+    # are written; the practice listener sends no email to the client or the team for it.
     historical: bool = False
     other_company: bool = False
 
