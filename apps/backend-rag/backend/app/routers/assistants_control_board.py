@@ -71,6 +71,8 @@ _HUMAN_AUTH_METHODS = frozenset({"jwt_header", "jwt_cookie"})
 _TRUSTED_FLEET_ADMIN_ROLES = frozenset({"admin", "founder", "board", "superadmin", "owner"})
 _SERVICE_IDENTITIES = frozenset({"admin", "admin@internal", "wa-mirror-internal"})
 _STALE_HEARTBEAT_MINUTES = 60
+_STALE_GRACE_SECONDS = 300
+_MAX_STALE_WINDOW_SECONDS = 172_800
 _MAX_META_KEYS = 16
 _MAX_META_BYTES = 512
 _MAX_META_STR_LEN = 80
@@ -421,11 +423,19 @@ def _iso(val: Any) -> str | None:
     return str(val)
 
 
-def _is_stale(ts: Any, now_utc: datetime) -> bool:
+def _is_stale(ts: Any, now_utc: datetime, meta: dict[str, Any] | None = None) -> bool:
     if not isinstance(ts, datetime):
         return True
     ts_utc = ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
-    return (now_utc - ts_utc).total_seconds() > _STALE_HEARTBEAT_MINUTES * 60
+    threshold_s = _STALE_HEARTBEAT_MINUTES * 60
+    if isinstance(meta, dict):
+        cadence = meta.get("cadence_sec")
+        if isinstance(cadence, int) and not isinstance(cadence, bool) and cadence > 0:
+            threshold_s = min(
+                _MAX_STALE_WINDOW_SECONDS,
+                max(_STALE_HEARTBEAT_MINUTES * 60, cadence * 2 + _STALE_GRACE_SECONDS),
+            )
+    return (now_utc - ts_utc).total_seconds() > threshold_s
 
 
 def _serialize_heartbeat(row: Any, now_utc: datetime) -> AssistantHeartbeatOut:
@@ -451,7 +461,7 @@ def _serialize_heartbeat(row: Any, now_utc: datetime) -> AssistantHeartbeatOut:
         actions_count=int(row["actions_count"] or 0),
         queue_depth=int(row["queue_depth"] or 0),
         meta_json=meta,
-        is_stale=_is_stale(row["last_run_at"], now_utc),
+        is_stale=_is_stale(row["last_run_at"], now_utc, meta),
         updated_at=_iso(row["updated_at"]) or "",
     )
 
