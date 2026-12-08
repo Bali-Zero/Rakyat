@@ -106,6 +106,7 @@ LEGACY = (
     "tax_monthly_bundled_200_plus",
 )
 LIVE_COMPANY_ANNUAL = "tax_annual_company"
+NON_TAX_SENTINEL = "company_pt_pma"
 CODES = sorted(
     {card["code"] for name in CARD_FIXTURES for card in _fixture(name)["cards"]}
     | {c["code"] for c in _fixture("company_cards_round3.json")["catalogue"]}
@@ -777,15 +778,21 @@ async def test_rollback_removes_the_45_records_the_answers_and_the_9_questions_a
     db_tx, monkeypatch
 ) -> None:
     await _arm(db_tx, monkeypatch, forward=False)
-    # A has_employees record on a non-tax card (441's) and one on a tax row that is not a payroll
-    # row, written by hand: both stay.
-    await db_tx.execute(
-        f"INSERT INTO {SCHEMA}.service_card_document_conditions (document_id, key, answers) "
-        f"SELECT d.id, 'has_employees', '{{yes}}' FROM {SCHEMA}.service_card_documents d "
-        f"JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id "
-        f"WHERE pt.code = $1 AND d.document_type = 'financial_statement'",
-        LIVE_COMPANY_ANNUAL,
-    )
+    # A has_employees record on a non-tax card and one on a tax row that is not a payroll row,
+    # written by hand: both stay.
+    for code, document_type in (
+        (NON_TAX_SENTINEL, "director_passport"),
+        (LIVE_COMPANY_ANNUAL, "financial_statement"),
+    ):
+        status = await db_tx.execute(
+            f"INSERT INTO {SCHEMA}.service_card_document_conditions (document_id, key, answers) "
+            f"SELECT d.id, 'has_employees', '{{yes}}' FROM {SCHEMA}.service_card_documents d "
+            f"JOIN {SCHEMA}.practice_types pt ON pt.id = d.practice_type_id "
+            f"WHERE pt.code = $1 AND d.document_type = $2",
+            code,
+            document_type,
+        )
+        assert status == "INSERT 0 1", (code, document_type, status)
     before = await _snapshot(db_tx)
     await db_tx.execute(_half(M466, 0))
     practice = await _seeded(db_tx, BUNDLED_FIRST)
@@ -811,7 +818,10 @@ async def test_rollback_removes_the_45_records_the_answers_and_the_9_questions_a
     ]
     assert {p: await _slots(db_tx, p) for p in slots} == slots  # a slot already put stays
     assert await _records(db_tx) == _with_pre_existing(
-        {(LIVE_COMPANY_ANNUAL, "financial_statement"): {"has_employees": ["yes"]}}
+        {
+            (NON_TAX_SENTINEL, "director_passport"): {"has_employees": ["yes"]},
+            (LIVE_COMPANY_ANNUAL, "financial_statement"): {"has_employees": ["yes"]},
+        }
     )
     assert after["conditions"] == before["conditions"]  # 413, 441, 465 and the hand-written one
     assert after["other"]["situation_questions"] == before["other"]["situation_questions"]
