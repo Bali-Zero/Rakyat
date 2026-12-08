@@ -19,14 +19,16 @@ Builder Contract §4:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Literal
 
 import asyncpg
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
@@ -55,6 +57,28 @@ SecurityBoundary = Literal[
 ]
 HeartbeatStatus = Literal["healthy", "idle", "acted", "degraded", "blocked", "offline"]
 FinanceDirectionFilter = Literal["all", "credit", "debit"]
+DuxCardTier = Literal["critical", "discretionary", "advisory"]
+DuxTargetBoundary = Literal[
+    "narsil:eng",
+    "naga:ops",
+    "vulcano:sre",
+    "athena:team",
+    "hermes:growth",
+    "finance:ops",
+    "all",
+]
+DuxFeedbackValue = Literal["useful", "noise"]
+DuxFeedbackFilter = Literal["all", "unrated", "useful", "noise"]
+
+_DUX_CARD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{2,95}$")
+_DUX_HASH_RE = re.compile(r"^[a-f0-9]{64}$")
+_DUX_ISO_TS_SCAN_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?\b"
+)
+_DUX_HASH_TAG_SCAN_RE = re.compile(r"hash=`?[a-f0-9]{6,64}`?")
+_DUX_MIN_SHADOW_DAYS = 7
+_DUX_MIN_RATED_CARDS = 10
+_DUX_USEFUL_THRESHOLD = 0.70
 
 _ASSISTANT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,63}$")
 _HOST_RE = re.compile(r"^[a-zA-Z0-9._:-]{1,64}$")
@@ -931,6 +955,617 @@ async def get_finance_readonly_queue(
             unpaid_practices=unpaid_practices,
             unmatched_transactions=unmatched_txns,
         )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise handle_database_error(exc) from exc
+
+
+# ---------------------------------------------------------------------------
+# Dux Shadow Meta-Orchestrator Command Deck (Fase 2)
+# ---------------------------------------------------------------------------
+
+
+def _reject_dux_pii_or_secret(value: str, *, field_name: str) -> str:
+    """Apply PII/secret guard after masking benign ISO timestamps and card hashes."""
+    scan_copy = _DUX_ISO_TS_SCAN_RE.sub("<ts>", value)
+    scan_copy = _DUX_HASH_TAG_SCAN_RE.sub("hash=<id>", scan_copy)
+    _reject_pii_or_secret(scan_copy, field_name=field_name)
+    return value
+
+
+def _compute_dux_payload_hash(
+    *,
+    signal_key: str,
+    tier: str,
+    target_boundary: str,
+    title: str,
+    recommended_action: str,
+    evidence_keys: list[str],
+    tainted: bool,
+) -> str:
+    canonical = {
+        "signal_key": str(signal_key),
+        "tier": str(tier),
+        "target_boundary": str(target_boundary),
+        "title": str(title),
+        "recommended_action": str(recommended_action),
+        "evidence_keys": sorted(str(x) for x in evidence_keys),
+        "tainted": bool(tainted),
+    }
+    blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _parse_iso_day(value: str, *, field_name: str) -> date:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be an ISO YYYY-MM-DD date string")
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be YYYY-MM-DD") from exc
+
+
+def _parse_iso_timestamp(value: str, *, field_name: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be an ISO timestamp string")
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be an ISO-8601 timestamp") from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+class DuxDecisionCardSyncIn(BaseModel):
+    card_id: str
+    utc_day: str
+    created_at: str
+    signal_key: str
+    tier: DuxCardTier
+    target_boundary: DuxTargetBoundary
+    title: str
+    recommended_action: str
+    reason: str
+    evidence_keys: list[str] = Field(default_factory=list, max_length=16)
+    tainted: bool = False
+    payload_hash: str
+    brain_family: str
+    shadow_only: Literal[True] = True
+    touched_by_general: Literal[False] = False
+    write_calls: Literal[0] = 0
+
+    @field_validator("card_id")
+    @classmethod
+    def _validate_card_id(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="card_id", max_len=95)
+        if not _DUX_CARD_ID_RE.fullmatch(cleaned):
+            raise ValueError("card_id must match ^[a-z0-9][a-z0-9._:-]{2,95}$")
+        return cleaned
+
+    @field_validator("utc_day")
+    @classmethod
+    def _validate_utc_day(cls, value: str) -> str:
+        return _parse_iso_day(value, field_name="utc_day").isoformat()
+
+    @field_validator("created_at")
+    @classmethod
+    def _validate_created_at(cls, value: str) -> str:
+        return _parse_iso_timestamp(value, field_name="created_at").isoformat()
+
+    @field_validator("signal_key")
+    @classmethod
+    def _validate_signal_key(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="signal_key", max_len=80)
+        return _reject_dux_pii_or_secret(cleaned, field_name="signal_key")
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="title", max_len=160)
+        return _reject_dux_pii_or_secret(cleaned, field_name="title")
+
+    @field_validator("recommended_action")
+    @classmethod
+    def _validate_recommended_action(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="recommended_action", max_len=240)
+        return _reject_dux_pii_or_secret(cleaned, field_name="recommended_action")
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="reason", max_len=280)
+        return _reject_dux_pii_or_secret(cleaned, field_name="reason")
+
+    @field_validator("brain_family")
+    @classmethod
+    def _validate_brain_family(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="brain_family", max_len=64)
+        return _reject_dux_pii_or_secret(cleaned, field_name="brain_family")
+
+    @field_validator("evidence_keys")
+    @classmethod
+    def _validate_evidence_keys(cls, values: list[str]) -> list[str]:
+        out: list[str] = []
+        for idx, item in enumerate(values):
+            cleaned = _clean_single_line(item, field_name=f"evidence_keys[{idx}]", max_len=120)
+            out.append(_reject_dux_pii_or_secret(cleaned, field_name=f"evidence_keys[{idx}]"))
+        return out
+
+    @field_validator("payload_hash")
+    @classmethod
+    def _validate_payload_hash(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="payload_hash", max_len=64).lower()
+        if not _DUX_HASH_RE.fullmatch(cleaned):
+            raise ValueError("payload_hash must be a 64-char lowercase hex SHA-256")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _verify_immutable_payload_hash(self) -> DuxDecisionCardSyncIn:
+        expected = _compute_dux_payload_hash(
+            signal_key=self.signal_key,
+            tier=self.tier,
+            target_boundary=self.target_boundary,
+            title=self.title,
+            recommended_action=self.recommended_action,
+            evidence_keys=self.evidence_keys,
+            tainted=self.tainted,
+        )
+        if self.payload_hash != expected:
+            raise ValueError("payload_hash does not match canonical card fields")
+        return self
+
+
+class DuxDailyBriefSyncIn(BaseModel):
+    wita_day: str
+    generated_at: str
+    brain_family: str
+    status: HeartbeatStatus = "idle"
+    pro_ok: bool | None = None
+    pro_disk_free_gib: float | None = None
+    pro_load_1m: float | None = None
+    summary_markdown: str
+    write_calls: Literal[0] = 0
+
+    @field_validator("wita_day")
+    @classmethod
+    def _validate_wita_day(cls, value: str) -> str:
+        return _parse_iso_day(value, field_name="wita_day").isoformat()
+
+    @field_validator("generated_at")
+    @classmethod
+    def _validate_generated_at(cls, value: str) -> str:
+        return _parse_iso_timestamp(value, field_name="generated_at").isoformat()
+
+    @field_validator("brain_family")
+    @classmethod
+    def _validate_brief_brain(cls, value: str) -> str:
+        cleaned = _clean_single_line(value, field_name="brain_family", max_len=64)
+        return _reject_dux_pii_or_secret(cleaned, field_name="brain_family")
+
+    @field_validator("pro_disk_free_gib", "pro_load_1m")
+    @classmethod
+    def _validate_nonneg_float(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("numeric Pro telemetry must be finite and >= 0")
+        return float(value)
+
+    @field_validator("summary_markdown")
+    @classmethod
+    def _validate_summary_markdown(cls, value: str) -> str:
+        if not isinstance(value, str) or "\x00" in value:
+            raise ValueError("summary_markdown must be a UTF-8 string without NUL bytes")
+        cleaned = value.strip()
+        if not cleaned or len(cleaned) > 6000:
+            raise ValueError("summary_markdown must be 1..6000 characters")
+        return _reject_dux_pii_or_secret(cleaned, field_name="summary_markdown")
+
+
+class DuxSyncIn(BaseModel):
+    cards: list[DuxDecisionCardSyncIn] = Field(default_factory=list, max_length=50)
+    daily_brief: DuxDailyBriefSyncIn | None = None
+
+
+class DuxSyncOut(BaseModel):
+    cards_synced: int
+    brief_synced: bool
+    ratings: dict[str, DuxFeedbackValue] = Field(default_factory=dict)
+
+
+class DuxCardFeedbackIn(BaseModel):
+    feedback: DuxFeedbackValue | None = None
+    note: str | None = None
+
+    @field_validator("note")
+    @classmethod
+    def _validate_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if any(ch in _FORBIDDEN_LINE_SEPS for ch in cleaned):
+            raise ValueError("note must be a single line without control characters")
+        if len(cleaned) > 240:
+            raise ValueError("note exceeds max length 240")
+        return _reject_dux_pii_or_secret(cleaned, field_name="note")
+
+
+class DuxDecisionCardOut(BaseModel):
+    card_id: str
+    utc_day: str
+    created_at: str
+    signal_key: str
+    tier: DuxCardTier
+    target_boundary: DuxTargetBoundary
+    title: str
+    recommended_action: str
+    reason: str
+    evidence_keys: list[str]
+    tainted: bool
+    payload_hash: str
+    brain_family: str
+    shadow_only: bool
+    touched_by_general: bool
+    write_calls: int
+    owner_feedback: DuxFeedbackValue | None = None
+    owner_feedback_note: str | None = None
+    rated_by: str | None = None
+    rated_at: str | None = None
+    updated_at: str
+
+
+class DuxDailyBriefOut(BaseModel):
+    wita_day: str
+    generated_at: str
+    brain_family: str
+    status: str
+    pro_ok: bool | None = None
+    pro_disk_free_gib: float | None = None
+    pro_load_1m: float | None = None
+    summary_markdown: str
+    write_calls: int
+    updated_at: str
+
+
+class DuxScorecardOut(BaseModel):
+    total_cards: int
+    rated_cards: int
+    useful_cards: int
+    noise_cards: int
+    unrated_cards: int
+    useful_ratio: float
+    threshold: float = _DUX_USEFUL_THRESHOLD
+    observed_days: int
+    min_days: int = _DUX_MIN_SHADOW_DAYS
+    min_rated_cards: int = _DUX_MIN_RATED_CARDS
+    threshold_met: bool
+
+
+class DuxCommandDeckOut(BaseModel):
+    generated_at: str
+    latest_brief: DuxDailyBriefOut | None = None
+    cards: list[DuxDecisionCardOut]
+    scorecard: DuxScorecardOut
+    legge5_notice: str
+
+
+def _serialize_dux_card(row: Any) -> DuxDecisionCardOut:
+    raw_ev = row["evidence_keys"]
+    if isinstance(raw_ev, str):
+        try:
+            parsed_ev = json.loads(raw_ev)
+        except json.JSONDecodeError:
+            parsed_ev = []
+    elif isinstance(raw_ev, list):
+        parsed_ev = raw_ev
+    else:
+        parsed_ev = []
+    utc_day_raw = row["utc_day"]
+    utc_day_str = utc_day_raw.isoformat() if hasattr(utc_day_raw, "isoformat") else str(utc_day_raw)
+    return DuxDecisionCardOut(
+        card_id=str(row["card_id"]),
+        utc_day=utc_day_str,
+        created_at=_iso(row["created_at"]) or "",
+        signal_key=str(row["signal_key"]),
+        tier=row["tier"],
+        target_boundary=row["target_boundary"],
+        title=str(row["title"]),
+        recommended_action=str(row["recommended_action"]),
+        reason=str(row["reason"]),
+        evidence_keys=[str(x) for x in parsed_ev],
+        tainted=bool(row["tainted"]),
+        payload_hash=str(row["payload_hash"]),
+        brain_family=str(row["brain_family"]),
+        shadow_only=bool(row["shadow_only"]),
+        touched_by_general=bool(row["touched_by_general"]),
+        write_calls=int(row["write_calls"] or 0),
+        owner_feedback=row["owner_feedback"],
+        owner_feedback_note=row["owner_feedback_note"],
+        rated_by=row["rated_by"],
+        rated_at=_iso(row["rated_at"]),
+        updated_at=_iso(row["updated_at"]) or "",
+    )
+
+
+def _serialize_dux_brief(row: Any) -> DuxDailyBriefOut:
+    wita_day_raw = row["wita_day"]
+    wita_day_str = wita_day_raw.isoformat() if hasattr(wita_day_raw, "isoformat") else str(wita_day_raw)
+    return DuxDailyBriefOut(
+        wita_day=wita_day_str,
+        generated_at=_iso(row["generated_at"]) or "",
+        brain_family=str(row["brain_family"]),
+        status=str(row["status"]),
+        pro_ok=row["pro_ok"],
+        pro_disk_free_gib=float(row["pro_disk_free_gib"])
+        if row["pro_disk_free_gib"] is not None
+        else None,
+        pro_load_1m=float(row["pro_load_1m"]) if row["pro_load_1m"] is not None else None,
+        summary_markdown=str(row["summary_markdown"]),
+        write_calls=int(row["write_calls"] or 0),
+        updated_at=_iso(row["updated_at"]) or "",
+    )
+
+
+@router.post("/dux/sync", response_model=DuxSyncOut)
+async def sync_dux_command_deck(
+    payload: DuxSyncIn = Body(...),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> DuxSyncOut:
+    """Sync read-only Mini Dux cards and daily brief to Rakyat DB while preserving admin ratings."""
+    _require_control_board_admin(current_user)
+    try:
+        async with db_pool.acquire() as conn:
+            for card in payload.cards:
+                await conn.execute(
+                    """
+                    INSERT INTO dux_decision_cards (
+                        card_id, utc_day, created_at, signal_key, tier, target_boundary,
+                        title, recommended_action, reason, evidence_keys, tainted,
+                        payload_hash, brain_family, shadow_only, touched_by_general,
+                        write_calls, updated_at
+                    )
+                    VALUES (
+                        $1, $2, $3, $4, $5, $6,
+                        $7, $8, $9, $10::jsonb, $11,
+                        $12, $13, TRUE, FALSE, 0, NOW()
+                    )
+                    ON CONFLICT (card_id) DO UPDATE SET
+                        utc_day = EXCLUDED.utc_day,
+                        created_at = EXCLUDED.created_at,
+                        signal_key = EXCLUDED.signal_key,
+                        tier = EXCLUDED.tier,
+                        target_boundary = EXCLUDED.target_boundary,
+                        title = EXCLUDED.title,
+                        recommended_action = EXCLUDED.recommended_action,
+                        reason = EXCLUDED.reason,
+                        evidence_keys = EXCLUDED.evidence_keys,
+                        tainted = EXCLUDED.tainted,
+                        payload_hash = EXCLUDED.payload_hash,
+                        brain_family = EXCLUDED.brain_family,
+                        updated_at = NOW()
+                    """,
+                    card.card_id,
+                    date.fromisoformat(card.utc_day),
+                    _parse_iso_timestamp(card.created_at, field_name="created_at"),
+                    card.signal_key,
+                    card.tier,
+                    card.target_boundary,
+                    card.title,
+                    card.recommended_action,
+                    card.reason,
+                    json.dumps(card.evidence_keys, ensure_ascii=True),
+                    bool(card.tainted),
+                    card.payload_hash,
+                    card.brain_family,
+                )
+
+            brief_synced = False
+            if payload.daily_brief is not None:
+                brief = payload.daily_brief
+                await conn.execute(
+                    """
+                    INSERT INTO dux_daily_briefs (
+                        wita_day, generated_at, brain_family, status,
+                        pro_ok, pro_disk_free_gib, pro_load_1m,
+                        summary_markdown, write_calls, updated_at
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, NOW())
+                    ON CONFLICT (wita_day) DO UPDATE SET
+                        generated_at = EXCLUDED.generated_at,
+                        brain_family = EXCLUDED.brain_family,
+                        status = EXCLUDED.status,
+                        pro_ok = EXCLUDED.pro_ok,
+                        pro_disk_free_gib = EXCLUDED.pro_disk_free_gib,
+                        pro_load_1m = EXCLUDED.pro_load_1m,
+                        summary_markdown = EXCLUDED.summary_markdown,
+                        updated_at = NOW()
+                    """,
+                    date.fromisoformat(brief.wita_day),
+                    _parse_iso_timestamp(brief.generated_at, field_name="generated_at"),
+                    brief.brain_family,
+                    brief.status,
+                    brief.pro_ok,
+                    brief.pro_disk_free_gib,
+                    brief.pro_load_1m,
+                    brief.summary_markdown,
+                )
+                brief_synced = True
+
+            rating_rows = await conn.fetch(
+                """
+                SELECT card_id, owner_feedback
+                FROM dux_decision_cards
+                WHERE owner_feedback IN ('useful', 'noise')
+                ORDER BY updated_at DESC
+                """
+            )
+            ratings: dict[str, DuxFeedbackValue] = {
+                str(r["card_id"]): r["owner_feedback"]
+                for r in rating_rows
+                if r["owner_feedback"] in ("useful", "noise")
+            }
+
+        return DuxSyncOut(
+            cards_synced=len(payload.cards),
+            brief_synced=brief_synced,
+            ratings=ratings,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise handle_database_error(exc) from exc
+
+
+@router.get("/dux/deck", response_model=DuxCommandDeckOut)
+async def get_dux_command_deck(
+    feedback: DuxFeedbackFilter = Query(default="all"),
+    limit: int = Query(default=50, ge=1, le=100),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> DuxCommandDeckOut:
+    """CRM-admin read-only view of Dux Decision Cards, 7-day Risk Brief, and 70% scorecard."""
+    _require_control_board_admin(current_user)
+    now_utc = datetime.now(tz=timezone.utc)
+    try:
+        async with db_pool.acquire() as conn:
+            brief_row = await conn.fetchrow(
+                """
+                SELECT *
+                FROM dux_daily_briefs
+                ORDER BY wita_day DESC
+                LIMIT 1
+                """
+            )
+            agg_row = await conn.fetchrow(
+                """
+                SELECT
+                    COUNT(*) AS total_cards,
+                    COUNT(*) FILTER (WHERE owner_feedback = 'useful') AS useful_cards,
+                    COUNT(*) FILTER (WHERE owner_feedback = 'noise') AS noise_cards,
+                    COUNT(DISTINCT utc_day) AS observed_days
+                FROM dux_decision_cards
+                """
+            )
+            if feedback == "all":
+                card_rows = await conn.fetch(
+                    """
+                    SELECT *
+                    FROM dux_decision_cards
+                    ORDER BY created_at DESC, card_id ASC
+                    LIMIT $1
+                    """,
+                    limit,
+                )
+            elif feedback == "unrated":
+                card_rows = await conn.fetch(
+                    """
+                    SELECT *
+                    FROM dux_decision_cards
+                    WHERE owner_feedback IS NULL
+                    ORDER BY created_at DESC, card_id ASC
+                    LIMIT $1
+                    """,
+                    limit,
+                )
+            else:
+                card_rows = await conn.fetch(
+                    """
+                    SELECT *
+                    FROM dux_decision_cards
+                    WHERE owner_feedback = $1
+                    ORDER BY created_at DESC, card_id ASC
+                    LIMIT $2
+                    """,
+                    feedback,
+                    limit,
+                )
+
+        total_cards = int((agg_row or {}).get("total_cards") or 0)
+        useful_cards = int((agg_row or {}).get("useful_cards") or 0)
+        noise_cards = int((agg_row or {}).get("noise_cards") or 0)
+        rated_cards = useful_cards + noise_cards
+        unrated_cards = max(0, total_cards - rated_cards)
+        observed_days = int((agg_row or {}).get("observed_days") or 0)
+        useful_ratio = round(useful_cards / rated_cards, 4) if rated_cards > 0 else 0.0
+        threshold_met = (
+            observed_days >= _DUX_MIN_SHADOW_DAYS
+            and rated_cards >= _DUX_MIN_RATED_CARDS
+            and useful_ratio >= _DUX_USEFUL_THRESHOLD
+        )
+
+        return DuxCommandDeckOut(
+            generated_at=now_utc.isoformat(),
+            latest_brief=_serialize_dux_brief(brief_row) if brief_row is not None else None,
+            cards=[_serialize_dux_card(r) for r in card_rows],
+            scorecard=DuxScorecardOut(
+                total_cards=total_cards,
+                rated_cards=rated_cards,
+                useful_cards=useful_cards,
+                noise_cards=noise_cards,
+                unrated_cards=unrated_cards,
+                useful_ratio=useful_ratio,
+                threshold=_DUX_USEFUL_THRESHOLD,
+                observed_days=observed_days,
+                min_days=_DUX_MIN_SHADOW_DAYS,
+                min_rated_cards=_DUX_MIN_RATED_CARDS,
+                threshold_met=threshold_met,
+            ),
+            legge5_notice=(
+                "Dux v1 Shadow Advisor (Legge 5): cards are strictly advisory (write_calls=0, "
+                "touched_by_general=false). Human admin feedback (useful/noise) calibrates the "
+                "70% readiness gate before any operational authority is granted."
+            ),
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise handle_database_error(exc) from exc
+
+
+@router.post("/dux/cards/{card_id}/feedback", response_model=DuxDecisionCardOut)
+async def rate_dux_decision_card(
+    card_id: str,
+    payload: DuxCardFeedbackIn = Body(...),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> DuxDecisionCardOut:
+    """Record CRM-admin useful/noise rating on one Dux Shadow Decision Card."""
+    _require_control_board_admin(current_user)
+    cleaned_id = card_id.strip()
+    if not _DUX_CARD_ID_RE.fullmatch(cleaned_id):
+        raise HTTPException(status_code=422, detail="Invalid Dux card_id format.")
+
+    rated_by = (
+        str(current_user.get("email") or current_user.get("user_id") or "admin").strip()
+        if payload.feedback is not None
+        else None
+    )
+    try:
+        async with db_pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE dux_decision_cards
+                SET owner_feedback = $2,
+                    owner_feedback_note = $3,
+                    rated_by = $4,
+                    rated_at = CASE WHEN $2::text IS NOT NULL THEN NOW() ELSE NULL END,
+                    updated_at = NOW()
+                WHERE card_id = $1
+                RETURNING *
+                """,
+                cleaned_id,
+                payload.feedback,
+                payload.note,
+                rated_by,
+            )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Dux decision card not found.")
+        return _serialize_dux_card(row)
     except HTTPException:
         raise
     except Exception as exc:
