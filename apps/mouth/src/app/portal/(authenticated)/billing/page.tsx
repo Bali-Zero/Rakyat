@@ -218,6 +218,8 @@ export default function BillingPage() {
             icon={Receipt}
             title="No invoices yet"
             description="Invoices will appear here when your services are billed."
+            cta={{ label: "See your process", href: "/portal/process" }}
+            askTeam
           />
         ) : (
           invoices.map((invoice) => (
