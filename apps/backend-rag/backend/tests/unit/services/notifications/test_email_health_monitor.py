@@ -119,11 +119,7 @@ def _claim_row(row_id: int) -> dict:
 
 
 def _released_ids(fake_pool) -> list[list[int]]:
-    return [
-        c.args[1]
-        for c in fake_pool._conn.execute.call_args_list
-        if "SET status = 'failed'" in c.args[0] and "retry_scheduled" in c.args[0]
-    ]
+    return [c.args[1] for c in fake_pool._conn.execute.call_args_list if "id = ANY($1" in c.args[0]]
 
 
 @pytest.mark.asyncio
@@ -152,7 +148,7 @@ async def test_a_clean_pass_releases_nothing(monitor, fake_pool):
 @pytest.mark.asyncio
 async def test_a_failed_release_does_not_mask_the_exception_that_ended_the_pass(monitor, fake_pool):
     fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
-    fake_pool._conn.execute.side_effect = [None, RuntimeError("release failed")]
+    fake_pool._conn.execute.side_effect = [None, None, RuntimeError("release failed")]
     monitor._retry_single = AsyncMock(side_effect=RuntimeError("original"))
 
     with pytest.raises(RuntimeError, match="original"):
@@ -651,3 +647,27 @@ async def test_daily_report_empty_window_still_marks_state(monitor, fake_pool):
         if "INSERT INTO system_settings" in str(call)
     ]
     assert upsert_calls
+
+
+@pytest.mark.asyncio
+async def test_a_pass_expires_too_old_retries_first_and_the_claim_query_is_age_guarded(
+    monitor, fake_pool
+):
+    from backend.services.notifications.email_health_monitor import (
+        EXPIRED_CLAIM_REASON,
+        RETRY_MAX_AGE,
+    )
+
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    before = datetime.now(tz=timezone.utc)
+    await monitor.check_and_retry_failed_emails()
+
+    expire = fake_pool._conn.execute.call_args_list[0]
+    assert "retry_after = NULL" in expire.args[0] and "created_at < $1" in expire.args[0]
+    assert before - RETRY_MAX_AGE <= expire.args[1] <= datetime.now(tz=timezone.utc)
+    assert expire.args[2] == EXPIRED_CLAIM_REASON
+    assert EXPIRED_CLAIM_REASON.startswith("stale_sending:")
+    claim = fake_pool._conn.fetch.call_args_list[1]
+    assert "created_at >= $2" in claim.args[0]
+    assert before - RETRY_MAX_AGE <= claim.args[2] <= datetime.now(tz=timezone.utc)

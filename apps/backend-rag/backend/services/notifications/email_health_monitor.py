@@ -67,6 +67,14 @@ MAX_ATTEMPTS = 3
 # lasts 25 min at worst; the cron runs every 30 min). A claim still 'retry_scheduled' an hour after
 # it was stamped belongs to a pass that died (exception, restart, deploy): the sweep gives it back.
 CLAIM_STALE_THRESHOLD = timedelta(hours=1)
+# A retry is only worth sending soon after the failure: the backoff schedule puts the last retry
+# about 5 h after the first attempt (1 h, then 4 h), so nothing legitimate is older than that.
+# No existing code bounds a retry's age, so this names the limit: 24 h, which also covers a cron
+# outage. A row created before it is never re-sent (a mail months late is worse than none): it is
+# closed 'failed' with no retry_after and a 'stale_sending:' reason, which escalate_unrecoverable
+# pages and the dashboard shows, and which the told predicate keeps reading as "may have gone out".
+RETRY_MAX_AGE = timedelta(hours=24)
+EXPIRED_CLAIM_REASON = "stale_sending: orphaned_claim_too_old"
 _DAILY_REPORT_STATE_KEY = "email_health_monitor_last_report_utc"
 
 
@@ -89,6 +97,7 @@ class EmailHealthMonitor:
         """
         stats = {"considered": 0, "retried": 0, "succeeded": 0, "failed_again": 0}
 
+        await self._expire_too_old_retries()
         await self._sweep_orphaned_claims()
 
         # Never claim a type that must not be re-sent: its retry_after is NULL by construction,
@@ -106,12 +115,14 @@ class EmailHealthMonitor:
                    AND retry_after IS NOT NULL
                    AND retry_after <= NOW()
                    AND attempt_number < $1
-                   AND email_type <> ALL($2::text[])
+                   AND created_at >= $2
+                   AND email_type <> ALL($3::text[])
                  ORDER BY retry_after ASC
                  LIMIT 50
                  FOR UPDATE SKIP LOCKED
                 """,
                 MAX_ATTEMPTS,
+                datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
                 list(NON_RESURRECTABLE_EMAIL_TYPES),
             )
 
@@ -158,15 +169,47 @@ class EmailHealthMonitor:
                 await conn.execute(
                     """
                     UPDATE email_send_log
-                       SET status = 'failed', retry_after = COALESCE(retry_after, NOW())
+                       SET status = 'failed',
+                           retry_after = CASE WHEN created_at < $2 THEN NULL
+                                              ELSE COALESCE(retry_after, NOW()) END,
+                           error_message = CASE WHEN created_at < $2
+                                                THEN $3 ELSE error_message END
                      WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
                     """,
                     ids,
+                    datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                    EXPIRED_CLAIM_REASON,
                 )
             logger.warning("EmailHealthMonitor: released %d unprocessed retry claims", len(ids))
         except Exception:
             # Never mask the exception that ended the pass; the next pass's sweep covers these.
             logger.error("EmailHealthMonitor: could not release retry claims", exc_info=True)
+
+    async def _expire_too_old_retries(self) -> None:
+        """Close, never retry, a failed or claimed row created before RETRY_MAX_AGE.
+
+        Old orphans (a claim left by a dead pass months ago) and old failed rows with a stale
+        retry_after would otherwise be re-sent, however late. They become 'failed' with no
+        retry_after and a 'stale_sending:' reason (kept when the row already has it), so the
+        escalator pages them. Every email type, resurrectable or not: none may go out now.
+        """
+        async with self.db_pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE email_send_log
+                   SET status = 'failed',
+                       retry_after = NULL,
+                       error_message = CASE
+                           WHEN starts_with(error_message, 'stale_sending:') THEN error_message
+                           ELSE $2
+                       END
+                 WHERE status IN ('failed', 'retry_scheduled')
+                   AND retry_after IS NOT NULL
+                   AND created_at < $1
+                """,
+                datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                EXPIRED_CLAIM_REASON,
+            )
 
     async def _sweep_orphaned_claims(self) -> int:
         """Return to 'failed' every retry claim older than one pass: its pass died mid-way."""

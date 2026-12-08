@@ -642,3 +642,107 @@ async def test_a_pass_sweeps_a_claim_orphaned_by_a_restart_and_retries_it() -> N
         assert stats["considered"] == 1 and stats["succeeded"] == 1
         assert client.post.await_count == 1
         assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
+
+
+async def _old_row(db: _Db, pid: int, kind: str, status: str, error: str, age_sql: str) -> None:
+    await db.conn.execute(
+        "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+        f" retry_after, created_at) VALUES ($1, $2, 'someone@example.test', $3, $4,"
+        f" now() - interval '1 second', {age_sql})",
+        kind,
+        pid,
+        status,
+        error,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [
+        ("payment_team", "retry_scheduled"),
+        ("welcome", "retry_scheduled"),
+        ("payment_team", "failed"),
+    ],
+)
+async def test_a_months_old_orphan_is_never_resent_and_is_escalated(kind, status) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _old_row(
+            db,
+            pid,
+            kind,
+            status,
+            "stale_sending: worker_crash_or_timeout",
+            "now() - interval '7 months'",
+        )
+        monitor = health.EmailHealthMonitor(db.pool)
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            stats = await monitor.check_and_retry_failed_emails()
+            assert stats["considered"] == 0
+            # a second pass does not find it either
+            assert (await monitor.check_and_retry_failed_emails())["considered"] == 0
+        assert client.post.await_count == 0
+        row = await db.conn.fetchrow(
+            "SELECT status, retry_after, error_message FROM email_send_log"
+        )
+        assert (row["status"], row["retry_after"]) == ("failed", None)
+        assert row["error_message"].startswith("stale_sending:")
+        with patch.object(health, "_post_telegram", return_value=True):
+            assert (await monitor.escalate_unrecoverable())["escalated"] == 1
+        assert [s for s, _ in await _claim_state(db, pid)] == ["escalated"]
+
+
+@pytest.mark.asyncio
+async def test_an_old_orphan_with_another_reason_is_closed_with_the_stale_prefix() -> None:
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _old_row(
+            db,
+            pid,
+            "payment_team",
+            "retry_scheduled",
+            "provider down",
+            "now() - interval '7 months'",
+        )
+        await health.EmailHealthMonitor(db.pool)._expire_too_old_retries()
+        row = await db.conn.fetchrow(
+            "SELECT status, retry_after, error_message FROM email_send_log"
+        )
+        assert (row["status"], row["retry_after"]) == ("failed", None)
+        assert row["error_message"] == health.EXPIRED_CLAIM_REASON
+        # told stays as the predicate defines: a stale_sending: failed row may have gone out
+        assert await _asks(db, pid, iid, txid) is False
+
+
+@pytest.mark.asyncio
+async def test_a_recent_orphan_is_still_swept_and_retried() -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _old_row(
+            db,
+            pid,
+            "payment_team",
+            "retry_scheduled",
+            "provider down",
+            "now() - interval '3 hours'",
+        )
+        await db.conn.execute("UPDATE email_send_log SET retry_after = now() - interval '2 hours'")
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            stats = await health.EmailHealthMonitor(db.pool).check_and_retry_failed_emails()
+        assert stats["considered"] == 1 and stats["succeeded"] == 1
+        assert client.post.await_count == 1
