@@ -3887,7 +3887,7 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       ).toBe(COUNT_LINE("4"));
       fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
       expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
-        "Only the 20 likeliest are listed.",
+        "Only the 20 likeliest are listed; every one with this amount is among them.",
       );
     });
 
@@ -3906,7 +3906,22 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
         within(opened()).getByTestId("cc-no-same-amount").textContent,
       ).toBe(COUNT_LINE("23"));
       expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
-        "Only the 20 likeliest are listed.",
+        "Only the 20 likeliest are listed; 3 more with this amount are not.",
+      );
+    });
+
+    it("recorded_same_amount one above the listed rows: 'one more', not a number", async () => {
+      await mountPaid([less(1)], same(20), true, 21);
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed; one more with this amount is not.",
+      );
+    });
+
+    it("recorded_same_amount below the listed rows: every one is listed", async () => {
+      await mountPaid([less(1)], [...same(3), ...other(17)], true, 0);
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed; every one with this amount is among them.",
       );
     });
 

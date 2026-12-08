@@ -425,9 +425,19 @@ function TableGroups({
   // One cut note, right after the last paid list shown: under the first list of a paid-first
   // panel unless the rest block is open below it (the note then ends that block), and inside
   // the paid block otherwise. Same element and test id wherever it stands, never twice.
+  // The words depend on the server's count over the whole ranking: with it the note says
+  // whether every invoice of the amount is listed, without it (older backend) it stays plain.
+  const paidMissing = paidCounted ? paidSame - paidOfAmount.length : 0;
+  const paidNoteWords = !paidCounted
+    ? "Only the 20 likeliest are listed."
+    : paidMissing <= 0
+      ? "Only the 20 likeliest are listed; every one with this amount is among them."
+      : paidMissing === 1
+        ? "Only the 20 likeliest are listed; one more with this amount is not."
+        : `Only the 20 likeliest are listed; ${paidMissing} more with this amount are not.`;
   const paidNote = (
     <p data-testid="cc-cut-paid" className={CUT_NOTE}>
-      Only the 20 likeliest are listed.
+      {paidNoteWords}
     </p>
   );
   const restShown = paidRest.length > 0 && showPaid;
