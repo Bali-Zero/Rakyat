@@ -333,6 +333,15 @@ const nextConfig: NextConfig = {
         destination: primeZones.path,
         permanent: false,
       },
+      // Late-arrival reminder emails link to /hr/late-reply/<id>?token=…
+      // (attendance_monitor.HR_REPLY_BASE_URL), but the form is served by the
+      // backend under /api/hr. Emails already in inboxes keep that link, so the
+      // address is redirected here; the query string (token) is carried over.
+      {
+        source: "/hr/late-reply/:id",
+        destination: "/api/hr/late-reply/:id",
+        permanent: true,
+      },
       // Recruitment assessment retired after hire (2026-10-21).
       {
         source: "/interview_natalie",
