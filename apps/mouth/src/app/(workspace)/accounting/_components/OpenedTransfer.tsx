@@ -447,10 +447,12 @@ function TableGroups({
   // Closing the different-amount block of a paid-first panel, "among them" would point at that
   // heading's rows, which hold another amount: say where the rows of the amount stand instead.
   const paidRestNoteWords =
-    paidFirst && paidCounted && paidListed > 0 && paidMissing <= 0
+    paidFirst && paidCounted && paidMissing <= 0
       ? paidListed === 1
         ? "Only the 20 likeliest are listed; the one with this amount is listed above."
-        : `Only the 20 likeliest are listed; all ${paidListed} with this amount are listed above.`
+        : paidListed === 2
+          ? "Only the 20 likeliest are listed; both with this amount are listed above."
+          : `Only the 20 likeliest are listed; all ${paidListed} with this amount are listed above.`
       : paidNoteWords;
   const paidNoteOf = (words: string) => (
     <p data-testid="cc-cut-paid" className={CUT_NOTE}>
