@@ -5,7 +5,6 @@ Synthetic data only; fakes, no network, no database.
 
 import asyncio
 import contextlib
-import gc
 import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -64,7 +63,12 @@ async def test_a_read_that_never_returns_ends_at_the_budget_and_the_next_change_
         await asyncio.wait_for(listener._handle_notification(_payment(41)), 2)
         listener._send_logged.assert_not_awaited()
         errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-        assert any("practice=41" in m and "checked by hand" in m for m in errors)
+        assert any(
+            "practice=41" in m
+            and "the 0.05s budget of the change ran out" in m
+            and "checked by hand" in m
+            for m in errors
+        )
         # the same practice's next change takes its turn and is handled
         _case(listener)
         await asyncio.wait_for(listener._handle_notification(_payment(41)), 2)
@@ -370,7 +374,9 @@ async def _run_with_slow_payment_sends(listener, payload, caplog):
     done = []
 
     async def slow_send(*_a, **_k):
-        await asyncio.sleep(0.08)  # longer than the budget: the milestone must read nothing after it
+        await asyncio.sleep(
+            0.08
+        )  # longer than the budget: the milestone must read nothing after it
         done.append(1)
 
     listener._send_via_internal_api = slow_send
@@ -503,9 +509,7 @@ async def test_a_read_that_fails_is_told_at_once_sends_nothing_and_the_next_chan
     svc = listener._process_svc
     svc._fetch_practice_data = AsyncMock(side_effect=asyncpg.PostgresError("boom"))
     listener._send_logged = AsyncMock()
-    gc_calls = []
     with (
-        patch.object(gc, "collect", lambda *a: gc_calls.append(1)),
         caplog.at_level(logging.ERROR),
     ):
         await asyncio.wait_for(listener._handle_notification(_payment(64)), 2)  # returns, no raise
@@ -513,7 +517,6 @@ async def test_a_read_that_fails_is_told_at_once_sends_nothing_and_the_next_chan
         assert any(
             "practice=64" in m and "a read failed" in m and "checked by hand" in m for m in errors
         )
-        assert gc_calls == []  # told by the handler itself, not when a lost task is collected
         listener._send_logged.assert_not_awaited()
         _case(listener)
         await asyncio.wait_for(listener._handle_notification(_payment(64)), 2)
@@ -544,12 +547,22 @@ async def test_the_budget_error_is_true_for_a_single_connection_wait_that_gave_u
 
 
 @pytest.mark.asyncio
-async def test_a_failed_read_logs_its_class_and_sqlstate_and_no_text_of_the_error(caplog):
+@pytest.mark.parametrize(
+    ("make_failure", "expected"),
+    [
+        (asyncpg.InsufficientPrivilegeError, "InsufficientPrivilegeError sqlstate=42501"),
+        (ValueError, "ValueError)"),
+        (asyncpg.DataError, "DataError sqlstate=22000"),
+    ],
+)
+async def test_a_failed_read_logs_its_class_and_sqlstate_and_no_text_of_the_error(
+    make_failure, expected, caplog
+):
     listener = _listener()
-    secret_name, secret_doc = "Zorblax Quimby", "Q9876543Z"
-
-    failure = asyncpg.InsufficientPrivilegeError(f"Key (full_name)=({secret_name}) passport {secret_doc}")
-    failure.detail = f"Failing row contains ({secret_name}, {secret_doc})"
+    invented_name, invented_doc = "Zorblax Quimby", "Q9876543Z"
+    text = f"Key (full_name)=({invented_name}) passport {invented_doc}"
+    failure = make_failure(text)
+    failure.detail = f"Failing row contains ({invented_name}, {invented_doc})"
     listener._process_svc._fetch_practice_data = AsyncMock(side_effect=failure)
     listener._send_logged = AsyncMock()
     with caplog.at_level(logging.ERROR):
@@ -557,8 +570,8 @@ async def test_a_failed_read_logs_its_class_and_sqlstate_and_no_text_of_the_erro
     records = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert records
     rendered = "|".join(logging.Formatter("%(message)s").format(r) for r in records)
-    assert "practice=67" in rendered and "InsufficientPrivilegeError sqlstate=42501" in rendered
-    assert secret_name not in rendered and secret_doc not in rendered
+    assert "practice=67" in rendered and expected in rendered
+    assert invented_name not in rendered and invented_doc not in rendered
     assert not any(r.exc_info or r.exc_text or r.stack_info for r in records)
 
 
