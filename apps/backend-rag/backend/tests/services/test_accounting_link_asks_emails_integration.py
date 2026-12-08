@@ -303,6 +303,8 @@ _TOLD_CASES = [
     ("failed", "payment_team", _STALE, "NULL", True),
     ("failed", "payment_client", _STALE, "NULL", True),
     ("failed", "payment_team", "provider down", _LATER, True),
+    # overdue and not yet claimed by the retry worker: still told (kills retry_after > now())
+    ("failed", "payment_team", "provider down", "now() - interval '1 minute'", True),
     ("failed", "payment_team", "provider down", "NULL", False),
     ("failed", "payment_client", "provider down", "NULL", False),
     # The lifecycle: a stale row the escalator closed stays told; a retry the worker claimed is told

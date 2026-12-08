@@ -16,6 +16,7 @@ Design:
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import os
 import re
@@ -33,7 +34,7 @@ from backend.services.accounting.reconcile_service import (
     linked_with_emails,
     recorded_without_notifications,
 )
-from backend.services.crm.automation import ProcessAutomationService
+from backend.services.crm.automation import ProcessAutomationService, _fetch_practice_with_client
 from backend.services.crm.delivery_progress import (
     LEGACY,
     NEUTRAL,
@@ -82,6 +83,56 @@ _PROVIDER_IN_MESSAGE = re.compile(r"\bvia (brevo|zoho|resend)\b", re.IGNORECASE)
 
 
 _PAYMENT_EMAIL_TYPES = frozenset({"payment_client", "payment_team"})
+
+
+# The reads of one change (the two checks, the practice and the client, the completion wording) share
+# this budget. A send is never under it: it has its own waits (_AUDIT_WAIT_S, httpx's 30 s).
+_READ_BUDGET_S = 20
+_AUDIT_WAIT_S = 10  # how long the audit insert or the result update waits for a pool connection
+
+
+@dataclass
+class _Reads:
+    """What one change reads before it sends anything: its deadline and the reads already made
+    (the handlers use them instead of reading again)."""
+
+    deadline: float
+    case: tuple[dict | None, dict | None] | None = None
+    start: tuple[dict | None, dict | None] | None = None
+    wording: str | None = None
+
+
+_READS: contextvars.ContextVar[_Reads | None] = contextvars.ContextVar(
+    "practice_reads", default=None
+)
+
+
+class _ReadsStalled(Exception):
+    """The reads of a change outlasted the budget: nothing is sent for it."""
+
+
+class _BoundedWaitPool:
+    """The pool as email_audit sees it, with the wait for a connection bounded (email_audit stays
+    as it is for its other senders). waited_out tells a caller that swallows its errors. A sticky
+    one refuses every later wait once one timed out: a result update that lost its first wait
+    must not go on with a second one that would write half of what it meant to (retry_after)."""
+
+    def __init__(self, pool: Any, sticky: bool = True) -> None:
+        self._pool = pool
+        self._sticky = sticky
+        self.waited_out = False
+
+    @contextlib.asynccontextmanager
+    async def acquire(self) -> AsyncIterator[Any]:
+        if self._sticky and self.waited_out:
+            raise TimeoutError("an earlier wait for a pool connection timed out")
+        async with contextlib.AsyncExitStack() as stack:
+            try:
+                conn = await stack.enter_async_context(self._pool.acquire(timeout=_AUDIT_WAIT_S))
+            except TimeoutError:
+                self.waited_out = True
+                raise
+            yield conn
 
 
 class PaymentEmailNotAudited(RuntimeError):
@@ -143,7 +194,9 @@ class PracticeStatusListener:
         self._handler_tasks: set[asyncio.Task] = set()
         self._practice_turns: dict[Any, _PracticeTurn] = {}
         self._accepting = True
-        self._process_svc = ProcessAutomationService(db_pool)
+        # Its waits for a connection (audit rows, activity log) are bounded too, 10 s each; what is left
+        # unbounded there is statement time, which the pool's command_timeout (60 s) bounds.
+        self._process_svc = ProcessAutomationService(_BoundedWaitPool(db_pool, sticky=False))
 
     # ── Public lifecycle ──────────────────────────────────────────────────
 
@@ -348,6 +401,15 @@ class PracticeStatusListener:
 
     async def _dispatch(self, data: dict[str, Any], payload: str) -> None:
         """Run the handlers one notification asks for, in its practice's turn."""
+        token = _READS.set(_Reads(asyncio.get_running_loop().time() + _READ_BUDGET_S))
+        try:
+            await self._dispatch_reads_then_sends(data, payload)
+        except _ReadsStalled:
+            return  # already told in the log; the case's later changes go on
+        finally:
+            _READS.reset(token)
+
+    async def _dispatch_reads_then_sends(self, data: dict[str, Any], payload: str) -> None:
         practice_id: int = data.get("practice_id")
         old_status: str | None = data.get("old_status")
         new_status: str | None = data.get("new_status")
@@ -388,17 +450,71 @@ class PracticeStatusListener:
         # A link the accountant answered Yes starts a waiting case without moving its payment
         # (recorded before, with no email): its start sends the same emails, as a live
         # confirmation's start does (owner 2026-12-06).
-        if payment_in or (
+        payment = payment_in or (
             old_status == "sending_invoice"
             and new_status == "on_process"
             and old_payment == new_payment == "paid"
             and await self._linked_with_emails(practice_id, payload)
-        ):
+        )
+        if payment or milestone:
+            # Every read of the change, for both handlers, before the first send: the sends then
+            # cannot spend the reads' budget, and "no email was sent" is true when it runs out.
+            await self._prefetch(practice_id, new_status, payment, milestone)
+        if payment:
             await self._on_payment_received(practice_id, data)
 
         # ── M5: status milestone transitions ─────────────────────────────
         if milestone:
             await self._on_status_changed(practice_id, new_status, data)
+
+    async def _prefetch(
+        self, practice_id: Any, new_status: str | None, payment: bool, milestone: bool
+    ) -> None:
+        reads = _READS.get()
+        if reads is None:
+            return
+        on_process = milestone and new_status == "on_process"
+        if payment or (milestone and not on_process):
+            reads.case = await self._read(practice_id, self._fetch_case(practice_id))
+        if on_process:
+            reads.start = await self._read(practice_id, self._fetch_start(practice_id))
+        if milestone and new_status == "completed":
+            reads.wording = await self._read(practice_id, self._completion_wording(practice_id))
+
+    async def _fetch_start(self, practice_id: int) -> tuple[dict | None, dict | None]:
+        return await _fetch_practice_with_client(
+            _BoundedWaitPool(self._db_pool, sticky=False), practice_id
+        )
+
+    async def _bounded(self, awaitable: Any) -> Any:
+        """Run one read inside the change's budget (a TimeoutError when it is spent)."""
+        reads = _READS.get()
+        if reads is not None:
+            deadline = reads.deadline
+        else:
+            deadline = asyncio.get_running_loop().time() + _READ_BUDGET_S
+        async with asyncio.timeout_at(deadline):
+            return await awaitable
+
+    async def _read(self, practice_id: Any, awaitable: Any) -> Any:
+        """A read of a handler: when the budget runs out nothing is sent for the change."""
+        try:
+            return await self._bounded(awaitable)
+        except TimeoutError as exc:
+            logger.error(
+                "practice_changed: practice=%s its reads did not finish within %ss: NO email was "
+                "sent for this change and its emails must be checked by hand "
+                "(email_send_log shows what went out)",
+                practice_id,
+                _READ_BUDGET_S,
+            )
+            raise _ReadsStalled from exc
+
+    async def _case(self, practice_id: Any) -> tuple[dict | None, dict | None]:
+        reads = _READS.get()
+        if reads is not None and reads.case is not None:
+            return reads.case
+        return await self._read(practice_id, self._fetch_case(practice_id))
 
     async def _recorded_without_notifications(self, practice_id: int, payload: str) -> bool:
         """True when a historical confirmation or an undo (owner rule b) made this change: nobody
@@ -419,12 +535,14 @@ class PracticeStatusListener:
         if change.get("old_payment") == change.get("new_payment"):
             return False
         try:
-            return await recorded_without_notifications(
-                self._db_pool,
-                practice_id,
-                change.get("ts"),
-                change.get("old_payment"),
-                change.get("new_payment"),
+            return await self._bounded(
+                recorded_without_notifications(
+                    self._db_pool,
+                    practice_id,
+                    change.get("ts"),
+                    change.get("old_payment"),
+                    change.get("new_payment"),
+                )
             )
         except Exception as exc:
             logger.error(
@@ -447,7 +565,9 @@ class PracticeStatusListener:
         """
         change = json.loads(payload, parse_float=str, parse_int=str)
         try:
-            return await linked_with_emails(self._db_pool, practice_id, change.get("ts"))
+            return await self._bounded(
+                linked_with_emails(self._db_pool, practice_id, change.get("ts"))
+            )
         except Exception as exc:
             logger.error(
                 "practice_changed: practice=%s payment emails withheld, could not tell whether "
@@ -471,6 +591,8 @@ class PracticeStatusListener:
         assigned_to = data.get("assigned_to") or data.get("created_by") or ACCOUNTING_EMAIL
         try:
             await self._send_payment_emails(practice_id, triggered_by=assigned_to)
+        except _ReadsStalled:
+            raise
         except (httpx.HTTPError, asyncpg.PostgresError, ValueError) as exc:
             logger.error(
                 "M4 payment email failed for practice %s: %s", practice_id, exc, exc_info=True
@@ -483,14 +605,20 @@ class PracticeStatusListener:
                 exc_info=True,
             )
 
+    async def _fetch_case(self, practice_id: int) -> tuple[dict | None, dict | None]:
+        """The practice and its client: the reads of a change, none of its sends."""
+        practice_data = await self._process_svc._fetch_practice_data(practice_id)
+        if not practice_data:
+            return None, None
+        return practice_data, await self._process_svc._fetch_client_data(practice_data["client_id"])
+
     async def _send_payment_emails(self, practice_id: int, triggered_by: str) -> None:
         """Fetch practice + client data, send payment confirmation emails."""
-        practice_data = await self._process_svc._fetch_practice_data(practice_id)
+        practice_data, client_data = await self._case(practice_id)
         if not practice_data:
             logger.error("M4: practice %s not found", practice_id)
             return
 
-        client_data = await self._process_svc._fetch_client_data(practice_data["client_id"])
         if not client_data:
             logger.error(f"M4: client {practice_data['client_id']} not found")
             return
@@ -615,13 +743,23 @@ Zantara — Bali Zero Team
         try:
             if new_status == "on_process":
                 # Existing method already handles client + team emails for this milestone
+                # Its reads run here under the budget; the service only sends and logs.
+                reads = _READS.get()
+                prefetched = (
+                    reads.start
+                    if reads is not None and reads.start is not None
+                    else await self._read(practice_id, self._fetch_start(practice_id))
+                )
                 await self._process_svc.trigger_on_process_start(
                     practice_id=practice_id,
                     triggered_by=assigned_to,
+                    prefetched=prefetched,
                 )
             else:
                 # Other milestones: submitted, approved, completed
                 await self._send_milestone_email(practice_id, new_status, assigned_to)
+        except _ReadsStalled:
+            raise
         except (httpx.HTTPError, asyncpg.PostgresError, ValueError) as exc:
             logger.error(
                 "M5: status milestone handler failed for practice %s new_status=%s: %s",
@@ -646,12 +784,8 @@ Zantara — Bali Zero Team
         triggered_by: str,
     ) -> None:
         """Send client-facing milestone update for submitted/approved/completed."""
-        practice_data = await self._process_svc._fetch_practice_data(practice_id)
-        if not practice_data:
-            return
-
-        client_data = await self._process_svc._fetch_client_data(practice_data["client_id"])
-        if not client_data or not client_data.get("email"):
+        practice_data, client_data = await self._case(practice_id)
+        if not practice_data or not client_data or not client_data.get("email"):
             return
 
         client_name = client_data["full_name"]
@@ -659,7 +793,14 @@ Zantara — Bali Zero Team
         practice_type = practice_data.get("practice_type_name", "your application")
         team_member_email = practice_data.get("assigned_to")
 
-        wording = await self._completion_wording(practice_id) if status == "completed" else LEGACY
+        wording = LEGACY
+        if status == "completed":
+            reads = _READS.get()
+            wording = (
+                reads.wording
+                if reads is not None and reads.wording is not None
+                else await self._read(practice_id, self._completion_wording(practice_id))
+            )
         subject, body = _milestone_content(client_name, practice_type, practice_id, status, wording)
 
         try:
@@ -691,8 +832,10 @@ Zantara — Bali Zero Team
     async def _completion_wording(self, practice_id: int) -> str:
         """full/legacy keep the old text; any failure says less, never "fully complete"."""
         try:
-            async with self._db_pool.acquire() as conn:
+            async with self._db_pool.acquire(timeout=_READ_BUDGET_S) as conn:
                 return wording_of(await documents_pending(conn, practice_id))
+        except TimeoutError:
+            raise  # the budget (or the wait for a connection) ran out: _read stops the change
         except Exception:
             logger.warning(
                 "M5: completion wording failed for practice %s", practice_id, exc_info=True
@@ -718,7 +861,7 @@ Zantara — Bali Zero Team
         be seen as told, so it is withheld and the accountant sends it by hand.
         """
         row_id = await log_email_attempt(
-            self._db_pool,
+            _BoundedWaitPool(self._db_pool),
             email_type=email_type,
             to_email=to_email,
             subject=subject,
@@ -727,7 +870,7 @@ Zantara — Bali Zero Team
         )
         if row_id is None and email_type in _PAYMENT_EMAIL_TYPES:
             logger.error(
-                "M5: the audit insert failed for practice %s: the %s payment email was NOT sent "
+                "M4: the audit insert failed for practice %s: the %s payment email was NOT sent "
                 "and must be sent by hand",
                 practice_id,
                 email_type,
@@ -740,8 +883,8 @@ Zantara — Bali Zero Team
         except Exception as exc:
             # The stored text never echoes the recipient: provider errors often do.
             err = _bounded_scrub(format_send_error(exc), 400)
-            await record_email_result(
-                self._db_pool, row_id, status="failed", provider=None, error_message=err
+            await self._record_result(
+                row_id, practice_id, email_type, status="failed", provider=None, error_message=err
             )
             notify_email_failure_critical(
                 email_type=email_type,
@@ -751,12 +894,33 @@ Zantara — Bali Zero Team
                 error=err,
             )
             raise
-        await record_email_result(
-            self._db_pool,
+        await self._record_result(
             row_id,
+            practice_id,
+            email_type,
             status="sent",
             provider=provider if provider in _AUDIT_PROVIDERS else None,
         )
+
+    async def _record_result(
+        self, row_id: int | None, practice_id: int, email_type: str, **result: Any
+    ) -> None:
+        """The result update, its waits for a connection bounded. When one times out nothing is
+        written (the pool is sticky) and the row stays 'sending' (counted as told, and the stale
+        monitor settles it): said in the log, never retried."""
+        pool = _BoundedWaitPool(self._db_pool)
+        await record_email_result(pool, row_id, **result)
+        if pool.waited_out:
+            went = "went out" if result.get("status") == "sent" else "was NOT delivered"
+            logger.error(
+                "practice_changed: practice=%s the %s email %s but its audit row %s could not be "
+                "updated (no pool connection in %ss): the row stays 'sending', check it by hand",
+                practice_id,
+                email_type,
+                went,
+                row_id,
+                _AUDIT_WAIT_S,
+            )
 
     async def _send_via_internal_api(
         self,

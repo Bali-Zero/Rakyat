@@ -281,6 +281,7 @@ class ProcessAutomationService:
         self,
         practice_id: int,
         triggered_by: str,
+        prefetched: tuple[dict | None, dict | None] | None = None,
     ) -> dict[str, Any]:
         """
         Trigger when practice status changes to 'on_process'.
@@ -306,9 +307,10 @@ class ProcessAutomationService:
         logger.info("Process start automation triggered for practice %s", practice_id)
 
         try:
-            practice_data, client_data = await _fetch_practice_with_client(
-                self.db_pool,
-                practice_id,
+            practice_data, client_data = (
+                prefetched
+                if prefetched is not None  # the listener read them under its budget
+                else await _fetch_practice_with_client(self.db_pool, practice_id)
             )
             if not practice_data:
                 logger.error("Practice %s not found", practice_id)
