@@ -104,13 +104,14 @@ JOIN duty_kinds k ON k.key = v.duty_key
 JOIN practice_types pt ON pt.code = v.code
 ON CONFLICT (duty_key, practice_type_id) DO NOTHING;
 
--- Backfill: the claims the two imports already made. The company is the practice's subject when it has one, else
+-- Backfill: the claims the two imports already made. practices.metadata is read through to_jsonb(p), so a database
+-- whose practices table has no metadata column (a fresh CI schema) yields no candidates instead of a parse error. The company is the practice's subject when it has one, else
 -- its invoice company; the practice's type must be a claimer of the duty; a cancelled practice and a company that
 -- does not exist are left out. The candidates sit in a temporary table so the NOTICE and the insert read the same rows.
 CREATE TEMP TABLE pp_468_candidates AS
 SELECT 'monthly_tax'::text AS duty_key,
        coalesce(s.company_id, p.invoice_company_id) AS company_id,
-       p.metadata->'manual_tax_process'->>'fiscal_month' AS period_key,
+       to_jsonb(p)->'metadata'->'manual_tax_process'->>'fiscal_month' AS period_key,
        p.id AS practice_id,
        NULL::date AS discharged_on,
        NULL::text[] AS discharge_references
@@ -120,20 +121,20 @@ JOIN duty_claimers dc ON dc.duty_key = 'monthly_tax' AND dc.practice_type_id = p
 LEFT JOIN practice_subject_company s ON s.practice_id = p.id
 JOIN companies c ON c.id = coalesce(s.company_id, p.invoice_company_id)
 WHERE pt.category IN ('tax_monthly', 'tax_monthly_bundled')
-  AND p.metadata->'manual_tax_process'->>'fiscal_month' ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+  AND to_jsonb(p)->'metadata'->'manual_tax_process'->>'fiscal_month' ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
   AND p.invoice_company_id IS NOT NULL
   AND lower(btrim(p.status)) NOT IN ('cancelled', 'canceled')
 UNION ALL
 SELECT 'investment_report'::text,
        coalesce(s.company_id, p.invoice_company_id),
-       (p.metadata->'historical_tax_completion'->>'fiscal_year') || '-' || (p.metadata->'historical_tax_completion'->>'fiscal_period'),
+       (to_jsonb(p)->'metadata'->'historical_tax_completion'->>'fiscal_year') || '-' || (to_jsonb(p)->'metadata'->'historical_tax_completion'->>'fiscal_period'),
        p.id,
-       CASE WHEN left(p.metadata->'historical_tax_completion'->>'completed_at_wita', 10)
+       CASE WHEN left(to_jsonb(p)->'metadata'->'historical_tax_completion'->>'completed_at_wita', 10)
                  ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
-            THEN left(p.metadata->'historical_tax_completion'->>'completed_at_wita', 10)::date END,
+            THEN left(to_jsonb(p)->'metadata'->'historical_tax_completion'->>'completed_at_wita', 10)::date END,
        NULLIF(ARRAY(
            SELECT t.m[1]
-           FROM regexp_matches(p.metadata->'historical_tax_completion'->>'source', '(LK[0-9]+)', 'g') WITH ORDINALITY AS t(m, n)
+           FROM regexp_matches(to_jsonb(p)->'metadata'->'historical_tax_completion'->>'source', '(LK[0-9]+)', 'g') WITH ORDINALITY AS t(m, n)
            ORDER BY t.n
        ), ARRAY[]::text[])
 FROM practices p
@@ -142,8 +143,8 @@ JOIN duty_claimers dc ON dc.duty_key = 'investment_report' AND dc.practice_type_
 LEFT JOIN practice_subject_company s ON s.practice_id = p.id
 JOIN companies c ON c.id = coalesce(s.company_id, p.invoice_company_id)
 WHERE pt.code = 'tax_lkpm_quarterly_historical'
-  AND p.metadata->'historical_tax_completion'->>'fiscal_year' ~ '^[0-9]{4}$'
-  AND p.metadata->'historical_tax_completion'->>'fiscal_period' ~ '^Q[1-4]$'
+  AND to_jsonb(p)->'metadata'->'historical_tax_completion'->>'fiscal_year' ~ '^[0-9]{4}$'
+  AND to_jsonb(p)->'metadata'->'historical_tax_completion'->>'fiscal_period' ~ '^Q[1-4]$'
   AND p.invoice_company_id IS NOT NULL
   AND lower(btrim(p.status)) NOT IN ('cancelled', 'canceled');
 
