@@ -40,7 +40,7 @@ def _status_error(code: int) -> httpx.HTTPStatusError:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("code", [500, 502, 503, 504])
+@pytest.mark.parametrize("code", [307, 429, 500, 502, 503, 504])
 async def test_a_5xx_answer_may_have_gone_out_and_stores_no_body(code):
     written, _ = await _send_failing_with(_status_error(code))
     assert written["error_message"] == (
@@ -77,12 +77,72 @@ async def test_a_post_that_failed_after_the_request_left_is_recorded_as_may_have
         _status_error(400),
         _status_error(401),
         _status_error(422),
-        mod.EmailNotDelivered("200 with success=false"),
+        mod.EmailNotDelivered("200 with success=false"),  # keyed, no delivery_uncertain
     ],
 )
 async def test_a_definite_failure_stays_a_plain_failed_row(exc):
     written, _ = await _send_failing_with(exc)
     assert written["status"] == "failed"
+    assert not written["error_message"].startswith("stale_sending:")
+
+
+async def _send_answering(answer: dict, kind: str, row: int = 7):
+    """The real _send_via_internal_api against a fake router answer; returns (post kwargs, result)."""
+    listener = mod.PracticeStatusListener("unused", MagicMock())
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx.Response(200, json=answer, request=REQ)
+    with (
+        patch.object(mod, "log_email_attempt", AsyncMock(return_value=row)),
+        patch.object(mod, "record_email_result", AsyncMock()) as result,
+        patch.object(mod, "notify_email_failure_critical"),
+        patch.object(mod.httpx, "AsyncClient", return_value=client),
+    ):
+        try:
+            await listener._send_logged(kind, 1, 1, ADDR, "synthetic", "body")
+        except mod.EmailNotDelivered:
+            pass
+    return client.post.await_args.kwargs["json"], result.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_the_key_is_sent_for_payment_client_only_and_is_stable_per_row():
+    ok = {"success": True, "message": "Email accepted"}
+    sent, _ = await _send_answering(ok, "payment_client")
+    again, _ = await _send_answering(ok, "payment_client")
+    assert sent["idempotency_key"] == again["idempotency_key"]  # same row 7: same key
+    new_row, _ = await _send_answering(ok, "payment_client", row=8)
+    assert new_row["idempotency_key"] != sent["idempotency_key"]  # a new row: a new key
+    for kind in ("payment_team", "welcome", "status_update"):
+        unkeyed, _ = await _send_answering(ok, kind)
+        assert "idempotency_key" not in unkeyed
+
+
+@pytest.mark.asyncio
+async def test_a_keyed_delivery_uncertain_answer_may_have_gone_out_and_reads_told():
+    uncertain = {"success": False, "message": "PRIVATE BODY", "delivery_uncertain": True}
+    _, written = await _send_answering(uncertain, "payment_client")
+    assert written["status"] == "failed"
+    assert written["error_message"] == (
+        "stale_sending: may_have_gone_out: EmailNotDelivered delivery_uncertain"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_keyed_success_false_without_delivery_uncertain_is_definite():
+    _, written = await _send_answering(
+        {"success": False, "message": "Email not accepted"}, "payment_client"
+    )
+    assert not written["error_message"].startswith("stale_sending:")
+
+
+@pytest.mark.asyncio
+async def test_an_unkeyed_payment_team_success_false_stays_definite():
+    sent, written = await _send_answering(
+        {"success": False, "message": "All providers failed", "delivery_uncertain": True},
+        "payment_team",
+    )
+    assert "idempotency_key" not in sent
     assert not written["error_message"].startswith("stale_sending:")
 
 
