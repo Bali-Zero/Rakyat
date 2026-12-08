@@ -287,8 +287,7 @@ class PracticeStatusListener:
                 logger.error(
                     "PracticeStatusListener error, reconnecting in %ss: %s",
                     _RECONNECT_DELAY_S,
-                    exc,
-                    exc_info=True,
+                    _read_error_class(exc),
                 )
                 # The connection is suspect: drop it without a network round-trip.
                 await self._close_conn(graceful=False)
@@ -330,14 +329,14 @@ class PracticeStatusListener:
                 # PG listener connections can be correlated with retries.
                 logger.warning(
                     "practice_status_listener.close_failed",
-                    extra={"error_type": type(exc).__name__, "error": str(exc)[:120]},
+                    extra={"error_type": type(exc).__name__, "error": _read_error_class(exc)},
                 )
         try:
             conn.terminate()
         except Exception as exc:
             logger.warning(
                 "practice_status_listener.terminate_failed",
-                extra={"error_type": type(exc).__name__, "error": str(exc)[:120]},
+                extra={"error_type": type(exc).__name__, "error": _read_error_class(exc)},
             )
 
     async def _graceful_close(self, conn: asyncpg.Connection) -> None:
@@ -568,8 +567,7 @@ class PracticeStatusListener:
                 "practice_changed: practice=%s notifications withheld, could not tell whether "
                 "the change was historical: %s",
                 practice_id,
-                exc,
-                exc_info=True,
+                _read_error_class(exc),
             )
             return True
 
@@ -592,8 +590,7 @@ class PracticeStatusListener:
                 "practice_changed: practice=%s payment emails withheld, could not tell whether "
                 "a link asked for them: %s",
                 practice_id,
-                exc,
-                exc_info=True,
+                _read_error_class(exc),
             )
             return False
 
@@ -614,14 +611,13 @@ class PracticeStatusListener:
             raise
         except (httpx.HTTPError, asyncpg.PostgresError, ValueError) as exc:
             logger.error(
-                "M4 payment email failed for practice %s: %s", practice_id, exc, exc_info=True
+                "M4 payment email failed for practice %s: %s", practice_id, _read_error_class(exc)
             )
         except Exception as exc:
             logger.error(
                 "M4 payment email unexpected error for practice %s: %s",
                 practice_id,
-                exc,
-                exc_info=True,
+                _read_error_class(exc),
             )
 
     async def _fetch_case(self, practice_id: int) -> tuple[dict | None, dict | None]:
@@ -690,7 +686,7 @@ Zantara — Bali Zero Team
                 logger.error(
                     "M4: failed to email client %s: %s",
                     redact_identifier_for_log(client_email),
-                    _bounded_scrub(format_send_error(exc), 400),
+                    _read_error_class(exc),
                 )
 
         # ── Email 2: Team member — with Asya in CC ───────────────────────
@@ -741,7 +737,7 @@ Zantara — Bali Zero Team
                 logger.error(
                     "M4: failed to email team member %s: %s",
                     redact_identifier_for_log(team_member_email),
-                    _bounded_scrub(format_send_error(exc), 400),
+                    _read_error_class(exc),
                 )
 
     # ── M5 handler ────────────────────────────────────────────────────────
@@ -784,16 +780,14 @@ Zantara — Bali Zero Team
                 "M5: status milestone handler failed for practice %s new_status=%s: %s",
                 practice_id,
                 new_status,
-                exc,
-                exc_info=True,
+                _read_error_class(exc),
             )
         except Exception as exc:
             logger.error(
                 "M5: status milestone handler unexpected error for practice %s new_status=%s: %s",
                 practice_id,
                 new_status,
-                exc,
-                exc_info=True,
+                _read_error_class(exc),
             )
 
     async def _send_milestone_email(
@@ -845,7 +839,7 @@ Zantara — Bali Zero Team
             logger.error(
                 "M5: milestone email failed for %s: %s",
                 redact_identifier_for_log(client_email),
-                _bounded_scrub(format_send_error(exc), 400),
+                _read_error_class(exc),
             )
 
     async def _completion_wording(self, practice_id: int) -> str:
@@ -855,9 +849,11 @@ Zantara — Bali Zero Team
                 return wording_of(await documents_pending(conn, practice_id))
         except TimeoutError:
             raise  # the budget (or the wait for a connection) ran out: _read stops the change
-        except Exception:
+        except Exception as exc:
             logger.warning(
-                "M5: completion wording failed for practice %s", practice_id, exc_info=True
+                "M5: completion wording failed for practice %s: %s",
+                practice_id,
+                _read_error_class(exc),
             )
             return NEUTRAL
 
