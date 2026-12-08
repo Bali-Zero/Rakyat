@@ -294,3 +294,124 @@ async def test_a_payment_by_hand_and_a_yes_link_in_flight_together_send_the_emai
         await asyncio.gather(*list(listener._handler_tasks))
         assert sends == [pid]
         listener._on_status_changed.assert_awaited_once()
+
+
+_STALE = "stale_sending: worker_crash_or_timeout"
+_LATER = "now() + interval '1 hour'"
+_TOLD_CASES = [
+    # (status, email_type, error_message, retry_after SQL, told)
+    ("failed", "payment_team", _STALE, "NULL", True),
+    ("failed", "payment_client", _STALE, "NULL", True),
+    ("failed", "payment_team", "provider down", _LATER, True),
+    ("failed", "payment_team", "provider down", "NULL", False),
+    ("failed", "payment_client", "provider down", "NULL", False),
+    # The lifecycle: a stale row the escalator closed stays told; a retry the worker claimed is told
+    # while it is in flight; a successful retry leaves both rows 'sent'; a final failure is not told.
+    ("escalated", "payment_client", _STALE, "NULL", True),
+    ("escalated", "payment_team", _STALE, _LATER, True),
+    ("escalated", "payment_client", "provider down", "NULL", False),
+    ("escalated", "payment_team", "provider down", _LATER, False),
+    ("retry_scheduled", "payment_team", "provider down", _LATER, True),
+    ("retry_scheduled", "payment_team", "provider down", "NULL", True),
+    ("sent", "payment_team", "", "NULL", True),
+    ("superseded", "payment_team", "superseded_by_retry", "NULL", False),
+    ("superseded", "payment_client", "stale_sending: superseded_by_retry", "NULL", True),
+    ("superseded", "payment_team", "stale_sending: superseded_by_retry", "NULL", True),
+    ("skipped_idempotent", "payment_team", "", "NULL", False),
+]
+
+
+async def _failed_payment(
+    db: _Db, pid: int, status: str, kind: str, error: str, retry_sql: str
+) -> None:
+    await db.conn.execute(
+        "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+        f" retry_after) VALUES ($1, $2, 'someone@example.test', $3, $4, {retry_sql})",
+        kind,
+        pid,
+        status,
+        error,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "kind", "error", "retry_sql", "told"), _TOLD_CASES)
+async def test_told_means_went_out_or_may_have_for_the_inbox(
+    status, kind, error, retry_sql, told
+) -> None:
+    """A stale payment row (it most likely went out) and a retry-pending one (its retry will tell)
+    count as told; a final failure does not: nobody was told, a Yes link may tell."""
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _failed_payment(db, pid, status, kind, error, retry_sql)
+        assert await _asks(db, pid, iid, txid) is (not told)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "kind", "error", "retry_sql", "told"), _TOLD_CASES)
+async def test_told_means_went_out_or_may_have_for_the_listener(
+    status, kind, error, retry_sql, told
+) -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=True)
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        stamp = json.loads(payload, parse_float=str)["ts"]
+        assert await linked_with_emails(db.pool, pid, stamp) is True
+        await _failed_payment(db, pid, status, kind, error, retry_sql)
+        assert await linked_with_emails(db.pool, pid, stamp) is (not told)
+
+
+async def _run_chain(db: _Db, pid: int, *, stale: bool) -> None:
+    """The real monitor: an original payment_team row, two failed retries, then the escalation."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    await db.conn.execute(
+        "INSERT INTO email_send_log (email_type, practice_id, to_email, status, created_at)"
+        " VALUES ('payment_team', $1, 'someone@example.test', 'sending', now() - interval '2 hours')",
+        pid,
+    )
+    monitor = health.EmailHealthMonitor(db.pool)
+    if stale:
+        assert await monitor.check_stale_sendings() == {"unstuck": 1}
+    else:  # a definite provider failure, as record_email_result writes it
+        await db.conn.execute(
+            "UPDATE email_send_log SET status = 'failed', error_message = 'provider down',"
+            " retry_after = now() + interval '1 hour'"
+        )
+    client = MagicMock()
+    client.post = AsyncMock(side_effect=RuntimeError("provider rejection"))
+    with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+        for _ in range(2):
+            await db.conn.execute(
+                "UPDATE email_send_log SET retry_after = now() - interval '1 second'"
+                " WHERE status = 'failed' AND retry_after IS NOT NULL"
+            )
+            assert (await monitor.check_and_retry_failed_emails())["failed_again"] == 1
+    with patch.object(health, "_post_telegram", return_value=True):
+        assert (await monitor.escalate_unrecoverable())["escalated"] == 1
+    states = await db.conn.fetch("SELECT status FROM email_send_log ORDER BY id")
+    assert [r["status"] for r in states] == ["superseded", "superseded", "escalated"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("stale", "told"), [(True, True), (False, False)])
+async def test_a_chain_of_failed_retries_keeps_a_stale_origin_told_for_the_inbox(stale, told):
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _run_chain(db, pid, stale=stale)
+        assert await _asks(db, pid, iid, txid) is (not told)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("stale", "told"), [(True, True), (False, False)])
+async def test_a_chain_of_failed_retries_keeps_a_stale_origin_told_for_the_listener(stale, told):
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=True)
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        stamp = json.loads(payload, parse_float=str)["ts"]
+        await _run_chain(db, pid, stale=stale)
+        assert await linked_with_emails(db.pool, pid, stamp) is (not told)

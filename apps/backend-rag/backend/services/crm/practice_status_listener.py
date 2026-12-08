@@ -81,6 +81,13 @@ _AUDIT_PROVIDERS = frozenset({"brevo", "zoho"})
 _PROVIDER_IN_MESSAGE = re.compile(r"\bvia (brevo|zoho|resend)\b", re.IGNORECASE)
 
 
+_PAYMENT_EMAIL_TYPES = frozenset({"payment_client", "payment_team"})
+
+
+class PaymentEmailNotAudited(RuntimeError):
+    """A payment email was withheld because its audit row could not be written."""
+
+
 class EmailNotDelivered(RuntimeError):
     """The internal send endpoint answered 200 but reported ``success=false``."""
 
@@ -706,7 +713,9 @@ Zantara — Bali Zero Team
 
         Same contract as the other CRM senders: a 'sending' row first, then 'sent' or
         'failed' (a failure of a critical type also pages the owner) and the error is
-        re-raised so the caller's own handling is unchanged. The audit never gates the send.
+        re-raised so the caller's own handling is unchanged. The audit never gates the send,
+        except for the payment emails: with no audit row a payment email that went out could never
+        be seen as told, so it is withheld and the accountant sends it by hand.
         """
         row_id = await log_email_attempt(
             self._db_pool,
@@ -716,6 +725,16 @@ Zantara — Bali Zero Team
             practice_id=practice_id,
             client_id=client_id,
         )
+        if row_id is None and email_type in _PAYMENT_EMAIL_TYPES:
+            logger.error(
+                "M5: the audit insert failed for practice %s: the %s payment email was NOT sent "
+                "and must be sent by hand",
+                practice_id,
+                email_type,
+            )
+            raise PaymentEmailNotAudited(
+                f"payment email not sent for practice {practice_id}: no audit row"
+            )
         try:
             provider = await self._send_via_internal_api(to_email, subject, body, **send_kwargs)
         except Exception as exc:

@@ -19,10 +19,17 @@ def mock_pool():
 
 @pytest.fixture
 def listener(mock_pool):
-    with patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as MockPAS:
+    with (
+        patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as MockPAS,
+        # An audit row is written (payment emails are withheld without one); not under test here.
+        patch(
+            "backend.services.crm.practice_status_listener.log_email_attempt",
+            AsyncMock(return_value=7),
+        ),
+        patch("backend.services.crm.practice_status_listener.record_email_result", AsyncMock()),
+    ):
         MockPAS.return_value = AsyncMock()
-        inst = PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=mock_pool)
-        return inst
+        yield PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=mock_pool)
 
 
 # ── _milestone_content ───────────────────────────────────────────────────────

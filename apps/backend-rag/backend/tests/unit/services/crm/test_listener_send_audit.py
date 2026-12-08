@@ -155,3 +155,43 @@ async def test_the_milestone_failure_log_redacts_the_recipient(caplog):
     records = [r for r in caplog.records if r.name == mod.__name__]
     assert records
     assert ADDR not in "\n".join(r.getMessage() for r in records)
+
+
+def _posting_client() -> AsyncMock:
+    return _http_client(_answer({"success": True, "message": "Email sent via brevo"}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["payment_client", "payment_team"])
+async def test_a_payment_email_is_withheld_when_its_audit_row_cannot_be_written(kind, caplog):
+    """No audit row means a payment email that went out could never be seen as told: do not send."""
+    listener = _listener()
+    client = _posting_client()
+    with (
+        patch.object(mod, "log_email_attempt", AsyncMock(return_value=None)),
+        patch.object(mod, "record_email_result", AsyncMock()) as result,
+        patch.object(mod.httpx, "AsyncClient", return_value=client),
+        caplog.at_level(logging.ERROR),
+        pytest.raises(mod.PaymentEmailNotAudited),
+    ):
+        await listener._send_logged(kind, 4242, 1, ADDR, "synthetic", "body")
+    client.post.assert_not_called()
+    result.assert_not_awaited()
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "4242" in errors[0] and "NOT sent" in errors[0] and "by hand" in errors[0]
+    assert ADDR not in errors[0]
+
+
+@pytest.mark.asyncio
+async def test_a_milestone_email_is_still_sent_when_its_audit_row_cannot_be_written():
+    """Other types keep the old contract: the audit never gates the send."""
+    listener = _listener()
+    client = _posting_client()
+    with (
+        patch.object(mod, "log_email_attempt", AsyncMock(return_value=None)),
+        patch.object(mod, "record_email_result", AsyncMock()),
+        patch.object(mod.httpx, "AsyncClient", return_value=client),
+    ):
+        await listener._send_logged("completion_client", 4242, 1, ADDR, "synthetic", "body")
+    client.post.assert_called_once()

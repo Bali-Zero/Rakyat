@@ -770,13 +770,31 @@ _PPH_EXPECTED_SQL = (
 )
 
 # Whether a 'payment received' email (the listener's pair, client and team) went out for a case, or
-# may have (an attempt whose outcome is unknown): a case told of its payment once is not asked about
-# again by a link. $1 practice id.
+# may have: told means "went out, or may have". A case told once is not asked about again by a link;
+# the inbox (link_asks_emails), link_recorded and the listener (linked_with_emails) all read this
+# one SQL. $1 practice id. Counted, by email_send_log.status:
+#   sent             it went out.
+#   sending          the attempt is under way, outcome unknown.
+#   retry_scheduled  the retry worker claimed a failed row: its retry is in flight (the claim marks a
+#                    whole batch before it sends the first), so the case must not read "not told".
+#   failed           with retry_after set: its retry will tell.
+#   failed, escalated, superseded
+#                    with a 'stale_sending:' reason: the stale monitor found the row left
+#                    'sending', so it most likely went out. Escalation keeps that text, and so does
+#                    a failed retry that supersedes the original (the monitor writes
+#                    'stale_sending: superseded_by_retry'): the doubt outlives the whole chain.
+# Not counted: a final failure ('failed' with no retry_after, 'escalated', both not stale), and a
+# 'superseded' original whose origin was a definite failure (its retry row speaks for it), and
+# 'skipped_idempotent'. Nobody was told by those, and a Yes link may tell. email_send_log has no
+# column linking a retry to its original: the text is the only trace.
 _PAYMENT_EMAILED_SQL = """
     SELECT EXISTS (
         SELECT 1 FROM email_send_log
         WHERE practice_id = $1 AND email_type IN ('payment_client', 'payment_team')
-          AND status IN ('sent', 'sending')
+          AND (status IN ('sent', 'sending', 'retry_scheduled')
+               OR (status = 'failed' AND retry_after IS NOT NULL)
+               OR (status IN ('failed', 'escalated', 'superseded')
+                   AND starts_with(error_message, 'stale_sending:')))
     )
 """
 

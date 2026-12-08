@@ -230,7 +230,13 @@ class EmailHealthMonitor:
                 """
                 UPDATE email_send_log
                    SET status = 'superseded',
-                       error_message = 'superseded_by_retry',
+                       -- keep the stale origin: that send most likely went out, and the
+                       -- payment-told check reads the prefix across the whole chain
+                       error_message = CASE
+                           WHEN starts_with(error_message, 'stale_sending:')
+                           THEN 'stale_sending: superseded_by_retry'
+                           ELSE 'superseded_by_retry'
+                       END,
                        retry_after = NULL
                  WHERE id = $1
                 """,
