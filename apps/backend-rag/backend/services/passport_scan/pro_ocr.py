@@ -11,6 +11,7 @@ import asyncio
 import base64
 import binascii
 import hmac
+import io
 import logging
 import os
 import re
@@ -88,6 +89,42 @@ _MAX_PAGE_PT = 20000
 _MAX_RENDER_PX = 2600
 
 
+_MAX_IMAGE_PX = 60_000_000
+_MAX_IMAGES_TOTAL_PX = 120_000_000
+
+
+def _images_within_budget(doc: Any, page: Any) -> bool:
+    """Judge embedded images by their DECLARED size, without decoding anything."""
+    total = 0
+    for img in page.get_images(full=True):
+        dims = []
+        for key in ("Width", "Height"):
+            kind, value = doc.xref_get_key(img[0], key)
+            if kind == "int":
+                dims.append(int(value))
+            elif kind == "null":  # missing: nothing to size it by, ignore
+                dims.append(0)
+            else:  # an indirect or odd value we cannot size: refuse
+                return False
+        px = dims[0] * dims[1]
+        total += px
+        if px > _MAX_IMAGE_PX or total > _MAX_IMAGES_TOTAL_PX:
+            return False
+    return True
+
+
+def _is_decodable_image(data: bytes) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+    except Exception as exc:
+        logger.info("passport_ocr not an image: %s", type(exc).__name__)
+        return False
+    return True
+
+
 def _pdf_first_page_png(data: bytes) -> bytes | None:
     """Render page 1 with a bounded pixmap; None for an absurd page box."""
     import fitz  # pymupdf
@@ -96,6 +133,8 @@ def _pdf_first_page_png(data: bytes) -> bytes | None:
         rect = doc[0].rect
         longest = max(rect.width, rect.height)
         if longest <= 0 or longest > _MAX_PAGE_PT:
+            return None
+        if not _images_within_budget(doc, doc[0]):
             return None
         zoom = min(200 / 72, _MAX_RENDER_PX / longest)
         return doc[0].get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("png")
@@ -122,6 +161,9 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
     except Exception as exc:
         logger.warning("passport_ocr qwen failed: %s", type(exc).__name__)
         raise QwenUnavailable(type(exc).__name__) from exc
+    if resp.status_code == 400:  # Ollama rejected the image itself
+        logger.info("passport_ocr qwen rejected the image")
+        return None
     if resp.status_code != 200:
         logger.warning("passport_ocr qwen http=%s", resp.status_code)
         raise QwenUnavailable(f"http {resp.status_code}")
@@ -144,8 +186,10 @@ async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], s
         if mime_type == "application/pdf" or image[:4] == b"%PDF":
             img = await asyncio.to_thread(_pdf_first_page_png, image)
             if img is None:
-                logger.info("passport_ocr pdf page box rejected")
+                logger.info("passport_ocr pdf page rejected")
                 return None
+        elif not await asyncio.to_thread(_is_decodable_image, image):
+            return None
     except Exception as exc:
         logger.warning("passport_ocr pdf render failed: %s", type(exc).__name__)
         return None

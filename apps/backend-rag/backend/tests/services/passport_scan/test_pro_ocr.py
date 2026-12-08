@@ -1,12 +1,24 @@
 """Tests for the Pro passport OCR service (ICAO 9303 specimen only, no real PII)."""
 
 import base64
+import io
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.services.passport_scan import pro_ocr
+
+
+def _png() -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "white").save(buf, "PNG")
+    return buf.getvalue()
+
+
+IMG = _png()
 
 L1 = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"
 L2 = "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
@@ -55,7 +67,7 @@ async def test_read_passport_apple_vision(monkeypatch):
     monkeypatch.setattr(av, "group_rows", lambda obs: f"{L1}\n{L2}")
     client_cls = MagicMock(side_effect=AssertionError("httpx must not be used"))
     monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", client_cls)
-    fields, engine = await pro_ocr.read_passport(b"img", "image/jpeg")
+    fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
     assert engine == "apple_vision_mrz"
     assert fields["passport_number"] == "L898902C3"
     client_cls.assert_not_called()
@@ -70,7 +82,7 @@ async def test_read_passport_qwen_fallback(monkeypatch):
     http.__aenter__ = AsyncMock(return_value=http)
     http.__aexit__ = AsyncMock(return_value=False)
     monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", MagicMock(return_value=http))
-    fields, engine = await pro_ocr.read_passport(b"img", "image/jpeg")
+    fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
     assert engine == "qwen"
     assert fields["passport_number"] == "X1"
     assert http.post.call_args.args[0].endswith("/api/generate")
@@ -88,20 +100,74 @@ def _fake_qwen(monkeypatch, post):
 async def test_read_passport_qwen_transport_error_raises(monkeypatch):
     _fake_qwen(monkeypatch, AsyncMock(side_effect=RuntimeError("down")))
     with pytest.raises(pro_ocr.QwenUnavailable):
-        await pro_ocr.read_passport(b"img", "image/jpeg")
+        await pro_ocr.read_passport(IMG, "image/jpeg")
 
 
 async def test_read_passport_qwen_http_error_raises(monkeypatch):
     _fake_qwen(monkeypatch, AsyncMock(return_value=MagicMock(status_code=500)))
     with pytest.raises(pro_ocr.QwenUnavailable):
-        await pro_ocr.read_passport(b"img", "image/jpeg")
+        await pro_ocr.read_passport(IMG, "image/jpeg")
 
 
 async def test_read_passport_qwen_empty_answer_is_unreadable(monkeypatch):
     resp = MagicMock(status_code=200)
     resp.json.return_value = {"response": "no passport here"}
     _fake_qwen(monkeypatch, AsyncMock(return_value=resp))
-    assert await pro_ocr.read_passport(b"img", "image/jpeg") is None
+    assert await pro_ocr.read_passport(IMG, "image/jpeg") is None
+
+
+async def test_read_passport_corrupt_image_is_unreadable(monkeypatch):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    recognize = AsyncMock()
+    monkeypatch.setattr(av, "recognize", recognize)
+    qwen = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "_qwen", qwen)
+    assert await pro_ocr.read_passport(b"\xff\xd8\xff" + b"garbage" * 20, "image/jpeg") is None
+    recognize.assert_not_called()
+    qwen.assert_not_called()
+
+
+async def test_read_passport_qwen_400_is_unreadable(monkeypatch):
+    _fake_qwen(monkeypatch, AsyncMock(return_value=MagicMock(status_code=400)))
+    assert await pro_ocr.read_passport(IMG, "image/jpeg") is None
+
+
+def _huge_image_pdf() -> bytes:
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R"
+        b" /Resources << /XObject << /Im0 4 0 R >> >> >>",
+        b"<< /Type /XObject /Subtype /Image /Width 40000 /Height 40000"
+        b" /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\nstream\nabcd\nendstream",
+        b"<< /Length 22 >>\nstream\nq 200 0 0 200 0 0 cm /Im0 Do Q\nendstream",
+    ]
+    out = b"%PDF-1.4\n"
+    for i, body in enumerate(objs, 1):
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    return out + b"trailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n"
+
+
+def test_pdf_huge_declared_image_refused_before_render(monkeypatch):
+    import time
+
+    import fitz
+
+    def boom(*a, **k):
+        raise AssertionError("get_pixmap must not be called")
+
+    monkeypatch.setattr(fitz.Page, "get_pixmap", boom)
+    t0 = time.monotonic()
+    assert pro_ocr._pdf_first_page_png(_huge_image_pdf()) is None
+    assert time.monotonic() - t0 < 2
+
+
+def test_corrupt_upload_endpoint_422(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    body = {"image_base64": base64.b64encode(b"\xff\xd8\xff garbage").decode()}
+    r = client.post("/v1/passport-ocr", json=body, headers={"Authorization": "Bearer secret"})
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
 
 
 def test_parse_future_birth_date_is_last_century():
