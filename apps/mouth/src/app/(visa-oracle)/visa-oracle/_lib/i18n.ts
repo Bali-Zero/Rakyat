@@ -277,11 +277,13 @@ const en = {
   "q.business_activity": "What will you mainly do on the business trip?",
   "q.business_activity.hint":
     "Describe the activity, not a visa name. Meetings, negotiation, conferences and exploring investment can be assessed here; training or another activity needs a Bali Zero advisor.",
-  "q.business_activity.opt.meetings": "Meetings or site visits",
+  "q.business_activity.opt.meetings": "Business meetings or inspecting goods",
   "q.business_activity.opt.negotiation": "Negotiation or signing",
   "q.business_activity.opt.conference": "Conference or trade event",
   "q.business_activity.opt.exploring":
-    "Exploring whether to invest or open a business here",
+    "Surveying sites or studying a possible investment",
+  "q.business_activity.opt.exploring_meetings":
+    "Investment surveys plus business meetings or negotiations",
   "q.business_activity.opt.training": "Giving or receiving training",
   "q.business_activity.opt.other": "Another business activity",
   "why.business_activity":
@@ -1519,11 +1521,13 @@ const id: Record<Keys, string> = {
   "q.business_activity": "Apa kegiatan utama Anda dalam perjalanan bisnis?",
   "q.business_activity.hint":
     "Jelaskan kegiatannya, bukan nama visa. Rapat, negosiasi, konferensi, dan penjajakan investasi dapat dinilai di sini; pelatihan atau kegiatan lain memerlukan konsultan Bali Zero.",
-  "q.business_activity.opt.meetings": "Rapat atau kunjungan lokasi",
+  "q.business_activity.opt.meetings": "Rapat bisnis atau pemeriksaan barang",
   "q.business_activity.opt.negotiation": "Negosiasi atau penandatanganan",
   "q.business_activity.opt.conference": "Konferensi atau pameran dagang",
   "q.business_activity.opt.exploring":
-    "Menjajaki peluang berinvestasi atau membuka usaha di sini",
+    "Survei lokasi atau studi kelayakan investasi",
+  "q.business_activity.opt.exploring_meetings":
+    "Survei investasi disertai rapat bisnis atau negosiasi",
   "q.business_activity.opt.training": "Memberi atau menerima pelatihan",
   "q.business_activity.opt.other": "Kegiatan bisnis lainnya",
   "why.business_activity":

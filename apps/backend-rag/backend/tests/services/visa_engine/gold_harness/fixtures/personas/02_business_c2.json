@@ -67,6 +67,10 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
+    "intent.preinvestment_survey": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "intent.entry_pattern": {
       "status": "KNOWN",
       "value": "MULTIPLE"

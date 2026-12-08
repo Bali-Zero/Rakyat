@@ -8621,6 +8621,15 @@
             ]
           },
           {
+            "op": "known",
+            "fact": "intent.preinvestment_survey"
+          },
+          {
+            "op": "eq",
+            "fact": "intent.preinvestment_survey",
+            "value": true
+          },
+          {
             "op": "eq",
             "fact": "immigration.currently_in_indonesia",
             "value": false
@@ -8651,7 +8660,8 @@
       },
       "on_unknown": "NEEDS_INPUT",
       "source_refs": [
-        "beac7609-f2eb-5d16-9453-a60777f7543e"
+        "beac7609-f2eb-5d16-9453-a60777f7543e",
+        "e3572ad2-08a9-55bd-b818-353b3e9db715"
       ],
       "valid_period": {
         "from": "2026-12-08T13:41:00Z",
@@ -8659,6 +8669,7 @@
       },
       "required_facts": [
         "intent.purposes",
+        "intent.preinvestment_survey",
         "immigration.currently_in_indonesia",
         "intent.entry_pattern",
         "intent.stay_days",
@@ -8679,11 +8690,9 @@
         "op": "all",
         "args": [
           {
-            "op": "intersects",
-            "fact": "intent.purposes",
-            "values": [
-              "INVESTMENT"
-            ]
+            "op": "eq",
+            "fact": "intent.preinvestment_survey",
+            "value": true
           },
           {
             "op": "eq",
@@ -8708,7 +8717,7 @@
         "to": null
       },
       "required_facts": [
-        "intent.purposes",
+        "intent.preinvestment_survey",
         "work.indonesia_source_compensation"
       ],
       "explanation_key": "explain.hf.visit.indonesia-paid-work-excluded",
@@ -8720,7 +8729,7 @@
       ]
     },
     {
-      "rule_id": "hf.c2.preinvestment-multiple-entries",
+      "rule_id": "hf.c2.preinvestment-survey-special-route",
       "scope": "PRODUCTS",
       "stage": "HARD_FILTER",
       "priority": 80,
@@ -8728,22 +8737,25 @@
         "op": "all",
         "args": [
           {
-            "op": "intersects",
-            "fact": "intent.purposes",
-            "values": [
-              "INVESTMENT"
-            ]
+            "op": "eq",
+            "fact": "intent.preinvestment_survey",
+            "value": true
           },
           {
-            "op": "eq",
-            "fact": "intent.entry_pattern",
-            "value": "MULTIPLE"
+            "op": "not",
+            "arg": {
+              "op": "intersects",
+              "fact": "intent.purposes",
+              "values": [
+                "BUSINESS_MEETINGS"
+              ]
+            }
           }
         ]
       },
       "effect": {
         "type": "EXCLUDE",
-        "reason_code": "C2_SINGLE_ENTRY_ONLY"
+        "reason_code": "C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE"
       },
       "on_unknown": "NO_EFFECT",
       "source_refs": [
@@ -8754,13 +8766,102 @@
         "to": null
       },
       "required_facts": [
-        "intent.purposes",
-        "intent.entry_pattern"
+        "intent.preinvestment_survey",
+        "intent.purposes"
       ],
-      "explanation_key": "explain.hf.c2.preinvestment-multiple-entries",
+      "explanation_key": "explain.hf.c2.preinvestment-survey-special-route",
       "safety_critical": false,
       "product_version_ids": [
         "de433757-f7af-5762-ad65-41bc16bc2ae1"
+      ]
+    },
+    {
+      "rule_id": "hf.c2.preinvestment-survey-multiple-entries",
+      "scope": "PRODUCTS",
+      "stage": "HARD_FILTER",
+      "priority": 80,
+      "when": {
+        "op": "all",
+        "args": [
+          {
+            "op": "known",
+            "fact": "intent.preinvestment_survey"
+          },
+          {
+            "op": "eq",
+            "fact": "intent.preinvestment_survey",
+            "value": true
+          },
+          {
+            "op": "eq",
+            "fact": "intent.entry_pattern",
+            "value": "MULTIPLE"
+          }
+        ]
+      },
+      "effect": {
+        "type": "EXCLUDE",
+        "reason_code": "C2_PREINVESTMENT_SURVEY_SINGLE_ENTRY_ONLY"
+      },
+      "on_unknown": "NEEDS_INPUT",
+      "source_refs": [
+        "6f5135f2-1f77-571f-88ed-26d1d2b9efba"
+      ],
+      "valid_period": {
+        "from": "2026-12-08T13:41:00Z",
+        "to": null
+      },
+      "required_facts": [
+        "intent.preinvestment_survey",
+        "intent.entry_pattern"
+      ],
+      "explanation_key": "explain.hf.c2.preinvestment-survey-multiple-entries",
+      "safety_critical": false,
+      "product_version_ids": [
+        "de433757-f7af-5762-ad65-41bc16bc2ae1"
+      ]
+    },
+    {
+      "rule_id": "hf.c12.no-sponsor",
+      "scope": "PRODUCTS",
+      "stage": "HARD_FILTER",
+      "priority": 80,
+      "when": {
+        "op": "all",
+        "args": [
+          {
+            "op": "eq",
+            "fact": "intent.preinvestment_survey",
+            "value": true
+          },
+          {
+            "op": "eq",
+            "fact": "sponsor.type",
+            "value": "NONE"
+          }
+        ]
+      },
+      "effect": {
+        "type": "EXCLUDE",
+        "reason_code": "C12_GUARANTOR_REQUIRED"
+      },
+      "on_unknown": "NO_EFFECT",
+      "source_refs": [
+        "beac7609-f2eb-5d16-9453-a60777f7543e",
+        "e3572ad2-08a9-55bd-b818-353b3e9db715"
+      ],
+      "valid_period": {
+        "from": "2026-12-08T13:41:00Z",
+        "to": null
+      },
+      "required_facts": [
+        "intent.preinvestment_survey",
+        "sponsor.type"
+      ],
+      "explanation_key": "explain.hf.c12.no-sponsor",
+      "safety_critical": false,
+      "product_version_ids": [
+        "c94f602b-ef81-564a-a417-e97559db8b2b"
       ]
     }
   ],
@@ -11076,7 +11177,8 @@
       "category": "SHORT_STAY",
       "pricing_key": null,
       "source_refs": [
-        "beac7609-f2eb-5d16-9453-a60777f7543e"
+        "beac7609-f2eb-5d16-9453-a60777f7543e",
+        "e3572ad2-08a9-55bd-b818-353b3e9db715"
       ],
       "stay_policy": {
         "kind": "FIXED_DAYS",
@@ -12195,8 +12297,8 @@
       "verified_by": "oracle-c12-m5",
       "jurisdiction": "ID",
       "legal_period": {
-        "from": "2026-12-08T13:40:10Z",
-        "to": null
+        "to": null,
+        "from": "2025-06-01T00:00:00Z"
       },
       "recorded_period": {
         "from": "2026-12-08T13:40:10Z",

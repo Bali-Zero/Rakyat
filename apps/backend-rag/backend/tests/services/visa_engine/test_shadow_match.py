@@ -225,9 +225,9 @@ class TestBuildShadowFacts:
         )
         assert facts is not None
         statuses = [getattr(facts.facts, name).status for name in type(facts.facts).model_fields]
-        assert len(statuses) == 63
+        assert len(statuses) == 64
         assert statuses.count("KNOWN") == 3
-        assert statuses.count("UNKNOWN") == 60
+        assert statuses.count("UNKNOWN") == 61
 
 
 # ---------------------------------------------------------------------------

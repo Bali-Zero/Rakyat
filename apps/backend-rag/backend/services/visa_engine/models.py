@@ -1203,6 +1203,13 @@ class ApplicantFactsData(BaseModel):
     intent_stay_days: Annotated[NonNegativeIntegerFact, Field(alias="intent.stay_days")]
     intent_desired_entry_date: Annotated[DateFact, Field(alias="intent.desired_entry_date")]
     intent_entry_pattern: Annotated[EntryPatternFact, Field(alias="intent.entry_pattern")]
+    intent_preinvestment_survey: Annotated[
+        BooleanFact,
+        Field(
+            alias="intent.preinvestment_survey",
+            default_factory=_ELIGIBILITY_CONFIRMATION_NOT_ASKED.model_copy,
+        ),
+    ]
     intent_requested_product_code: Annotated[
         StringFact, Field(alias="intent.requested_product_code")
     ]

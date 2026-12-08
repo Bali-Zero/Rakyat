@@ -2067,7 +2067,6 @@ describe("support reasons are sentences, not machine codes", () => {
     const bounds = {
       B1_VOA_ELIGIBLE: B1_MAX_STAY_DAYS,
       C1_VISIT_ELIGIBLE: C1_MAX_STAY_DAYS,
-      C2_BUSINESS_ELIGIBLE: C2_MAX_STAY_DAYS,
       C6_SOCIAL_ELIGIBLE: C6_MAX_STAY_DAYS,
     } as const;
     for (const [code, days] of Object.entries(bounds)) {
@@ -2081,11 +2080,7 @@ describe("support reasons are sentences, not machine codes", () => {
     expect(SUPPORT_REASON_COPY.B1_VOA_ELIGIBLE.id).not.toContain(
       "30 hari atau kurang",
     );
-    for (const code of [
-      "C1_VISIT_ELIGIBLE",
-      "C2_BUSINESS_ELIGIBLE",
-      "C6_SOCIAL_ELIGIBLE",
-    ]) {
+    for (const code of ["C1_VISIT_ELIGIBLE", "C6_SOCIAL_ELIGIBLE"]) {
       // The old (wrong) bound, stated as the whole stay; a future sentence may
       // still name the 60-day initial stay when a snapshot supports it.
       expect(SUPPORT_REASON_COPY[code].en).not.toContain("60 days or less");
@@ -2095,9 +2090,17 @@ describe("support reasons are sentences, not machine codes", () => {
         "rencana total masa tinggal",
       );
     }
-    expect(SUPPORT_REASON_COPY.C2_BUSINESS_ELIGIBLE.en).toContain(
-      "confirmed sponsor",
+    const business = SUPPORT_REASON_COPY.C2_BUSINESS_ELIGIBLE;
+    expect(business.en).toContain("initial stay is 60 days");
+    expect(business.en).toContain(
+      `approved extension, up to ${C2_MAX_STAY_DAYS} days`,
     );
+    expect(business.id).toContain("Masa tinggal awal 60 hari");
+    expect(business.id).toContain(
+      `perpanjangan harus disetujui, hingga total ${C2_MAX_STAY_DAYS} hari`,
+    );
+    expect(business.en).not.toContain("confirmed sponsor");
+    expect(business.id).not.toContain("penjamin terkonfirmasi");
     expect(SUPPORT_REASON_COPY.C6_SOCIAL_ELIGIBLE.en).toContain(
       "confirmed sponsor",
     );
@@ -3292,7 +3295,9 @@ describe("review reasons cover every code the current pack can emit", () => {
     /_ELIGIBILITY_CAPABILITY_GUARD_CODE = "(ELIGIBILITY_CHECKS_UNAVAILABLE)"/,
   )?.[1];
   if (!unavailableEligibilityCode)
-    throw new Error("Missing eligibility check reason in public policy adapter");
+    throw new Error(
+      "Missing eligibility check reason in public policy adapter",
+    );
 
   const PACK_INDEPENDENT_REVIEW_REASON_CODES = [
     unavailableEligibilityCode,

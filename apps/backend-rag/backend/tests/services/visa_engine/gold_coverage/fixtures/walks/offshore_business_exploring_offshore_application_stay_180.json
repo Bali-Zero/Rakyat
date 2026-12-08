@@ -40,6 +40,7 @@
     "intent.stay_days": { "status": "KNOWN", "value": 180 },
     "intent.desired_entry_date": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "intent.entry_pattern": { "status": "KNOWN", "value": "MULTIPLE" },
+    "intent.preinvestment_survey": { "status": "KNOWN", "value": true },
     "intent.requested_product_code": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"

@@ -2262,7 +2262,13 @@ describe("business explorer — the D12 sequence", () => {
         in_indonesia: "yes",
         wants_onshore_conversion: "no",
       }),
-    ).toEqual(["business_activity", "business_sponsor_confirmed", "stay_days"]);
+    ).toEqual([
+      "business_activity",
+      "business_sponsor_confirmed",
+      "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
+    ]);
   });
 
   const INVESTOR_FACTS_AFTER_THE_STAY = [
@@ -2486,9 +2492,18 @@ describe("business explorer — the D12 sequence", () => {
     }
   });
 
+  it("asks the same trip facts when surveys also include meetings", () => {
+    expect(
+      getCategoryQuestionIds({
+        ...explorer,
+        business_activity: "exploring_meetings",
+      }),
+    ).toEqual(getCategoryQuestionIds(explorer));
+  });
+
   it("guilt: every other business answer keeps the meetings sequence", () => {
     for (const { key } of QUESTIONS.business_activity.options) {
-      if (key === "exploring") continue;
+      if (key === "exploring" || key === "exploring_meetings") continue;
       expect(
         getCategoryQuestionIds({
           ...explorer,

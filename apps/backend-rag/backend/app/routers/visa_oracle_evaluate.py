@@ -416,6 +416,7 @@ async def evaluate_applicant(
     # Preserve the exact request binding created by each earlier reader.
     # Explicit answers and other UNKNOWN reasons must remain in the binding.
     for optional_path in (
+        "intent.preinvestment_survey",
         "investment.sponsoring_company_confirmed",
         "family.spouse_application_support_confirmed",
         "work.foreign_employment_agreement_confirmed",

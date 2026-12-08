@@ -1,7 +1,7 @@
 import {
   APPLICANT_FACT_COUNT,
-  FRONTEND_EMITTED_FACT_COUNT,
-  ORDERED_ROLLOUT_OPTIONAL_PATHS,
+  ALWAYS_EMITTED_FACT_COUNT,
+  CONDITIONALLY_EMITTED_FACT_PATHS,
 } from "@/lib/api/applicant-fact-paths";
 import fs from "fs";
 import path from "path";
@@ -65,7 +65,7 @@ function extractApplicantFactPathsFromModelsPy(): string[] {
 
 function requiredFrontendFactPaths(): string[] {
   return extractApplicantFactPathsFromModelsPy().filter(
-    (factPath) => !ORDERED_ROLLOUT_OPTIONAL_PATHS.has(factPath),
+    (factPath) => !CONDITIONALLY_EMITTED_FACT_PATHS.has(factPath),
   );
 }
 
@@ -153,22 +153,52 @@ describe("mapOracleFactsToApplicantFacts — full contract (acceptance test 1)",
   const backendPaths = extractApplicantFactPathsFromModelsPy();
   const expectedPaths = requiredFrontendFactPaths();
 
-  it("sanity: the ordered-rollout exception is empty", () => {
+  it("only the pre-investment survey declaration is conditional", () => {
     expect(backendPaths.length).toBe(APPLICANT_FACT_COUNT);
-    expect(backendPaths.length).toBe(63);
-    expect([...ORDERED_ROLLOUT_OPTIONAL_PATHS]).toEqual([]);
+    expect(backendPaths.length).toBe(64);
+    expect([...CONDITIONALLY_EMITTED_FACT_PATHS]).toEqual([
+      "intent.preinvestment_survey",
+    ]);
     expect(
       backendPaths.filter((factPath) => !expectedPaths.includes(factPath)),
-    ).toEqual([]);
+    ).toEqual(["intent.preinvestment_survey"]);
     expect(expectedPaths.length).toBe(63);
-    expect(expectedPaths.length).toBe(FRONTEND_EMITTED_FACT_COUNT);
+    expect(expectedPaths.length).toBe(ALWAYS_EMITTED_FACT_COUNT);
   });
 
-  it("emits all 61 backend fact-path keys", () => {
+  it("emits all unconditional fact paths on a blank interview", () => {
     const result = mapFacts({});
     const actualKeys = Object.keys(result.facts).sort();
     expect(actualKeys).toEqual([...expectedPaths].sort());
   });
+
+  it.each(["exploring", "exploring_meetings"])(
+    "sends an explicit survey fact for %s",
+    (business_activity) => {
+      const { facts } = mapFacts({ category: "business", business_activity });
+      expect(Object.keys(facts).sort()).toEqual([...backendPaths].sort());
+      expect(facts["intent.preinvestment_survey"]).toEqual({
+        status: "KNOWN",
+        value: true,
+      });
+    },
+  );
+
+  it.each(["exploring", "exploring_meetings"])(
+    "keeps a contradictory guarantor uncertain for %s",
+    (business_activity) => {
+      const { facts } = mapFacts({
+        category: "business",
+        business_activity,
+        business_sponsor_confirmed: "yes",
+        sponsor_category: "NONE",
+      });
+      expect(facts["family.sponsor_confirmed"]).toEqual({
+        status: "UNKNOWN",
+        reason: "CONFLICTING",
+      });
+    },
+  );
 
   it("still emits exactly those contract keys on a fully-answered interview (no extra keys sneak in)", () => {
     const result = mapFacts({
@@ -1440,8 +1470,14 @@ describe("mapPurposes — category -> intent.purposes", () => {
     expect(
       mapPurposes({ category: "business", business_activity: "exploring" }),
     ).toEqual({ status: "KNOWN", value: ["INVESTMENT"] });
+    expect(
+      mapPurposes({
+        category: "business",
+        business_activity: "exploring_meetings",
+      }),
+    ).toEqual({ status: "KNOWN", value: ["INVESTMENT", "BUSINESS_MEETINGS"] });
     for (const { key } of QUESTIONS.business_activity.options) {
-      if (key === "exploring") continue;
+      if (key === "exploring" || key === "exploring_meetings") continue;
       expect(
         mapPurposes({ category: "business", business_activity: key }),
       ).toEqual({ status: "KNOWN", value: ["BUSINESS_MEETINGS"] });
@@ -2649,15 +2685,15 @@ describe("mapRequestedProductCode (seq-33 reachability)", () => {
     }
   });
 
-  it("PRODUCT_CODES stays in exact parity with rulepack-prod-033.source.json", () => {
-    const seq33Path = path.join(
+  it("PRODUCT_CODES stays in exact parity with rulepack-prod-037.source.json", () => {
+    const packPath = path.join(
       REPO_ROOT,
-      "apps/backend-rag/backend/services/visa_engine/contracts/packs/rulepack-prod-033.source.json",
+      "apps/backend-rag/backend/services/visa_engine/contracts/packs/rulepack-prod-037.source.json",
     );
-    const seq33 = JSON.parse(fs.readFileSync(seq33Path, "utf-8")) as {
+    const pack = JSON.parse(fs.readFileSync(packPath, "utf-8")) as {
       products: { product_code: string }[];
     };
-    const expectedCodes = seq33.products.map((p) => p.product_code).sort();
+    const expectedCodes = pack.products.map((p) => p.product_code).sort();
     expect([...PRODUCT_CODES].sort()).toEqual(expectedCodes);
   });
 });

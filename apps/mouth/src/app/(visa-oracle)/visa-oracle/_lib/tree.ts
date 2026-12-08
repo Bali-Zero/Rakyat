@@ -129,6 +129,14 @@ export interface OracleQuestion {
  * means the NotSure affordance was used on that question. */
 export type OracleFacts = Record<string, string>;
 
+export function isPreinvestmentBusinessVisit(facts: OracleFacts): boolean {
+  return (
+    facts.category === "business" &&
+    (facts.business_activity === "exploring" ||
+      facts.business_activity === "exploring_meetings")
+  );
+}
+
 export const CATEGORY_KEYS = [
   "tourism",
   "business",
@@ -700,6 +708,10 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
       {
         key: "exploring",
         labelI18nKey: "q.business_activity.opt.exploring",
+      },
+      {
+        key: "exploring_meetings",
+        labelI18nKey: "q.business_activity.opt.exploring_meetings",
       },
       { key: "training", labelI18nKey: "q.business_activity.opt.training" },
       { key: "other", labelI18nKey: "q.business_activity.opt.other" },

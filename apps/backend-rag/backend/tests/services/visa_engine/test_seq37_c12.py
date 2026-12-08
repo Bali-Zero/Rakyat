@@ -43,9 +43,11 @@ def _actual(
     monkeypatch,
     *,
     sponsor: bool | None,
+    survey: bool | None = True,
     paid: bool | None = None,
-    entry: str = "SINGLE",
-    purpose: str = "INVESTMENT",
+    entry: str | None = "SINGLE",
+    sponsor_type: str | None = None,
+    purpose: str | list[str] = "INVESTMENT",
     days: int = 150,
     onshore: bool = False,
     committed: bool | None = None,
@@ -53,8 +55,21 @@ def _actual(
 ):
     facts = copy.deepcopy(json.loads(WALK.read_bytes())["overrides"])
     facts["intent.stay_days"] = {"status": "KNOWN", "value": days}
-    facts["intent.entry_pattern"] = {"status": "KNOWN", "value": entry}
-    facts["intent.purposes"] = {"status": "KNOWN", "value": [purpose]}
+    if survey is not None:
+        facts["intent.preinvestment_survey"] = {"status": "KNOWN", "value": survey}
+    else:
+        facts.pop("intent.preinvestment_survey", None)
+    facts["intent.entry_pattern"] = (
+        {"status": "KNOWN", "value": entry}
+        if entry
+        else {"status": "UNKNOWN", "reason": "UNVERIFIED"}
+    )
+    if sponsor_type is not None:
+        facts["sponsor.type"] = {"status": "KNOWN", "value": sponsor_type}
+    facts["intent.purposes"] = {
+        "status": "KNOWN",
+        "value": [purpose] if isinstance(purpose, str) else purpose,
+    }
     facts["family.sponsor_confirmed"] = (
         {"status": "KNOWN", "value": sponsor}
         if sponsor is not None
@@ -89,6 +104,7 @@ def test_c12_contract_is_single_entry_sponsor_backed_and_unpriced():
     assert (
         source["content_sha256"] == hashlib.sha256(card["jenis_visa_verbatim"].encode()).hexdigest()
     )
+    assert source["legal_period"]["from"] == "2025-06-01T00:00:00Z"
     assert source["retrieved_at"] == "2026-12-08T13:40:10Z"
     assert rule["effect"]["reason_code"] == "C12_SINGLE_ENTRY_PREINVESTMENT"
     assert rule["on_unknown"] == "NEEDS_INPUT"
@@ -104,11 +120,50 @@ def test_150_day_single_entry_preinvestment_is_c12_first_with_confirmed_sponsor(
     assert supported["candidates"] and supported["candidates"][0] == "C12", json.dumps(
         supported, indent=2
     )
-    assert "C2" in supported["candidates"]
+    assert "C2" not in supported["candidates"]
     for actual in (denied, unknown):
         assert "C12" not in actual["candidates"]
         assert "D12" in actual["candidates"]
-        assert "C2" in actual["candidates"]
+        assert "C2" not in actual["candidates"]
+        assert actual["candidates"][0] == "D12"
+
+
+@pytest.mark.parametrize("survey", [None, False])
+def test_ordinary_investment_keeps_its_previous_candidates(compiled, monkeypatch, survey):
+    result = _actual(compiled, monkeypatch, sponsor=False, paid=False, survey=survey)
+    assert result["candidates"] == ["C2", "D12"]
+
+
+@pytest.mark.parametrize("entry", ["SINGLE", "MULTIPLE"])
+def test_explicit_meetings_preserve_c2_for_mixed_meeting_investment(compiled, monkeypatch, entry):
+    result = _actual(
+        compiled,
+        monkeypatch,
+        sponsor=False,
+        paid=False,
+        entry=entry,
+        purpose=["BUSINESS_MEETINGS", "INVESTMENT"],
+    )
+    assert ("C2" in result["candidates"]) == (entry == "SINGLE"), result
+
+
+def test_survey_with_mixed_purpose_and_unknown_entries_cannot_recommend_c2(compiled, monkeypatch):
+    result = _actual(
+        compiled,
+        monkeypatch,
+        sponsor=False,
+        entry=None,
+        purpose=["INVESTMENT", "BUSINESS_MEETINGS"],
+    )
+    assert "C2" not in result["candidates"]
+    assert "intent.entry_pattern" in result["missing_facts"]
+
+
+def test_explicit_absence_of_sponsor_prevents_c12_even_if_another_answer_says_yes(
+    compiled, monkeypatch
+):
+    result = _actual(compiled, monkeypatch, sponsor=True, sponsor_type="NONE", paid=False)
+    assert "C12" not in result["candidates"]
 
 
 def test_c12_single_entry_and_180_day_bounds_are_strict(compiled, monkeypatch):
@@ -148,6 +203,17 @@ def test_offshore_conversion_plans_and_company_commitment_are_not_c12_bans(compi
     onshore = _actual(compiled, monkeypatch, sponsor=True, onshore=True)
     assert "C12" in offshore["candidates"]
     assert "C12" not in onshore["candidates"]
+
+
+def test_verified_law_overlay_preserves_both_initial_options(compiled):
+    from backend.services.visa_engine.evaluate_path import _apply_law_overlay
+
+    product = next(p for p in compiled.source_pack.payload.products if p.product_code == "C12")
+    stay = product.stay_policy.model_dump(mode="json")
+    display = {"product_code": "C12", "stay_policy": {"stay": dict(stay)}}
+    assert _apply_law_overlay(display, product)
+    assert display["stay_policy"]["stay"] == stay
+    assert (stay["minimum_days"], stay["maximum_days"]) == (60, 180)
 
 
 @pytest.mark.parametrize("days", [None, 60, 61, 150, 180])

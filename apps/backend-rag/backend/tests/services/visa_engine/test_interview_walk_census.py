@@ -780,7 +780,7 @@ _EXPECTED_OUTCOME_ON_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
     # sponsor; the explorer who converts onshore with no sponsor and no
     # investor route ends on the named cause `D12_NOT_CONVERTIBLE`, never on
     # a question.
-    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2",)),
+    "offshore/business/exploring": ("NEEDS_INPUT", ()),
     "offshore/business/exploring/offshore_application": ("SUPPORTED_CANDIDATES", ("C2", "D12")),
     "offshore/business/exploring/offshore_application/sponsor_no": (
         "SUPPORTED_CANDIDATES",
@@ -1188,7 +1188,7 @@ _EXPECTED_OUTCOME_ON_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
 #: the uncertified E23 sponsor answer and is now answered by E33B, whose
 #: government-collaboration question the walk's NONE sponsor now asks.
 _SEQ21_OUTCOME_CHANGES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F")),
+    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("E28B", "E28D", "E28F")),
     "offshore/invest/capital_market": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F")),
     "offshore/invest/capital_market/capital_market_only": ("SUPPORTED_CANDIDATES", ("C2", "E28C")),
     "offshore/invest/family": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F")),
@@ -1640,17 +1640,21 @@ def _pr13_outcomes(sequence: int) -> dict[str, tuple[str, tuple[str, ...]]]:
 # `test_retirement_walks_replay_to_their_pins_on_every_pinned_sequence` and
 # `test_the_e23_work_walks_replay_to_their_pins_on_every_pinned_sequence` re-measure
 # them (and the full state census) on each pinned sequence that has a source pack.
+# Only the five offshore survey walks differ from the signed sequence 36.
+_SEQ37_SURVEY_OUTCOMES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("E28B", "E28D", "E28F")),
+    "offshore/business/exploring/offshore_application": ("SUPPORTED_CANDIDATES", ("C12", "D12")),
+    "offshore/business/exploring/offshore_application/sponsor_no": ("SUPPORTED_CANDIDATES", ("D12",)),
+    "offshore/business/exploring/offshore_application/stay_180": ("SUPPORTED_CANDIDATES", ("D12",)),
+    "offshore/business/exploring/sponsor_no/no_route": ("NO_SUPPORTED_PATH", ()),
+}
+
+
 def _t06_visit_outcomes(sequence: int) -> dict[str, tuple[str, tuple[str, ...]]]:
     if sequence == 20:
         return _T06_VISIT_OUTCOMES_SEQ20
     if sequence >= 37:
-        return {
-            **_T06_VISIT_OUTCOMES_SEQ32,
-            "offshore/business/exploring/offshore_application/stay_180": (
-                "SUPPORTED_CANDIDATES",
-                ("D12",),
-            ),
-        }
+        return {key: _SEQ37_SURVEY_OUTCOMES.get(key, value) for key, value in _T06_VISIT_OUTCOMES_SEQ32.items()}
     return _T06_VISIT_OUTCOMES_SEQ32 if sequence >= 32 else _T06_VISIT_OUTCOMES
 
 
@@ -1665,21 +1669,7 @@ EXPECTED_OUTCOME_BY_SEQUENCE[34] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[33])
 # All 183 confirmed interviews preserve the sequence 34 decision, candidates and reasons.
 EXPECTED_OUTCOME_BY_SEQUENCE[35] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[34])
 EXPECTED_OUTCOME_BY_SEQUENCE[36] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[35])
-# Measured on the unsigned seq-37 source through the candidate evaluator:
-# confirmed sponsors make the two existing pre-investment walks C12-eligible.
-EXPECTED_OUTCOME_BY_SEQUENCE[37] = {
-    **EXPECTED_OUTCOME_BY_SEQUENCE[36],
-    "offshore/business/exploring": (
-        "SUPPORTED_CANDIDATES", ("C12", "C2", "E28B", "E28D", "E28F")
-    ),
-    "offshore/business/exploring/offshore_application": (
-        "SUPPORTED_CANDIDATES", ("C12", "C2", "D12")
-    ),
-    # This walk requests multiple entries. D12 covers the trip in one visa.
-    "offshore/business/exploring/offshore_application/stay_180": (
-        "SUPPORTED_CANDIDATES", ("D12",)
-    ),
-}
+EXPECTED_OUTCOME_BY_SEQUENCE[37] = {**EXPECTED_OUTCOME_BY_SEQUENCE[36], **_SEQ37_SURVEY_OUTCOMES}
 
 EXPECTED_OUTCOME_BY_SEQUENCE = {
     _seq: {
@@ -1688,6 +1678,10 @@ EXPECTED_OUTCOME_BY_SEQUENCE = {
         **(_PR12_WORK_OUTCOMES_SEQ20 if _seq == 20 else _PR12_WORK_OUTCOMES),
         **_t06_visit_outcomes(_seq),
         **_pr13_outcomes(_seq),
+        # Seq-32 broadened C2 eligibility, including the conflicting-guarantor walk.
+        **({"offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F"))} if 32 <= _seq <= 36 else {}),
+        # Measured on every repository pack from sequence 20 through 37.
+        "offshore/business/exploring_meetings/single": ("SUPPORTED_CANDIDATES", ("C2",)),
     }
     for _seq, _pins in EXPECTED_OUTCOME_BY_SEQUENCE.items()
 }
@@ -1835,10 +1829,12 @@ EXPECTED_REASONS_BY_SEQUENCE: dict[int, dict[str, ReasonPin]] = {
     34: dict(_EXPECTED_REASONS_ON_SEQ32),
     35: dict(_EXPECTED_REASONS_ON_SEQ32),
     36: dict(_EXPECTED_REASONS_ON_SEQ32),
-    # Seq-37 changes only supported candidate lists, so its non-supported
-    # reason pins are exactly seq-36's verified rows.
+    # Seq-37 also names the conversion dead end for a survey without a guarantor.
     37: dict(_EXPECTED_REASONS_ON_SEQ32),
 }
+EXPECTED_REASONS_BY_SEQUENCE[37]["offshore/business/exploring/sponsor_no/no_route"] = (
+    ("C12_GUARANTOR_REQUIRED", "C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE", "D12_NOT_CONVERTIBLE"), (),
+)
 EXPECTED_REASONS: dict[str, ReasonPin] = EXPECTED_REASONS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, {})
 
 #: The seven walks a disclosure flag rewrites at FUNNEL level (engine
@@ -2013,8 +2009,23 @@ EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
     _seq: {**_census, "SUPPORTED_CANDIDATES": _census["SUPPORTED_CANDIDATES"] + 1}
     for _seq, _census in EXPECTED_STATE_CENSUS_BY_SEQUENCE.items()
 }
-# Seq-37 changes three candidate lists, all on walks already supported.
-EXPECTED_STATE_CENSUS_BY_SEQUENCE[37] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[36])
+# Without a sponsor, a visitor seeking conversion can have no eligible survey route.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[37] = {
+    **EXPECTED_STATE_CENSUS_BY_SEQUENCE[36],
+    "NO_SUPPORTED_PATH": EXPECTED_STATE_CENSUS_BY_SEQUENCE[36]["NO_SUPPORTED_PATH"] + 1,
+    "SUPPORTED_CANDIDATES": EXPECTED_STATE_CENSUS_BY_SEQUENCE[36]["SUPPORTED_CANDIDATES"] - 1,
+}
+# The default explorer reports a conflicting guarantor, which seq-20 needs resolved.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[20] = {
+    **EXPECTED_STATE_CENSUS_BY_SEQUENCE[20],
+    "NEEDS_INPUT": EXPECTED_STATE_CENSUS_BY_SEQUENCE[20]["NEEDS_INPUT"] + 1,
+    "SUPPORTED_CANDIDATES": EXPECTED_STATE_CENSUS_BY_SEQUENCE[20]["SUPPORTED_CANDIDATES"] - 1,
+}
+# The additional mixed-purpose interview is supported on each historical pack.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
+    seq: {**row, "SUPPORTED_CANDIDATES": row["SUPPORTED_CANDIDATES"] + 1}
+    for seq, row in EXPECTED_STATE_CENSUS_BY_SEQUENCE.items()
+}
 
 #: Which fact blocks how many walks — the §2.2 table, EMPTY between PR-3 and
 #: PR-5. A cure that moves walks between blocking facts instead of removing
@@ -3223,7 +3234,7 @@ def test_corpus_has_the_expected_real_interview_walks(walks: dict[str, dict[str,
     `offshore/study/undergraduate/education_sponsor`, the walk that keeps E30B reachable
     once VOCATIONAL leaves its level band.  It answers like the vocational walk up to seq-31."""
 
-    assert len(walks) == 183, f"expected 183 interview walks, found {len(walks)}"
+    assert len(walks) == 184, f"expected 184 interview walks, found {len(walks)}"
     assert sorted(walks) == sorted(EXPECTED_OUTCOME), "corpus and EXPECTED_OUTCOME disagree"
     for label, spec in walks.items():
         assert spec["asked"], f"{label}: walk carries no asked-question history"
@@ -3461,6 +3472,7 @@ def test_the_census_pins_the_signed_sequence() -> None:
         | set(_PR12_WORK_OUTCOMES)
         | set(_T06_VISIT_OUTCOMES)
         | set(_PR13_GLOBAL_FILTER_ROWS)
+        | {"offshore/business/exploring_meetings/single"}
     )
     for sequence, pins in EXPECTED_OUTCOME_BY_SEQUENCE.items():
         expected_labels = common_labels | ({_SEQ28_E33G_59999_WALK} if sequence >= 28 else set())

@@ -26,6 +26,7 @@ CREATED_AT = datetime(2026, 12, 8, 13, 41, tzinfo=UTC)
 EFFECTIVE_FROM = "2026-12-08T13:41:00Z"
 C12_PRODUCT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "visa-oracle/product/C12/seq37"))
 C12_SOURCE_ID = "beac7609-f2eb-5d16-9453-a60777f7543e"
+CLASSIFICATION_SOURCE_ID = "e3572ad2-08a9-55bd-b818-353b3e9db715"
 C12_RULE_ID = "el.c12.single-entry-preinvestment"
 C12_PAID_WORK_EXCLUDE_RULE_ID = "hf.visit.indonesia-paid-work-excluded"
 C12_SOURCE_URL = "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/C12"
@@ -53,6 +54,9 @@ def build_source() -> dict[str, Any]:
         created_by="visa-oracle.c12-preinvestment",
     )
     law = json.loads((PACKS.parents[1] / "families/law/C/C12.json").read_bytes())
+    classification = next(
+        row for row in pack["source_records"] if row["source_record_id"] == CLASSIFICATION_SOURCE_ID
+    )
     checked = "2026-12-08T13:40:10Z"
     # The stored quotation fingerprint covers the law card's official visa-type
     # paragraph. The portal reading receipt fingerprints the entire visible page.
@@ -72,7 +76,7 @@ def build_source() -> dict[str, Any]:
             "document_number": None,
             "verified_by": "oracle-c12-m5",
             "jurisdiction": "ID",
-            "legal_period": {"from": checked, "to": None},
+            "legal_period": dict(classification["legal_period"]),
             "recorded_period": {"from": checked, "to": None},
             "content_sha256": quote_hash,
             "retrieved_at": checked,
@@ -90,7 +94,7 @@ def build_source() -> dict[str, Any]:
             "status": "ACTIVE",
             "category": "SHORT_STAY",
             "pricing_key": None,
-            "source_refs": [C12_SOURCE_ID],
+            "source_refs": [C12_SOURCE_ID, CLASSIFICATION_SOURCE_ID],
             "stay_policy": {"kind": "FIXED_DAYS", "minimum_days": 60, "maximum_days": 180},
             "clock_policy": {"anchor": "NOT_APPLICABLE", "available": False, "checkpoints": []},
             "entry_policy": {"entry_count": "SINGLE"},
@@ -98,6 +102,8 @@ def build_source() -> dict[str, Any]:
             "legacy_slugs": [],
             "product_code": "C12",
             "valid_period": {"from": EFFECTIVE_FROM, "to": None},
+            # Immigration requires a guarantor but does not restrict them to
+            # an employer, school or other specific sponsor category.
             "sponsor_types": [],
             "public_catalog": True,
             "covered_purposes": ["INVESTMENT"],
@@ -125,6 +131,8 @@ def build_source() -> dict[str, Any]:
                 "op": "all",
                 "args": [
                     {"op": "intersects", "fact": "intent.purposes", "values": ["INVESTMENT"]},
+                    {"op": "known", "fact": "intent.preinvestment_survey"},
+                    {"op": "eq", "fact": "intent.preinvestment_survey", "value": True},
                     {"op": "eq", "fact": "immigration.currently_in_indonesia", "value": False},
                     {"op": "eq", "fact": "intent.entry_pattern", "value": "SINGLE"},
                     {"op": "lte", "fact": "intent.stay_days", "value": 180},
@@ -137,10 +145,11 @@ def build_source() -> dict[str, Any]:
                 "covered_purposes": ["INVESTMENT"],
             },
             "on_unknown": "NEEDS_INPUT",
-            "source_refs": [C12_SOURCE_ID],
+            "source_refs": [C12_SOURCE_ID, CLASSIFICATION_SOURCE_ID],
             "valid_period": {"from": EFFECTIVE_FROM, "to": None},
             "required_facts": [
                 "intent.purposes",
+                "intent.preinvestment_survey",
                 "immigration.currently_in_indonesia",
                 "intent.entry_pattern",
                 "intent.stay_days",
@@ -164,7 +173,7 @@ def build_source() -> dict[str, Any]:
             "when": {
                 "op": "all",
                 "args": [
-                    {"op": "intersects", "fact": "intent.purposes", "values": ["INVESTMENT"]},
+                    {"op": "eq", "fact": "intent.preinvestment_survey", "value": True},
                     {"op": "eq", "fact": "work.indonesia_source_compensation", "value": True},
                 ],
             },
@@ -172,7 +181,7 @@ def build_source() -> dict[str, Any]:
             "on_unknown": "NO_EFFECT",
             "source_refs": [*c2["source_refs"], *d12["source_refs"], C12_SOURCE_ID],
             "valid_period": {"from": EFFECTIVE_FROM, "to": None},
-            "required_facts": ["intent.purposes", "work.indonesia_source_compensation"],
+            "required_facts": ["intent.preinvestment_survey", "work.indonesia_source_compensation"],
             "explanation_key": "explain.hf.visit.indonesia-paid-work-excluded",
             "safety_critical": False,
             "product_version_ids": [
@@ -182,28 +191,85 @@ def build_source() -> dict[str, Any]:
             ],
         }
     )
-    # A single C2 cannot cover repeated entries on the same pre-investment visit visa.
+    # Survey answers carve out the specialised route without changing parent C2.
     pack["rules"].append(
         {
-            "rule_id": "hf.c2.preinvestment-multiple-entries",
+            "rule_id": "hf.c2.preinvestment-survey-special-route",
             "scope": "PRODUCTS",
             "stage": "HARD_FILTER",
             "priority": 80,
             "when": {
                 "op": "all",
                 "args": [
-                    {"op": "intersects", "fact": "intent.purposes", "values": ["INVESTMENT"]},
-                    {"op": "eq", "fact": "intent.entry_pattern", "value": "MULTIPLE"},
+                    {"op": "eq", "fact": "intent.preinvestment_survey", "value": True},
+                    {
+                        "op": "not",
+                        "arg": {
+                            "op": "intersects",
+                            "fact": "intent.purposes",
+                            "values": ["BUSINESS_MEETINGS"],
+                        },
+                    },
                 ],
             },
-            "effect": {"type": "EXCLUDE", "reason_code": "C2_SINGLE_ENTRY_ONLY"},
+            "effect": {"type": "EXCLUDE", "reason_code": "C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE"},
             "on_unknown": "NO_EFFECT",
             "source_refs": c2["source_refs"],
             "valid_period": {"from": EFFECTIVE_FROM, "to": None},
-            "required_facts": ["intent.purposes", "intent.entry_pattern"],
-            "explanation_key": "explain.hf.c2.preinvestment-multiple-entries",
+            "required_facts": ["intent.preinvestment_survey", "intent.purposes"],
+            "explanation_key": "explain.hf.c2.preinvestment-survey-special-route",
             "safety_critical": False,
             "product_version_ids": [c2["product_version_id"]],
+        }
+    )
+    pack["rules"].append(
+        {
+            "rule_id": "hf.c2.preinvestment-survey-multiple-entries",
+            "scope": "PRODUCTS",
+            "stage": "HARD_FILTER",
+            "priority": 80,
+            "when": {
+                "op": "all",
+                "args": [
+                    {"op": "known", "fact": "intent.preinvestment_survey"},
+                    {"op": "eq", "fact": "intent.preinvestment_survey", "value": True},
+                    {"op": "eq", "fact": "intent.entry_pattern", "value": "MULTIPLE"},
+                ],
+            },
+            "effect": {
+                "type": "EXCLUDE",
+                "reason_code": "C2_PREINVESTMENT_SURVEY_SINGLE_ENTRY_ONLY",
+            },
+            "on_unknown": "NEEDS_INPUT",
+            "source_refs": c2["source_refs"],
+            "valid_period": {"from": EFFECTIVE_FROM, "to": None},
+            "required_facts": ["intent.preinvestment_survey", "intent.entry_pattern"],
+            "explanation_key": "explain.hf.c2.preinvestment-survey-multiple-entries",
+            "safety_critical": False,
+            "product_version_ids": [c2["product_version_id"]],
+        }
+    )
+    pack["rules"].append(
+        {
+            "rule_id": "hf.c12.no-sponsor",
+            "scope": "PRODUCTS",
+            "stage": "HARD_FILTER",
+            "priority": 80,
+            "when": {
+                "op": "all",
+                "args": [
+                    {"op": "eq", "fact": "intent.preinvestment_survey", "value": True},
+                    {"op": "eq", "fact": "sponsor.type", "value": "NONE"},
+                ],
+            },
+            "effect": {"type": "EXCLUDE", "reason_code": "C12_GUARANTOR_REQUIRED"},
+            "on_unknown": "NO_EFFECT",
+            "source_refs": [C12_SOURCE_ID, CLASSIFICATION_SOURCE_ID],
+            "valid_period": {"from": EFFECTIVE_FROM, "to": None},
+            "required_facts": ["intent.preinvestment_survey", "sponsor.type"],
+            "explanation_key": "explain.hf.c12.no-sponsor",
+            "safety_critical": False,
+            "product_version_ids": [C12_PRODUCT_ID],
         }
     )
     RulePackPayload.model_validate(pack)

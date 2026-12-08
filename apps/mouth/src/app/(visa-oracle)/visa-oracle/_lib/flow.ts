@@ -17,6 +17,7 @@ import {
   hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
   type CategoryKey,
+  isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
 import type { InterviewAssumption } from "./outcome-view-model";
@@ -946,9 +947,8 @@ function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
     "business_sponsor_confirmed",
     ...(facts.in_indonesia === "no" ? ["wants_onshore_conversion"] : []),
     "stay_days",
-    ...(facts.in_indonesia === "no"
-      ? ["work_indonesia_compensation", "entry_pattern"]
-      : []),
+    "work_indonesia_compensation",
+    "entry_pattern",
     ...investorFacts,
   ];
 }
@@ -1282,7 +1282,7 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
     ];
   }
 
-  if (category === "business" && facts.business_activity === "exploring") {
+  if (isPreinvestmentBusinessVisit(facts)) {
     return businessExplorerQuestionIds(facts);
   }
 

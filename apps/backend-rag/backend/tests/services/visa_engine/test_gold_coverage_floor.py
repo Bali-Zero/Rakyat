@@ -37,11 +37,6 @@ from backend.tests.services.visa_engine.test_interview_walk_census import (
 
 CORPUS_DIR = Path(__file__).resolve().parent / "gold_coverage" / "personas"
 
-# C12 is deliberately staged against the unsigned seq-37 source.  It must not
-# be silently accepted by the verified seq-36 floor, and it becomes ordinary
-# signed coverage when seq-37 is signed.
-_CANDIDATE_ONLY_PRODUCT_SEQUENCES = {"C12": 37}
-
 # PINNED to the highest signed pack's own `signed_at`, never the wall clock:
 # the selected pack's source_records carry a freshness_policy
 # (MAX_AGE_SINCE_VERIFIED_AT) with as little as a 604800s (7-day) window, so
@@ -57,6 +52,11 @@ _CANDIDATE_ONLY_PRODUCT_SEQUENCES = {"C12": 37}
 # instant.
 _, _HIGHEST_SIGNED_PACK = select_highest_repository_pack(PACKS_DIR)
 _AS_OF = _HIGHEST_SIGNED_PACK["protected"]["signed_at"]
+# A staged persona enters the ordinary signed floor as soon as its signed pack is present.
+_CANDIDATE_ONLY_PRODUCT_SEQUENCES = {
+    code: sequence for code, sequence in {"C12": 37}.items()
+    if _HIGHEST_SIGNED_PACK["payload"]["sequence"] < sequence
+}
 
 
 def _run_corpus(capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:

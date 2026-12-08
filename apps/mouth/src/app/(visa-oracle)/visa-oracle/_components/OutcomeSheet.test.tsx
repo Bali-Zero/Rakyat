@@ -259,11 +259,16 @@ describe("OutcomeSheet — honest five-state rendering", () => {
     expect(screen.getAllByText("Primary source fixture")).toHaveLength(1);
   });
 
-  it.each<Language>(["en", "id"])(
-    "offers a work assessment when an explorer discloses local pay in %s",
-    (language) => {
+  it.each([
+    ["en", "NEEDS_INPUT"],
+    ["id", "NEEDS_INPUT"],
+    ["en", "NO_SUPPORTED_PATH"],
+    ["id", "NO_SUPPORTED_PATH"],
+  ] as const)(
+    "offers a work assessment when an explorer discloses local pay in %s for %s",
+    (language, state) => {
       const onSelectCategory = vi.fn();
-      renderSheet("NEEDS_INPUT", language, {
+      renderSheet(state, language, {
         facts: {
           category: "business",
           business_activity: "exploring",

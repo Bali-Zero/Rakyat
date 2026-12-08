@@ -586,6 +586,7 @@ class FactPath(str, Enum):
     INTENT_STAY_DAYS = "intent.stay_days"
     INTENT_DESIRED_ENTRY_DATE = "intent.desired_entry_date"
     INTENT_ENTRY_PATTERN = "intent.entry_pattern"
+    INTENT_PREINVESTMENT_SURVEY = "intent.preinvestment_survey"
     INTENT_REQUESTED_PRODUCT_CODE = "intent.requested_product_code"
     # work.*
     WORK_EMPLOYER_COUNTRY_CODE = "work.employer_country_code"

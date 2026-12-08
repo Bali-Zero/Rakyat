@@ -1049,6 +1049,10 @@ def _apply_law_overlay(entry: dict[str, JsonValue], product: VisaProductVersion)
             "fallback": not shown,
         }
         stay_range = (shown[0], shown[-1]) if shown else None
+    elif entry["product_code"] == "C12" and law_options is None:
+        # The card's structured field stores only the upper bound. The pack
+        # preserves both initial options from the card's official text.
+        stay_range = None
     stay_policy = dict(entry["stay_policy"])  # type: ignore[arg-type]
     if stay_range is not None:
         stay_policy["stay"] = StayPolicy(

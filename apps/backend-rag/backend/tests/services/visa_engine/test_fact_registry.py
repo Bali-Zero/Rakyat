@@ -44,7 +44,7 @@ class TestDefaultCatalogCompleteness:
             assert spec.path is path
 
     def test_catalog_has_expected_entry_count(self) -> None:
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 67
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
     def test_all_paths_matches_fact_path_enum(self) -> None:
         assert DEFAULT_FACT_REGISTRY.all_paths() == frozenset(FactPath)
@@ -141,7 +141,7 @@ class TestRegistryImmutability:
         # must be impossible, not merely type-annotated as read-only.
         with pytest.raises(AttributeError):
             DEFAULT_FACT_REGISTRY._specs.clear()  # type: ignore[attr-defined]
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 67
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
     def test_specs_mapping_cannot_be_item_assigned(self) -> None:
         with pytest.raises(TypeError):
@@ -266,7 +266,7 @@ class TestValueFormatKindConsistency:
         # hotfix's __post_init__ addition must not retroactively break
         # _DEFAULT_SPECS (module import already proves this at collection
         # time; this is the explicit, readable assertion of it).
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 67
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
 
 class TestRegistryConstruction:
@@ -298,7 +298,7 @@ class TestRegistryConstruction:
             ]
         )
         assert custom.all_paths() == frozenset({FactPath.PERSON_BIRTH_DATE})
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 67
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
 
 _UNKNOWN_WIRE = {"status": "UNKNOWN", "reason": "NOT_ASKED"}
@@ -547,9 +547,9 @@ class TestCanonicalFactPayload:
         payload = canonical_fact_payload(_applicant_facts({}))
         assert list(payload.keys()) == sorted(payload.keys())
 
-    def test_covers_all_63_applicant_paths(self) -> None:
+    def test_covers_all_64_applicant_paths(self) -> None:
         payload = canonical_fact_payload(_applicant_facts({}))
-        assert len(payload) == 63
+        assert len(payload) == 64
 
     def test_is_json_serializable(self) -> None:
         import json
