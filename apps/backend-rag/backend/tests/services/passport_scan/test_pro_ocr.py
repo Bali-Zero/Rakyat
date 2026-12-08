@@ -1,5 +1,6 @@
 """Tests for the Pro passport OCR service (ICAO 9303 specimen only, no real PII)."""
 
+import asyncio
 import base64
 import io
 from unittest.mock import AsyncMock, MagicMock
@@ -148,27 +149,163 @@ def test_parse_future_birth_date_is_last_century():
     assert pro_ocr.parse_td3_mrz(f"{L1}\n{l2}")["date_of_birth"] == "1948-03-12"
 
 
-def test_pdf_render_is_bounded():
-    import time
-
+async def test_pdf_render_is_bounded():
     import fitz
 
     doc = fitz.open()
     doc.new_page(width=10000, height=10000)
-    data = doc.tobytes()
-    t0 = time.monotonic()
-    png = pro_ocr._pdf_first_page_png(data)
-    assert time.monotonic() - t0 < 10
-    pix = fitz.Pixmap(png)
-    assert max(pix.width, pix.height) <= 2600
+    png = await pro_ocr._pdf_first_page_png(doc.tobytes())
+    assert max(fitz.Pixmap(png).width, fitz.Pixmap(png).height) <= 2600
 
 
-def test_pdf_absurd_page_box_rejected():
+async def test_pdf_absurd_page_box_rejected():
     import fitz
 
     doc = fitz.open()
     doc.new_page(width=30000, height=100)
-    assert pro_ocr._pdf_first_page_png(doc.tobytes()) is None
+    assert await pro_ocr._pdf_first_page_png(doc.tobytes()) is None
+
+
+async def test_pdf_child_nonzero_exit_is_none(monkeypatch, tmp_path):
+    child = tmp_path / "child.py"
+    child.write_text("import sys\nsys.exit(5)\n")
+    monkeypatch.setattr(pro_ocr, "_PDF_CHILD", child)
+    assert await pro_ocr._pdf_first_page_png(b"%PDF-1.4") is None
+
+
+async def test_pdf_child_timeout_kills_child(monkeypatch, tmp_path):
+    import time
+
+    child = tmp_path / "child.py"
+    child.write_text("import time\ntime.sleep(30)\n")
+    monkeypatch.setattr(pro_ocr, "_PDF_CHILD", child)
+    monkeypatch.setenv("PASSPORT_OCR_PDF_TIMEOUT", "1")
+    procs = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*a, **k):
+        p = await real(*a, **k)
+        procs.append(p)
+        return p
+
+    monkeypatch.setattr(pro_ocr.asyncio, "create_subprocess_exec", spy)
+    t0 = time.monotonic()
+    assert await pro_ocr._pdf_first_page_png(b"%PDF-1.4") is None
+    elapsed = time.monotonic() - t0
+    print(f"TIMING timeout test: {elapsed:.2f}s")
+    assert elapsed <= 2
+    assert procs[0].returncode is not None
+
+
+async def test_pdf_corrupt_jpeg_xobject_yields_png_or_none():
+    import fitz
+
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R"
+        b" /Resources << /XObject << /Im0 4 0 R >> >> >>",
+        b"<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB"
+        b" /BitsPerComponent 8 /Filter /DCTDecode /Length 20 >>\nstream\n"
+        b"\xff\xd8\xff garbage garbage!\nendstream",
+        b"<< /Length 36 >>\nstream\nq 100 0 0 100 0 0 cm /Im0 Do Q !!bad\nendstream",
+    ]
+    pdf = b"%PDF-1.4\n"
+    for i, body in enumerate(objs, 1):
+        pdf += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    pdf += b"trailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n"
+    out = await pro_ocr._pdf_first_page_png(pdf)
+    if out is not None:
+        assert out.startswith(b"\x89PNG\r\n\x1a\n")
+        assert fitz.Pixmap(out).width > 0
+
+
+async def test_pdf_child_stdout_noise_is_none(monkeypatch, tmp_path):
+    child = tmp_path / "child.py"
+    child.write_text("print('hello')\n")
+    monkeypatch.setattr(pro_ocr, "_PDF_CHILD", child)
+    assert await pro_ocr._pdf_first_page_png(b"%PDF-1.4") is None
+
+
+async def test_pdf_child_env_is_minimal(monkeypatch, tmp_path):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "dummy-token")
+    monkeypatch.setenv("OLLAMA_URL", "http://dummy")
+    seen = {}
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*a, **k):
+        seen.update(k["env"])
+        return await real(*a, **k)
+
+    monkeypatch.setattr(pro_ocr.asyncio, "create_subprocess_exec", spy)
+    await pro_ocr._pdf_first_page_png(b"%PDF-1.4")
+    assert "PASSPORT_OCR_TOKEN" not in seen and "OLLAMA_URL" not in seen
+    assert set(seen) <= {"PATH", "LANG", "LC_ALL", "TMPDIR"}
+
+
+def _inline_image_pdf() -> bytes:
+    import zlib
+
+    stream = zlib.compress(bytes(4_000_000))
+    content = (
+        b"q 200 0 0 200 0 0 cm\nBI /W 40000 /H 40000 /BPC 8 /CS /G /F /Fl ID\n"
+        + stream
+        + b"\nEI Q\n"
+    )
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+    ]
+    out = b"%PDF-1.4\n"
+    for i, body in enumerate(objs, 1):
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    return out + b"trailer\n<< /Root 1 0 R /Size 5 >>\n%%EOF\n"
+
+
+async def test_pdf_inline_image_bomb_times_out_without_freezing_loop(monkeypatch):
+    import time
+
+    monkeypatch.setenv("PASSPORT_OCR_PDF_TIMEOUT", "0.25")
+    gaps = []
+    stop = False
+
+    async def ticker():
+        last = time.monotonic()
+        while not stop:
+            await asyncio.sleep(0.05)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    task = asyncio.create_task(ticker())
+    t0 = time.monotonic()
+    result = await pro_ocr._pdf_first_page_png(_inline_image_pdf())
+    elapsed = time.monotonic() - t0
+    stop = True
+    await task
+    print(
+        f"TIMING inline-image test: {elapsed:.2f}s max_gap={max(gaps):.3f}s result={result is None}"
+    )
+    assert result is None
+    assert elapsed <= 2
+    assert max(gaps) < 0.5
+
+
+async def test_read_passport_heif_skips_pil_check(monkeypatch):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    recognize = AsyncMock(return_value={"observations": []})
+    monkeypatch.setattr(av, "recognize", recognize)
+    monkeypatch.setattr(av, "group_rows", lambda obs: f"{L1}\n{L2}")
+    check = MagicMock(side_effect=AssertionError("PIL check must be skipped"))
+    monkeypatch.setattr(pro_ocr, "_is_decodable_image", check)
+    heif = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 16
+    fields, engine = await pro_ocr.read_passport(heif, "image/heic")
+    assert engine == "apple_vision_mrz"
+    recognize.assert_called_once()
+    check.assert_not_called()
 
 
 # --- HTTP app ---------------------------------------------------------------

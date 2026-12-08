@@ -15,8 +15,10 @@ import io
 import logging
 import os
 import re
+import sys
 import time
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -85,8 +87,7 @@ def parse_td3_mrz(text: str) -> dict[str, Any] | None:
     }
 
 
-_MAX_PAGE_PT = 20000
-_MAX_RENDER_PX = 2600
+_HEIF_BRANDS = {b"heic", b"heix", b"mif1", b"msf1", b"hevc", b"heim", b"heis"}
 
 
 def _is_decodable_image(data: bytes) -> bool:
@@ -101,17 +102,39 @@ def _is_decodable_image(data: bytes) -> bool:
     return True
 
 
-def _pdf_first_page_png(data: bytes) -> bytes | None:
-    """Render page 1 with a bounded pixmap; None for an absurd page box."""
-    import fitz  # pymupdf
+_PDF_CHILD = Path(__file__).with_name("pdf_render_child.py")
+_MAX_PNG_BYTES = 50_000_000
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_CHILD_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "TMPDIR")  # no token, no OLLAMA_URL
+_render_slots = asyncio.Semaphore(2)
 
-    with fitz.open(stream=data, filetype="pdf") as doc:
-        rect = doc[0].rect
-        longest = max(rect.width, rect.height)
-        if longest <= 0 or longest > _MAX_PAGE_PT:
-            return None
-        zoom = min(200 / 72, _MAX_RENDER_PX / longest)
-        return doc[0].get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("png")
+
+async def _pdf_first_page_png(data: bytes) -> bytes | None:
+    """Render page 1 in a child process under a wall-clock timeout; None if refused."""
+    timeout = float(os.environ.get("PASSPORT_OCR_PDF_TIMEOUT", "10"))
+    async with _render_slots:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            str(_PDF_CHILD),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            env={k: os.environ[k] for k in _CHILD_ENV_KEYS if k in os.environ},
+        )
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(data), timeout=timeout)
+        except BaseException as exc:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            if isinstance(exc, asyncio.TimeoutError):
+                logger.warning("passport_ocr pdf render timed out")
+                return None
+            raise
+    if proc.returncode != 0 or len(out) > _MAX_PNG_BYTES or not out.startswith(_PNG_MAGIC):
+        return None
+    return out
 
 
 class QwenUnavailable(RuntimeError):
@@ -156,17 +179,25 @@ async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], s
     """
     started = time.monotonic()
     img = image
-    try:
-        if mime_type == "application/pdf" or image[:4] == b"%PDF":
-            img = await asyncio.to_thread(_pdf_first_page_png, image)
-            if img is None:
-                logger.info("passport_ocr pdf page box rejected")
-                return None
-        elif not await asyncio.to_thread(_is_decodable_image, image):
+    if mime_type == "application/pdf" or image[:4] == b"%PDF":
+        try:
+            img = await _pdf_first_page_png(image)
+        except Exception as exc:
+            logger.warning("passport_ocr pdf render failed: %s", type(exc).__name__)
             return None
-    except Exception as exc:
-        logger.warning("passport_ocr pdf render failed: %s", type(exc).__name__)
-        return None
+        if img is None:
+            logger.info("passport_ocr pdf page box rejected")
+            return None
+    elif image[4:8] == b"ftyp" and image[8:12] in _HEIF_BRANDS:
+        pass  # HEIF: Apple Vision reads it natively, PIL cannot verify it
+    else:
+        try:
+            decodable = await asyncio.to_thread(_is_decodable_image, image)
+        except Exception as exc:
+            logger.warning("passport_ocr image check failed: %s", type(exc).__name__)
+            return None
+        if not decodable:
+            return None
 
     if apple_vision_ocr.available():
         try:
