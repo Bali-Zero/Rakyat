@@ -186,8 +186,9 @@ async def test_only_retry_safe_types_can_be_claimed_or_swept(monitor, fake_pool)
     sweep, claim = fake_pool._conn.fetch.call_args_list
     for call in (sweep, claim):
         assert "email_type <> ALL(" in call.args[0]
-        assert "payment_client" in call.args[-1]
-        assert set(call.args[-1]) == set(NON_RESURRECTABLE_EMAIL_TYPES)
+        types = call.args[2] if call is sweep else call.args[3]
+        assert "payment_client" in types
+        assert set(types) == set(NON_RESURRECTABLE_EMAIL_TYPES)
 
 
 async def _retry_body_for(monitor, fake_pool, subject: str) -> dict:
@@ -681,7 +682,7 @@ async def test_the_claim_is_one_atomic_statement(monitor, fake_pool):
 
     claim = fake_pool._conn.fetch.call_args_list[1].args[0]
     assert claim.lstrip().startswith("UPDATE email_send_log")
-    assert "retry_after = NOW()" in claim
+    assert "retry_after = $4" in claim
     assert "FOR UPDATE SKIP LOCKED" in claim and "RETURNING" in claim
     assert not [
         c
@@ -725,3 +726,50 @@ def test_the_sweep_age_is_far_above_a_live_pass():
     worst_pass = health.PASS_TIME_BUDGET + health.RETRY_POST_TIMEOUT * 2
     assert health.CLAIM_STALE_THRESHOLD == timedelta(hours=2)
     assert timedelta(seconds=worst_pass) * 4 < health.CLAIM_STALE_THRESHOLD
+
+
+@pytest.mark.asyncio
+async def test_a_pass_stamps_its_claims_and_releases_only_rows_holding_that_stamp(
+    monitor, fake_pool
+):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2)]]
+    monitor._retry_single = AsyncMock(side_effect=RuntimeError("db gone"))
+
+    with pytest.raises(RuntimeError, match="db gone"):
+        await monitor.check_and_retry_failed_emails()
+
+    claim = fake_pool._conn.fetch.call_args_list[1]
+    stamp = claim.args[4]
+    assert isinstance(stamp, datetime) and stamp.tzinfo is not None
+    release = [c for c in fake_pool._conn.execute.call_args_list if "id = ANY($1" in c.args[0]]
+    assert len(release) == 1
+    assert "AND retry_after = $4" in release[0].args[0]
+    assert release[0].args[4] == stamp
+
+
+@pytest.mark.asyncio
+async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import (
+        ACQUIRE_TIMEOUT,
+        CLAIM_STALE_THRESHOLD,
+        PASS_TIME_BUDGET,
+        RETRY_POST_TIMEOUT,
+    )
+
+    fake_pool._conn.fetchval.return_value = 43
+    client = MagicMock()
+    client.post = AsyncMock(return_value=MagicMock())
+    with patch(
+        "backend.services.notifications.email_health_monitor.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        await monitor._retry_single(_claim_row(1))
+    await monitor._release_claims([1], datetime.now(tz=timezone.utc))
+
+    calls = fake_pool.acquire.call_args_list
+    assert len(calls) == 3
+    assert all(c.kwargs.get("timeout") == ACQUIRE_TIMEOUT for c in calls)
+    # a row costs two waits and one POST (httpx times four phases); the pass budget is checked
+    # between rows, so the worst a claim is held stays far below the sweep age
+    worst = PASS_TIME_BUDGET + 2 * ACQUIRE_TIMEOUT + 4 * RETRY_POST_TIMEOUT
+    assert worst * 4 < CLAIM_STALE_THRESHOLD.total_seconds()
