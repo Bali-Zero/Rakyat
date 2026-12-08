@@ -36,24 +36,43 @@ _ALLOWED_TEST_DB_RE = re.compile(r"^(?:test|[A-Za-z0-9_]+_test(?:_gw\d+|_\d+)?)$
 _ALLOWED_TEST_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
-def _pg_dsn() -> str:
+def _pg_conn_kwargs() -> dict[str, Any]:
     dsn = (os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL") or "").strip()
     if not dsn:
         if os.environ.get("CI") == "true":
             pytest.fail("Postgres DSN must be set in CI")
         pytest.skip("No Postgres DSN configured in local thin-client environment")
     parsed = urlsplit(dsn)
+    netloc = parsed.netloc
+    raw_hostport = netloc.rsplit("@", 1)[-1]
     host = (parsed.hostname or "").strip().lower()
     db_name = unquote(parsed.path).lstrip("/")
     if (
         parsed.scheme not in {"postgres", "postgresql"}
+        or parsed.query
+        or parsed.fragment
+        or netloc.count("@") > 1
+        or "," in raw_hostport
+        or ";" in raw_hostport
+        or "%" in raw_hostport
+        or any(ch.isspace() for ch in netloc)
+        or "/" in db_name
         or host not in _ALLOWED_TEST_HOSTS
         or not _ALLOWED_TEST_DB_RE.fullmatch(db_name)
     ):
         raise RuntimeError(
             f"Refusing to run Dux PG integration test against non-isolated target host={host!r} db={db_name!r}"
         )
-    return dsn
+    kwargs: dict[str, Any] = {
+        "host": host,
+        "port": parsed.port or 5432,
+        "database": db_name,
+    }
+    if parsed.username is not None:
+        kwargs["user"] = unquote(parsed.username)
+    if parsed.password is not None:
+        kwargs["password"] = unquote(parsed.password)
+    return kwargs
 
 
 def test_pg_dsn_allowlist_rejects_prod_and_remote_targets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,19 +83,33 @@ def test_pg_dsn_allowlist_rejects_prod_and_remote_targets(monkeypatch: pytest.Mo
         "postgresql://user:pass@localhost:5432/nuzantara_prod",
         "postgresql://user:pass@localhost:5432/postgres",
         "postgresql://user:pass@prod.internal:5432/nuzantara_test",
+        "postgresql://test:synthetic@remote.invalid,ignored@localhost/nuzantara_test",
+        "postgresql://test:synthetic@remote.invalid,localhost:5432/nuzantara_test",
+        "postgresql://test:synthetic@localhost:5432/nuzantara_test?host=remote.invalid",
+        "postgresql://test:synthetic@localhost:5432/nuzantara_test#frag",
         "http://localhost:5432/nuzantara_test",
     ):
         monkeypatch.setenv("DATABASE_URL", unsafe_dsn)
         with pytest.raises(RuntimeError):
-            _pg_dsn()
+            _pg_conn_kwargs()
 
-    for safe_dsn in (
-        "postgresql://test:test@localhost:5432/nuzantara_test",
-        "postgresql://test:test@localhost:5432/nuzantara_test_gw3",
-        "postgresql://nuzantara@127.0.0.1:5432/dux_m466_proof_test_1234",
+    for safe_dsn, expected_host, expected_db in (
+        ("postgresql://test:test@localhost:5432/nuzantara_test", "localhost", "nuzantara_test"),
+        (
+            "postgresql://test:test@localhost:5432/nuzantara_test_gw3",
+            "localhost",
+            "nuzantara_test_gw3",
+        ),
+        (
+            "postgresql://nuzantara@127.0.0.1:5432/dux_m466_proof_test_1234",
+            "127.0.0.1",
+            "dux_m466_proof_test_1234",
+        ),
     ):
         monkeypatch.setenv("DATABASE_URL", safe_dsn)
-        assert _pg_dsn() == safe_dsn
+        cfg = _pg_conn_kwargs()
+        assert cfg["host"] == expected_host
+        assert cfg["database"] == expected_db
 
 
 _ENSURE_READONLY_ROLE_SQL = """
@@ -111,9 +144,9 @@ def test_ensure_readonly_role_sql_handles_unique_violation() -> None:
 
 
 async def _connect_pool_or_skip() -> asyncpg.Pool:
-    dsn = _pg_dsn()
+    conn_kwargs = _pg_conn_kwargs()
     try:
-        return await asyncpg.create_pool(dsn, min_size=2, max_size=4, timeout=5)
+        return await asyncpg.create_pool(**conn_kwargs, min_size=2, max_size=4, timeout=5)
     except Exception as exc:
         if os.environ.get("CI") == "true":
             raise
