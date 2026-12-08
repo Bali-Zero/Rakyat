@@ -32,9 +32,12 @@ heartbeat fails for longer than CLAIM_STALE_THRESHOLD while a POST is still runn
 can sweep that row and send it again. Only retry-safe types are ever claimed
 (NON_RESURRECTABLE_EMAIL_TYPES are excluded), so the worst case is a duplicate of a retry-safe
 email. MAX_ATTEMPTS bounds the chain of new rows, not repeated reclaiming of one unfinished
-original.
+original. A cancellation of the pass while it joins the beat (or the beat cancelled by a loop
+teardown) skips the release: those rows wait for the sweep 2 hours later and are sent then (no POST
+is repeated while they wait). An unexpected exception escaping the beat likewise replaces the loop
+body's exception and skips the release.
 
-A row whose POST went out is never released: it leaves the pass's pending set as soon as the POST
+Once a POST has returned, its row is never released: it leaves the pass's pending set as soon as the POST
 returned, before the step that records its outcome acquires a connection, and that step waits for
 the pool (no acquire timeout); the beat keeps renewing the row until it is recorded. The beat
 shares the API pool, so it cannot renew while that pool is exhausted: if the pool stays exhausted
@@ -43,11 +46,12 @@ row and send it again. A database error while recording can cause two additional
 recording did not commit and the successor stays retryable: the original stays retry_scheduled
 under a stamp that stops beating when the pass ends, the sweep returns it to failed 2 hours later
 and it is sent (the first additional POST), and the successor left at 'sending' goes stale and is
-sent through the retry path (the second). A cleanup error after the UPDATE committed leaves both
-rows sent, and a successor at attempt 3 is never claimed, so it adds no second POST.
-Also pre-existing and unchanged: a POST still running about 90 minutes after it started is sent
-again through its successor (the stale monitor fails the 'sending' successor after 30 minutes and
-retries it 1 hour later). Stamp ownership relies on microsecond clock values, strictly increasing
+sent through the retry path (the second). A cleanup error after the recording UPDATE of a
+successful POST committed leaves both rows sent (a failed POST's recording writes failed and
+superseded instead), and a successor at attempt 3 is never claimed, so it adds no second POST.
+Also pre-existing and unchanged: a POST still running about 90 minutes after it started can be sent
+again through its successor, if that successor remains retryable and scheduled passes run (the
+stale monitor fails the 'sending' successor after 30 minutes and retries it 1 hour later). Stamp ownership relies on microsecond clock values, strictly increasing
 within a pass; an owner-token column (needs a migration) and pruning the stamps list (one stamp per
 beat for the pass's life, so unbounded while a POST runs) are the follow-ups.
 """
@@ -99,8 +103,8 @@ MAX_ATTEMPTS = 3
 # nothing bounds how long one POST runs and this module never cancels one (a cancellation of
 # the caller can still interrupt one: the may-have case). What keeps a live claim live is a heartbeat: while a pass holds claims it
 # refreshes their stamp (retry_after) every HEARTBEAT_INTERVAL. A claim still 'retry_scheduled'
-# whose stamp is older than CLAIM_STALE_THRESHOLD therefore belongs to a pass that stopped beating
-# (exception, restart, deploy): the sweep gives it back and the expiry may close it. The trigger is
+# whose stamp is older than CLAIM_STALE_THRESHOLD therefore belongs to a pass that has not renewed it
+# successfully within that time (exception, restart, deploy, or a live pass whose pool is exhausted): the sweep gives it back and the expiry may close it. The trigger is
 # an external scheduler that calls the endpoint every 30 min with a 5 min curl timeout, so the HTTP
 # caller can give up while the pass runs on, and a rolling deploy can overlap two machines.
 # PASS_TIME_BUDGET stops a pass taking further rows after 20 min, releasing the rest.
@@ -201,7 +205,6 @@ class EmailHealthMonitor:
         deadline = time.monotonic() + PASS_TIME_BUDGET
         holder = {"stamps": [stamp]}
         stop = asyncio.Event()
-        body_done = False
         beat = asyncio.create_task(self._heartbeat(held, holder, stop)) if rows else None
         try:
             for row in rows:
@@ -216,38 +219,17 @@ class EmailHealthMonitor:
                     stats["succeeded"] += 1
                 else:
                     stats["failed_again"] += 1
-            body_done = True
         finally:
-            # The beat is signalled and joined through shield, so a cancellation of this pass never
-            # reaches it: an UPDATE in flight finishes. The release is joined the same way and
-            # completes. A cancellation of this pass is remembered and re-raised at the end; one
-            # that arrives after the loop body raised does not replace the body's exception.
-            cancelled: asyncio.CancelledError | None = None
+            # The beat is signalled to stop and awaited directly, so a cancellation of this pass while
+            # it waits is forwarded into the beat (an UPDATE in flight can be interrupted) and skips
+            # the release below, as does a beat cancelled by a loop teardown or an unexpected
+            # exception escaping it. The release matches every stamp this pass ever wrote or tried to
+            # write (see _heartbeat).
             if beat is not None:
                 stop.set()
-                while not beat.done():
-                    try:
-                        await asyncio.shield(beat)
-                    except asyncio.CancelledError as exc:
-                        if beat.done() and beat.cancelled():
-                            logger.warning("EmailHealthMonitor: the claim heartbeat was cancelled")
-                            break
-                        cancelled = exc
+                await beat
             if pending:
-                release = asyncio.ensure_future(
-                    self._release_claims(sorted(pending), holder["stamps"])
-                )
-                while not release.done():
-                    try:
-                        await asyncio.shield(release)
-                    except asyncio.CancelledError as exc:
-                        if release.done() and release.cancelled():
-                            break
-                        cancelled = exc
-                if not release.cancelled():
-                    release.result()
-            if cancelled is not None and body_done:
-                raise cancelled
+                await self._release_claims(sorted(pending), holder["stamps"])
 
         return stats
 

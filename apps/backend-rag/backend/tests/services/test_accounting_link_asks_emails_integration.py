@@ -1298,12 +1298,18 @@ class _StalledRecording:
 async def test_a_row_whose_post_returned_keeps_beating_while_its_record_is_stalled(
     monkeypatch,
 ) -> None:
+    """The stamp of a row whose POST returned keeps advancing while its recording is stalled.
+
+    The recording waits before taking a connection, so every connection stays free for the beat.
+    The contender at the end uses the same db.pool (not a second pool). The stale age is scaled
+    far above the test, so nothing can sweep the row: the observation is the stamp itself, which
+    only a beat over the held set (not the pending set) can advance.
+    """
     from unittest.mock import AsyncMock, MagicMock, patch
 
     from backend.services.notifications import email_health_monitor as health
 
-    stale = 2.0  # scaled CLAIM_STALE_THRESHOLD; the beat is far below it
-    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=stale))
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=60))
     monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
     async with _Db() as db:
         pid, iid, txid = await _waiting(db)
@@ -1312,25 +1318,31 @@ async def test_a_row_whose_post_returned_keeps_beating_while_its_record_is_stall
         client.post = AsyncMock(return_value=MagicMock())
         entered, release = asyncio.Event(), asyncio.Event()
         first = health.EmailHealthMonitor(_StalledRecording(db.pool, entered, release))
-        contender = health.EmailHealthMonitor(db.pool)  # expiry, sweep, claim on the same pool
+        contender = health.EmailHealthMonitor(db.pool)
         loop = asyncio.get_running_loop()
+
+        async def stamp():
+            return await db.conn.fetchval(
+                "SELECT retry_after FROM email_send_log"
+                " WHERE practice_id = $1 AND status = 'retry_scheduled'",
+                pid,
+            )
+
         with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
             running = asyncio.create_task(first.check_and_retry_failed_emails())
-            await asyncio.wait_for(entered.wait(), 30)  # the POST returned, the record is held
-            held_from = loop.time()
-            considered, swept_late = [], 0
-            deadline = (
-                loop.time() + 120
-            )  # generous: the loop below ends on the clock, not on a count
-            while swept_late < 1 and loop.time() < deadline:
-                started = loop.time()
-                considered.append((await contender.check_and_retry_failed_emails())["considered"])
-                if started - held_from > stale * 1.5:  # a whole pass that began well past the age
-                    swept_late += 1
-                await asyncio.sleep(0.1)
-            release.set()
+            try:
+                await asyncio.wait_for(entered.wait(), 30)  # the POST returned, the record is held
+                first_stamp, advanced = await stamp(), False
+                deadline = loop.time() + 30  # generous: the beat is 0.15 s
+                while not advanced and loop.time() < deadline:
+                    await asyncio.sleep(0.1)
+                    advanced = (await stamp()) > first_stamp
+                considered = (await contender.check_and_retry_failed_emails())["considered"]
+            finally:
+                release.set()
             stats = await asyncio.wait_for(running, 30)
-        assert swept_late == 1 and sum(considered) == 0
+        assert advanced, "the stamp of the row whose POST returned never advanced"
+        assert considered == 0
         assert stats["considered"] == 1 and stats["succeeded"] == 1
         assert client.post.await_count == 1
         assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
