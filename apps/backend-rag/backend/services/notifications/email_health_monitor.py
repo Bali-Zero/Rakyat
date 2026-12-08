@@ -75,6 +75,11 @@ MAX_ATTEMPTS = 3
 RETRY_POST_TIMEOUT = 30.0
 PASS_TIME_BUDGET = 20 * 60.0
 CLAIM_STALE_THRESHOLD = timedelta(hours=2)
+# Waiting for a pooled connection is the one step of a row that has no bound of its own (an
+# exhausted pool makes acquire() wait for ever). Each acquisition of the retry path gives up after
+# this, so a row costs at most two waits plus one POST and a pass cannot hold a claim anywhere near
+# CLAIM_STALE_THRESHOLD. A POST is never cancelled for it: a cancelled POST is the may-have case.
+ACQUIRE_TIMEOUT = 30.0
 # A retry is only worth sending soon after the failure: the backoff schedule puts the last retry
 # about 5 h after the first attempt (1 h, then 4 h), so nothing legitimate is older than that.
 # No existing code bounds a retry's age, so this names the limit: 24 h, which also covers a cron
@@ -117,12 +122,14 @@ class EmailHealthMonitor:
         # to 'retry_scheduled' in the same autocommit statement, so two overlapping passes can never
         # claim the same row and no exception can leave a half-claimed batch. The claim stamps
         # retry_after = NOW(): the table has no other column that dates it, and the sweep needs the
-        # claim's age.
-        async with self.db_pool.acquire() as conn:
+        # claim's age. The stamp is one timestamp for the whole pass (not NOW()): it dates the claim
+        # for the sweep and names its owner, so the release hands back only rows still holding it.
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+            stamp = datetime.now(tz=timezone.utc)
             rows = await conn.fetch(
                 """
                 UPDATE email_send_log
-                   SET status = 'retry_scheduled', retry_after = NOW()
+                   SET status = 'retry_scheduled', retry_after = $4
                  WHERE id IN (
                     SELECT id
                       FROM email_send_log
@@ -142,6 +149,7 @@ class EmailHealthMonitor:
                 MAX_ATTEMPTS,
                 datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
                 list(NON_RESURRECTABLE_EMAIL_TYPES),
+                stamp,
             )
         rows = sorted(rows, key=lambda r: r["id"])
         stats["considered"] = len(rows)
@@ -166,27 +174,35 @@ class EmailHealthMonitor:
                     stats["failed_again"] += 1
         finally:
             if pending:
-                await self._release_claims(sorted(pending))
+                await self._release_claims(sorted(pending), stamp)
 
         return stats
 
-    async def _release_claims(self, ids: list[int]) -> None:
-        """Give claims this pass did not process back to 'failed' (retry_after kept, as stamped)."""
+    async def _release_claims(self, ids: list[int], stamp: datetime) -> None:
+        """Give claims this pass did not process back to 'failed' (retry_after kept, as stamped).
+
+        Only rows still holding this pass's stamp: after a long hang the sweep may have returned a
+        claim and a later pass claimed it again under its own stamp, and that one is not ours.
+        """
         try:
-            async with self.db_pool.acquire() as conn:
+            async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
                 await conn.execute(
                     """
                     UPDATE email_send_log
                        SET status = 'failed',
                            retry_after = CASE WHEN created_at < $2 THEN NULL
                                               ELSE COALESCE(retry_after, NOW()) END,
-                           error_message = CASE WHEN created_at < $2
-                                                THEN $3 ELSE error_message END
+                           error_message = CASE
+                               WHEN created_at >= $2 OR starts_with(error_message, 'stale_sending:')
+                               THEN error_message ELSE $3
+                           END
                      WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
+                       AND retry_after = $4
                     """,
                     ids,
                     datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
                     EXPIRED_CLAIM_REASON,
+                    stamp,
                 )
             logger.warning("EmailHealthMonitor: released %d unprocessed retry claims", len(ids))
         except Exception:
@@ -199,7 +215,9 @@ class EmailHealthMonitor:
         Old orphans (a claim left by a dead pass months ago) and old failed rows with a stale
         retry_after would otherwise be re-sent, however late. They become 'failed' with no
         retry_after and a 'stale_sending:' reason (kept when the row already has it), so the
-        escalator pages them. Every email type, resurrectable or not: none may go out now.
+        escalator pages them. Every email type, resurrectable or not: none may go out now. A claim
+        is only closed once its stamp is older than CLAIM_STALE_THRESHOLD: a younger one belongs to
+        a live pass, which would write 'sent' over the closure.
         """
         async with self.db_pool.acquire() as conn:
             await conn.execute(
@@ -211,12 +229,13 @@ class EmailHealthMonitor:
                            WHEN starts_with(error_message, 'stale_sending:') THEN error_message
                            ELSE $2
                        END
-                 WHERE status IN ('failed', 'retry_scheduled')
+                 WHERE (status = 'failed' OR (status = 'retry_scheduled' AND retry_after < $3))
                    AND retry_after IS NOT NULL
                    AND created_at < $1
                 """,
                 datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
                 EXPIRED_CLAIM_REASON,
+                datetime.now(tz=timezone.utc) - CLAIM_STALE_THRESHOLD,
             )
 
     async def _sweep_orphaned_claims(self) -> int:
@@ -254,7 +273,7 @@ class EmailHealthMonitor:
         original_id = row["id"]
         attempt_n = row["attempt_number"] + 1
 
-        async with self.db_pool.acquire() as conn:
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
             new_id = await conn.fetchval(
                 """
                 INSERT INTO email_send_log
@@ -304,7 +323,7 @@ class EmailHealthMonitor:
 
             err_msg = format_send_error(e)
 
-        async with self.db_pool.acquire() as conn:
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
             if err_msg is None:
                 # Close both the new retry row AND the original claim row
                 # to 'sent' — the original row was sitting at

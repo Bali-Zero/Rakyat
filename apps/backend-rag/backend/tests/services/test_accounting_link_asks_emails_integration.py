@@ -706,10 +706,12 @@ async def test_a_pass_sweeps_a_claim_orphaned_by_a_restart_and_retries_it() -> N
 
 
 async def _old_row(db: _Db, pid: int, kind: str, status: str, error: str, age_sql: str) -> None:
+    # an orphaned claim's stamp is old too; a young stamp is a live pass's claim, never closed
+    due = "3 hours" if status == "retry_scheduled" else "1 second"
     await db.conn.execute(
         "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
         f" retry_after, created_at) VALUES ($1, $2, 'someone@example.test', $3, $4,"
-        f" now() - interval '1 second', {age_sql})",
+        f" now() - interval '{due}', {age_sql})",
         kind,
         pid,
         status,
@@ -865,3 +867,160 @@ async def test_two_overlapping_passes_post_each_overdue_row_exactly_once() -> No
         assert a["considered"] + b["considered"] == 6
         assert client.post.await_count == 6
         assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent"] * 12
+
+
+async def _claimed_row(db: _Db, pid: int, *, status: str, error: str | None, age: str, stamp):
+    return await db.conn.fetchval(
+        "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+        " retry_after, created_at) VALUES ('payment_team', $1, 'someone@example.test', $2, $3,"
+        f" $4, now() - interval '{age}') RETURNING id",
+        pid,
+        status,
+        error,
+        stamp,
+    )
+
+
+async def _row(db: _Db, rid: int):
+    return await db.conn.fetchrow(
+        "SELECT status, retry_after, error_message FROM email_send_log WHERE id = $1", rid
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_expiry_never_touches_a_failed_payment_row_with_no_retry_after() -> None:
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        rid = await _claimed_row(
+            db, pid, status="failed", error="provider down", age="30 hours", stamp=None
+        )
+        assert await _asks(db, pid, iid, txid) is True  # a definite failure: not told
+        await health.EmailHealthMonitor(db.pool)._expire_too_old_retries()
+        row = await _row(db, rid)
+        assert (row["status"], row["retry_after"], row["error_message"]) == (
+            "failed",
+            None,
+            "provider down",
+        )
+        assert await _asks(db, pid, iid, txid) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("held", "closed"), [(timedelta(minutes=5), False), (timedelta(hours=3), True)]
+)
+async def test_the_expiry_closes_an_old_claim_only_once_its_stamp_is_stale(held, closed) -> None:
+    from datetime import datetime, timezone
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        rid = await _claimed_row(
+            db,
+            pid,
+            status="retry_scheduled",
+            error="provider down",
+            age="25 hours",
+            stamp=datetime.now(tz=timezone.utc) - held,
+        )
+        await health.EmailHealthMonitor(db.pool)._expire_too_old_retries()
+        row = await _row(db, rid)
+        assert (row["status"] == "failed") is closed
+        assert (row["retry_after"] is None) is closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("age", "error", "want_error", "want_cleared"),
+    [
+        ("30 hours", "provider down", "stale_sending: orphaned_claim_too_old", True),
+        ("30 hours", "stale_sending: may_have_gone_out: ReadTimeout", None, True),
+        ("1 hour", "provider down", None, False),
+    ],
+)
+async def test_a_released_claim_older_than_the_retry_age_is_closed_never_retried(
+    age, error, want_error, want_cleared
+) -> None:
+    from datetime import datetime, timezone
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        stamp = datetime.now(tz=timezone.utc)
+        rid = await _claimed_row(
+            db, pid, status="retry_scheduled", error=error, age=age, stamp=stamp
+        )
+        await health.EmailHealthMonitor(db.pool)._release_claims([rid], stamp)
+        row = await _row(db, rid)
+        assert row["status"] == "failed"
+        assert row["error_message"] == (want_error or error)
+        assert (row["retry_after"] is None) is want_cleared
+        if not want_cleared:
+            assert row["retry_after"] == stamp
+
+
+@pytest.mark.asyncio
+async def test_a_pass_resuming_after_a_hang_does_not_release_another_passes_claim() -> None:
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        rid = await db.conn.fetchval("SELECT id FROM email_send_log")
+        pass_a = health.EmailHealthMonitor(db.pool)
+        pass_b = health.EmailHealthMonitor(db.pool)
+        b_stamp: dict = {}
+
+        async def b_holds_the_claim(row):
+            b_stamp["retry_after"] = (await _row(db, row["id"]))["retry_after"]
+            return True  # the claim stays pending under B's stamp for A to find
+
+        async def a_hangs_then_dies(row):
+            # A hung past the sweep age; B sweeps its claim and takes it under its own stamp
+            await db.conn.execute(
+                "UPDATE email_send_log SET retry_after = now() - interval '3 hours' WHERE id = $1",
+                row["id"],
+            )
+            pass_b._retry_single = b_holds_the_claim
+            assert (await pass_b.check_and_retry_failed_emails())["considered"] == 1
+            raise RuntimeError("resumed after the hang")
+
+        pass_a._retry_single = a_hangs_then_dies
+        with pytest.raises(RuntimeError, match="resumed after the hang"):
+            await pass_a.check_and_retry_failed_emails()
+        row = await _row(db, rid)
+        assert row["status"] == "retry_scheduled"
+        assert row["retry_after"] == b_stamp["retry_after"]
+
+
+@pytest.mark.asyncio
+async def test_a_claim_skips_a_row_another_session_holds_locked_and_never_waits() -> None:
+    from unittest.mock import AsyncMock
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid, n=2)
+        ids = [r["id"] for r in await db.conn.fetch("SELECT id FROM email_send_log ORDER BY id")]
+        monitor = health.EmailHealthMonitor(db.pool)
+        monitor._retry_single = AsyncMock(return_value=True)
+        async with db.pool.acquire() as holder:
+            tx = holder.transaction()
+            await tx.start()
+            try:
+                await holder.execute(
+                    "SELECT 1 FROM email_send_log WHERE id = $1 FOR UPDATE", ids[0]
+                )
+                # without SKIP LOCKED the claim waits for the lock: it times out, the test fails
+                stats = await asyncio.wait_for(monitor.check_and_retry_failed_emails(), timeout=10)
+            finally:
+                await tx.rollback()
+        assert stats["considered"] == 1
+        monitor._retry_single.assert_awaited_once()
+        assert monitor._retry_single.await_args.args[0]["id"] == ids[1]
+        assert (await _row(db, ids[0]))["status"] == "failed"
