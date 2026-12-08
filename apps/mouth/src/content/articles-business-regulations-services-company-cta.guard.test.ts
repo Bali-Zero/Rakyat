@@ -15,6 +15,18 @@ import { describe, expect, it } from "vitest";
  * pinned by source_sha256.
  */
 const ARTICLES: [file: string, topic: string][] = [
+  // Three nominee, pondok wisata and Sumba PMA guides (8 Dec 2026). Their
+  // topic word is one the card itself does not contain. No twin is pinned by a
+  // test. Editorial content only, not the KBLI data model.
+  [
+    "business_regulations/pt-pma-vs-nominee-the-math-of-the-bet.mdx",
+    "Hak Sewa",
+  ],
+  ["business_regulations/pondok-wisata-vs-villa.mdx", "pondok wisata"],
+  [
+    "business_regulations/how-to-open-a-pma-company-in-sumba-indoned-consultancy.mdx",
+    "Penanaman Modal Asing",
+  ],
   [
     "business_regulations/2026-guide-to-company-registration-in-indonesia-for-foreign.mdx",
     "OSS",
