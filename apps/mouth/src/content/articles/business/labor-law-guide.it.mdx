@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/labor-law-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "71dbed4761b3f2de5bc4363a0632e3a315869982eca271728759ffbbaf576287"
+source_sha256: "682d2118b088845d8e7a98b3f001e3f30894617f537d39ddd0a8d0313999793e"
 ---
 
 # Diritto del Lavoro in Indonesia 2026: Guida per i Datori di Lavoro
@@ -233,7 +233,7 @@ Violazione: Il contratto diventa automaticamente PKWTT (permanente).
       breakdown: [
         { label: "Stipendio Mensile", amount: monthly },
         { label: "Tasso Orario (1/173)", amount: Math.round(hourlyRate) },
-        { label: "Ore di Straordinario", amount: hours },
+        { label: "Ore di Straordinario", amount: hours, format: "number" },
         { label: "Pagamento Straordinario", amount: Math.round(overtime) }
       ],
       currency: "IDR",

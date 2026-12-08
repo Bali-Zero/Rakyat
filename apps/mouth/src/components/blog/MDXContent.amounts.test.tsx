@@ -217,4 +217,26 @@ describe("MDX calculator amounts: formatters in the MDX scope", () => {
     expect(rendered).toBeGreaterThan(150);
     expect(nan).toEqual([]);
   }, 120_000);
+
+  // A count inside a rupiah calculator once inherited the currency: 9.6 months
+  // printed as "Rp 10".
+  it("an hour or month count in a rupiah calculator prints without Rp", async () => {
+    const counts: Array<[string, string, string]> = [
+      ["business/labor-law-guide.mdx", "Overtime Hours", "10"],
+      ["business/labor-law-guide.id.mdx", "Jam Lembur", "10"],
+      ["business/labor-law-guide.it.mdx", "Ore di Straordinario", "10"],
+      ["business/labor-law-guide.fr.mdx", "Heures supplémentaires", "10"],
+      ["business/labor-law-guide.ru.mdx", "Сверхурочные часы", "10"],
+      ["property/rental-income-tax.mdx", "Months Occupied", "9.6"],
+      ["property/rental-income-tax.id.mdx", "Months Occupied", "9.6"],
+      ["property/rental-income-tax.it.mdx", "Months Occupied", "9.6"],
+      ["property/rental-income-tax.fr.mdx", "Mois occupés", "9.6"],
+      ["property/rental-income-tax.ru.mdx", "Months Occupied", "9.6"],
+    ];
+    for (const [rel, label, count] of counts) {
+      const flat = text(calculatorMarkup(await renderArticle(rel)));
+      expect(flat, rel).toContain(`${label} ${count} `);
+      expect(flat, rel).not.toContain(`${label} Rp`);
+    }
+  });
 });

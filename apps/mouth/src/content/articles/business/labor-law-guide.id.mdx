@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/labor-law-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "71dbed4761b3f2de5bc4363a0632e3a315869982eca271728759ffbbaf576287"
+source_sha256: "682d2118b088845d8e7a98b3f001e3f30894617f537d39ddd0a8d0313999793e"
 ---
 
 # Hukum Ketenagakerjaan di Indonesia 2026: Panduan untuk Pemberi Kerja
@@ -233,7 +233,7 @@ Pelanggaran: Kontrak otomatis menjadi PKWTT (tetap).
       breakdown: [
         { label: "Gaji Bulanan", amount: monthly },
         { label: "Tarif per Jam (1/173)", amount: Math.round(hourlyRate) },
-        { label: "Jam Lembur", amount: hours },
+        { label: "Jam Lembur", amount: hours, format: "number" },
         { label: "Pembayaran Lembur", amount: Math.round(overtime) }
       ],
       currency: "IDR",
