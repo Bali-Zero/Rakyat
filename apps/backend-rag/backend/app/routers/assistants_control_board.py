@@ -76,10 +76,12 @@ _DUX_CARD_DATE_PREFIX_RE = re.compile(
 )
 _DUX_HASH_RE = re.compile(r"^[a-f0-9]{64}$")
 _DUX_ISO_TS_SCAN_RE = re.compile(
-    r"(?<![+\d])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
-    r"(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?"
-    r"(?!(?:\d|-\d))"
+    r"(?<![+\d-])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    r"[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?"
+    r"(?![\d-])"
 )
+_DUX_PRECEDED_BY_PHONE_RE = re.compile(r"(?:\+\d|\(\d|\b\d{2,})[\d\s().-]*$")
+_DUX_FOLLOWED_BY_DIGITS_RE = re.compile(r"^[\s().-]*\d")
 _DUX_HASH_TAG_SCAN_RE = re.compile(r"hash=`?[a-f0-9]{6,64}`?")
 _DUX_MIN_SHADOW_DAYS = 7
 _DUX_MIN_RATED_CARDS = 10
@@ -972,8 +974,16 @@ async def get_finance_readonly_queue(
 
 
 def _reject_dux_pii_or_secret(value: str, *, field_name: str) -> str:
-    """Apply PII/secret guard after masking benign ISO timestamps and card hashes."""
-    scan_copy = _DUX_ISO_TS_SCAN_RE.sub("<ts>", value)
+    """Apply PII/secret guard after masking standalone ISO date+time stamps and card hashes."""
+
+    def _mask_standalone_ts(match: re.Match[str]) -> str:
+        prefix = value[: match.start()]
+        suffix = value[match.end() :]
+        if _DUX_PRECEDED_BY_PHONE_RE.search(prefix) or _DUX_FOLLOWED_BY_DIGITS_RE.match(suffix):
+            return match.group(0)
+        return "<ts>"
+
+    scan_copy = _DUX_ISO_TS_SCAN_RE.sub(_mask_standalone_ts, value)
     scan_copy = _DUX_HASH_TAG_SCAN_RE.sub("hash=<id>", scan_copy)
     _reject_pii_or_secret(scan_copy, field_name=field_name)
     return value

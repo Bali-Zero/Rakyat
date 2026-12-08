@@ -402,19 +402,24 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
             )
         ).status_code == 422
 
-        # Hyphenated fake-date phone bypass and numeric phone card_id must both fail 422
-        hyphen_phone = "+" + "1234" + "-23" + "-45" + "-678"
-        hyphen_card = _sample_card_payload()
-        hyphen_card["reason"] = f"Call {hyphen_phone}"
-        hyphen_card["payload_hash"] = _card_hash(
-            signal_key=hyphen_card["signal_key"],
-            tier=hyphen_card["tier"],
-            target_boundary=hyphen_card["target_boundary"],
-            title=hyphen_card["title"],
-            recommended_action=hyphen_card["recommended_action"],
-            evidence_keys=hyphen_card["evidence_keys"],
-        )
-        assert (await client.post("/api/assistants/dux/sync", json={"cards": [hyphen_card]})).status_code == 422
+        # Hyphenated/space-joined date-shaped phone bypasses & numeric card_id must all fail 422
+        for bad_phone in (
+            "+" + "1234" + "-23" + "-45" + "-678",
+            "+" + "99" + "-2026-12-08",
+            "+" + "99" + " 2026-12-08",
+            "+" + "99" + "-2026-12-08 00:34",
+        ):
+            bad_card = _sample_card_payload()
+            bad_card["reason"] = f"Call {bad_phone}"
+            bad_card["payload_hash"] = _card_hash(
+                signal_key=bad_card["signal_key"],
+                tier=bad_card["tier"],
+                target_boundary=bad_card["target_boundary"],
+                title=bad_card["title"],
+                recommended_action=bad_card["recommended_action"],
+                evidence_keys=bad_card["evidence_keys"],
+            )
+            assert (await client.post("/api/assistants/dux/sync", json={"cards": [bad_card]})).status_code == 422
 
         numeric_id_card = _sample_card_payload(card_id="12" + "3456" + "7890" + "123")
         assert (await client.post("/api/assistants/dux/sync", json={"cards": [numeric_id_card]})).status_code == 422
