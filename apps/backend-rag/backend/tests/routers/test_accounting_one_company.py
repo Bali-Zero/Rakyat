@@ -871,3 +871,25 @@ def test_a_paid_pool_row_repeated_for_one_invoice_is_ranked_and_counted_once(moc
     ids = _ids(body["recorded_candidates"])
     assert ids.count(900) == 1 and len(ids) == len(set(ids)) == 4
     assert body["recorded_same_amount"] == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "waits"), [("sending_invoice", True), ("in_progress", False), ("completed", False), (None, False)]
+)
+def test_a_candidate_says_whether_its_case_waits_for_payment(mock_db_pool, status, waits) -> None:
+    """Open and recorded pools carry case_waits, read by the predicate confirm_payment starts a case by."""
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(_account(DEFAULT)))
+    row = {**_inv(12, DEFAULT), "practice_status": status}
+    conn.fetch = AsyncMock(side_effect=[[row], [{**row, "invoice_id": 22}], []])
+    body = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()
+    (cand,) = body["candidates"]
+    (rec,) = body["recorded_candidates"]
+    assert cand["case_waits"] is waits and rec["case_waits"] is waits
+
+
+def test_case_waits_is_the_predicate_the_confirmation_starts_a_case_by() -> None:
+    from backend.services.accounting.reconcile_service import case_waits_for_payment
+
+    assert case_waits_for_payment("sending_invoice") is True
+    assert not any(case_waits_for_payment(x) for x in ("in_progress", "completed", "", None))

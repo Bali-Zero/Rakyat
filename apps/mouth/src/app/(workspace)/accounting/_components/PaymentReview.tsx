@@ -219,10 +219,13 @@ export function PaymentNote({
   review,
   historical,
   showEmailNote = true,
+  caseWaits = true,
 }: {
   review: Review | null;
   historical: boolean;
   showEmailNote?: boolean;
+  /** The picked invoice's case waits for payment to start; only then does an old payment need the "stays" sentence. */
+  caseWaits?: boolean;
 }) {
   const part = review?.newStatus === "partial";
   // Before an invoice is picked, or before the difference is answered, nobody can yet be told
@@ -237,7 +240,7 @@ export function PaymentNote({
           : part
             ? "A part payment leaves the invoice open for the rest."
             : historical
-              ? `Marks the invoice paid. ${CASE_STAYS_NOTE}`
+              ? `Marks the invoice paid.${caseWaits ? ` ${CASE_STAYS_NOTE}` : ""}`
               : `Marks the invoice paid. ${CASE_STARTS_NOTE}`}
       {showEmailNote && (historical || !undecided) && (
         <>

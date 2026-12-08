@@ -909,6 +909,7 @@ export function OpenedTransfer({
               review={review}
               historical={historical}
               showEmailNote={!asksPaymentEmails}
+              caseWaits={activePick?.candidate.case_waits !== false}
             />
             {approved && " It is marked as paid on another company's account."}
           </>

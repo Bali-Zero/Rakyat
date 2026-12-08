@@ -110,6 +110,8 @@ export interface MatchCandidate {
   balance_idr?: number;
   /** The exchange-rate / bank-charge band of this invoice, in IDR; absent from an older backend. */
   fx_tolerance_idr?: number;
+  /** Whether the invoice's case waits for payment to start; absent from an older backend (read as true, the note stays). */
+  case_waits?: boolean;
   /** Recorded candidates only: whether the backend would accept this link (cash branch included). */
   link_allowed?: boolean;
   /** Recorded candidates only: received - invoice after this link, when it is an FX difference. */
