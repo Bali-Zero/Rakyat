@@ -255,7 +255,9 @@ async def run_expiry_check(
 
     except Exception as e:
         logger.error("Expiry check failed: %s at %s", describe_error(e), error_location(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        # A fixed detail and no chained cause: the exception text would reach the response, the
+        # global handler's WARNING and a Sentry exception event.
+        raise HTTPException(status_code=500, detail="Expiry check failed") from None
 
 
 @router.get("/status", response_model=StatusResponse)
@@ -280,7 +282,7 @@ async def get_notification_status(
 
     except Exception as e:
         logger.error("Failed to get status: %s at %s", describe_error(e), error_location(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Failed to get status") from None
 
 
 @router.post("/send-pending")
@@ -330,7 +332,7 @@ async def send_pending_alerts(
         logger.error(
             "Failed to send pending alerts: %s at %s", describe_error(e), error_location(e)
         )
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Failed to send pending alerts") from None
 
 
 # Accounting owns invoices; everything else falls back to accounting too

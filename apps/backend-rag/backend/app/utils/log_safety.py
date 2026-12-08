@@ -235,7 +235,9 @@ def id_for_log(value: object) -> str:
     (a foreign NOTIFY can put anything in the payload). "?" stands for "unreadable"."""
     try:
         if type(value) is int:
-            return int.__repr__(value)
+            digits = int.__repr__(value).lstrip("-")
+            # A real id is short; a long number (a national id, a phone) is only its length.
+            return int.__repr__(value) if len(digits) <= 12 else f"int(len={len(digits)})"
         if type(value) is str:
             if value == "?":
                 return "?"

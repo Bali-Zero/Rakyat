@@ -23,6 +23,10 @@ from backend.app.modules.notifications.service import (
 )
 from backend.app.setup.logging_config import StructuredFormatter
 
+# A conftest elsewhere in the suite stubs this module when it is missing: these tests need the
+# real classes, so a stub must fail loudly here.
+assert isinstance(aiosmtplib.SMTPException, type), "aiosmtplib must be the real module"
+
 _SERVICE = "backend.app.modules.notifications.service"
 _ROUTER = "backend.app.modules.notifications.router"
 
