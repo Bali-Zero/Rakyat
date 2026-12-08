@@ -53,7 +53,7 @@ import { QUESTIONS } from "./tree";
  * shared, instead of once per `it()`, so the suite's wall time stays close
  * to a small constant multiple of that single traversal rather than growing
  * with the number of read-only assertions on it. The determinism test below
- * deliberately builds TWICE, fresh — that comparison IS its point.
+ * compares the shared build to an independent fresh build.
  */
 const REAL_SPACE = countExactWalks();
 const REAL_SUBSET = buildCoveringSubset(REAL_SPACE);
@@ -61,7 +61,7 @@ const REAL_MANIFEST = buildManifest();
 
 describe("countExactWalks — determinism", () => {
   it("two renders of the full manifest are byte-identical", async () => {
-    const first = await renderManifest(buildManifest());
+    const first = await renderManifest(REAL_MANIFEST);
     const second = await renderManifest(buildManifest());
     expect(second).toBe(first);
     // A7-M (2026-09-22, gate `vo-gate-a7-m` L4): `birth_date` joining
@@ -772,15 +772,13 @@ describe("the memo-key projection is injectable, and a guilt/innocence PAIR prov
   }, 5_000);
 
   it("the full graph's memoProjection defaults to BRANCH_RELEVANT_FACT_KEYS — production numbers are unaffected by this injection point", () => {
-    const withDefault = countExactWalks();
     const withExplicitDefault = countExactWalks(computeNextNode, undefined, {
       memoProjection: BRANCH_RELEVANT_FACT_KEYS,
     });
     expect(withExplicitDefault.walksTotalExact).toBe(
-      withDefault.walksTotalExact,
+      REAL_SPACE.walksTotalExact,
     );
-    // Same A7-M/L4 budget bump as the determinism test above — two full
-    // countExactWalks() runs over the now-larger space, same cause.
+    // REAL_SPACE is the independently computed default traversal.
   }, 120_000);
 });
 
@@ -847,7 +845,10 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
     for (const id of ["remote_foreign_employment_agreement_confirmed", "family_sponsor_golden_visa_confirmed"]) {
       expect(new Set(REAL_SUBSET.walks.filter((walk) => walk.asked.includes(id)).map((walk) => walk.facts[id]))).toEqual(new Set(["no", "yes", "unsure"]));
     }
-    expect(RENDERED.length).toBe(314);
+    const activities = new Set(REAL_SUBSET.walks.map((walk) => walk.facts.business_activity));
+    expect(activities.has("exploring")).toBe(true);
+    expect(activities.has("exploring_meetings")).toBe(true);
+    expect(RENDERED.length).toBe(315);
   });
 
   it("guilt+innocence: every rendered walk's assessment_id is a valid v5 UUID", () => {

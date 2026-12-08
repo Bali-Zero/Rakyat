@@ -1091,7 +1091,7 @@ class TestLocalCompensationWitnesses:
 #: The X02 E31 lane adds E31F__minor and E31F__two_year (grown 39 -> 41); both
 #: replay green on seq-20 too, so the remaining 35 must all pass.
 _SEQ20_UNSUPPORTED_COVERAGE_PERSONAS = frozenset(
-    {"E23U.json", "E23V.json", "E28B.json", "E28C.json", "E28D.json", "E28F.json"}
+    {"E23U.json", "E23V.json", "E28B.json", "E28C.json", "E28D.json", "E28F.json", "C12.json"}
 )
 
 

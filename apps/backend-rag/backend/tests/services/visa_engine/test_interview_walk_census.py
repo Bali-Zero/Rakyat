@@ -5086,14 +5086,8 @@ def test_every_support_bearing_product_is_named_by_some_walk(
     )
 
 
-#: The candidate pack's catalogue: 38 product codes, unchanged since seq-20.
-#: Measured 2026-09-14 on rulepack-prod-021.source.json when seq-21 was the
-#: candidate; re-measured 2026-09-16 on rulepack-prod-022.source.json, the
-#: candidate today (seq-21 was signed but stopped before activation and
-#: never entered this repo — see `fold_pack_seq22.py`) — same count, every
-#: code still carrying a SUPPORT rule once the nine seq-21/seq-22 products
-#: are in force.
-CANDIDATE_CATALOGUE_SIZE = 38
+#: Sequence 37 adds the single-entry C12 to the 38 products in signed sequence 36.
+CANDIDATE_CATALOGUE_SIZE = 39
 
 
 def test_every_support_bearing_product_of_the_candidate_pack_is_named_by_some_walk(
@@ -5195,6 +5189,7 @@ def test_every_product_the_candidate_pack_adds_is_named_to_the_applicant(
     because the signed products' public reach is already pinned walk by walk
     in EXPECTED_OUTCOME and E31E's minor-privacy hold is by design."""
 
+    assert "offshore/business/exploring/offshore_application" in candidate_funnel_named["C12"]
     assert set(SEQ21_ADDED_PRODUCTS) <= set(candidate_engine_named)
     unseen = sorted(set(SEQ21_ADDED_PRODUCTS) - set(candidate_funnel_named))
     assert not unseen, (
