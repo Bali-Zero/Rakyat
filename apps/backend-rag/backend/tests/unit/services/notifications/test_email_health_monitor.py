@@ -762,7 +762,7 @@ async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_poo
         new=AsyncMock(return_value=client),
     ):
         await monitor._retry_single(_claim_row(1))
-    await monitor._release_claims([1], datetime.now(tz=timezone.utc))
+    await monitor._release_claims([1], [datetime.now(tz=timezone.utc)])
 
     calls = fake_pool.acquire.call_args_list
     assert len(calls) == 3  # successor INSERT, the post-POST record, the release
@@ -898,3 +898,86 @@ async def test_a_pass_beats_while_it_holds_claims_and_releases_under_the_latest_
     assert calls[-1] is release[0]  # the heartbeat had stopped before the release
     first = fake_pool._conn.fetch.call_args_list[1].args[4]
     assert release[0].args[4] == [first] + [b.args[3] for b in beats]
+
+
+def _spy_beat(monitor, after_stop=None):
+    """Record the beat task the pass starts; after_stop (a coroutine fn) runs once it is signalled."""
+    import asyncio
+
+    real = monitor._heartbeat
+    beats: list = []
+
+    async def beat(held, holder, stop):
+        beats.append(asyncio.current_task())
+        if after_stop is None:
+            return await real(held, holder, stop)
+        await stop.wait()
+        await after_stop()
+
+    monitor._heartbeat = beat
+    return beats
+
+
+@pytest.mark.asyncio
+async def test_a_beat_cancelled_from_outside_does_not_skip_the_release(monitor, fake_pool):
+    import asyncio
+
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2)]]
+    beats = _spy_beat(monitor)
+
+    async def first_row_cancels_the_beat(row, *_):
+        await asyncio.sleep(0)  # let the beat start
+        beats[0].cancel()
+        await asyncio.sleep(0.1)  # past the pass budget below: row 2 is never taken
+        return True
+
+    monitor._retry_single = first_row_cancels_the_beat
+    with patch("backend.services.notifications.email_health_monitor.PASS_TIME_BUDGET", 0.05):
+        stats = await monitor.check_and_retry_failed_emails()  # no CancelledError out of this task
+
+    assert stats["retried"] == 1
+    assert _released_ids(fake_pool) == [[2]]
+
+
+@pytest.mark.asyncio
+async def test_a_pass_cancelled_while_it_awaits_the_beat_still_releases_and_stays_cancelled(
+    monitor, fake_pool
+):
+    import asyncio
+
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    in_finally = asyncio.Event()
+
+    async def hangs_after_stop():
+        in_finally.set()
+        await asyncio.sleep(30)
+
+    _spy_beat(monitor, hangs_after_stop)
+    monitor._retry_single = AsyncMock(side_effect=RuntimeError("db gone"))
+    pass_task = asyncio.create_task(monitor.check_and_retry_failed_emails())
+    await asyncio.wait_for(in_finally.wait(), 5)
+    pass_task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pass_task
+    assert _released_ids(fake_pool) == [[1]]
+
+
+@pytest.mark.asyncio
+async def test_the_loop_exception_wins_over_a_beat_that_ended_cancelled(monitor, fake_pool):
+    import asyncio
+
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    beats = _spy_beat(monitor)
+
+    async def cancels_the_beat_then_dies(row, *_):
+        await asyncio.sleep(0)  # let the beat start
+        beats[0].cancel()
+        await asyncio.sleep(0.01)
+        raise RuntimeError("db gone")
+
+    monitor._retry_single = cancels_the_beat_then_dies
+    with pytest.raises(RuntimeError, match="db gone"):
+        await monitor.check_and_retry_failed_emails()
+
+    assert _released_ids(fake_pool) == [[1]]

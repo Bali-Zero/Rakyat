@@ -1264,3 +1264,57 @@ async def test_a_beat_that_fails_before_its_commit_leaves_the_next_beat_renewing
         # stamp the rows do hold, so no sweep ever takes them
         assert flaky.failed and len(considered) >= 5 and sum(considered) == 0
         assert stats["succeeded"] == 1 and client.post.await_count == 1
+
+
+class _StalledRecording:
+    """A pool whose untimed acquire (the record after a POST) stalls with every connection free."""
+
+    def __init__(self, pool, seconds: float) -> None:
+        self._pool, self._seconds = pool, seconds
+
+    def acquire(self, **kwargs):
+        pool, seconds = self._pool, self._seconds
+        inner = pool.acquire(**kwargs)
+
+        class _Ctx:
+            async def __aenter__(self):
+                if kwargs.get("timeout") is None:
+                    await asyncio.sleep(seconds)
+                return await inner.__aenter__()
+
+            async def __aexit__(self, *exc):
+                return await inner.__aexit__(*exc)
+
+        return _Ctx()
+
+
+@pytest.mark.asyncio
+async def test_a_row_whose_post_returned_keeps_beating_while_its_record_is_stalled(
+    monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    # scaled: the record outlives the sweep age three times, the beat is well below it
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=1.0))
+    monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        first = health.EmailHealthMonitor(_StalledRecording(db.pool, 3.0))
+        second = health.EmailHealthMonitor(db.pool)  # another machine's pass: expiry, sweep, claim
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            running = asyncio.create_task(first.check_and_retry_failed_emails())
+            await asyncio.sleep(0.3)
+            considered = []
+            while not running.done():
+                considered.append((await second.check_and_retry_failed_emails())["considered"])
+                await asyncio.sleep(0.2)
+            stats = await running
+        assert len(considered) >= 5 and sum(considered) == 0
+        assert stats["considered"] == 1 and stats["succeeded"] == 1
+        assert client.post.await_count == 1
+        assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
