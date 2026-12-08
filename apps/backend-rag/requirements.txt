@@ -78,6 +78,7 @@ langsmith>=0.11.0  # Observability: @traceable on RAG nodes + KG nodes
 httpx>=0.28.1,<1.0.0  # Upgraded for google-genai compatibility (requires >=0.28.1)
 requests>=2.32.4  # Security: .netrc credential leak fix
 aiohttp>=3.14.5  # Security: zip bomb, directory traversal, DoS fixes
+aiosmtplib>=5.1.2  # SMTP send path (production pins it in requirements-prod.txt): CI must test the real module, not a stub
 urllib3>=2.0.0  # Required by selenium, types-requests
 sse-starlette>=3.4.8  # Updated 2026-03-14: SSE disconnect handling improvements
 
