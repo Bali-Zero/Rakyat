@@ -182,13 +182,14 @@ async def test_a_may_have_payment_client_row_gets_no_retry_after():
     from backend.services.notifications import email_audit
 
     conn = AsyncMock()
-    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_client"}
     pool = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = conn
     await email_audit.record_email_result(
         pool, 7, status="failed", error_message="stale_sending: may_have_gone_out: ReadTimeout"
     )
-    assert conn.execute.await_args.args[5] is None  # retry_after
+    # The one UPDATE computes retry_after itself and is told payment_client never gets one.
+    assert conn.execute.await_count == 1
+    assert "payment_client" in conn.execute.await_args.args[6]
 
 
 @pytest.mark.asyncio
@@ -199,8 +200,10 @@ async def test_a_may_have_payment_team_row_keeps_the_prefix_and_gets_a_retry_aft
     written, _ = await _send_failing_with(httpx.ReadTimeout("", request=REQ), "payment_team")
     assert written["error_message"].startswith("stale_sending: may_have_gone_out:")
     conn = AsyncMock()
-    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_team"}
     pool = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = conn
     await email_audit.record_email_result(pool, 7, **written)
-    assert conn.execute.await_args.args[5] is not None  # retry_after
+    # payment_team is outside the set the UPDATE never retries, so it is retried by the backoff.
+    assert conn.execute.await_count == 1
+    assert "payment_team" not in conn.execute.await_args.args[6]
+    assert conn.execute.await_args.args[7] == list(email_audit._RETRY_BACKOFF)

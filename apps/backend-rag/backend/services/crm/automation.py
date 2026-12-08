@@ -13,9 +13,7 @@ Shared helpers (_fetch_practice_data, _fetch_client_data,
 _send_with_brevo_fallback, _log_activity) are used by ProcessAutomationService.
 """
 
-import contextlib
 import os
-from collections.abc import AsyncIterator
 from typing import Any
 
 import asyncpg
@@ -164,31 +162,6 @@ async def _fetch_practice_with_client(
     return practice_data, client_data
 
 
-class _StickyAuditPool:
-    """The pool as ONE audited send's result write sees it: once a wait for a connection has timed
-    out, every later wait of the same send is refused too. record_email_result looks the attempt up
-    (to set retry_after) and then updates; with a lost lookup and a won update it would write
-    'failed' with retry_after NULL and a retry-safe team email would be escalated instead of
-    retried. Sticky, both halves fail together and the row stays 'sending' for the stale monitor.
-    One instance per send (never shared): the pool the listener hands in stays non-sticky."""
-
-    def __init__(self, pool: Any) -> None:
-        self._pool = pool
-        self._waited_out = False
-
-    @contextlib.asynccontextmanager
-    async def acquire(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-        if self._waited_out:
-            raise TimeoutError("an earlier wait for a pool connection timed out")
-        async with contextlib.AsyncExitStack() as stack:
-            try:
-                conn = await stack.enter_async_context(self._pool.acquire(*args, **kwargs))
-            except TimeoutError:
-                self._waited_out = True
-                raise
-            yield conn
-
-
 async def _send_with_brevo_fallback(
     db_pool: asyncpg.Pool,
     to_email: str,
@@ -228,7 +201,6 @@ async def _send_with_brevo_fallback(
         practice_id=practice_id,
         client_id=client_id,
     )
-    result_pool = _StickyAuditPool(db_pool)
     try:
         html_body = body.replace("\n", "<br>")
         async with httpx.AsyncClient(timeout=30.0) as client:
@@ -240,7 +212,7 @@ async def _send_with_brevo_fallback(
             response.raise_for_status()
             raise_if_not_delivered(response)
         logger.info("Email sent to %s via Brevo", redact_identifier_for_log(to_email))
-        await record_email_result(result_pool, row_id, status="sent", provider="brevo")
+        await record_email_result(db_pool, row_id, status="sent", provider="brevo")
         return
     except Exception as brevo_error:
         brevo_err_msg = format_send_error(brevo_error)
@@ -250,7 +222,7 @@ async def _send_with_brevo_fallback(
             describe_error(brevo_error),
         )
         await record_email_result(
-            result_pool,
+            db_pool,
             row_id,
             status="failed",
             provider="brevo",

@@ -11,7 +11,7 @@ from backend.services.notifications.email_audit import log_email_attempt, record
 
 _NAME = "Zorblax Quenterfield"
 _PASSPORT = "Q9X7741K2"
-_ERROR_TEXT = f'duplicate key value violates unique constraint (to_email)=({_NAME} {_PASSPORT})'
+_ERROR_TEXT = f"duplicate key value violates unique constraint (to_email)=({_NAME} {_PASSPORT})"
 _LOGGER = "backend.services.notifications.email_audit"
 
 
@@ -19,7 +19,13 @@ def _rendered(records) -> str:
     fmt = logging.Formatter()
     parts = []
     for rec in records:
-        parts += [rec.getMessage(), fmt.format(rec), str(rec.exc_text), str(rec.stack_info), repr(rec.__dict__)]
+        parts += [
+            rec.getMessage(),
+            fmt.format(rec),
+            str(rec.exc_text),
+            str(rec.stack_info),
+            repr(rec.__dict__),
+        ]
     return "\n".join(parts)
 
 
@@ -53,6 +59,5 @@ async def test_record_email_result_failures_log_no_client_data(error, caplog):
     with caplog.at_level(logging.DEBUG, logger=_LOGGER):
         await record_email_result(_broken_pool(error), 7, status="failed", provider="brevo")
     msgs = " ".join(r.getMessage() for r in caplog.records)
-    assert "could not resolve attempt_n" in msgs
     assert "record_email_result failed" in msgs
     _clean(caplog.records)
