@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Bot,
+  Crown,
   ExternalLink,
   Inbox,
   Landmark,
@@ -13,19 +14,26 @@ import {
   Shield,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DuxCommandDeckPanel } from "@/components/admin/DuxCommandDeckPanel";
 import { api } from "@/lib/api";
 import {
   ENGINE_LABELS,
   getAssistantsControlBoard,
+  getDuxCommandDeck,
   getFinanceReadOnlyQueue,
+  rateDuxCard,
   type AssistantsControlBoardOut,
+  type DuxCommandDeckOut,
+  type DuxDecisionCardOut,
+  type DuxFeedbackFilter,
+  type DuxFeedbackValue,
   type FinanceDirectionFilter,
   type FinanceReadOnlyQueueOut,
 } from "@/lib/api/assistants/assistants.api";
 import { useSessionState } from "@/hooks/useSessionState";
 import { logger } from "@/lib/logger";
 
-type BoardTab = "fleet" | "drafts" | "finance";
+type BoardTab = "fleet" | "drafts" | "finance" | "dux";
 
 const DIRECTION_OPTIONS: ReadonlyArray<{
   value: FinanceDirectionFilter;
@@ -62,25 +70,41 @@ export default function AssistantsControlBoardPage() {
   const [board, setBoard] = useState<AssistantsControlBoardOut | null>(null);
   const [financeQueue, setFinanceQueue] =
     useState<FinanceReadOnlyQueueOut | null>(null);
+  const [duxDeck, setDuxDeck] = useState<DuxCommandDeckOut | null>(null);
+  const [duxFilter, setDuxFilter] = useState<DuxFeedbackFilter>("all");
   const [direction, setDirection] = useState<FinanceDirectionFilter>("all");
   const [isLoading, setIsLoading] = useState(true);
   const [isFinanceLoading, setIsFinanceLoading] = useState(false);
+  const [isDuxLoading, setIsDuxLoading] = useState(false);
+  const [ratingCardIds, setRatingCardIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [duxError, setDuxError] = useState<string | null>(null);
 
   const boardEpoch = useRef(0);
   const financeEpoch = useRef(0);
+  const duxEpoch = useRef(0);
+  const duxFilterRef = useRef<DuxFeedbackFilter>("all");
+  const pendingCardIdsRef = useRef<Set<string>>(new Set());
   const forbiddenRef = useRef(false);
 
   const markForbidden = useCallback(() => {
     forbiddenRef.current = true;
     boardEpoch.current += 1;
     financeEpoch.current += 1;
+    duxEpoch.current += 1;
+    pendingCardIdsRef.current.clear();
     setBoard(null);
     setFinanceQueue(null);
+    setDuxDeck(null);
+    setRatingCardIds(new Set());
     setError(null);
+    setDuxError(null);
     setIsLoading(false);
     setIsFinanceLoading(false);
+    setIsDuxLoading(false);
     setForbidden(true);
   }, []);
 
@@ -160,6 +184,81 @@ export default function AssistantsControlBoardPage() {
     [markForbidden],
   );
 
+  const loadDuxDeck = useCallback(
+    async (filterVal: DuxFeedbackFilter) => {
+      if (forbiddenRef.current) return;
+      const reqId = ++duxEpoch.current;
+      setIsDuxLoading(true);
+      setDuxError(null);
+      try {
+        const data = await getDuxCommandDeck({
+          feedback: filterVal,
+          limit: 50,
+        });
+        if (forbiddenRef.current || reqId !== duxEpoch.current) return;
+        setDuxDeck(data);
+      } catch (err) {
+        if (forbiddenRef.current) return;
+        if (isForbiddenError(err)) {
+          logger.error("Dux Command Deck access denied", {}, err as Error);
+          markForbidden();
+          return;
+        }
+        if (reqId !== duxEpoch.current) return;
+        logger.error("Failed to load Dux Command Deck", {}, err as Error);
+        setDuxError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load Dux Command Deck",
+        );
+      } finally {
+        if (!forbiddenRef.current && reqId === duxEpoch.current) {
+          setIsDuxLoading(false);
+        }
+      }
+    },
+    [markForbidden],
+  );
+
+  const handleDuxFilterChange = useCallback((nextFilter: DuxFeedbackFilter) => {
+    duxFilterRef.current = nextFilter;
+    setDuxFilter(nextFilter);
+  }, []);
+
+  const handleRateDuxCard = useCallback(
+    async (card: DuxDecisionCardOut, nextFeedback: DuxFeedbackValue | null) => {
+      if (
+        forbiddenRef.current ||
+        pendingCardIdsRef.current.has(card.card_id)
+      ) {
+        return;
+      }
+      pendingCardIdsRef.current.add(card.card_id);
+      setRatingCardIds(new Set(pendingCardIdsRef.current));
+      setDuxError(null);
+      try {
+        await rateDuxCard(card.card_id, { feedback: nextFeedback });
+        if (!forbiddenRef.current) {
+          await loadDuxDeck(duxFilterRef.current);
+        }
+      } catch (err) {
+        if (forbiddenRef.current) return;
+        if (isForbiddenError(err)) {
+          markForbidden();
+          return;
+        }
+        logger.error("Failed to rate Dux card", {}, err as Error);
+        setDuxError(
+          err instanceof Error ? err.message : "Failed to save card feedback",
+        );
+      } finally {
+        pendingCardIdsRef.current.delete(card.card_id);
+        setRatingCardIds(new Set(pendingCardIdsRef.current));
+      }
+    },
+    [loadDuxDeck, markForbidden],
+  );
+
   useEffect(() => {
     if (session === "anonymous") {
       router.push("/login");
@@ -171,7 +270,8 @@ export default function AssistantsControlBoardPage() {
       return;
     }
     void loadBoard();
-  }, [session, router, loadBoard, markForbidden]);
+    void loadDuxDeck("all");
+  }, [session, router, loadBoard, loadDuxDeck, markForbidden]);
 
   useEffect(() => {
     if (
@@ -186,9 +286,23 @@ export default function AssistantsControlBoardPage() {
     void loadFinance(direction);
   }, [session, forbidden, activeTab, direction, loadFinance]);
 
+  useEffect(() => {
+    if (
+      session !== "authenticated" ||
+      forbidden ||
+      forbiddenRef.current ||
+      !api.isAdmin() ||
+      activeTab !== "dux"
+    ) {
+      return;
+    }
+    void loadDuxDeck(duxFilter);
+  }, [session, forbidden, activeTab, duxFilter, loadDuxDeck]);
+
   const handleRefresh = () => {
     if (forbiddenRef.current) return;
     void loadBoard();
+    void loadDuxDeck(duxFilterRef.current);
     if (activeTab === "finance") {
       void loadFinance(direction);
     }
@@ -253,10 +367,10 @@ export default function AssistantsControlBoardPage() {
             variant="outline"
             size="sm"
             onClick={handleRefresh}
-            disabled={isLoading || isFinanceLoading}
+            disabled={isLoading || isFinanceLoading || isDuxLoading}
           >
             <RefreshCw
-              className={`mr-2 h-4 w-4 ${isLoading || isFinanceLoading ? "animate-spin" : ""}`}
+              className={`mr-2 h-4 w-4 ${isLoading || isFinanceLoading || isDuxLoading ? "animate-spin" : ""}`}
             />
             Refresh
           </Button>
@@ -292,7 +406,7 @@ export default function AssistantsControlBoardPage() {
 
         {/* Top KPI strip */}
         {board && (
-          <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border border-[var(--border)] bg-[var(--background-secondary)] p-4">
               <p className="text-xs font-medium uppercase tracking-wide text-[var(--foreground-muted)]">
                 Security Boundaries
@@ -335,6 +449,25 @@ export default function AssistantsControlBoardPage() {
                 · Debits: {formatIdr(board.finance_summary.unmatched_debit_idr)}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab("dux")}
+              className="rounded-lg border border-[var(--border)] bg-[var(--background-secondary)] p-4 text-left transition-colors hover:border-[var(--foreground-muted)]"
+            >
+              <p className="text-xs font-medium uppercase tracking-wide text-[var(--foreground-muted)]">
+                Dux Meta-Orchestrator
+              </p>
+              <p className="mt-1 text-2xl font-semibold text-[var(--foreground)]">
+                {duxDeck
+                  ? `${Math.round(duxDeck.scorecard.useful_ratio * 100)}%`
+                  : "—"}
+              </p>
+              <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+                {duxDeck
+                  ? `${duxDeck.scorecard.rated_cards}/${duxDeck.scorecard.min_rated_cards} rated · ${duxDeck.scorecard.total_cards} cards (gate 70%)`
+                  : "Loading shadow scorecard…"}
+              </p>
+            </button>
           </section>
         )}
 
@@ -374,7 +507,30 @@ export default function AssistantsControlBoardPage() {
             <Landmark className="mr-2 h-4 w-4" />
             Finance Queue (Read-Only)
           </Button>
+          <Button
+            role="tab"
+            aria-selected={activeTab === "dux"}
+            variant={activeTab === "dux" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setActiveTab("dux")}
+          >
+            <Crown className="mr-2 h-4 w-4" />
+            Dux Command Deck ({duxDeck?.scorecard.total_cards ?? 0})
+          </Button>
         </div>
+
+        {/* Tab 4: Dux Command Deck (Shadow Scorecard, 7-Day Risk Brief, Useful/Noise Rating) */}
+        {activeTab === "dux" && (
+          <DuxCommandDeckPanel
+            deck={duxDeck}
+            isLoading={isDuxLoading}
+            error={duxError}
+            filter={duxFilter}
+            ratingCardIds={ratingCardIds}
+            onFilterChange={handleDuxFilterChange}
+            onRateCard={handleRateDuxCard}
+          />
+        )}
 
         {/* Tab 1: 6-boundary x 4-engine fleet status */}
         {activeTab === "fleet" && board && (

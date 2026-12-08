@@ -412,20 +412,13 @@ async def test_dux_router_on_conflict_preserves_and_resets_all_rating_fields_pg(
             assert r1.status_code == 200
             assert r1.json() == {"cards_synced": 1, "brief_synced": True, "ratings": {}}
 
+            rate_r = await client.post(
+                "/api/assistants/dux/cards/dux-2026-12-08-pgproof00001/feedback",
+                json={"feedback": "useful", "note": "Verified on real asyncpg"},
+            )
+            assert rate_r.status_code == 200
+
             async with pool.acquire() as conn:
-                await conn.execute(
-                    """
-                    UPDATE public.dux_decision_cards
-                    SET owner_feedback = 'useful',
-                        owner_feedback_note = 'Verified on real asyncpg',
-                        rated_by = $2,
-                        rated_at = NOW(),
-                        updated_at = NOW()
-                    WHERE card_id = $1
-                    """,
-                    "dux-2026-12-08-pgproof00001",
-                    admin_email,
-                )
                 before_row = await conn.fetchrow(
                     """
                     SELECT owner_feedback, owner_feedback_note, rated_by, rated_at

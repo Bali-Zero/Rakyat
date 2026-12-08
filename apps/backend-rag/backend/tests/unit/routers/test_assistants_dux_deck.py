@@ -266,15 +266,14 @@ async def test_dux_sync_and_deck_preserves_or_resets_ratings() -> None:
         assert sync_resp.status_code == 200
         assert sync_resp.json() == {"cards_synced": 1, "brief_synced": True, "ratings": {}}
 
-        now = datetime.now(tz=timezone.utc)
-        db.cards["dux-2026-12-08-2ac253eba5b5"].update(
-            {
-                "owner_feedback": "useful",
-                "owner_feedback_note": "Accurate priority call",
-                "rated_by": _addr("zero-ops"),
-                "rated_at": now,
-            }
+        rate_resp = await client.post(
+            "/api/assistants/dux/cards/dux-2026-12-08-2ac253eba5b5/feedback",
+            json={"feedback": "useful", "note": "Accurate priority call"},
         )
+        assert rate_resp.status_code == 200
+        rated_card = rate_resp.json()
+        assert rated_card["owner_feedback"] == "useful"
+        assert rated_card["rated_by"] == _addr("zero-ops")
 
         # Re-sync with identical payload_hash must preserve existing rating
         resync_resp = await client.post(
@@ -317,6 +316,22 @@ async def test_dux_sync_and_deck_preserves_or_resets_ratings() -> None:
         unrated_after = await client.get("/api/assistants/dux/deck?feedback=unrated")
         assert unrated_after.status_code == 200
         assert len(unrated_after.json()["cards"]) == 1
+
+        # Re-rate noise then clear feedback back to null
+        noise_resp = await client.post(
+            "/api/assistants/dux/cards/dux-2026-12-08-2ac253eba5b5/feedback",
+            json={"feedback": "noise", "note": "False positive"},
+        )
+        assert noise_resp.status_code == 200
+        assert noise_resp.json()["owner_feedback"] == "noise"
+
+        clear_resp = await client.post(
+            "/api/assistants/dux/cards/dux-2026-12-08-2ac253eba5b5/feedback",
+            json={"feedback": None},
+        )
+        assert clear_resp.status_code == 200
+        assert clear_resp.json()["owner_feedback"] is None
+        assert clear_resp.json()["rated_at"] is None
 
 
 @pytest.mark.asyncio
@@ -385,6 +400,20 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
         )
         assert (
             await client.post("/api/assistants/dux/sync", json={"cards": [pii_card]})
+        ).status_code == 422
+
+        assert (
+            await client.post(
+                "/api/assistants/dux/cards/dux-missing-card/feedback",
+                json={"feedback": "useful"},
+            )
+        ).status_code == 404
+
+        assert (
+            await client.post(
+                "/api/assistants/dux/cards/dux-2026-12-08-2ac253eba5b5/feedback",
+                json={"feedback": "useful", "note": f"Call {_synthetic_phone()}"},
+            )
         ).status_code == 422
 
         # Hyphenated/space-joined/prefix/suffix date-shaped phone bypasses & numeric card_id must all fail 422
@@ -477,4 +506,10 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
             assert (await c_denied.get("/api/assistants/dux/deck")).status_code == 403
             assert (
                 await c_denied.post("/api/assistants/dux/sync", json={"cards": []})
+            ).status_code == 403
+            assert (
+                await c_denied.post(
+                    "/api/assistants/dux/cards/dux-2026-12-08-2ac253eba5b5/feedback",
+                    json={"feedback": "useful"},
+                )
             ).status_code == 403

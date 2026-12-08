@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as layoutModule from "../layout";
 import type {
   AssistantsControlBoardOut,
+  DuxCommandDeckOut,
   FinanceReadOnlyQueueOut,
 } from "@/lib/api/assistants/assistants.api";
 
@@ -18,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   },
   getAssistantsControlBoard: vi.fn(),
   getFinanceReadOnlyQueue: vi.fn(),
+  getDuxCommandDeck: vi.fn(),
+  rateDuxCard: vi.fn(),
 }));
 
 vi.mock("@/hooks/useSessionState", () => ({
@@ -41,6 +44,8 @@ vi.mock("@/lib/api/assistants/assistants.api", async (importOriginal) => {
       mocks.getAssistantsControlBoard(...args),
     getFinanceReadOnlyQueue: (...args: unknown[]) =>
       mocks.getFinanceReadOnlyQueue(...args),
+    getDuxCommandDeck: (...args: unknown[]) => mocks.getDuxCommandDeck(...args),
+    rateDuxCard: (...args: unknown[]) => mocks.rateDuxCard(...args),
   };
 });
 
@@ -233,6 +238,63 @@ const SAMPLE_FINANCE_ALL: FinanceReadOnlyQueueOut = {
   ],
 };
 
+const SAMPLE_DUX_DECK: DuxCommandDeckOut = {
+  generated_at: "2026-12-09T00:34:40Z",
+  latest_brief: {
+    wita_day: "2026-12-09",
+    generated_at: "2026-12-08T16:34:40Z",
+    brain_family: "gpt-6.1-sol",
+    status: "degraded",
+    pro_ok: true,
+    pro_disk_free_gib: 45.07,
+    pro_load_1m: 290.43,
+    summary_markdown:
+      "# Dux Daily Risk & Command Brief\n- Capacita Pro: load 290.43, free disk 45.07 GiB",
+    write_calls: 0,
+    updated_at: "2026-12-08T16:34:40Z",
+  },
+  cards: [
+    {
+      card_id: "dux-2026-12-08-aaaaaaaaaaaa",
+      utc_day: "2026-12-08",
+      created_at: "2026-12-08T16:34:40Z",
+      signal_key: "naga_drafts_backlog",
+      tier: "discretionary",
+      target_boundary: "naga:ops",
+      title: "Naga review backlog: 50 drafts (oldest 17h)",
+      recommended_action: "Review pending_review drafts batch in Kita queue",
+      reason: "Actionable draft count exceeded shadow threshold",
+      evidence_keys: ["drafts:total=50", "drafts:oldest_h=17"],
+      tainted: false,
+      payload_hash: "a".repeat(64),
+      brain_family: "gpt-6.1-sol",
+      shadow_only: true,
+      touched_by_general: false,
+      write_calls: 0,
+      owner_feedback: null,
+      owner_feedback_note: null,
+      rated_by: null,
+      rated_at: null,
+      updated_at: "2026-12-08T16:34:40Z",
+    },
+  ],
+  scorecard: {
+    total_cards: 1,
+    rated_cards: 0,
+    useful_cards: 0,
+    noise_cards: 0,
+    unrated_cards: 1,
+    useful_ratio: 0,
+    threshold: 0.7,
+    observed_days: 1,
+    min_days: 7,
+    min_rated_cards: 10,
+    threshold_met: false,
+  },
+  legge5_notice:
+    "Dux v1 Shadow Advisor (Legge 5): cards are strictly advisory.",
+};
+
 describe("admin/assistants control board", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -240,6 +302,11 @@ describe("admin/assistants control board", () => {
     mocks.isAdmin.mockReturnValue(true);
     mocks.getAssistantsControlBoard.mockResolvedValue(SAMPLE_BOARD);
     mocks.getFinanceReadOnlyQueue.mockResolvedValue(SAMPLE_FINANCE_ALL);
+    mocks.getDuxCommandDeck.mockResolvedValue(SAMPLE_DUX_DECK);
+    mocks.rateDuxCard.mockResolvedValue({
+      ...SAMPLE_DUX_DECK.cards[0],
+      owner_feedback: "useful",
+    });
   });
 
   afterEach(() => {
@@ -492,5 +559,187 @@ describe("admin/assistants control board", () => {
     expect(
       screen.queryByText(/STALE CREDIT RESPONSE/i),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders Dux Command Deck scorecard, 7-day brief, filters, and saves useful/noise feedback", async () => {
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Dux Meta-Orchestrator"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Dux Command Deck/i }));
+
+    expect(
+      await screen.findByText(
+        /Dux Shadow Exit Gate \(70% Usefulness Threshold\)/i,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Capacita Pro: load 290.43, free disk 45.07 GiB/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Naga review backlog: 50 drafts \(oldest 17h\)/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Mark dux-2026-12-08-aaaaaaaaaaaa useful",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.rateDuxCard).toHaveBeenCalledWith(
+        "dux-2026-12-08-aaaaaaaaaaaa",
+        { feedback: "useful" },
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Unrated" }));
+    await waitFor(() => {
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledWith({
+        feedback: "unrated",
+        limit: 50,
+      });
+    });
+  });
+
+  it("refreshes the active Dux filter when switched while a rating request is in flight", async () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Dux Meta-Orchestrator"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Dux Command Deck/i }));
+    expect(
+      await screen.findByText(/Naga review backlog: 50 drafts \(oldest 17h\)/i),
+    ).toBeInTheDocument();
+
+    mocks.getDuxCommandDeck.mockClear();
+    const pendingRate = deferred<DuxCommandDeckOut["cards"][number]>();
+    mocks.rateDuxCard.mockReturnValueOnce(pendingRate.promise);
+    mocks.getDuxCommandDeck.mockResolvedValue({
+      ...SAMPLE_DUX_DECK,
+      cards: [],
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Mark dux-2026-12-08-aaaaaaaaaaaa useful",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Unrated" }));
+    await waitFor(() => {
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledTimes(1);
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledWith({
+        feedback: "unrated",
+        limit: 50,
+      });
+    });
+
+    pendingRate.resolve({
+      ...SAMPLE_DUX_DECK.cards[0],
+      owner_feedback: "useful",
+    });
+
+    await waitFor(() => {
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      mocks.getDuxCommandDeck.mock.calls.every(
+        ([params]) => params?.feedback === "unrated",
+      ),
+    ).toBe(true);
+  });
+
+  it("isolates busy state per Dux card and blocks duplicate clicks while a card is pending", async () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    const cardA = SAMPLE_DUX_DECK.cards[0];
+    const cardB = {
+      ...cardA,
+      card_id: "dux-2026-12-08-bbbbbbbbbbbb",
+      signal_key: "pro_capacity_pressure",
+      title: "Pro capacity pressure: load 290.43",
+      payload_hash: "b".repeat(64),
+    };
+    mocks.getDuxCommandDeck.mockResolvedValue({
+      ...SAMPLE_DUX_DECK,
+      cards: [cardA, cardB],
+      scorecard: {
+        ...SAMPLE_DUX_DECK.scorecard,
+        total_cards: 2,
+        unrated_cards: 2,
+      },
+    });
+
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Dux Meta-Orchestrator"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Dux Command Deck/i }));
+    expect(
+      await screen.findByText(/Pro capacity pressure: load 290.43/i),
+    ).toBeInTheDocument();
+
+    const rateA = deferred<DuxCommandDeckOut["cards"][number]>();
+    const rateB = deferred<DuxCommandDeckOut["cards"][number]>();
+    mocks.rateDuxCard
+      .mockReturnValueOnce(rateA.promise)
+      .mockReturnValueOnce(rateB.promise);
+
+    const usefulA = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-aaaaaaaaaaaa useful",
+    });
+    const noiseA = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-aaaaaaaaaaaa noise",
+    });
+    const usefulB = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-bbbbbbbbbbbb useful",
+    });
+    const noiseB = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-bbbbbbbbbbbb noise",
+    });
+
+    fireEvent.click(usefulA);
+    fireEvent.click(usefulA);
+    expect(mocks.rateDuxCard).toHaveBeenCalledTimes(1);
+    expect(usefulA).toBeDisabled();
+    expect(noiseA).toBeDisabled();
+
+    fireEvent.click(usefulB);
+    expect(mocks.rateDuxCard).toHaveBeenCalledTimes(2);
+    expect(usefulA).toBeDisabled();
+    expect(usefulB).toBeDisabled();
+    expect(noiseB).toBeDisabled();
+
+    rateA.resolve({ ...cardA, owner_feedback: "useful" });
+    await waitFor(() => {
+      expect(usefulA).not.toBeDisabled();
+      expect(noiseA).not.toBeDisabled();
+    });
+    expect(usefulB).toBeDisabled();
+    expect(noiseB).toBeDisabled();
+
+    rateB.resolve({ ...cardB, owner_feedback: "useful" });
+    await waitFor(() => {
+      expect(usefulB).not.toBeDisabled();
+      expect(noiseB).not.toBeDisabled();
+    });
   });
 });
