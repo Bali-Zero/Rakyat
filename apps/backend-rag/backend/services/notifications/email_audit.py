@@ -22,6 +22,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
+from backend.app.utils.log_safety import describe_error
 from backend.core.secret_log_redaction import install_telegram_token_redaction
 from backend.core.telegram_retirement import telegram_is_retired
 from backend.security.pii_log_identifier import redact_identifier_for_log
@@ -162,7 +163,7 @@ async def log_email_attempt(
         # controlled input — a unique-constraint violation on `to_email`,
         # for instance, echoes the value straight back. Scrub before it
         # reaches the log, same helper the Telegram alert below uses.
-        logger.warning("email_audit: log_email_attempt failed: %s", _bounded_scrub(str(exc), 400))
+        logger.warning("email_audit: log_email_attempt failed: %s", describe_error(exc))
         return None
 
 
@@ -211,7 +212,7 @@ async def record_email_result(
             logger.warning(
                 "email_audit: could not resolve attempt_n for %d: %s",
                 row_id,
-                _bounded_scrub(str(exc), 400),
+                describe_error(exc),
             )
 
     # `status` travels twice, as $2 and $6. One shared parameter used to
@@ -251,7 +252,7 @@ async def record_email_result(
         logger.warning(
             "email_audit: record_email_result failed for %d: %s",
             row_id,
-            _bounded_scrub(str(exc), 400),
+            describe_error(exc),
         )
 
 

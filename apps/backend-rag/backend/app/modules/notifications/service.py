@@ -42,6 +42,7 @@ from backend.app.modules.notifications.models import (
     ClientAlert,
     NotificationResult,
 )
+from backend.app.utils.log_safety import describe_error
 from backend.services.notifications.recipient_redirects import redirect_recipients
 
 logger = logging.getLogger(__name__)
@@ -182,12 +183,12 @@ class SMTPProvider(EmailProvider):
 
             logger.info(
                 "Email sent via SMTP",
-                extra={"to": to_email, "subject": subject, "host": self.host},
+                extra={"host": self.host},
             )
             return True
 
         except Exception as e:
-            logger.error("Failed to send email via SMTP", exc_info=e)
+            logger.error("Failed to send email via SMTP: %s", describe_error(e))
             return False
 
 
@@ -244,23 +245,12 @@ class SendGridProvider(EmailProvider):
                 ) as response,
             ):
                 if response.status == 202:
-                    logger.info(
-                        "Email sent via SendGrid",
-                        extra={"to": to_email, "subject": subject},
-                    )
+                    logger.info("Email sent via SendGrid")
                     return True
-                error_text = await response.text()
-                logger.error(
-                    "SendGrid API error",
-                    extra={
-                        "status": response.status,
-                        "error": error_text,
-                        "to": to_email,
-                    },
-                )
+                logger.error("SendGrid API error", extra={"status": response.status})
                 return False
         except Exception as e:
-            logger.error("Failed to send email via SendGrid", exc_info=e)
+            logger.error("Failed to send email via SendGrid: %s", describe_error(e))
             return False
 
 
