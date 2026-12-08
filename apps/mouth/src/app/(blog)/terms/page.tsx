@@ -81,20 +81,33 @@ export default function TermsOfServicePage() {
               due to our error, we refund what you paid, except government fees
               already paid on your behalf, which are non-refundable.
             </li>
-            <li>
-              <strong>Cancellation by you:</strong> you may cancel a service at
-              any time by written notice. Any refund depends on the stage
-              reached (before or after submission to the authority), as stated
-              in your quotation.
-            </li>
-            <li>
-              <strong>Refusal by an authority:</strong> decisions of
-              immigration, OSS, tax and other authorities are outside our
-              control. If an application is refused, any refund is as stated in
-              your quotation. We will share the reason given by the authority,
-              where provided, and the options available to you.
-            </li>
           </ul>
+          <h3
+            className="text-base font-semibold"
+            style={{ color: "var(--text-primary)" }}
+          >
+            3.1 Cancellation by you
+          </h3>
+          <p className="text-sm">
+            You may cancel a service at any time by notifying us in writing.
+            Government fees already paid on your behalf are non-refundable. Any
+            refund of our service fee follows the cancellation terms stated in
+            your written quote, which depend on whether we had already submitted
+            your application to the authority.
+          </p>
+          <h3
+            className="text-base font-semibold"
+            style={{ color: "var(--text-primary)" }}
+          >
+            3.2 Refusal by the authority
+          </h3>
+          <p className="text-sm">
+            The decision to approve any visa, permit or licence rests solely
+            with the relevant Indonesian authority, and we cannot guarantee the
+            outcome. If the authority refuses your application, government fees
+            are non-refundable, and any refund of our service fee follows the
+            terms stated in your written quote.
+          </p>
         </Section>
 
         <Section title="4. Your Responsibilities">
