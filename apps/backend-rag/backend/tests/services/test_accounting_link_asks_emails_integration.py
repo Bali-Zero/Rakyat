@@ -1024,3 +1024,42 @@ async def test_a_claim_skips_a_row_another_session_holds_locked_and_never_waits(
         monitor._retry_single.assert_awaited_once()
         assert monitor._retry_single.await_args.args[0]["id"] == ids[1]
         assert (await _row(db, ids[0]))["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_pass_inside_a_slow_post_keeps_its_claim_through_a_concurrent_sweep_and_expiry(
+    monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    # scaled constants: the POST outlives the sweep age and the retry age several times over
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=1.0))
+    monkeypatch.setattr(health, "RETRY_MAX_AGE", timedelta(seconds=1.5))
+    monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        client = MagicMock()
+
+        async def slow_post(*args, **kwargs):
+            await asyncio.sleep(3.0)
+            return MagicMock()
+
+        client.post = AsyncMock(side_effect=slow_post)
+        first = health.EmailHealthMonitor(db.pool)
+        second = health.EmailHealthMonitor(db.pool)
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            running = asyncio.create_task(first.check_and_retry_failed_emails())
+            await asyncio.sleep(0.3)
+            considered = []
+            while not running.done():
+                # a later cron pass: expiry, sweep and claim, while the first is inside its POST
+                considered.append((await second.check_and_retry_failed_emails())["considered"])
+                await asyncio.sleep(0.2)
+            stats = await running
+        assert len(considered) >= 5 and sum(considered) == 0
+        assert stats["considered"] == 1 and stats["succeeded"] == 1
+        assert client.post.await_count == 1
+        assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
