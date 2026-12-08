@@ -6,6 +6,8 @@ import {
   PORTAL_GLOSSARY,
   type PortalGlossaryTerm,
 } from "@/lib/portal/glossary";
+import { trackPortalHelp } from "@/lib/portal-analytics";
+import { readPortalUsageContext } from "@/lib/portal-usage-context";
 
 /**
  * Term — a glossary word with its definition in a small popover.
@@ -30,6 +32,16 @@ export function Term({
   const id = useId();
   const definitionId = `term-${id}`;
   const rootRef = useRef<HTMLSpanElement>(null);
+
+  // One GA4 event per opening, whether by tap, focus or hover.
+  useEffect(() => {
+    if (open) {
+      trackPortalHelp(
+        { event: "help_tooltip_open", term },
+        readPortalUsageContext,
+      );
+    }
+  }, [open, term]);
 
   // A tap opens it; a tap anywhere else closes it again.
   useEffect(() => {

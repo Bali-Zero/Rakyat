@@ -129,3 +129,26 @@ export async function measurePortalAction<T>(
     throw error;
   }
 }
+
+/**
+ * Help surfaces (8 Dec 2026): a glossary popover opened, "Ask the team"
+ * clicked, the primary next step on an empty card clicked. Same gate as the
+ * page events: a real client, not a staff preview, on a known portal section.
+ * `term` is a glossary key and `action` a key fixed in code — never text the
+ * client typed. `page` is the closed section, never the URL.
+ */
+export type PortalHelpEvent =
+  | { event: "help_tooltip_open"; term: string }
+  | { event: "help_ask_team_click" }
+  | { event: "empty_state_cta_click"; action: string };
+
+export function trackPortalHelp(
+  help: PortalHelpEvent,
+  readContext: ContextReader,
+) {
+  if (typeof window === "undefined") return;
+  const context = eventContext(readContext, window.location.pathname);
+  if (!context) return;
+  const { event, ...labels } = help;
+  emit(event, { ...context, page: context.portal_section, ...labels });
+}

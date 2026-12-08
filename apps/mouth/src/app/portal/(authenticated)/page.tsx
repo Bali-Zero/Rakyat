@@ -45,6 +45,8 @@ import {
   Term,
 } from "@/components/portal";
 import { PORTAL_GLOSSARY_TERMS } from "@/lib/portal/glossary";
+import { trackPortalHelp } from "@/lib/portal-analytics";
+import { readPortalUsageContext } from "@/lib/portal-usage-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -365,6 +367,7 @@ export default function PortalHomePage() {
           emptyAction={{
             label: "Upload your passport",
             href: "/portal/vault",
+            action: "upload_passport",
           }}
           onClick={() => router.push("/portal/visa")}
         />
@@ -378,6 +381,7 @@ export default function PortalHomePage() {
           emptyAction={{
             label: "Upload company documents",
             href: "/portal/vault",
+            action: "upload_company_documents",
           }}
           onClick={() => router.push("/portal/companies")}
         />
@@ -399,7 +403,11 @@ export default function PortalHomePage() {
               : "None tracked"
           }
           emptyHint="When your team tracks a tax deadline for you, the next one shows here."
-          emptyAction={{ label: "Upload your NPWP", href: "/portal/vault" }}
+          emptyAction={{
+            label: "Upload your NPWP",
+            href: "/portal/vault",
+            action: "upload_npwp",
+          }}
           onClick={() => router.push("/portal/taxes")}
         />
       </section>
@@ -590,7 +598,12 @@ function StatusCard({
    * do now (put the paper the team needs in the Vault). "Ask the team"
    * stays beside it as the secondary step.
    */
-  emptyAction?: { label: string; href: string };
+  emptyAction?: {
+    label: string;
+    href: string;
+    /** Fixed key for the GA4 `empty_state_cta_click` event. */
+    action: string;
+  };
   onClick?: () => void;
   // Callers already passed aria-label but it was silently dropped (WS3 a11y
   // fix): forward it to the button so the card has an accessible name.
@@ -674,6 +687,15 @@ function StatusCard({
           {emptyAction ? (
             <a
               href={emptyAction.href}
+              onClick={() =>
+                trackPortalHelp(
+                  {
+                    event: "empty_state_cta_click",
+                    action: emptyAction.action,
+                  },
+                  readPortalUsageContext,
+                )
+              }
               className={cn(
                 "inline-flex h-10 items-center rounded-full border border-[var(--bz-copper)] px-4 text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)]",
                 FOCUS,
@@ -684,6 +706,12 @@ function StatusCard({
           ) : null}
           <a
             href="/portal/messages"
+            onClick={() =>
+              trackPortalHelp(
+                { event: "help_ask_team_click" },
+                readPortalUsageContext,
+              )
+            }
             className={cn(
               "rounded-sm text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
               FOCUS,
