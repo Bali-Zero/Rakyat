@@ -23,6 +23,7 @@ import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID, uuid5
 
 import asyncpg
 import httpx
@@ -147,12 +148,21 @@ class PaymentEmailNotAudited(RuntimeError):
 
 
 class EmailNotDelivered(RuntimeError):
-    """The internal send endpoint answered 200 but reported ``success=false``."""
+    """The internal send endpoint answered 200 but reported ``success=false``.
+
+    ``delivery_uncertain`` is the keyed (Brevo-only) path's own word that the provider's outcome
+    is unknown: the mail may have gone out.
+    """
+
+    def __init__(self, message: str, *, delivery_uncertain: bool = False) -> None:
+        super().__init__(message)
+        self.delivery_uncertain = delivery_uncertain
 
 
 # A POST that failed AFTER its request was sent: the router may have taken it (its provider chain
 # can outlast httpx's 30 s) and the mail may have gone out. A connect failure or a pool timeout
-# left nothing, and an answer received (4xx/5xx, success=false) is a definite verdict.
+# left nothing. A refusal (400/401/403/404/422) and a keyed success=false that is not
+# delivery_uncertain are definite verdicts; any other status, and delivery_uncertain, may have gone out.
 _MAY_HAVE_GONE_OUT = (
     httpx.ReadTimeout,
     httpx.WriteTimeout,
@@ -166,6 +176,12 @@ _MAY_HAVE_GONE_OUT = (
 # have sent the mail before it dropped.
 _REFUSED_STATUSES = frozenset({400, 401, 403, 404, 422})
 _MAY_HAVE_PREFIX = "stale_sending: may_have_gone_out"
+# payment_client sends carry a key deterministic per audit row: the router then takes its keyed,
+# Brevo-only path (no Resend/Zoho fallback that could duplicate a request whose answer was lost) and
+# says delivery_uncertain when Brevo's outcome is unknown. A retry of the same row reuses the key; a
+# new row (a later legitimate send) gets a new one. Other email types stay unkeyed.
+_PAYMENT_CLIENT_KEY_NAMESPACE = UUID("3b1f6c5e-7a42-5d0e-9a6c-2f4e8d1b7c93")
+_KEYED_EMAIL_TYPES = frozenset({"payment_client"})
 
 
 _RECONNECT_DELAY_S = 5  # seconds to wait before reconnecting after error
@@ -911,20 +927,33 @@ Zantara — Bali Zero Team
             raise PaymentEmailNotAudited(
                 f"payment email not sent for practice {practice_id}: no audit row"
             )
+        if email_type in _KEYED_EMAIL_TYPES and row_id is not None:
+            send_kwargs["idempotency_key"] = str(
+                uuid5(_PAYMENT_CLIENT_KEY_NAMESPACE, f"{email_type}:{row_id}")
+            )
         try:
             provider = await self._send_via_internal_api(to_email, subject, body, **send_kwargs)
         except Exception as exc:
             # The stored text never echoes the recipient: provider errors often do.
-            if isinstance(exc, _MAY_HAVE_GONE_OUT) or (
-                isinstance(exc, httpx.HTTPStatusError)
-                and exc.response.status_code not in _REFUSED_STATUSES
+            uncertain = isinstance(exc, EmailNotDelivered) and exc.delivery_uncertain
+            if (
+                isinstance(exc, _MAY_HAVE_GONE_OUT)
+                or uncertain
+                or (
+                    isinstance(exc, httpx.HTTPStatusError)
+                    and exc.response.status_code not in _REFUSED_STATUSES
+                )
             ):
                 # The same 'stale_sending:' text the stale monitor writes for a row left
-                # 'sending': the told predicate counts it, a payment_client row is never retried,
-                # and the owner is paged below to check by hand. Only the class is stored.
+                # 'sending': the told predicate counts it and a payment_client row is never
+                # retried. The row also shows in the email-health pending failures and the caller
+                # logs the class (nobody is paged: Telegram is retired). Stored: the class, the
+                # status of an HTTP answer and the word delivery_uncertain; never the body.
                 err = f"{_MAY_HAVE_PREFIX}: {type(exc).__name__}"
                 if isinstance(exc, httpx.HTTPStatusError):
                     err += f" status={exc.response.status_code}"
+                elif uncertain:
+                    err += " delivery_uncertain"
             else:
                 err = _bounded_scrub(format_send_error(exc), 400)
             await self._record_result(
@@ -975,6 +1004,7 @@ Zantara — Bali Zero Team
         bcc: str | None = None,
         include_logo: bool = False,
         prebuilt_html: bool = False,
+        idempotency_key: str | None = None,
     ) -> str | None:
         """
         Send email via the internal /api/notifications/send-email endpoint.
@@ -1002,6 +1032,8 @@ Zantara — Bali Zero Team
             payload["cc"] = cc
         if bcc:
             payload["bcc"] = bcc
+        if idempotency_key:
+            payload["idempotency_key"] = idempotency_key
 
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
@@ -1019,7 +1051,10 @@ Zantara — Bali Zero Team
         message = str(answer.get("message") or "")
         if answer.get("success") is False:
             raise EmailNotDelivered(
-                _bounded_scrub(message, 200) or "send endpoint reported failure"
+                _bounded_scrub(message, 200) or "send endpoint reported failure",
+                # only the keyed path says it; an unkeyed answer is never read as uncertain
+                delivery_uncertain=bool(idempotency_key)
+                and answer.get("delivery_uncertain") is True,
             )
         found = _PROVIDER_IN_MESSAGE.search(message)
         return found.group(1).lower() if found else None

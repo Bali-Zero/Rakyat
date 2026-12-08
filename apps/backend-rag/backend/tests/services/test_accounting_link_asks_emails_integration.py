@@ -447,6 +447,64 @@ async def _send_payment_client_failing(db: _Db, pid: int, exc: Exception) -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_keyed_delivery_uncertain_answer_reads_told_and_a_yes_link_sends_nothing() -> None:
+    """Through the real _send_logged: the router fake answers the keyed path's delivery_uncertain,
+    the row is failed with the may-have text, and a later Yes link sends nothing."""
+    from unittest.mock import AsyncMock, patch
+
+    import httpx
+
+    from backend.services.crm.practice_status_listener import (
+        EmailNotDelivered,
+        PracticeStatusListener,
+    )
+
+    sent: list[dict] = []
+    answer = httpx.Response(
+        200,
+        json={"success": False, "message": "Email delivery uncertain", "delivery_uncertain": True},
+        request=httpx.Request("POST", "https://mail.invalid/send"),
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+
+    async def _post(url, headers=None, json=None):
+        sent.append(json)
+        return answer
+
+    client.post.side_effect = _post
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        listener = PracticeStatusListener("unused", db.pool)
+        with (
+            patch(
+                "backend.services.crm.practice_status_listener.httpx.AsyncClient",
+                return_value=client,
+            ),
+            patch("backend.services.crm.practice_status_listener.notify_email_failure_critical"),
+            pytest.raises(EmailNotDelivered),
+        ):
+            await listener._send_logged(
+                "payment_client", pid, None, "someone@example.test", "synthetic", "body"
+            )
+        assert sent[0]["idempotency_key"]
+        row = await db.conn.fetchrow(
+            "SELECT status, error_message, retry_after FROM email_send_log WHERE practice_id = $1",
+            pid,
+        )
+        assert row["status"] == "failed" and row["retry_after"] is None
+        assert row["error_message"] == (
+            "stale_sending: may_have_gone_out: EmailNotDelivered delivery_uncertain"
+        )
+        assert await _asks(db, pid, iid, txid) is False  # told: the inbox asks nothing
+        await _link(db, pid, iid, txid, send_emails=True)  # a later Yes link
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        stamp = json.loads(payload, parse_float=str)["ts"]
+        assert await linked_with_emails(db.pool, pid, stamp) is False
+        assert len(sent) == 1  # nothing was sent again
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["read_timeout", "connect_error"])
 async def test_a_post_timeout_may_have_gone_out_but_a_connect_error_did_not(kind) -> None:
     """The listener's real send writes the audit row: a ReadTimeout (the router may have taken the
@@ -472,6 +530,9 @@ async def test_a_post_timeout_may_have_gone_out_but_a_connect_error_did_not(kind
         )
         assert row["status"] == "failed" and row["retry_after"] is None
         assert row["error_message"].startswith("stale_sending:") is told
+        assert await _asks(db, pid, iid, txid) is (not told)
+        # The monitor's next pass escalates a retry-less failed row (its text is kept): told stays.
+        await health.EmailHealthMonitor(db.pool).escalate_unrecoverable()
         assert await _asks(db, pid, iid, txid) is (not told)
         await _link(db, pid, iid, txid, send_emails=True)  # a later Yes link
         payload = await asyncio.wait_for(db.notes.get(), timeout=10)
