@@ -107,8 +107,12 @@ class TeamDriveService:
             page_token=page_token,
         )
 
-    async def get_file_metadata(self, user_email: str, file_id: str) -> dict[str, Any]:
-        return await self.operations.get_file_metadata(user_email=user_email, file_id=file_id)
+    async def get_file_metadata(
+        self, user_email: str, file_id: str, shared_drive: bool = False
+    ) -> dict[str, Any]:
+        return await self.operations.get_file_metadata(
+            user_email=user_email, file_id=file_id, shared_drive=shared_drive
+        )
 
     async def get_storage_stats(self, user_email: str) -> dict[str, Any]:
         return await self.operations.get_storage_stats(user_email=user_email)
@@ -127,16 +131,21 @@ class TeamDriveService:
             page_size=page_size,
         )
 
+    async def get_item_scope(self, user_email: str, file_id: str) -> dict[str, Any]:
+        return await self.operations.get_item_scope(user_email=user_email, file_id=file_id)
+
     async def delete_file(
         self,
         user_email: str,
         file_id: str,
         permanent: bool = False,
+        shared_drive: bool = False,
     ) -> dict[str, Any]:
         return await self.operations.delete_file(
             user_email=user_email,
             file_id=file_id,
             permanent=permanent,
+            shared_drive=shared_drive,
         )
 
     async def move_file(
@@ -159,12 +168,14 @@ class TeamDriveService:
         file_id: str,
         new_name: str | None = None,
         parent_folder_id: str | None = None,
+        shared_drive: bool = False,
     ) -> dict[str, Any]:
         return await self.operations.copy_file(
             user_email=user_email,
             file_id=file_id,
             new_name=new_name,
             parent_folder_id=parent_folder_id,
+            shared_drive=shared_drive,
         )
 
     # =========================================================================

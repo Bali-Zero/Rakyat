@@ -35,7 +35,7 @@ class _Drive:
 
 @pytest.fixture(autouse=True)
 def _allowed(monkeypatch):
-    async def _wildcard(_email: str, _pool: Any) -> tuple[list[str], bool]:
+    async def _wildcard(_email: str, _pool: Any, **_kw: Any) -> tuple[list[str], bool]:
         return [], True
 
     async def _noop(*_a: Any, **_k: Any) -> None:

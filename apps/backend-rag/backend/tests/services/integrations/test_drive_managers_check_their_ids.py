@@ -43,6 +43,7 @@ _NOT_ONE_SEGMENT = [
 # its other arguments, the verb of the request and what follows the file id.
 _FILE_ID_CALLS = [
     (DriveOperationsManager, "get_file_metadata", {}, "get", ""),
+    (DriveOperationsManager, "get_item_scope", {}, "get", ""),
     (DriveOperationsManager, "delete_file", {}, "patch", ""),
     (DriveOperationsManager, "delete_file", {"permanent": True}, "delete", ""),
     (DriveOperationsManager, "move_file", {"new_parent_id": "NEWPARENT"}, "patch", ""),
@@ -156,12 +157,12 @@ def test_each_url_is_built_from_the_value_the_check_returned():
     """A check whose result is dropped still refuses, but nothing ties the URL to
     it, and a new URL site has to be counted here before it ships."""
     operations = inspect.getsource(drive_operations)
-    assert operations.count("        file_id = _drive_id_segment(file_id)\n") == 4
+    assert operations.count("        file_id = _drive_id_segment(file_id)\n") == 5
     assert operations.count("            folder_id = _drive_id_segment(folder_id)\n") == 1
-    assert operations.count("_drive_id_segment(") == 5
+    assert operations.count("_drive_id_segment(") == 6
     assert operations.count("' in parents") == 1
-    assert operations.count("/drive/v3/files/{file_id}") == 5
-    assert operations.count("/drive/v3/files/{") == 5
+    assert operations.count("/drive/v3/files/{file_id}") == 6
+    assert operations.count("/drive/v3/files/{") == 6
 
     permissions = inspect.getsource(drive_permissions)
     assert permissions.count("        file_id = _drive_id_segment(file_id)\n") == 4
