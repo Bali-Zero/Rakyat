@@ -81,6 +81,11 @@ const ARTICLES: [file: string, topic: string][] = [
     "LKPM",
   ],
   ["business/kbli-2020-to-2025-migration-guide.mdx", "ISIC"],
+  // Two shared-building and villa building-permit guides (8 Dec 2026). Their
+  // topic word is one the card itself does not contain. No twin is pinned by a
+  // test.
+  ["business/bali-pma-shared-building-oss-permits-2026.mdx", "virtual office"],
+  ["business/badung-villa-pbg-slf-building-rental-document-checks.mdx", "SLF"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
