@@ -1,3 +1,4 @@
+import { formatIDR } from "@balizero/core/utils";
 import type { CalculatorField, CalculatorResult } from "./Calculator";
 import { cn } from "@/lib/utils";
 
@@ -155,7 +156,7 @@ function formatValue(result: CalculatorResult): string {
     const currency = normalizeCurrencyCode(result.currency) ?? "IDR";
 
     if (currency === "IDR") {
-      return `Rp ${result.value.toLocaleString("id-ID")}`;
+      return formatIDR(result.value);
     }
 
     try {
@@ -175,11 +176,25 @@ function formatValue(result: CalculatorResult): string {
   return result.value.toLocaleString("en-US");
 }
 
+// A rupiah field reads like every other amount on the site, "Rp 25.000.000"
+// (owner 2026-12-07), not the en-US "25,000,000 IDR". It is rupiah when its
+// unit says so or, with no unit, when its label names IDR or Rp ("Villa
+// Price (IDR)"); other numbers (days, %, children, USD) keep their unit.
+const RUPIAH_UNIT = /^(?:IDR|Rp\.?)$/i;
+const RUPIAH_LABEL = /\b(?:IDR|Rp)\b/;
+
+function isRupiahField(field: LegacyCalculatorField): boolean {
+  const unit = (field.unit ?? field.suffix)?.trim();
+  if (unit) return RUPIAH_UNIT.test(unit);
+  return RUPIAH_LABEL.test(field.label ?? "");
+}
+
 function formatFieldValue(field: LegacyCalculatorField): string {
   const value = defaultFieldValue(field);
   const unit = field.unit ?? field.suffix;
 
   if (typeof value === "number") {
+    if (isRupiahField(field)) return formatIDR(value);
     return `${value.toLocaleString("en-US")}${unit ? ` ${unit}` : ""}`;
   }
 

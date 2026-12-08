@@ -231,11 +231,11 @@ import {
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Нехватка оплаченного капитала: ${(paidUpShortage/1000000000).toFixed(2)} млрд IDR. Минимум 2,5 млрд IDR на компанию (BKPM 5/2025 ст. 26).`;
+      note = `Нехватка оплаченного капитала: ${formatIDR(paidUpShortage)}. Минимум 2,5 млрд IDR на компанию (BKPM 5/2025 ст. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
         ? "Добавьте > 0 IDR сверх 10 млрд IDR (BKPM требует СТРОГО более 10 млрд IDR без учета земли и зданий)."
-        : `Квалифицируемых инвестиций BKPM (без земли/зданий) не хватает на > ${(shortage/1000000000).toFixed(2)} млрд IDR.`;
+        : `Квалифицируемых инвестиций BKPM (без земли/зданий) не хватает на > ${formatIDR(shortage)}.`;
     } else {
       note = "Требования выполнены: оплаченный капитал (>= 2,5 млрд IDR) и инвестиции > 10 млрд IDR (без земли/зданий)!";
     }
