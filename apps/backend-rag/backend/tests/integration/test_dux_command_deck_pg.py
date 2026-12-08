@@ -42,6 +42,10 @@ def _pg_conn_kwargs() -> dict[str, Any]:
         if os.environ.get("CI") == "true":
             pytest.fail("Postgres DSN must be set in CI")
         pytest.skip("No Postgres DSN configured in local thin-client environment")
+    if any(ch.isspace() or ord(ch) < 32 for ch in dsn):
+        raise RuntimeError(
+            "Refusing to run Dux PG integration test with whitespace/control chars in DSN"
+        )
     parsed = urlsplit(dsn)
     netloc = parsed.netloc
     raw_hostport = netloc.rsplit("@", 1)[-1]
@@ -55,7 +59,6 @@ def _pg_conn_kwargs() -> dict[str, Any]:
         or "," in raw_hostport
         or ";" in raw_hostport
         or "%" in raw_hostport
-        or any(ch.isspace() for ch in netloc)
         or "/" in db_name
         or host not in _ALLOWED_TEST_HOSTS
         or not _ALLOWED_TEST_DB_RE.fullmatch(db_name)
@@ -87,6 +90,12 @@ def test_pg_dsn_allowlist_rejects_prod_and_remote_targets(monkeypatch: pytest.Mo
         "postgresql://test:synthetic@remote.invalid,localhost:5432/nuzantara_test",
         "postgresql://test:synthetic@localhost:5432/nuzantara_test?host=remote.invalid",
         "postgresql://test:synthetic@localhost:5432/nuzantara_test#frag",
+        "postgresql://local" + chr(9) + "host/nuzantara_test",
+        "postgresql://local" + chr(10) + "host/nuzantara_test",
+        "postgresql://local" + chr(13) + "host/nuzantara_test",
+        "postgresql://local host/nuzantara_test",
+        "postgresql://localhost;remote.invalid/nuzantara_test",
+        "postgresql://local%68ost/nuzantara_test",
         "http://localhost:5432/nuzantara_test",
     ):
         monkeypatch.setenv("DATABASE_URL", unsafe_dsn)
@@ -110,6 +119,33 @@ def test_pg_dsn_allowlist_rejects_prod_and_remote_targets(monkeypatch: pytest.Mo
         cfg = _pg_conn_kwargs()
         assert cfg["host"] == expected_host
         assert cfg["database"] == expected_db
+
+
+@pytest.mark.asyncio
+async def test_connect_pool_passes_explicit_kwargs_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    sentinel_pool = object()
+
+    async def _fake_create_pool(*args: Any, **kwargs: Any) -> Any:
+        captured.append((args, kwargs))
+        return sentinel_pool
+
+    monkeypatch.setenv("TEST_DATABASE_URL", "postgresql://nuzantara@localhost:5432/nuzantara_test")
+    monkeypatch.setattr(asyncpg, "create_pool", _fake_create_pool)
+    pool = await _connect_pool_or_skip()
+    assert pool is sentinel_pool
+    assert len(captured) == 1
+    args, kwargs = captured[0]
+    assert args == ()
+    assert kwargs == {
+        "host": "localhost",
+        "port": 5432,
+        "database": "nuzantara_test",
+        "user": "nuzantara",
+        "min_size": 2,
+        "max_size": 4,
+        "timeout": 5,
+    }
 
 
 _ENSURE_READONLY_ROLE_SQL = """
