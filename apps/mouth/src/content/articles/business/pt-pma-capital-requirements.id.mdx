@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/pt-pma-capital-requirements.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "2fc8ab494a6a3674b9608fd2f03f61cafd29d70b92f71926b1473d337e35a30d"
+source_sha256: "47db5957f0e56a084330a33e5431808f22264ce11bfd1dd3c99eca4a3e035ebe"
 ---
 
 # Kebutuhan Modal PT PMA: Apa yang Anda Butuhkan untuk Berinvestasi 2026
@@ -160,11 +160,11 @@ Rencana investasi Anda sebesar IDR 10 miliar dapat mencakup:
 
 <Calculator
   title="Perencana Struktur Investasi"
-  description="Rencanakan modal disetor IDR 2,5M dan rencana investasi > IDR 10M BKPM (di luar tanah/bangunan)"
+  description="Rencanakan modal disetor Rp 2,5 miliar dan rencana investasi > Rp 10 miliar BKPM (di luar tanah/bangunan)"
   fields={[
     {
       id: "cash",
-      label: "Modal Disetor / Tunai (Min IDR 2,5M per perusahaan)",
+      label: "Modal Disetor / Tunai (Min Rp 2,5 miliar per perusahaan)",
       type: "number",
       defaultValue: 2500000000,
       min: 0,
@@ -191,7 +191,7 @@ Rencana investasi Anda sebesar IDR 10 miliar dapat mencakup:
     },
     {
       id: "property",
-      label: "Tanah & Bangunan (Dikecualikan dari batas >10M BKPM)",
+      label: "Tanah & Bangunan (Dikecualikan dari batas > Rp 10 miliar BKPM)",
       type: "number",
       defaultValue: 0,
       min: 0,
@@ -216,18 +216,18 @@ Rencana investasi Anda sebesar IDR 10 miliar dapat mencakup:
       { label: "Peralatan & Mesin", amount: equipment },
       { label: "Modal Kerja", amount: working },
       { label: "Investasi Kualifikasi BKPM (di luar tanah/bangunan)", amount: qualifyingInvestment },
-      { label: "Tanah & Bangunan (Dikecualikan dari batas >10M)", amount: property }
+      { label: "Tanah & Bangunan (Dikecualikan dari batas > Rp 10 miliar)", amount: property }
     ];
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Modal disetor kurang IDR ${(paidUpShortage/1000000000).toFixed(2)}M. Minimal IDR 2,5M per perusahaan (Perka BKPM 5/2025 Ps. 26).`;
+      note = `Modal disetor kurang ${formatIDRCompact(paidUpShortage)}. Minimal Rp 2,5 miliar per perusahaan (Perka BKPM 5/2025 Ps. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
-        ? "Tambahkan > IDR 0 di atas IDR 10M (BKPM mensyaratkan LEBIH DARI IDR 10M di luar tanah & bangunan)."
-        : `Investasi kualifikasi BKPM (di luar tanah/bangunan) kurang > IDR ${(shortage/1000000000).toFixed(2)}M.`;
+        ? "Tambahkan > Rp 0 di atas Rp 10 miliar (BKPM mensyaratkan LEBIH DARI Rp 10 miliar di luar tanah & bangunan)."
+        : `Investasi kualifikasi BKPM (di luar tanah/bangunan) kurang > ${formatIDRCompact(shortage)}.`;
     } else {
-      note = "Modal disetor (>= IDR 2,5M) dan rencana investasi > IDR 10M (di luar tanah/bangunan) terpenuhi!";
+      note = "Modal disetor (>= Rp 2,5 miliar) dan rencana investasi > Rp 10 miliar (di luar tanah/bangunan) terpenuhi!";
     }
 
     return {

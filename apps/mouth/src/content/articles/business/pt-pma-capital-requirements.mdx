@@ -166,11 +166,11 @@ Your **> IDR 10 billion** investment commitment (excluding land & buildings) can
 
 <Calculator
   title="Investment Structure Planner"
-  description="Plan how to meet IDR 2.5B paid-up capital and > IDR 10B BKPM investment (excl. land/buildings)"
+  description="Plan how to meet Rp 2,5 miliar paid-up capital and > Rp 10 miliar BKPM investment (excl. land/buildings)"
   fields={[
     {
       id: "cash",
-      label: "Paid-Up Capital / Cash (IDR 2.5B min per company)",
+      label: "Paid-Up Capital / Cash (Rp 2,5 miliar min per company)",
       type: "number",
       defaultValue: 2500000000,
       min: 0,
@@ -197,7 +197,7 @@ Your **> IDR 10 billion** investment commitment (excluding land & buildings) can
     },
     {
       id: "property",
-      label: "Property/Land (Excluded from >10B BKPM cap)",
+      label: "Property/Land (Excluded from the > Rp 10 miliar BKPM cap)",
       type: "number",
       defaultValue: 0,
       min: 0,
@@ -222,18 +222,18 @@ Your **> IDR 10 billion** investment commitment (excluding land & buildings) can
       { label: "Equipment & Machinery", amount: equipment },
       { label: "Working Capital", amount: working },
       { label: "BKPM Qualifying Investment (excl. land/buildings)", amount: qualifyingInvestment },
-      { label: "Property/Land (Excluded from >10B BKPM threshold)", amount: property }
+      { label: "Property/Land (Excluded from the > Rp 10 miliar BKPM threshold)", amount: property }
     ];
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Paid-up capital short by IDR ${(paidUpShortage/1000000000).toFixed(2)}B. Minimum IDR 2.5B per company required (BKPM Reg 5/2025 Art. 26).`;
+      note = `Paid-up capital short by ${formatIDRCompact(paidUpShortage)}. Minimum Rp 2,5 miliar per company required (BKPM Reg 5/2025 Art. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
-        ? "Add > IDR 0 above IDR 10B (BKPM requires STRICTLY greater than IDR 10B excluding land & buildings)."
-        : `BKPM qualifying investment (excl. land/buildings) short by > IDR ${(shortage/1000000000).toFixed(2)}B.`;
+        ? "Add > Rp 0 above Rp 10 miliar (BKPM requires STRICTLY greater than Rp 10 miliar excluding land & buildings)."
+        : `BKPM qualifying investment (excl. land/buildings) short by > ${formatIDRCompact(shortage)}.`;
     } else {
-      note = "Paid-up capital (>= IDR 2.5B) and > IDR 10B qualifying investment (excl. land/buildings) met!";
+      note = "Paid-up capital (>= Rp 2,5 miliar) and > Rp 10 miliar qualifying investment (excl. land/buildings) met!";
     }
 
     return {

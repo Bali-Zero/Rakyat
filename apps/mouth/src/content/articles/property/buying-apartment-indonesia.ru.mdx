@@ -377,7 +377,7 @@ import {
         { label: "Общая стоимость", amount: totalBuyerCosts }
       ],
       currency: "IDR",
-      note: `Продавец также платит PPh ${(pph / 1000000).toFixed(0)}M (2.5%)`
+      note: `Продавец также платит PPh ${formatIDRCompact(pph)} (2.5%)`
     };
 
 }}

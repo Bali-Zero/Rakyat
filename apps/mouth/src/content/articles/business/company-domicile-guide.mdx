@@ -235,7 +235,7 @@ The registered address is one part of setting up the company. [See how Bali Zero
       total,
       breakdown,
       currency: "IDR",
-      note: `Per year: IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
+      note: `Per year: ${formatIDRCompact(yearlyBase)} (~$${Math.round(yearlyBase/16000)} USD)`
     };
 
 }}

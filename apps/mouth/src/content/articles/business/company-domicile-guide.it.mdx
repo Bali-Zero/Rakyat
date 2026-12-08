@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/company-domicile-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "b5afd42f632e662a2c60a05c8557e9fa23fb632e5c99f96585426d2667f65870"
+source_sha256: "7502d9a7190a02fc9cdc62de7917599fcec0ebaaa0e55d40cdc4e34dc6da45eb"
 ---
 
 import {
@@ -237,7 +237,7 @@ L'indirizzo registrato è una componente della costituzione della società. [Sco
       total,
       breakdown,
       currency: "IDR",
-      note: `Per year: IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
+      note: `Per year: ${formatIDRCompact(yearlyBase)} (~$${Math.round(yearlyBase/16000)} USD)`
     };
 
 }}
