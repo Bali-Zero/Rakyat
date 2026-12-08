@@ -25,7 +25,7 @@ from backend.app.modules.notifications.service import NotificationService
 from backend.app.services.internal_email import EmailDeliveryUncertain
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.internal_api_auth import verify_internal_api_key
-from backend.app.utils.log_safety import describe_error
+from backend.app.utils.log_safety import describe_error, error_location
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.notifications.email_http import get_email_client
 from backend.services.notifications.recipient_redirects import redirect_recipients, split_recipients
@@ -254,7 +254,7 @@ async def run_expiry_check(
         )
 
     except Exception as e:
-        logger.error("Expiry check failed", exc_info=e)
+        logger.error("Expiry check failed: %s at %s", describe_error(e), error_location(e))
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -279,7 +279,7 @@ async def get_notification_status(
         )
 
     except Exception as e:
-        logger.error("Failed to get status", exc_info=e)
+        logger.error("Failed to get status: %s at %s", describe_error(e), error_location(e))
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -327,7 +327,9 @@ async def send_pending_alerts(
         }
 
     except Exception as e:
-        logger.error("Failed to send pending alerts", exc_info=e)
+        logger.error(
+            "Failed to send pending alerts: %s at %s", describe_error(e), error_location(e)
+        )
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
