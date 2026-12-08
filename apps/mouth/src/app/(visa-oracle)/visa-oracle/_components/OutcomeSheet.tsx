@@ -1370,6 +1370,22 @@ export function OutcomeSheet({
 
       {outcome.state === "NEEDS_INPUT" && (
         <section>
+          {facts.category === "business" &&
+            facts.business_activity === "exploring" &&
+            facts.work_indonesia_compensation === "yes" && (
+              <>
+                <p>{translate(language, "outcome.preinvestment_local_pay")}</p>
+                {onSelectCategory && (
+                  <button
+                    type="button"
+                    className="oracle-question__back"
+                    onClick={() => onSelectCategory("work")}
+                  >
+                    {translate(language, "q.category.opt.work")}
+                  </button>
+                )}
+              </>
+            )}
           <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
           <ul className="oracle-action-list">
             {visibleMissingInputs.map((input) => {

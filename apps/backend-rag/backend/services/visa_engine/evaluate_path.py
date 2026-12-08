@@ -1074,6 +1074,28 @@ def _apply_law_overlay(entry: dict[str, JsonValue], product: VisaProductVersion)
     return True
 
 
+def _preinvestment_tagline(
+    product: VisaProductVersion, stay_days: int | None
+) -> dict[str, JsonValue] | None:
+    if product.product_code != "C12":
+        return None
+    short = product.stay_policy.minimum_days
+    long = product.stay_policy.maximum_days
+    if short is None or long is None or short >= long:
+        return None
+    en = f"The single-entry C12 offers initial stays of {short} or {long} days."
+    id_text = (
+        f"C12 berlaku untuk satu kali masuk, dengan masa tinggal awal {short} atau {long} hari."
+    )
+    if stay_days is not None and short < stay_days <= long:
+        en += f" For your {stay_days}-day visit, your sponsor can request the {long}-day option without an extension."
+        id_text += f" Untuk kunjungan {stay_days} hari, penjamin dapat mengajukan opsi {long} hari tanpa perpanjangan."
+    return {
+        "en": en + " Immigration decides the application.",
+        "id": id_text + " Imigrasi memutuskan permohonan Anda.",
+    }
+
+
 def _build_display(
     decision: Decision,
     compiled: CompiledRulePack,
@@ -1121,7 +1143,7 @@ def _build_display(
                 "product_version_id": str(candidate.product_version_id),
                 "rank": candidate.rank,
                 "name": {"id": product.names.id, "en": product.names.en},
-                "tagline": None,
+                "tagline": _preinvestment_tagline(product, stay_days),
                 "stay_policy": {
                     "stay": product.stay_policy.model_dump(mode="json"),
                     "extension": product.extension_policy.model_dump(mode="json"),

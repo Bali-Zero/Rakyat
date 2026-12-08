@@ -1,0 +1,19 @@
+{
+  "expected_candidates": ["C12", "C2", "D12"],
+  "expected_state": "SUPPORTED_CANDIDATES",
+  "label": "Italian pre-investment visitor, 25, applying offshore for one 150-day stay with a confirmed sponsor and no Indonesia-source compensation",
+  "overrides": {
+    "family.sponsor_confirmed": {"status": "KNOWN", "value": true},
+    "immigration.currently_in_indonesia": {"status": "KNOWN", "value": false},
+    "immigration.overstay_days": {"status": "KNOWN", "value": 0},
+    "immigration.violation_history": {"status": "KNOWN", "value": []},
+    "intent.entry_pattern": {"status": "KNOWN", "value": "SINGLE"},
+    "intent.purposes": {"status": "KNOWN", "value": ["INVESTMENT"]},
+    "intent.stay_days": {"status": "KNOWN", "value": 150},
+    "person.birth_date": {"status": "KNOWN", "value": "2000-11-11"},
+    "person.nationalities": {"status": "KNOWN", "value": ["IT"]},
+    "process.application_channel": {"status": "KNOWN", "value": "OFFSHORE"},
+    "work.indonesia_source_compensation": {"status": "KNOWN", "value": false}
+  },
+  "product_code": "C12"
+}

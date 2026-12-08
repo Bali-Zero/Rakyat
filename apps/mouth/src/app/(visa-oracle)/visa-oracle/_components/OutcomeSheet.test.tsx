@@ -259,6 +259,25 @@ describe("OutcomeSheet — honest five-state rendering", () => {
     expect(screen.getAllByText("Primary source fixture")).toHaveLength(1);
   });
 
+  it.each<Language>(["en", "id"])(
+    "offers a work assessment when an explorer discloses local pay in %s",
+    (language) => {
+      const onSelectCategory = vi.fn();
+      renderSheet("NEEDS_INPUT", language, {
+        facts: {
+          category: "business",
+          business_activity: "exploring",
+          work_indonesia_compensation: "yes",
+        },
+        onSelectCategory,
+      });
+      const label =
+        language === "en" ? "Work & employment" : "Kerja & ketenagakerjaan";
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(onSelectCategory).toHaveBeenCalledWith("work");
+    },
+  );
+
   it("NEEDS_INPUT exposes the mapped edit action", () => {
     const onEditMissingInput = vi.fn();
     renderSheet("NEEDS_INPUT", "en", { onEditMissingInput });
@@ -1389,27 +1408,30 @@ describe("No-path next steps", () => {
     ["yes", "stay_permit_code"],
     ["no", "current_status_code"],
     ["unsure", "holds_stay_permit"],
-  ])("reopens the origin answer for a %s permit response", (holds, question) => {
-    const edit = vi.fn();
-    render(
-      <OutcomeSheet
-        language="en"
-        outcome={noPath}
-        facts={{
-          ...transition,
-          application_channel: "STATUS_BRIDGING",
-          holds_stay_permit: holds,
-          stay_permit_code: "unsure",
-          current_status_code: holds === "unsure" ? "B1" : "C1",
-        }}
-        onEditMissingInput={edit}
-      />,
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Review your answer:/i }),
-    );
-    expect(edit).toHaveBeenCalledWith(question);
-  });
+  ])(
+    "reopens the origin answer for a %s permit response",
+    (holds, question) => {
+      const edit = vi.fn();
+      render(
+        <OutcomeSheet
+          language="en"
+          outcome={noPath}
+          facts={{
+            ...transition,
+            application_channel: "STATUS_BRIDGING",
+            holds_stay_permit: holds,
+            stay_permit_code: "unsure",
+            current_status_code: holds === "unsure" ? "B1" : "C1",
+          }}
+          onEditMissingInput={edit}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: /Review your answer:/i }),
+      );
+      expect(edit).toHaveBeenCalledWith(question);
+    },
+  );
 
   it("shows the duration check after the channel agrees", () => {
     const edit = vi.fn();

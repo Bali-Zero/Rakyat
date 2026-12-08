@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.scripts.visa_engine import gold_coverage_eval
 from backend.scripts.visa_engine import gold_coverage_replay as replay
 from backend.scripts.visa_engine.gold_coverage_eval import _evaluate, _verified_compiled_pack
 from backend.scripts.visa_engine.gold_replay_driver import (
@@ -30,10 +31,16 @@ from backend.services.visa_engine.enums import DecisionState
 from backend.services.visa_engine.fact_registry import DEFAULT_FACT_REGISTRY
 from backend.tests.services.visa_engine.test_evaluator_gold import Persona
 from backend.tests.services.visa_engine.test_interview_walk_census import (
+    _candidate_pack,
     _route_not_assessed_codes,
 )
 
 CORPUS_DIR = Path(__file__).resolve().parent / "gold_coverage" / "personas"
+
+# C12 is deliberately staged against the unsigned seq-37 source.  It must not
+# be silently accepted by the verified seq-36 floor, and it becomes ordinary
+# signed coverage when seq-37 is signed.
+_CANDIDATE_ONLY_PRODUCT_SEQUENCES = {"C12": 37}
 
 # PINNED to the highest signed pack's own `signed_at`, never the wall clock:
 # the selected pack's source_records carry a freshness_policy
@@ -76,7 +83,9 @@ def test_every_corpus_persona_is_supported_for_its_product(
     failed = [
         p
         for p in report.get("personas", [])
-        if not p.get("pass") and p.get("product_code") not in parked
+        if not p.get("pass")
+        and p.get("product_code") not in parked
+        and p.get("product_code") not in _CANDIDATE_ONLY_PRODUCT_SEQUENCES
     ]
     assert not failed, "gold-coverage floor broken: " + "; ".join(
         f"{p.get('file')} ({p.get('product_code')}): state={p.get('actual', {}).get('state')} "
@@ -89,6 +98,27 @@ def test_every_corpus_persona_is_supported_for_its_product(
     for p in report.get("personas", []):
         if p.get("product_code") in parked:
             assert not p.get("pass"), p.get("file")
+
+
+@pytest.mark.parametrize("code, sequence", sorted(_CANDIDATE_ONLY_PRODUCT_SEQUENCES.items()))
+def test_candidate_only_persona_is_exactly_supported_by_its_named_unsigned_pack(
+    code: str, sequence: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A staged persona is neither excused on the signed pack nor accepted by
+    an arbitrary future candidate: its exact named candidate must support it."""
+    candidate = _candidate_pack()
+    assert candidate is not None and candidate.compiled.sequence == sequence
+    _, signed = _verified_compiled_pack(_parse_utc(_AS_OF))
+    assert code not in {product.product_code for product in signed.products}
+    spec = _persona_spec(code)
+    monkeypatch.setattr(
+        gold_coverage_eval,
+        "_verified_compiled_pack",
+        lambda _: (Path(f"seq{sequence}"), candidate.compiled),
+    )
+    actual = _evaluate(spec["overrides"], spec["label"], as_of=candidate.as_of)["actual"]
+    assert actual["state"] == spec["expected_state"]
+    assert actual["candidates"] == spec["expected_candidates"]
 
 
 def _persona_spec(code: str) -> dict:

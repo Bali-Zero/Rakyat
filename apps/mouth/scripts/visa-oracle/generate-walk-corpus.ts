@@ -1164,6 +1164,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
     },
   });
   scenarios.push({
@@ -1172,6 +1174,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       wants_onshore_conversion: "no",
     },
   });
@@ -1181,6 +1185,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       business_sponsor_confirmed: "no",
       wants_onshore_conversion: "no",
     },
@@ -1191,6 +1197,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       business_sponsor_confirmed: "no",
       investment_pt_pma: "no",
       investment_establishes_company: "no",
@@ -1412,6 +1420,8 @@ export function enumerateScenarios(): Scenario[] {
         {
           category: "business",
           business_activity: "exploring",
+          work_indonesia_compensation: "no",
+          entry_pattern: "MULTIPLE",
           wants_onshore_conversion: "no",
           stay_days: days,
         },

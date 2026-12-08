@@ -657,6 +657,8 @@ WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[33] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUEN
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[34] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[33])
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[35] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[34])
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[36] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[35])
+# Seq-37 adds C12 candidates but does not create or cure a dead end.
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[37] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[36])
 #: PR-12: the three unsure work walks. Both questions ARE asked in each walk
 #: and the mapper refuses to certify "unsure" (`ANSWER_NEVER_CERTIFIED`), so
 #: the fact stays open; the sponsor-confirmation walk is the same shape as the
@@ -1641,6 +1643,14 @@ def _pr13_outcomes(sequence: int) -> dict[str, tuple[str, tuple[str, ...]]]:
 def _t06_visit_outcomes(sequence: int) -> dict[str, tuple[str, tuple[str, ...]]]:
     if sequence == 20:
         return _T06_VISIT_OUTCOMES_SEQ20
+    if sequence >= 37:
+        return {
+            **_T06_VISIT_OUTCOMES_SEQ32,
+            "offshore/business/exploring/offshore_application/stay_180": (
+                "SUPPORTED_CANDIDATES",
+                ("D12",),
+            ),
+        }
     return _T06_VISIT_OUTCOMES_SEQ32 if sequence >= 32 else _T06_VISIT_OUTCOMES
 
 
@@ -1655,6 +1665,21 @@ EXPECTED_OUTCOME_BY_SEQUENCE[34] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[33])
 # All 183 confirmed interviews preserve the sequence 34 decision, candidates and reasons.
 EXPECTED_OUTCOME_BY_SEQUENCE[35] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[34])
 EXPECTED_OUTCOME_BY_SEQUENCE[36] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[35])
+# Measured on the unsigned seq-37 source through the candidate evaluator:
+# confirmed sponsors make the two existing pre-investment walks C12-eligible.
+EXPECTED_OUTCOME_BY_SEQUENCE[37] = {
+    **EXPECTED_OUTCOME_BY_SEQUENCE[36],
+    "offshore/business/exploring": (
+        "SUPPORTED_CANDIDATES", ("C12", "C2", "E28B", "E28D", "E28F")
+    ),
+    "offshore/business/exploring/offshore_application": (
+        "SUPPORTED_CANDIDATES", ("C12", "C2", "D12")
+    ),
+    # This walk requests multiple entries. D12 covers the trip in one visa.
+    "offshore/business/exploring/offshore_application/stay_180": (
+        "SUPPORTED_CANDIDATES", ("D12",)
+    ),
+}
 
 EXPECTED_OUTCOME_BY_SEQUENCE = {
     _seq: {
@@ -1810,6 +1835,9 @@ EXPECTED_REASONS_BY_SEQUENCE: dict[int, dict[str, ReasonPin]] = {
     34: dict(_EXPECTED_REASONS_ON_SEQ32),
     35: dict(_EXPECTED_REASONS_ON_SEQ32),
     36: dict(_EXPECTED_REASONS_ON_SEQ32),
+    # Seq-37 changes only supported candidate lists, so its non-supported
+    # reason pins are exactly seq-36's verified rows.
+    37: dict(_EXPECTED_REASONS_ON_SEQ32),
 }
 EXPECTED_REASONS: dict[str, ReasonPin] = EXPECTED_REASONS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, {})
 
@@ -1985,6 +2013,8 @@ EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
     _seq: {**_census, "SUPPORTED_CANDIDATES": _census["SUPPORTED_CANDIDATES"] + 1}
     for _seq, _census in EXPECTED_STATE_CENSUS_BY_SEQUENCE.items()
 }
+# Seq-37 changes three candidate lists, all on walks already supported.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[37] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[36])
 
 #: Which fact blocks how many walks — the §2.2 table, EMPTY between PR-3 and
 #: PR-5. A cure that moves walks between blocking facts instead of removing
@@ -2042,6 +2072,7 @@ EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[33] = dict(EXPECTED_DEAD_END_FACT_CENS
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[34] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[33])
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[35] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[34])
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[36] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[35])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[37] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[36])
 
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE = {
     _seq: {
@@ -2223,6 +2254,7 @@ STUDIO_HELD_WALKS_BY_SEQUENCE[33] = STUDIO_HELD_WALKS_BY_SEQUENCE[32]
 STUDIO_HELD_WALKS_BY_SEQUENCE[34] = STUDIO_HELD_WALKS_BY_SEQUENCE[33]
 STUDIO_HELD_WALKS_BY_SEQUENCE[35] = STUDIO_HELD_WALKS_BY_SEQUENCE[34]
 STUDIO_HELD_WALKS_BY_SEQUENCE[36] = STUDIO_HELD_WALKS_BY_SEQUENCE[35]
+STUDIO_HELD_WALKS_BY_SEQUENCE[37] = STUDIO_HELD_WALKS_BY_SEQUENCE[36]
 STUDIO_HELD_WALKS: frozenset[str] = STUDIO_HELD_WALKS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, frozenset())
 STUDIO_REVIEW_REASON = "SECOND_HOME_BELOW_THRESHOLD_STUDIO"
 

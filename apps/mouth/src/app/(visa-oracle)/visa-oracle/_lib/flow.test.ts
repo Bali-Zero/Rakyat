@@ -2234,12 +2234,14 @@ describe("business explorer — the D12 sequence", () => {
     business_activity: "exploring",
   };
 
-  it("offshore, asks the sponsor and the conversion question, then the stay, and nothing a business meeting reads", () => {
+  it("offshore, asks for sponsorship, conversion plans, stay length, local compensation and entries", () => {
     expect(getCategoryQuestionIds(explorer)).toEqual([
       "business_activity",
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
     ]);
     expect(
       getCategoryQuestionIds({ ...explorer, wants_onshore_conversion: "no" }),
@@ -2248,6 +2250,8 @@ describe("business explorer — the D12 sequence", () => {
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
     ]);
   });
 
@@ -2266,6 +2270,8 @@ describe("business explorer — the D12 sequence", () => {
     "business_sponsor_confirmed",
     "wants_onshore_conversion",
     "stay_days",
+    "work_indonesia_compensation",
+    "entry_pattern",
     "sponsor_category",
     "investment_pt_pma",
     "investment_establishes_company",
@@ -2288,6 +2294,8 @@ describe("business explorer — the D12 sequence", () => {
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
       "sponsor_category",
       "sponsor_world_figure_invitation",
       "investment_pt_pma",
@@ -2320,6 +2328,8 @@ describe("business explorer — the D12 sequence", () => {
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
     ]);
   });
 
@@ -2501,6 +2511,8 @@ describe("business explorer — the D12 sequence", () => {
     state = answer(state, "business_sponsor_confirmed", "no");
     state = answer(state, "wants_onshore_conversion", "no");
     state = answer(state, "stay_days", "90");
+    state = answer(state, "work_indonesia_compensation", "no");
+    state = answer(state, "entry_pattern", "SINGLE");
     expectQuestion(state, "review_gate");
   });
 
@@ -2521,6 +2533,8 @@ describe("business explorer — the D12 sequence", () => {
         "business_sponsor_confirmed",
         "wants_onshore_conversion",
         "stay_days",
+        "work_indonesia_compensation",
+        "entry_pattern",
       ]);
     },
   );

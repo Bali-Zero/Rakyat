@@ -570,6 +570,14 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "You named a destination status other than the bridging permit itself, so a bridging route can be assessed.",
     "Anda menyebut status tujuan selain izin peralihan itu sendiri, sehingga jalur peralihan dapat dinilai.",
   ),
+  C2_SINGLE_ENTRY_ONLY: text(
+    "The C2 allows one entry. Your plan calls for several entries on the same visa.",
+    "C2 hanya berlaku untuk satu kali masuk. Rencana Anda memerlukan beberapa kali masuk dengan visa yang sama.",
+  ),
+  C12_SINGLE_ENTRY_PREINVESTMENT: text(
+    "The C12 covers a single visit for site surveys or a feasibility study. Your sponsor submits the application.",
+    "C12 mencakup satu kali kunjungan untuk survei lapangan atau studi kelayakan. Penjamin Anda mengajukan permohonannya.",
+  ),
   PURPOSE_PRODUCT_MATCH: text(
     "Your stated purpose and the circumstances you confirmed match what this visa covers.",
     "Tujuan yang Anda nyatakan dan keadaan yang Anda konfirmasi sesuai dengan cakupan visa ini.",
@@ -3223,6 +3231,9 @@ function buildValidatedOutcome(
         if (service.status !== "UNKNOWN") {
           requireDecisiveRefs(service.source_refs);
         }
+        const decisionReasons = decisionCandidate.reason_codes.map((code) =>
+          reason(code, decisionCandidate.source_refs, trustedIds),
+        );
         return {
           id: projected.product_version_id,
           code: projected.product_code,
@@ -3231,9 +3242,7 @@ function buildValidatedOutcome(
           ...(projected.tagline ? { tagline: projected.tagline } : {}),
           legal: {
             status: "SUPPORTED" as const,
-            reasons: decisionCandidate.reason_codes.map((code) =>
-              reason(code, decisionCandidate.source_refs, trustedIds),
-            ),
+            reasons: decisionReasons,
           },
           operational: {
             status: operationalStatus(operational.status),
@@ -3251,9 +3260,7 @@ function buildValidatedOutcome(
               reason(service.reason_code, service.source_refs, trustedIds),
             ],
           },
-          decisionReasons: decisionCandidate.reason_codes.map((code) =>
-            reason(code, decisionCandidate.source_refs, trustedIds),
-          ),
+          decisionReasons,
           ...(projected.product_code === "E33F" && depositNote
             ? {
                 notes: [

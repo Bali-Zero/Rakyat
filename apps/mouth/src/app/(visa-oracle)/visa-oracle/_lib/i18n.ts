@@ -1143,6 +1143,8 @@ const en = {
   "outcome.document_status.CONDITIONAL": "Conditional",
   "outcome.document_status.UNKNOWN": "To be confirmed",
   // ENDING-ROUND E3: "abstained" is engine jargon.
+  "outcome.preinvestment_local_pay":
+    "A pre-investment visit visa does not cover work paid by an Indonesian person or company. If you plan to do that work, check the work and employment route.",
   "outcome.needs_input_body": "A few details are still missing:",
   "outcome.answer_missing_input": "Answer this",
   "outcome.retryable": "You can safely try this evaluation again.",
@@ -2363,6 +2365,8 @@ const id: Record<Keys, string> = {
     "Perkiraan waktu proses Bali Zero dalam hari kerja Indonesia, dihitung sejak dokumen lengkap. Waktu proses akhir ditentukan oleh Ditjen Imigrasi; konsultan Anda akan mengonfirmasi jadwal sebelum Anda memesan perjalanan.",
   "outcome.document_status.CONDITIONAL": "Bersyarat",
   "outcome.document_status.UNKNOWN": "Perlu dikonfirmasi",
+  "outcome.preinvestment_local_pay":
+    "Visa kunjungan prainvestasi tidak mencakup pekerjaan yang dibayar oleh orang atau perusahaan di Indonesia. Jika Anda berencana melakukan pekerjaan tersebut, periksa jalur kerja dan ketenagakerjaan.",
   "outcome.needs_input_body": "Beberapa detail masih kurang:",
   "outcome.answer_missing_input": "Jawab ini",
   "outcome.retryable": "Anda dapat mencoba evaluasi ini kembali dengan aman.",

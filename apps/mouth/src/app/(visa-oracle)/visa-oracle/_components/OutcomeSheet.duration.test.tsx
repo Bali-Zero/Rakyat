@@ -100,6 +100,37 @@ async function copiedSummary(
 }
 
 describe("OutcomeSheet — stay-permit duration under the price", () => {
+  it.each([
+    [
+      "en",
+      "For this 150-day visit your sponsor can request the 180-day C12 option.",
+    ],
+    [
+      "id",
+      "Untuk kunjungan 150 hari ini, penjamin Anda dapat mengajukan opsi C12 selama 180 hari.",
+    ],
+  ] as const)(
+    "shows the C12 guidance from the decision service without a quote in %s",
+    (language, expected) => {
+      const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
+      response.decision.candidates[0].product_code = "C12";
+      response.display.candidates[0].product_code = "C12";
+      response.display.candidates[0].tagline = {
+        en: "",
+        id: "",
+        [language]: expected,
+      };
+      render(
+        <OutcomeSheet
+          language={language}
+          facts={{ category: "business", stay_days: "150" }}
+          outcome={buildEngineOutcome(response)}
+        />,
+      );
+      expect(screen.getByText(expected)).toBeVisible();
+    },
+  );
+
   it("365 selected: names the 1-year permit and offers the 2-year one", () => {
     const text = priceText({
       selected_duration_days: 365,
