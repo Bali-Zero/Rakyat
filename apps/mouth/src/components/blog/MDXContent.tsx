@@ -21,6 +21,7 @@ import {
 import { ArticleToolEmbed } from "@/components/blog/ArticleToolEmbed";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 import { HeaderWhatsAppCTA as FunnelHeaderWhatsAppCTA } from "@/components/funnel/HeaderWhatsAppCTA";
+import { mdxScope } from "./mdx-scope";
 
 // Blog MDX wrapper — funnel optional, defaults "tax" for article context
 // TODO Phase 2: pipe category through MDXContent for accurate funnel attribution
@@ -323,7 +324,11 @@ export function MDXContent({ source }: MDXContentProps) {
       className="mdx-content"
       style={{ fontSize: "1.3rem", lineHeight: "1.8" }}
     >
-      <MDXRemote {...source} components={mdxComponents} />
+      <MDXRemote
+        {...source}
+        scope={{ ...source.scope, ...mdxScope }}
+        components={mdxComponents}
+      />
     </div>
   );
 }

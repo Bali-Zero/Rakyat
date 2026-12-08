@@ -23,6 +23,7 @@ import { compileMDX } from "next-mdx-remote/rsc";
 import remarkGfm from "remark-gfm";
 import { mdxComponents } from "./MDXContent";
 import { CalculatorRSC } from "./interactive/CalculatorRSC";
+import { mdxScope } from "./mdx-scope";
 
 const rscMdxComponents = {
   ...mdxComponents,
@@ -51,6 +52,7 @@ export async function renderMDXBody(source: string): Promise<ReactNode> {
       // steps={[...]}; next-mdx-remote removes those by default as "remote" JS.
       blockJS: false,
       blockDangerousJS: true,
+      scope: mdxScope,
       mdxOptions: {
         remarkPlugins: [remarkGfm],
         development: false,

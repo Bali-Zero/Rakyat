@@ -223,7 +223,7 @@ De nombreuses PT PMA fonctionnent de cette manière, en particulier les entrepri
       total,
       breakdown,
       currency: "IDR",
-      note: `Par an : IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
+      note: `Par an : ${formatIDRCompact(yearlyBase)} (~$${Math.round(yearlyBase/16000)} USD)`
     };
 
 }}
