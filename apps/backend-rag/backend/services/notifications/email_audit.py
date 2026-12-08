@@ -162,7 +162,8 @@ async def log_email_attempt(
         # C4 (PR #7385 gate follow-up): a DB exception's text is not
         # controlled input — a unique-constraint violation on `to_email`,
         # for instance, echoes the value straight back. Scrub before it
-        # reaches the log, same helper the Telegram alert below uses.
+        # reaches the log: describe_error logs a fixed family label (plus a plain-int HTTP
+        # status), never the exception's own text.
         logger.warning("email_audit: log_email_attempt failed: %s", describe_error(exc))
         return None
 

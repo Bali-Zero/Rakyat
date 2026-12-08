@@ -273,7 +273,7 @@ async def test_trigger_client_send_failure_scrubs_a_bounce_that_echoes_the_addre
     assert _ADDR not in rendered
     assert "automation.probe" not in rendered
     assert "Failed to send process start email to client" in rendered
-    assert "ValueError" in rendered  # exception TYPE still survives
+    assert "ValueError" in rendered  # the fixed family label survives
     assert "mailbox" not in rendered and "rejected" not in rendered  # text is never logged
     for rec in _error_records(caplog.records):
         assert rec.exc_info is None

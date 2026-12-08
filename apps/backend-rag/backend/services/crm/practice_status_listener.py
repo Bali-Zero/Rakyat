@@ -161,8 +161,9 @@ class EmailNotDelivered(RuntimeError):
 
 # A POST that failed AFTER its request was sent: the router may have taken it (its provider chain
 # can outlast httpx's 30 s) and the mail may have gone out. A connect failure or a pool timeout
-# left nothing. A refusal (400/401/403/404/422) and a keyed success=false that is not
-# delivery_uncertain are definite verdicts; any other status, and delivery_uncertain, may have gone out.
+# left nothing. A refusal (400/401/403/404/422) and a success=false that is not delivery_uncertain
+# (keyed or unkeyed: an unkeyed answer is never read as uncertain) are definite verdicts; any other
+# status, and delivery_uncertain, may have gone out.
 _MAY_HAVE_GONE_OUT = (
     httpx.ReadTimeout,
     httpx.WriteTimeout,
@@ -904,7 +905,8 @@ Zantara — Bali Zero Team
         """Send through the internal API and audit the attempt in ``email_send_log``.
 
         Same contract as the other CRM senders: a 'sending' row first, then 'sent' or
-        'failed' (a failure of a critical type also pages the owner) and the error is
+        'failed' (a failure shows in the rag log and in /api/admin/email-health; nobody is paged,
+        Telegram is retired) and the error is
         re-raised so the caller's own handling is unchanged. The audit never gates the send,
         except for the payment emails: with no audit row a payment email that went out could never
         be seen as told, so it is withheld and the accountant sends it by hand.
