@@ -76,6 +76,8 @@ def build_source() -> dict[str, Any]:
             "document_number": None,
             "verified_by": "oracle-c12-m5",
             "jurisdiction": "ID",
+            # Decree M.IP-08.GR.01.01/2025 lists C12 in annex row 12 (PDF p. 23).
+            # KELIMA (p. 3) takes effect 30 days after 2 May 2025; the portal check is dated below.
             "legal_period": dict(classification["legal_period"]),
             "recorded_period": {"from": checked, "to": None},
             "content_sha256": quote_hash,
