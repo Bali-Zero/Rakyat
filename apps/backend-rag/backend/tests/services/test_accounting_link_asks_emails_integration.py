@@ -294,3 +294,49 @@ async def test_a_payment_by_hand_and_a_yes_link_in_flight_together_send_the_emai
         await asyncio.gather(*list(listener._handler_tasks))
         assert sends == [pid]
         listener._on_status_changed.assert_awaited_once()
+
+
+_TOLD_CASES = [
+    # (email_type, error_message, retry_after SQL, told)
+    ("payment_team", "stale_sending: worker_crash_or_timeout", "NULL", True),
+    ("payment_client", "stale_sending: worker_crash_or_timeout", "NULL", True),
+    ("payment_team", "provider down", "now() + interval '1 hour'", True),
+    ("payment_team", "provider down", "NULL", False),
+    ("payment_client", "provider down", "NULL", False),
+]
+
+
+async def _failed_payment(db: _Db, pid: int, kind: str, error: str, retry_sql: str) -> None:
+    await db.conn.execute(
+        "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+        f" retry_after) VALUES ($1, $2, 'someone@example.test', 'failed', $3, {retry_sql})",
+        kind,
+        pid,
+        error,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "error", "retry_sql", "told"), _TOLD_CASES)
+async def test_told_means_went_out_or_may_have_for_the_inbox(kind, error, retry_sql, told) -> None:
+    """A stale payment row (it most likely went out) and a retry-pending one (its retry will tell)
+    count as told; a final failure does not: nobody was told, a Yes link may tell."""
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _failed_payment(db, pid, kind, error, retry_sql)
+        assert await _asks(db, pid, iid, txid) is (not told)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "error", "retry_sql", "told"), _TOLD_CASES)
+async def test_told_means_went_out_or_may_have_for_the_listener(
+    kind, error, retry_sql, told
+) -> None:
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _link(db, pid, iid, txid, send_emails=True)
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        stamp = json.loads(payload, parse_float=str)["ts"]
+        assert await linked_with_emails(db.pool, pid, stamp) is True
+        await _failed_payment(db, pid, kind, error, retry_sql)
+        assert await linked_with_emails(db.pool, pid, stamp) is (not told)

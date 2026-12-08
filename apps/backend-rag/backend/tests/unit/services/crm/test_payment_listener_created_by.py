@@ -20,9 +20,17 @@ CLIENT = "john@example.test"
 
 @pytest.fixture
 def listener():
-    with patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as MockPAS:
+    with (
+        patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as MockPAS,
+        # An audit row is written (payment emails are withheld without one); not under test here.
+        patch(
+            "backend.services.crm.practice_status_listener.log_email_attempt",
+            AsyncMock(return_value=7),
+        ),
+        patch("backend.services.crm.practice_status_listener.record_email_result", AsyncMock()),
+    ):
         MockPAS.return_value = AsyncMock()
-        return PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=AsyncMock())
+        yield PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=AsyncMock())
 
 
 def _practice(**overrides):

@@ -770,13 +770,19 @@ _PPH_EXPECTED_SQL = (
 )
 
 # Whether a 'payment received' email (the listener's pair, client and team) went out for a case, or
-# may have (an attempt whose outcome is unknown): a case told of its payment once is not asked about
-# again by a link. $1 practice id.
+# may have: told means "went out, or may have". Counted: a row 'sent'; one still 'sending'; one the
+# stale monitor turned 'failed' with a 'stale_sending:' reason (it almost always went out); one
+# 'failed' with retry_after set (its retry will tell). Not counted: a final failure (retry_after
+# NULL, not stale), nobody was told and a link may tell. A case told once is not asked about again
+# by a link. The inbox and the listener both read this one SQL. $1 practice id.
 _PAYMENT_EMAILED_SQL = """
     SELECT EXISTS (
         SELECT 1 FROM email_send_log
         WHERE practice_id = $1 AND email_type IN ('payment_client', 'payment_team')
-          AND status IN ('sent', 'sending')
+          AND (status IN ('sent', 'sending')
+               OR (status = 'failed'
+                   AND (starts_with(error_message, 'stale_sending:')
+                        OR retry_after IS NOT NULL)))
     )
 """
 
