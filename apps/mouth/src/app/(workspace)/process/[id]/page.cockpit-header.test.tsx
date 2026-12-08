@@ -750,9 +750,11 @@ describe("why Processing is locked, written on the page (K140)", () => {
       await drawPage(cockpit, { payment_status: "paid" });
       const note = screen.getByTestId("processing-lock-note");
       expect(note).toHaveTextContent(
-        "Pembayaran sudah tercatat lunas, tetapi kasus ini belum dimulai. Pemilik kasus tidak bisa memulai Processing sendiri: hubungi Accounting. Status pembayaran saat ini: tercatat lunas.",
+        "Pembayaran sudah tercatat lunas, tetapi kasus ini belum berada di tahap Processing. Pemilik kasus tidak bisa memindahkannya ke Processing sendiri: hubungi Accounting.",
       );
       expect(note).not.toHaveTextContent("dimulai otomatis");
+      expect(note).not.toHaveTextContent("belum dimulai");
+      expect(note).not.toHaveTextContent("Status pembayaran saat ini");
       expect(note).not.toHaveTextContent("menunggu konfirmasi Accounting");
     });
 
