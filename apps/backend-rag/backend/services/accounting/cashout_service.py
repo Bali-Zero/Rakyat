@@ -156,6 +156,25 @@ def _export_note(row: dict[str, Any]) -> str:
     return "" if note in SYSTEM_NOTES else note
 
 
+# The PROCESS cell says what the row is in words, as the Cash book's Process column does on
+# screen since PR 1739 (processOf in the accounting page): the category, else the service of
+# the linked case, else the stored type in words, never the type itself ("invoice_payment").
+# On screen a worksheet row with no category says it with its badge; the sheet has no badge,
+# so its cell says "Worksheet".
+def _export_process(row: dict[str, Any]) -> str:
+    category = str(row.get("category") or "")
+    if category:
+        return category
+    service = str(row.get("service_name") or "")
+    if service:
+        return service
+    kind = str(row.get("type") or "")
+    if kind == "cashout_worksheet":
+        return "Worksheet"
+    words = kind.replace("_", " ")
+    return words[:1].upper() + words[1:]
+
+
 # Header row for the Google Sheets export — mirrors Asya's "Weekly Cashout"
 # sheet column order. Kept here (data layer) so the router stays thin.
 EXPORT_HEADERS: list[str] = [
@@ -187,7 +206,7 @@ def build_export_rows(rows: list[dict[str, Any]]) -> list[list[str]]:
                 str(r.get("movement_date") or ""),
                 str(r.get("week_label") or ""),
                 str(r.get("client_name") or r.get("counterparty") or ""),
-                str(r.get("category") or r.get("type") or ""),
+                _export_process(r),
                 str(int(r.get("pnbp_idr") or 0)),
                 str(int(r.get("urgent_idr") or 0)),
                 str(int(r.get("rptka_imta_idr") or 0)),
