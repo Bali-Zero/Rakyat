@@ -130,10 +130,12 @@ async def test_a_keyed_delivery_uncertain_answer_may_have_gone_out_and_reads_tol
 
 @pytest.mark.asyncio
 async def test_a_keyed_delivery_uncertain_answer_is_posted_exactly_once():
-    """One POST per keyed send: the router already tried its providers, so the listener never repeats.
+    """One POST per keyed send: the keyed path tries one provider, Brevo, so the listener never repeats.
 
-    A repeat with the same key would be answered uncertain again by the router's dedup; one without
-    the key could send a second email. Either way the send is one POST and the row reads may-have.
+    The router forwards the key as Brevo's idempotencyKey and reads Brevo's duplicate_parameter 400
+    as uncertain; it has no dedup of its own. A repeat with the same key is answered uncertain only
+    if the first request reached Brevo, and one without the key could send a second email. Either
+    way the send is one POST and the row reads may-have.
     """
     listener = mod.PracticeStatusListener("unused", MagicMock())
     client = AsyncMock()
@@ -152,7 +154,7 @@ async def test_a_keyed_delivery_uncertain_answer_is_posted_exactly_once():
     ):
         await listener._send_logged("payment_client", 1, 1, ADDR, "synthetic", "body")
     assert client.post.await_count == 1  # no second POST, with or without the key
-    assert factory.call_count == 1  # no second client, so no second provider either
+    assert factory.call_count == 1  # no second AsyncClient (a client is not a provider)
     assert "idempotency_key" in client.post.await_args.kwargs["json"]
     assert result.await_count == 1
     assert result.await_args.kwargs["error_message"].startswith("stale_sending: may_have_gone_out:")

@@ -513,8 +513,8 @@ def notify_email_failure_critical(
 ) -> None:
     """Nobody is paged: Telegram was retired on 2026-11-07, so this returns at once.
 
-    The failure shows in the caller's own log line in the rag log and in the
-    failed or escalated rows of /api/admin/email-health, not as a page. The body
+    The failure shows in the caller's own log line in the rag log and, for an audited
+    send, in the failed or escalated rows of /api/admin/email-health, not as a page. The body
     below is the retired Telegram path, kept dormant behind telegram_is_retired():
     it uses urllib (not httpx) because callers are already deep in the send path,
     and swallows its errors so a failed ping could not cascade into a retry.
@@ -587,7 +587,11 @@ def notify_email_failure_critical(
 
 
 def is_critical(email_type: str) -> bool:
-    """Return True iff a failure of ``email_type`` should page immediately."""
+    """Return True iff a failure of ``email_type`` is critical.
+
+    Since the Telegram retirement of 2026-11-07 nobody is paged: a critical failure is logged
+    and, for an audited send, visible in /api/admin/email-health.
+    """
     return email_type in CRITICAL_EMAIL_TYPES
 
 

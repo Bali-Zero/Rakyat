@@ -220,9 +220,10 @@ async def send_internal_email(
         # Type only in the log line, never `err_msg`: it relays the
         # provider's own text (see the `raise` above and
         # `format_send_error`'s HTTPStatusError branch), which can name the
-        # rejected recipient. `err_msg` still feeds the audit row and the
-        # critical-failure Telegram page below — both are diagnostic
-        # surfaces that need the detail this log line does not.
+        # rejected recipient. `err_msg` still feeds the audit row (visible in
+        # /api/admin/email-health) and the critical-failure notifier below (a no-op
+        # since the Telegram retirement of 2026-11-07: nobody is paged) — both are
+        # diagnostic surfaces that need the detail this log line does not.
         logger.warning(
             "Internal email failed (context=%s): %s",
             log_context or "",
