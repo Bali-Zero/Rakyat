@@ -392,6 +392,20 @@ describe("Inline difference choice", () => {
     expect(await send()).toMatchObject({ historical: true });
   });
 
+  it("a 2-day-old transfer answered No, whose case does not wait, leaves the 'case stays' sentence out", async () => {
+    render2(INVOICE, { case_waits: false }, "2026-01-15");
+    fireEvent.click(
+      screen.getByRole("radio", { name: "No, do not send them" }),
+    );
+    expect(screen.getByTestId("cc-note").textContent).toBe(
+      "Marks the invoice paid. You can undo it from Done today.",
+    );
+    expect(screen.getByTestId("cc-note")).not.toHaveTextContent(
+      CASE_STAYS_NOTE,
+    );
+    expect(await send()).toMatchObject({ historical: true });
+  });
+
   it("uses the new WITA day even while UTC is still on the previous date", () => {
     vi.setSystemTime(new Date("2026-01-17T16:30:00Z")); // Jan 18 in WITA
     render2(INVOICE, {}, "2026-01-10");
