@@ -34,6 +34,14 @@ const ARTICLES: [file: string, topic: string][] = [
     "Hak Milik",
   ],
   ["business/bali-developer-contractor-villa-buyer-checks.mdx", "contractor"],
+  // Five ownership-rule, dispute, financing, sale and rental guides (8 Dec
+  // 2026). Their topic word is one the card itself does not contain. No twin
+  // is pinned by a test.
+  ["property/land-ownership-rules.mdx", "Hak Guna Bangunan"],
+  ["property/property-disputes-indonesia.mdx", "mediation"],
+  ["property/property-financing-foreigners-indonesia.mdx", "mortgage"],
+  ["property/selling-property-indonesia.mdx", "capital gains"],
+  ["property/rental-property-investment.mdx", "occupancy"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/property)";
