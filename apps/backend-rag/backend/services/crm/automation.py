@@ -390,12 +390,13 @@ class ProcessAutomationService:
                 except (httpx.HTTPError, ValueError) as e:
                     # R1 (fresh gate on this PR): this branch no longer attaches
                     # the traceback kwarg — it rendered the exception's own
-                    # message a second time, past the already-scrubbed %s slot,
-                    # so a bounce quoting the address back would survive in
+                    # message a second time, past the %s slot, so a bounce
+                    # quoting the address back would survive in
                     # exception.message/.traceback (prod StructuredFormatter)
                     # and the /api/debug/logs ring buffer even though the log
-                    # line's own text is clean. The exception TYPE still
-                    # survives for diagnosis.
+                    # line's own text is clean. The %s slot carries only
+                    # describe_error's fixed family label (plus a plain-int HTTP
+                    # status), never the exception's text.
                     logger.error(
                         "Failed to send process start email to client: %s",
                         describe_error(e),
