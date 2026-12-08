@@ -77,7 +77,9 @@ async def test_read_passport_apple_vision(monkeypatch):
 async def test_read_passport_qwen_fallback(monkeypatch):
     monkeypatch.setattr(pro_ocr.apple_vision_ocr, "available", lambda: False)
     resp = MagicMock(status_code=200)
-    resp.json.return_value = {"response": '{"passport_number": "X1", "confidence": 0.9}'}
+    resp.json.return_value = {
+        "response": '{"passport_number": "X1234567", "full_name": "Anna Maria Eriksson"}'
+    }
     http = AsyncMock()
     http.post = AsyncMock(return_value=resp)
     http.__aenter__ = AsyncMock(return_value=http)
@@ -85,7 +87,7 @@ async def test_read_passport_qwen_fallback(monkeypatch):
     monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", MagicMock(return_value=http))
     fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
     assert engine == "qwen"
-    assert fields["passport_number"] == "X1"
+    assert fields["passport_number"] == "X1234567"
     assert http.post.call_args.args[0].endswith("/api/generate")
 
 
@@ -127,6 +129,119 @@ async def test_read_passport_corrupt_image_is_unreadable(monkeypatch):
     assert await pro_ocr.read_passport(b"\xff\xd8\xff" + b"garbage" * 20, "image/jpeg") is None
     recognize.assert_not_called()
     qwen.assert_not_called()
+
+
+def _qwen_answers(monkeypatch, answer: str) -> None:
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"response": answer}
+    _fake_qwen(monkeypatch, AsyncMock(return_value=resp))
+
+
+ALL_NULL = (
+    '{"passport_number": null, "expiry_date": null, "full_name": null, "surname": null,'
+    ' "given_names": null, "gender": null, "date_of_birth": null, "birthplace": null,'
+    ' "nationality": null, "confidence": 0.2}'
+)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ALL_NULL,
+        '{"full_name": "Anna Maria Eriksson", "date_of_birth": "1974-08-12", "nationality": "UTO"}',
+        '{"passport_number": "X1", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "AB123", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C36", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C3", "full_name": null, "date_of_birth": null,'
+        ' "nationality": null, "confidence": 0.9}',
+        '{"passport_number": "L898902C3", "date_of_birth": "not a date"}',
+        '{"passport_number": "L8989-02C3", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C3", "full_name": 7, "date_of_birth": ["1974-08-12"]}',
+        '{"passport_number": true, "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "XX123456", "full_name": "GIVEN_NAMES SURNAME",'
+        ' "date_of_birth": "YYYY-MM-DD", "nationality": "country code"}',
+        '{"passport_number": "XX123456", "full_name": "GIVEN_NAMES SURNAME",'
+        ' "date_of_birth": "1990-01-01", "nationality": "US"}',
+        '{"confidence": 0.95}',
+    ],
+    ids=[
+        "all_null",
+        "no_passport_number",
+        "two_chars",
+        "five_chars",
+        "number_plus_check_digit",
+        "number_only",
+        "number_and_bad_date",
+        "number_with_punctuation",
+        "non_string_values",
+        "bool_number",
+        "prompt_template_echo",
+        "prompt_template_echo_with_values",
+        "confidence_only",
+    ],
+)
+async def test_read_passport_qwen_below_minimum_is_unreadable(monkeypatch, answer):
+    _qwen_answers(monkeypatch, answer)
+    assert await pro_ocr.read_passport(IMG, "image/jpeg") is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "number"),
+    [
+        ('{"passport_number": "L898902C3", "full_name": "ANNA MARIA ERIKSSON"}', "L898902C3"),
+        ('{"passport_number": " l898902c3 ", "date_of_birth": "12 AUG 1974"}', "L898902C3"),
+        ('{"passport_number": "L898902C3<", "nationality": "UTO"}', "L898902C3"),
+        ('{"passport_number": "AB1234", "nationality": "UTO"}', "AB1234"),
+        ('{"passport_number": 123456789, "nationality": "UTO"}', "123456789"),
+    ],
+    ids=["number_and_name", "number_and_textual_date", "mrz_filler", "six_chars", "numeric_number"],
+)
+async def test_read_passport_qwen_minimum_is_read(monkeypatch, answer, number):
+    _qwen_answers(monkeypatch, answer)
+    fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert engine == "qwen"
+    assert fields["passport_number"] == number
+
+
+async def test_read_passport_qwen_keeps_other_fields(monkeypatch):
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "l898902c3", "full_name": "ANNA MARIA ERIKSSON", "gender": "F"}',
+    )
+    fields, _ = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert fields == {
+        "passport_number": "L898902C3",
+        "full_name": "ANNA MARIA ERIKSSON",
+        "gender": "F",
+    }
+
+
+def test_qwen_all_null_endpoint_422(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    _qwen_answers(monkeypatch, ALL_NULL)
+    body = {"image_base64": base64.b64encode(IMG).decode(), "mime_type": "image/png"}
+    r = client.post("/v1/passport-ocr", json=body, headers={"Authorization": "Bearer secret"})
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
+
+
+def test_qwen_without_passport_number_endpoint_422(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    _qwen_answers(monkeypatch, '{"full_name": "Anna Maria Eriksson", "nationality": "UTO"}')
+    body = {"image_base64": base64.b64encode(IMG).decode(), "mime_type": "image/png"}
+    r = client.post("/v1/passport-ocr", json=body, headers={"Authorization": "Bearer secret"})
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
+
+
+def test_qwen_valid_endpoint_200(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    _qwen_answers(
+        monkeypatch, '{"passport_number": "L898902C3", "full_name": "Anna Maria Eriksson"}'
+    )
+    body = {"image_base64": base64.b64encode(IMG).decode(), "mime_type": "image/png"}
+    r = client.post("/v1/passport-ocr", json=body, headers={"Authorization": "Bearer secret"})
+    assert r.status_code == 200
+    assert r.json()["engine"] == "qwen"
+    assert r.json()["fields"]["passport_number"] == "L898902C3"
 
 
 async def test_read_passport_qwen_400_is_unreadable(monkeypatch):
