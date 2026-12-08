@@ -1267,19 +1267,25 @@ async def test_a_beat_that_fails_before_its_commit_leaves_the_next_beat_renewing
 
 
 class _StalledRecording:
-    """A pool whose untimed acquire (the record after a POST) stalls with every connection free."""
+    """The pool of the first pass: its untimed acquire (the record after a POST) waits for the test.
 
-    def __init__(self, pool, seconds: float) -> None:
-        self._pool, self._seconds = pool, seconds
+    Only that step waits, and it waits BEFORE it takes a connection, so every connection stays free
+    for the beat and for the contender. The contender uses the same db.pool (not a second pool): the
+    claim, the beat and the sweep all work against the same rows and the same free capacity.
+    """
+
+    def __init__(self, pool, entered: asyncio.Event, release: asyncio.Event) -> None:
+        self._pool, self._entered, self._release = pool, entered, release
 
     def acquire(self, **kwargs):
-        pool, seconds = self._pool, self._seconds
-        inner = pool.acquire(**kwargs)
+        owner = self
+        inner = owner._pool.acquire(**kwargs)
 
         class _Ctx:
             async def __aenter__(self):
                 if kwargs.get("timeout") is None:
-                    await asyncio.sleep(seconds)
+                    owner._entered.set()
+                    await owner._release.wait()
                 return await inner.__aenter__()
 
             async def __aexit__(self, *exc):
@@ -1296,25 +1302,35 @@ async def test_a_row_whose_post_returned_keeps_beating_while_its_record_is_stall
 
     from backend.services.notifications import email_health_monitor as health
 
-    # scaled: the record outlives the sweep age three times, the beat is well below it
-    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=1.0))
+    stale = 2.0  # scaled CLAIM_STALE_THRESHOLD; the beat is far below it
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=stale))
     monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
     async with _Db() as db:
         pid, iid, txid = await _waiting(db)
         await _due(db, pid)
         client = MagicMock()
         client.post = AsyncMock(return_value=MagicMock())
-        first = health.EmailHealthMonitor(_StalledRecording(db.pool, 3.0))
-        second = health.EmailHealthMonitor(db.pool)  # another machine's pass: expiry, sweep, claim
+        entered, release = asyncio.Event(), asyncio.Event()
+        first = health.EmailHealthMonitor(_StalledRecording(db.pool, entered, release))
+        contender = health.EmailHealthMonitor(db.pool)  # expiry, sweep, claim on the same pool
+        loop = asyncio.get_running_loop()
         with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
             running = asyncio.create_task(first.check_and_retry_failed_emails())
-            await asyncio.sleep(0.3)
-            considered = []
-            while not running.done():
-                considered.append((await second.check_and_retry_failed_emails())["considered"])
-                await asyncio.sleep(0.2)
-            stats = await running
-        assert len(considered) >= 5 and sum(considered) == 0
+            await asyncio.wait_for(entered.wait(), 30)  # the POST returned, the record is held
+            held_from = loop.time()
+            considered, swept_late = [], 0
+            deadline = (
+                loop.time() + 120
+            )  # generous: the loop below ends on the clock, not on a count
+            while swept_late < 1 and loop.time() < deadline:
+                started = loop.time()
+                considered.append((await contender.check_and_retry_failed_emails())["considered"])
+                if started - held_from > stale * 1.5:  # a whole pass that began well past the age
+                    swept_late += 1
+                await asyncio.sleep(0.1)
+            release.set()
+            stats = await asyncio.wait_for(running, 30)
+        assert swept_late == 1 and sum(considered) == 0
         assert stats["considered"] == 1 and stats["succeeded"] == 1
         assert client.post.await_count == 1
         assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
