@@ -3925,6 +3925,39 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       );
     });
 
+    describe("none of the amount is listed", () => {
+      const NONE = "Only the 20 likeliest are listed; ";
+      const note = () => {
+        const more = within(opened()).queryByTestId("cc-show-paid");
+        if (more) fireEvent.click(more);
+        return within(opened()).getByTestId("cc-cut-paid").textContent;
+      };
+
+      it("no open invoice fits, count 0: no invoice already marked paid has it", async () => {
+        await mountPaid([less(1)], other(20), true, 0);
+        expect(note()).toBe(
+          `${NONE}no invoice already marked paid has this amount.`,
+        );
+      });
+
+      it("an open invoice of the amount, count 0: the same words, never 'every one'", async () => {
+        await mountPaid([exact(1)], other(20), true, 0);
+        expect(note()).toBe(
+          `${NONE}no invoice already marked paid has this amount.`,
+        );
+      });
+
+      it("none listed, count 2: says how many are not, without 'more'", async () => {
+        await mountPaid([exact(1)], other(20), true, 2);
+        expect(note()).toBe(`${NONE}2 with this amount are not.`);
+      });
+
+      it("none listed, count 1: 'one with this amount is not'", async () => {
+        await mountPaid([exact(1)], other(20), true, 1);
+        expect(note()).toBe(`${NONE}one with this amount is not.`);
+      });
+    });
+
     it("recorded_same_amount below the listed count never shrinks the line", async () => {
       await mountPaid([less(1)], [...same(3), ...other(17)], true, 0);
       expect(
