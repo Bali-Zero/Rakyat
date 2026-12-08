@@ -97,6 +97,7 @@ class _FakeDuxDB:
         if "INSERT INTO dux_decision_cards" in sql:
             card_id = str(args[0])
             existing = self.cards.get(card_id)
+            same_hash = existing is not None and existing["payload_hash"] == args[11]
             row = {
                 "card_id": card_id,
                 "utc_day": args[1],
@@ -114,10 +115,10 @@ class _FakeDuxDB:
                 "shadow_only": True,
                 "touched_by_general": False,
                 "write_calls": 0,
-                "owner_feedback": existing["owner_feedback"] if existing else None,
-                "owner_feedback_note": existing["owner_feedback_note"] if existing else None,
-                "rated_by": existing["rated_by"] if existing else None,
-                "rated_at": existing["rated_at"] if existing else None,
+                "owner_feedback": existing["owner_feedback"] if same_hash else None,
+                "owner_feedback_note": existing["owner_feedback_note"] if same_hash else None,
+                "rated_by": existing["rated_by"] if same_hash else None,
+                "rated_at": existing["rated_at"] if same_hash else None,
                 "updated_at": now,
             }
             self.cards[card_id] = row
@@ -274,13 +275,38 @@ async def test_dux_sync_deck_and_feedback_end_to_end() -> None:
         assert rated_card["owner_feedback"] == "useful"
         assert rated_card["rated_by"] == _addr("zero-ops")
 
-        # Re-sync must preserve existing rating and return it in ratings map
+        # Re-sync with identical payload_hash must preserve existing rating
         resync_resp = await client.post(
             "/api/assistants/dux/sync",
             json={"cards": [_sample_card_payload()], "daily_brief": None},
         )
         assert resync_resp.status_code == 200
         assert resync_resp.json()["ratings"] == {"dux-2026-12-08-2ac253eba5b5": "useful"}
+
+        # Re-sync of same card_id with a changed payload_hash must invalidate stale rating
+        changed_card = _sample_card_payload()
+        changed_card["title"] = "Naga review backlog: 65 drafts"
+        changed_card["payload_hash"] = _card_hash(
+            signal_key=changed_card["signal_key"],
+            tier=changed_card["tier"],
+            target_boundary=changed_card["target_boundary"],
+            title=changed_card["title"],
+            recommended_action=changed_card["recommended_action"],
+            evidence_keys=changed_card["evidence_keys"],
+        )
+        changed_sync = await client.post(
+            "/api/assistants/dux/sync",
+            json={"cards": [changed_card], "daily_brief": None},
+        )
+        assert changed_sync.status_code == 200
+        assert changed_sync.json()["ratings"] == {}
+
+        # Restore useful rating on the updated card for subsequent checks
+        rate_resp_2 = await client.post(
+            "/api/assistants/dux/cards/dux-2026-12-08-2ac253eba5b5/feedback",
+            json={"feedback": "useful", "note": "Re-rated after update"},
+        )
+        assert rate_resp_2.status_code == 200
 
         deck_resp = await client.get("/api/assistants/dux/deck?feedback=useful")
         assert deck_resp.status_code == 200
@@ -375,6 +401,23 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
                 json={"feedback": "useful", "note": f"Call {_synthetic_phone()}"},
             )
         ).status_code == 422
+
+        # Hyphenated fake-date phone bypass and numeric phone card_id must both fail 422
+        hyphen_phone = "+" + "1234" + "-23" + "-45" + "-678"
+        hyphen_card = _sample_card_payload()
+        hyphen_card["reason"] = f"Call {hyphen_phone}"
+        hyphen_card["payload_hash"] = _card_hash(
+            signal_key=hyphen_card["signal_key"],
+            tier=hyphen_card["tier"],
+            target_boundary=hyphen_card["target_boundary"],
+            title=hyphen_card["title"],
+            recommended_action=hyphen_card["recommended_action"],
+            evidence_keys=hyphen_card["evidence_keys"],
+        )
+        assert (await client.post("/api/assistants/dux/sync", json={"cards": [hyphen_card]})).status_code == 422
+
+        numeric_id_card = _sample_card_payload(card_id="12" + "3456" + "7890" + "123")
+        assert (await client.post("/api/assistants/dux/sync", json={"cards": [numeric_id_card]})).status_code == 422
 
     # Fail-closed 403 for non-admin staff / internal_key / portal users
     for forbidden_user in (

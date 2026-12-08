@@ -71,9 +71,14 @@ DuxFeedbackValue = Literal["useful", "noise"]
 DuxFeedbackFilter = Literal["all", "unrated", "useful", "noise"]
 
 _DUX_CARD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{2,95}$")
+_DUX_CARD_DATE_PREFIX_RE = re.compile(
+    r"^dux-(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])-(.+)$"
+)
 _DUX_HASH_RE = re.compile(r"^[a-f0-9]{64}$")
 _DUX_ISO_TS_SCAN_RE = re.compile(
-    r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?\b"
+    r"(?<![+\d])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    r"(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?"
+    r"(?!(?:\d|-\d))"
 )
 _DUX_HASH_TAG_SCAN_RE = re.compile(r"hash=`?[a-f0-9]{6,64}`?")
 _DUX_MIN_SHADOW_DAYS = 7
@@ -1042,7 +1047,12 @@ class DuxDecisionCardSyncIn(BaseModel):
         cleaned = _clean_single_line(value, field_name="card_id", max_len=95)
         if not _DUX_CARD_ID_RE.fullmatch(cleaned):
             raise ValueError("card_id must match ^[a-z0-9][a-z0-9._:-]{2,95}$")
-        return cleaned
+        date_match = _DUX_CARD_DATE_PREFIX_RE.fullmatch(cleaned)
+        if date_match is not None:
+            suffix = date_match.group(1)
+            _reject_pii_or_secret(suffix, field_name="card_id")
+            return cleaned
+        return _reject_pii_or_secret(cleaned, field_name="card_id")
 
     @field_validator("utc_day")
     @classmethod
@@ -1347,6 +1357,26 @@ async def sync_dux_command_deck(
                         tainted = EXCLUDED.tainted,
                         payload_hash = EXCLUDED.payload_hash,
                         brain_family = EXCLUDED.brain_family,
+                        owner_feedback = CASE
+                            WHEN dux_decision_cards.payload_hash = EXCLUDED.payload_hash
+                            THEN dux_decision_cards.owner_feedback
+                            ELSE NULL
+                        END,
+                        owner_feedback_note = CASE
+                            WHEN dux_decision_cards.payload_hash = EXCLUDED.payload_hash
+                            THEN dux_decision_cards.owner_feedback_note
+                            ELSE NULL
+                        END,
+                        rated_by = CASE
+                            WHEN dux_decision_cards.payload_hash = EXCLUDED.payload_hash
+                            THEN dux_decision_cards.rated_by
+                            ELSE NULL
+                        END,
+                        rated_at = CASE
+                            WHEN dux_decision_cards.payload_hash = EXCLUDED.payload_hash
+                            THEN dux_decision_cards.rated_at
+                            ELSE NULL
+                        END,
                         updated_at = NOW()
                     """,
                     card.card_id,
