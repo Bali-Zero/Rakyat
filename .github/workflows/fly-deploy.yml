@@ -156,6 +156,9 @@ jobs:
 
     steps:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master
+        with:
+          # Pin: see the deploy job.
+          version: 0.5.28
 
       - name: Run DB migrations via flyctl console
         timeout-minutes: 3 # step-level timeout (flyctl ssh no longer supports --timeout)
@@ -196,6 +199,11 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master
+        with:
+          # Pinned to the flyctl every successful deploy used (run 47944012982: "Acquired 0.5.28"); unpinned
+          # "latest" would let a flyctl release reword the error strings the retry below greps for.
+          # Bump on purpose, with scripts/ci/test_fly_deploy_retry_grep.py green.
+          version: 0.5.28
 
       - name: Deploy (rolling strategy, monorepo context)
         run: |
@@ -247,7 +255,11 @@ jobs:
               continue
             fi
 
-            # Only "error releasing builder" and "connecting to Depot builder" are depot-specific.
+            # These two are the only depot signatures this branch matches: "error releasing builder" and
+            # "connecting to Depot builder". Other depot-only failures exist in flyctl ("error building:
+            # context deadline exceeded", "Depot returned no worker connection", "error reading from server:
+            # EOF"); none appears in a real failed run of this repository (searched 2026-12-08), so none is
+            # matched. Add one only with a signature copied from a real log.
             #
             # MEASURED, 2026-08-31, against real job logs: "Waiting for depot builder" is the
             # routine build-phase banner -- it appears in a SUCCESSFUL deploy (job 99361567807)
@@ -264,12 +276,13 @@ jobs:
             # failure alert. "error releasing builder" was present in all four real depot
             # incidents and absent from every clean sample.
             #
-            # MEASURED, 2026-12-07: a fifth depot incident had a different signature. Run
+            # MEASURED, 2026-12-07: a depot incident with a different signature (the four of 2026-08-31 above
+            # predate this repository, so this is the first one in Rakyat history). Run
             # 47923464986 waited twice for the builder (flyctl's own fresh-Depot retry included)
             # and died on "error building: connecting to Depot builder: timed out connecting to
             # machine: ... authentication handshake failed: EOF", with no "error releasing
             # builder", so the job ended on attempt 1. The successful deploy right after it (run
-            # 47924805192, same builder) has no "connecting to Depot builder" line.
+            # 47924805192, same builder type: the default Depot path) has no "connecting to Depot builder" line.
             if grep -Eiq "error releasing builder|connecting to Depot builder" fly-deploy.log && [ "$attempt" -lt 3 ]; then
               echo "::warning::Fly depot builder unreachable; retrying on the non-depot remote builder"
               depot_flag="--depot=false"
@@ -308,6 +321,9 @@ jobs:
 
     steps:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master
+        with:
+          # Pin: see the deploy job.
+          version: 0.5.28
 
       - name: Pin migration to a fresh-image machine in the api group (sentinel)
         id: sentinel
@@ -419,6 +435,9 @@ jobs:
 
     steps:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master
+        with:
+          # Pin: see the deploy job.
+          version: 0.5.28
 
       - name: Health check (10 tentativi × 30s = 5min max)
         id: health_check

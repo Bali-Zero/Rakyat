@@ -40,3 +40,9 @@ jobs:
         run: |
           python3 scripts/ci/check_mouth_workspace_deps.py
           python3 -m pytest -q scripts/ci/test_check_mouth_workspace_deps.py
+
+      # The deploy retry greps flyctl's error text: flyctl stays pinned and the grep still matches real log lines.
+      - name: fly-deploy.yml pins flyctl and its retry grep matches real depot failures
+        run: |
+          python3 -m pip install --quiet pytest pyyaml
+          python3 -m pytest -q scripts/ci/test_fly_deploy_retry_grep.py
