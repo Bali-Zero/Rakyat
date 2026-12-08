@@ -107,6 +107,13 @@ from backend.services.crm.practice_cases import (
     leave_case,
     lock_practices,
 )
+from backend.services.crm.practice_periods import (
+    PeriodRefused,
+    claim_period,
+    discharge_period,
+    periods_of_practice,
+    release_period,
+)
 from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 from backend.services.crm.practice_state_machine import (
     OPEN_INQUIRY_TYPE_CODE,
@@ -3897,6 +3904,7 @@ async def _lock_for_subject_write(
     practice_id: int,
     current_user: dict[str, Any],
     session_user: dict[str, Any],
+    what: str = "the subject company of this practice",
 ) -> None:
     """Lock the practice, then decide on the locked row: visibility asked again, then admin,
     creator or assignee of the practice in the path."""
@@ -3913,7 +3921,7 @@ async def _lock_for_subject_write(
         _deny_practice_mutation(
             practice_id,
             current_user,
-            "You don't have permission to change the subject company of this practice",
+            f"You don't have permission to change {what}",
         )
 
 
@@ -3989,6 +3997,186 @@ async def delete_practice_subject_company(
         raise
     except Exception as e:
         logger.error("Failed to clear the practice subject company: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+class PracticePeriodClaim(BaseModel):
+    """One duty and one period, and the company when the practice has no subject yet."""
+
+    model_config = {"extra": "forbid"}
+
+    duty_key: Annotated[str, Field(strict=True, min_length=1, max_length=40)]
+    period_key: Annotated[
+        str,
+        Field(
+            strict=True,
+            pattern=r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$",
+        ),
+    ]
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None = None
+
+
+class PracticePeriodDischarge(BaseModel):
+    """The date a round was filed, and the receipts of it."""
+
+    model_config = {"extra": "forbid"}
+
+    discharged_on: date
+    discharge_references: (
+        Annotated[
+            list[Annotated[str, Field(strict=True, min_length=1, max_length=80)]],
+            Field(min_length=1, max_length=20),
+        ]
+        | None
+    ) = None
+
+    @field_validator("discharge_references")
+    @classmethod
+    def _no_blank_receipt(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and any(not item.strip() for item in value):
+            raise ValueError("a receipt cannot be blank")
+        return value
+
+
+def _period_http_error(refused: PeriodRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    if refused.code == "claim_not_found":
+        return HTTPException(status_code=404, detail="Claim not found")
+    detail: dict[str, Any] = {"code": refused.code, "message": refused.message}
+    if refused.holder is not None:
+        detail["holder"] = refused.holder
+    return HTTPException(status_code=409, detail=detail)
+
+
+_PERIODS_WHAT = "the periods of this practice"
+CLAIM_ID_MAX = 9_223_372_036_854_775_807
+
+
+@router.get("/{practice_id}/periods", dependencies=[Depends(visible_process_target)])
+async def get_practice_periods(
+    practice_id: int = Path(..., gt=0),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The tax or reporting periods the practice discharges, and the duties its type can claim."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            result = await periods_of_practice(conn, practice_id)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get the practice periods: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.put("/{practice_id}/periods", dependencies=[Depends(visible_process_target)])
+async def put_practice_period(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticePeriodClaim = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Make the practice the holder of one company's duty for one period (admin, creator or
+    assignee). Saying it again changes nothing; another practice holding it is a 409 naming that
+    practice when the caller may see it."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(
+                    conn, practice_id, current_user, session_user, _PERIODS_WHAT
+                )
+                viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+                try:
+                    result = await claim_period(
+                        conn,
+                        practice_id,
+                        payload.duty_key,
+                        payload.period_key,
+                        actor,
+                        company_id=payload.company_id,
+                        viewer=viewer,
+                    )
+                except PeriodRefused as refused:
+                    raise _period_http_error(refused) from refused
+        logger.info("Practice %s claimed a period", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to claim a practice period: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/periods/{claim_id}", dependencies=[Depends(visible_process_target)])
+async def delete_practice_period(
+    practice_id: int = Path(..., gt=0),
+    claim_id: int = Path(..., gt=0, le=CLAIM_ID_MAX),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Give a period up (admin, creator or assignee); the claim stays as history."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(
+                    conn, practice_id, current_user, session_user, _PERIODS_WHAT
+                )
+                try:
+                    result = await release_period(conn, practice_id, claim_id)
+                except PeriodRefused as refused:
+                    raise _period_http_error(refused) from refused
+        logger.info("Practice %s released a period", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to release a practice period: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.patch("/{practice_id}/periods/{claim_id}", dependencies=[Depends(visible_process_target)])
+async def patch_practice_period(
+    practice_id: int = Path(..., gt=0),
+    claim_id: int = Path(..., gt=0, le=CLAIM_ID_MAX),
+    payload: PracticePeriodDischarge = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Mark the round filed, with the date and the receipts (admin, creator or assignee); allowed
+    after the work is completed."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(
+                    conn, practice_id, current_user, session_user, _PERIODS_WHAT
+                )
+                try:
+                    result = await discharge_period(
+                        conn,
+                        practice_id,
+                        claim_id,
+                        payload.discharged_on,
+                        payload.discharge_references,
+                        actor,
+                    )
+                except PeriodRefused as refused:
+                    raise _period_http_error(refused) from refused
+        logger.info("Practice %s marked a period as filed", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to mark a practice period as filed: %s", type(e).__name__)
         raise handle_database_error(e)
 
 

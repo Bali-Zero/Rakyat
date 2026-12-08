@@ -553,6 +553,28 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_period",
+   "target": "logger.info",
+   "message": "'Practice %s released a period'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_period",
+   "target": "logger.error",
+   "message": "'Failed to release a practice period: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "delete_practice_subject_company",
    "target": "logger.info",
    "message": "'Practice %s subject company cleared'",
@@ -659,6 +681,17 @@
    "function": "get_practice_leads_to",
    "target": "logger.error",
    "message": "'Failed to get practice leads-to: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "get_practice_periods",
+   "target": "logger.error",
+   "message": "'Failed to get the practice periods: %s'",
    "args": [
     "type(e).__name__"
    ],
@@ -787,6 +820,28 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "patch_practice_period",
+   "target": "logger.info",
+   "message": "'Practice %s marked a period as filed'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "patch_practice_period",
+   "target": "logger.error",
+   "message": "'Failed to mark a practice period as filed: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "post_confirm_reuse",
    "target": "logger.error",
    "message": "'Failed to confirm document reuse: %s'",
@@ -837,6 +892,28 @@
    "function": "put_practice_link_decision",
    "target": "logger.error",
    "message": "'Failed to decide on a practice link: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_period",
+   "target": "logger.info",
+   "message": "'Practice %s claimed a period'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_period",
+   "target": "logger.error",
+   "message": "'Failed to claim a practice period: %s'",
    "args": [
     "type(e).__name__"
    ],
