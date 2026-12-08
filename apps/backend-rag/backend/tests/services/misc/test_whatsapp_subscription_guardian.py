@@ -405,6 +405,99 @@ class TestPhoneHealth:
         assert _guardian().phone_number_id == "4400001000"
 
 
+class TestTokenNeverLeaks:
+    """Round-1 gate finding (2026-12-09): an httpx error's text can quote the
+    request's Authorization header, and the detail is logged and persisted."""
+
+    LEAKY = httpx.LocalProtocolError("Illegal header value b'Bearer test-token\\n'")
+
+    @pytest.mark.asyncio
+    async def test_phone_network_error_detail_carries_the_class_only(self, monkeypatch):
+        monkeypatch.setattr(
+            "backend.services.misc.whatsapp_subscription_guardian.REARM_BACKOFF_SECONDS", 0.0
+        )
+        g = _phone_guardian()
+        g._client.get = AsyncMock(side_effect=self.LEAKY)
+
+        result = await g.check_phone_health()
+
+        assert result == {"ok": False, "healthy": None, "detail": "network: LocalProtocolError"}
+
+    @pytest.mark.asyncio
+    async def test_rearm_network_error_detail_carries_the_class_only(self, monkeypatch):
+        monkeypatch.setattr(
+            "backend.services.misc.whatsapp_subscription_guardian.REARM_BACKOFF_SECONDS", 0.0
+        )
+        g = _guardian()
+        g._client = MagicMock(is_closed=False)
+        g._client.post = AsyncMock(side_effect=self.LEAKY)
+
+        result = await g.rearm()
+
+        assert result["detail"] == "network: LocalProtocolError"
+
+    @pytest.mark.asyncio
+    async def test_the_persisted_verdict_never_holds_the_token(self, monkeypatch, caplog):
+        monkeypatch.setattr(
+            "backend.services.misc.whatsapp_subscription_guardian.REARM_BACKOFF_SECONDS", 0.0
+        )
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(
+            return_value={"last_inbound": datetime.now(tz=timezone.utc) - timedelta(hours=1)}
+        )
+        pool.execute = AsyncMock()
+        g = _phone_guardian(db_pool=pool)
+        g._client.post = AsyncMock(side_effect=self.LEAKY)
+        g._client.get = AsyncMock(side_effect=self.LEAKY)
+
+        await g.run_cycle()
+
+        _sql, payload = pool.execute.await_args.args
+        assert "test-token" not in payload
+        assert "test-token" not in caplog.text
+
+
+class TestPathologicalResponses:
+    @pytest.mark.asyncio
+    async def test_malformed_json_is_unreadable_not_status_missing(self):
+        g = _phone_guardian()
+        resp = MagicMock(status_code=200)
+        resp.json.side_effect = ValueError("Expecting value")
+        g._client.get = AsyncMock(return_value=resp)
+
+        result = await g.check_phone_health()
+
+        assert (result["ok"], result["healthy"]) == (False, None)
+        assert result["detail"] == "http=200 unparseable response"
+
+    @pytest.mark.asyncio
+    async def test_a_json_array_is_unreadable(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(return_value=_mock_response(200, None))
+        g._client.get.return_value.json.return_value = [1, 2]
+
+        result = await g.check_phone_health()
+
+        assert result["detail"] == "http=200 response is not a JSON object"
+
+    @pytest.mark.asyncio
+    async def test_a_body_too_deep_to_parse_never_stops_the_verdict_from_persisting(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(
+            return_value={"last_inbound": datetime.now(tz=timezone.utc) - timedelta(hours=1)}
+        )
+        pool.execute = AsyncMock()
+        g = _phone_guardian(db_pool=pool)
+        resp = MagicMock(status_code=200)
+        resp.json.side_effect = RecursionError("maximum recursion depth exceeded")
+        g._client.get = AsyncMock(return_value=resp)
+
+        result = await g.run_cycle()
+
+        assert result["phone"] == {"ok": False, "healthy": None, "detail": "error: RecursionError"}
+        pool.execute.assert_awaited_once()
+
+
 class TestPhoneHealthInTheCycle:
     def _cycle_guardian(self, bodies):
         alert_service = MagicMock()

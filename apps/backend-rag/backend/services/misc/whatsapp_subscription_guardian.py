@@ -72,6 +72,42 @@ SELECT max(received_at) AS last_inbound
 """
 
 
+def _read_phone_response(resp: Any) -> dict[str, Any]:
+    """Turn the Graph answer into the phone verdict. A body that is not a JSON
+    object is unreadable, never "status not returned"."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return {"ok": False, "healthy": None, "detail": f"http={resp.status_code} unparseable response"}
+    if not isinstance(body, dict):
+        return {"ok": False, "healthy": None, "detail": f"http={resp.status_code} response is not a JSON object"}
+    if resp.status_code != 200 or "error" in body:
+        err = body.get("error") if isinstance(body.get("error"), dict) else {}
+        return {
+            "ok": False,
+            "healthy": None,
+            "detail": (
+                f"http={resp.status_code} code={err.get('code')} "
+                f"type={err.get('type')} msg={str(err.get('message', ''))[:120]}"
+            ),
+        }
+    fields = {
+        key: body.get(key)
+        for key in ("status", "quality_rating", "code_verification_status", "platform_type")
+    }
+    status = str(fields["status"] or "").upper()
+    quality = str(fields["quality_rating"] or "").upper()
+    if not status:
+        return {"ok": True, "healthy": None, "detail": "status not returned", **fields}
+    healthy = status == PHONE_HEALTHY_STATUS and quality != PHONE_UNHEALTHY_QUALITY
+    return {
+        "ok": True,
+        "healthy": healthy,
+        "detail": f"status={status} quality_rating={quality or 'none'}",
+        **fields,
+    }
+
+
 class WhatsAppSubscriptionGuardian:
     """Re-arms the WABA webhook subscription and watches for inbound silence."""
 
@@ -144,7 +180,11 @@ class WhatsAppSubscriptionGuardian:
                 logger.error("[wa-sub-guardian] rearm rejected: %s", last_detail)
                 break
             except httpx.HTTPError as e:
-                last_detail = f"network: {type(e).__name__}: {e}"
+                # The class only: an exception's text can quote the request,
+                # Authorization header included (a token with a stray newline
+                # fails header validation verbatim), and this detail is logged
+                # and persisted in system_settings.
+                last_detail = f"network: {type(e).__name__}"
                 logger.warning(
                     "[wa-sub-guardian] rearm attempt %d/%d failed: %s",
                     attempt,
@@ -193,43 +233,17 @@ class WhatsAppSubscriptionGuardian:
                     headers={"Authorization": f"Bearer {self.access_token}"},
                 )
             except httpx.HTTPError as e:
-                detail = f"network: {type(e).__name__}: {e}"[:200]
+                # The class only, never the text: see rearm().
+                detail = f"network: {type(e).__name__}"
                 if attempt < PHONE_ATTEMPTS:
                     await asyncio.sleep(REARM_BACKOFF_SECONDS * attempt)
                 continue
             except Exception as e:  # the receptor must never kill the cycle
                 return {"ok": False, "healthy": None, "detail": f"error: {type(e).__name__}"}
             try:
-                body = resp.json()
-            except ValueError:
-                body = {}
-            if not isinstance(body, dict):
-                body = {}
-            if resp.status_code != 200 or "error" in body:
-                err = body.get("error") if isinstance(body.get("error"), dict) else {}
-                return {
-                    "ok": False,
-                    "healthy": None,
-                    "detail": (
-                        f"http={resp.status_code} code={err.get('code')} "
-                        f"type={err.get('type')} msg={str(err.get('message', ''))[:120]}"
-                    ),
-                }
-            fields = {
-                key: body.get(key)
-                for key in ("status", "quality_rating", "code_verification_status", "platform_type")
-            }
-            status = str(fields["status"] or "").upper()
-            quality = str(fields["quality_rating"] or "").upper()
-            if not status:
-                return {"ok": True, "healthy": None, "detail": "status not returned", **fields}
-            healthy = status == PHONE_HEALTHY_STATUS and quality != PHONE_UNHEALTHY_QUALITY
-            return {
-                "ok": True,
-                "healthy": healthy,
-                "detail": f"status={status} quality_rating={quality or 'none'}",
-                **fields,
-            }
+                return _read_phone_response(resp)
+            except Exception as e:  # a pathological body (deep nesting, odd types) included
+                return {"ok": False, "healthy": None, "detail": f"error: {type(e).__name__}"}
         return {"ok": False, "healthy": None, "detail": detail}
 
     def _should_alert_phone(self, now: datetime) -> bool:
