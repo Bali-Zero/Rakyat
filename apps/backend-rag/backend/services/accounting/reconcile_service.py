@@ -777,22 +777,23 @@ _PPH_EXPECTED_SQL = (
 #   sending          the attempt is under way, outcome unknown.
 #   retry_scheduled  the retry worker claimed a failed row: its retry is in flight (the claim marks a
 #                    whole batch before it sends the first), so the case must not read "not told".
-#   failed           with retry_after set: its retry will tell; with a 'stale_sending:' reason: the
-#                    stale monitor found it left 'sending', and it most likely went out.
-#   escalated        only with that 'stale_sending:' reason: escalation keeps the stale text, and
-#                    the email most likely went out. Any other escalated row is a final failure.
-# Not counted: a final failure ('failed' with no retry_after and not stale, or 'escalated' and not
-# stale), and 'superseded' (a retry row carries the original on and is counted by its own status).
-# Nobody was told by those, and a Yes link may tell.
+#   failed           with retry_after set: its retry will tell.
+#   failed, escalated, superseded
+#                    with a 'stale_sending:' reason: the stale monitor found the row left
+#                    'sending', so it most likely went out. Escalation keeps that text, and so does
+#                    a failed retry that supersedes the original (the monitor writes
+#                    'stale_sending: superseded_by_retry'): the doubt outlives the whole chain.
+# Not counted: a final failure ('failed' with no retry_after, 'escalated', both not stale), and a
+# 'superseded' original whose origin was a definite failure (its retry row speaks for it), and
+# 'skipped_idempotent'. Nobody was told by those, and a Yes link may tell. email_send_log has no
+# column linking a retry to its original: the text is the only trace.
 _PAYMENT_EMAILED_SQL = """
     SELECT EXISTS (
         SELECT 1 FROM email_send_log
         WHERE practice_id = $1 AND email_type IN ('payment_client', 'payment_team')
           AND (status IN ('sent', 'sending', 'retry_scheduled')
-               OR (status = 'failed'
-                   AND (starts_with(error_message, 'stale_sending:')
-                        OR retry_after IS NOT NULL))
-               OR (status = 'escalated'
+               OR (status = 'failed' AND retry_after IS NOT NULL)
+               OR (status IN ('failed', 'escalated', 'superseded')
                    AND starts_with(error_message, 'stale_sending:')))
     )
 """
