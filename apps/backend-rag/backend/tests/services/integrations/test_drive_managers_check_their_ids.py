@@ -43,6 +43,7 @@ _NOT_ONE_SEGMENT = [
 # its other arguments, the verb of the request and what follows the file id.
 _FILE_ID_CALLS = [
     (DriveOperationsManager, "get_file_metadata", {}, "get", ""),
+    (DriveOperationsManager, "get_item_scope", {}, "get", ""),
     (DriveOperationsManager, "delete_file", {}, "patch", ""),
     (DriveOperationsManager, "delete_file", {"permanent": True}, "delete", ""),
     (DriveOperationsManager, "move_file", {"new_parent_id": "NEWPARENT"}, "patch", ""),

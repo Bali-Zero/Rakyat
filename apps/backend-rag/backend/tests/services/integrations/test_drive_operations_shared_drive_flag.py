@@ -1,5 +1,5 @@
-"""Move, copy, metadata and the permanent delete reach Shared Drive items; move and copy
-answer a shaped item; trash reaches them only on request.
+"""Move and the permanent delete reach Shared Drive items; copy, metadata and trash reach
+them only on request (shared_drive=True, set by the router); move and copy answer a shaped item.
 
 Drive answers 404 to files.get/update/copy/delete on a Shared Drive item unless the
 request carries supportsAllDrives=true, and move/copy used to hand Drive's raw JSON
@@ -66,10 +66,22 @@ def _assert_every_request_flagged(http: MagicMock, expected: int) -> None:
         assert call.kwargs["params"]["supportsAllDrives"] is True
 
 
-async def test_get_file_metadata_sends_supports_all_drives():
+async def test_get_file_metadata_sends_supports_all_drives_for_a_shared_drive_item():
+    mgr, http = _manager()
+    await mgr.get_file_metadata(USER, FILE_ID, shared_drive=True)
+    _assert_every_request_flagged(http, 1)
+
+
+async def test_get_file_metadata_without_the_shared_drive_flag_sends_none():
     mgr, http = _manager()
     await mgr.get_file_metadata(USER, FILE_ID)
-    _assert_every_request_flagged(http, 1)
+    assert "supportsAllDrives" not in http.get.call_args.kwargs["params"]
+
+
+async def test_copy_without_the_shared_drive_flag_sends_none():
+    mgr, http = _manager()
+    await mgr.copy_file(USER, FILE_ID)
+    assert "supportsAllDrives" not in http.post.call_args.kwargs["params"]
 
 
 async def test_trash_keeps_its_reach_without_the_flag():
@@ -115,9 +127,9 @@ async def test_move_with_old_parent_flags_the_patch():
     _assert_every_request_flagged(http, 1)
 
 
-async def test_copy_sends_supports_all_drives():
+async def test_copy_sends_supports_all_drives_for_a_shared_drive_item():
     mgr, http = _manager()
-    await mgr.copy_file(USER, FILE_ID, new_name="b.pdf", parent_folder_id="DEST")
+    await mgr.copy_file(USER, FILE_ID, new_name="b.pdf", parent_folder_id="DEST", shared_drive=True)
     _assert_every_request_flagged(http, 1)
 
 

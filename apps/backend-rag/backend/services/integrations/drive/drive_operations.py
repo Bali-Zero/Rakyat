@@ -261,9 +261,15 @@ class DriveOperationsManager:
         }
 
     @drive_operation("get_file_metadata")
-    async def get_file_metadata(self, user_email: str, file_id: str) -> dict[str, Any]:
+    async def get_file_metadata(
+        self, user_email: str, file_id: str, shared_drive: bool = False
+    ) -> dict[str, Any]:
         """
         Recupera i metadati di un singolo file usando httpx.
+
+        ``supportsAllDrives`` only when ``shared_drive`` is set, which the router sets
+        for an item it resolved as a Shared Drive item and authorized (or for an
+        exempt caller): without the flag Drive itself refuses a Shared Drive item.
         """
         file_id = _drive_id_segment(file_id)
         token = await self.auth_manager.get_access_token(user_email)
@@ -273,7 +279,7 @@ class DriveOperationsManager:
         headers = {"Authorization": f"Bearer {token}"}
         params = {
             "fields": "id, name, mimeType, size, modifiedTime, webViewLink, thumbnailLink",
-            "supportsAllDrives": True,
+            **({"supportsAllDrives": True} if shared_drive else {}),
         }
 
         response = await self.http_client.get(
@@ -303,7 +309,10 @@ class DriveOperationsManager:
         response = await self.http_client.get(
             f"https://www.googleapis.com/drive/v3/files/{file_id}",
             headers={"Authorization": f"Bearer {token}"},
-            params={"fields": "id, name, parents, driveId", "supportsAllDrives": True},
+            params={
+                "fields": "id, name, mimeType, parents, driveId",
+                "supportsAllDrives": True,
+            },
         )
         response.raise_for_status()
         return response.json()
@@ -403,8 +412,12 @@ class DriveOperationsManager:
         file_id: str,
         new_name: str | None = None,
         parent_folder_id: str | None = None,
+        shared_drive: bool = False,
     ) -> dict[str, Any]:
-        """Copy a file (Drive API v3 files.copy). Optionally rename + place in a folder."""
+        """Copy a file (Drive API v3 files.copy). Optionally rename + place in a folder.
+
+        ``supportsAllDrives`` only when ``shared_drive`` is set (see get_file_metadata).
+        """
         file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
@@ -420,7 +433,7 @@ class DriveOperationsManager:
             headers=headers,
             params={
                 "fields": "id, name, size, parents, mimeType, modifiedTime, webViewLink",
-                "supportsAllDrives": True,
+                **({"supportsAllDrives": True} if shared_drive else {}),
             },
             json=body,
         )

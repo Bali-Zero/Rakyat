@@ -121,10 +121,14 @@ async def get_drive(
         await service.close()
 
 
+_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
+
+
 async def get_user_allowed_folders(
     user_email: str,
     pool,
     context_folder: str | None = None,
+    strict: bool = False,
 ) -> tuple[list[str], bool]:
     """
     Get list of folder names the user is allowed to access.
@@ -134,6 +138,9 @@ async def get_user_allowed_folders(
         user_email: User's email address
         pool: Database connection pool
         context_folder: Parent folder name (None = root level)
+        strict: raise instead of answering the shared-folders fallback: 403 for a
+            user who is not active staff, 503 when the rules cannot be read. The
+            listing keeps the fallback; an authorization decision must not.
 
     Returns (folder_names, can_see_all)
     - folder_names: List of allowed folder patterns
@@ -160,6 +167,8 @@ async def get_user_allowed_folders(
 
             if not user_row:
                 # User not found, return only default shared folders
+                if strict:
+                    raise HTTPException(status_code=403, detail="Team member not found")
                 return SHARED_FOLDERS.copy(), False
 
             department = user_row["department"]
@@ -228,8 +237,14 @@ async def get_user_allowed_folders(
 
             return list(allowed), False
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("[TEAM_DRIVE] Error getting user folders: %s", e)
+        if strict:
+            raise HTTPException(
+                status_code=503, detail="Folder permissions are temporarily unavailable"
+            ) from e
         # On error, return only shared folders
         return SHARED_FOLDERS.copy(), False
 
@@ -453,9 +468,9 @@ async def get_file(
     allow a folder it sits in (403 otherwise).
     """
     user_email = current_user.get("email", "")
-    await require_shared_drive_folder_access(drive, current_user, pool, file_id)
+    shared_drive = await require_shared_drive_folder_access(drive, current_user, pool, file_id)
     try:
-        file = await drive.get_file_metadata(user_email, file_id)
+        file = await drive.get_file_metadata(user_email, file_id, shared_drive=shared_drive)
         return FileItem(**file)
 
     except Exception as e:
@@ -613,7 +628,7 @@ async def copy_file(
     Copy a file. A source on a Shared Drive needs a folder the caller's rules allow.
     """
     user_email = current_user.get("email", "")
-    await require_shared_drive_folder_access(drive, current_user, pool, file_id)
+    shared_drive = await require_shared_drive_folder_access(drive, current_user, pool, file_id)
 
     # Check write permission on destination if specified
     if request.parent_id:
@@ -629,6 +644,7 @@ async def copy_file(
             file_id=file_id,
             new_name=request.new_name,
             parent_folder_id=request.parent_id,
+            shared_drive=shared_drive,
         )
 
         logger.info("[TEAM_DRIVE] %s copied %s", user_email, file_id)
@@ -702,8 +718,9 @@ async def require_board(current_user: dict, pool) -> None:
     raise HTTPException(status_code=403, detail="Board access required")
 
 
-# Ancestors read from Drive to place an item: bounds the Drive calls per request.
-MAX_PARENT_WALK = 6
+# Ancestors read from Drive (the Shared Drive root included) to place an item: bounds the
+# Drive calls per request at 1 + MAX_PARENT_WALK.
+MAX_PARENT_WALK = 12
 
 
 async def _scope_or_403(drive: TeamDriveService, user_email: str, item_id: str) -> dict:
@@ -717,6 +734,11 @@ async def _scope_or_403(drive: TeamDriveService, user_email: str, item_id: str) 
         ) from e
 
 
+def _is_drive_root(node: dict) -> bool:
+    """The Shared Drive's own root folder: its id is the driveId and it has no parent."""
+    return bool(node.get("driveId")) and node.get("id") == node.get("driveId")
+
+
 async def refuse_shared_drive_trash(drive: TeamDriveService, user_email: str, file_id: str) -> None:
     """403 when the item is on a Shared Drive or its place cannot be read (not Board)."""
     item = await _scope_or_403(drive, user_email, file_id)
@@ -728,33 +750,59 @@ async def refuse_shared_drive_trash(drive: TeamDriveService, user_email: str, fi
 
 async def require_shared_drive_folder_access(
     drive: TeamDriveService, current_user: dict, pool, file_id: str
-) -> None:
-    """For an item of a Shared Drive, 403 unless the caller's folder rules allow a folder it sits in.
+) -> bool:
+    """Gate a read or a copy by id; True when the item is to be reached as a Shared Drive item.
 
-    Same rules as the listing: an admin or a wildcard "*" passes; otherwise a
-    folder name must match get_user_allowed_folders (rules that name no
-    context_folder), so no inactive context rule is applied. The ancestors are
-    read from Drive, nearest first, at most MAX_PARENT_WALK; the Shared Drive's
-    own root is not a folder rule target. A My Drive item is left as it was.
+    A caller who is not exempt may reach an item only if the listing (list_files)
+    would show them the path to it. The listing hides a folder whose name does
+    not match get_user_allowed_folders (rules that name no context_folder, so no
+    context rule is applied) and returns files as Drive lists them, at every
+    level: so every folder on the chain below the Shared Drive root, the item
+    itself included when it is a folder, must pass folder_matches_allowed. The
+    decision is top-down, an inner name never overrides an enclosing folder.
+    The chain is read from Drive, never from the client, in at most
+    MAX_PARENT_WALK hops; deeper, unreadable or incomplete is 403. Whether the
+    rules are too wide is not decided here (ledger row 2026-12-05).
+
+    Exempt, as one predicate for the router: the admin role, a wildcard rule
+    (exactly the listing's bypass) and the Board (is_board_caller: the callers
+    who may trash or permanently delete the item). Exempt callers are not
+    looked up in Drive and reach Shared Drive items, as before.
+
+    The rules are read strictly: an unknown user is 403 and a database error is
+    503, never the shared-folders fallback the listing uses. A My Drive item is
+    left as it was and returns False, so the Drive call carries no
+    supportsAllDrives and Drive itself refuses a Shared Drive item that came
+    back without driveId.
     """
     if current_user.get("role", "") == "admin":
-        return
+        return True
+    if await is_board_caller(current_user, pool):
+        return True
     user_email = current_user.get("email", "")
-    allowed, can_see_all = await get_user_allowed_folders(user_email, pool)
+    allowed, can_see_all = await get_user_allowed_folders(user_email, pool, strict=True)
     if can_see_all or "*" in allowed:
-        return
-    node = await _scope_or_403(drive, user_email, file_id)
-    if not node.get("driveId"):
-        return
-    for _ in range(MAX_PARENT_WALK):
+        return True
+    item = await _scope_or_403(drive, user_email, file_id)
+    if not item.get("driveId"):
+        return False
+    chain: list[str] = []
+    node = item
+    if not _is_drive_root(node) and node.get("mimeType") == _FOLDER_MIME_TYPE:
+        chain.append(node.get("name") or "")
+    hops = 0
+    while not _is_drive_root(node):
         parents = node.get("parents") or []
-        if not parents:
-            break
+        if not parents or hops >= MAX_PARENT_WALK:
+            raise HTTPException(
+                status_code=403, detail="Cannot verify the folder of this item: access refused"
+            )
         node = await _scope_or_403(drive, user_email, parents[0])
-        if not node.get("parents"):
-            break  # the Shared Drive root
-        if folder_matches_allowed(node.get("name") or "", allowed):
-            return
+        hops += 1
+        if not _is_drive_root(node):
+            chain.append(node.get("name") or "")
+    if all(folder_matches_allowed(name, allowed) for name in chain):
+        return True
     raise HTTPException(
         status_code=403,
         detail="This item is in a Shared Drive folder you are not allowed to access",

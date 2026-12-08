@@ -112,7 +112,7 @@ async def test_operation_methods_delegate_to_operations_manager() -> None:
     }
     assert await service.get_file_metadata("user@example.com", "file-1") == {
         "method": "get_file_metadata",
-        "kwargs": {"user_email": "user@example.com", "file_id": "file-1"},
+        "kwargs": {"user_email": "user@example.com", "file_id": "file-1", "shared_drive": False},
     }
     assert await service.search_files("user@example.com", "passport") == [
         {
