@@ -534,9 +534,50 @@ async def test_a_cancelled_read_is_never_swallowed():
 @pytest.mark.asyncio
 async def test_the_budget_error_is_true_for_a_single_connection_wait_that_gave_up(caplog):
     listener = _listener()
-    listener._db_pool = _SeqPool({0})
+    listener._db_pool = pool = _SeqPool({0})
     with caplog.at_level(logging.ERROR), pytest.raises(mod._ReadsStalled):
-        await listener._read(66, listener._completion_wording(66))
+        await listener._read(66, listener._fetch_start(66))  # goes through the 10 s wrapper
+    assert pool.timeouts == [mod._AUDIT_WAIT_S]
     message = next(r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
     assert "its reads did not finish" in message
     assert f"one wait of {mod._AUDIT_WAIT_S}s for a pool connection" in message
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_logs_its_class_and_sqlstate_and_no_text_of_the_error(caplog):
+    listener = _listener()
+    secret_name, secret_doc = "Zorblax Quimby", "Q9876543Z"
+
+    failure = asyncpg.InsufficientPrivilegeError(f"Key (full_name)=({secret_name}) passport {secret_doc}")
+    failure.detail = f"Failing row contains ({secret_name}, {secret_doc})"
+    listener._process_svc._fetch_practice_data = AsyncMock(side_effect=failure)
+    listener._send_logged = AsyncMock()
+    with caplog.at_level(logging.ERROR):
+        await listener._handle_notification(_payment(67))
+    records = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert records
+    rendered = "|".join(logging.Formatter("%(message)s").format(r) for r in records)
+    assert "practice=67" in rendered and "InsufficientPrivilegeError sqlstate=42501" in rendered
+    assert secret_name not in rendered and secret_doc not in rendered
+    assert not any(r.exc_info or r.exc_text or r.stack_info for r in records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [_combined(68), _paid_and("approved")])
+async def test_a_failed_read_of_a_combined_change_runs_neither_sender_nor_the_start(
+    payload, caplog
+):
+    listener = _listener()
+    listener._process_svc._fetch_practice_data = AsyncMock(side_effect=asyncpg.PostgresError("x"))
+
+    async def start(_id):
+        return {"payment_status": "paid"}, {"email": ADDR}
+
+    listener._fetch_start = start
+    listener._process_svc.trigger_on_process_start = AsyncMock()
+    listener._send_logged = AsyncMock()
+    with caplog.at_level(logging.ERROR):
+        await listener._handle_notification(payload)
+    listener._send_logged.assert_not_awaited()
+    listener._process_svc.trigger_on_process_start.assert_not_awaited()
+    assert any("a read failed" in r.getMessage() for r in caplog.records)

@@ -111,6 +111,13 @@ class _ReadsStalled(Exception):
     """The reads of a change outlasted the budget: nothing is sent for it."""
 
 
+def _read_error_class(exc: BaseException) -> str:
+    """What a failed read may say in a public log: its class and SQLSTATE, never its text (the
+    message, detail and hint of a database error can carry a row's values)."""
+    state = getattr(exc, "sqlstate", None)
+    return f"{type(exc).__name__} sqlstate={state}" if state else type(exc).__name__
+
+
 class _BoundedWaitPool:
     """The pool as email_audit sees it, with the wait for a connection bounded (email_audit stays
     as it is for its other senders). waited_out tells a caller that swallows its errors. A sticky
@@ -518,8 +525,7 @@ class PracticeStatusListener:
                 "change and its emails must be checked by hand (email_send_log shows what went "
                 "out)",
                 practice_id,
-                _bounded_scrub(format_send_error(exc), 400),
-                exc_info=True,
+                _read_error_class(exc),
             )
             raise _ReadsStalled from exc
 
