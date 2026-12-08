@@ -19,7 +19,9 @@ from backend.services.crm.practice_status_listener import PracticeStatusListener
 def listener():
     with patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as pas:
         pas.return_value = AsyncMock()
-        return PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=AsyncMock())
+        listener = PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=AsyncMock())
+        listener._prefetch = AsyncMock()  # the reads are not under test here, the routing is
+        return listener
 
 
 @pytest.mark.asyncio
