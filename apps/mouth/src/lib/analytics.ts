@@ -230,6 +230,25 @@ function sendGA4Event(
 }
 
 /**
+ * Track the public "Ask Zantara" FAB: panel open, topic routing, and the
+ * consultant handoff to WhatsApp. GA4 events: `zantara_open`,
+ * `zantara_topic_click` (with `topic`), `zantara_whatsapp_click`.
+ */
+export function trackZantaraFAB(
+  action: "open" | "topic_click" | "whatsapp_click",
+  topic?: string,
+): void {
+  const eventName = `zantara_${action}`;
+  const params: Record<string, string | boolean> = {
+    event_category: "ZantaraFAB",
+    transport_type: "beacon",
+    ...(topic ? { topic } : {}),
+  };
+  sendGA4Event(eventName, params);
+  trackEvent(eventName, topic ? { topic } : {});
+}
+
+/**
  * Track a captured lead intent at the WhatsApp handoff — fired by
  * WhatsAppLeadButton once POST /api/lead/capture has returned 201 and a
  * `lead_intents` row exists. `source` is a LeadSource wire value.
