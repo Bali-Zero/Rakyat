@@ -145,4 +145,76 @@ describe("MDX calculator amounts: formatters in the MDX scope", () => {
     expect(html).toContain('data-mdx-calculator-rsc="true"');
     expect(html).not.toContain("&lt;Calculator");
   });
+  it("rental-income-tax shows its rent input in full rupiah", async () => {
+    const flat = text(
+      calculatorMarkup(await renderArticle("property/rental-income-tax.mdx")),
+    );
+    expect(flat).toContain("Rp 25.000.000");
+    expect(flat).not.toMatch(/\d{1,3}(?:,\d{3})+ IDR/);
+  });
+
+  it("capital-requirements-guide shows its default inputs in full rupiah", async () => {
+    const flat = text(
+      calculatorMarkup(
+        await renderArticle("business/capital-requirements-guide.mdx"),
+      ),
+    );
+    expect(flat).toContain("Rp 4.000.000.000");
+    expect(flat).not.toMatch(/\d{1,3}(?:,\d{3}){2,}/);
+  });
+
+  it("pt-pma-capital-requirements.fr writes a paid-up shortage in full rupiah", async () => {
+    const file = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "src/content/articles/business/pt-pma-capital-requirements.fr.mdx",
+      ),
+      "utf8",
+    );
+    const { content } = matter(file);
+    // Lower the 2,5 Mrd paid-up default to 1 Mrd: the note reports a 1,5 Mrd shortage.
+    const short = content
+      .split("defaultValue: 2500000000")
+      .join("defaultValue: 1000000000");
+    expect(short).not.toBe(content);
+    const html = renderToStaticMarkup(
+      <>{await renderMDXBody(stripImports(short))}</>,
+    );
+    const flat = text(calculatorMarkup(html));
+    expect(flat).toContain(
+      `insuffisant de ${formatIDR(1500000000).replace(/\u00a0/g, " ")}.`,
+    );
+    expect(flat).not.toContain("1.50 Mrd");
+  });
+  it("no article calculator prints NaN", async () => {
+    const root = path.join(process.cwd(), "src/content/articles");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (fs.statSync(full).isDirectory()) walk(full);
+        else if (
+          name.endsWith(".mdx") &&
+          fs.readFileSync(full, "utf8").includes("<Calculator")
+        )
+          files.push(path.relative(root, full));
+      }
+    };
+    walk(root);
+    let rendered = 0;
+    const nan: string[] = [];
+    for (const rel of files) {
+      let html: string;
+      try {
+        html = await renderArticle(rel);
+      } catch {
+        continue; // a page that does not render is another defect, not this test's
+      }
+      if (!html.includes('data-mdx-calculator-rsc="true"')) continue;
+      rendered += 1;
+      if (/NaN/.test(text(calculatorMarkup(html)))) nan.push(rel);
+    }
+    expect(rendered).toBeGreaterThan(150);
+    expect(nan).toEqual([]);
+  }, 120_000);
 });

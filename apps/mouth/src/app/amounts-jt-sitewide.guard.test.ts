@@ -17,6 +17,8 @@ const CALCULATOR_AMOUNT =
   /(?<![A-Za-z0-9_])(?:[<>]=?\s*)?\d+(?:[.,]\d+)?\s*[KMBT](?:\+(?!\w)|\b)/;
 const CALCULATOR_LOCALE_RUPIAH =
   /(?:IDR|Rp\.?)\s*\$\{[^}\n]*toLocaleString\([^)]*\)[^}\n]*\}|\$\{[^}\n]*toLocaleString\([^)]*\)[^}\n]*\}\s*IDR/;
+const CALCULATOR_TOFIXED_AMOUNT =
+  /\$\{[^}\n]*toFixed\(\d\)[^}\n]*\}\s*(?:Mrd|mld|miliar|milyar|jt|juta|milliards?|millions?|млрд|млн|миллиард\S*|миллион\S*)(?![\p{L}])/u;
 const BUILT_CALCULATOR_AMOUNT =
   /\$\{[^}\n]+\}\s*[KMBT]\b|\+\s*["'][KMBT]["']/;
 
@@ -112,6 +114,37 @@ describe("mouth amounts: no hand-made K/M/B short form", () => {
       const source = readFileSync(path, "utf8");
       return [...source.matchAll(CALCULATOR_BLOCK)].flatMap((match) => {
         const hit = CALCULATOR_LOCALE_RUPIAH.exec(match[0])?.[0];
+        if (!hit) return [];
+        const line = source.slice(0, match.index ?? 0).split("\n").length;
+        return [`${relative(SRC, path)}:${line}: ${hit}`];
+      });
+    });
+
+    expect(found).toEqual([]);
+  });
+  it("calculator blocks build no short amount with toFixed", () => {
+    // A computed amount uses formatIDR or formatIDRCompact; toFixed gives
+    // "1.50 Mrd" with a point decimal in French and Russian.
+    expect(
+      CALCULATOR_TOFIXED_AMOUNT.test("${(x / 1000000000).toFixed(2)} Mrd IDR"),
+    ).toBe(true);
+    expect(
+      CALCULATOR_TOFIXED_AMOUNT.test("${(x / 1000000000).toFixed(2)} млрд IDR"),
+    ).toBe(true);
+    expect(CALCULATOR_TOFIXED_AMOUNT.test("${(x / 1e6).toFixed(1)} jt")).toBe(
+      true,
+    );
+    expect(CALCULATOR_TOFIXED_AMOUNT.test("${netYield.toFixed(1)}%")).toBe(
+      false,
+    );
+    expect(
+      CALCULATOR_TOFIXED_AMOUNT.test("${(rate * 100).toFixed(2)}% per year"),
+    ).toBe(false);
+
+    const found = sources(SRC, ARTICLES).flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      return [...source.matchAll(CALCULATOR_BLOCK)].flatMap((match) => {
+        const hit = CALCULATOR_TOFIXED_AMOUNT.exec(match[0])?.[0];
         if (!hit) return [];
         const line = source.slice(0, match.index ?? 0).split("\n").length;
         return [`${relative(SRC, path)}:${line}: ${hit}`];

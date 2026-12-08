@@ -229,11 +229,11 @@ Votre plan d'investissement de 10 milliards IDR peut inclure :
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Capital versé insuffisant de ${(paidUpShortage/1000000000).toFixed(2)} Mrd IDR. Minimum 2,5 Mrd IDR par société requis (BKPM 5/2025 Art. 26).`;
+      note = `Capital versé insuffisant de ${formatIDR(paidUpShortage)}. Minimum 2,5 Mrd IDR par société requis (BKPM 5/2025 Art. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
         ? "Ajoutez > 0 IDR au-delà de 10 Mrd IDR (BKPM exige STRICTEMENT plus de 10 Mrd IDR hors terrains et bâtiments)."
-        : `Investissement éligible BKPM (hors terrains/bâtiments) insuffisant de > ${(shortage/1000000000).toFixed(2)} Mrd IDR.`;
+        : `Investissement éligible BKPM (hors terrains/bâtiments) insuffisant de > ${formatIDR(shortage)}.`;
     } else {
       note = "Critères respectés : capital versé (>= 2,5 Mrd IDR) et investissement > 10 Mrd IDR (hors terrains/bâtiments) !";
     }
