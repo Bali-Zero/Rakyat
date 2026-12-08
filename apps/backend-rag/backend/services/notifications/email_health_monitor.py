@@ -21,6 +21,15 @@ The monitor does NOT itself send emails in the critical path — it calls
 back into the original service's send path via a minimal retry helper
 scoped to brevo-only for now (retrying through the full Brevo→Zoho chain
 would be re-entrant with the service that just recorded the failure).
+
+Accepted envelope of the retry claim (what is NOT bounded). A retry POST has no total duration
+bound: httpx limits inactivity per phase, and a POST is never cancelled (a cancelled POST is the
+may-have case). A live pass keeps its claims by a heartbeat that renews their stamp. If the
+heartbeat fails for longer than CLAIM_STALE_THRESHOLD while a POST is still running, a later pass
+can sweep that row and send it again. Only retry-safe types are ever claimed
+(NON_RESURRECTABLE_EMAIL_TYPES are excluded), so the worst case is a duplicate of a retry-safe
+email. MAX_ATTEMPTS bounds the chain of new rows, not repeated reclaiming of one unfinished
+original.
 """
 
 from __future__ import annotations
@@ -164,7 +173,7 @@ class EmailHealthMonitor:
         # 'told' for ever (reconcile_service counts retry_scheduled) with nobody emailed.
         pending = {row["id"] for row in rows}
         deadline = time.monotonic() + PASS_TIME_BUDGET
-        holder = {"stamp": stamp}
+        holder = {"stamps": [stamp]}
         stop = asyncio.Event()
         beat = asyncio.create_task(self._heartbeat(pending, holder, stop)) if rows else None
         try:
@@ -180,22 +189,27 @@ class EmailHealthMonitor:
                 else:
                     stats["failed_again"] += 1
         finally:
-            # Stopped by a signal, never cancelled: an UPDATE in flight finishes, so holder["stamp"]
-            # is what the rows hold when the release matches on it.
+            # Stopped by a signal, never cancelled: an UPDATE in flight finishes. The release matches
+            # every stamp this pass ever wrote or tried to write (see _heartbeat).
             if beat is not None:
                 stop.set()
                 await beat
             if pending:
-                await self._release_claims(sorted(pending), holder["stamp"])
+                await self._release_claims(sorted(pending), holder["stamps"])
 
         return stats
 
     async def _heartbeat(self, pending: set[int], holder: dict, stop: asyncio.Event) -> None:
         """Renew the stamp of the claims still held, every HEARTBEAT_INTERVAL, until stopped.
 
-        Only rows still 'retry_scheduled' under the current stamp are renewed: a row another pass
-        swept and took, or one already closed, is not ours. A failure is logged and never ends the
-        pass; a missed beat is covered by CLAIM_STALE_THRESHOLD being many intervals long.
+        Only rows still 'retry_scheduled' under one of this pass's own stamps are renewed: a row
+        another pass swept and took holds that pass's stamp (never ours, stamps are microsecond
+        timestamps and a reclaim needs ours aged 2 h, i.e. beats stopped), and a closed one is not
+        'retry_scheduled'. The new stamp is recorded BEFORE the UPDATE is sent: it may commit and
+        the connection cleanup or the reply may still fail, and the rows must stay findable by the
+        next beat and by the release. A stamp no row holds is harmless. A failure is logged and
+        never ends the pass; a missed beat is covered by CLAIM_STALE_THRESHOLD being many
+        intervals long.
         """
         while True:
             try:
@@ -207,30 +221,30 @@ class EmailHealthMonitor:
             if not ids:
                 continue
             try:
-                new = max(
-                    datetime.now(tz=timezone.utc), holder["stamp"] + timedelta(microseconds=1)
-                )
+                stamps = holder["stamps"]
+                new = max(datetime.now(tz=timezone.utc), max(stamps) + timedelta(microseconds=1))
+                held = list(stamps)
+                stamps.append(new)
                 async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
-                    result = await conn.execute(
+                    await conn.execute(
                         """
                         UPDATE email_send_log SET retry_after = $3
                          WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
-                           AND retry_after = $2
+                           AND retry_after = ANY($2::timestamptz[])
                         """,
                         ids,
-                        holder["stamp"],
+                        held,
                         new,
                     )
-                if str(result) != "UPDATE 0":
-                    holder["stamp"] = new
             except Exception:
                 logger.warning("EmailHealthMonitor: claim heartbeat failed", exc_info=True)
 
-    async def _release_claims(self, ids: list[int], stamp: datetime) -> None:
+    async def _release_claims(self, ids: list[int], stamps: list[datetime]) -> None:
         """Give claims this pass did not process back to 'failed' (retry_after kept, as stamped).
 
-        Only rows still holding this pass's stamp: after a long hang the sweep may have returned a
-        claim and a later pass claimed it again under its own stamp, and that one is not ours.
+        Only rows still holding one of this pass's stamps (the claim's and every beat's): after a
+        long hang the sweep may have returned a claim and a later pass claimed it again under its
+        own stamp, and that one is not ours.
         """
         try:
             async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
@@ -245,12 +259,12 @@ class EmailHealthMonitor:
                                THEN error_message ELSE $3
                            END
                      WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
-                       AND retry_after = $4
+                       AND retry_after = ANY($4::timestamptz[])
                     """,
                     ids,
                     datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
                     EXPIRED_CLAIM_REASON,
-                    stamp,
+                    stamps,
                 )
             logger.warning("EmailHealthMonitor: released %d unprocessed retry claims", len(ids))
         except Exception:

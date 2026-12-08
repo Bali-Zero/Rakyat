@@ -744,8 +744,8 @@ async def test_a_pass_stamps_its_claims_and_releases_only_rows_holding_that_stam
     assert isinstance(stamp, datetime) and stamp.tzinfo is not None
     release = [c for c in fake_pool._conn.execute.call_args_list if "id = ANY($1" in c.args[0]]
     assert len(release) == 1
-    assert "AND retry_after = $4" in release[0].args[0]
-    assert release[0].args[4] == stamp
+    assert "AND retry_after = ANY($4::timestamptz[])" in release[0].args[0]
+    assert release[0].args[4] == [stamp]
 
 
 @pytest.mark.asyncio
@@ -801,34 +801,36 @@ async def _beat(monitor, pending, holder, seconds: float):
 @pytest.mark.asyncio
 async def test_the_heartbeat_renews_the_held_claims_under_the_current_stamp(monitor, fake_pool):
     first = datetime.now(tz=timezone.utc)
-    holder = {"stamp": first}
+    holder = {"stamps": [first]}
     fake_pool._conn.execute.return_value = "UPDATE 2"
 
     await _beat(monitor, {3, 1}, holder, 0.1)
 
     calls = fake_pool._conn.execute.call_args_list
     assert len(calls) >= 2
-    assert "AND retry_after = $2" in calls[0].args[0]
+    assert "AND retry_after = ANY($2::timestamptz[])" in calls[0].args[0]
     assert "status = 'retry_scheduled'" in calls[0].args[0]
-    assert calls[0].args[1:3] == ([1, 3], first)
-    assert calls[1].args[2] == calls[0].args[3]  # each beat matches the stamp the last one set
-    assert holder["stamp"] == calls[-1].args[3] > first
+    assert calls[0].args[1:3] == ([1, 3], [first])
+    assert calls[1].args[2] == [first, calls[0].args[3]]  # a beat matches every stamp so far
+    assert holder["stamps"] == [first] + [c.args[3] for c in calls]
+    assert holder["stamps"] == sorted(holder["stamps"])
 
 
 @pytest.mark.asyncio
-async def test_the_heartbeat_keeps_the_stamp_when_no_row_was_renewed(monitor, fake_pool):
+async def test_the_heartbeat_records_its_stamp_even_when_the_update_fails(monitor, fake_pool):
     first = datetime.now(tz=timezone.utc)
-    holder = {"stamp": first}
-    fake_pool._conn.execute.return_value = "UPDATE 0"
+    holder = {"stamps": [first]}
+    fake_pool._conn.execute.side_effect = RuntimeError("reply lost after the commit")
 
     await _beat(monitor, {1}, holder, 0.05)
 
-    assert holder["stamp"] == first
+    sent = [c.args[3] for c in fake_pool._conn.execute.call_args_list]
+    assert len(sent) >= 2 and holder["stamps"] == [first] + sent
 
 
 @pytest.mark.asyncio
 async def test_the_heartbeat_stops_when_signalled_and_survives_a_failure(monitor, fake_pool):
-    holder = {"stamp": datetime.now(tz=timezone.utc)}
+    holder = {"stamps": [datetime.now(tz=timezone.utc)]}
     fake_pool._conn.execute.side_effect = [RuntimeError("db hiccup")] + ["UPDATE 1"] * 50
 
     task = await _beat(monitor, {1}, holder, 0.1)
@@ -865,4 +867,5 @@ async def test_a_pass_beats_while_it_holds_claims_and_releases_under_the_latest_
     release = [c for c in calls if "SET status = 'failed'" in c.args[0] and "ANY($1" in c.args[0]]
     assert len(beats) >= 2 and len(release) == 1
     assert calls[-1] is release[0]  # the heartbeat had stopped before the release
-    assert release[0].args[4] == beats[-1].args[3]
+    first = fake_pool._conn.fetch.call_args_list[1].args[4]
+    assert release[0].args[4] == [first] + [b.args[3] for b in beats]

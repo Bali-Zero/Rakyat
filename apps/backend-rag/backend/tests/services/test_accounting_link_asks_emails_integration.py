@@ -954,7 +954,7 @@ async def test_a_released_claim_older_than_the_retry_age_is_closed_never_retried
         rid = await _claimed_row(
             db, pid, status="retry_scheduled", error=error, age=age, stamp=stamp
         )
-        await health.EmailHealthMonitor(db.pool)._release_claims([rid], stamp)
+        await health.EmailHealthMonitor(db.pool)._release_claims([rid], [stamp])
         row = await _row(db, rid)
         assert row["status"] == "failed"
         assert row["error_message"] == (want_error or error)
@@ -1063,3 +1063,94 @@ async def test_a_pass_inside_a_slow_post_keeps_its_claim_through_a_concurrent_sw
         assert stats["considered"] == 1 and stats["succeeded"] == 1
         assert client.post.await_count == 1
         assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
+
+
+class _FlakyCleanup:
+    """A pool whose connection cleanup raises after a heartbeat UPDATE has committed."""
+
+    def __init__(self, pool, times: int) -> None:
+        self._pool, self.times = pool, times
+
+    def acquire(self, **kwargs):
+        outer = self
+
+        class _Cm:
+            async def __aenter__(self):
+                self.cm = outer._pool.acquire(**kwargs)
+                self.conn = await self.cm.__aenter__()
+                self.beat = False
+                cm = self
+
+                class _Conn:
+                    def __getattr__(self, name):
+                        return getattr(cm.conn, name)
+
+                    async def execute(self, sql, *args, **kw):
+                        result = await cm.conn.execute(sql, *args, **kw)
+                        cm.beat = cm.beat or "SET retry_after = $3" in sql
+                        return result
+
+                return _Conn()
+
+            async def __aexit__(self, *exc):
+                await self.cm.__aexit__(*exc)
+                if self.beat and outer.times > 0:
+                    outer.times -= 1
+                    raise RuntimeError("connection reset failed after the beat committed")
+
+        return _Cm()
+
+
+@pytest.mark.asyncio
+async def test_a_beat_whose_cleanup_fails_still_keeps_the_claim_beating_and_released(
+    monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=1.0))
+    monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        client = MagicMock()
+
+        async def slow_post(*args, **kwargs):
+            await asyncio.sleep(2.5)
+            return MagicMock()
+
+        client.post = AsyncMock(side_effect=slow_post)
+        # the first beat commits and its cleanup raises; every later beat must still renew
+        first = health.EmailHealthMonitor(_FlakyCleanup(db.pool, times=1))
+        second = health.EmailHealthMonitor(db.pool)
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            running = asyncio.create_task(first.check_and_retry_failed_emails())
+            await asyncio.sleep(0.3)
+            considered = []
+            while not running.done():
+                considered.append((await second.check_and_retry_failed_emails())["considered"])
+                await asyncio.sleep(0.2)
+            stats = await running
+        assert len(considered) >= 5 and sum(considered) == 0
+        assert stats["succeeded"] == 1 and client.post.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_release_finds_the_claims_even_when_every_beat_cleanup_failed(monkeypatch) -> None:
+    from backend.services.notifications import email_health_monitor as health
+
+    monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.05, raising=False)
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        monitor = health.EmailHealthMonitor(_FlakyCleanup(db.pool, times=10_000))
+
+        async def beats_then_dies(row):
+            await asyncio.sleep(0.4)  # several beats, each committing then failing its cleanup
+            raise RuntimeError("pass died")
+
+        monitor._retry_single = beats_then_dies
+        with pytest.raises(RuntimeError, match="pass died"):
+            await monitor.check_and_retry_failed_emails()
+        assert [s for s, _ in await _claim_state(db, pid)] == ["failed"]
