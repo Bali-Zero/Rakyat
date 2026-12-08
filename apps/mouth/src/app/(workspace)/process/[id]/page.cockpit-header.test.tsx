@@ -746,11 +746,11 @@ describe("why Processing is locked, written on the page (K140)", () => {
       expect(note.closest("button")).toBeNull();
     });
 
-    it("after an old payment was confirmed, does not promise an automatic start and says who starts it", async () => {
+    it("a paid case still in the Invoice step does not promise an automatic start and says who starts it", async () => {
       await drawPage(cockpit, { payment_status: "paid" });
       const note = screen.getByTestId("processing-lock-note");
       expect(note).toHaveTextContent(
-        "Pembayaran sudah tercatat lunas, tetapi kasus ini belum dimulai: pembayaran lama dikonfirmasi tanpa memulai kasus, dan pemilik kasus tidak bisa memulai Processing sendiri. Minta Accounting membatalkan konfirmasi itu di Done today, lalu mengonfirmasi lagi dengan pilihan Yes. Status pembayaran saat ini: tercatat lunas.",
+        "Pembayaran sudah tercatat lunas, tetapi kasus ini belum dimulai. Pemilik kasus tidak bisa memulai Processing sendiri: hubungi Accounting. Status pembayaran saat ini: tercatat lunas.",
       );
       expect(note).not.toHaveTextContent("dimulai otomatis");
       expect(note).not.toHaveTextContent("menunggu konfirmasi Accounting");

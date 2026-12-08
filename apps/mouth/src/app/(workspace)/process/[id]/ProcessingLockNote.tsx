@@ -10,11 +10,10 @@ const PAYMENT_TEXT_ID: Record<string, string> = {
   paid: "tercatat lunas",
 };
 
-// A payment confirmed as an old one (historical) records the invoice paid and leaves the case here:
-// the case owner cannot start on_process by hand (the CRM refuses it), so Accounting undoes the
-// confirmation in Done today and confirms again with Yes.
+// Paid but still in the Invoice step: whatever the cause, the start did not happen, and the case
+// owner cannot start on_process by hand (the CRM refuses it), so the note sends them to Accounting.
 const PAID_STILL_WAITING =
-  "Pembayaran sudah tercatat lunas, tetapi kasus ini belum dimulai: pembayaran lama dikonfirmasi tanpa memulai kasus, dan pemilik kasus tidak bisa memulai Processing sendiri. Minta Accounting membatalkan konfirmasi itu di Done today, lalu mengonfirmasi lagi dengan pilihan Yes. Status pembayaran saat ini: ";
+  "Pembayaran sudah tercatat lunas, tetapi kasus ini belum dimulai. Pemilik kasus tidak bisa memulai Processing sendiri: hubungi Accounting. Status pembayaran saat ini: ";
 
 export interface ProcessingLockNoteProps {
   status: string | null | undefined;
