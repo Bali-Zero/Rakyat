@@ -772,8 +772,18 @@ async def test_company_rbac_403_falls_back_without_the_attestation_warning(
         (403, b'{"detail": "Insufficient permissions"}', False),
         (403, b"not json", False),
         (403, b"[" * 5000 + b"]" * 5000, False),
+        (403, b'["intake_key_requires_attestation"]', False),
+        (403, b"null", False),
     ],
-    ids=["attestation-403", "same-detail-401", "rbac-403", "not-json", "deeply-nested"],
+    ids=[
+        "attestation-403",
+        "same-detail-401",
+        "rbac-403",
+        "not-json",
+        "deeply-nested",
+        "list-body",
+        "null-body",
+    ],
 )
 def test_only_a_403_naming_the_attestation_is_an_attestation_refusal(status, content, expected):
     resp = httpx.Response(status, content=content)

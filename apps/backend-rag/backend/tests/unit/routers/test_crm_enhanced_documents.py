@@ -2568,3 +2568,4 @@ def test_http_header_alias_gates_the_ik_upload(
         assert refused.json()["detail"] == "intake_key_requires_attestation"
     assert valid.status_code != 403
     assert valid.status_code == 400
+    assert valid.json()["detail"] == "Invalid base64 file content"
