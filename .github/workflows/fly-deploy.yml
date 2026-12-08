@@ -200,9 +200,10 @@ jobs:
 
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master
         with:
-          # Pinned to the flyctl every successful deploy used (run 47944012982: "Acquired 0.5.28"); unpinned
+          # Pinned to the flyctl the last successful deploys used (run 47944012982: "Acquired 0.5.28"); unpinned
           # "latest" would let a flyctl release reword the error strings the retry below greps for.
-          # Bump on purpose, with scripts/ci/test_fly_deploy_retry_grep.py green.
+          # Bump on purpose: read the producer at the new tag first (v0.5.28: internal/build/imgsrc/depot.go,
+          # errors.Wrap(buildErr, "connecting to Depot builder")); the test cannot see a flyctl rewording.
           version: 0.5.28
 
       - name: Deploy (rolling strategy, monorepo context)
