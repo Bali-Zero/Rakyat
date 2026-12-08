@@ -11,6 +11,7 @@ import asyncio
 import base64
 import binascii
 import hmac
+import io
 import logging
 import os
 import re
@@ -88,6 +89,18 @@ _MAX_PAGE_PT = 20000
 _MAX_RENDER_PX = 2600
 
 
+def _is_decodable_image(data: bytes) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+    except Exception as exc:
+        logger.info("passport_ocr not an image: %s", type(exc).__name__)
+        return False
+    return True
+
+
 def _pdf_first_page_png(data: bytes) -> bytes | None:
     """Render page 1 with a bounded pixmap; None for an absurd page box."""
     import fitz  # pymupdf
@@ -122,6 +135,9 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
     except Exception as exc:
         logger.warning("passport_ocr qwen failed: %s", type(exc).__name__)
         raise QwenUnavailable(type(exc).__name__) from exc
+    if resp.status_code == 400:  # Ollama rejected the image itself
+        logger.info("passport_ocr qwen rejected the image")
+        return None
     if resp.status_code != 200:
         logger.warning("passport_ocr qwen http=%s", resp.status_code)
         raise QwenUnavailable(f"http {resp.status_code}")
@@ -146,6 +162,8 @@ async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], s
             if img is None:
                 logger.info("passport_ocr pdf page box rejected")
                 return None
+        elif not await asyncio.to_thread(_is_decodable_image, image):
+            return None
     except Exception as exc:
         logger.warning("passport_ocr pdf render failed: %s", type(exc).__name__)
         return None
