@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatIDR, formatIDRCompact } from "@balizero/core/utils";
 
 // ============================================================================
 // Types
@@ -106,6 +107,15 @@ export function JourneyMap({
     return acc;
   }, 0);
 
+  const totalCostLabel =
+    typeof totalCost === "number"
+      ? formatIDR(totalCost)
+      : typeof totalCost === "string" && totalCost !== ""
+        ? totalCost
+        : calculatedCost > 0
+          ? formatIDR(calculatedCost)
+          : null;
+
   if (activeSteps.length === 0) {
     return (
       <div
@@ -166,14 +176,12 @@ export function JourneyMap({
               {effectiveTotalDuration || `~${calculatedDuration} days`}
             </span>
           </div>
-          <div className="flex items-center gap-2 text-white/60">
-            <DollarSign className="w-4 h-4" />
-            <span className="text-sm">
-              {typeof totalCost === "number"
-                ? `Rp ${totalCost.toLocaleString("id-ID")}`
-                : totalCost || `Rp ${calculatedCost.toLocaleString("id-ID")}`}
-            </span>
-          </div>
+          {totalCostLabel !== null && (
+            <div className="flex items-center gap-2 text-white/60">
+              <DollarSign className="w-4 h-4" />
+              <span className="text-sm">{totalCostLabel}</span>
+            </div>
+          )}
           <div className="flex items-center gap-2 text-white/60">
             <FileText className="w-4 h-4" />
             <span className="text-sm">{activeSteps.length} steps</span>
@@ -272,11 +280,13 @@ export function JourneyMap({
                                   : step.duration}
                               </span>
                             )}
-                            {step.cost && (
+                            {(typeof step.cost === "number"
+                              ? step.cost !== 0
+                              : Boolean(step.cost)) && (
                               <span className="flex items-center gap-1">
                                 <DollarSign className="w-3 h-3" />
                                 {typeof step.cost === "number"
-                                  ? `Rp ${(step.cost / 1000000).toFixed(1)}M`
+                                  ? formatIDRCompact(step.cost)
                                   : step.cost}
                               </span>
                             )}
