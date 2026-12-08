@@ -676,7 +676,8 @@ def test_the_net_of_pph23_paid_invoice_beyond_twenty_partial_ones_is_listed(mock
 
 def test_twenty_or_fewer_paid_candidates_all_show_in_their_rank_order(mock_db_pool) -> None:
     # Nineteen FX and the unnamed out-of-window exact one are all of the amount now: a single
-    # tier, main's rank order (the named FX ones first), 20 candidates all there, none cut.
+    # tier, main's rank order (the named, in-window FX ones first: the unnamed exact one's 0.7 is
+    # halved outside the window), 20 candidates all there, none cut.
     pool = [*(_fx(n) for n in range(19)), _exact_unnamed()]
     body = _paid_panel(mock_db_pool, pool)
     ids = _ids(body["recorded_candidates"])
@@ -723,7 +724,10 @@ def test_exactly_twenty_paid_candidates_are_not_a_cut(mock_db_pool) -> None:
 
 def test_a_cut_paid_list_of_the_amount_keeps_the_rank_order(mock_db_pool) -> None:
     # The FX band counts as the amount, so the 23 of the amount (21 FX, 2 exact unnamed) are a
-    # single tier: the list is the ranking's first 20, the cut is said and the count is exact.
+    # single tier. The ranking puts the 21 named, in-window FX ones above the two unnamed exact
+    # ones (their 0.7 is halved by the date window); the FX ones tie on confidence and the matcher
+    # breaks the tie by the smaller amount difference, which grows with n, so the list is 100..119
+    # and the cut drops the 21st FX one and both exact ones. The count stays exact.
     pool = [*(_fx(n) for n in range(21)), _exact_unnamed(), _exact_unnamed(902)]
     body = _paid_panel(mock_db_pool, pool)
     assert _ids(body["recorded_candidates"]) == [100 + n for n in range(20)]
@@ -738,7 +742,11 @@ def test_a_cut_paid_list_asks_link_outcome_for_the_twenty_shown_with_the_remaind
     # 4,000,000 received, 1,000,000 applied: the remainder 3,000,000 is what each outcome is asked.
     conn.fetchrow = AsyncMock(return_value={**_txn(_account(DEFAULT)), "applied_idr": 1_000_000})
     partial = [{**_inv(100 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(20)]
-    pool = [*partial, _exact_unnamed(950, amount_idr=3_000_000), _exact_unnamed(951, amount_idr=3_000_000)]
+    pool = [
+        *partial,
+        _exact_unnamed(950, amount_idr=3_000_000),
+        _exact_unnamed(951, amount_idr=3_000_000),
+    ]
     conn.fetch = AsyncMock(side_effect=[[], pool, []])
     outcome = AsyncMock(return_value=None)
     with patch.object(accounting_module, "link_outcome", new=outcome):
