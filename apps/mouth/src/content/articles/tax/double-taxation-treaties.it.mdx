@@ -75,52 +75,59 @@ tags:
 canonicalUrl: "https://balizero.com/it/tax/double-taxation-treaties"
 ogImage: "/static/insights/tax/double-taxation.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "6fb54ca7bb5e841902e3f4acef542fa1ea80ee4b962cad2c56b56ccd816aba57"
+source_sha256: "6f4ac125e1bab00a1618b12f1d538785ea807e699b4c7de8934f3c78f289c9dd"
 ---
 
-# Accordi contro la doppia imposizione per l'Indonesia 2026: Guida Completa
+import {
+  ComparisonTable,
+  InfoCard,
+  Checklist,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-Gli accordi fiscali aiutano a evitare che lo stesso reddito venga tassato due volte. Ecco come funzionano gli AFI dell'Indonesia.
+# Trattati contro la doppia imposizione Indonesia 2026: guida completa
 
-## Cos'è un Accordo sulla Doppia Imposizione?
+I trattati fiscali aiutano a evitare che lo stesso reddito venga tassato due volte. Ecco come funzionano le DTA dell'Indonesia.
 
-<InfoCard variant="note" title="Basi degli Accordi Fiscali">
-Un **Accordo sulla Doppia Imposizione (ADI)** o accordo fiscale è un trattato tra due paesi per:
+## Cos'è un accordo contro la doppia imposizione?
 
-- Evitare che il reddito venga tassato in entrambi i paesi
-- Ridurre le aliquote di ritenuta alla fonte
-- Definire quale paese ha il diritto di tassazione
-- Fornire meccanismi di sollievo
+<InfoCard variant="note" title="Tax Treaty Basics">
+Un **Accordo contro la doppia imposizione (DTA)** o trattato fiscale è un accordo tra due Paesi per:
+
+- Evitare che il reddito venga tassato in entrambi i Paesi
+- Ridurre le aliquote della ritenuta alla fonte
+- Definire quale Paese ha il diritto di tassare
+- Prevedere meccanismi di esenzione
 - Consentire lo scambio di informazioni fiscali
 
-L'Indonesia ha ADI con oltre 70 paesi.
+Indonesia ha DTA con oltre 70 Paesi.
 
 </InfoCard>
 
 ---
 
-## Come gli Accordi Fiscali Aiutano
+## Come aiutano i trattati fiscali
 
 <ComparisonTable
-  title="Con vs Senza Accordo Fiscale"
-  description="Esempio: Dividendi dall'Indonesia"
+  title="With vs Without Tax Treaty"
+  description="Example: Dividends from Indonesia"
   items={[
     {
-      name: "Senza Trattato",
-      subtitle: "Paese senza ADI",
+      name: "Without Treaty",
+      subtitle: "No DTA country",
       values: {
-        "Aliquota Ritenuta": "20%",
-        "Esempio su IDR 1Miliardo": "Tassa di IDR 200M",
-        Sollievo: "Nessuno automatico",
+        "Withholding Rate": "20%",
+        "Example on IDR 1B": "IDR 200M tax",
+        Relief: "None automatic",
       },
     },
     {
-      name: "Con Trattato (Singapore)",
-      subtitle: "Aliquota ADI",
+      name: "With Treaty (Singapore)",
+      subtitle: "DTA rate",
       values: {
-        "Aliquota Ritenuta": "10-15%",
-        "Esempio su IDR 1Miliardo": "Tassa di IDR 100-150M",
-        Sollievo: "Aliquota ridotta",
+        "Withholding Rate": "10-15%",
+        "Example on IDR 1B": "IDR 100-150M tax",
+        Relief: "Reduced rate",
       },
       highlight: true,
     },
@@ -129,60 +136,60 @@ L'Indonesia ha ADI con oltre 70 paesi.
 
 ---
 
-## Aliquote Comuni nei Trattati
+## Aliquote comuni previste dai trattati
 
-### Paesi Selezionati - Dividendi
+### Paesi selezionati - Dividendi
 
-| Paese       | Aliquota   | Note                 |
-| ----------- | ---------- | -------------------- |
-| Singapore   | 10/15%     | 10% se possesso >25% |
-| Giappone    | 10/15%     | 10% se possesso >25% |
-| USA         | 10/15%     | 10% se possesso >10% |
-| Regno Unito | 10/15%     | 10% se possesso >10% |
-| Australia   | 15%        | Standard             |
-| Paesi Bassi | 10/15%     | 10% se possesso >25% |
-| Germania    | 10/15%     | 10% se possesso >25% |
-| Nessun Trattato | 20%      | Aliquota predefinita |
+| Paese       | Aliquota | Note                          |
+| ----------- | -------- | ----------------------------- |
+| Singapore   | 10/15%   | 10% con partecipazione 25%+   |
+| Japan       | 10/15%   | 10% con partecipazione 25%+   |
+| USA         | 10/15%   | 10% con partecipazione 10%+   |
+| UK          | 10/15%   | 10% con partecipazione 10%+   |
+| Australia   | 15%      | Standard                      |
+| Netherlands | 10/15%   | 10% con partecipazione 25%+   |
+| Germany     | 10/15%   | 10% con partecipazione 25%+   |
+| Nessun trattato | 20%   | Aliquota predefinita          |
 
-### Paesi Selezionati - Interessi
+### Paesi selezionati - Interessi
 
-| Paese       | Aliquota | Note            |
-| ----------- | -------- | --------------- |
-| Singapore   | 10%      | Ridotta da 20%  |
-| Giappone    | 10%      | Ridotta da 20%  |
-| USA         | 10%      | Ridotta da 20%  |
-| Regno Unito | 10%      | Ridotta da 20%  |
-| Australia   | 10%      | Ridotta da 20%  |
-| Paesi Bassi | 10%      | Ridotta da 20%  |
-| Germania    | 10%      | Ridotta da 20%  |
-| Nessun Trattato | 20%   | Aliquota predefinita |
+| Paese       | Aliquota | Note                    |
+| ----------- | -------- | ----------------------- |
+| Singapore   | 10%      | Ridotta dal 20%         |
+| Japan       | 10%      | Ridotta dal 20%         |
+| USA         | 10%      | Ridotta dal 20%         |
+| UK          | 10%      | Ridotta dal 20%         |
+| Australia   | 10%      | Ridotta dal 20%         |
+| Netherlands | 10%      | Ridotta dal 20%         |
+| Germany     | 10%      | Ridotta dal 20%         |
+| Nessun trattato | 20%   | Aliquota predefinita    |
 
-### Paesi Selezionati - Royalties
+### Paesi selezionati - Royalties
 
-| Paese       | Aliquota   | Note            |
-| ----------- | ---------- | --------------- |
-| Singapore   | 15%        | Ridotta da 20%  |
-| Giappone    | 10%        | Ridotta da 20%  |
-| USA         | 10%        | Ridotta da 20%  |
-| Regno Unito | 15%        | Ridotta da 20%  |
-| Australia   | 15%        | Ridotta da 20%  |
-| Paesi Bassi | 10%        | Ridotta da 20%  |
-| Germania    | 10/15%     | Varia in base al tipo |
-| Nessun Trattato | 20%   | Aliquota predefinita |
+| Paese       | Aliquota | Note                    |
+| ----------- | -------- | ----------------------- |
+| Singapore   | 15%      | Ridotta dal 20%         |
+| Japan       | 10%      | Ridotta dal 20%         |
+| USA         | 10%      | Ridotta dal 20%         |
+| UK          | 15%      | Ridotta dal 20%         |
+| Australia   | 15%      | Ridotta dal 20%         |
+| Netherlands | 10%      | Ridotta dal 20%         |
+| Germany     | 10/15%   | Varia in base al tipo   |
+| Nessun trattato | 20%   | Aliquota predefinita    |
 
 ---
 
-## Applicazione dei Benefici del Trattato
+## Applicare i benefici del trattato
 
-Per una guida passo-passo su come richiedere i benefici del trattato, vedi [Accordo sulla Doppia Imposizione: Richiesta Benefici](/tax/double-tax-agreement-claiming-benefits).
+Per una guida passo dopo passo su come richiedere i benefici del trattato, consulta [Accordo contro la doppia imposizione: richiesta dei benefici](/tax/double-tax-agreement-claiming-benefits).
 
-<InfoCard variant="warning" title="Certificato Necessario">
-Per applicare le aliquote del trattato, il beneficiario estero deve fornire:
+<InfoCard variant="warning" title="Certificate Required">
+Per applicare le aliquote previste dal trattato, il beneficiario estero deve fornire:
 
-**Modulo DGT-1** (Certificato di Residenza Fiscale)
+**Form DGT-1** (Certificato di domicilio)
 
 - Compilato dal non residente
-- Certificato dall'autorità fiscale del paese d'origine
+- Certificato dalla propria autorità fiscale
 - Fornito al pagatore indonesiano
 - Valido per 12 mesi
 
@@ -190,143 +197,144 @@ Senza DGT-1, si applica la ritenuta standard del 20%!
 
 </InfoCard>
 
-### Procedura per i Benefici del Trattato
+### Procedura per i benefici del trattato
 
 <Checklist
-  title="Richiesta Aliquota del Trattato"
-  description="Passi per richiedere l'aliquota ridotta"
+  title="Treaty Rate Application"
+  description="Steps to apply reduced rate"
   persistKey="treaty-checklist"
   items={[
     {
       id: "dgt1",
-      label: "Ottenere il Modulo DGT-1",
-      description: "Dall'ufficio tributario indonesiano o online",
+      label: "Obtain Form DGT-1",
+      description: "From Indonesian tax office or online",
       required: true,
       category: "documentation",
     },
     {
       id: "complete",
-      label: "Compilare il modulo",
-      description: "Il non residente inserisce i dettagli",
+      label: "Complete form",
+      description: "Non-resident fills in details",
       required: true,
       category: "documentation",
     },
     {
       id: "certify",
-      label: "Certificare dall'autorità fiscale del paese d'origine",
-      description: "L'ufficio tributario del paese d'origine appone il timbro",
+      label: "Certify by home tax authority",
+      description: "Home country tax office stamps",
       required: true,
       category: "certification",
     },
     {
       id: "provide",
-      label: "Fornire al pagatore indonesiano",
-      description: "Prima dell'effettuazione del pagamento",
+      label: "Provide to Indonesian payer",
+      description: "Before payment made",
       required: true,
       category: "process",
     },
     {
       id: "apply",
-      label: "Il pagatore applica l'aliquota del trattato",
-      description: "Ritenuta all'aliquota ridotta",
+      label: "Payer applies treaty rate",
+      description: "Withholds at reduced rate",
       required: true,
       category: "process",
     },
     {
       id: "report",
-      label: "Segnalare nella dichiarazione dei redditi",
-      description: "Includere nel mensile PPh 26",
+      label: "Report in tax return",
+      description: "Include in monthly PPh 26",
       required: true,
       category: "compliance",
     },
   ]}
   categories={[
-    { id: "documentation", label: "Documentazione", color: "blue" },
-    { id: "certification", label: "Certificazione", color: "green" },
-    { id: "process", label: "Processo", color: "amber" },
-    { id: "compliance", label: "Conformità", color: "red" },
+    { id: "documentation", label: "Documentation", color: "blue" },
+    { id: "certification", label: "Certification", color: "green" },
+    { id: "process", label: "Process", color: "amber" },
+    { id: "compliance", label: "Compliance", color: "red" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Disposizioni Chiave del Trattato
+## Disposizioni chiave dei trattati
 
-### Stabilimento Fisso
+### Stabile organizzazione
 
-Gli accordi fiscali definiscono quando un'azienda straniera crea uno **Stabilimento Fisso (PE)** in Indonesia:
+I trattati fiscali definiscono quando una società estera crea una **Stabile Organizzazione (PE)** in Indonesia:
 
-| Crea PE                      | Non Crea PE                    |
-| ---------------------------- | ------------------------------ |
-| Ufficio/sede                 | Ufficio di rappresentanza (limitato) |
-| Fabbrica                     | Magazzino (solo stoccaggio)   |
-| Costruzione 6+ mesi          | Progetti a breve termine       |
-| Agente dipendente            | Agente indipendente            |
-| Fornitura servizi 3+ mesi    | Visite di consulenza brevi     |
+| Crea una PE                     | Non crea una PE                    |
+| ------------------------------- | ---------------------------------- |
+| Ufficio/filiale                 | Ufficio di rappresentanza (limitato) |
+| Fabbrica                        | Magazzino (solo stoccaggio)        |
+| Costruzione oltre 6 mesi        | Progetti a breve termine           |
+| Agente dipendente               | Agente indipendente                |
+| Prestazione di servizi oltre 3 mesi | Brevi visite di consulenza      |
 
-<InfoCard variant="warning" title="Conseguenze dello Stabilimento Fisso">
+<InfoCard variant="warning" title="PE Consequences">
 
-  Creare un PE significa: - L'Indonesia può tassare i profitti aziendali - Obbligo di dichiarazione delle imposte societarie
-  - Obblighi di conformità locali - Possibili requisiti di registrazione
+  La creazione di una PE significa: - Indonesia può tassare gli utili aziendali - È richiesta
+  la dichiarazione dei redditi societaria - Obblighi di conformità locali - Potenziali requisiti
+  di registrazione
 </InfoCard>
 
 ---
 
-### Redditi da Lavoro
+### Reddito da lavoro dipendente
 
-Per gli individui che lavorano in Indonesia:
+Per le persone che lavorano in Indonesia:
 
-| Scenario                       | Diritti di Tassazione                   |
-| ------------------------------ | --------------------------------------- |
-| Lavoro in Indonesia            | L'Indonesia tassa                      |
-| Visite brevi (&lt;183 giorni)       | Possono essere esenti se soddisfatte le condizioni |
-| Datore di lavoro all'estero    | Si applicano le regole del trattato     |
-| Amministratore delegato di società indonesiana | L'Indonesia tassa sempre          |
+| Scenario                       | Diritti di tassazione             |
+| ------------------------------ | --------------------------------- |
+| Lavoro in Indonesia            | Indonesia tassa                   |
+| Visite brevi (&lt;183 giorni)     | Può essere esente se le condizioni sono soddisfatte |
+| Datore di lavoro fuori da Indonesia | Si applicano le regole del trattato |
+| Amministratore di società indonesiana | Indonesia tassa sempre       |
 
-### Esenzione per Soggiorni Brevi
+### Esenzione per soggiorni brevi
 
-Generalmente esenti dalle imposte indonesiane se **sono soddisfatte tutte le condizioni**:
+Generalmente esente dalle imposte indonesiane se **tutte le condizioni sono soddisfatte**:
 
 1. Presenza inferiore a 183 giorni in un periodo di 12 mesi
-2. Pagato da datore di lavoro non indonesiano
-3. Non sostenuto da uno stabilimento fisso indonesiano
+2. Retribuito da un datore di lavoro non indonesiano
+3. Non sostenuto da una PE indonesiana
 
 ---
 
-## Metodi di Sollievo
+## Metodi di esenzione
 
-### Come si Evita la Doppia Imposizione
+### Come viene evitata la doppia imposizione
 
 <ComparisonTable
-  title="Metodi di Sollievo"
-  description="Come i trattati evitano la doppia imposizione"
+  title="Relief Methods"
+  description="How treaties prevent double tax"
   items={[
     {
-      name: "Metodo del Credito",
-      subtitle: "Più comune",
+      name: "Credit Method",
+      subtitle: "Most common",
       values: {
-        Come: "L'imposta estera viene imputata contro l'imposta locale",
-        Risultato: "Pagare il maggiore delle due aliquote",
-        "Utilizzato Da": "Indonesia (per i residenti)",
+        How: "Foreign tax credited against home tax",
+        Result: "Pay higher of two rates",
+        "Used By": "Indonesia (for residents)",
       },
     },
     {
-      name: "Metodo dell'Esenzione",
-      subtitle: "Esenzione totale",
+      name: "Exemption Method",
+      subtitle: "Full exemption",
       values: {
-        Come: "Il reddito è esente in un paese",
-        Risultato: "Tassato una sola volta",
-        "Utilizzato Da": "Alcuni paesi",
+        How: "Income exempt in one country",
+        Result: "Taxed only once",
+        "Used By": "Some countries",
       },
     },
     {
-      name: "Metodo della Deduzione",
-      subtitle: "Meno favorevole",
+      name: "Deduction Method",
+      subtitle: "Less favorable",
       values: {
-        Come: "Imposta estera come spesa",
-        Risultato: "Sollievo parziale",
-        "Utilizzato Da": "Raramente",
+        How: "Foreign tax as expense",
+        Result: "Partial relief",
+        "Used By": "Rarely",
       },
     },
   ]}
@@ -334,67 +342,73 @@ Generalmente esenti dalle imposte indonesiane se **sono soddisfatte tutte le con
 
 ---
 
-## Per i Residenti Indonesiani
+## Per i residenti fiscali indonesiani
 
-Se siete un residente fiscale indonesiano che riceve redditi esteri:
+Se sei residente fiscale indonesiano e ricevi redditi esteri:
 
-### Come Richiedere il Credito per Imposta Estera
+### Come richiedere il credito d'imposta estero
 
-1. Pagare l'imposta estera nel paese di origine
-2. Includere il reddito nella dichiarazione indonesiana
-3. Richiedere il credito per l'imposta estera pagata
+1. Paga l'imposta estera nel Paese di origine
+2. Includi il reddito nella dichiarazione indonesiana
+3. Richiedi il credito per l'imposta estera pagata
 4. Il credito è limitato all'imposta indonesiana su quel reddito
-5. Fornire prova del pagamento dell'imposta estera
+5. Fornisci la prova del pagamento dell'imposta estera
 
 ---
 
-## Paesi dei Trattati
+## Paesi con trattato
 
-L'Indonesia ha trattati fiscali completi con:
+Indonesia dispone di trattati fiscali completi con:
 
-### Principali Partner dei Trattati
+### Principali partner dei trattati
 
-**Asia-Pacifico:** Australia, Cina, Giappone, Corea del Sud, Singapore, Malesia, Hong Kong, India, Nuova Zelanda, Thailandia, Filippine, Vietnam
+**Asia-Pacifico:** Australia, China, Japan, South Korea, Singapore, Malaysia, Hong Kong, India, New Zealand, Thailand, Philippines, Vietnam
 
-**Europa:** Regno Unito, Germania, Paesi Bassi, Francia, Italia, Spagna, Belgio, Svizzera, Austria, Svezia, Norvegia, Danimarca, Polonia
+**Europa:** UK, Germany, Netherlands, France, Italy, Spain, Belgium, Switzerland, Austria, Sweden, Norway, Denmark, Poland
 
-**Americhe:** USA, Canada, Messico
+**Americhe:** USA, Canada, Mexico
 
-**Medio Oriente:** Emirati Arabi Uniti, Arabia Saudita, Kuwait, Qatar
+**Medio Oriente:** UAE, Saudi Arabia, Kuwait, Qatar
 
-**Africa:** Sudafrica, Egitto, Marocco
-
----
-
-## Problemi Comuni
-
-| Problema             | Impatto            |
-| --------------------- | ------------------ |
-| DGT-1 non fornito     | Si applica l'aliquota del 20% |
-| DGT-1 scaduto         | Si applica l'aliquota del 20% |
-| Modulo errato         | Potrebbe essere rifiutato   |
-| Trading sui trattati  | Potrebbe essere contestato  |
-| Aliquote applicate in modo errato | Rischio di audit    |
+**Africa:** South Africa, Egypt, Morocco
 
 ---
 
-## Domande Comuni
+## Problemi comuni
+
+| Problema            | Impatto                    |
+| ------------------- | -------------------------- |
+| DGT-1 non fornito   | Si applica l'aliquota del 20% |
+| DGT-1 scaduto       | Si applica l'aliquota del 20% |
+| Modulo errato       | Può essere respinto        |
+| Treaty shopping     | Può essere contestato      |
+| Aliquote applicate erroneamente | Rischio di verifica fiscale |
+
+---
+
+<InfoCard variant="tip" title="Claiming a treaty rate?">
+
+Verificare quale trattato si applica a un pagamento e conservare il certificato di residenza fanno parte del nostro lavoro fiscale. [Scopri il nostro servizio fiscale e BPJS](/services/tax).
+
+</InfoCard>
+
+## Domande comuni
 
 <AskZantara
-  context="Accordo sulla doppia imposizione, accordo fiscale Indonesia, ADI, riduzione ritenuta alla fonte"
-  placeholder="Chiedi sugli accordi fiscali..."
+  context="Double taxation treaty, tax treaty Indonesia, DTA, withholding tax reduction"
+  placeholder="Ask about tax treaties..."
   suggestedQuestions={[
-    "Come ottengo il modulo DGT-1?",
-    "Qual è l'aliquota del trattato con Singapore?",
-    "Posso richiedere il credito per imposta estera?",
-    "L'Indonesia ha un trattato con il mio paese?",
+    "How do I get a DGT-1 form?",
+    "What's the treaty rate with Singapore?",
+    "Can I claim foreign tax credit?",
+    "Does Indonesia have treaty with my country?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida alla Ritenuta alla Fonte](/insights/tax-legal/withholding-tax-guide)
-- [Guida alle Imposte sul Reddito Personale](/taxes/pph-21-expat-guide)
-- [Imposta sul Reddito delle Società](/insights/tax-legal/corporate-income-tax)
+- [Guida alla ritenuta alla fonte](/insights/tax-legal/withholding-tax-guide)
+- [Guida all'imposta sul reddito delle persone fisiche](/taxes/pph-21-expat-guide)
+- [Imposta sul reddito societario](/insights/tax-legal/corporate-income-tax)

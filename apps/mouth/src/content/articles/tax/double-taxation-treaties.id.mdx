@@ -75,23 +75,30 @@ tags:
 canonicalUrl: "https://balizero.com/id/tax/double-taxation-treaties"
 ogImage: "/static/insights/tax/double-taxation.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "6fb54ca7bb5e841902e3f4acef542fa1ea80ee4b962cad2c56b56ccd816aba57"
+source_sha256: "6f4ac125e1bab00a1618b12f1d538785ea807e699b4c7de8934f3c78f289c9dd"
 ---
+
+import {
+  ComparisonTable,
+  InfoCard,
+  Checklist,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Perjanjian Penghindaran Pajak Berganda Indonesia 2026: Panduan Lengkap
 
-Perjanjian pajak membantu mencegah pendapatan yang sama dipajaki dua kali. Berikut adalah cara kerja DTA (Double Taxation Agreements) di Indonesia.
+Perjanjian pajak membantu mencegah penghasilan yang sama dikenai pajak dua kali. Berikut cara kerja DTA Indonesia.
 
-## Apa itu Perjanjian Penghindaran Pajak Berganda?
+## Apa Itu Perjanjian Penghindaran Pajak Berganda?
 
-<InfoCard variant="note" title="Dasar Perjanjian Pajak">
-Sebuah **Perjanjian Penghindaran Pajak Berganda (DTA)** atau perjanjian pajak adalah kesepakatan antara dua negara untuk:
+<InfoCard variant="note" title="Tax Treaty Basics">
+**Perjanjian Penghindaran Pajak Berganda (DTA)** atau perjanjian pajak adalah perjanjian antara dua negara untuk:
 
-- Mencegah pendapatan dipajaki di kedua negara
-- Mengurangi tarif pemotongan pajak (withholding tax)
-- Menentukan negara mana yang memiliki hak pajak
-- Menyediakan mekanisme bantuan
-- Memungkinkan pertukaran informasi pajak
+- Mencegah penghasilan dikenai pajak di kedua negara
+- Mengurangi tarif pajak pemotongan
+- Menentukan negara yang memiliki hak pemajakan
+- Menyediakan mekanisme keringanan
+- Memungkinkan pertukaran informasi perpajakan
 
 Indonesia memiliki DTA dengan lebih dari 70 negara.
 
@@ -102,25 +109,25 @@ Indonesia memiliki DTA dengan lebih dari 70 negara.
 ## Bagaimana Perjanjian Pajak Membantu
 
 <ComparisonTable
-  title="Dengan vs Tanpa Perjanjian Pajak"
-  description="Contoh: Dividen dari Indonesia"
+  title="With vs Without Tax Treaty"
+  description="Example: Dividends from Indonesia"
   items={[
     {
-      name: "Tanpa Perjanjian",
-      subtitle: "Negara tanpa DTA",
+      name: "Without Treaty",
+      subtitle: "No DTA country",
       values: {
-        "Tarif Pemotongan": "20%",
-        "Contoh pada IDR 1Miliar": "Pajak IDR 200 Juta",
-        Bantuan: "Tidak ada secara otomatis",
+        "Withholding Rate": "20%",
+        "Example on IDR 1B": "IDR 200M tax",
+        Relief: "None automatic",
       },
     },
     {
-      name: "Dengan Perjanjian (Singapura)",
-      subtitle: "Tarif DTA",
+      name: "With Treaty (Singapore)",
+      subtitle: "DTA rate",
       values: {
-        "Tarif Pemotongan": "10-15%",
-        "Contoh pada IDR 1Miliar": "Pajak IDR 100-150 Juta",
-        Bantuan: "Tarif yang dikurangi",
+        "Withholding Rate": "10-15%",
+        "Example on IDR 1B": "IDR 100-150M tax",
+        Relief: "Reduced rate",
       },
       highlight: true,
     },
@@ -129,203 +136,205 @@ Indonesia memiliki DTA dengan lebih dari 70 negara.
 
 ---
 
-## Tarif Perjanjian Umum
+## Tarif Perjanjian yang Umum
 
 ### Negara Terpilih - Dividen
 
-| Negara     | Tarif   | Catatan                 |
-| ----------- | ------ | --------------------- |
-| Singapura   | 10/15% | 10% jika kepemilikan 25%+ |
-| Jepang      | 10/15% | 10% jika kepemilikan 25%+ |
-| USA         | 10/15% | 10% jika kepemilikan 10%+ |
-| Inggris     | 10/15% | 10% jika kepemilikan 10%+ |
-| Australia   | 15%    | Standar               |
-| Belanda     | 10/15% | 10% jika kepemilikan 25%+ |
-| Jerman      | 10/15% | 10% jika kepemilikan 25%+ |
-| Tanpa Perjanjian | 20%    | Tarif default         |
+| Negara      | Tarif  | Catatan                    |
+| ----------- | ------ | -------------------------- |
+| Singapore   | 10/15% | 10% jika kepemilikan 25%+  |
+| Japan       | 10/15% | 10% jika kepemilikan 25%+  |
+| USA         | 10/15% | 10% jika kepemilikan 10%+  |
+| UK          | 10/15% | 10% jika kepemilikan 10%+  |
+| Australia   | 15%    | Standar                    |
+| Netherlands | 10/15% | 10% jika kepemilikan 25%+  |
+| Germany     | 10/15% | 10% jika kepemilikan 25%+  |
+| No Treaty   | 20%    | Tarif standar               |
 
 ### Negara Terpilih - Bunga
 
-| Negara     | Tarif | Catatan            |
-| ----------- | ---- | ---------------- |
-| Singapura   | 10%  | Dikurangi dari 20% |
-| Jepang      | 10%  | Dikurangi dari 20% |
-| USA         | 10%  | Dikurangi dari 20% |
-| Inggris     | 10%  | Dikurangi dari 20% |
-| Australia   | 10%  | Dikurangi dari 20% |
-| Belanda     | 10%  | Dikurangi dari 20% |
-| Jerman      | 10%  | Dikurangi dari 20% |
-| Tanpa Perjanjian | 20%  | Tarif default     |
+| Negara      | Tarif | Catatan             |
+| ----------- | ----- | ------------------- |
+| Singapore   | 10%   | Dikurangi dari 20%  |
+| Japan       | 10%   | Dikurangi dari 20%  |
+| USA         | 10%   | Dikurangi dari 20%  |
+| UK          | 10%   | Dikurangi dari 20%  |
+| Australia   | 10%   | Dikurangi dari 20%  |
+| Netherlands | 10%   | Dikurangi dari 20%  |
+| Germany     | 10%   | Dikurangi dari 20%  |
+| No Treaty   | 20%   | Tarif standar       |
 
 ### Negara Terpilih - Royalti
 
-| Negara     | Tarif   | Catatan            |
-| ----------- | ------ | ---------------- |
-| Singapura   | 15%    | Dikurangi dari 20% |
-| Jepang      | 10%    | Dikurangi dari 20% |
-| USA         | 10%    | Dikurangi dari 20% |
-| Inggris     | 15%    | Dikurangi dari 20% |
-| Australia   | 15%    | Dikurangi dari 20% |
-| Belanda     | 10%    | Dikurangi dari 20% |
-| Jerman      | 10/15% | Bervariasi sesuai jenis |
-| Tanpa Perjanjian | 20%    | Tarif default     |
+| Negara      | Tarif  | Catatan             |
+| ----------- | ------ | ------------------- |
+| Singapore   | 15%    | Dikurangi dari 20%  |
+| Japan       | 10%    | Dikurangi dari 20%  |
+| USA         | 10%    | Dikurangi dari 20%  |
+| UK          | 15%    | Dikurangi dari 20%  |
+| Australia   | 15%    | Dikurangi dari 20%  |
+| Netherlands | 10%    | Dikurangi dari 20%  |
+| Germany     | 10/15% | Bervariasi menurut jenis |
+| No Treaty   | 20%    | Tarif standar       |
 
 ---
 
-## Menerapkan Manfaat Perjanjian
+## Mengajukan Manfaat Perjanjian
 
-Untuk panduan langkah demi langkah mengenai klaim manfaat perjanjian, lihat [Perjanjian Pajak Ganda: Klaim Manfaat](/tax/double-tax-agreement-claiming-benefits).
+Untuk panduan langkah demi langkah mengenai pengajuan manfaat perjanjian, lihat [Perjanjian Penghindaran Pajak Berganda: Mengajukan Manfaat](/tax/double-tax-agreement-claiming-benefits).
 
-<InfoCard variant="warning" title="Sertifikat Diperlukan">
+<InfoCard variant="warning" title="Certificate Required">
 Untuk menerapkan tarif perjanjian, penerima asing harus menyediakan:
 
-**Formulir DGT-1** (Sertifikat Domisili)
+**Form DGT-1** (Surat Keterangan Domisili)
 
-- Diisi oleh non-tetap pajak
+- Diisi oleh non-residen
 - Disahkan oleh otoritas pajak mereka
-- Diberikan kepada pembayar Indonesia
+- Diserahkan kepada pembayar di Indonesia
 - Berlaku selama 12 bulan
 
-Tanpa DGT-1, tarif pemotongan standar 20% berlaku!
+Tanpa DGT-1, pemotongan standar 20% berlaku!
 
 </InfoCard>
 
-### Proses Manfaat Perjanjian
+### Proses untuk Manfaat Perjanjian
 
 <Checklist
-  title="Aplikasi Tarif Perjanjian"
-  description="Langkah-langkah untuk menerapkan tarif yang dikurangi"
+  title="Treaty Rate Application"
+  description="Steps to apply reduced rate"
   persistKey="treaty-checklist"
   items={[
     {
       id: "dgt1",
-      label: "Dapatkan Formulir DGT-1",
-      description: "Dari kantor pajak Indonesia atau secara online",
+      label: "Obtain Form DGT-1",
+      description: "From Indonesian tax office or online",
       required: true,
       category: "documentation",
     },
     {
       id: "complete",
-      label: "Isi formulir",
-      description: "Non-tetap mengisi detail",
+      label: "Complete form",
+      description: "Non-resident fills in details",
       required: true,
       category: "documentation",
     },
     {
       id: "certify",
-      label: "Sahkan oleh otoritas pajak negara asal",
-      description: "Kantor pajak negara asal menandatangani",
+      label: "Certify by home tax authority",
+      description: "Home country tax office stamps",
       required: true,
       category: "certification",
     },
     {
       id: "provide",
-      label: "Berikan kepada pembayar Indonesia",
-      description: "Sebelum pembayaran dilakukan",
+      label: "Provide to Indonesian payer",
+      description: "Before payment made",
       required: true,
       category: "process",
     },
     {
       id: "apply",
-      label: "Pembayar menerapkan tarif perjanjian",
-      description: "Memotong pajak dengan tarif yang dikurangi",
+      label: "Payer applies treaty rate",
+      description: "Withholds at reduced rate",
       required: true,
       category: "process",
     },
     {
       id: "report",
-      label: "Laporkan dalam SPT",
-      description: "Sertakan dalam PPh 26 bulanan",
+      label: "Report in tax return",
+      description: "Include in monthly PPh 26",
       required: true,
       category: "compliance",
     },
   ]}
   categories={[
-    { id: "documentation", label: "Dokumentasi", color: "blue" },
-    { id: "certification", label: "Sertifikasi", color: "green" },
-    { id: "process", label: "Proses", color: "amber" },
-    { id: "compliance", label: "Kepatuhan", color: "red" },
+    { id: "documentation", label: "Documentation", color: "blue" },
+    { id: "certification", label: "Certification", color: "green" },
+    { id: "process", label: "Process", color: "amber" },
+    { id: "compliance", label: "Compliance", color: "red" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Ketentuan Perjanjian Utama
+## Ketentuan Utama Perjanjian
 
-### Tempat Usaha Tetap
+### Bentuk Usaha Tetap
 
-Perjanjian pajak mendefinisikan kapan perusahaan asing menciptakan **Tempat Usaha Tetap (PE)** di Indonesia:
+Perjanjian pajak menentukan kapan perusahaan asing membentuk **Bentuk Usaha Tetap (BUT)** di Indonesia:
 
-| Menciptakan PE                  | Tidak Menciptakan PE               |
-| --------------------------- | ------------------------------- |
-| Kantor/cabang               | Kantor perwakilan (terbatas) |
-| Pabrik                     | Gudang (hanya penyimpanan)        |
-| Konstruksi 6+ bulan      | Proyek jangka pendek             |
-| Agen yang bergantung       | Agen independen               |
-| Penyediaan layanan 3+ bulan | Kunjungan konsultasi singkat         |
+| Membentuk BUT                | Tidak Membentuk BUT              |
+| ---------------------------- | -------------------------------- |
+| Kantor/cabang                | Kantor perwakilan (terbatas)     |
+| Pabrik                       | Gudang (hanya penyimpanan)       |
+| Konstruksi 6+ bulan          | Proyek jangka pendek             |
+| Agen dependen                | Agen independen                  |
+| Pemberian jasa 3+ bulan      | Kunjungan konsultasi singkat     |
 
-<InfoCard variant="warning" title="Konsekuensi PE">
+<InfoCard variant="warning" title="PE Consequences">
 
-Menciptakan PE berarti: - Indonesia dapat memajaki keuntungan bisnis - Pengisian pajak badan wajib - Kewajiban kepatuhan lokal - Persyaratan pendaftaran potensial
+  Membentuk BUT berarti: - Indonesia dapat mengenakan pajak atas laba usaha - Wajib
+  menyampaikan SPT pajak penghasilan badan - Memiliki kewajiban kepatuhan lokal - Potensi
+  persyaratan pendaftaran
 </InfoCard>
 
 ---
 
-### Pendapatan dari Pekerjaan
+### Penghasilan dari Pekerjaan
 
-Untuk individu yang bekerja di Indonesia:
+Bagi individu yang bekerja di Indonesia:
 
-| Skenario                       | Hak Pajak                   |
-| ------------------------------ | ------------------------------- |
-| Bekerja di Indonesia              | Indonesia memajaki                 |
-| Kunjungan singkat (&lt;183 hari)       | Mungkin bebas jika syarat terpenuhi |
-| Pemberi kerja di luar Indonesia     | Aturan perjanjian berlaku              |
-| Direktur perusahaan Indonesia      | Indonesia selalu memajaki          |
+| Skenario                       | Hak Pemajakan                   |
+| ------------------------------ | -------------------------------- |
+| Bekerja di Indonesia           | Indonesia mengenakan pajak       |
+| Kunjungan singkat (&lt;183 hari) | Dapat dikecualikan jika syarat terpenuhi |
+| Pemberi kerja di luar Indonesia | Aturan perjanjian berlaku      |
+| Direktur perusahaan Indonesia  | Indonesia selalu mengenakan pajak |
 
-### Pengecualian Tinggal Singkat
+### Pengecualian Masa Tinggal Singkat
 
-Umumnya bebas dari pajak Indonesia jika **semua kondisi terpenuhi**:
+Pada umumnya dikecualikan dari pajak Indonesia jika **semua syarat terpenuhi**:
 
-1. Hadir kurang dari 183 hari dalam periode 12 bulan
+1. Berada kurang dari 183 hari dalam periode 12 bulan
 2. Dibayar oleh pemberi kerja non-Indonesia
-3. Tidak ditanggung oleh PE Indonesia
+3. Tidak ditanggung oleh BUT di Indonesia
 
 ---
 
-## Metode Bantuan
+## Metode Keringanan
 
-### Bagaimana Pajak Ganda Dihindari
+### Cara Pajak Berganda Diringankan
 
 <ComparisonTable
-  title="Metode Bantuan"
-  description="Bagaimana perjanjian mencegah pajak ganda"
+  title="Relief Methods"
+  description="How treaties prevent double tax"
   items={[
     {
-      name: "Metode Kredit",
-      subtitle: "Paling umum",
+      name: "Credit Method",
+      subtitle: "Most common",
       values: {
-        Cara: "Pajak asing dikreditkan terhadap pajak domestik",
-        Hasil: "Bayar tarif yang lebih tinggi dari dua tarif",
-        "Digunakan Oleh": "Indonesia (untuk penduduk)",
+        How: "Foreign tax credited against home tax",
+        Result: "Pay higher of two rates",
+        "Used By": "Indonesia (for residents)",
       },
     },
     {
-      name: "Metode Pengecualian",
-      subtitle: "Pengecualian penuh",
+      name: "Exemption Method",
+      subtitle: "Full exemption",
       values: {
-        Cara: "Pendapatan dikecualikan di satu negara",
-        Hasil: "Dipajaki hanya sekali",
-        "Digunakan Oleh": "Beberapa negara",
+        How: "Income exempt in one country",
+        Result: "Taxed only once",
+        "Used By": "Some countries",
       },
     },
     {
-      name: "Metode Pengurangan",
-      subtitle: "Kurang menguntungkan",
+      name: "Deduction Method",
+      subtitle: "Less favorable",
       values: {
-        Cara: "Pajak asing sebagai biaya",
-        Hasil: "Bantuan parsial",
-        "Digunakan Oleh": "Jarang",
+        How: "Foreign tax as expense",
+        Result: "Partial relief",
+        "Used By": "Rarely",
       },
     },
   ]}
@@ -333,60 +342,66 @@ Umumnya bebas dari pajak Indonesia jika **semua kondisi terpenuhi**:
 
 ---
 
-## Untuk Penduduk Indonesia
+## Bagi Residen Indonesia
 
-Jika Anda adalah penduduk pajak Indonesia yang menerima pendapatan asing:
+Jika Anda adalah residen pajak Indonesia yang menerima penghasilan luar negeri:
 
-### Cara Mengklaim Kredit Pajak Asing
+### Cara Mengajukan Kredit Pajak Luar Negeri
 
-1. Bayar pajak asing di negara sumber
-2. Sertakan pendapatan dalam SPT Indonesia
-3. Klaim kredit untuk pajak asing yang dibayar
-4. Kredit terbatas pada pajak Indonesia atas pendapatan tersebut
-5. Berikan bukti pembayaran pajak asing
+1. Bayar pajak luar negeri di negara sumber
+2. Masukkan penghasilan dalam SPT Indonesia
+3. Ajukan kredit atas pajak luar negeri yang telah dibayar
+4. Kredit dibatasi sebesar pajak Indonesia atas penghasilan tersebut
+5. Sediakan bukti pembayaran pajak luar negeri
 
 ---
 
-## Negara Perjanjian
+## Negara Mitra Perjanjian
 
 Indonesia memiliki perjanjian pajak komprehensif dengan:
 
 ### Mitra Perjanjian Utama
 
-**Asia-Pasifik:** Australia, Tiongkok, Jepang, Korea Selatan, Singapura, Malaysia, Hong Kong, India, Selandia Baru, Thailand, Filipina, Vietnam
+**Asia-Pasifik:** Australia, China, Japan, South Korea, Singapore, Malaysia, Hong Kong, India, New Zealand, Thailand, Philippines, Vietnam
 
-**Eropa:** Inggris, Jerman, Belanda, Prancis, Italia, Spanyol, Belgia, Swiss, Austria, Swedia, Norwegia, Denmark, Polandia
+**Eropa:** UK, Germany, Netherlands, France, Italy, Spain, Belgium, Switzerland, Austria, Sweden, Norway, Denmark, Poland
 
-**Amerika:** USA, Kanada, Meksiko
+**Amerika:** USA, Canada, Mexico
 
-**Tengah Timur:** UAE, Arab Saudi, Kuwait, Qatar
+**Timur Tengah:** UAE, Saudi Arabia, Kuwait, Qatar
 
-**Afrika:** Afrika Selatan, Mesir, Maroko
+**Afrika:** South Africa, Egypt, Morocco
 
 ---
 
 ## Masalah Umum
 
-| Masalah             | Dampak            |
-| ----------------- | ----------------- |
-| Tidak ada DGT-1 yang disediakan | Tarif 20% berlaku  |
-| DGT-1 kadaluarsa     | Tarif 20% berlaku  |
-| Formulir salah    | Mungkin ditolak   |
-| Perdagangan perjanjian | Mungkin ditantang |
-| Tarif diterapkan salah  | Risiko audit        |
+| Masalah             | Dampak                       |
+| ------------------- | ---------------------------- |
+| DGT-1 tidak diberikan | Tarif 20% berlaku          |
+| DGT-1 kedaluwarsa   | Tarif 20% berlaku            |
+| Formulir tidak benar | Dapat ditolak               |
+| Treaty shopping     | Dapat dipersoalkan           |
+| Tarif salah diterapkan | Risiko pemeriksaan         |
 
 ---
+
+<InfoCard variant="tip" title="Claiming a treaty rate?">
+
+Memeriksa perjanjian mana yang berlaku atas suatu pembayaran dan menyimpan surat keterangan domisili sebagai arsip merupakan bagian dari pekerjaan pajak kami. [Lihat layanan pajak dan BPJS kami](/services/tax).
+
+</InfoCard>
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Perjanjian pajak ganda, perjanjian pajak Indonesia, DTA, pengurangan pajak pemotongan"
-  placeholder="Tanya tentang perjanjian pajak..."
+  context="Double taxation treaty, tax treaty Indonesia, DTA, withholding tax reduction"
+  placeholder="Ask about tax treaties..."
   suggestedQuestions={[
-    "Bagaimana cara mendapatkan formulir DGT-1?",
-    "Berapa tarif perjanjian dengan Singapura?",
-    "Bisakah saya mengklaim kredit pajak asing?",
-    "Apakah Indonesia memiliki perjanjian dengan negara saya?",
+    "How do I get a DGT-1 form?",
+    "What's the treaty rate with Singapore?",
+    "Can I claim foreign tax credit?",
+    "Does Indonesia have treaty with my country?",
   ]}
 />
 
@@ -395,5 +410,5 @@ Indonesia memiliki perjanjian pajak komprehensif dengan:
 ## Artikel Terkait
 
 - [Panduan Pajak Pemotongan](/insights/tax-legal/withholding-tax-guide)
-- [Panduan Pajak Penghasilan Pribadi](/taxes/pph-21-expat-guide)
+- [Panduan Pajak Penghasilan Orang Pribadi](/taxes/pph-21-expat-guide)
 - [Pajak Penghasilan Badan](/insights/tax-legal/corporate-income-tax)
