@@ -213,9 +213,12 @@ async def _send_with_brevo_fallback(
     contradicts the house rule that CRM mail goes out as
     ``from=zantara@balizero.com`` via Brevo. Every attempt is now audited to
     ``email_send_log`` the same way the other two services do it; a Brevo
-    failure pages the owner immediately via
-    :func:`notify_email_failure_critical` and is re-raised so the caller's
-    ``*_notified`` flag reflects reality.
+    failure is logged (the rag log carries only describe_error's fixed family
+    label), its ``email_send_log`` row reads failed, and it is re-raised so
+    the caller's ``*_notified`` flag reflects reality. It shows in the rag log
+    and in ``/api/admin/email-health``; nobody is paged, because
+    :func:`notify_email_failure_critical` returns at once since the Telegram
+    retirement of 2026-11-07.
     """
     row_id = await log_email_attempt(
         db_pool,

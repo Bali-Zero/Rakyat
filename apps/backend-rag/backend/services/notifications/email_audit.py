@@ -162,8 +162,9 @@ async def log_email_attempt(
         # C4 (PR #7385 gate follow-up): a DB exception's text is not
         # controlled input — a unique-constraint violation on `to_email`,
         # for instance, echoes the value straight back. Scrub before it
-        # reaches the log: describe_error logs a fixed family label (plus a plain-int HTTP
-        # status), never the exception's own text.
+        # reaches the log: describe_error returns a fixed family label, and the logger
+        # logs that; this exception is a database error, so no HTTP status is
+        # appended, and the exception's own text never reaches the log.
         logger.warning("email_audit: log_email_attempt failed: %s", describe_error(exc))
         return None
 
@@ -530,11 +531,13 @@ def notify_email_failure_critical(
     practice_id: int | None,
     error: str,
 ) -> None:
-    """Synchronous Telegram page for a critical-email failure.
+    """Nobody is paged: Telegram was retired on 2026-11-07, so this returns at once.
 
-    Uses urllib (not httpx) because callers are already deep in the send path
-    and shouldn't spawn an async client. Errors are swallowed — a failed
-    Telegram ping must not cascade into the caller's retry logic.
+    The failure shows in the caller's own log line in the rag log and in the
+    failed or escalated rows of /api/admin/email-health, not as a page. The body
+    below is the retired Telegram path, kept dormant behind telegram_is_retired():
+    it uses urllib (not httpx) because callers are already deep in the send path,
+    and swallows its errors so a failed ping could not cascade into a retry.
     """
     if telegram_is_retired():
         return

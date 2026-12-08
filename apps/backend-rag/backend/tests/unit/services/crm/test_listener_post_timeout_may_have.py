@@ -129,6 +129,36 @@ async def test_a_keyed_delivery_uncertain_answer_may_have_gone_out_and_reads_tol
 
 
 @pytest.mark.asyncio
+async def test_a_keyed_delivery_uncertain_answer_is_posted_exactly_once():
+    """One POST per keyed send: the router already tried its providers, so the listener never repeats.
+
+    A repeat with the same key would be answered uncertain again by the router's dedup; one without
+    the key could send a second email. Either way the send is one POST and the row reads may-have.
+    """
+    listener = mod.PracticeStatusListener("unused", MagicMock())
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx.Response(
+        200,
+        json={"success": False, "message": "PRIVATE BODY", "delivery_uncertain": True},
+        request=REQ,
+    )
+    with (
+        patch.object(mod, "log_email_attempt", AsyncMock(return_value=7)),
+        patch.object(mod, "record_email_result", AsyncMock()) as result,
+        patch.object(mod, "notify_email_failure_critical"),
+        patch.object(mod.httpx, "AsyncClient", return_value=client) as factory,
+        pytest.raises(mod.EmailNotDelivered),
+    ):
+        await listener._send_logged("payment_client", 1, 1, ADDR, "synthetic", "body")
+    assert client.post.await_count == 1  # no second POST, with or without the key
+    assert factory.call_count == 1  # no second client, so no second provider either
+    assert "idempotency_key" in client.post.await_args.kwargs["json"]
+    assert result.await_count == 1
+    assert result.await_args.kwargs["error_message"].startswith("stale_sending: may_have_gone_out:")
+
+
+@pytest.mark.asyncio
 async def test_a_keyed_success_false_without_delivery_uncertain_is_definite():
     _, written = await _send_answering(
         {"success": False, "message": "Email not accepted"}, "payment_client"
