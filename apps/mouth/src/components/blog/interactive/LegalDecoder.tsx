@@ -129,7 +129,9 @@ export function LegalDecoder({
     });
   };
 
-  const statusStyle = statusStyles[status];
+  // Article MDX is machine-translated; a translated key ("aktif") must not take
+  // the whole article body down, so an unknown status reads as active.
+  const statusStyle = statusStyles[status] ?? statusStyles.active;
 
   return (
     <div
@@ -201,7 +203,7 @@ export function LegalDecoder({
           const isExpanded = expandedSections.has(section.id);
           const isShowingOriginal = showOriginal.has(section.id);
           const severity = section.severity || "low";
-          const sevStyle = severityStyles[severity];
+          const sevStyle = severityStyles[severity] ?? severityStyles.low;
 
           return (
             <motion.div
