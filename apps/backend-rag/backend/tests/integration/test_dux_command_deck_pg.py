@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,18 +31,51 @@ def _addr(user: str, domain: str = "balizero.test") -> str:
     return user + "@" + domain
 
 
+_ALLOWED_TEST_DB_RE = re.compile(r"^(?:test|[A-Za-z0-9_]+_test(?:_gw\d+|_\d+)?)$")
+_ALLOWED_TEST_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
 def _pg_dsn() -> str:
     dsn = (os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL") or "").strip()
     if not dsn:
         if os.environ.get("CI") == "true":
             pytest.fail("Postgres DSN must be set in CI")
         pytest.skip("No Postgres DSN configured in local thin-client environment")
-    db_name = unquote(urlsplit(dsn).path).lstrip("/")
-    if not db_name or db_name in {"nuzantara_dev", "nuzantara_prod", "postgres"}:
+    parsed = urlsplit(dsn)
+    host = (parsed.hostname or "").strip().lower()
+    db_name = unquote(parsed.path).lstrip("/")
+    if (
+        parsed.scheme not in {"postgres", "postgresql"}
+        or host not in _ALLOWED_TEST_HOSTS
+        or not _ALLOWED_TEST_DB_RE.fullmatch(db_name)
+    ):
         raise RuntimeError(
-            f"Refusing to run Dux PG integration test against protected db {db_name!r}"
+            f"Refusing to run Dux PG integration test against non-isolated target host={host!r} db={db_name!r}"
         )
     return dsn
+
+
+def test_pg_dsn_allowlist_rejects_prod_and_remote_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    for unsafe_dsn in (
+        "postgresql://user:pass@localhost:5432/nuzantara_rag",
+        "postgresql://user:pass@localhost:5432/nuzantara_dev",
+        "postgresql://user:pass@localhost:5432/nuzantara_prod",
+        "postgresql://user:pass@localhost:5432/postgres",
+        "postgresql://user:pass@prod.internal:5432/nuzantara_test",
+        "http://localhost:5432/nuzantara_test",
+    ):
+        monkeypatch.setenv("DATABASE_URL", unsafe_dsn)
+        with pytest.raises(RuntimeError):
+            _pg_dsn()
+
+    for safe_dsn in (
+        "postgresql://test:test@localhost:5432/nuzantara_test",
+        "postgresql://test:test@localhost:5432/nuzantara_test_gw3",
+        "postgresql://nuzantara@127.0.0.1:5432/dux_m466_proof_test_1234",
+    ):
+        monkeypatch.setenv("DATABASE_URL", safe_dsn)
+        assert _pg_dsn() == safe_dsn
 
 
 async def _connect_pool_or_skip() -> asyncpg.Pool:
@@ -118,7 +152,7 @@ async def test_migration_466_idempotency_constraints_readonly_and_rollback_pg() 
                     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly') THEN
                         BEGIN
                             CREATE ROLE nuzantara_readonly NOLOGIN;
-                        EXCEPTION WHEN insufficient_privilege THEN
+                        EXCEPTION WHEN duplicate_object OR insufficient_privilege THEN
                             NULL;
                         END;
                     END IF;
@@ -171,10 +205,14 @@ async def test_migration_466_idempotency_constraints_readonly_and_rollback_pg() 
                     )
 
             # Rollback must drop both tables cleanly, and re-apply must restore tables + grants
-            await conn.execute(down_sql)
-            assert await conn.fetchval("SELECT to_regclass('public.dux_decision_cards')") is None
-            assert await conn.fetchval("SELECT to_regclass('public.dux_daily_briefs')") is None
-            await conn.execute(up_sql)
+            try:
+                await conn.execute(down_sql)
+                assert (
+                    await conn.fetchval("SELECT to_regclass('public.dux_decision_cards')") is None
+                )
+                assert await conn.fetchval("SELECT to_regclass('public.dux_daily_briefs')") is None
+            finally:
+                await conn.execute(up_sql)
             assert (
                 await conn.fetchval("SELECT to_regclass('public.dux_decision_cards')") is not None
             )
