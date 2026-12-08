@@ -16,8 +16,16 @@ import httpx
 import pytest
 
 from backend.services.misc.whatsapp_subscription_guardian import (
+    PHONE_HEALTH_FIELDS,
     WhatsAppSubscriptionGuardian,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_phone_id_from_the_environment(monkeypatch):
+    # The phone read is opt-in per test: a WHATSAPP_PHONE_NUMBER_ID in the
+    # runner's environment must not turn on real GETs in the other tests.
+    monkeypatch.delenv("WHATSAPP_PHONE_NUMBER_ID", raising=False)
 
 
 def _guardian(**kwargs) -> WhatsAppSubscriptionGuardian:
@@ -250,6 +258,217 @@ class TestCycleAlerts:
             if "misconfigured" in c.kwargs["title"]
         ]
         assert len(config_alerts) == 1
+
+
+PHONE_ID = "1100002000"
+
+
+def _phone_guardian(**kwargs):
+    g = _guardian(phone_number_id=PHONE_ID, **kwargs)
+    g._client = MagicMock(is_closed=False)
+    g._client.post = AsyncMock(return_value=_mock_response())
+    return g
+
+
+def _phone_body(status="CONNECTED", quality="GREEN"):
+    return {
+        "status": status,
+        "quality_rating": quality,
+        "code_verification_status": "VERIFIED",
+        "platform_type": "CLOUD_API",
+        "id": PHONE_ID,
+    }
+
+
+class TestPhoneHealth:
+    @pytest.mark.asyncio
+    async def test_connected_green_number_is_healthy_and_read_only(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(return_value=_mock_response(200, _phone_body()))
+
+        result = await g.check_phone_health()
+
+        assert result["ok"] is True
+        assert result["healthy"] is True
+        assert result["status"] == "CONNECTED"
+        call = g._client.get.await_args
+        assert call.args[0].endswith(f"/{PHONE_ID}")
+        assert call.kwargs["params"] == {"fields": PHONE_HEALTH_FIELDS}
+        assert call.kwargs["headers"] == {"Authorization": "Bearer test-token"}
+        g._client.post.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", ["DISCONNECTED", "FLAGGED", "RESTRICTED", "BANNED", "PENDING"])
+    async def test_a_number_that_is_not_connected_is_unhealthy(self, status):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(return_value=_mock_response(200, _phone_body(status=status)))
+
+        result = await g.check_phone_health()
+
+        assert (result["ok"], result["healthy"]) == (True, False)
+        assert f"status={status}" in result["detail"]
+
+    @pytest.mark.asyncio
+    async def test_connected_with_red_quality_is_unhealthy(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(return_value=_mock_response(200, _phone_body(quality="RED")))
+
+        result = await g.check_phone_health()
+
+        assert (result["ok"], result["healthy"]) == (True, False)
+        assert "quality_rating=RED" in result["detail"]
+
+    @pytest.mark.asyncio
+    async def test_yellow_quality_alone_stays_healthy(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(return_value=_mock_response(200, _phone_body(quality="YELLOW")))
+
+        result = await g.check_phone_health()
+
+        assert result["healthy"] is True
+
+    @pytest.mark.asyncio
+    async def test_graph_error_is_unreadable_not_unhealthy(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(
+            return_value=_mock_response(
+                400, {"error": {"code": 100, "type": "OAuthException", "message": "nonexisting field"}}
+            )
+        )
+
+        result = await g.check_phone_health()
+
+        assert (result["ok"], result["healthy"]) == (False, None)
+        assert "code=100" in result["detail"]
+
+    @pytest.mark.asyncio
+    async def test_status_not_returned_is_unknown(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(return_value=_mock_response(200, {"quality_rating": "GREEN"}))
+
+        result = await g.check_phone_health()
+
+        assert (result["ok"], result["healthy"], result["detail"]) == (True, None, "status not returned")
+
+    @pytest.mark.asyncio
+    async def test_network_flap_retries_once(self, monkeypatch):
+        monkeypatch.setattr(
+            "backend.services.misc.whatsapp_subscription_guardian.REARM_BACKOFF_SECONDS", 0.0
+        )
+        g = _phone_guardian()
+        g._client.get = AsyncMock(
+            side_effect=[httpx.ConnectError("boom"), _mock_response(200, _phone_body())]
+        )
+
+        result = await g.check_phone_health()
+
+        assert result["healthy"] is True
+        assert g._client.get.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_network_dead_is_unreadable(self, monkeypatch):
+        monkeypatch.setattr(
+            "backend.services.misc.whatsapp_subscription_guardian.REARM_BACKOFF_SECONDS", 0.0
+        )
+        g = _phone_guardian()
+        g._client.get = AsyncMock(side_effect=httpx.ConnectError("down"))
+
+        result = await g.check_phone_health()
+
+        assert (result["ok"], result["healthy"]) == (False, None)
+        assert result["detail"].startswith("network")
+
+    @pytest.mark.asyncio
+    async def test_unexpected_exception_never_escapes(self):
+        g = _phone_guardian()
+        g._client.get = AsyncMock(side_effect=RuntimeError("surprise"))
+
+        result = await g.check_phone_health()
+
+        assert result == {"ok": False, "healthy": None, "detail": "error: RuntimeError"}
+
+    @pytest.mark.asyncio
+    async def test_missing_phone_id_short_circuits_without_a_request(self):
+        g = _guardian()
+        g._client = MagicMock(is_closed=False)
+        g._client.get = AsyncMock()
+
+        result = await g.check_phone_health()
+
+        assert result == {"ok": False, "healthy": None, "detail": "config_missing"}
+        g._client.get.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_phone_id_comes_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "4400001000")
+
+        assert _guardian().phone_number_id == "4400001000"
+
+
+class TestPhoneHealthInTheCycle:
+    def _cycle_guardian(self, bodies):
+        alert_service = MagicMock()
+        alert_service.send_alert = AsyncMock()
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(
+            return_value={"last_inbound": datetime.now(tz=timezone.utc) - timedelta(hours=1)}
+        )
+        pool.execute = AsyncMock()
+        g = _phone_guardian(alert_service=alert_service, db_pool=pool)
+        g._client.get = AsyncMock(side_effect=[_mock_response(200, b) for b in bodies])
+        return g, alert_service, pool
+
+    @pytest.mark.asyncio
+    async def test_unhealthy_number_alerts_critical_once_then_latches(self):
+        g, alerts, _ = self._cycle_guardian([_phone_body("FLAGGED"), _phone_body("FLAGGED")])
+
+        await g.run_cycle()
+        await g.run_cycle()
+
+        phone_alerts = [
+            c for c in alerts.send_alert.await_args_list if "number unhealthy" in c.kwargs["title"]
+        ]
+        assert len(phone_alerts) == 1
+        assert phone_alerts[0].kwargs["level"].value == "critical"
+        assert "status=FLAGGED" in phone_alerts[0].kwargs["message"]
+
+    @pytest.mark.asyncio
+    async def test_healthy_reading_resets_the_latch(self):
+        g, alerts, _ = self._cycle_guardian(
+            [_phone_body("FLAGGED"), _phone_body(), _phone_body("FLAGGED")]
+        )
+
+        await g.run_cycle()
+        await g.run_cycle()
+        await g.run_cycle()
+
+        phone_alerts = [
+            c for c in alerts.send_alert.await_args_list if "number unhealthy" in c.kwargs["title"]
+        ]
+        assert len(phone_alerts) == 2
+
+    @pytest.mark.asyncio
+    async def test_healthy_number_sends_no_alert(self):
+        g, alerts, _ = self._cycle_guardian([_phone_body()])
+
+        await g.run_cycle()
+
+        alerts.send_alert.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_reading_is_persisted_for_the_pro_sentinel_without_the_token(self):
+        g, _, pool = self._cycle_guardian([_phone_body("RESTRICTED")])
+
+        await g.run_cycle()
+
+        import json as _json
+
+        _sql, payload = pool.execute.await_args.args
+        stored = _json.loads(payload)
+        assert stored["phone"]["ok"] is True
+        assert stored["phone"]["healthy"] is False
+        assert stored["phone"]["status"] == "RESTRICTED"
+        assert "test-token" not in payload
 
 
 class TestLiveLoopStarter:

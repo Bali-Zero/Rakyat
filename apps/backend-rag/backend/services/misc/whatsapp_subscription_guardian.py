@@ -17,6 +17,16 @@ Design constraints learned from that incident:
   ``inbound_webhooks`` against a threshold. It cannot distinguish a quiet
   business day from a broken webhook, so it only WARNS (the re-arm above is
   the actual cure) and de-duplicates its own alerts.
+- **Phone-number health** (2026-12-09): the bot number itself can stop
+  working while the subscription and Instagram stay fine (number disconnected,
+  flagged, restricted, banned, or its quality rating RED). The subscription is
+  unreadable, but the number is not: every cycle reads
+  ``GET /{WHATSAPP_PHONE_NUMBER_ID}?fields=status,quality_rating,...``
+  (read-only), alerts critical when the status is not CONNECTED or the quality
+  is RED, and persists the reading as ``phone`` in the cycle verdict, where
+  the Pro sentinel (scripts/wa_bot_throughput_sentinel.py in Backstage) turns
+  it into a board row. Before this, such a fault showed only as client silence,
+  which the sentinel calls dead after up to 720h.
 
 Runs inside the AutonomousScheduler (Redis leader lock across api/rag workers,
 6h interval, first run within ~1 minute of boot). Manual one-shot for prod
@@ -43,6 +53,14 @@ GRAPH_BASE = "https://graph.facebook.com/v21.0"
 REARM_ATTEMPTS = 3
 REARM_BACKOFF_SECONDS = 5.0
 DEFAULT_DEAFNESS_ALERT_HOURS = 72
+# Fields the system-user token reads on the bot number: quality_rating,
+# code_verification_status and platform_type were read live on 2026-06-03 and
+# 2026-08-23; status is the number's operating status (CONNECTED when it can
+# send and receive; otherwise e.g. DISCONNECTED, FLAGGED, RESTRICTED, BANNED).
+PHONE_HEALTH_FIELDS = "status,quality_rating,code_verification_status,platform_type"
+PHONE_HEALTHY_STATUS = "CONNECTED"
+PHONE_UNHEALTHY_QUALITY = "RED"
+PHONE_ATTEMPTS = 2
 # While deaf, re-alert at most once per this window (the 6h cycle would
 # otherwise spam one warning per tick for the whole quiet period).
 DEAFNESS_REALERT_HOURS = 24
@@ -64,11 +82,13 @@ class WhatsAppSubscriptionGuardian:
         waba_id: str | None = None,
         access_token: str | None = None,
         deafness_alert_hours: float | None = None,
+        phone_number_id: str | None = None,
     ) -> None:
         self.db_pool = db_pool
         self.alert_service = alert_service
         self.waba_id = waba_id or os.environ.get("WHATSAPP_BUSINESS_ACCOUNT_ID")
         self.access_token = access_token or os.environ.get("WHATSAPP_ACCESS_TOKEN")
+        self.phone_number_id = phone_number_id or os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
         self.deafness_alert_hours = (
             deafness_alert_hours
             if deafness_alert_hours is not None
@@ -76,6 +96,7 @@ class WhatsAppSubscriptionGuardian:
         )
         self._client: httpx.AsyncClient | None = None
         self._last_deafness_alert: datetime | None = None
+        self._last_phone_alert: datetime | None = None
         self._config_alert_sent = False
 
     def _get_client(self) -> httpx.AsyncClient:
@@ -153,6 +174,69 @@ class WhatsAppSubscriptionGuardian:
             "detail": f"last_inbound={last_inbound.isoformat()} age_hours={age.total_seconds() / 3600:.1f}",
         }
 
+    async def check_phone_health(self) -> dict[str, Any]:
+        """Read-only GET of the bot number's operating status and quality.
+
+        Returns ``{"ok", "healthy", "detail"}`` plus the fields read: ``ok``
+        says the read worked; ``healthy`` is None when it did not, or when Meta
+        returned no status. Never raises: the cycle must survive anything.
+        """
+        if not self.phone_number_id or not self.access_token:
+            return {"ok": False, "healthy": None, "detail": "config_missing"}
+        url = f"{GRAPH_BASE}/{self.phone_number_id}"
+        detail = "unknown"
+        for attempt in range(1, PHONE_ATTEMPTS + 1):
+            try:
+                resp = await self._get_client().get(
+                    url,
+                    params={"fields": PHONE_HEALTH_FIELDS},
+                    headers={"Authorization": f"Bearer {self.access_token}"},
+                )
+            except httpx.HTTPError as e:
+                detail = f"network: {type(e).__name__}: {e}"[:200]
+                if attempt < PHONE_ATTEMPTS:
+                    await asyncio.sleep(REARM_BACKOFF_SECONDS * attempt)
+                continue
+            except Exception as e:  # the receptor must never kill the cycle
+                return {"ok": False, "healthy": None, "detail": f"error: {type(e).__name__}"}
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            if resp.status_code != 200 or "error" in body:
+                err = body.get("error") if isinstance(body.get("error"), dict) else {}
+                return {
+                    "ok": False,
+                    "healthy": None,
+                    "detail": (
+                        f"http={resp.status_code} code={err.get('code')} "
+                        f"type={err.get('type')} msg={str(err.get('message', ''))[:120]}"
+                    ),
+                }
+            fields = {
+                key: body.get(key)
+                for key in ("status", "quality_rating", "code_verification_status", "platform_type")
+            }
+            status = str(fields["status"] or "").upper()
+            quality = str(fields["quality_rating"] or "").upper()
+            if not status:
+                return {"ok": True, "healthy": None, "detail": "status not returned", **fields}
+            healthy = status == PHONE_HEALTHY_STATUS and quality != PHONE_UNHEALTHY_QUALITY
+            return {
+                "ok": True,
+                "healthy": healthy,
+                "detail": f"status={status} quality_rating={quality or 'none'}",
+                **fields,
+            }
+        return {"ok": False, "healthy": None, "detail": detail}
+
+    def _should_alert_phone(self, now: datetime) -> bool:
+        if self._last_phone_alert is None:
+            return True
+        return now - self._last_phone_alert > timedelta(hours=DEAFNESS_REALERT_HOURS)
+
     def _should_alert_deafness(self, now: datetime) -> bool:
         if self._last_deafness_alert is None:
             return True
@@ -214,7 +298,27 @@ class WhatsAppSubscriptionGuardian:
         else:
             self._last_deafness_alert = None
 
-        result = {"rearm": rearm, "deafness": deafness, "ran_at": now.isoformat()}
+        phone = await self.check_phone_health()
+        if phone["healthy"] is False:
+            if self._should_alert_phone(now):
+                self._last_phone_alert = now
+                await self._alert(
+                    "WhatsApp bot number unhealthy",
+                    f"Graph reports {phone['detail']} for the bot number "
+                    f"(code_verification_status={phone.get('code_verification_status')}). "
+                    "Customers may not reach the bot while Instagram still flows; "
+                    "check the number in WhatsApp Manager.",
+                    "critical",
+                )
+        elif phone["healthy"] is True:
+            self._last_phone_alert = None
+
+        result = {
+            "rearm": rearm,
+            "deafness": deafness,
+            "phone": phone,
+            "ran_at": now.isoformat(),
+        }
         logger.info("[wa-sub-guardian] cycle done: %s", json.dumps(result))
         await self._persist_state(result)
         return result
