@@ -9,6 +9,7 @@ import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncpg
 import pytest
 
 from backend.services.crm import automation
@@ -62,7 +63,12 @@ async def test_a_read_that_never_returns_ends_at_the_budget_and_the_next_change_
         await asyncio.wait_for(listener._handle_notification(_payment(41)), 2)
         listener._send_logged.assert_not_awaited()
         errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-        assert any("practice=41" in m and "checked by hand" in m for m in errors)
+        assert any(
+            "practice=41" in m
+            and "the 0.05s budget of the change ran out" in m
+            and "checked by hand" in m
+            for m in errors
+        )
         # the same practice's next change takes its turn and is handled
         _case(listener)
         await asyncio.wait_for(listener._handle_notification(_payment(41)), 2)
@@ -328,3 +334,263 @@ async def test_what_the_automation_does_for_a_start_waits_for_a_connection_at_mo
     )
     assert answer["success"] is False  # the activity log could not be written: said, not waited for
     assert pool.timeouts == [mod._AUDIT_WAIT_S]
+
+
+# ── what #1761's last signer left: a read that fails, the wording, the case, the pool, the checks ──
+
+
+def _yielding_case(listener):
+    """The practice and the client, read as a real read is: it yields to the loop."""
+    svc = listener._process_svc
+    calls = []
+
+    async def practice(_id):
+        calls.append("practice")
+        await asyncio.sleep(0.001)
+        return {"client_id": 3, "practice_type_name": "C1", "assigned_to": "t@example.invalid"}
+
+    async def client(_id):
+        await asyncio.sleep(0.001)
+        return {"full_name": "CLIENT", "email": ADDR}
+
+    svc._fetch_practice_data = practice
+    svc._fetch_client_data = client
+    return calls
+
+
+def _paid_and(status):
+    return json.dumps(
+        {
+            "practice_id": 61,
+            "old_status": "on_process",
+            "new_status": status,
+            "old_payment": "unpaid",
+            "new_payment": "paid",
+        }
+    )
+
+
+async def _run_with_slow_payment_sends(listener, payload, caplog):
+    done = []
+
+    async def slow_send(*_a, **_k):
+        await asyncio.sleep(
+            0.08
+        )  # longer than the budget: the milestone must read nothing after it
+        done.append(1)
+
+    listener._send_via_internal_api = slow_send
+    with (
+        patch.object(mod, "_READ_BUDGET_S", 0.05),
+        patch.object(mod, "log_email_attempt", AsyncMock(return_value=7)),
+        patch.object(mod, "record_email_result", AsyncMock()),
+        caplog.at_level(logging.ERROR),
+    ):
+        await asyncio.wait_for(listener._handle_notification(payload), 5)
+    return done
+
+
+@pytest.mark.asyncio
+async def test_a_paid_and_completed_change_reads_the_wording_before_its_slow_payment_sends(caplog):
+    listener = _listener()
+    _yielding_case(listener)
+    wording_reads = []
+
+    async def wording(_id):
+        wording_reads.append(1)
+        await asyncio.sleep(0.001)
+        return mod.NEUTRAL
+
+    listener._completion_wording = wording
+    done = await _run_with_slow_payment_sends(listener, _paid_and("completed"), caplog)
+    assert len(done) == 3  # payment client, payment team, completion
+    assert wording_reads == [1]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["approved", "completed"])
+async def test_a_paid_change_with_a_milestone_does_not_read_the_case_again(status, caplog):
+    listener = _listener()
+    case_reads = _yielding_case(listener)
+
+    async def wording(_id):
+        await asyncio.sleep(0.001)
+        return mod.NEUTRAL
+
+    listener._completion_wording = wording
+    done = await _run_with_slow_payment_sends(listener, _paid_and(status), caplog)
+    assert len(done) == 3
+    assert case_reads == ["practice"]  # one read of the case, for both handlers
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.asyncio
+async def test_the_service_pool_recovers_after_one_wait_that_timed_out():
+    pool = _SeqPool({0})
+    listener = mod.PracticeStatusListener("unused", pool)
+    paid = ({"payment_status": "paid"}, {"id": 1, "email": ADDR, "full_name": "C"})
+    first = await asyncio.wait_for(
+        listener._process_svc.trigger_on_process_start(5, "t", prefetched=paid), 2
+    )
+    assert first["success"] is False
+    second = await asyncio.wait_for(
+        listener._process_svc.trigger_on_process_start(5, "t", prefetched=paid), 2
+    )
+    assert pool.timeouts == [mod._AUDIT_WAIT_S, mod._AUDIT_WAIT_S]  # the second one asked again
+    assert second.get("success") is not False
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_never_returns_for_a_payment_withholds_at_the_budget(caplog):
+    listener = _listener()
+    _yielding_case(listener)
+    hang = asyncio.Event()
+
+    async def never(*_a):
+        await hang.wait()
+
+    listener._send_logged = AsyncMock()
+    with (
+        patch.object(mod, "_READ_BUDGET_S", 0.05),
+        patch.object(mod, "recorded_without_notifications", never),
+        caplog.at_level(logging.ERROR),
+    ):
+        await asyncio.wait_for(listener._handle_notification(_payment(62)), 2)
+    listener._send_logged.assert_not_awaited()
+    assert any(
+        "practice=62" in r.getMessage() and "withheld" in r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_link_check_that_never_returns_ends_at_the_budget_and_sends_nothing(caplog):
+    listener = _listener()
+    _yielding_case(listener)
+    hang = asyncio.Event()
+
+    async def never(*_a):
+        await hang.wait()
+
+    async def start(_id):
+        await asyncio.sleep(0.001)
+        return {"payment_status": "paid"}, {"email": ADDR}
+
+    listener._fetch_start = start
+    listener._process_svc.trigger_on_process_start = AsyncMock()
+    listener._send_logged = AsyncMock()
+    change = json.dumps(
+        {
+            "practice_id": 63,
+            "old_status": "sending_invoice",
+            "new_status": "on_process",
+            "old_payment": "paid",
+            "new_payment": "paid",
+            "ts": "1.5",
+        }
+    )
+    with (
+        patch.object(mod, "_READ_BUDGET_S", 0.05),
+        patch.object(mod, "linked_with_emails", never),
+        caplog.at_level(logging.ERROR),
+    ):
+        await asyncio.wait_for(listener._handle_notification(change), 2)
+    listener._send_logged.assert_not_awaited()
+    listener._process_svc.trigger_on_process_start.assert_not_awaited()
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert any("practice=63" in m and "withheld" in m for m in errors)
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_fails_is_told_at_once_sends_nothing_and_the_next_change_goes_on(caplog):
+    listener = _listener()
+    svc = listener._process_svc
+    svc._fetch_practice_data = AsyncMock(side_effect=asyncpg.PostgresError("boom"))
+    listener._send_logged = AsyncMock()
+    with (
+        caplog.at_level(logging.ERROR),
+    ):
+        await asyncio.wait_for(listener._handle_notification(_payment(64)), 2)  # returns, no raise
+        errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert any(
+            "practice=64" in m and "a read failed" in m and "checked by hand" in m for m in errors
+        )
+        listener._send_logged.assert_not_awaited()
+        _case(listener)
+        await asyncio.wait_for(listener._handle_notification(_payment(64)), 2)
+    assert listener._send_logged.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_read_is_never_swallowed():
+    listener = _listener()
+
+    async def cancelled():
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await listener._read(65, cancelled())
+
+
+@pytest.mark.asyncio
+async def test_the_budget_error_is_true_for_a_single_connection_wait_that_gave_up(caplog):
+    listener = _listener()
+    listener._db_pool = pool = _SeqPool({0})
+    with caplog.at_level(logging.ERROR), pytest.raises(mod._ReadsStalled):
+        await listener._read(66, listener._fetch_start(66))  # goes through the 10 s wrapper
+    assert pool.timeouts == [mod._AUDIT_WAIT_S]
+    message = next(r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
+    assert "its reads did not finish" in message
+    assert f"one wait of {mod._AUDIT_WAIT_S}s for a pool connection" in message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("make_failure", "expected"),
+    [
+        (asyncpg.InsufficientPrivilegeError, "InsufficientPrivilegeError sqlstate=42501"),
+        (ValueError, "ValueError)"),
+        (asyncpg.DataError, "DataError sqlstate=22000"),
+    ],
+)
+async def test_a_failed_read_logs_its_class_and_sqlstate_and_no_text_of_the_error(
+    make_failure, expected, caplog
+):
+    listener = _listener()
+    invented_name, invented_doc = "Zorblax Quimby", "Q9876543Z"
+    text = f"Key (full_name)=({invented_name}) passport {invented_doc}"
+    failure = make_failure(text)
+    failure.detail = f"Failing row contains ({invented_name}, {invented_doc})"
+    listener._process_svc._fetch_practice_data = AsyncMock(side_effect=failure)
+    listener._send_logged = AsyncMock()
+    with caplog.at_level(logging.ERROR):
+        await listener._handle_notification(_payment(67))
+    records = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert records
+    rendered = "|".join(logging.Formatter("%(message)s").format(r) for r in records)
+    assert "practice=67" in rendered and expected in rendered
+    assert invented_name not in rendered and invented_doc not in rendered
+    assert not any(r.exc_info or r.exc_text or r.stack_info for r in records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [_combined(68), _paid_and("approved")])
+async def test_a_failed_read_of_a_combined_change_runs_neither_sender_nor_the_start(
+    payload, caplog
+):
+    listener = _listener()
+    listener._process_svc._fetch_practice_data = AsyncMock(side_effect=asyncpg.PostgresError("x"))
+
+    async def start(_id):
+        return {"payment_status": "paid"}, {"email": ADDR}
+
+    listener._fetch_start = start
+    listener._process_svc.trigger_on_process_start = AsyncMock()
+    listener._send_logged = AsyncMock()
+    with caplog.at_level(logging.ERROR):
+        await listener._handle_notification(payload)
+    listener._send_logged.assert_not_awaited()
+    listener._process_svc.trigger_on_process_start.assert_not_awaited()
+    assert any("a read failed" in r.getMessage() for r in caplog.records)
