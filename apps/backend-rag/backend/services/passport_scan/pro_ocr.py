@@ -154,23 +154,25 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _qwen_has_minimum(fields: dict[str, Any]) -> bool:
-    """A passport number plus one identity field, read through the normalizers Fly applies."""
+def _qwen_passport_number(fields: dict[str, Any]) -> str | None:
+    """The cleaned passport number when the answer carries the passport minimum, else None.
+
+    Minimum: a number plus one identity field, read through the normalizers Fly applies.
+    """
     raw = fields.get("passport_number")
     if isinstance(raw, int) and not isinstance(raw, bool):
         raw = str(raw)
     if not isinstance(raw, str):
-        return False
+        return None
     number = re.sub(r"[\s<]", "", raw).upper()
     if not _PASSPORT_NUMBER.fullmatch(number) or number == _PROMPT_EXAMPLE_NUMBER:
-        return False
-    return any(
-        (
-            title_case_name(_text(fields.get("full_name"))),
-            normalize_date(_text(fields.get("date_of_birth"))),
-            normalize_nationality(_text(fields.get("nationality"))),
-        )
+        return None
+    identity = (
+        title_case_name(_text(fields.get("full_name"))),
+        normalize_date(_text(fields.get("date_of_birth"))),
+        normalize_nationality(_text(fields.get("nationality"))),
     )
+    return number if any(identity) else None
 
 
 async def _qwen(img: bytes) -> dict[str, Any] | None:
@@ -201,10 +203,11 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
     except Exception as exc:
         logger.warning("passport_ocr qwen unparseable: %s", type(exc).__name__)
         return None
-    if not isinstance(parsed, dict) or not _qwen_has_minimum(parsed):
+    number = _qwen_passport_number(parsed) if isinstance(parsed, dict) else None
+    if number is None:
         logger.info("passport_ocr qwen answer below the passport minimum")
         return None
-    return parsed
+    return {**parsed, "passport_number": number}
 
 
 async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], str] | None:
