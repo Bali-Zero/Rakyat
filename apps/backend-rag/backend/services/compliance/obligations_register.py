@@ -90,6 +90,7 @@ _COMPANY_TYPE_MAP = {
     "CV": "CV",
     "KP3A": "KP3A",
     "KPPA": "KPPA",
+    "PMA": "PT_PMA",
 }
 
 
@@ -393,6 +394,26 @@ def due_dates(
     return sorted(out, key=lambda kd: (kd[1], kd[0]))
 
 
+_PERIOD_KEY_YEAR_RE = re.compile(r"^(?:FY)?(\d{4})(?:-\d{2}|-Q[1-4])?$")
+
+
+def due_date_for(rule: ObligationRule, period_key: str, fiscal_year_end: str = "12-31") -> date:
+    """The due date of one period of a scheduled rule, rolled as the rule says: the date `due_dates`
+    gives for the same key. ValueError for a rule that is not scheduled, a malformed key, a key the
+    rule does not emit (a month for an annual rule) or an invalid fiscal_year_end."""
+    if rule.due.frequency not in SCHEDULED:
+        raise ValueError(f"rule {rule.id!r} is not scheduled")
+    match = _PERIOD_KEY_YEAR_RE.match(period_key) if isinstance(period_key, str) else None
+    if match is None:
+        raise ValueError(f"malformed period key {period_key!r}")
+    profile = ClientProfile(company_type="OTHER", fiscal_year_end=fiscal_year_end)
+    year = int(match.group(1))
+    for key, due in _periods(rule, profile, range(year, year + 1)):
+        if key == period_key:
+            return next_business_day(due) if rule.due.roll == "next_business_day" else due
+    raise ValueError(f"rule {rule.id!r} has no period {period_key!r}")
+
+
 def _with_note(reason: str | None, note: str) -> str:
     """Append a note to a rule's own needs_review_reason, keeping both."""
     return f"{reason}; {note}" if reason else note
@@ -601,6 +622,7 @@ __all__ = [
     "ProfileInputs",
     "ProposedObligation",
     "applies",
+    "due_date_for",
     "due_dates",
     "load_catalog",
     "profile_from_rows",
