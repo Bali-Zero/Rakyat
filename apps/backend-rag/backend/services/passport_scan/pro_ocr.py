@@ -104,6 +104,8 @@ def _is_decodable_image(data: bytes) -> bool:
 
 _PDF_CHILD = Path(__file__).with_name("pdf_render_child.py")
 _MAX_PNG_BYTES = 50_000_000
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_CHILD_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "TMPDIR")  # no token, no OLLAMA_URL
 _render_slots = asyncio.Semaphore(2)
 
 
@@ -118,6 +120,7 @@ async def _pdf_first_page_png(data: bytes) -> bytes | None:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            env={k: os.environ[k] for k in _CHILD_ENV_KEYS if k in os.environ},
         )
         try:
             out, _ = await asyncio.wait_for(proc.communicate(data), timeout=timeout)
@@ -129,7 +132,7 @@ async def _pdf_first_page_png(data: bytes) -> bytes | None:
                 logger.warning("passport_ocr pdf render timed out")
                 return None
             raise
-    if proc.returncode != 0 or not out or len(out) > _MAX_PNG_BYTES:
+    if proc.returncode != 0 or len(out) > _MAX_PNG_BYTES or not out.startswith(_PNG_MAGIC):
         return None
     return out
 

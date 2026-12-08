@@ -197,6 +197,52 @@ async def test_pdf_child_timeout_kills_child(monkeypatch, tmp_path):
     assert procs[0].returncode is not None
 
 
+async def test_pdf_corrupt_jpeg_xobject_yields_png_or_none():
+    import fitz
+
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R"
+        b" /Resources << /XObject << /Im0 4 0 R >> >> >>",
+        b"<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB"
+        b" /BitsPerComponent 8 /Filter /DCTDecode /Length 20 >>\nstream\n"
+        b"\xff\xd8\xff garbage garbage!\nendstream",
+        b"<< /Length 36 >>\nstream\nq 100 0 0 100 0 0 cm /Im0 Do Q !!bad\nendstream",
+    ]
+    pdf = b"%PDF-1.4\n"
+    for i, body in enumerate(objs, 1):
+        pdf += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    pdf += b"trailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n"
+    out = await pro_ocr._pdf_first_page_png(pdf)
+    if out is not None:
+        assert out.startswith(b"\x89PNG\r\n\x1a\n")
+        assert fitz.Pixmap(out).width > 0
+
+
+async def test_pdf_child_stdout_noise_is_none(monkeypatch, tmp_path):
+    child = tmp_path / "child.py"
+    child.write_text("print('hello')\n")
+    monkeypatch.setattr(pro_ocr, "_PDF_CHILD", child)
+    assert await pro_ocr._pdf_first_page_png(b"%PDF-1.4") is None
+
+
+async def test_pdf_child_env_is_minimal(monkeypatch, tmp_path):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "dummy-token")
+    monkeypatch.setenv("OLLAMA_URL", "http://dummy")
+    seen = {}
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*a, **k):
+        seen.update(k["env"])
+        return await real(*a, **k)
+
+    monkeypatch.setattr(pro_ocr.asyncio, "create_subprocess_exec", spy)
+    await pro_ocr._pdf_first_page_png(b"%PDF-1.4")
+    assert "PASSPORT_OCR_TOKEN" not in seen and "OLLAMA_URL" not in seen
+    assert set(seen) <= {"PATH", "LANG", "LC_ALL", "TMPDIR"}
+
+
 def _inline_image_pdf() -> bytes:
     import zlib
 
@@ -221,7 +267,7 @@ def _inline_image_pdf() -> bytes:
 async def test_pdf_inline_image_bomb_times_out_without_freezing_loop(monkeypatch):
     import time
 
-    monkeypatch.setenv("PASSPORT_OCR_PDF_TIMEOUT", "2")
+    monkeypatch.setenv("PASSPORT_OCR_PDF_TIMEOUT", "0.25")
     gaps = []
     stop = False
 
@@ -243,7 +289,7 @@ async def test_pdf_inline_image_bomb_times_out_without_freezing_loop(monkeypatch
         f"TIMING inline-image test: {elapsed:.2f}s max_gap={max(gaps):.3f}s result={result is None}"
     )
     assert result is None
-    assert elapsed <= 4  # timeout 2 s + slack for a loaded host
+    assert elapsed <= 2
     assert max(gaps) < 0.5
 
 
