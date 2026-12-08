@@ -233,7 +233,7 @@ Violation : Le contrat devient automatiquement un PKWTT (permanent).
       breakdown: [
         { label: "Salaire mensuel", amount: monthly },
         { label: "Taux horaire (1/173)", amount: Math.round(hourlyRate) },
-        { label: "Heures supplémentaires", amount: hours },
+        { label: "Heures supplémentaires", amount: hours, format: "number" },
         { label: "Rémunération des heures supplémentaires", amount: Math.round(overtime) }
       ],
       currency: "IDR",

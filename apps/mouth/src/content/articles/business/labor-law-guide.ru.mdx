@@ -241,7 +241,7 @@ import {
       breakdown: [
         { label: "Месячная зарплата", amount: monthly },
         { label: "Почасовая ставка (1/173)", amount: Math.round(hourlyRate) },
-        { label: "Сверхурочные часы", amount: hours },
+        { label: "Сверхурочные часы", amount: hours, format: "number" },
         { label: "Оплата сверхурочных", amount: Math.round(overtime) }
       ],
       currency: "IDR",
