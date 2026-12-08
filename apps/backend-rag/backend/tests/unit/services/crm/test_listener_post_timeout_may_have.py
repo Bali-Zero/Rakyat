@@ -1,0 +1,116 @@
+"""A send POST that failed after its request left may have gone out: the audit row says so.
+
+httpx gives up at 30 s while the router's provider chain can take longer. A ReadTimeout stored as a
+definite 'failed' made a payment_client email that may have gone out read "not told", and a later
+Yes link sent it again. Synthetic data only; no network, no database (PG side: the link_asks_emails
+integration file).
+"""
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
+
+from backend.services.crm import practice_status_listener as mod
+
+ADDR = "gate.synthetic@example.invalid"
+REQ = httpx.Request("POST", "https://mail.invalid/send")
+
+
+async def _send_failing_with(exc: BaseException, kind: str = "payment_client"):
+    listener = mod.PracticeStatusListener("unused", MagicMock())
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.side_effect = exc
+    with (
+        patch.object(mod, "log_email_attempt", AsyncMock(return_value=7)),
+        patch.object(mod, "record_email_result", AsyncMock()) as result,
+        patch.object(mod, "notify_email_failure_critical") as page,
+        patch.object(mod.httpx, "AsyncClient", return_value=client),
+        pytest.raises(type(exc)),
+    ):
+        await listener._send_logged(kind, 1, 1, ADDR, "synthetic", "body")
+    return result.await_args.kwargs, page
+
+
+def _status_error(code: int) -> httpx.HTTPStatusError:
+    return httpx.HTTPStatusError(
+        "boom", request=REQ, response=httpx.Response(code, request=REQ, text="PRIVATE BODY")
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [500, 502, 503, 504])
+async def test_a_5xx_answer_may_have_gone_out_and_stores_no_body(code):
+    written, _ = await _send_failing_with(_status_error(code))
+    assert written["error_message"] == (
+        f"stale_sending: may_have_gone_out: HTTPStatusError status={code}"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        httpx.ReadTimeout("", request=REQ),
+        httpx.WriteTimeout("", request=REQ),
+        httpx.ReadError("", request=REQ),
+        httpx.RemoteProtocolError("Server disconnected without sending a response.", request=REQ),
+        httpx.WriteError("", request=REQ),
+        httpx.DecodingError("", request=REQ),
+    ],
+)
+async def test_a_post_that_failed_after_the_request_left_is_recorded_as_may_have_gone_out(exc):
+    written, page = await _send_failing_with(exc)
+    assert written["status"] == "failed"
+    assert written["error_message"] == f"stale_sending: may_have_gone_out: {type(exc).__name__}"
+    page.assert_called_once()  # the owner checks by hand
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        httpx.ConnectError("", request=REQ),
+        httpx.ConnectTimeout("", request=REQ),
+        httpx.PoolTimeout("", request=REQ),
+        _status_error(400),
+        _status_error(401),
+        _status_error(422),
+        mod.EmailNotDelivered("200 with success=false"),
+    ],
+)
+async def test_a_definite_failure_stays_a_plain_failed_row(exc):
+    written, _ = await _send_failing_with(exc)
+    assert written["status"] == "failed"
+    assert not written["error_message"].startswith("stale_sending:")
+
+
+@pytest.mark.asyncio
+async def test_a_may_have_payment_client_row_gets_no_retry_after():
+    """The real record_email_result: a payment_client row gets no retry_after, so no retry."""
+    from backend.services.notifications import email_audit
+
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_client"}
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    await email_audit.record_email_result(
+        pool, 7, status="failed", error_message="stale_sending: may_have_gone_out: ReadTimeout"
+    )
+    assert conn.execute.await_args.args[5] is None  # retry_after
+
+
+@pytest.mark.asyncio
+async def test_a_may_have_payment_team_row_keeps_the_prefix_and_gets_a_retry_after():
+    """The team email is retry-safe: told at once by the prefix, retried later by the monitor."""
+    from backend.services.notifications import email_audit
+
+    written, _ = await _send_failing_with(httpx.ReadTimeout("", request=REQ), "payment_team")
+    assert written["error_message"].startswith("stale_sending: may_have_gone_out:")
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_team"}
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    await email_audit.record_email_result(pool, 7, **written)
+    assert conn.execute.await_args.args[5] is not None  # retry_after

@@ -417,3 +417,64 @@ async def test_a_chain_of_failed_retries_keeps_a_stale_origin_told_for_the_liste
         stamp = json.loads(payload, parse_float=str)["ts"]
         await _run_chain(db, pid, stale=stale)
         assert await linked_with_emails(db.pool, pid, stamp) is (not told)
+
+
+def _failing_post(exc):
+    from unittest.mock import AsyncMock, patch
+
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.side_effect = exc
+    return patch(
+        "backend.services.crm.practice_status_listener.httpx.AsyncClient", return_value=client
+    )
+
+
+async def _send_payment_client_failing(db: _Db, pid: int, exc: Exception) -> None:
+    from unittest.mock import patch
+
+    from backend.services.crm.practice_status_listener import PracticeStatusListener
+
+    listener = PracticeStatusListener("unused", db.pool)
+    with (
+        _failing_post(exc),
+        patch("backend.services.crm.practice_status_listener.notify_email_failure_critical"),
+        pytest.raises(type(exc)),
+    ):
+        await listener._send_logged(
+            "payment_client", pid, None, "someone@example.test", "synthetic", "body"
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["read_timeout", "connect_error"])
+async def test_a_post_timeout_may_have_gone_out_but_a_connect_error_did_not(kind) -> None:
+    """The listener's real send writes the audit row: a ReadTimeout (the router may have taken the
+    request) reads told for the inbox and for the listener, so a later Yes link sends nothing; a
+    ConnectError (nothing left) stays not told. The stale monitor has no 'sending' row to flip."""
+    import httpx
+
+    from backend.services.notifications import email_health_monitor as health
+
+    req = httpx.Request("POST", "https://mail.invalid/send")
+    exc = (
+        httpx.ReadTimeout("", request=req)
+        if kind == "read_timeout"
+        else httpx.ConnectError("", request=req)
+    )
+    told = kind == "read_timeout"
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _send_payment_client_failing(db, pid, exc)
+        row = await db.conn.fetchrow(
+            "SELECT status, error_message, retry_after FROM email_send_log WHERE practice_id = $1",
+            pid,
+        )
+        assert row["status"] == "failed" and row["retry_after"] is None
+        assert row["error_message"].startswith("stale_sending:") is told
+        assert await _asks(db, pid, iid, txid) is (not told)
+        await _link(db, pid, iid, txid, send_emails=True)  # a later Yes link
+        payload = await asyncio.wait_for(db.notes.get(), timeout=10)
+        stamp = json.loads(payload, parse_float=str)["ts"]
+        assert await linked_with_emails(db.pool, pid, stamp) is (not told)
+        assert await health.EmailHealthMonitor(db.pool).check_stale_sendings() == {"unstuck": 0}
