@@ -54,6 +54,29 @@ const ARTICLES: [file: string, topic: string][] = [
     "business_regulations/virtual-offices-for-pt-pma-what-indonesias-address-rules-actually-require.mdx",
     "virtual office",
   ],
+  // Five LKPM, KBLI 2025, GR 28/2025 and investment-list guides (8 Dec 2026).
+  // Their topic word is one the card itself does not contain. No twin is
+  // pinned by a test. Editorial content only, not the KBLI data model.
+  [
+    "business_regulations/indonesia-extends-lkpm-quarterly-deadline-to-day-15-under-new-bkpm-rules.mdx",
+    "BKPM",
+  ],
+  [
+    "business_regulations/lkpm-q3-2026-foreign-investors-have-until-october-15-to-file.mdx",
+    "LKPM",
+  ],
+  [
+    "business_regulations/indonesias-kbli-2025-overhaul-what-the-june-2026-deadline-means-for-foreign-businesses.mdx",
+    "KBLI",
+  ],
+  [
+    "business_regulations/gr-282025-rewrites-indonesias-business-licensing-what-foreign-investors-must-know.mdx",
+    "risk-based",
+  ],
+  [
+    "business_regulations/positive-investment-list-in-indonesia-pt-pma-guide-bali-visa.mdx",
+    "Positive Investment List",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
