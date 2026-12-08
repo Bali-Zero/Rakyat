@@ -464,8 +464,11 @@ async def get_file(
     """
     Get metadata for a specific file.
 
-    An item of a Shared Drive is answered only to a caller whose folder rules
-    allow a folder it sits in (403 otherwise).
+    An item of a Shared Drive is answered only to a caller for whom
+    require_shared_drive_folder_access passes: every folder on the chain below
+    the Shared Drive root must pass the listing's folder_matches_allowed,
+    top-down (exempt: admin role, wildcard rule, Board). That docstring is the
+    single source of the contract; 403 otherwise.
     """
     user_email = current_user.get("email", "")
     shared_drive = await require_shared_drive_folder_access(drive, current_user, pool, file_id)
@@ -625,7 +628,10 @@ async def copy_file(
     pool: Annotated[Any, Depends(get_database_pool)],
 ) -> OperationResponse:
     """
-    Copy a file. A source on a Shared Drive needs a folder the caller's rules allow.
+    Copy a file. A source on a Shared Drive is gated as GET /files/{id} is: every
+    folder on its chain below the Shared Drive root must pass the listing's
+    folder_matches_allowed, top-down (exempt: admin role, wildcard rule, Board);
+    see require_shared_drive_folder_access, the single source of that contract.
     """
     user_email = current_user.get("email", "")
     shared_drive = await require_shared_drive_folder_access(drive, current_user, pool, file_id)
@@ -758,7 +764,8 @@ async def require_shared_drive_folder_access(
     not match get_user_allowed_folders (rules that name no context_folder, so no
     context rule is applied) and returns files as Drive lists them, at every
     level: so every folder on the chain below the Shared Drive root, the item
-    itself included when it is a folder, must pass folder_matches_allowed. The
+    itself included when it is a folder, must pass folder_matches_allowed. An item
+    whose metadata lacks a mimeType cannot be told from a folder: 403. The
     decision is top-down, an inner name never overrides an enclosing folder.
     The chain is read from Drive, never from the client, in at most
     MAX_PARENT_WALK hops; deeper, unreadable or incomplete is 403. Whether the
@@ -788,8 +795,16 @@ async def require_shared_drive_folder_access(
         return False
     chain: list[str] = []
     node = item
-    if not _is_drive_root(node) and node.get("mimeType") == _FOLDER_MIME_TYPE:
-        chain.append(node.get("name") or "")
+    if not _is_drive_root(node):
+        # A missing or empty mimeType is unknown, not a file: fail closed rather than skip
+        # the item's own folder name. Ancestors are folders by construction (they are
+        # parents) and always join the chain, whatever their mimeType.
+        if not node.get("mimeType"):
+            raise HTTPException(
+                status_code=403, detail="Cannot verify the folder of this item: access refused"
+            )
+        if node.get("mimeType") == _FOLDER_MIME_TYPE:
+            chain.append(node.get("name") or "")
     hops = 0
     while not _is_drive_root(node):
         parents = node.get("parents") or []
