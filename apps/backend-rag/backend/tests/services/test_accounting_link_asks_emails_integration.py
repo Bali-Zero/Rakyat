@@ -746,3 +746,61 @@ async def test_a_recent_orphan_is_still_swept_and_retried() -> None:
             stats = await health.EmailHealthMonitor(db.pool).check_and_retry_failed_emails()
         assert stats["considered"] == 1 and stats["succeeded"] == 1
         assert client.post.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_the_claim_stamps_retry_after_and_the_sweep_leaves_a_live_claim_alone() -> None:
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await db.conn.execute(
+            "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+            " retry_after) VALUES ('payment_team', $1, 'someone@example.test', 'failed',"
+            " 'provider down', now() - interval '2 hours')",
+            pid,
+        )
+        monitor = health.EmailHealthMonitor(db.pool)
+        seen: dict = {}
+
+        async def look_while_live(row):
+            seen["row"] = await db.conn.fetchrow(
+                "SELECT status, now() - retry_after AS age FROM email_send_log WHERE id = $1",
+                row["id"],
+            )
+            seen["swept"] = await monitor._sweep_orphaned_claims()
+            return True
+
+        monitor._retry_single = look_while_live
+        await monitor.check_and_retry_failed_emails()
+        assert seen["row"]["status"] == "retry_scheduled"
+        assert seen["row"]["age"].total_seconds() < 60  # stamped to the claim, not 2 hours ago
+        assert seen["swept"] == 0
+
+
+@pytest.mark.asyncio
+async def test_two_overlapping_passes_post_each_overdue_row_exactly_once() -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid, n=6)
+        client = MagicMock()
+
+        async def slow_post(*args, **kwargs):
+            await asyncio.sleep(0.2)
+            return MagicMock()
+
+        client.post = AsyncMock(side_effect=slow_post)
+        first = health.EmailHealthMonitor(db.pool)
+        second = health.EmailHealthMonitor(db.pool)
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            a, b = await asyncio.gather(
+                first.check_and_retry_failed_emails(), second.check_and_retry_failed_emails()
+            )
+        assert a["considered"] + b["considered"] == 6
+        assert client.post.await_count == 6
+        assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent"] * 12

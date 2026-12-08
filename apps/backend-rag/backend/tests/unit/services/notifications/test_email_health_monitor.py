@@ -148,7 +148,7 @@ async def test_a_clean_pass_releases_nothing(monitor, fake_pool):
 @pytest.mark.asyncio
 async def test_a_failed_release_does_not_mask_the_exception_that_ended_the_pass(monitor, fake_pool):
     fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
-    fake_pool._conn.execute.side_effect = [None, None, RuntimeError("release failed")]
+    fake_pool._conn.execute.side_effect = [None, RuntimeError("release failed")]
     monitor._retry_single = AsyncMock(side_effect=RuntimeError("original"))
 
     with pytest.raises(RuntimeError, match="original"):
@@ -169,7 +169,7 @@ async def test_each_pass_starts_by_sweeping_claims_older_than_one_pass(monitor, 
     assert "SET status = 'failed'" in sweep.args[0]
     cutoff = sweep.args[1]
     assert before - CLAIM_STALE_THRESHOLD <= cutoff <= datetime.now(tz=timezone.utc)
-    assert CLAIM_STALE_THRESHOLD == timedelta(hours=1)
+    assert CLAIM_STALE_THRESHOLD == timedelta(hours=2)
 
 
 @pytest.mark.asyncio
@@ -671,3 +671,53 @@ async def test_a_pass_expires_too_old_retries_first_and_the_claim_query_is_age_g
     claim = fake_pool._conn.fetch.call_args_list[1]
     assert "created_at >= $2" in claim.args[0]
     assert before - RETRY_MAX_AGE <= claim.args[2] <= datetime.now(tz=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_the_claim_is_one_atomic_statement(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    await monitor.check_and_retry_failed_emails()
+
+    claim = fake_pool._conn.fetch.call_args_list[1].args[0]
+    assert claim.lstrip().startswith("UPDATE email_send_log")
+    assert "retry_after = NOW()" in claim
+    assert "FOR UPDATE SKIP LOCKED" in claim and "RETURNING" in claim
+    assert not [c for c in fake_pool._conn.execute.call_args_list if "SET status = 'retry_scheduled'" in c.args[0]]
+
+
+@pytest.mark.asyncio
+async def test_each_retry_post_carries_its_own_timeout(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import RETRY_POST_TIMEOUT
+
+    fake_pool._conn.fetchval.return_value = 43
+    client = MagicMock()
+    client.post = AsyncMock(return_value=MagicMock())
+    with patch(
+        "backend.services.notifications.email_health_monitor.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        await monitor._retry_single(_claim_row(1))
+
+    assert client.post.call_args.kwargs["timeout"] == RETRY_POST_TIMEOUT == 30.0
+
+
+@pytest.mark.asyncio
+async def test_a_pass_stops_at_its_time_budget_and_releases_the_rest(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2), _claim_row(3)]]
+    monitor._retry_single = AsyncMock(return_value=True)
+
+    with patch("backend.services.notifications.email_health_monitor.PASS_TIME_BUDGET", 0.0):
+        stats = await monitor.check_and_retry_failed_emails()
+
+    assert stats["retried"] == 0
+    monitor._retry_single.assert_not_awaited()
+    assert _released_ids(fake_pool) == [[1, 2, 3]]
+
+
+def test_the_sweep_age_is_far_above_a_live_pass():
+    from backend.services.notifications import email_health_monitor as health
+
+    worst_pass = health.PASS_TIME_BUDGET + health.RETRY_POST_TIMEOUT * 2
+    assert health.CLAIM_STALE_THRESHOLD == timedelta(hours=2)
+    assert timedelta(seconds=worst_pass) * 4 < health.CLAIM_STALE_THRESHOLD
