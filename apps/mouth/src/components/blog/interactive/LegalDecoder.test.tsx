@@ -35,6 +35,6 @@ describe("LegalDecoder with keys it does not know", () => {
         ]}
       />,
     );
-    expect(html).toContain("Istilah");
+    expect(html).toContain("Low Impact");
   });
 });
