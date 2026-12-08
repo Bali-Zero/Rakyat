@@ -186,4 +186,35 @@ describe("MDX calculator amounts: formatters in the MDX scope", () => {
     );
     expect(flat).not.toContain("1.50 Mrd");
   });
+  it("no article calculator prints NaN", async () => {
+    const root = path.join(process.cwd(), "src/content/articles");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (fs.statSync(full).isDirectory()) walk(full);
+        else if (
+          name.endsWith(".mdx") &&
+          fs.readFileSync(full, "utf8").includes("<Calculator")
+        )
+          files.push(path.relative(root, full));
+      }
+    };
+    walk(root);
+    let rendered = 0;
+    const nan: string[] = [];
+    for (const rel of files) {
+      let html: string;
+      try {
+        html = await renderArticle(rel);
+      } catch {
+        continue; // a page that does not render is another defect, not this test's
+      }
+      if (!html.includes('data-mdx-calculator-rsc="true"')) continue;
+      rendered += 1;
+      if (/NaN/.test(text(calculatorMarkup(html)))) nan.push(rel);
+    }
+    expect(rendered).toBeGreaterThan(150);
+    expect(nan).toEqual([]);
+  }, 120_000);
 });

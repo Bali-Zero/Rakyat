@@ -126,4 +126,26 @@ describe("CalculatorRSC amounts", () => {
     expect(flat).toContain("Rp 1.234.568");
     expect(flat).not.toContain("1.234.567,6");
   });
+  it("prints a figure the calculator wrote as text as it is, never RpNaN", () => {
+    // property-tax-guide and rental-property-investment pass "0.10%" / "7.0%"
+    // as the amount of an item in an IDR calculator.
+    const flat = text(
+      renderToStaticMarkup(
+        <CalculatorRSC
+          fields={[]}
+          calculateResult={() => ({
+            currency: "IDR",
+            breakdown: [
+              { label: "Gross yield", amount: "7.0%" as unknown as number },
+              { label: "Rent", amount: 25000000 },
+            ],
+          })}
+        />,
+      ),
+    );
+    expect(flat).toContain("Gross yield 7.0%");
+    expect(flat).not.toContain("NaN");
+    expect(flat).not.toContain("Rp 7.0%");
+    expect(flat).toContain("Rp 25.000.000");
+  });
 });

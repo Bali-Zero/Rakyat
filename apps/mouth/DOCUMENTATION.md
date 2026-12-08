@@ -536,7 +536,7 @@ App
 Inside `<Calculator>`, write rupiah in full as `Rp 1.500.000`, or in the short form exactly as `formatIDRCompact` prints it (`Rp 25 jt`, `Rp 2,5 miliar`; the formatter's spaces are non-breaking, a static copy may use plain ones).
 For computed values, call `${formatIDR(x)}` (full) or `${formatIDRCompact(x)}` (short), never `toLocaleString()` or `toFixed()` next to `IDR`, `Rp` or a unit word (`Mrd`, `млрд`, `jt`).
 Both are available to every article through `components/blog/mdx-scope.ts`.
-The server calculator prints a number field's default as `Rp 25.000.000` when its `unit` is `IDR` or, with no unit, when its label names IDR or Rp.
+The server calculator prints a number field's default as `Rp 25.000.000` when its `unit` (or legacy `suffix`) is `IDR` or `Rp` or, with no unit, when its label names IDR or Rp; an amount the calculator writes as text (`"7.0%"`) prints as written.
 Never hand-write a K/M/B suffix; `src/app/amounts-jt-sitewide.guard.test.ts` enforces this.
 In a French or Russian copy that uses the local word (`Mrd`, `млрд`), write the other rupiah amounts in full rather than mixing in `jt`/`miliar`.
 When an English article body changes, re-stamp a twin's `source_sha256` only if it matched the old English body hash and the twin already carries the same change; a twin that does not keeps its old stamp, so the translator refreshes it (the hourly run covers id and it; a stale fr or ru twin waits for a run with `--lang fr` or `--lang ru`).

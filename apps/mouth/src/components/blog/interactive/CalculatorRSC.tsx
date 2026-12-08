@@ -152,6 +152,13 @@ function calculateStaticResults({
 }
 
 function formatValue(result: CalculatorResult): string {
+  // Some article calculators pass a figure already written as text ("7.0%",
+  // "0.10%") with the calculator's currency: print it as written, never
+  // through a number formatter ("RpNaN") or behind a currency prefix.
+  if (typeof result.value !== "number") {
+    return String(result.value);
+  }
+
   if (result.format === "currency") {
     const currency = normalizeCurrencyCode(result.currency) ?? "IDR";
 
