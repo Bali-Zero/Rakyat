@@ -1264,3 +1264,85 @@ async def test_a_beat_that_fails_before_its_commit_leaves_the_next_beat_renewing
         # stamp the rows do hold, so no sweep ever takes them
         assert flaky.failed and len(considered) >= 5 and sum(considered) == 0
         assert stats["succeeded"] == 1 and client.post.await_count == 1
+
+
+class _StalledRecording:
+    """The pool of the first pass: its untimed acquire (the record after a POST) waits for the test.
+
+    Only that step waits, and it waits BEFORE it takes a connection, so every connection stays free
+    for the beat and for the contender. The contender uses the same db.pool (not a second pool): the
+    claim, the beat and the sweep all work against the same rows and the same free capacity.
+    """
+
+    def __init__(self, pool, entered: asyncio.Event, release: asyncio.Event) -> None:
+        self._pool, self._entered, self._release = pool, entered, release
+
+    def acquire(self, **kwargs):
+        owner = self
+        inner = owner._pool.acquire(**kwargs)
+
+        class _Ctx:
+            async def __aenter__(self):
+                if kwargs.get("timeout") is None:
+                    owner._entered.set()
+                    await owner._release.wait()
+                return await inner.__aenter__()
+
+            async def __aexit__(self, *exc):
+                return await inner.__aexit__(*exc)
+
+        return _Ctx()
+
+
+@pytest.mark.asyncio
+async def test_a_row_whose_post_returned_keeps_beating_while_its_record_is_stalled(
+    monkeypatch,
+) -> None:
+    """The stamp of a row whose POST returned keeps advancing while its recording is stalled.
+
+    The recording waits before taking a connection, so every connection stays free for the beat.
+    The contender at the end uses the same db.pool (not a second pool). The stale age is scaled
+    far above the test, so nothing can sweep the row: the observation is the stamp itself, which
+    only a beat over the held set (not the pending set) can advance.
+    """
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=60))
+    monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        entered, release = asyncio.Event(), asyncio.Event()
+        first = health.EmailHealthMonitor(_StalledRecording(db.pool, entered, release))
+        contender = health.EmailHealthMonitor(db.pool)
+        loop = asyncio.get_running_loop()
+
+        async def stamp():
+            return await db.conn.fetchval(
+                "SELECT retry_after FROM email_send_log"
+                " WHERE practice_id = $1 AND status = 'retry_scheduled'",
+                pid,
+            )
+
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            running = asyncio.create_task(first.check_and_retry_failed_emails())
+            try:
+                await asyncio.wait_for(entered.wait(), 30)  # the POST returned, the record is held
+                first_stamp, advanced = await stamp(), False
+                deadline = loop.time() + 30  # generous: the beat is 0.15 s
+                while not advanced and loop.time() < deadline:
+                    await asyncio.sleep(0.1)
+                    advanced = (await stamp()) > first_stamp
+                considered = (await contender.check_and_retry_failed_emails())["considered"]
+            finally:
+                release.set()
+            stats = await asyncio.wait_for(running, 30)
+        assert advanced, "the stamp of the row whose POST returned never advanced"
+        assert considered == 0
+        assert stats["considered"] == 1 and stats["succeeded"] == 1
+        assert client.post.await_count == 1
+        assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]

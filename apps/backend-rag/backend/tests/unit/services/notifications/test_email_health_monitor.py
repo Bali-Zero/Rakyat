@@ -762,7 +762,7 @@ async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_poo
         new=AsyncMock(return_value=client),
     ):
         await monitor._retry_single(_claim_row(1))
-    await monitor._release_claims([1], datetime.now(tz=timezone.utc))
+    await monitor._release_claims([1], [datetime.now(tz=timezone.utc)])
 
     calls = fake_pool.acquire.call_args_list
     assert len(calls) == 3  # successor INSERT, the post-POST record, the release
@@ -880,10 +880,20 @@ async def test_a_pass_beats_while_it_holds_claims_and_releases_under_the_latest_
     import asyncio
 
     fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
-    fake_pool._conn.execute.return_value = "UPDATE 1"
+    two_beats = asyncio.Event()
+
+    async def execute(sql, *args):
+        if "SET retry_after = $3" in sql and len(beats_seen) < 2:
+            beats_seen.append(args)
+            if len(beats_seen) == 2:
+                two_beats.set()
+        return "UPDATE 1"
+
+    beats_seen: list = []
+    fake_pool._conn.execute.side_effect = execute
 
     async def slow_then_dies(row, *_):
-        await asyncio.sleep(0.1)
+        await asyncio.wait_for(two_beats.wait(), 10)  # two beats, however slow the machine is
         raise RuntimeError("db gone")
 
     monitor._retry_single = slow_then_dies
