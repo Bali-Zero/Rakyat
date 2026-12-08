@@ -844,3 +844,56 @@ async def test_control_board_and_finance_queue_crm_admin_rbac_and_readonly_queri
                 assert fq_debit.status_code == 200
                 assert len(fq_debit.json()["unmatched_transactions"]) == 1
                 assert fq_debit.json()["unmatched_transactions"][0]["direction"] == "debit"
+
+
+def test_is_stale_cadence_aware() -> None:
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+
+    # No cadence_sec -> 60m default
+    assert mod._is_stale(now - timedelta(minutes=59), now) is False
+    assert mod._is_stale(now - timedelta(minutes=61), now) is True
+    assert mod._is_stale(now - timedelta(minutes=59), now, {}) is False
+    assert mod._is_stale(now - timedelta(minutes=61), now, {}) is True
+
+    # Hermes 6h (cadence_sec=21600) -> threshold = 21600*2 + 300 = 43500s (12h 5m)
+    hermes_meta = {"cadence_sec": 21600}
+    assert mod._is_stale(now - timedelta(hours=5), now, hermes_meta) is False
+    assert mod._is_stale(now - timedelta(hours=12, minutes=6), now, hermes_meta) is True
+
+    # Finance 1h (cadence_sec=3600) -> threshold = 3600*2 + 300 = 7500s (125m)
+    finance_meta = {"cadence_sec": 3600}
+    assert mod._is_stale(now - timedelta(minutes=65), now, finance_meta) is False
+    assert mod._is_stale(now - timedelta(minutes=126), now, finance_meta) is True
+
+    # Safety cap -> 48h ceiling (172800s) even for huge cadence_sec
+    huge_meta = {"cadence_sec": 1_000_000}
+    assert mod._is_stale(now - timedelta(hours=47), now, huge_meta) is False
+    assert mod._is_stale(now - timedelta(hours=48, seconds=1), now, huge_meta) is True
+
+    # Malformed cadence_sec -> falls back to 60m default
+    for bad_meta in (
+        {"cadence_sec": True},
+        {"cadence_sec": 0},
+        {"cadence_sec": -5},
+        {"cadence_sec": "21600"},
+    ):
+        assert mod._is_stale(now - timedelta(minutes=59), now, bad_meta) is False
+        assert mod._is_stale(now - timedelta(minutes=61), now, bad_meta) is True
+
+    # _serialize_heartbeat uses meta_json.cadence_sec
+    row = {
+        "assistant_id": "hermes-grok-pulse",
+        "display_name": "Hermes GrokBot Regulatory Pulse",
+        "engine": "grokbot",
+        "security_boundary": "hermes:growth",
+        "host": "pro",
+        "status": "idle",
+        "last_run_at": now - timedelta(hours=5),
+        "last_outcome": "pulse ok: 0 new deltas",
+        "actions_count": 0,
+        "queue_depth": 0,
+        "meta_json": {"cadence_sec": 21600},
+        "updated_at": now - timedelta(hours=5),
+    }
+    serialized = mod._serialize_heartbeat(row, now)
+    assert serialized.is_stale is False
