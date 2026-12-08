@@ -632,7 +632,9 @@ describe("DoneTodayList undo (owner rule b)", () => {
     list(u);
     fireEvent.click(screen.getByTestId("done-today-undo-1"));
     const ask = screen.getByRole("group", { name: "Undo this confirmation" });
-    expect(ask).toHaveTextContent("The transfer goes back to your to-do list");
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to your to-do list, and the payment, the cash book row and the invoice's paid amount are taken back.",
+    );
     expect(ask).toHaveTextContent("that email is not taken back");
     fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
     expect(screen.queryByRole("group")).toBeNull();

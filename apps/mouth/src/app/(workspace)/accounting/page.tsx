@@ -137,6 +137,17 @@ function noteOf(r: CashoutRow): string {
   return r.description && !SYSTEM_NOTES.has(r.description) ? r.description : "";
 }
 
+// A row with no category and no service says its kind in words, never the stored type.
+// A worksheet row says it with its badge just before this text.
+function processOf(r: CashoutRow): string {
+  if (r.category) return r.category;
+  if (r.service_name) return r.service_name;
+  if (r.type === "cashout_worksheet") return "";
+  if (r.type === "invoice_payment") return "Invoice payment";
+  const words = r.type.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function CashoutTable({ rows }: { rows: CashoutRow[] }) {
   if (rows.length === 0) {
     return (
@@ -184,7 +195,7 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
                     Worksheet
                   </span>
                 )}
-                {r.category ?? r.service_name ?? r.type}
+                {processOf(r)}
               </td>
               <td className="px-3 py-2 text-right tabular-nums">
                 {r.pnbp_idr ? <Money value={r.pnbp_idr} /> : "—"}

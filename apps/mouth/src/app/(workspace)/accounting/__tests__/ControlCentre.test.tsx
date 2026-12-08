@@ -1240,7 +1240,7 @@ describe("Accounting control centre", () => {
     renderCentre(); await ready(); await screen.findByRole("button",{name:"Choose a different invoice"});
     expect(opened().querySelector('[data-glyph="tick"]')).not.toBeNull();
     expect(screen.getByTestId("cc-header").querySelector('[data-glyph="upload"]')).not.toBeNull();
-    expect(screen.getByTestId("cc-cashout-card").querySelector('[data-glyph="out"]')).not.toBeNull();
+    expect(screen.getByTestId("cc-cashout-card").querySelector('[data-glyph="book"]')).not.toBeNull();
   });
 
   it("renders cc-more with only the cash-out card", async () => {
