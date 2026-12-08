@@ -664,7 +664,7 @@ class PracticeStatusListener:
         except Exception as exc:
             logger.error(
                 "M4 payment email unexpected error for practice %s: %s at %s",
-                practice_id,
+                id_for_log(practice_id),
                 _read_error_class(exc),
                 error_location(exc),
             )

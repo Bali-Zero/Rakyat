@@ -222,7 +222,7 @@ class TestOnPaymentReceived:
         mock_logger.error.assert_called_once()
         call_args = mock_logger.error.call_args
         assert call_args.args[0] == "M4 payment email unexpected error for practice %s: %s at %s"
-        assert call_args.args[1] == 42
+        assert call_args.args[1] == "42"  # an int id, as text
         assert call_args.args[2] == "Exception"
         assert call_args.args[3].rsplit(":", 1)[1].isdigit()  # the innermost frame, file:line
         assert call_args.kwargs == {}

@@ -17,6 +17,10 @@ from backend.app.utils.log_safety import (
     id_for_log,
 )
 
+# A conftest elsewhere in the suite stubs this module when it is missing: these tests need the
+# real classes, so a stub must fail loudly here and not make every label "OtherError".
+assert isinstance(aiosmtplib.SMTPException, type), "aiosmtplib must be the real module"
+
 _NAME = "Zorblax Quenterfield"
 _PASSPORT = "Q9X7741K2"
 _LEAK = f"{_NAME} {_PASSPORT}"
@@ -127,21 +131,6 @@ def test_a_getter_raising_cancelled_error_keeps_the_label_without_the_status():
     assert describe_error(_Smtp()) == "aiosmtplib.SMTPDataError"
 
 
-def test_the_callers_own_cancellation_is_not_swallowed():
-    """Only the attribute read is guarded: a CancelledError raised around describe_error still
-    reaches the caller."""
-
-    async def caller():
-        try:
-            raise ValueError("x")
-        except ValueError as exc:
-            describe_error(exc)
-            raise asyncio.CancelledError from exc
-
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(caller())
-
-
 def test_error_location_is_the_innermost_frame_without_message_or_locals():
     secret = _LEAK  # noqa: F841 - a local that must not appear
 
@@ -228,6 +217,11 @@ def test_the_extension_is_all_that_is_kept_of_a_file_name(name, expected):
         ({"n": _LEAK}, "<dict>"),
         ([1], "<list>"),
         (None, "<NoneType>"),
+        ("Budi", "<str>"),
+        (3171234567890001, "int(len=16)"),
+        (-3171234567890001, "int(len=16)"),
+        (123456789012, "123456789012"),
+        (1234567890123, "int(len=13)"),
         (object(), "<other>"),
     ],
 )

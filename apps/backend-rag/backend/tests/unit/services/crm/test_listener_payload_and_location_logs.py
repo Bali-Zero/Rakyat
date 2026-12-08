@@ -153,10 +153,12 @@ async def test_an_unexpected_error_line_names_the_class_and_the_innermost_frame(
         (42, "practice=42"),
         ("123", "practice=123"),
         (LEAK, "practice=<str>"),
+        ("Budi", "practice=<str>"),
         ({"n": LEAK}, "practice=<dict>"),
         ("1234567890123", "practice=<str>"),
+        (3171234567890001, "practice=int(len=16)"),
     ],
-    ids=["int", "digits", "text", "dict", "too-long"],
+    ids=["int", "digits", "text", "short-name", "dict", "too-long", "long-int"],
 )
 def test_the_stopping_line_logs_an_id_only_when_it_is_one(listener, caplog, practice_id, shown):
     import json
@@ -187,3 +189,17 @@ async def test_the_m5_lines_log_an_unknown_practice_id_and_status_as_their_type(
     assert "practice <str> new_status=<str>" in out
     assert "practice 42 new_status=approved" in out
     _assert_clean(records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "practice_id", [LEAK, "Budi", 3171234567890001], ids=["text", "name", "long"]
+)
+async def test_the_m4_unexpected_line_logs_an_id_only_when_it_is_one(listener, caplog, practice_id):
+    listener._send_payment_emails = AsyncMock(side_effect=RuntimeError(LEAK))
+    with caplog.at_level(logging.WARNING, logger=psl.logger.name):
+        await listener._on_payment_received(practice_id, {})
+    out = _render(_mine(caplog))
+    assert "unexpected error for practice <str>:" in out or "practice int(len=16):" in out
+    assert "Budi" not in out and "3171234567890001" not in out
+    _assert_clean(_mine(caplog))
