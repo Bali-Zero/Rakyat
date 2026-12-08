@@ -531,6 +531,14 @@ App
 | `AskZantara`      | context, placeholder       | `<AskZantara context="visa" />`                 |
 | `GlossaryTerm`    | term, definition           | `<GlossaryTerm term="KITAS">...</GlossaryTerm>` |
 
+#### Calculator amount style
+
+Inside `<Calculator>`, write rupiah labels, notes, and results as `Rp 1.500.000`.
+For computed short or full values, call `${formatIDRCompact(x)}` or `${formatIDR(x)}`.
+Both are available to every article through `components/blog/mdx-scope.ts`.
+Never hand-write a K/M/B suffix; `src/app/amounts-jt-sitewide.guard.test.ts` enforces this.
+When an English article body changes, re-stamp only twins whose `source_sha256` matched the old English body hash.
+
 ### Componenti UI Base
 
 ```typescript

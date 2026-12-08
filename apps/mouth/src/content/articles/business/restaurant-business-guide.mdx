@@ -227,7 +227,7 @@ discovered, you can lose everything. Use proper PT PMA structure.
     const setupCost = (base * multiplier) + addition;
     const total = setupCost + companySetup + workingCapital;
 
-    // Ensure minimum IDR 10B for PMA
+    // Ensure minimum Rp 10 miliar for PMA
     const finalTotal = Math.max(total, 10000000000);
 
     return {
@@ -239,7 +239,7 @@ discovered, you can lose everything. Use proper PT PMA structure.
         { label: "Total Investment", amount: finalTotal }
       ],
       currency: "IDR",
-      note: `Meets IDR 10B PMA minimum: ${finalTotal >= 10000000000 ? "Yes ✅" : "Need additional investment"}`
+      note: `Meets Rp 10 miliar PMA minimum: ${finalTotal >= 10000000000 ? "Yes ✅" : "Need additional investment"}`
     };
 
 }}
