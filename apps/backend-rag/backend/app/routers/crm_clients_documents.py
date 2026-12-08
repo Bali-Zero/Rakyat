@@ -28,6 +28,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender_lenient
+from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
 
 logger = get_logger(__name__)
 
@@ -220,60 +221,80 @@ async def extract_passport_enhanced(
         except Exception:
             return PassportPreviewResponse(success=False, message="Invalid base64 image data")
 
-        # Build OCR prompt
-        ocr_prompt = """Extract passport data. Return ONLY this JSON:
-
-{
-  "passport_number": "XX123456",
-  "expiry_date": "YYYY-MM-DD",
-  "full_name": "GIVEN_NAMES SURNAME",
-  "surname": "SURNAME",
-  "given_names": "GIVEN NAMES",
-  "gender": "M or F",
-  "date_of_birth": "YYYY-MM-DD",
-  "birthplace": "city, country",
-  "nationality": "country code",
-  "confidence": 0.95
-}
-
-The "surname" field MUST contain ONLY the family name (Surname/Apellidos/Nom),
-and "given_names" MUST contain ONLY the first/middle names (Given names/Prenoms/Nombres).
-"full_name" MUST be given names FIRST, then surname (Western reading order).
-
-Use null for unclear fields. Return ONLY JSON."""
+        ocr_prompt = PASSPORT_OCR_PROMPT
 
         # Try Ollama Vision first (local, zero API cost), fallback to Gemini API
         response_text = ""
         ollama_ok = False
 
-        try:
-            ollama_payload = {
-                "model": OLLAMA_VISION_MODEL,
-                "prompt": ocr_prompt,
-                "images": [base64.b64encode(image_data).decode()],
-                "stream": False,
-                "options": {"temperature": 0.1, "num_predict": 2000},
-            }
-
-            async with httpx.AsyncClient(timeout=30.0) as http:
-                ollama_response = await http.post(
-                    f"{OLLAMA_URL}/api/generate",
-                    json=ollama_payload,
-                )
-
-            if ollama_response.status_code == 200:
-                response_text = ollama_response.json().get("response", "")
-                if response_text:
+        # Pro Mac OCR service (Apple Vision + MRZ, Qwen fallback): Fly has no Ollama.
+        pro_url = os.environ.get("PASSPORT_OCR_URL", "")
+        pro_token = os.environ.get("PASSPORT_OCR_TOKEN", "")
+        if pro_url and pro_token:
+            try:
+                # 100 s: Pro worst case is 20 s Apple Vision + 70 s Qwen; kita aborts at 120 s.
+                async with httpx.AsyncClient(timeout=100.0) as http:
+                    pro_response = await http.post(
+                        f"{pro_url.rstrip('/')}/v1/passport-ocr",
+                        json={
+                            "image_base64": base64.b64encode(image_data).decode(),
+                            "mime_type": request.mime_type,
+                        },
+                        headers={"Authorization": f"Bearer {pro_token}"},
+                    )
+                pro_body = pro_response.json() if pro_response.status_code == 200 else {}
+                if pro_body.get("ok"):
+                    response_text = json.dumps(pro_body["fields"])
                     ollama_ok = True
-                    logger.info(f"Passport OCR via Ollama: len={len(response_text)}")
+                    logger.info("Passport OCR via Pro: engine=%s", pro_body.get("engine"))
+                elif pro_response.status_code == 422:
+                    # Pro read the image and found no passport data: say so, do not
+                    # report it as an OCR outage.
+                    return PassportPreviewResponse(
+                        success=False,
+                        message=(
+                            "Passport not readable: retake the photo with the photo page "
+                            "and the two MRZ lines at the bottom sharp and fully visible"
+                        ),
+                    )
                 else:
-                    logger.warning("Ollama returned empty response; cloud Gemini Vision OCR is permanently disabled")
-            else:
+                    logger.warning("Passport OCR via Pro failed: HTTP %s", pro_response.status_code)
+            except Exception as e:
+                logger.warning("Passport OCR via Pro unreachable (%s)", type(e).__name__)
+
+        if not ollama_ok:
+            try:
+                ollama_payload = {
+                    "model": OLLAMA_VISION_MODEL,
+                    "prompt": ocr_prompt,
+                    "images": [base64.b64encode(image_data).decode()],
+                    "stream": False,
+                    "options": {"temperature": 0.1, "num_predict": 2000},
+                }
+
+                async with httpx.AsyncClient(timeout=30.0) as http:
+                    ollama_response = await http.post(
+                        f"{OLLAMA_URL}/api/generate",
+                        json=ollama_payload,
+                    )
+
+                if ollama_response.status_code == 200:
+                    response_text = ollama_response.json().get("response", "")
+                    if response_text:
+                        ollama_ok = True
+                        logger.info(f"Passport OCR via Ollama: len={len(response_text)}")
+                    else:
+                        logger.warning(
+                            "Ollama returned empty response; cloud Gemini Vision OCR is permanently disabled"
+                        )
+                else:
+                    logger.warning(
+                        f"Ollama OCR failed: HTTP {ollama_response.status_code}; cloud Gemini Vision OCR is permanently disabled"
+                    )
+            except Exception as e:
                 logger.warning(
-                    f"Ollama OCR failed: HTTP {ollama_response.status_code}; cloud Gemini Vision OCR is permanently disabled"
+                    "Ollama unreachable (%s); cloud Gemini Vision OCR is permanently disabled", e
                 )
-        except Exception as e:
-            logger.warning("Ollama unreachable (%s); cloud Gemini Vision OCR is permanently disabled", e)
 
         # Cloud Gemini Vision is permanently disabled (SYMBIOSIS Law 2 / UU PDP Art. 56).
         if not ollama_ok:

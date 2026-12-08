@@ -1,0 +1,214 @@
+"""Tests for the Pro passport OCR service (ICAO 9303 specimen only, no real PII)."""
+
+import base64
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.services.passport_scan import pro_ocr
+
+L1 = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"
+L2 = "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+
+
+def test_parse_specimen():
+    f = pro_ocr.parse_td3_mrz(f"noise\n{L1}\n{L2}\n")
+    assert f["passport_number"] == "L898902C3"
+    assert f["date_of_birth"] == "1974-08-12"
+    assert f["expiry_date"] == "2012-04-15"
+    assert f["surname"] == "Eriksson"
+    assert f["given_names"] == "Anna Maria"
+    assert f["full_name"] == "Anna Maria Eriksson"
+    assert f["gender"] == "F"
+    assert f["nationality"] == "UTO"
+    assert f["issuing_country"] == "UTO"
+    assert f["mrz_line1"] == L1 and f["mrz_line2"] == L2
+    assert f["confidence"] == 0.99
+
+
+def test_parse_bad_check_digit_returns_none():
+    bad = L2[:19] + "0" + L2[20:]  # flip the birth check digit (2 other checks still pass)
+    assert pro_ocr.parse_td3_mrz(f"{L1}\n{bad}") is None
+
+
+def test_parse_fixes_ocr_digits_in_letter_fields():
+    # Live Apple Vision on Pro read the specimen's UTO as UT0 (zero), 2026-12-08.
+    l1 = L1.replace("UTOERIKSSON", "UT0ERIKSS0N")
+    l2 = L2.replace("UTO7408", "UT07408")
+    fields = pro_ocr.parse_td3_mrz(f"{l1}\n{l2}")
+    assert fields is not None
+    assert fields["nationality"] == "UTO"
+    assert fields["issuing_country"] == "UTO"
+    assert fields["surname"] == "Eriksson"
+    assert fields["passport_number"] == "L898902C3"
+
+
+def test_parse_no_mrz_returns_none():
+    assert pro_ocr.parse_td3_mrz("hello world") is None
+
+
+async def test_read_passport_apple_vision(monkeypatch):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    monkeypatch.setattr(av, "recognize", AsyncMock(return_value={"observations": []}))
+    monkeypatch.setattr(av, "group_rows", lambda obs: f"{L1}\n{L2}")
+    client_cls = MagicMock(side_effect=AssertionError("httpx must not be used"))
+    monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", client_cls)
+    fields, engine = await pro_ocr.read_passport(b"img", "image/jpeg")
+    assert engine == "apple_vision_mrz"
+    assert fields["passport_number"] == "L898902C3"
+    client_cls.assert_not_called()
+
+
+async def test_read_passport_qwen_fallback(monkeypatch):
+    monkeypatch.setattr(pro_ocr.apple_vision_ocr, "available", lambda: False)
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"response": '{"passport_number": "X1", "confidence": 0.9}'}
+    http = AsyncMock()
+    http.post = AsyncMock(return_value=resp)
+    http.__aenter__ = AsyncMock(return_value=http)
+    http.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", MagicMock(return_value=http))
+    fields, engine = await pro_ocr.read_passport(b"img", "image/jpeg")
+    assert engine == "qwen"
+    assert fields["passport_number"] == "X1"
+    assert http.post.call_args.args[0].endswith("/api/generate")
+
+
+def _fake_qwen(monkeypatch, post):
+    monkeypatch.setattr(pro_ocr.apple_vision_ocr, "available", lambda: False)
+    http = AsyncMock()
+    http.post = post
+    http.__aenter__ = AsyncMock(return_value=http)
+    http.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", MagicMock(return_value=http))
+
+
+async def test_read_passport_qwen_transport_error_raises(monkeypatch):
+    _fake_qwen(monkeypatch, AsyncMock(side_effect=RuntimeError("down")))
+    with pytest.raises(pro_ocr.QwenUnavailable):
+        await pro_ocr.read_passport(b"img", "image/jpeg")
+
+
+async def test_read_passport_qwen_http_error_raises(monkeypatch):
+    _fake_qwen(monkeypatch, AsyncMock(return_value=MagicMock(status_code=500)))
+    with pytest.raises(pro_ocr.QwenUnavailable):
+        await pro_ocr.read_passport(b"img", "image/jpeg")
+
+
+async def test_read_passport_qwen_empty_answer_is_unreadable(monkeypatch):
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"response": "no passport here"}
+    _fake_qwen(monkeypatch, AsyncMock(return_value=resp))
+    assert await pro_ocr.read_passport(b"img", "image/jpeg") is None
+
+
+def test_parse_future_birth_date_is_last_century():
+    from backend.utils.passport_normalize import mrz_check_digit
+
+    dob = "480312"
+    l2 = f"L898902C36UTO{dob}{mrz_check_digit(dob)}F1204159ZE184226B<<<<<10"
+    assert pro_ocr.parse_td3_mrz(f"{L1}\n{l2}")["date_of_birth"] == "1948-03-12"
+
+
+def test_pdf_render_is_bounded():
+    import time
+
+    import fitz
+
+    doc = fitz.open()
+    doc.new_page(width=10000, height=10000)
+    data = doc.tobytes()
+    t0 = time.monotonic()
+    png = pro_ocr._pdf_first_page_png(data)
+    assert time.monotonic() - t0 < 10
+    pix = fitz.Pixmap(png)
+    assert max(pix.width, pix.height) <= 2600
+
+
+def test_pdf_absurd_page_box_rejected():
+    import fitz
+
+    doc = fitz.open()
+    doc.new_page(width=30000, height=100)
+    assert pro_ocr._pdf_first_page_png(doc.tobytes()) is None
+
+
+# --- HTTP app ---------------------------------------------------------------
+
+BODY = {"image_base64": base64.b64encode(b"img").decode(), "mime_type": "image/jpeg"}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(pro_ocr.apple_vision_ocr, "available", lambda: False)
+    with TestClient(pro_ocr.app) as c:
+        yield c
+
+
+def test_health(client):
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json() == {"ok": True, "apple_vision": False}
+
+
+def test_no_env_token_503(client, monkeypatch):
+    monkeypatch.delenv("PASSPORT_OCR_TOKEN", raising=False)
+    r = client.post("/v1/passport-ocr", json=BODY, headers={"Authorization": "Bearer x"})
+    assert r.status_code == 503
+
+
+def test_wrong_or_missing_token_401(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    assert client.post("/v1/passport-ocr", json=BODY).status_code == 401
+    r = client.post("/v1/passport-ocr", json=BODY, headers={"Authorization": "Bearer nope"})
+    assert r.status_code == 401
+
+
+def test_success_and_unreadable(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    h = {"Authorization": "Bearer secret"}
+    monkeypatch.setattr(
+        pro_ocr, "read_passport", AsyncMock(return_value=({"passport_number": "A"}, "qwen"))
+    )
+    r = client.post("/v1/passport-ocr", json=BODY, headers=h)
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "engine": "qwen", "fields": {"passport_number": "A"}}
+    monkeypatch.setattr(pro_ocr, "read_passport", AsyncMock(return_value=None))
+    r = client.post("/v1/passport-ocr", json=BODY, headers=h)
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
+
+
+def test_ocr_unavailable_503(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    monkeypatch.setattr(
+        pro_ocr, "read_passport", AsyncMock(side_effect=pro_ocr.QwenUnavailable("x"))
+    )
+    r = client.post("/v1/passport-ocr", json=BODY, headers={"Authorization": "Bearer secret"})
+    assert r.status_code == 503 and r.json() == {"ok": False, "error": "ocr_unavailable"}
+
+
+def test_oversize_413_before_body(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    r = client.post(
+        "/v1/passport-ocr",
+        content=b"x",
+        headers={"Authorization": "Bearer secret", "Content-Length": "15000001"},
+    )
+    assert r.status_code == 413
+
+
+def test_oversize_unauthenticated_is_401_not_413(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    r = client.post("/v1/passport-ocr", content=b"x", headers={"Content-Length": "15000001"})
+    assert r.status_code == 401
+
+
+def test_invalid_base64_400(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    r = client.post(
+        "/v1/passport-ocr",
+        json={"image_base64": "!!notb64!!"},
+        headers={"Authorization": "Bearer secret"},
+    )
+    assert r.status_code == 400

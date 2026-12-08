@@ -238,6 +238,125 @@ async def test_extract_passport_enhanced_preview_success(mock_db_pool, mock_curr
     assert "Preview" in result.message
 
 
+def _http_cls(post):
+    client = AsyncMock()
+    client.post = post
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    return MagicMock(return_value=client)
+
+
+@pytest.mark.asyncio
+async def test_extract_passport_enhanced_uses_pro_ocr(mock_db_pool, mock_current_user, monkeypatch):
+    from backend.app.routers.crm_clients_documents import (
+        PassportPreviewRequest,
+        extract_passport_enhanced,
+    )
+
+    monkeypatch.setenv("PASSPORT_OCR_URL", "https://pro.example.test/")
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "tok")
+    pro_resp = MagicMock(status_code=200)
+    pro_resp.json.return_value = {
+        "ok": True,
+        "engine": "apple_vision_mrz",
+        "fields": {
+            "passport_number": "L898902C3",
+            "expiry_date": "2012-04-15",
+            "full_name": "Anna Maria Eriksson",
+            "gender": "F",
+            "date_of_birth": "1974-08-12",
+            "nationality": "UTO",
+            "confidence": 0.99,
+        },
+    }
+    post = AsyncMock(return_value=pro_resp)
+    request = PassportPreviewRequest(
+        image_base64=base64.b64encode(b"fake image").decode(), client_id=None
+    )
+    with patch("httpx.AsyncClient", _http_cls(post)):
+        result = await extract_passport_enhanced(
+            request=request, current_user=mock_current_user, db_pool=mock_db_pool
+        )
+
+    assert result.success is True
+    assert result.passport_number == "L898902C3"
+    assert post.await_count == 1
+    url = post.call_args.args[0]
+    assert url == "https://pro.example.test/v1/passport-ocr"
+    assert "/api/generate" not in url
+    assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer tok"}
+
+
+@pytest.mark.asyncio
+async def test_extract_passport_enhanced_pro_500_falls_back_to_ollama(
+    mock_db_pool, mock_current_user, monkeypatch
+):
+    from backend.app.routers.crm_clients_documents import (
+        PassportPreviewRequest,
+        extract_passport_enhanced,
+    )
+
+    monkeypatch.setenv("PASSPORT_OCR_URL", "https://pro.example.test")
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "tok")
+    ollama_json = (
+        '{"passport_number": "AB123456", "expiry_date": "2030-01-01", '
+        '"full_name": "JOHN DOE", "gender": "M", "date_of_birth": "1990-05-15", '
+        '"nationality": "AUS", "confidence": 0.95}'
+    )
+    calls = []
+
+    async def post(url, **kwargs):
+        calls.append(url)
+        if url.endswith("/v1/passport-ocr"):
+            return MagicMock(status_code=500)
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"response": ollama_json}
+        return resp
+
+    request = PassportPreviewRequest(
+        image_base64=base64.b64encode(b"fake image").decode(), client_id=None
+    )
+    with patch("httpx.AsyncClient", _http_cls(post)):
+        result = await extract_passport_enhanced(
+            request=request, current_user=mock_current_user, db_pool=mock_db_pool
+        )
+
+    assert result.success is True
+    assert result.passport_number == "AB123456"
+    assert calls[0].endswith("/v1/passport-ocr")
+    assert calls[1].endswith("/api/generate")
+
+
+@pytest.mark.asyncio
+async def test_extract_passport_enhanced_pro_unreadable_says_so_without_ollama(
+    mock_db_pool, mock_current_user, monkeypatch
+):
+    from backend.app.routers.crm_clients_documents import (
+        PassportPreviewRequest,
+        extract_passport_enhanced,
+    )
+
+    monkeypatch.setenv("PASSPORT_OCR_URL", "https://pro.example.test")
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "tok")
+    calls = []
+
+    async def post(url, **kwargs):
+        calls.append(url)
+        return MagicMock(status_code=422)
+
+    request = PassportPreviewRequest(
+        image_base64=base64.b64encode(b"fake image").decode(), client_id=None
+    )
+    with patch("httpx.AsyncClient", _http_cls(post)):
+        result = await extract_passport_enhanced(
+            request=request, current_user=mock_current_user, db_pool=mock_db_pool
+        )
+
+    assert result.success is False
+    assert "not readable" in result.message
+    assert calls == ["https://pro.example.test/v1/passport-ocr"]
+
+
 @pytest.mark.asyncio
 async def test_extract_passport_enhanced_invalid_base64(mock_db_pool, mock_current_user):
     from backend.app.routers.crm_clients_documents import (
