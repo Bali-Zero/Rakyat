@@ -52,9 +52,14 @@ async def test_one_change_with_payment_and_start_runs_both_handlers_once_in_orde
 @pytest.mark.asyncio
 async def test_the_start_milestone_hands_a_paid_case_to_the_automation(listener):
     """The automation decides (trigger_on_process_start skips the start emails when paid)."""
-    await listener._on_status_changed(7, "on_process", {"assigned_to": "staff@example.test"})
+    case = ({"payment_status": "paid"}, {"email": "client@example.test"})
+    with patch(
+        "backend.services.crm.practice_status_listener._fetch_practice_with_client",
+        AsyncMock(return_value=case),
+    ):
+        await listener._on_status_changed(7, "on_process", {"assigned_to": "staff@example.test"})
     listener._process_svc.trigger_on_process_start.assert_awaited_once_with(
-        practice_id=7, triggered_by="staff@example.test"
+        practice_id=7, triggered_by="staff@example.test", prefetched=case
     )
 
 

@@ -27,6 +27,10 @@ def listener(mock_pool):
             AsyncMock(return_value=7),
         ),
         patch("backend.services.crm.practice_status_listener.record_email_result", AsyncMock()),
+        patch(
+            "backend.services.crm.practice_status_listener._fetch_practice_with_client",
+            AsyncMock(return_value=({}, {})),
+        ),
     ):
         MockPAS.return_value = AsyncMock()
         yield PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=mock_pool)
