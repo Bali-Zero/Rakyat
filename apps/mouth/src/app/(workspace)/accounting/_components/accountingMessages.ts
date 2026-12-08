@@ -38,8 +38,9 @@ export const NO_EMAIL_NOTE = "No email will be sent.";
  * payment starts on Yes, an old one on No): Yes starts the case; No, a payment confirmed without
  * emails (the request carries `historical`), moves no case (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
  * `require_editable_status`), so Yes, the way to start it with this click, is said before it;
- * the case keeps waiting, and a later transfer linked to the same invoice that would start it asks
- * the same question first. Said in her words: the case starts or keeps waiting, never the name of a stage of the
+ * the case keeps waiting. What starts it afterwards: Undo the confirmation from Done today, then
+ * confirm again and choose Yes; or a later transfer linked to the same invoice that would start it,
+ * which asks the same question first. The case owner cannot start it by hand. Said in her words: the case starts or keeps waiting, never the name of a stage of the
  * case board.
  */
 export const CASE_STARTS_NOTE = "A case waiting for this payment starts.";

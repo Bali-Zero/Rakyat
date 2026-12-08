@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   CASE_STARTS_NOTE,
   CASE_STAYS_NOTE,
+  LINK_STARTS_NOTE,
+  LINK_WAITS_NOTE,
 } from "../_components/accountingMessages";
 
 /**
@@ -63,6 +65,15 @@ describe("the accounting screens say what happens to a case without its stage na
     expect(CASE_STARTS_NOTE).toBe("A case waiting for this payment starts.");
     expect(CASE_STAYS_NOTE).toBe(
       "A case waiting for this payment keeps waiting: to start it, choose Yes, which sends the emails.",
+    );
+  });
+
+  it("the two link notes say starts or keeps waiting, word for word", () => {
+    expect(LINK_STARTS_NOTE).toBe(
+      "Links this transfer to the payment already recorded on the invoice. The invoice is then fully paid, so the case waiting for it starts. You can undo the link from Done today; the case stays started.",
+    );
+    expect(LINK_WAITS_NOTE).toBe(
+      "Links this transfer to the payment already recorded on the invoice. The case waiting for it keeps waiting: to start it, choose Yes, which sends the emails. You can undo the link from Done today.",
     );
   });
 

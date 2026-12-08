@@ -735,7 +735,6 @@ describe("why Processing is locked, written on the page (K140)", () => {
     it.each([
       ["unpaid", "belum dibayar"],
       ["partial", "dibayar sebagian"],
-      ["paid", "tercatat lunas, menunggu konfirmasi Accounting"],
       [undefined, "belum dibayar"],
     ])("says it and the payment status %s", async (payment, words) => {
       await drawPage(cockpit, {
@@ -745,6 +744,16 @@ describe("why Processing is locked, written on the page (K140)", () => {
       expect(note).toBeVisible();
       expect(note).toHaveTextContent(`${TEXT}${words}.`);
       expect(note.closest("button")).toBeNull();
+    });
+
+    it("a paid case still in the Invoice step does not promise an automatic start and says who starts it", async () => {
+      await drawPage(cockpit, { payment_status: "paid" });
+      const note = screen.getByTestId("processing-lock-note");
+      expect(note).toHaveTextContent(
+        "Pembayaran sudah tercatat lunas, tetapi kasus ini belum dimulai. Pemilik kasus tidak bisa memulai Processing sendiri: hubungi Accounting. Status pembayaran saat ini: tercatat lunas.",
+      );
+      expect(note).not.toHaveTextContent("dimulai otomatis");
+      expect(note).not.toHaveTextContent("menunggu konfirmasi Accounting");
     });
 
     it("says it for a legacy status folded into the Invoice stage", async () => {
