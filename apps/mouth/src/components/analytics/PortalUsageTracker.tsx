@@ -2,8 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { api } from "@/lib/api";
 import { trackPortalPage } from "@/lib/portal-analytics";
+import { readPortalUsageContext } from "@/lib/portal-usage-context";
 
 /** Mounted only after the portal layout has resolved authentication. */
 export function PortalUsageTracker() {
@@ -12,10 +12,7 @@ export function PortalUsageTracker() {
   useEffect(() => {
     if (previous.current === pathname) return;
     previous.current = pathname;
-    trackPortalPage(pathname, () => ({
-      role: api.getUserProfile?.()?.role,
-      impersonating: api.getPortalImpersonation?.() !== null,
-    }));
+    trackPortalPage(pathname, readPortalUsageContext);
   }, [pathname]);
   return null;
 }
