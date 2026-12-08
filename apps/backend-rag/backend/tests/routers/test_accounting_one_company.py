@@ -862,3 +862,12 @@ def test_no_paid_invoice_of_the_amount_counts_zero(mock_db_pool) -> None:
     assert body["recorded_same_amount"] == 0
     assert body["recorded_cut"] is False
     assert len(body["recorded_candidates"]) == 3
+
+
+def test_a_paid_pool_row_repeated_for_one_invoice_is_ranked_and_counted_once(mock_db_pool) -> None:
+    # A fan-out of the pool query (two rows of one invoice) must not list or count it twice.
+    others = [{**_inv(200 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(3)]
+    body = _paid_panel(mock_db_pool, [*others, _exact_unnamed(900), _exact_unnamed(900)])
+    ids = _ids(body["recorded_candidates"])
+    assert ids.count(900) == 1 and len(ids) == len(set(ids)) == 4
+    assert body["recorded_same_amount"] == 1

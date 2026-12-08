@@ -424,7 +424,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
         WHERE {_RECORDED_POOL_SQL if recorded else _OPEN_POOL_SQL}
         """
     )
-    return [
+    pool = [
         OpenInvoice(
             invoice_id=r["invoice_id"],
             practice_id=r["practice_id"],
@@ -444,6 +444,9 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
         )
         for r in rows
     ]
+    # One row per invoice (the later wins, as _other_company_candidates reads it): the paid tier
+    # is chosen by invoice id, so a join that ever fans out must not count one invoice twice.
+    return list({inv.invoice_id: inv for inv in pool}.values())
 
 
 def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[OpenInvoice]:
