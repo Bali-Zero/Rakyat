@@ -245,7 +245,7 @@ class TestExportRows:
         ]
         out = build_export_rows(rows)
         assert out[1][2] == "Vendor X"  # counterparty fallback
-        assert out[1][3] == "expense"  # type fallback for process
+        assert out[1][3] == "Expense"  # the type in words when there is nothing else
         assert out[1][8] == "2500000"  # amount_idr fallback for final price
 
     def test_all_cells_are_strings(self) -> None:
@@ -273,6 +273,35 @@ class TestExportRows:
         note = "older link, added to the cash-out by migration 374; checked by hand"
         out = build_export_rows([{"description": note}])
         assert out[1][9] == note
+
+    def test_process_is_the_service_of_the_linked_case(self) -> None:
+        # A linked invoice payment has no category: the export wrote "invoice_payment".
+        rows = [{"type": "invoice_payment", "category": None, "service_name": "KITAS Investor"}]
+        out = build_export_rows(rows)
+        assert out[0][3] == "PROCESS"
+        assert out[1][3] == "KITAS Investor"
+
+    def test_process_category_comes_before_the_service(self) -> None:
+        rows = [
+            {
+                "type": "cashout_worksheet",
+                "category": "D12 1 Year",
+                "service_name": "KITAS Investor",
+            }
+        ]
+        assert build_export_rows(rows)[1][3] == "D12 1 Year"
+
+    def test_process_says_the_type_in_words_never_the_stored_type(self) -> None:
+        rows = [
+            {"type": "invoice_payment"},
+            {"type": "tax_payment", "category": "", "service_name": ""},
+            {"type": "cashout_worksheet"},
+        ]
+        cells = [row[3] for row in build_export_rows(rows)[1:]]
+        assert cells == ["Invoice payment", "Tax payment", "Worksheet"]
+
+    def test_process_is_empty_when_the_row_has_nothing_to_say(self) -> None:
+        assert build_export_rows([{"amount_idr": 5}])[1][3] == ""
 
     def test_system_note_is_the_text_migration_374_stores(self) -> None:
         # Byte for byte, or the export would write the stored note again.
