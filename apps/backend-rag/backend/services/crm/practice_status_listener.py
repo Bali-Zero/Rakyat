@@ -502,11 +502,24 @@ class PracticeStatusListener:
             return await self._bounded(awaitable)
         except TimeoutError as exc:
             logger.error(
-                "practice_changed: practice=%s its reads did not finish within %ss: NO email was "
+                "practice_changed: practice=%s its reads did not finish (the %ss budget of the "
+                "change ran out, or one wait of %ss for a pool connection gave up): NO email was "
                 "sent for this change and its emails must be checked by hand "
                 "(email_send_log shows what went out)",
                 practice_id,
                 _READ_BUDGET_S,
+                _AUDIT_WAIT_S,
+            )
+            raise _ReadsStalled from exc
+        except Exception as exc:
+            # CancelledError is a BaseException: it passes, as a stop() cancelling the handler must.
+            logger.error(
+                "practice_changed: practice=%s a read failed (%s): NO email was sent for this "
+                "change and its emails must be checked by hand (email_send_log shows what went "
+                "out)",
+                practice_id,
+                _bounded_scrub(format_send_error(exc), 400),
+                exc_info=True,
             )
             raise _ReadsStalled from exc
 
