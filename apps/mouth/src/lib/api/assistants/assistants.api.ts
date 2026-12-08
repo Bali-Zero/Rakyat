@@ -1,12 +1,14 @@
 /**
- * Assistants Control Board & Strictly Read-Only Finance Queue API client (Wave 3B).
+ * Assistants Control Board, Strictly Read-Only Finance Queue & Dux Command Deck API client.
  *
  * Backend: apps/backend-rag/backend/app/routers/assistants_control_board.py
  * - GET /api/assistants/control-board (CRM admin only)
  * - GET /api/assistants/finance-queue (CRM admin only, strictly read-only Legge 5)
+ * - GET /api/assistants/dux/deck (CRM admin only, read-only Dux shadow cards & 70% scorecard)
+ * - POST /api/assistants/dux/cards/{card_id}/feedback (CRM admin useful/noise rating only)
  *
- * Zero mutating or send methods exist in this module by design: human staff
- * approves drafts inside /clients/{id} and reconciles bank movements inside /accounting.
+ * Zero client-messaging or accounting mutations exist in this module by design: human
+ * staff approves drafts inside /clients/{id} and reconciles movements inside /accounting.
  */
 
 import { api } from "@/lib/api";
@@ -162,5 +164,96 @@ export function getFinanceReadOnlyQueue(params?: {
   }
   return api.get<FinanceReadOnlyQueueOut>(
     `${BASE}/finance-queue?${query.toString()}`,
+  );
+}
+
+export type DuxCardTier = "critical" | "discretionary" | "advisory";
+
+export type DuxTargetBoundary = SecurityBoundary | "all";
+
+export type DuxFeedbackValue = "useful" | "noise";
+
+export type DuxFeedbackFilter = "all" | "unrated" | "useful" | "noise";
+
+export interface DuxDecisionCardOut {
+  card_id: string;
+  utc_day: string;
+  created_at: string;
+  signal_key: string;
+  tier: DuxCardTier;
+  target_boundary: DuxTargetBoundary;
+  title: string;
+  recommended_action: string;
+  reason: string;
+  evidence_keys: string[];
+  tainted: boolean;
+  payload_hash: string;
+  brain_family: string;
+  shadow_only: boolean;
+  touched_by_general: boolean;
+  write_calls: number;
+  owner_feedback: DuxFeedbackValue | null;
+  owner_feedback_note: string | null;
+  rated_by: string | null;
+  rated_at: string | null;
+  updated_at: string;
+}
+
+export interface DuxDailyBriefOut {
+  wita_day: string;
+  generated_at: string;
+  brain_family: string;
+  status: string;
+  pro_ok: boolean | null;
+  pro_disk_free_gib: number | null;
+  pro_load_1m: number | null;
+  summary_markdown: string;
+  write_calls: number;
+  updated_at: string;
+}
+
+export interface DuxScorecardOut {
+  total_cards: number;
+  rated_cards: number;
+  useful_cards: number;
+  noise_cards: number;
+  unrated_cards: number;
+  useful_ratio: number;
+  threshold: number;
+  observed_days: number;
+  min_days: number;
+  min_rated_cards: number;
+  threshold_met: boolean;
+}
+
+export interface DuxCommandDeckOut {
+  generated_at: string;
+  latest_brief: DuxDailyBriefOut | null;
+  cards: DuxDecisionCardOut[];
+  scorecard: DuxScorecardOut;
+  legge5_notice: string;
+}
+
+export function getDuxCommandDeck(params?: {
+  feedback?: DuxFeedbackFilter;
+  limit?: number;
+}): Promise<DuxCommandDeckOut> {
+  const query = new URLSearchParams();
+  query.set("feedback", params?.feedback ?? "all");
+  if (params?.limit !== undefined) {
+    const safeLimit = Math.max(1, Math.min(100, Math.trunc(params.limit)));
+    query.set("limit", String(safeLimit));
+  }
+  return api.get<DuxCommandDeckOut>(`${BASE}/dux/deck?${query.toString()}`);
+}
+
+export function rateDuxCard(
+  cardId: string,
+  payload: { feedback: DuxFeedbackValue | null; note?: string | null },
+): Promise<DuxDecisionCardOut> {
+  const encodedId = encodeURIComponent(cardId);
+  return api.post<DuxDecisionCardOut>(
+    `${BASE}/dux/cards/${encodedId}/feedback`,
+    payload,
   );
 }

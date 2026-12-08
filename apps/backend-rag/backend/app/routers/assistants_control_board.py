@@ -1218,6 +1218,25 @@ class DuxSyncOut(BaseModel):
     ratings: dict[str, DuxFeedbackValue] = Field(default_factory=dict)
 
 
+class DuxCardFeedbackIn(BaseModel):
+    feedback: DuxFeedbackValue | None = None
+    note: str | None = None
+
+    @field_validator("note")
+    @classmethod
+    def _validate_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if any(ch in _FORBIDDEN_LINE_SEPS for ch in cleaned):
+            raise ValueError("note must be a single line without control characters")
+        if len(cleaned) > 240:
+            raise ValueError("note exceeds max length 240")
+        return _reject_dux_pii_or_secret(cleaned, field_name="note")
+
+
 class DuxDecisionCardOut(BaseModel):
     card_id: str
     utc_day: str
@@ -1567,6 +1586,52 @@ async def get_dux_command_deck(
                 "70% readiness gate before any operational authority is granted."
             ),
         )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise handle_database_error(exc) from exc
+
+
+@router.post("/dux/cards/{card_id}/feedback", response_model=DuxDecisionCardOut)
+async def rate_dux_decision_card(
+    card_id: str,
+    payload: DuxCardFeedbackIn = Body(...),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> DuxDecisionCardOut:
+    """Record CRM-admin useful/noise rating on one Dux Shadow Decision Card."""
+    _require_control_board_admin(current_user)
+    try:
+        cleaned_id = DuxDecisionCardSyncIn._validate_card_id(card_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    rated_by = (
+        str(current_user.get("email") or current_user.get("user_id") or "admin").strip()
+        if payload.feedback is not None
+        else None
+    )
+    try:
+        async with db_pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE dux_decision_cards
+                SET owner_feedback = $2,
+                    owner_feedback_note = $3,
+                    rated_by = $4,
+                    rated_at = CASE WHEN $2::text IS NOT NULL THEN NOW() ELSE NULL END,
+                    updated_at = NOW()
+                WHERE card_id = $1
+                RETURNING *
+                """,
+                cleaned_id,
+                payload.feedback,
+                payload.note,
+                rated_by,
+            )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Dux decision card not found.")
+        return _serialize_dux_card(row)
     except HTTPException:
         raise
     except Exception as exc:
