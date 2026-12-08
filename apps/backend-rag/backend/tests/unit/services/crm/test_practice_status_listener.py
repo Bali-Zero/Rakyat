@@ -223,8 +223,8 @@ class TestOnPaymentReceived:
         call_args = mock_logger.error.call_args
         assert call_args.args[0] == "M4 payment email unexpected error for practice %s: %s"
         assert call_args.args[1] == 42
-        assert str(call_args.args[2]) == "fail"
-        assert call_args.kwargs == {"exc_info": True}
+        assert call_args.args[2] == "Exception"
+        assert call_args.kwargs == {}
 
 
 # ── _on_status_changed ──────────────────────────────────────────────────────
@@ -261,7 +261,8 @@ class TestOnStatusChanged:
         )
         assert call_args.args[1] == 42
         assert call_args.args[2] == "on_process"
-        assert str(call_args.args[3]) == "fail"
+        assert call_args.args[3] == "Exception"
+        assert call_args.kwargs == {}
 
 
 # ── _send_payment_emails ────────────────────────────────────────────────────
