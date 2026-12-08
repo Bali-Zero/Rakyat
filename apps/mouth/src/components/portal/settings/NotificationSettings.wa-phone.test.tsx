@@ -88,4 +88,14 @@ describe("NotificationSettings — WhatsApp number from one source", () => {
       "6289000000001",
     );
   });
+
+  it("marks the WhatsApp field as a phone field so the browser does not autofill an email", () => {
+    mockPrefs(null);
+    render(<NotificationSettings />);
+
+    const phone = screen.getByLabelText(/whatsapp number/i);
+    expect(phone.getAttribute("type")).toBe("tel");
+    expect(phone.getAttribute("autocomplete")).toBe("tel");
+    expect(phone.getAttribute("name")).toBe("whatsapp");
+  });
 });

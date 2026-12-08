@@ -123,8 +123,10 @@ export function NotificationSettings() {
         </label>
         <input
           id="wa-phone-input"
+          name="whatsapp"
           type="tel"
           inputMode="tel"
+          autoComplete="tel"
           value={waPhone}
           disabled={isUpdating}
           aria-describedby="wa-phone-help"
