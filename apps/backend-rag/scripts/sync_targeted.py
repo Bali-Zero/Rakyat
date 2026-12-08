@@ -50,7 +50,7 @@ OAUTH_CLIENT_SECRET = os.environ["GOOGLE_OAUTH_CLIENT_SECRET_RCLONE"]
 OAUTH_REFRESH_TOKEN = os.environ["GOOGLE_OAUTH_REFRESH_TOKEN"]
 
 COMPANY_SUBFOLDERS = ["00_AKTA", "01_NIB", "02_NPWP", "03_Profile_Perseroan"]
-BALI_ZERO_ROOT_ID = "1hkOeV03YM5-sHbQhswYz809jsrnwC0At"
+BALI_ZERO_ROOT_ID = os.environ["TEAM_DRIVE_ROOT_FOLDER_ID"]
 
 _token: str = ""
 _token_expiry: float = 0

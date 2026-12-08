@@ -85,6 +85,11 @@ class Settings(BaseSettings):
             return gemini_token
         return None
 
+    # Team Drive router (/api/drive/status): root folder probed when the generic listing
+    # fails (TEAM_DRIVE_ROOT_FOLDER_ID, unset = probe skipped, root_folder_id null) and
+    # the quota label shown in the status body (TEAM_DRIVE_QUOTA_LABEL, names no mailbox).
+    team_drive_root_folder_id: str | None = None
+    team_drive_quota_label: str = "Workspace quota"
     stability_api_key: str | None = None  # Set via STABILITY_API_KEY env var (for Stability AI)
     brave_api_key: str | None = None  # Set via BRAVE_API_KEY env var (for Brave Web Search)
     tavily_api_key: str | None = (
