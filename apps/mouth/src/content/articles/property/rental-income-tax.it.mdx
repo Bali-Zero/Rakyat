@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/it/property/rental-income-tax"
 ogImage: "/static/insights/property/rental-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "c62a887a1c2ce0fd0e8dd56bc22daa120991db92d566b7bf16d5643c8f609fdc"
+source_sha256: "f4af79ed9bafe3fb898ce4e29660d539285c904670c0f33de37fd9828011c172"
 ---
 
 import {
@@ -166,7 +166,7 @@ Il reddito da locazione di terreni e fabbricati in Indonesia è soggetto a un'**
         { label: "Net Annual Income", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Effective monthly tax: IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Effective monthly tax: ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}

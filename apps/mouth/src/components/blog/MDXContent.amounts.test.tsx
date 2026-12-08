@@ -5,7 +5,7 @@ import matter from "gray-matter";
 import remarkGfm from "remark-gfm";
 import { serialize } from "next-mdx-remote/serialize";
 import { describe, expect, it } from "vitest";
-import { formatIDRCompact } from "@balizero/core/utils";
+import { formatIDR, formatIDRCompact } from "@balizero/core/utils";
 
 import { MDXContent } from "./MDXContent";
 import { renderMDXBody } from "./MDXContentRSC";
@@ -99,5 +99,50 @@ describe("MDX calculator amounts: formatters in the MDX scope", () => {
     expect(flat).toContain("Rp 2,5 miliar");
     expect(flat).toContain("Rp 10 miliar");
     expect(calc).not.toMatch(/\d(?:[.,]\d+)?[MB]\b/);
+  });
+  it("rental-income-tax writes the monthly tax in full rupiah", async () => {
+    const flat = text(
+      calculatorMarkup(await renderArticle("property/rental-income-tax.mdx")),
+    );
+    expect(flat).toMatch(/Effective monthly tax: Rp \d{1,3}(?:\.\d{3})+/);
+    expect(flat).not.toMatch(/IDR \d{1,3},\d{3}/);
+  });
+
+  it("money-transfer-indonesia writes the amount received in full rupiah", async () => {
+    const flat = text(
+      calculatorMarkup(
+        await renderArticle("lifestyle/money-transfer-indonesia.mdx"),
+      ),
+    );
+    expect(flat).toMatch(/Approximately Rp \d{1,3}(?:\.\d{3})+ received/);
+    expect(flat).not.toMatch(/IDR \d{1,3},\d{3}/);
+  });
+
+  it("capital-requirements-guide writes a shortfall in full rupiah", async () => {
+    const file = fs.readFileSync(
+      path.join(
+        process.cwd(),
+        "src/content/articles/business/capital-requirements-guide.mdx",
+      ),
+      "utf8",
+    );
+    const { content } = matter(file);
+    // Lower both 4 miliar defaults to 1 miliar: 2,5 + 1 + 1 leaves a shortfall.
+    const short = content
+      .split("defaultValue: 4000000000")
+      .join("defaultValue: 1000000000");
+    expect(short).not.toBe(content);
+    const html = renderToStaticMarkup(
+      <>{await renderMDXBody(stripImports(short))}</>,
+    );
+    expect(text(calculatorMarkup(html))).toContain(
+      `Need more than ${formatIDR(5500000001).replace(/\u00a0/g, " ")} additional`,
+    );
+  });
+
+  it("restaurant-business-guide.ru renders its calculator, not its MDX source", async () => {
+    const html = await renderArticle("business/restaurant-business-guide.ru.mdx");
+    expect(html).toContain('data-mdx-calculator-rsc="true"');
+    expect(html).not.toContain("&lt;Calculator");
   });
 });

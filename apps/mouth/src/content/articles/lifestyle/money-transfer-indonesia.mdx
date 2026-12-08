@@ -208,7 +208,7 @@ Sending money to Indonesia doesn't have to be expensive. Here's how to get the b
         { label: "You Receive", amount: received }
       ],
       currency: "USD",
-      note: `Approximately IDR ${Math.round(idrReceived).toLocaleString()} received`
+      note: `Approximately ${formatIDR(Math.round(idrReceived))} received`
     };
 
 }}

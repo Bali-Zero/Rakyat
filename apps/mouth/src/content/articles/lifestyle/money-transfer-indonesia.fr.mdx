@@ -75,7 +75,7 @@ canonicalUrl: "https://balizero.com/lifestyle/money-transfer-indonesia"
 ogImage: "/static/insights/lifestyle/money-transfer.jpg"
 twitterCard: "summary_large_image"
 locale: "fr"
-source_sha256: "5f2408ba6f9417f68979b15127b9804f8f12ad7d9741d414282d79d5b0c4939d"
+source_sha256: "ac10380d07567f042ffca9039934253e6fde013f4b3e3b6f9a54f2f6170d1548"
 ---
 
 import {
@@ -210,7 +210,7 @@ Envoyer de l'argent vers Indonesia n'a pas besoin d'être cher. Voici comment ob
         { label: "Vous recevez", amount: received }
       ],
       currency: "USD",
-      note: `Environ ${Math.round(idrReceived).toLocaleString()} IDR reçus`
+      note: `Environ ${formatIDR(Math.round(idrReceived))} reçus`
     };
 
 }}

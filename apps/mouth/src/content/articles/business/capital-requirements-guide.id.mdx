@@ -91,7 +91,7 @@ translatedFrom: en
 twitterCard: summary_large_image
 updatedAt: "2026-01-15"
 locale: "id"
-source_sha256: "9436754c604a83cdbb4055a963227cca97c5ae979f883e7bb93a8bff45a39b0d"
+source_sha256: "5744a064f2c2c47f1b9fde80689288efdc340fc777f30e94f2bd4bbe49a1d2ee"
 ---
 
 import {
@@ -287,7 +287,7 @@ Beberapa klasifikasi usaha (kode KBLI) memiliki persyaratan modal khusus di atas
         ? "Modal disetor di bawah minimal Rp 2,5 miliar per perusahaan (Perka BKPM 5/2025 Ps. 26)"
         : meetsRequirement
         ? `Memenuhi ketentuan modal disetor Rp 2,5 miliar dan investasi > Rp 10 miliar di luar tanah/bangunan (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
-        : `Diperlukan lebih dari IDR ${(shortfall + 1).toLocaleString()} investasi non-tanah tambahan agar melampaui Rp 10 miliar`
+        : `Diperlukan lebih dari ${formatIDR(shortfall + 1)} investasi non-tanah tambahan agar melampaui Rp 10 miliar`
     };
 
 }}

@@ -270,7 +270,7 @@ Some business classifications (KBLI codes) have specific capital requirements ab
         ? `Paid-up capital below Rp 2,5 miliar per-company minimum (BKPM Reg 5/2025 Art. 26)`
         : meetsRequirement
         ? `Meets both Rp 2,5 miliar paid-up and > Rp 10 miliar (excl. land/buildings) rules (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
-        : `Need more than IDR ${(shortfall + 1).toLocaleString()} additional non-land investment to exceed Rp 10 miliar`
+        : `Need more than ${formatIDR(shortfall + 1)} additional non-land investment to exceed Rp 10 miliar`
     };
 
 }}

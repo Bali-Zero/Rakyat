@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/capital-requirements-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "9436754c604a83cdbb4055a963227cca97c5ae979f883e7bb93a8bff45a39b0d"
+source_sha256: "5744a064f2c2c47f1b9fde80689288efdc340fc777f30e94f2bd4bbe49a1d2ee"
 ---
 
 # Requisiti di Capitale PT PMA in Indonesia 2026: Guida all'Investimento
@@ -264,7 +264,7 @@ Alcune classificazioni aziendali (codici KBLI) hanno requisiti di capitale speci
         ? "Capitale versato inferiore al minimo di Rp 2,5 miliar per società (Reg. BKPM 5/2025 Art. 26)"
         : meetsRequirement
         ? `Soddisfa sia il capitale versato Rp 2,5 miliar che la soglia > Rp 10 miliar escl. terreni/edifici (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
-        : `Servono oltre ${(shortfall + 1).toLocaleString()} IDR di investimento non immobiliare aggiuntivo per superare Rp 10 miliar`
+        : `Servono oltre ${formatIDR(shortfall + 1)} di investimento non immobiliare aggiuntivo per superare Rp 10 miliar`
     };
 
 }}

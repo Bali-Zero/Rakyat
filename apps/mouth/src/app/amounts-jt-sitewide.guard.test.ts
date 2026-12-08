@@ -15,6 +15,8 @@ const HAND_SUFFIX = /toFixed\(\d\)\}\s?[KMBT]\b/;
 const CALCULATOR_BLOCK = /<Calculator\b[\s\S]*?\/>/g;
 const CALCULATOR_AMOUNT =
   /(?<![A-Za-z0-9_])(?:[<>]=?\s*)?\d+(?:[.,]\d+)?\s*[KMBT](?:\+(?!\w)|\b)/;
+const CALCULATOR_LOCALE_RUPIAH =
+  /(?:IDR|Rp\.?)\s*\$\{[^}\n]*toLocaleString\([^)]*\)[^}\n]*\}|\$\{[^}\n]*toLocaleString\([^)]*\)[^}\n]*\}\s*IDR/;
 const BUILT_CALCULATOR_AMOUNT =
   /\$\{[^}\n]+\}\s*[KMBT]\b|\+\s*["'][KMBT]["']/;
 
@@ -85,6 +87,34 @@ describe("mouth amounts: no hand-made K/M/B short form", () => {
         return [
           `${relative(SRC, path)}:${line}: ${staticAmount ?? builtAmount}`,
         ];
+      });
+    });
+
+    expect(found).toEqual([]);
+  });
+  it("calculator blocks build no rupiah with toLocaleString", () => {
+    // A full amount reads "Rp 1.500.000" (formatIDR); toLocaleString() gives
+    // the server's "1,500,000" next to a bare "IDR".
+    expect(
+      CALCULATOR_LOCALE_RUPIAH.test("IDR ${(shortfall + 1).toLocaleString()}"),
+    ).toBe(true);
+    expect(
+      CALCULATOR_LOCALE_RUPIAH.test("${Math.round(x).toLocaleString()} IDR"),
+    ).toBe(true);
+    expect(
+      CALCULATOR_LOCALE_RUPIAH.test(
+        "~USD ${Math.round(total / 16000).toLocaleString()}",
+      ),
+    ).toBe(false);
+    expect(CALCULATOR_LOCALE_RUPIAH.test("${formatIDR(x)}")).toBe(false);
+
+    const found = sources(SRC, ARTICLES).flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      return [...source.matchAll(CALCULATOR_BLOCK)].flatMap((match) => {
+        const hit = CALCULATOR_LOCALE_RUPIAH.exec(match[0])?.[0];
+        if (!hit) return [];
+        const line = source.slice(0, match.index ?? 0).split("\n").length;
+        return [`${relative(SRC, path)}:${line}: ${hit}`];
       });
     });
 
