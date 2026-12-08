@@ -723,9 +723,10 @@ async def test_a_pass_stops_at_its_time_budget_and_releases_the_rest(monitor, fa
 def test_the_sweep_age_is_far_above_a_live_pass():
     from backend.services.notifications import email_health_monitor as health
 
-    worst_pass = health.PASS_TIME_BUDGET + health.RETRY_POST_TIMEOUT * 2
+    # the bound is the heartbeat, not the POST: a live pass renews its stamp many times per sweep age
+    beat = health.HEARTBEAT_INTERVAL + health.ACQUIRE_TIMEOUT
     assert health.CLAIM_STALE_THRESHOLD == timedelta(hours=2)
-    assert timedelta(seconds=worst_pass) * 4 < health.CLAIM_STALE_THRESHOLD
+    assert timedelta(seconds=beat) * 4 < health.CLAIM_STALE_THRESHOLD
 
 
 @pytest.mark.asyncio
@@ -751,9 +752,6 @@ async def test_a_pass_stamps_its_claims_and_releases_only_rows_holding_that_stam
 async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_pool):
     from backend.services.notifications.email_health_monitor import (
         ACQUIRE_TIMEOUT,
-        CLAIM_STALE_THRESHOLD,
-        PASS_TIME_BUDGET,
-        RETRY_POST_TIMEOUT,
     )
 
     fake_pool._conn.fetchval.return_value = 43
@@ -769,7 +767,102 @@ async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_poo
     calls = fake_pool.acquire.call_args_list
     assert len(calls) == 3
     assert all(c.kwargs.get("timeout") == ACQUIRE_TIMEOUT for c in calls)
-    # a row costs two waits and one POST (httpx times four phases); the pass budget is checked
-    # between rows, so the worst a claim is held stays far below the sweep age
-    worst = PASS_TIME_BUDGET + 2 * ACQUIRE_TIMEOUT + 4 * RETRY_POST_TIMEOUT
-    assert worst * 4 < CLAIM_STALE_THRESHOLD.total_seconds()
+
+
+@pytest.mark.asyncio
+async def test_the_expiry_and_the_sweep_never_wait_for_ever_on_the_pool(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import ACQUIRE_TIMEOUT
+
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    await monitor.check_and_retry_failed_emails()
+
+    calls = fake_pool.acquire.call_args_list
+    assert len(calls) == 3  # expiry, sweep, claim
+    assert all(c.kwargs.get("timeout") == ACQUIRE_TIMEOUT for c in calls)
+
+
+async def _beat(monitor, pending, holder, seconds: float):
+    import asyncio
+
+    stop = asyncio.Event()
+    conn = monitor.db_pool._conn
+    with patch("backend.services.notifications.email_health_monitor.HEARTBEAT_INTERVAL", 0.01):
+        task = asyncio.create_task(monitor._heartbeat(pending, holder, stop))
+        for _ in range(200):  # a loaded machine may be slow: wait for three beats, up to 2 s
+            await asyncio.sleep(seconds / 10)
+            if len(conn.execute.call_args_list) >= 3:
+                break
+        stop.set()
+        await task
+    return task
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_renews_the_held_claims_under_the_current_stamp(monitor, fake_pool):
+    first = datetime.now(tz=timezone.utc)
+    holder = {"stamp": first}
+    fake_pool._conn.execute.return_value = "UPDATE 2"
+
+    await _beat(monitor, {3, 1}, holder, 0.1)
+
+    calls = fake_pool._conn.execute.call_args_list
+    assert len(calls) >= 2
+    assert "AND retry_after = $2" in calls[0].args[0]
+    assert "status = 'retry_scheduled'" in calls[0].args[0]
+    assert calls[0].args[1:3] == ([1, 3], first)
+    assert calls[1].args[2] == calls[0].args[3]  # each beat matches the stamp the last one set
+    assert holder["stamp"] == calls[-1].args[3] > first
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_keeps_the_stamp_when_no_row_was_renewed(monitor, fake_pool):
+    first = datetime.now(tz=timezone.utc)
+    holder = {"stamp": first}
+    fake_pool._conn.execute.return_value = "UPDATE 0"
+
+    await _beat(monitor, {1}, holder, 0.05)
+
+    assert holder["stamp"] == first
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_stops_when_signalled_and_survives_a_failure(monitor, fake_pool):
+    holder = {"stamp": datetime.now(tz=timezone.utc)}
+    fake_pool._conn.execute.side_effect = [RuntimeError("db hiccup")] + ["UPDATE 1"] * 50
+
+    task = await _beat(monitor, {1}, holder, 0.1)
+
+    assert task.done() and task.exception() is None
+    calls = len(fake_pool._conn.execute.call_args_list)
+    assert calls >= 2  # the first failed, the next ones went through
+    import asyncio
+
+    await asyncio.sleep(0.05)
+    assert len(fake_pool._conn.execute.call_args_list) == calls  # stopped: no more beats
+
+
+@pytest.mark.asyncio
+async def test_a_pass_beats_while_it_holds_claims_and_releases_under_the_latest_stamp(
+    monitor, fake_pool
+):
+    import asyncio
+
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    fake_pool._conn.execute.return_value = "UPDATE 1"
+
+    async def slow_then_dies(row):
+        await asyncio.sleep(0.1)
+        raise RuntimeError("db gone")
+
+    monitor._retry_single = slow_then_dies
+    with patch("backend.services.notifications.email_health_monitor.HEARTBEAT_INTERVAL", 0.01):
+        with pytest.raises(RuntimeError, match="db gone"):
+            await monitor.check_and_retry_failed_emails()
+
+    calls = fake_pool._conn.execute.call_args_list
+    beats = [c for c in calls if "SET retry_after = $3" in c.args[0]]
+    release = [c for c in calls if "SET status = 'failed'" in c.args[0] and "ANY($1" in c.args[0]]
+    assert len(beats) >= 2 and len(release) == 1
+    assert calls[-1] is release[0]  # the heartbeat had stopped before the release
+    assert release[0].args[4] == beats[-1].args[3]
