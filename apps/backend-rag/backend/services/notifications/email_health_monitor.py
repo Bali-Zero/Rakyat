@@ -28,6 +28,7 @@ from __future__ import annotations
 import html
 import logging
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,6 +64,25 @@ _EMAIL_API_KEY = os.getenv("NUZANTARA_API_KEY", "")
 # real worker-restart window without re-sending already-delivered mail.
 STALE_SENDING_THRESHOLD = timedelta(minutes=30)
 MAX_ATTEMPTS = 3
+# A retry pass claims up to 50 rows and sends them one by one. The shared client's default is 60 s
+# per phase (connect/read/write/pool), so each POST here carries its own total-ish 30 s timeout
+# (RETRY_POST_TIMEOUT), and a pass stops processing after PASS_TIME_BUDGET, releasing the rest: a
+# live pass is bounded to about 20 min plus one POST. The trigger is the GitHub workflow
+# cron-notifiers-email-health.yml, every 30 min with a 5 min curl timeout, so the HTTP caller can
+# give up while the pass runs on, and a rolling deploy can overlap two machines. A claim still
+# 'retry_scheduled' two hours after it was stamped belongs to a pass that died (exception, restart,
+# deploy), far beyond any live pass: the sweep gives it back.
+RETRY_POST_TIMEOUT = 30.0
+PASS_TIME_BUDGET = 20 * 60.0
+CLAIM_STALE_THRESHOLD = timedelta(hours=2)
+# A retry is only worth sending soon after the failure: the backoff schedule puts the last retry
+# about 5 h after the first attempt (1 h, then 4 h), so nothing legitimate is older than that.
+# No existing code bounds a retry's age, so this names the limit: 24 h, which also covers a cron
+# outage. A row created before it is never re-sent (a mail months late is worse than none): it is
+# closed 'failed' with no retry_after and a 'stale_sending:' reason, which escalate_unrecoverable
+# pages and the dashboard shows, and which the told predicate keeps reading as "may have gone out".
+RETRY_MAX_AGE = timedelta(hours=24)
+EXPIRED_CLAIM_REASON = "stale_sending: orphaned_claim_too_old"
 _DAILY_REPORT_STATE_KEY = "email_health_monitor_last_report_utc"
 
 
@@ -85,47 +105,142 @@ class EmailHealthMonitor:
         """
         stats = {"considered": 0, "retried": 0, "succeeded": 0, "failed_again": 0}
 
+        await self._expire_too_old_retries()
+        await self._sweep_orphaned_claims()
+
+        # Never claim a type that must not be re-sent: its retry_after is NULL by construction,
+        # and this clause keeps a stray value from making it retryable (a released or swept claim
+        # may be sent again, which only retry-safe types accept).
+        from backend.services.notifications.email_audit import NON_RESURRECTABLE_EMAIL_TYPES
+
+        # One statement claims the batch: the rows are selected FOR UPDATE SKIP LOCKED and flipped
+        # to 'retry_scheduled' in the same autocommit statement, so two overlapping passes can never
+        # claim the same row and no exception can leave a half-claimed batch. The claim stamps
+        # retry_after = NOW(): the table has no other column that dates it, and the sweep needs the
+        # claim's age.
         async with self.db_pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, email_type, to_email, subject, practice_id,
-                       client_id, attempt_number
-                  FROM email_send_log
-                 WHERE status = 'failed'
-                   AND retry_after IS NOT NULL
-                   AND retry_after <= NOW()
-                   AND attempt_number < $1
-                 ORDER BY retry_after ASC
-                 LIMIT 50
-                 FOR UPDATE SKIP LOCKED
+                UPDATE email_send_log
+                   SET status = 'retry_scheduled', retry_after = NOW()
+                 WHERE id IN (
+                    SELECT id
+                      FROM email_send_log
+                     WHERE status = 'failed'
+                       AND retry_after IS NOT NULL
+                       AND retry_after <= NOW()
+                       AND attempt_number < $1
+                       AND created_at >= $2
+                       AND email_type <> ALL($3::text[])
+                     ORDER BY retry_after ASC
+                     LIMIT 50
+                     FOR UPDATE SKIP LOCKED
+                 )
+                RETURNING id, email_type, to_email, subject, practice_id,
+                          client_id, attempt_number
                 """,
                 MAX_ATTEMPTS,
+                datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                list(NON_RESURRECTABLE_EMAIL_TYPES),
             )
+        rows = sorted(rows, key=lambda r: r["id"])
+        stats["considered"] = len(rows)
 
-            # Claim each row by flipping status away from 'failed' so a
-            # parallel cron pass won't pick it up even after this tx commits.
+        # Retry outside any lock: no row lock is held across network I/O.
+        # _retry_single closes the claim it was given (sent / superseded). Whatever is still
+        # pending when the pass ends by an exception goes back to 'failed', else it would read
+        # 'told' for ever (reconcile_service counts retry_scheduled) with nobody emailed.
+        pending = {row["id"] for row in rows}
+        deadline = time.monotonic() + PASS_TIME_BUDGET
+        try:
             for row in rows:
+                if time.monotonic() >= deadline:
+                    logger.warning("EmailHealthMonitor: pass budget spent, releasing the rest")
+                    break  # the rest stays pending and the finally releases it
+                stats["retried"] += 1
+                succeeded = await self._retry_single(row)
+                pending.discard(row["id"])
+                if succeeded:
+                    stats["succeeded"] += 1
+                else:
+                    stats["failed_again"] += 1
+        finally:
+            if pending:
+                await self._release_claims(sorted(pending))
+
+        return stats
+
+    async def _release_claims(self, ids: list[int]) -> None:
+        """Give claims this pass did not process back to 'failed' (retry_after kept, as stamped)."""
+        try:
+            async with self.db_pool.acquire() as conn:
                 await conn.execute(
                     """
                     UPDATE email_send_log
-                       SET status = 'retry_scheduled'
-                     WHERE id = $1
+                       SET status = 'failed',
+                           retry_after = CASE WHEN created_at < $2 THEN NULL
+                                              ELSE COALESCE(retry_after, NOW()) END,
+                           error_message = CASE WHEN created_at < $2
+                                                THEN $3 ELSE error_message END
+                     WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
                     """,
-                    row["id"],
+                    ids,
+                    datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                    EXPIRED_CLAIM_REASON,
                 )
-                stats["considered"] += 1
+            logger.warning("EmailHealthMonitor: released %d unprocessed retry claims", len(ids))
+        except Exception:
+            # Never mask the exception that ended the pass; the next pass's sweep covers these.
+            logger.error("EmailHealthMonitor: could not release retry claims", exc_info=True)
 
-        # Retry outside the claim transaction so we don't hold locks across
-        # network I/O.
-        for row in rows:
-            stats["retried"] += 1
-            succeeded = await self._retry_single(row)
-            if succeeded:
-                stats["succeeded"] += 1
-            else:
-                stats["failed_again"] += 1
+    async def _expire_too_old_retries(self) -> None:
+        """Close, never retry, a failed or claimed row created before RETRY_MAX_AGE.
 
-        return stats
+        Old orphans (a claim left by a dead pass months ago) and old failed rows with a stale
+        retry_after would otherwise be re-sent, however late. They become 'failed' with no
+        retry_after and a 'stale_sending:' reason (kept when the row already has it), so the
+        escalator pages them. Every email type, resurrectable or not: none may go out now.
+        """
+        async with self.db_pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE email_send_log
+                   SET status = 'failed',
+                       retry_after = NULL,
+                       error_message = CASE
+                           WHEN starts_with(error_message, 'stale_sending:') THEN error_message
+                           ELSE $2
+                       END
+                 WHERE status IN ('failed', 'retry_scheduled')
+                   AND retry_after IS NOT NULL
+                   AND created_at < $1
+                """,
+                datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                EXPIRED_CLAIM_REASON,
+            )
+
+    async def _sweep_orphaned_claims(self) -> int:
+        """Return to 'failed' every retry claim older than one pass: its pass died mid-way."""
+        from backend.services.notifications.email_audit import NON_RESURRECTABLE_EMAIL_TYPES
+
+        cutoff = datetime.now(tz=timezone.utc) - CLAIM_STALE_THRESHOLD
+        async with self.db_pool.acquire() as conn:
+            swept = await conn.fetch(
+                """
+                UPDATE email_send_log
+                   SET status = 'failed'
+                 WHERE status = 'retry_scheduled'
+                   AND retry_after IS NOT NULL
+                   AND retry_after < $1
+                   AND email_type <> ALL($2::text[])
+                RETURNING id
+                """,
+                cutoff,
+                list(NON_RESURRECTABLE_EMAIL_TYPES),
+            )
+        if swept:
+            logger.warning("EmailHealthMonitor: swept %d orphaned retry claims", len(swept))
+        return len(swept)
 
     async def _retry_single(self, row: Any) -> bool:
         """Re-attempt delivery for one email_send_log row.
@@ -181,10 +296,12 @@ class EmailHealthMonitor:
                     "subject": f"[RETRY] {(row['subject'] or 'Bali Zero notification')[:480]}",
                     "body": retry_body,
                 },
+                timeout=RETRY_POST_TIMEOUT,
             )
             resp.raise_for_status()
         except Exception as e:
             from backend.services.notifications.email_audit import format_send_error
+
             err_msg = format_send_error(e)
 
         async with self.db_pool.acquire() as conn:
