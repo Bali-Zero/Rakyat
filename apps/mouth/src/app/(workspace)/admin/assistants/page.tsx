@@ -76,7 +76,9 @@ export default function AssistantsControlBoardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isFinanceLoading, setIsFinanceLoading] = useState(false);
   const [isDuxLoading, setIsDuxLoading] = useState(false);
-  const [ratingCardId, setRatingCardId] = useState<string | null>(null);
+  const [ratingCardIds, setRatingCardIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [duxError, setDuxError] = useState<string | null>(null);
@@ -84,6 +86,8 @@ export default function AssistantsControlBoardPage() {
   const boardEpoch = useRef(0);
   const financeEpoch = useRef(0);
   const duxEpoch = useRef(0);
+  const duxFilterRef = useRef<DuxFeedbackFilter>("all");
+  const pendingCardIdsRef = useRef<Set<string>>(new Set());
   const forbiddenRef = useRef(false);
 
   const markForbidden = useCallback(() => {
@@ -91,9 +95,11 @@ export default function AssistantsControlBoardPage() {
     boardEpoch.current += 1;
     financeEpoch.current += 1;
     duxEpoch.current += 1;
+    pendingCardIdsRef.current.clear();
     setBoard(null);
     setFinanceQueue(null);
     setDuxDeck(null);
+    setRatingCardIds(new Set());
     setError(null);
     setDuxError(null);
     setIsLoading(false);
@@ -214,15 +220,26 @@ export default function AssistantsControlBoardPage() {
     [markForbidden],
   );
 
+  const handleDuxFilterChange = useCallback((nextFilter: DuxFeedbackFilter) => {
+    duxFilterRef.current = nextFilter;
+    setDuxFilter(nextFilter);
+  }, []);
+
   const handleRateDuxCard = useCallback(
     async (card: DuxDecisionCardOut, nextFeedback: DuxFeedbackValue | null) => {
-      if (forbiddenRef.current) return;
-      setRatingCardId(card.card_id);
+      if (
+        forbiddenRef.current ||
+        pendingCardIdsRef.current.has(card.card_id)
+      ) {
+        return;
+      }
+      pendingCardIdsRef.current.add(card.card_id);
+      setRatingCardIds(new Set(pendingCardIdsRef.current));
       setDuxError(null);
       try {
         await rateDuxCard(card.card_id, { feedback: nextFeedback });
         if (!forbiddenRef.current) {
-          await loadDuxDeck(duxFilter);
+          await loadDuxDeck(duxFilterRef.current);
         }
       } catch (err) {
         if (forbiddenRef.current) return;
@@ -235,10 +252,11 @@ export default function AssistantsControlBoardPage() {
           err instanceof Error ? err.message : "Failed to save card feedback",
         );
       } finally {
-        setRatingCardId(null);
+        pendingCardIdsRef.current.delete(card.card_id);
+        setRatingCardIds(new Set(pendingCardIdsRef.current));
       }
     },
-    [duxFilter, loadDuxDeck, markForbidden],
+    [loadDuxDeck, markForbidden],
   );
 
   useEffect(() => {
@@ -284,7 +302,7 @@ export default function AssistantsControlBoardPage() {
   const handleRefresh = () => {
     if (forbiddenRef.current) return;
     void loadBoard();
-    void loadDuxDeck(duxFilter);
+    void loadDuxDeck(duxFilterRef.current);
     if (activeTab === "finance") {
       void loadFinance(direction);
     }
@@ -508,8 +526,8 @@ export default function AssistantsControlBoardPage() {
             isLoading={isDuxLoading}
             error={duxError}
             filter={duxFilter}
-            ratingCardId={ratingCardId}
-            onFilterChange={setDuxFilter}
+            ratingCardIds={ratingCardIds}
+            onFilterChange={handleDuxFilterChange}
             onRateCard={handleRateDuxCard}
           />
         )}

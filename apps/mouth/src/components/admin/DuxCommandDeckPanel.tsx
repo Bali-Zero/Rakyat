@@ -22,7 +22,7 @@ interface DuxCommandDeckPanelProps {
   isLoading: boolean;
   error: string | null;
   filter: DuxFeedbackFilter;
-  ratingCardId: string | null;
+  ratingCardIds: ReadonlySet<string>;
   onFilterChange: (filter: DuxFeedbackFilter) => void;
   onRateCard: (
     card: DuxDecisionCardOut,
@@ -45,7 +45,7 @@ export function DuxCommandDeckPanel({
   isLoading,
   error,
   filter,
-  ratingCardId,
+  ratingCardIds,
   onFilterChange,
   onRateCard,
 }: DuxCommandDeckPanelProps) {
@@ -215,7 +215,7 @@ export function DuxCommandDeckPanel({
           {deck.cards.map((card) => {
             const isUseful = card.owner_feedback === "useful";
             const isNoise = card.owner_feedback === "noise";
-            const isBusy = ratingCardId === card.card_id;
+            const isBusy = ratingCardIds.has(card.card_id);
             return (
               <article
                 key={card.card_id}

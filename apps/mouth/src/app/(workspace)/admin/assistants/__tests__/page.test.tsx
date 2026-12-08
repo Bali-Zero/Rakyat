@@ -602,4 +602,144 @@ describe("admin/assistants control board", () => {
       });
     });
   });
+
+  it("refreshes the active Dux filter when switched while a rating request is in flight", async () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Dux Meta-Orchestrator"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Dux Command Deck/i }));
+    expect(
+      await screen.findByText(/Naga review backlog: 50 drafts \(oldest 17h\)/i),
+    ).toBeInTheDocument();
+
+    mocks.getDuxCommandDeck.mockClear();
+    const pendingRate = deferred<DuxCommandDeckOut["cards"][number]>();
+    mocks.rateDuxCard.mockReturnValueOnce(pendingRate.promise);
+    mocks.getDuxCommandDeck.mockResolvedValue({
+      ...SAMPLE_DUX_DECK,
+      cards: [],
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Mark dux-2026-12-08-aaaaaaaaaaaa useful",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Unrated" }));
+    await waitFor(() => {
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledTimes(1);
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledWith({
+        feedback: "unrated",
+        limit: 50,
+      });
+    });
+
+    pendingRate.resolve({
+      ...SAMPLE_DUX_DECK.cards[0],
+      owner_feedback: "useful",
+    });
+
+    await waitFor(() => {
+      expect(mocks.getDuxCommandDeck).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      mocks.getDuxCommandDeck.mock.calls.every(
+        ([params]) => params?.feedback === "unrated",
+      ),
+    ).toBe(true);
+  });
+
+  it("isolates busy state per Dux card and blocks duplicate clicks while a card is pending", async () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    const cardA = SAMPLE_DUX_DECK.cards[0];
+    const cardB = {
+      ...cardA,
+      card_id: "dux-2026-12-08-bbbbbbbbbbbb",
+      signal_key: "pro_capacity_pressure",
+      title: "Pro capacity pressure: load 290.43",
+      payload_hash: "b".repeat(64),
+    };
+    mocks.getDuxCommandDeck.mockResolvedValue({
+      ...SAMPLE_DUX_DECK,
+      cards: [cardA, cardB],
+      scorecard: {
+        ...SAMPLE_DUX_DECK.scorecard,
+        total_cards: 2,
+        unrated_cards: 2,
+      },
+    });
+
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText("Dux Meta-Orchestrator"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Dux Command Deck/i }));
+    expect(
+      await screen.findByText(/Pro capacity pressure: load 290.43/i),
+    ).toBeInTheDocument();
+
+    const rateA = deferred<DuxCommandDeckOut["cards"][number]>();
+    const rateB = deferred<DuxCommandDeckOut["cards"][number]>();
+    mocks.rateDuxCard
+      .mockReturnValueOnce(rateA.promise)
+      .mockReturnValueOnce(rateB.promise);
+
+    const usefulA = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-aaaaaaaaaaaa useful",
+    });
+    const noiseA = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-aaaaaaaaaaaa noise",
+    });
+    const usefulB = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-bbbbbbbbbbbb useful",
+    });
+    const noiseB = screen.getByRole("button", {
+      name: "Mark dux-2026-12-08-bbbbbbbbbbbb noise",
+    });
+
+    fireEvent.click(usefulA);
+    fireEvent.click(usefulA);
+    expect(mocks.rateDuxCard).toHaveBeenCalledTimes(1);
+    expect(usefulA).toBeDisabled();
+    expect(noiseA).toBeDisabled();
+
+    fireEvent.click(usefulB);
+    expect(mocks.rateDuxCard).toHaveBeenCalledTimes(2);
+    expect(usefulA).toBeDisabled();
+    expect(usefulB).toBeDisabled();
+    expect(noiseB).toBeDisabled();
+
+    rateA.resolve({ ...cardA, owner_feedback: "useful" });
+    await waitFor(() => {
+      expect(usefulA).not.toBeDisabled();
+      expect(noiseA).not.toBeDisabled();
+    });
+    expect(usefulB).toBeDisabled();
+    expect(noiseB).toBeDisabled();
+
+    rateB.resolve({ ...cardB, owner_feedback: "useful" });
+    await waitFor(() => {
+      expect(usefulB).not.toBeDisabled();
+      expect(noiseB).not.toBeDisabled();
+    });
+  });
 });
