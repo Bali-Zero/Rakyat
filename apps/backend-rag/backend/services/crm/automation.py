@@ -20,11 +20,11 @@ import asyncpg
 import httpx
 
 from backend.app.core.config import settings
+from backend.app.utils.log_safety import describe_error
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
 from backend.services.notifications.email_audit import (
-    _bounded_scrub,
     format_send_error,
     log_email_attempt,
     notify_email_failure_critical,
@@ -216,7 +216,7 @@ async def _send_with_brevo_fallback(
         logger.error(
             "Brevo failed for %s, no fallback provider: %s",
             redact_identifier_for_log(to_email),
-            _bounded_scrub(brevo_err_msg, 400),
+            describe_error(brevo_error),
         )
         await record_email_result(
             db_pool,
@@ -369,15 +369,13 @@ class ProcessAutomationService:
                     # line's own text is clean. The exception TYPE still
                     # survives for diagnosis.
                     logger.error(
-                        "Failed to send process start email to client: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Failed to send process start email to client: %s",
+                        describe_error(e),
                     )
                 except Exception as e:
                     logger.error(
-                        "Unexpected error sending process start email to client: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Unexpected error sending process start email to client: %s",
+                        describe_error(e),
                     )
             else:
                 logger.warning(f"Client {client_data['id']} has no email")
@@ -397,15 +395,13 @@ class ProcessAutomationService:
                 except (httpx.HTTPError, ValueError) as e:
                     # Same R1 fix as the client branch above — no traceback kwarg.
                     logger.error(
-                        "Failed to send notification to team leader: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Failed to send notification to team leader: %s",
+                        describe_error(e),
                     )
                 except Exception as e:
                     logger.error(
-                        "Unexpected error notifying team leader: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Unexpected error notifying team leader: %s",
+                        describe_error(e),
                     )
 
             await _log_activity(
@@ -423,8 +419,7 @@ class ProcessAutomationService:
             logger.error(
                 "Process start automation failed for practice %s: %s",
                 practice_id,
-                error,
-                exc_info=True,
+                describe_error(error),
             )
             return {"success": False, "error": str(error)}
 

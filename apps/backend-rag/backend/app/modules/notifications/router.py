@@ -25,8 +25,8 @@ from backend.app.modules.notifications.service import NotificationService
 from backend.app.services.internal_email import EmailDeliveryUncertain
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.internal_api_auth import verify_internal_api_key
+from backend.app.utils.log_safety import describe_error
 from backend.security.pii_log_identifier import redact_identifier_for_log
-from backend.services.notifications.email_audit import _bounded_scrub
 from backend.services.notifications.email_http import get_email_client
 from backend.services.notifications.recipient_redirects import redirect_recipients, split_recipients
 
@@ -578,11 +578,10 @@ async def send_direct_email(
             # surrounding text can still legitimately contain a literal `\n`
             # if the caller's subject did).
             logger.info(
-                "Direct email sent to %s via %s (%s) — %s",
+                "Direct email sent to %s via %s (%s)",
                 redact_identifier_for_log(to_addr),
                 name,
                 tag,
-                repr(_bounded_scrub(request.subject, 120)),
             )
             return SendEmailResponse(
                 success=True,
@@ -630,7 +629,7 @@ async def _send_via_zoho_smtp(
         logger.error(
             "Zoho SMTP failed for %s: %s",
             redact_identifier_for_log(to_email),
-            _bounded_scrub(str(e), 400),
+            describe_error(e),
         )
         return False
 

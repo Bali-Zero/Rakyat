@@ -134,7 +134,7 @@ async def test_brevo_failure_never_logs_the_address_or_raw_error(caplog):
 
 
 @pytest.mark.asyncio
-async def test_innocence_brevo_failure_keeps_the_non_pii_diagnostic_text(caplog):
+async def test_innocence_brevo_failure_keeps_the_exception_class(caplog):
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.__aexit__.return_value = False
@@ -152,7 +152,8 @@ async def test_innocence_brevo_failure_keeps_the_non_pii_diagnostic_text(caplog)
             _make_pool(), _ADDR, "hi", "body", email_type="process_start_client"
         )
     joined = " ".join(r.getMessage() for r in caplog.records)
-    assert "connection reset by peer" in joined
+    assert "connection reset by peer" not in joined  # exception text is never logged
+    assert "RuntimeError" in joined
 
 
 # --- trigger_on_process_start's OWN caller-level logs (C-2(b), #7488 follow-up) ---
@@ -273,7 +274,7 @@ async def test_trigger_client_send_failure_scrubs_a_bounce_that_echoes_the_addre
     assert "automation.probe" not in rendered
     assert "Failed to send process start email to client" in rendered
     assert "ValueError" in rendered  # exception TYPE still survives
-    assert "mailbox" in rendered and "rejected" in rendered
+    assert "mailbox" not in rendered and "rejected" not in rendered  # text is never logged
     for rec in _error_records(caplog.records):
         assert rec.exc_info is None
 
@@ -308,7 +309,7 @@ async def test_trigger_client_send_failure_scrubs_the_unexpected_error(caplog):
     assert "automation.probe" not in rendered
     assert "Unexpected error sending process start email to client" in rendered
     assert "RuntimeError" in rendered
-    assert "invalid" in rendered
+    assert "invalid" not in rendered  # text is never logged
     for rec in _error_records(caplog.records):
         assert rec.exc_info is None
 
@@ -342,7 +343,7 @@ async def test_trigger_team_leader_send_failure_scrubs_a_bounce_that_echoes_the_
     assert "leader.probe" not in rendered
     assert "Failed to send notification to team leader" in rendered
     assert "ValueError" in rendered
-    assert "mailbox" in rendered and "rejected" in rendered
+    assert "mailbox" not in rendered and "rejected" not in rendered  # text is never logged
     for rec in _error_records(caplog.records):
         assert rec.exc_info is None
 
@@ -375,7 +376,7 @@ async def test_trigger_team_leader_send_failure_scrubs_the_unexpected_error(capl
     assert "leader.probe" not in rendered
     assert "Unexpected error notifying team leader" in rendered
     assert "RuntimeError" in rendered
-    assert "invalid" in rendered
+    assert "invalid" not in rendered  # text is never logged
     for rec in _error_records(caplog.records):
         assert rec.exc_info is None
 
@@ -384,7 +385,7 @@ async def test_trigger_team_leader_send_failure_scrubs_the_unexpected_error(capl
 
 
 @pytest.mark.asyncio
-async def test_innocence_trigger_client_failure_keeps_the_non_pii_diagnostic_text(caplog):
+async def test_innocence_trigger_client_failure_keeps_the_exception_class(caplog):
     svc = _make_service()
     practice = _make_practice(team_leader_email=None)
     client = {"id": 10, "full_name": "John", "email": _ADDR}
@@ -404,4 +405,5 @@ async def test_innocence_trigger_client_failure_keeps_the_non_pii_diagnostic_tex
         m_fetch.return_value = (practice, client)
         await svc.trigger_on_process_start(1, "ux16@d.com")
     joined = " ".join(r.getMessage() for r in caplog.records)
-    assert "connection timed out" in joined
+    assert "connection timed out" not in joined  # exception text is never logged
+    assert "ValueError" in joined
