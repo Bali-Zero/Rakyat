@@ -96,6 +96,10 @@ CREATE TABLE activity_log (
     performed_by text, description text, changes jsonb, performed_at timestamptz DEFAULT now()
 );
 CREATE TABLE team_members (email text, role text, department text, active boolean);
+-- set_subject asks whether the practice holds a live period (B3-2): only the columns it reads.
+CREATE TABLE practice_periods (
+    id bigserial PRIMARY KEY, practice_id integer NOT NULL, company_id integer NOT NULL, released_at timestamptz
+);
 """
 
 

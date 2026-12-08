@@ -61,6 +61,12 @@ CREATE TABLE practices (
 INSERT INTO clients DEFAULT VALUES;
 INSERT INTO clients DEFAULT VALUES;
 INSERT INTO clients DEFAULT VALUES;
+CREATE TABLE practice_periods (
+    id bigserial PRIMARY KEY,
+    practice_id integer NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
+    company_id integer NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    released_at timestamptz
+);
 """
 WRITE = re.compile(r"^\s*(insert|update|delete)\b", re.IGNORECASE)
 
