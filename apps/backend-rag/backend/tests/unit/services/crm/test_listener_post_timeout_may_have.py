@@ -130,10 +130,12 @@ async def test_a_keyed_delivery_uncertain_answer_may_have_gone_out_and_reads_tol
 
 @pytest.mark.asyncio
 async def test_a_keyed_delivery_uncertain_answer_is_posted_exactly_once():
-    """One POST per keyed send: the router already tried its providers, so the listener never repeats.
+    """One POST per keyed send: the keyed path tries one provider, Brevo, so the listener never repeats.
 
-    A repeat with the same key would be answered uncertain again by the router's dedup; one without
-    the key could send a second email. Either way the send is one POST and the row reads may-have.
+    The router forwards the key as Brevo's idempotencyKey and reads Brevo's duplicate_parameter 400
+    as uncertain; it has no dedup of its own. A repeat with the same key is answered uncertain only
+    if the first request reached Brevo, and one without the key could send a second email. Either
+    way the send is one POST and the row reads may-have.
     """
     listener = mod.PracticeStatusListener("unused", MagicMock())
     client = AsyncMock()
@@ -152,7 +154,7 @@ async def test_a_keyed_delivery_uncertain_answer_is_posted_exactly_once():
     ):
         await listener._send_logged("payment_client", 1, 1, ADDR, "synthetic", "body")
     assert client.post.await_count == 1  # no second POST, with or without the key
-    assert factory.call_count == 1  # no second client, so no second provider either
+    assert factory.call_count == 1  # no second AsyncClient (a client is not a provider)
     assert "idempotency_key" in client.post.await_args.kwargs["json"]
     assert result.await_count == 1
     assert result.await_args.kwargs["error_message"].startswith("stale_sending: may_have_gone_out:")
@@ -182,13 +184,14 @@ async def test_a_may_have_payment_client_row_gets_no_retry_after():
     from backend.services.notifications import email_audit
 
     conn = AsyncMock()
-    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_client"}
     pool = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = conn
     await email_audit.record_email_result(
         pool, 7, status="failed", error_message="stale_sending: may_have_gone_out: ReadTimeout"
     )
-    assert conn.execute.await_args.args[5] is None  # retry_after
+    # The one UPDATE computes retry_after itself and is told payment_client never gets one.
+    assert conn.execute.await_count == 1
+    assert "payment_client" in conn.execute.await_args.args[6]
 
 
 @pytest.mark.asyncio
@@ -199,8 +202,10 @@ async def test_a_may_have_payment_team_row_keeps_the_prefix_and_gets_a_retry_aft
     written, _ = await _send_failing_with(httpx.ReadTimeout("", request=REQ), "payment_team")
     assert written["error_message"].startswith("stale_sending: may_have_gone_out:")
     conn = AsyncMock()
-    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_team"}
     pool = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = conn
     await email_audit.record_email_result(pool, 7, **written)
-    assert conn.execute.await_args.args[5] is not None  # retry_after
+    # payment_team is outside the set the UPDATE never retries, so it is retried by the backoff.
+    assert conn.execute.await_count == 1
+    assert "payment_team" not in conn.execute.await_args.args[6]
+    assert conn.execute.await_args.args[7] == list(email_audit._RETRY_BACKOFF)

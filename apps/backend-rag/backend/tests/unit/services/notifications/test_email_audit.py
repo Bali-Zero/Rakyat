@@ -16,6 +16,7 @@ import pytest
 
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.notifications.email_audit import (
+    _RETRY_BACKOFF,
     CRITICAL_EMAIL_TYPES,
     _bounded_scrub,
     _redact_token,
@@ -34,6 +35,8 @@ def fake_pool():
     conn = MagicMock()
     conn.fetchval = AsyncMock()
     conn.execute = AsyncMock()
+    conn.fetchrow = AsyncMock()
+    conn.fetch = AsyncMock()
 
     class _Acquire:
         async def __aenter__(self):
@@ -141,85 +144,58 @@ async def test_record_email_result_null_row_id_is_noop(fake_pool):
 
 @pytest.mark.asyncio
 async def test_record_email_result_non_resurrectable_skips_retry_schedule(fake_pool):
-    """Client-facing types whose body can't be reconstructed must NOT
-    get a retry_after (review fix #3): the retry worker would send a
-    stub meta-email which is worse than direct escalation."""
-    # fetchrow returns attempt_number=1 + email_type='completion_client'
-    fake_pool._conn.fetchrow = AsyncMock(
-        return_value={"attempt_number": 1, "email_type": "completion_client"},
-    )
-
+    """Client-facing types whose body can't be reconstructed must NOT get a retry_after (review
+    fix #3): the retry worker would send a stub meta-email, worse than direct escalation. The
+    UPDATE computes retry_after itself, so the type must be in the set it is handed (the real
+    value is proved against Postgres in tests/db/test_email_audit_record_result_postgres.py)."""
     await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
 
-    # Inspect the UPDATE call — retry_after arg (4th positional after
-    # the UPDATE sql) must be None.
     update_call = fake_pool._conn.execute.call_args
-    # Args are: (sql, row_id, status, provider, error_message, retry_after)
-    # Positional (not kwargs).
-    assert update_call.args[5] is None, "completion_client must not schedule retry — should be None"
+    assert fake_pool._conn.execute.await_count == 1
+    assert "completion_client" in update_call.args[6]
 
 
 @pytest.mark.asyncio
 async def test_record_email_result_resurrectable_schedules_retry(fake_pool):
-    """Stateless types (hr_bonus) DO get a retry_after on first failure."""
-    fake_pool._conn.fetchrow = AsyncMock(
-        return_value={"attempt_number": 1, "email_type": "hr_bonus"},
-    )
-
+    """Stateless types (hr_bonus) DO get a retry_after on first failure: they are not in the set
+    the UPDATE excludes, and the backoff it indexes is handed over."""
     await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
 
     update_call = fake_pool._conn.execute.call_args
-    assert update_call.args[5] is not None, "hr_bonus attempt=1 must schedule retry (1h backoff)"
+    assert "hr_bonus" not in update_call.args[6]
+    assert update_call.args[7] == list(_RETRY_BACKOFF)
+    assert "NOW() + ($7::interval[])[attempt_number]" in update_call.args[0]
 
 
 @pytest.mark.asyncio
 async def test_record_email_result_process_start_client_non_resurrectable(fake_pool):
-    """R1 (PR #7451 gate follow-up): process_start_client is personalized
-    client-facing mail whose body can't be reconstructed at retry time —
-    like completion_client/waiting_docs_client, a first failure must skip
-    the retry schedule (retry_after=None) so the retry worker never sends
-    a bodiless '[RETRY]' stub to the client."""
-    fake_pool._conn.fetchrow = AsyncMock(
-        return_value={"attempt_number": 1, "email_type": "process_start_client"},
-    )
-
+    """R1 (PR #7451 gate follow-up): process_start_client is personalized client-facing mail whose
+    body can't be reconstructed at retry time: a first failure must skip the retry schedule, so
+    the retry worker never sends a bodiless '[RETRY]' stub to the client."""
     await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
 
-    update_call = fake_pool._conn.execute.call_args
-    assert update_call.args[5] is None, "process_start_client must not schedule retry — should be None"
+    assert "process_start_client" in fake_pool._conn.execute.call_args.args[6]
 
 
 @pytest.mark.asyncio
 async def test_record_email_result_process_start_team_resurrectable(fake_pool):
-    """R1: process_start_team stays a stateless team notification (like
-    hr_bonus) and DOES get a retry_after on first failure."""
-    fake_pool._conn.fetchrow = AsyncMock(
-        return_value={"attempt_number": 1, "email_type": "process_start_team"},
-    )
-
+    """R1: process_start_team stays a stateless team notification (like hr_bonus) and DOES get a
+    retry_after on first failure."""
     await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
 
-    update_call = fake_pool._conn.execute.call_args
-    assert update_call.args[5] is not None, "process_start_team attempt=1 must schedule retry (1h backoff)"
+    assert "process_start_team" not in fake_pool._conn.execute.call_args.args[6]
 
 
 @pytest.mark.asyncio
-async def test_record_email_result_attempt_lookup_error_log_does_not_leak(fake_pool, caplog):
-    """C4: the attempt_number/email_type lookup's own exception text can
-    carry the DB's echo of `to_email` (e.g. a connection error surfaced
-    mid-query); scrub it the same way the other two DB-exception logs in
-    this module are scrubbed."""
-    addr = "lookup.probe@example.com"
-    fake_pool._conn.fetchrow = AsyncMock(
-        side_effect=RuntimeError(f"server closed the connection while fetching row for {addr}")
-    )
+async def test_record_email_result_is_one_acquisition_and_one_statement(fake_pool):
+    """No lookup is left whose failure could leave a retry-safe type with a NULL retry_after."""
+    await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
 
-    with caplog.at_level(logging.WARNING, logger="backend.services.notifications.email_audit"):
-        await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
-
-    joined = " ".join(r.getMessage() for r in caplog.records)
-    assert addr not in joined
-    assert "lookup.probe" not in joined
+    assert fake_pool.acquire.call_count == 1
+    assert fake_pool._conn.execute.await_count == 1
+    assert fake_pool._conn.fetchrow.await_count == 0
+    assert fake_pool._conn.fetchval.await_count == 0
+    assert fake_pool._conn.fetch.await_count == 0
 
 
 @pytest.mark.asyncio
@@ -1095,17 +1071,11 @@ def test_notify_email_failure_critical_without_owner_chat_sends_nothing(monkeypa
 @pytest.mark.asyncio
 async def test_unpaid_invoice_digest_failure_is_never_scheduled_for_retry(fake_pool):
     """The daily notifier run is its own retry; a [RETRY] stub on top would be a duplicate."""
-    fake_pool._conn.fetchrow = AsyncMock(
-        return_value={"attempt_number": 1, "email_type": "unpaid_invoice_digest"},
-    )
     await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
-    assert fake_pool._conn.execute.call_args.args[5] is None
+    assert "unpaid_invoice_digest" in fake_pool._conn.execute.call_args.args[6]
 
 
 @pytest.mark.asyncio
 async def test_ordinary_team_type_failure_is_still_scheduled_for_retry(fake_pool):
-    fake_pool._conn.fetchrow = AsyncMock(
-        return_value={"attempt_number": 1, "email_type": "hr_bonus"},
-    )
     await record_email_result(fake_pool, 7, status="failed", provider="brevo", error_message="500")
-    assert fake_pool._conn.execute.call_args.args[5] is not None
+    assert "hr_bonus" not in fake_pool._conn.execute.call_args.args[6]

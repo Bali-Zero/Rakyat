@@ -211,8 +211,10 @@ class PortalNotificationService:
                 e,
             )
             # Audit bug #4: previously returned None silently — client lost
-            # every status-change notification when insert failed. Page the
-            # owner via the email-critical channel so operations can recover
+            # every status-change notification when insert failed. Report it
+            # through the email-critical notifier so operations can recover (nobody is
+            # paged since the Telegram retirement of 2026-11-07: the failure is logged
+            # above, and no email_send_log row exists for it)
             # (the in-app notification is functionally equivalent to a
             # critical email from the client's point of view).
             notify_email_failure_critical(
