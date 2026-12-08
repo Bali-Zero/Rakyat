@@ -91,9 +91,9 @@ export default function TermsOfServicePage() {
           <p className="text-sm">
             You may cancel a service at any time by notifying us in writing.
             Government fees already paid on your behalf are non-refundable. Any
-            refund of our service fee follows the cancellation terms stated in
-            your written quote, which depend on whether we had already submitted
-            your application to the authority.
+            refund of the remaining amount follows the cancellation terms stated
+            in your written quote, which depend on whether we had already
+            submitted your application to the authority.
           </p>
           <h3
             className="text-base font-semibold"
@@ -105,8 +105,8 @@ export default function TermsOfServicePage() {
             The decision to approve any visa, permit or licence rests solely
             with the relevant Indonesian authority, and we cannot guarantee the
             outcome. If the authority refuses your application, government fees
-            are non-refundable, and any refund of our service fee follows the
-            terms stated in your written quote.
+            are non-refundable, and any refund of the remaining amount follows
+            the terms stated in your written quote.
           </p>
         </Section>
 
