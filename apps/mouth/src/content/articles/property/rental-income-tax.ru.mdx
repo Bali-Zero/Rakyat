@@ -166,7 +166,7 @@ import {
         { label: "Net Annual Income", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Effective monthly tax: IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Effective monthly tax: ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}

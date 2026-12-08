@@ -75,7 +75,7 @@ canonicalUrl: "https://balizero.com/lifestyle/money-transfer-indonesia"
 ogImage: "/static/insights/lifestyle/money-transfer.jpg"
 twitterCard: "summary_large_image"
 locale: "ru"
-source_sha256: "5f2408ba6f9417f68979b15127b9804f8f12ad7d9741d414282d79d5b0c4939d"
+source_sha256: "ac10380d07567f042ffca9039934253e6fde013f4b3e3b6f9a54f2f6170d1548"
 ---
 
 import {
@@ -210,7 +210,7 @@ import {
         { label: "Вы получаете", amount: received }
       ],
       currency: "USD",
-      note: `Приблизительно ${Math.round(idrReceived).toLocaleString()} IDR получено`
+      note: `Приблизительно ${formatIDR(Math.round(idrReceived))} получено`
     };
 
 }}

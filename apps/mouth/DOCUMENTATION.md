@@ -533,11 +533,12 @@ App
 
 #### Calculator amount style
 
-Inside `<Calculator>`, write rupiah labels, notes, and results as `Rp 1.500.000`.
-For computed short or full values, call `${formatIDRCompact(x)}` or `${formatIDR(x)}`.
+Inside `<Calculator>`, write rupiah in full as `Rp 1.500.000`, or in the short form exactly as `formatIDRCompact` prints it (`Rp 25 jt`, `Rp 2,5 miliar`).
+For computed values, call `${formatIDR(x)}` (full) or `${formatIDRCompact(x)}` (short), never `toLocaleString()` next to `IDR`.
 Both are available to every article through `components/blog/mdx-scope.ts`.
 Never hand-write a K/M/B suffix; `src/app/amounts-jt-sitewide.guard.test.ts` enforces this.
-When an English article body changes, re-stamp only twins whose `source_sha256` matched the old English body hash.
+In a French or Russian copy that uses the local word (`Mrd`, `млрд`), write the other rupiah amounts in full rather than mixing in `jt`/`miliar`.
+When an English article body changes, re-stamp a twin's `source_sha256` only if it matched the old English body hash and the twin already carries the same change; a twin that does not keeps its old stamp, so the translator refreshes it.
 
 ### Componenti UI Base
 

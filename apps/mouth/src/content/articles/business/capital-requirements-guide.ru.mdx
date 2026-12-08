@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/capital-requirements-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "ru"
-source_sha256: "9436754c604a83cdbb4055a963227cca97c5ae979f883e7bb93a8bff45a39b0d"
+source_sha256: "5744a064f2c2c47f1b9fde80689288efdc340fc777f30e94f2bd4bbe49a1d2ee"
 ---
 
 # PT PMA Требования к капиталу Индонезия 2026: Руководство для инвесторов
@@ -264,7 +264,7 @@ source_sha256: "9436754c604a83cdbb4055a963227cca97c5ae979f883e7bb93a8bff45a39b0d
         ? "Оплаченный капитал ниже 2,5 млрд IDR на компанию (Регл. BKPM 5/2025 ст. 26)"
         : meetsRequirement
           ? `Выполнены оба условия: 2,5 млрд оплачено и >10 млрд без земли (~${Math.round(qualifyingTotal / 16000).toLocaleString()} USD)`
-          : `Требуется более ${(shortfall + 1).toLocaleString()} IDR неземельных инвестиций сверх 10 млрд IDR`
+          : `Требуется более ${formatIDR(shortfall + 1)} неземельных инвестиций сверх 10 млрд IDR`
     };
 
 }}

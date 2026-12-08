@@ -166,7 +166,7 @@ Les revenus locatifs provenant de terrains et de bâtiments en Indonesia sont so
         { label: "Revenu net annuel", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Impôt mensuel effectif : IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Impôt mensuel effectif : ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}
