@@ -16,6 +16,7 @@ from typing import Any
 
 import asyncpg
 
+from backend.services.compliance.obligations_register import profile_inputs
 from backend.services.crm.practice_cases import Viewer, _state, _visible_ids, lock_practices
 from backend.services.crm.practice_subject_company import SubjectRefused, set_subject
 
@@ -24,6 +25,7 @@ _UNITS = (
     ("quarter", re.compile(r"^[0-9]{4}-Q[1-4]$")),
     ("year", re.compile(r"^FY[0-9]{4}$")),
 )
+_YEAR_END = re.compile(r"[0-9]{2}-[0-9]{2}")
 
 
 class PeriodRefused(Exception):
@@ -51,6 +53,15 @@ def unit_of(period_key: str) -> str | None:
     return None
 
 
+async def _year_end_of(conn: asyncpg.Connection, company_id: int) -> str | None:
+    """The company's fiscal year end as the engine reads it (custom_fields.fiscal_year_end when valid, else 12-31),
+    recorded on a new claim. None when that value is not ASCII MM-DD: the column's CHECK refuses it, and a NULL is
+    never flagged by the reads."""
+    raw = await conn.fetchval("SELECT custom_fields FROM companies WHERE id = $1", company_id)
+    value = profile_inputs(None, {"custom_fields": raw}).profile.fiscal_year_end
+    return value if _YEAR_END.fullmatch(value) else None
+
+
 async def periods_of_practice(conn: asyncpg.Connection, practice_id: int) -> dict[str, Any] | None:
     """Every claim of the practice (released ones too: history stays) and the duties its type can claim;
     None when there is no such practice."""
@@ -63,7 +74,7 @@ async def periods_of_practice(conn: asyncpg.Connection, practice_id: int) -> dic
         """
         SELECT pp.id, pp.company_id, c.company_name, pp.duty_key, g.label AS duty_label, k.unit,
                pp.period_key, pp.discharged_on, pp.discharge_references, pp.discharged_by,
-               pp.released_at, pp.recorded_by, pp.recorded_at
+               pp.released_at, pp.recorded_by, pp.recorded_at, pp.fiscal_year_end_at_claim
         FROM practice_periods pp
         JOIN duty_kinds k ON k.key = pp.duty_key
         JOIN service_groups g ON g.key = pp.duty_key
@@ -105,6 +116,7 @@ async def periods_of_practice(conn: asyncpg.Connection, practice_id: int) -> dic
                 "released_at": r["released_at"].isoformat() if r["released_at"] else None,
                 "recorded_by": r["recorded_by"],
                 "recorded_at": r["recorded_at"].isoformat(),
+                "fiscal_year_end_at_claim": r["fiscal_year_end_at_claim"],
             }
             for r in rows
         ],
@@ -230,18 +242,21 @@ async def claim_period(
             "UPDATE practice_periods SET released_at = now() WHERE id = $1", live["id"]
         )
 
+    year_end = await _year_end_of(conn, company)
     try:
         async with conn.transaction():
             await conn.execute(
                 """
-                INSERT INTO practice_periods (practice_id, company_id, duty_key, period_key, recorded_by)
-                VALUES ($1, $2, $3, $4, $5)
+                INSERT INTO practice_periods
+                    (practice_id, company_id, duty_key, period_key, recorded_by, fiscal_year_end_at_claim)
+                VALUES ($1, $2, $3, $4, $5, $6)
                 """,
                 practice_id,
                 company,
                 duty_key,
                 period_key,
                 actor,
+                year_end,
             )
     except asyncpg.UniqueViolationError as lost:
         winner = await _live_claim(conn, company, duty_key, period_key, lock=False)

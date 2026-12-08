@@ -22,6 +22,7 @@ FORWARDS = tuple(
         "428_practice_subject_company.sql",
         "468_practice_periods.sql",
         "469_company_duty_decisions.sql",
+        "470_duty_open_requests.sql",
     )
 )
 SCHEMA = "zz_duty_reads"
@@ -162,15 +163,18 @@ async def claim(
     duty: str = "monthly_tax",
     *,
     recorded: datetime | None = None,
+    fye: str | None = None,
 ) -> int:
     return await conn.fetchval(
-        "INSERT INTO practice_periods (practice_id, company_id, duty_key, period_key, recorded_by, recorded_at) "
-        "VALUES ($1, $2, $3, $4, 'x', COALESCE($5, now())) RETURNING id",
+        "INSERT INTO practice_periods "
+        "(practice_id, company_id, duty_key, period_key, recorded_by, recorded_at, fiscal_year_end_at_claim) "
+        "VALUES ($1, $2, $3, $4, 'x', COALESCE($5, now()), $6) RETURNING id",
         practice,
         company,
         duty,
         key,
         recorded,
+        fye,
     )
 
 
@@ -657,23 +661,50 @@ async def test_the_three_filters_only_narrow(db_tx) -> None:
     await world(db_tx)
     first = await co(db_tx, "Test Company A", client=1)
     second = await co(db_tx, "Test Company B", client=2)
+    gone_one = await co(db_tx, "Test Company C", status="inactive", client=1)
+    gone_two = await co(db_tx, "Test Company D", status="inactive", client=2)
     await claim(db_tx, await prac(db_tx, assigned=A, subject=first, client=1), first)
     await claim(db_tx, await prac(db_tx, assigned=B, subject=second, client=2), second)
+    inactive_one = await prac(db_tx, assigned=A, subject=gone_one, client=1)
+    inactive_two = await prac(db_tx, assigned=B, subject=gone_two, client=2)
+    await claim(db_tx, inactive_one, gone_one)
+    await claim(db_tx, inactive_two, gone_two)
+    review_one = await prac(db_tx, OTHER, assigned=A, subject=first, client=1)
+    review_two = await prac(db_tx, OTHER, assigned=B, subject=second, client=2)
+    await claim(db_tx, review_one, first, "2026-10")
+    await claim(db_tx, review_two, second, "2026-10")
     unlabelled_one = await prac(db_tx, assigned=A, client=1)
     unlabelled_two = await prac(db_tx, assigned=B, client=2)
 
-    def listed(read: dict) -> tuple[list[str], list[int]]:
+    def listed(read: dict) -> tuple[list[str], list[int], list[int], list[int]]:
         return (
             [p["company_name"][-1] for p in read["proposals"]],
             [r["practice_id"] for r in read["practices_without_period"]],
+            [r["practice_id"] for r in read["inactive_company_open_duty"]],
+            [r["practice_id"] for r in read["to_review"]],
         )
 
-    assert listed(await desk(db_tx)) == (["A", "B"], [unlabelled_one, unlabelled_two])
-    assert listed(await desk(db_tx, consultant=" B@EXAMPLE.TEST ")) == (["B"], [unlabelled_two])
-    assert listed(await desk(db_tx, client_id=1)) == (["A"], [unlabelled_one])
-    assert listed(await desk(db_tx, company_id=second)) == (["B"], [])
-    assert listed(await desk(db_tx, client_id=1, company_id=second)) == ([], [])
-    assert listed(await desk(db_tx, consultant="nobody@example.test")) == ([], [])
+    every = (
+        [unlabelled_one, unlabelled_two],
+        [inactive_one, inactive_two],
+        [review_one, review_two],
+    )
+    assert listed(await desk(db_tx)) == (["A", "B"], *every)
+    assert listed(await desk(db_tx, consultant=" B@EXAMPLE.TEST ")) == (
+        ["B"],
+        [unlabelled_two],
+        [inactive_two],
+        [review_two],
+    )
+    assert listed(await desk(db_tx, client_id=1)) == (
+        ["A"],
+        [unlabelled_one],
+        [inactive_one],
+        [review_one],
+    )
+    assert listed(await desk(db_tx, company_id=second)) == (["B"], [], [], [review_two])
+    assert listed(await desk(db_tx, client_id=1, company_id=second)) == ([], [], [], [])
+    assert listed(await desk(db_tx, consultant="nobody@example.test")) == ([], [], [], [])
 
 
 @pytest.mark.asyncio
@@ -720,6 +751,7 @@ async def test_the_companies_read_lists_every_linked_company_with_its_last_three
     assert read["companies"][0]["duties"] == []
     [duty] = read["companies"][1]["duties"]
     assert [c["period_key"] for c in duty["claims"]] == ["2026-09", "2026-08", "2026-07"]
+    # the B3-3 keys, and the two B3-4 adds
     assert set(duty["claims"][0]) == {
         "claim_id",
         "period_key",
@@ -727,6 +759,8 @@ async def test_the_companies_read_lists_every_linked_company_with_its_last_three
         "discharged_on",
         "discharge_references",
         "recorded_at",
+        "fiscal_year_end_at_claim",
+        "review_reasons",
         "practice",
     }
     assert duty["next_due"]["period_key"] == "2026-10" and duty["next_due"]["dates"]
@@ -757,3 +791,128 @@ async def test_an_unknown_client_and_a_client_with_no_active_link_get_an_empty_l
             "as_of": "2026-12-09",
             "companies": [],
         }
+
+
+# -- the year end recorded on a claim (B3-4): an annual claim whose company's year end changed is under To review ------
+
+B33_REVIEW_KEYS = {
+    "claim_id",
+    "duty_key",
+    "duty_label",
+    "period_key",
+    "company_id",
+    "company_name",
+    "practice_id",
+    "state",
+    "status",
+    "practice_type_code",
+    "assigned_to",
+    "reason",
+}
+MARCH = '{"fiscal_year_end": "03-31"}'
+
+
+@pytest.mark.asyncio
+async def test_an_annual_claim_under_another_year_end_is_listed_under_to_review_and_still_counts(
+    db_tx,
+) -> None:
+    await world(db_tx)
+    company = await co(db_tx, custom=MARCH)
+    practice = await prac(db_tx, ANNUAL, subject=company)
+    claim_id = await claim(db_tx, practice, company, "FY2026", "annual_company_tax", fye="12-31")
+    read = await desk(db_tx)
+    (row,) = read["to_review"]
+    assert row["claim_id"] == claim_id
+    assert (row["reason"], row["reasons"]) == (
+        "fiscal_year_end_changed",
+        ["fiscal_year_end_changed"],
+    )
+    assert (row["fiscal_year_end_at_claim"], row["fiscal_year_end"]) == ("12-31", "03-31")
+    assert B33_REVIEW_KEYS <= set(row)
+    # nothing is moved: the history still lists the claim, and the window starts after it
+    (entry,) = [
+        e
+        for e in (await history(db_tx))["companies"][0]["duties"]
+        if e["duty_key"] == "annual_company_tax"
+    ]
+    assert [c["claim_id"] for c in entry["claims"]] == [claim_id]
+    assert not [
+        p
+        for p in read["proposals"]
+        if p["duty_key"] == "annual_company_tax" and p["period_key"] <= "FY2026"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_claim_with_no_year_end_or_the_same_one_or_another_unit_is_not_flagged(
+    db_tx,
+) -> None:
+    await world(db_tx)
+    company = await co(db_tx, custom=MARCH)
+    await claim(
+        db_tx, await prac(db_tx, ANNUAL, subject=company), company, "FY2026", "annual_company_tax"
+    )
+    same = await co(db_tx, "Test Company B", custom=MARCH)
+    await claim(
+        db_tx,
+        await prac(db_tx, ANNUAL, subject=same),
+        same,
+        "FY2026",
+        "annual_company_tax",
+        fye="03-31",
+    )
+    other = await co(db_tx, "Test Company C", custom=MARCH)
+    await claim(
+        db_tx, await prac(db_tx, subject=other), other, "2026-11", "monthly_tax", fye="12-31"
+    )
+    await claim(
+        db_tx,
+        await prac(db_tx, LKPM, subject=other),
+        other,
+        "2026-Q2",
+        "investment_report",
+        fye="12-31",
+    )
+    assert (await desk(db_tx))["to_review"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_claim_of_a_non_claimer_type_with_a_changed_year_end_carries_both_reasons(
+    db_tx,
+) -> None:
+    await world(db_tx)
+    company = await co(db_tx, custom=MARCH)
+    practice = await prac(db_tx, OTHER, subject=company)  # not a claimer of the duty
+    await claim(db_tx, practice, company, "FY2026", "annual_company_tax", fye="12-31")
+    (row,) = (await desk(db_tx))["to_review"]
+    assert row["reason"] == "type_not_claimer"
+    assert row["reasons"] == ["type_not_claimer", "fiscal_year_end_changed"]
+
+
+@pytest.mark.asyncio
+async def test_the_companies_read_carries_the_year_end_and_the_review_reasons_of_each_claim(
+    db_tx,
+) -> None:
+    await world(db_tx)
+    company = await co(db_tx, custom=MARCH)
+    await claim(
+        db_tx,
+        await prac(db_tx, ANNUAL, subject=company),
+        company,
+        "FY2026",
+        "annual_company_tax",
+        fye="12-31",
+    )
+    await claim(
+        db_tx, await prac(db_tx, subject=company), company, "2026-11", "monthly_tax", fye="12-31"
+    )
+    (read,) = (await history(db_tx))["companies"]
+    assert read["fiscal_year_end"] == "03-31"
+    by_duty = {e["duty_key"]: e for e in read["duties"]}
+    (annual,) = by_duty["annual_company_tax"]["claims"]
+    assert (annual["fiscal_year_end_at_claim"], annual["review_reasons"]) == (
+        "12-31",
+        ["fiscal_year_end_changed"],
+    )
+    (monthly,) = by_duty["monthly_tax"]["claims"]
+    assert (monthly["fiscal_year_end_at_claim"], monthly["review_reasons"]) == ("12-31", [])
