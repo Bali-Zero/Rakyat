@@ -64,6 +64,13 @@ def _tree() -> dict[str, dict[str, Any]]:
     # 11 folders (LEGAL and N1..N10) is reachable, one under 12 is not
     tree["AT_CAP"] = _node("AT_CAP", "f.pdf", "N10", PDF)
     tree["PAST_CAP"] = _node("PAST_CAP", "f.pdf", "N11", PDF)
+    # Drive metadata that lacks a mimeType (absent or empty) on an item under an allowed chain
+    for id_, mime in (("NOMIME", None), ("EMPTYMIME", "")):
+        tree[id_] = _node(id_, "Legal", "CLIENTA", PDF)
+        if mime is None:
+            del tree[id_]["mimeType"]
+        else:
+            tree[id_]["mimeType"] = mime
     return tree
 
 
@@ -243,6 +250,16 @@ def test_what_the_listing_would_show_is_reachable(harness, kind, item) -> None:
     client, drive, _, _ = harness
     assert _reach(client, kind, item) == 200
     assert drive.shared_drive_flag == [True]
+
+
+@pytest.mark.parametrize("kind", ["get", "copy"])
+@pytest.mark.parametrize("item", ["NOMIME", "EMPTYMIME"])
+def test_an_item_without_a_mime_type_fails_closed(harness, kind, item) -> None:
+    # Its own name is "Legal" (allowed) under an allowed chain; with no mimeType we cannot
+    # tell a file from a folder, so it is not assumed a file: 403, no Drive operation.
+    client, drive, _, _ = harness
+    assert _reach(client, kind, item) == 403
+    assert drive.calls == []
 
 
 @pytest.mark.parametrize("kind", ["get", "copy"])
