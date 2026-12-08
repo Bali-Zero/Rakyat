@@ -50,6 +50,26 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/djp-five-year-end-tax-priorities-bali-businesses-2026.mdx",
     "DJP",
   ],
+  // Five PT PMA treaty, tax-mail, GloBE and AIK guides (8 Dec 2026). Their
+  // topic word is one the card itself does not contain. No twin is pinned by
+  // a test.
+  [
+    "tax-legal/cross-border-tax-treaty-documentation-bali-pma-2026.mdx",
+    "beneficial ownership",
+  ],
+  [
+    "tax-legal/empty-office-tax-dispute-pma-company-mail-controls.mdx",
+    "correspondence",
+  ],
+  ["tax-legal/gir-tax-data-exchange-2027-bali-pt-pma.mdx", "GloBE"],
+  [
+    "tax-legal/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know.mdx",
+    "Pillar Two",
+  ],
+  [
+    "tax-legal/coretax-aik-portal-financial-information-expat-checks-2026.mdx",
+    "CRS",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
