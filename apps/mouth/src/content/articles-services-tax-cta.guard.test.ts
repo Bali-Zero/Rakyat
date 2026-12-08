@@ -24,6 +24,17 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/tax-compliance-checklist-pt-pma.mdx", "e-Faktur"],
   ["tax/pph-21-expat-guide.mdx", "PTKP"],
   ["tax/annual-tax-return-guide.mdx", "SPT"],
+  // Five PP 20/2026, foreign-income and CoreTax guides (8 Dec 2026). Their
+  // topic word is one the card itself does not contain.
+  // pp-20-2026-perubahan-investor-asing-indonesia is written in Indonesian, so
+  // its card is too. coretax-vs-djp-online-what-changed has .id/.it twins
+  // pinned by source_sha256 (tax-accounting-prices.truth.test.ts), so its card
+  // was added to the twins in the same change and their hashes were updated.
+  ["tax/pp-20-2026-who-keeps-the-05-tax-and-who-loses-it.mdx", "freelancer"],
+  ["tax/pp-20-2026-perubahan-investor-asing-indonesia.mdx", "Daftar Nominatif"],
+  ["tax/indonesia-umkm-tax-reforms-pp-20-2026.mdx", "nominee"],
+  ["tax/indonesia-zero-tax-foreign-income-2026.mdx", "territorial"],
+  ["tax/coretax-vs-djp-online-what-changed.mdx", "DJP Online"],
   // Five core tax guides (3 Dec 2026). Their topic word is one the card itself
   // does not contain.
   ["tax/pph-23-withholding-tax-guide.mdx", "Bukti Potong"],
