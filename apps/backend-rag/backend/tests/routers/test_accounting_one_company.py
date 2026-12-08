@@ -874,7 +874,14 @@ def test_a_paid_pool_row_repeated_for_one_invoice_is_ranked_and_counted_once(moc
 
 
 @pytest.mark.parametrize(
-    ("status", "waits"), [("sending_invoice", True), ("in_progress", False), ("completed", False), (None, False)]
+    ("status", "waits"),
+    [
+        ("sending_invoice", True),
+        ("waiting_documents", False),
+        ("on_process", False),
+        ("completed", False),
+        (None, False),
+    ],
 )
 def test_a_candidate_says_whether_its_case_waits_for_payment(mock_db_pool, status, waits) -> None:
     """Open and recorded pools carry case_waits, read by the predicate confirm_payment starts a case by."""
@@ -892,4 +899,6 @@ def test_case_waits_is_the_predicate_the_confirmation_starts_a_case_by() -> None
     from backend.services.accounting.reconcile_service import case_waits_for_payment
 
     assert case_waits_for_payment("sending_invoice") is True
-    assert not any(case_waits_for_payment(x) for x in ("in_progress", "completed", "", None))
+    # The canonical states of practice_state_machine: only the one a Yes would start from waits.
+    others = ("inquiry", "waiting_documents", "on_process", "completed", "cancelled", "", None)
+    assert not any(case_waits_for_payment(x) for x in others)
