@@ -765,8 +765,37 @@ async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_poo
     await monitor._release_claims([1], datetime.now(tz=timezone.utc))
 
     calls = fake_pool.acquire.call_args_list
-    assert len(calls) == 3
-    assert all(c.kwargs.get("timeout") == ACQUIRE_TIMEOUT for c in calls)
+    assert len(calls) == 3  # successor INSERT, the post-POST record, the release
+    # every acquisition before the POST and outside it is bounded; the record after the POST
+    # waits for the pool, as on main: a timeout there would release a row that was already sent
+    assert [c.kwargs.get("timeout") for c in calls] == [ACQUIRE_TIMEOUT, None, ACQUIRE_TIMEOUT]
+
+
+@pytest.mark.asyncio
+async def test_a_row_whose_post_went_out_is_never_released_when_recording_fails(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    fake_pool._conn.fetchval.return_value = 43
+    client = MagicMock()
+    client.post = AsyncMock(return_value=MagicMock())
+    real = fake_pool.acquire.return_value
+    n = {"acquired": 0}
+
+    def acquire(**kwargs):
+        n["acquired"] += 1
+        if kwargs.get("timeout") is None:  # the post-POST record
+            raise RuntimeError("db gone while recording")
+        return real
+
+    fake_pool.acquire.side_effect = acquire
+    with patch(
+        "backend.services.notifications.email_health_monitor.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        with pytest.raises(RuntimeError, match="db gone while recording"):
+            await monitor.check_and_retry_failed_emails()
+
+    assert client.post.await_count == 1
+    assert _released_ids(fake_pool) == []  # the sweep owns it from here, not the release
 
 
 @pytest.mark.asyncio
@@ -853,7 +882,7 @@ async def test_a_pass_beats_while_it_holds_claims_and_releases_under_the_latest_
     fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
     fake_pool._conn.execute.return_value = "UPDATE 1"
 
-    async def slow_then_dies(row):
+    async def slow_then_dies(row, *_):
         await asyncio.sleep(0.1)
         raise RuntimeError("db gone")
 

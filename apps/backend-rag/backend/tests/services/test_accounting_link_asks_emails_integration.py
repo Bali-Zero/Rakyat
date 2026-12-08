@@ -573,11 +573,11 @@ async def test_a_pass_that_dies_gives_its_claims_back_and_the_next_pass_retries_
         real = monitor._retry_single
         calls = {"n": 0}
 
-        async def dies_on_the_second(row):
+        async def dies_on_the_second(row, *rest):
             calls["n"] += 1
             if calls["n"] == 2:
                 raise RuntimeError("restart mid-pass")
-            return await real(row)
+            return await real(row, *rest)
 
         client = MagicMock()
         client.post = AsyncMock(return_value=MagicMock())
@@ -827,7 +827,7 @@ async def test_the_claim_stamps_retry_after_and_the_sweep_leaves_a_live_claim_al
         monitor = health.EmailHealthMonitor(db.pool)
         seen: dict = {}
 
-        async def look_while_live(row):
+        async def look_while_live(row, *_):
             seen["row"] = await db.conn.fetchrow(
                 "SELECT status, now() - retry_after AS age FROM email_send_log WHERE id = $1",
                 row["id"],
@@ -975,11 +975,11 @@ async def test_a_pass_resuming_after_a_hang_does_not_release_another_passes_clai
         pass_b = health.EmailHealthMonitor(db.pool)
         b_stamp: dict = {}
 
-        async def b_holds_the_claim(row):
+        async def b_holds_the_claim(row, *_):
             b_stamp["retry_after"] = (await _row(db, row["id"]))["retry_after"]
             return True  # the claim stays pending under B's stamp for A to find
 
-        async def a_hangs_then_dies(row):
+        async def a_hangs_then_dies(row, *_):
             # A hung past the sweep age; B sweeps its claim and takes it under its own stamp
             await db.conn.execute(
                 "UPDATE email_send_log SET retry_after = now() - interval '3 hours' WHERE id = $1",
@@ -1146,7 +1146,7 @@ async def test_a_release_finds_the_claims_even_when_every_beat_cleanup_failed(mo
         await _due(db, pid)
         monitor = health.EmailHealthMonitor(_FlakyCleanup(db.pool, times=10_000))
 
-        async def beats_then_dies(row):
+        async def beats_then_dies(row, *_):
             await asyncio.sleep(0.4)  # several beats, each committing then failing its cleanup
             raise RuntimeError("pass died")
 
@@ -1154,3 +1154,113 @@ async def test_a_release_finds_the_claims_even_when_every_beat_cleanup_failed(mo
         with pytest.raises(RuntimeError, match="pass died"):
             await monitor.check_and_retry_failed_emails()
         assert [s for s, _ in await _claim_state(db, pid)] == ["failed"]
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_went_out_is_sent_once_when_the_pool_is_busy_after_its_post(
+    monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    # scaled: the pool stays exhausted for longer than the acquire timeout right after the POST
+    monkeypatch.setattr(health, "ACQUIRE_TIMEOUT", 0.3)
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=1.5))
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        client = MagicMock()
+        giving_back = None
+
+        async def post_then_a_busy_pool(*args, **kwargs):
+            nonlocal giving_back
+            held = [await db.pool.acquire() for _ in range(3)]  # max_size of the pool
+
+            async def give_back():
+                await asyncio.sleep(1.0)
+                for conn in held:
+                    await db.pool.release(conn)
+
+            giving_back = asyncio.create_task(give_back())
+            return MagicMock()
+
+        client.post = AsyncMock(side_effect=post_then_a_busy_pool)
+        monitor = health.EmailHealthMonitor(db.pool)
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            first = await monitor.check_and_retry_failed_emails()
+            await giving_back
+            await asyncio.sleep(1.7)  # past the scaled sweep age
+            later = [await monitor.check_and_retry_failed_emails() for _ in range(2)]
+        assert first["succeeded"] == 1 and all(s["considered"] == 0 for s in later)
+        assert client.post.await_count == 1
+        assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
+
+
+class _BeatFailsBeforeCommit:
+    """A pool whose first heartbeat UPDATE raises before it reaches the database."""
+
+    def __init__(self, pool) -> None:
+        self._pool, self.failed = pool, False
+
+    def acquire(self, **kwargs):
+        outer = self
+
+        class _Cm:
+            async def __aenter__(self):
+                self.cm = outer._pool.acquire(**kwargs)
+                conn = await self.cm.__aenter__()
+
+                class _Conn:
+                    def __getattr__(self, name):
+                        return getattr(conn, name)
+
+                    async def execute(self, sql, *args, **kw):
+                        if "SET retry_after = $3" in sql and not outer.failed:
+                            outer.failed = True
+                            raise RuntimeError("beat failed before its commit")
+                        return await conn.execute(sql, *args, **kw)
+
+                return _Conn()
+
+            async def __aexit__(self, *exc):
+                await self.cm.__aexit__(*exc)
+
+        return _Cm()
+
+
+@pytest.mark.asyncio
+async def test_a_beat_that_fails_before_its_commit_leaves_the_next_beat_renewing(
+    monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    monkeypatch.setattr(health, "CLAIM_STALE_THRESHOLD", timedelta(seconds=1.0))
+    monkeypatch.setattr(health, "HEARTBEAT_INTERVAL", 0.15, raising=False)
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid)
+        client = MagicMock()
+
+        async def slow_post(*args, **kwargs):
+            await asyncio.sleep(2.5)
+            return MagicMock()
+
+        client.post = AsyncMock(side_effect=slow_post)
+        flaky = _BeatFailsBeforeCommit(db.pool)
+        first = health.EmailHealthMonitor(flaky)
+        second = health.EmailHealthMonitor(db.pool)
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            running = asyncio.create_task(first.check_and_retry_failed_emails())
+            await asyncio.sleep(0.3)
+            considered = []
+            while not running.done():
+                considered.append((await second.check_and_retry_failed_emails())["considered"])
+                await asyncio.sleep(0.2)
+            stats = await running
+        # the failed beat recorded a stamp no row holds: the next beat must still match the
+        # stamp the rows do hold, so no sweep ever takes them
+        assert flaky.failed and len(considered) >= 5 and sum(considered) == 0
+        assert stats["succeeded"] == 1 and client.post.await_count == 1

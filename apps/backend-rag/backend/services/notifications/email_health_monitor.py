@@ -30,6 +30,17 @@ can sweep that row and send it again. Only retry-safe types are ever claimed
 (NON_RESURRECTABLE_EMAIL_TYPES are excluded), so the worst case is a duplicate of a retry-safe
 email. MAX_ATTEMPTS bounds the chain of new rows, not repeated reclaiming of one unfinished
 original.
+
+A row whose POST went out is never released: it leaves the pass's pending set as soon as the POST
+returned, and the step that records its outcome waits for the pool (no acquire timeout), while the
+heartbeat keeps the claim. If recording then raises (a real database error), the row stays
+retry_scheduled under a stamp that stops beating when the pass ends, and the sweep returns it to
+failed 2 hours later, which re-sends it: the same as main for a database error at that step.
+Also pre-existing and unchanged: a POST still running about 90 minutes after it started is sent
+again through its successor (the stale monitor fails the 'sending' successor after 30 minutes and
+retries it 1 hour later). Stamp ownership relies on microsecond clock values, strictly increasing
+within a pass; an owner-token column (needs a migration) and pruning the stamps list (bounded by
+the pass's life, about 3 entries) are the follow-ups.
 """
 
 from __future__ import annotations
@@ -172,18 +183,21 @@ class EmailHealthMonitor:
         # pending when the pass ends by an exception goes back to 'failed', else it would read
         # 'told' for ever (reconcile_service counts retry_scheduled) with nobody emailed.
         pending = {row["id"] for row in rows}
+        # the beat keeps renewing a row until its outcome is recorded, POST sent or not
+        held = set(pending)
         deadline = time.monotonic() + PASS_TIME_BUDGET
         holder = {"stamps": [stamp]}
         stop = asyncio.Event()
-        beat = asyncio.create_task(self._heartbeat(pending, holder, stop)) if rows else None
+        beat = asyncio.create_task(self._heartbeat(held, holder, stop)) if rows else None
         try:
             for row in rows:
                 if time.monotonic() >= deadline:
                     logger.warning("EmailHealthMonitor: pass budget spent, releasing the rest")
                     break  # the rest stays pending and the finally releases it
                 stats["retried"] += 1
-                succeeded = await self._retry_single(row)
+                succeeded = await self._retry_single(row, pending)
                 pending.discard(row["id"])
+                held.discard(row["id"])
                 if succeeded:
                     stats["succeeded"] += 1
                 else:
@@ -323,7 +337,7 @@ class EmailHealthMonitor:
             logger.warning("EmailHealthMonitor: swept %d orphaned retry claims", len(swept))
         return len(swept)
 
-    async def _retry_single(self, row: Any) -> bool:
+    async def _retry_single(self, row: Any, pending: set[int] | None = None) -> bool:
         """Re-attempt delivery for one email_send_log row.
 
         Inserts a new audit row for the retry attempt (attempt_number+1)
@@ -385,7 +399,13 @@ class EmailHealthMonitor:
 
             err_msg = format_send_error(e)
 
-        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+        # The POST has returned (or failed): from here the claim is never released. The release
+        # would send a row that went out again. Recording the outcome therefore waits for the pool
+        # as on main (no acquire timeout), while the heartbeat keeps the claim.
+        if pending is not None:
+            pending.discard(original_id)
+
+        async with self.db_pool.acquire() as conn:
             if err_msg is None:
                 # Close both the new retry row AND the original claim row
                 # to 'sent' — the original row was sitting at
