@@ -134,6 +134,18 @@ describe("PortalFamilyPage", () => {
     expect(mockRefetch).toHaveBeenCalledOnce();
   });
 
+  it("the empty family state offers one next step and Ask the team", () => {
+    mockLoaded({ adults: [], minors: [] });
+    render(<PortalFamilyPage />);
+    expect(
+      screen.getByRole("link", { name: "Upload their passports" }),
+    ).toHaveAttribute("href", "/portal/vault");
+    expect(screen.getByRole("link", { name: "Ask the team" })).toHaveAttribute(
+      "href",
+      "/portal/messages",
+    );
+  });
+
   it("renders the empty-state guidance when no members are on file", () => {
     mockLoaded({ adults: [], minors: [] });
     render(<PortalFamilyPage />);

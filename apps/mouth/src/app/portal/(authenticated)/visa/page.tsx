@@ -272,6 +272,12 @@ export default function VisaPage() {
                 ? "Your portal account is signed in, but it is not connected to an active client profile yet. Contact your Bali Zero team to complete the connection, then try again."
                 : "Visa details will appear here once your immigration process begins."
           }
+          cta={
+            needsClientSelection || needsClientConnection
+              ? undefined
+              : { label: "Upload your passport", href: "/portal/vault" }
+          }
+          askTeam={!needsClientSelection && !needsClientConnection}
         />
         {(needsClientSelection || needsClientConnection) && (
           <Button onClick={() => void loadVisaInfo()}>
@@ -433,7 +439,13 @@ export default function VisaPage() {
           )}
         </section>
       ) : (
-        <PortalEmptyState icon={Plane} title="No active visa information" />
+        <PortalEmptyState
+          icon={Plane}
+          title="No active visa information"
+          description="When your team files a visa or KITAS for you, its status and expiry show here."
+          cta={{ label: "Upload your passport", href: "/portal/vault" }}
+          askTeam
+        />
       )}
 
       {/* Documents */}
