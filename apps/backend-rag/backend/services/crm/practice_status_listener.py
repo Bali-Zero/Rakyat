@@ -158,7 +158,13 @@ _MAY_HAVE_GONE_OUT = (
     httpx.WriteTimeout,
     httpx.ReadError,
     httpx.RemoteProtocolError,
+    httpx.WriteError,
+    httpx.DecodingError,  # the body of an answer the router already acted on
 )
+# The answers that are a definite refusal of the endpoint (welcome_email_service's rule for the
+# same endpoint); any other status (every 5xx, a proxy's 502/504) is uncertain: the upstream may
+# have sent the mail before it dropped.
+_REFUSED_STATUSES = frozenset({400, 401, 403, 404, 422})
 _MAY_HAVE_PREFIX = "stale_sending: may_have_gone_out"
 
 
@@ -909,11 +915,16 @@ Zantara — Bali Zero Team
             provider = await self._send_via_internal_api(to_email, subject, body, **send_kwargs)
         except Exception as exc:
             # The stored text never echoes the recipient: provider errors often do.
-            if isinstance(exc, _MAY_HAVE_GONE_OUT):
+            if isinstance(exc, _MAY_HAVE_GONE_OUT) or (
+                isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code not in _REFUSED_STATUSES
+            ):
                 # The same 'stale_sending:' text the stale monitor writes for a row left
                 # 'sending': the told predicate counts it, a payment_client row is never retried,
                 # and the owner is paged below to check by hand. Only the class is stored.
                 err = f"{_MAY_HAVE_PREFIX}: {type(exc).__name__}"
+                if isinstance(exc, httpx.HTTPStatusError):
+                    err += f" status={exc.response.status_code}"
             else:
                 err = _bounded_scrub(format_send_error(exc), 400)
             await self._record_result(

@@ -33,6 +33,21 @@ async def _send_failing_with(exc: BaseException, kind: str = "payment_client"):
     return result.await_args.kwargs, page
 
 
+def _status_error(code: int) -> httpx.HTTPStatusError:
+    return httpx.HTTPStatusError(
+        "boom", request=REQ, response=httpx.Response(code, request=REQ, text="PRIVATE BODY")
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [500, 502, 503, 504])
+async def test_a_5xx_answer_may_have_gone_out_and_stores_no_body(code):
+    written, _ = await _send_failing_with(_status_error(code))
+    assert written["error_message"] == (
+        f"stale_sending: may_have_gone_out: HTTPStatusError status={code}"
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "exc",
@@ -41,6 +56,8 @@ async def _send_failing_with(exc: BaseException, kind: str = "payment_client"):
         httpx.WriteTimeout("", request=REQ),
         httpx.ReadError("", request=REQ),
         httpx.RemoteProtocolError("Server disconnected without sending a response.", request=REQ),
+        httpx.WriteError("", request=REQ),
+        httpx.DecodingError("", request=REQ),
     ],
 )
 async def test_a_post_that_failed_after_the_request_left_is_recorded_as_may_have_gone_out(exc):
@@ -57,9 +74,10 @@ async def test_a_post_that_failed_after_the_request_left_is_recorded_as_may_have
         httpx.ConnectError("", request=REQ),
         httpx.ConnectTimeout("", request=REQ),
         httpx.PoolTimeout("", request=REQ),
-        httpx.HTTPStatusError(
-            "boom", request=REQ, response=httpx.Response(502, request=REQ, text="bad gateway")
-        ),
+        _status_error(400),
+        _status_error(401),
+        _status_error(422),
+        mod.EmailNotDelivered("200 with success=false"),
     ],
 )
 async def test_a_definite_failure_stays_a_plain_failed_row(exc):
@@ -81,3 +99,18 @@ async def test_a_may_have_payment_client_row_gets_no_retry_after():
         pool, 7, status="failed", error_message="stale_sending: may_have_gone_out: ReadTimeout"
     )
     assert conn.execute.await_args.args[5] is None  # retry_after
+
+
+@pytest.mark.asyncio
+async def test_a_may_have_payment_team_row_keeps_the_prefix_and_gets_a_retry_after():
+    """The team email is retry-safe: told at once by the prefix, retried later by the monitor."""
+    from backend.services.notifications import email_audit
+
+    written, _ = await _send_failing_with(httpx.ReadTimeout("", request=REQ), "payment_team")
+    assert written["error_message"].startswith("stale_sending: may_have_gone_out:")
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"attempt_number": 1, "email_type": "payment_team"}
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    await email_audit.record_email_result(pool, 7, **written)
+    assert conn.execute.await_args.args[5] is not None  # retry_after
