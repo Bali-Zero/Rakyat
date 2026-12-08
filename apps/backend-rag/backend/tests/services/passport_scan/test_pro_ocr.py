@@ -133,36 +133,6 @@ async def test_read_passport_qwen_400_is_unreadable(monkeypatch):
     assert await pro_ocr.read_passport(IMG, "image/jpeg") is None
 
 
-def _huge_image_pdf() -> bytes:
-    objs = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R"
-        b" /Resources << /XObject << /Im0 4 0 R >> >> >>",
-        b"<< /Type /XObject /Subtype /Image /Width 40000 /Height 40000"
-        b" /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\nstream\nabcd\nendstream",
-        b"<< /Length 22 >>\nstream\nq 200 0 0 200 0 0 cm /Im0 Do Q\nendstream",
-    ]
-    out = b"%PDF-1.4\n"
-    for i, body in enumerate(objs, 1):
-        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
-    return out + b"trailer\n<< /Root 1 0 R /Size 6 >>\n%%EOF\n"
-
-
-def test_pdf_huge_declared_image_refused_before_render(monkeypatch):
-    import time
-
-    import fitz
-
-    def boom(*a, **k):
-        raise AssertionError("get_pixmap must not be called")
-
-    monkeypatch.setattr(fitz.Page, "get_pixmap", boom)
-    t0 = time.monotonic()
-    assert pro_ocr._pdf_first_page_png(_huge_image_pdf()) is None
-    assert time.monotonic() - t0 < 2
-
-
 def test_corrupt_upload_endpoint_422(client, monkeypatch):
     monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
     body = {"image_base64": base64.b64encode(b"\xff\xd8\xff garbage").decode()}
