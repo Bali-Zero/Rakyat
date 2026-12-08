@@ -104,6 +104,26 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/bali-overstay-case-visa-validity-stay-permit-checks.mdx",
     "overstay",
   ],
+  // Five bridging, residency, C1 crackdown, investor-permit and holiday-closure
+  // guides (8 Dec 2026). A topic word the card itself does not contain. No twin
+  // is pinned by a test.
+  ["immigration/bridging-visa-indonesia.mdx", "VITAS"],
+  [
+    "immigration/bali-residency-in-2025-2026-which-visa-actually-works-for-you.mdx",
+    "B211A",
+  ],
+  [
+    "immigration/bali-cracks-down-pt-pma-shareholders-banned-from-c1-visa-extensions.mdx",
+    "Permenkumham",
+  ],
+  [
+    "immigration/bali-investor-itas-visa-agency-deportation-case-november-2026.mdx",
+    "E28A",
+  ],
+  [
+    "immigration/bali-immigration-offices-close-for-holidays-plan-visa-services-now.mdx",
+    "overstay",
+  ],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
