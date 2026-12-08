@@ -38,6 +38,16 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/freelancer-tax-guide.mdx", "PPh 23"],
   ["tax/capital-gains-tax-indonesia.mdx", "PPh Final"],
   ["tax/crypto-tax-indonesia-2026.mdx", "DeFi"],
+  // Five PPh, treaty and NPWP guides (8 Dec 2026). Their topic word is one the
+  // card itself does not contain. pph-25, pph-29 and coretax-npwp16 have .id/.it
+  // twins pinned by source_sha256 (tax-accounting-prices.truth.test.ts), so
+  // their card was added to the twins in the same change and their hashes were
+  // updated.
+  ["tax/pph-25-monthly-installments-guide.mdx", "Article 31E"],
+  ["tax/pph-26-foreign-withholding-tax.mdx", "e-Bupot"],
+  ["tax/pph-29-annual-settlement-guide.mdx", "restitusi"],
+  ["tax/double-taxation-treaties.mdx", "DGT-1"],
+  ["tax/coretax-npwp16-vs-npwp15-foreigners.mdx", "NIK"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
