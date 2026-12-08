@@ -442,6 +442,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
         "paid_idr",
         "balance_idr",
         "fx_tolerance_idr",
+        "case_waits",
     }
     assert (
         recorded["recorded_candidates"],
@@ -637,6 +638,7 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
             "paid_idr": 0,
             "balance_idr": 4_000_000,
             "fx_tolerance_idr": 80_000,
+            "case_waits": False,
         }
     ]
     assert body["recorded_candidates"] == [
@@ -1092,7 +1094,7 @@ def test_candidates_of_equal_confidence_keep_the_order_of_the_pool_rows_given(
 
 
 _POOL_SQL_HEAD = (
-    "SELECT i.id AS invoice_id, i.practice_id, p.client_id, i.amount_idr, i.generated_at, "
+    "SELECT i.id AS invoice_id, i.practice_id, p.client_id, p.status AS practice_status, i.amount_idr, i.generated_at, "
     "COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr, c.full_name AS client_name, "
     "billed.company_name AS bill_to_company, i.invoice_number, pt.name AS service_name, i.issuer_entity_key, "
     "GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0)) AS paid_idr "

@@ -314,6 +314,21 @@ describe("Inline difference choice", () => {
     expect(await send()).toMatchObject({ historical: true });
   });
 
+  it("an old payment whose case does not wait leaves the 'case stays' sentence out", () => {
+    render2(INVOICE, { case_waits: false }, "2026-01-09");
+    expect(screen.getByTestId("cc-note").textContent).toBe(
+      "Marks the invoice paid. You can undo it from Done today.",
+    );
+  });
+
+  it("an old payment whose case waits, or an older answer without the field, keeps the sentence", () => {
+    const { unmount } = render2(INVOICE, { case_waits: true }, "2026-01-09");
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(CASE_STAYS_NOTE);
+    unmount();
+    render2(INVOICE, { case_waits: undefined }, "2026-01-09");
+    expect(screen.getByTestId("cc-note")).toHaveTextContent(CASE_STAYS_NOTE);
+  });
+
   it("choosing Yes for an 8-day-old transfer shows the ordinary note and omits historical", async () => {
     render2(INVOICE, {}, "2026-01-09");
     pick(/Yes, send them/);

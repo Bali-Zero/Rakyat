@@ -78,6 +78,7 @@ from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import (
     TRANSFER_APPLIED_SQL,
     ReconcileError,
+    case_waits_for_payment,
     link_asks_emails,
     link_outcome,
 )
@@ -411,7 +412,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
     """The invoices of one pool (a SELECT; the predicate is one of the two constants above)."""
     rows = await conn.fetch(
         f"""
-        SELECT i.id AS invoice_id, i.practice_id, p.client_id, i.amount_idr,
+        SELECT i.id AS invoice_id, i.practice_id, p.client_id, p.status AS practice_status, i.amount_idr,
                i.generated_at, COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr,
                c.full_name AS client_name, billed.company_name AS bill_to_company,
                i.invoice_number, pt.name AS service_name, i.issuer_entity_key,
@@ -438,6 +439,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
             service_name=r.get("service_name"),
             issuer_entity_key=r.get("issuer_entity_key"),
             bill_to_company=r.get("bill_to_company"),
+            case_waits=case_waits_for_payment(r.get("practice_status")),
             # A recorded invoice is already paid: the transfer is matched against the payment that
             # was recorded, so the whole invoice, never a balance of zero.
             paid_idr=0 if recorded else finite_int(r.get("paid_idr")),
@@ -595,6 +597,7 @@ def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
         "paid_idr": c.paid_idr,
         "balance_idr": c.balance_idr,
         "fx_tolerance_idr": c.fx_tolerance_idr,
+        "case_waits": c.case_waits,
     }
 
 

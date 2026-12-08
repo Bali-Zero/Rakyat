@@ -101,6 +101,7 @@ class OpenInvoice:
     issuer_entity_key: str | None = None
     bill_to_company: str | None = None
     client_id: int | None = None
+    case_waits: bool = True
 
 
 @dataclass
@@ -127,6 +128,8 @@ class MatchCandidate:
     balance_idr: int = 0  # what is still owed: invoice amount - paid_idr
 
     company_match: bool = False
+    # Whether the invoice's case waits for payment to start; True keeps the doubt when unknown.
+    case_waits: bool = True
 
     @property
     def fx_tolerance_idr(self) -> int:
@@ -652,6 +655,7 @@ def rank_candidates(
                 service_name=inv.service_name,
                 paid_idr=inv.paid_idr,
                 balance_idr=invoice_balance_idr(inv.amount_idr, inv.paid_idr),
+                case_waits=inv.case_waits,
             )
         )
 

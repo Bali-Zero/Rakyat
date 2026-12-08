@@ -304,7 +304,7 @@ async def confirm_payment(
         # Owner rule (a): paid in full, a case waiting for payment starts. A historical
         # confirmation never moves the case: the listener recognises it only while the
         # case's status is unchanged, and an old payment must not email anyone.
-        starts = not historical and new_status == "paid" and prac["status"] == "sending_invoice"
+        starts = not historical and new_status == "paid" and case_waits_for_payment(prac["status"])
         prior_paid = int(prac["paid_amount"] or 0)
         if prior_recorded_idr is not None:
             prior_paid = max(prior_paid, prior_recorded_idr)
@@ -883,6 +883,15 @@ async def link_outcome(
     )
 
 
+def case_waits_for_payment(status: str | None) -> bool:
+    """Owner rule (a), one definition: a case in sending_invoice waits for its payment to start.
+
+    confirm_payment and _link_starts start a case by it, and the candidate payload (case_waits)
+    tells the page whether an old payment leaves a waiting case where it is.
+    """
+    return status == "sending_invoice"
+
+
 async def _link_starts(
     conn: asyncpg.Connection,
     *,
@@ -898,7 +907,7 @@ async def _link_starts(
     transfer, what is already attached and the cash cover it, net of its PPh (the recorded one,
     else the rate the matcher reads a net transfer by), within the matcher's tolerance.
     """
-    if practice_status != "sending_invoice":
+    if not case_waits_for_payment(practice_status):
         return False
     pph = await conn.fetchval(
         "SELECT pph_expected_idr FROM invoices WHERE id = $1", invoice_id
