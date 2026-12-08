@@ -75,11 +75,21 @@ _DUX_CARD_DATE_PREFIX_RE = re.compile(
     r"^dux-(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])-(.+)$"
 )
 _DUX_HASH_RE = re.compile(r"^[a-f0-9]{64}$")
+_DUX_EMAIL_RE = re.compile(
+    r'(?:"(?:\\.|[^"\\\r\n]){1,64}"|[A-Za-z0-9._%+-]+)@(?:[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\[[0-9a-fA-F:.]+\])'
+)
+_DUX_SECRET_TOKEN_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9])(?i:sk-)[A-Za-z0-9_-]{10,}|(?<![A-Za-z0-9])(?i:gh[pousr]_)[A-Za-z0-9_-]{10,}|(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_-]{10,}|(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}|(?i:bearer)\s+\S+|eyJ[A-Za-z0-9_-]{10,}|AIza[A-Za-z0-9_-]{10,}|(?<![A-Za-z0-9])(?i:xox[baprs]-)[A-Za-z0-9-]{10,})"
+)
+_DUX_PASSPORT_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,32}[-\s_.]?\d{6,12}(?![A-Za-z0-9])")
+_DUX_LONG_ID_OR_PHONE_RE = re.compile(
+    r"(?:\+[\s(\[]*\d[\d\s()\[\]{}/._-]{5,}\d|(?<!\d)\d[\d\s()\[\]{}/._-]{7,}\d(?!\d))"
+)
 _DUX_EXACT_DATE_HOUR_RE = re.compile(
     r"^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3])$"
 )
 _DUX_EXACT_TS_MIN_SUFFIX_RE = re.compile(
-    r"^:[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?(?![\d.\-(+])"
+    r"^:[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?(?![\d.\-(+\[{_/])"
 )
 _DUX_MIN_SHADOW_DAYS = 7
 _DUX_MIN_RATED_CARDS = 10
@@ -972,21 +982,21 @@ async def get_finance_readonly_queue(
 
 
 def _reject_dux_pii_or_secret(value: str, *, field_name: str) -> str:
-    """Reject emails, secrets, passports, and phone/NIK/NPWP runs without masking.
+    """Reject emails (incl. quoted local-part), secrets, passports, and phone/NIK/NPWP runs without masking.
 
-    Only exempts a greedy `_LONG_ID_OR_PHONE_RE` match when the ENTIRE matched
+    Only exempts a greedy `_DUX_LONG_ID_OR_PHONE_RE` match when the ENTIRE matched
     token is an exact standalone `YYYY-MM-DD HH` immediately followed by `:MM`
     (optional `:SS(.frac)` and timezone) and not preceded by `+` or `-`.
-    Any adjacent digit, `+`, `(`, or phone prefix is swallowed into `token` by
+    Any adjacent digit, `+`, `(`, `[`, or phone prefix is swallowed into `token` by
     the greedy regex, failing `_DUX_EXACT_DATE_HOUR_RE.fullmatch(token)`.
     """
-    if _EMAIL_RE.search(value):
+    if _DUX_EMAIL_RE.search(value):
         raise ValueError(f"{field_name} must not contain email addresses (non-PII telemetry only)")
-    if _SECRET_TOKEN_RE.search(value):
+    if _DUX_SECRET_TOKEN_RE.search(value):
         raise ValueError(f"{field_name} must not contain credentials or bearer tokens")
-    if _PASSPORT_RE.search(value):
+    if _DUX_PASSPORT_RE.search(value):
         raise ValueError(f"{field_name} must not contain passport-like identifiers")
-    for match in _LONG_ID_OR_PHONE_RE.finditer(value):
+    for match in _DUX_LONG_ID_OR_PHONE_RE.finditer(value):
         token = match.group(0)
         digits = sum(ch.isdigit() for ch in token)
         if (token.startswith("+") and digits >= 7) or digits >= 9:
@@ -1073,9 +1083,9 @@ class DuxDecisionCardSyncIn(BaseModel):
         date_match = _DUX_CARD_DATE_PREFIX_RE.fullmatch(cleaned)
         if date_match is not None:
             suffix = date_match.group(1)
-            _reject_pii_or_secret(suffix, field_name="card_id")
+            _reject_dux_pii_or_secret(suffix, field_name="card_id")
             return cleaned
-        return _reject_pii_or_secret(cleaned, field_name="card_id")
+        return _reject_dux_pii_or_secret(cleaned, field_name="card_id")
 
     @field_validator("utc_day")
     @classmethod

@@ -1,0 +1,309 @@
+"""PostgreSQL integration tests for Migration 466 and Dux Command Deck endpoints."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+import asyncpg
+import httpx
+import pytest
+from fastapi import FastAPI, Request
+
+from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.routers import assistants_control_board as mod
+from backend.db.migration_base import split_migration_sql
+
+pytestmark = pytest.mark.integration
+
+_MIGRATION_466 = (
+    Path(__file__).resolve().parents[2] / "db" / "migrations_v2" / "466_dux_command_deck.sql"
+)
+
+
+def _addr(user: str, domain: str = "balizero.test") -> str:
+    return user + "@" + domain
+
+
+def _pg_dsn() -> str:
+    dsn = (os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL") or "").strip()
+    if not dsn:
+        if os.environ.get("CI") == "true":
+            pytest.fail("Postgres DSN must be set in CI")
+        pytest.skip("No Postgres DSN configured in local thin-client environment")
+    db_name = unquote(urlsplit(dsn).path).lstrip("/")
+    if not db_name or db_name in {"nuzantara_dev", "nuzantara_prod", "postgres"}:
+        raise RuntimeError(
+            f"Refusing to run Dux PG integration test against protected db {db_name!r}"
+        )
+    return dsn
+
+
+async def _connect_pool_or_skip() -> asyncpg.Pool:
+    dsn = _pg_dsn()
+    try:
+        return await asyncpg.create_pool(dsn, min_size=1, max_size=2, timeout=5)
+    except Exception as exc:
+        if os.environ.get("CI") == "true":
+            raise
+        pytest.skip(f"Disposable Postgres unavailable locally: {exc}")
+
+
+def _payload_hash(card: dict[str, Any]) -> str:
+    canonical = {
+        "signal_key": str(card["signal_key"]),
+        "tier": str(card["tier"]),
+        "target_boundary": str(card["target_boundary"]),
+        "title": str(card["title"]),
+        "recommended_action": str(card["recommended_action"]),
+        "evidence_keys": sorted(str(x) for x in card["evidence_keys"]),
+        "tainted": bool(card["tainted"]),
+    }
+    blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _make_card(title: str = "Naga review backlog: 50 drafts") -> dict[str, Any]:
+    card: dict[str, Any] = {
+        "card_id": "dux-2026-12-08-pgproof00001",
+        "utc_day": "2026-12-08",
+        "created_at": "2026-12-08T16:34:40+00:00",
+        "signal_key": "naga_drafts_backlog",
+        "tier": "discretionary",
+        "target_boundary": "naga:ops",
+        "title": title,
+        "recommended_action": "Review pending_review drafts in /clients",
+        "reason": "Actionable draft count exceeded shadow threshold",
+        "evidence_keys": ["drafts:total=50", "drafts:oldest_h=17"],
+        "tainted": False,
+        "brain_family": "gpt-6.1-sol",
+        "shadow_only": True,
+        "touched_by_general": False,
+        "write_calls": 0,
+    }
+    card["payload_hash"] = _payload_hash(card)
+    return card
+
+
+def _build_pg_app(pool: asyncpg.Pool, user: dict[str, Any]) -> FastAPI:
+    app = FastAPI()
+    app.include_router(mod.router)
+    app.dependency_overrides[get_database_pool] = lambda: pool
+
+    async def _current_user(request: Request) -> dict[str, Any]:
+        request.state.user = user
+        return user
+
+    app.dependency_overrides[get_current_user] = _current_user
+    return app
+
+
+@pytest.mark.asyncio
+async def test_migration_466_idempotency_constraints_readonly_and_rollback_pg() -> None:
+    pool = await _connect_pool_or_skip()
+    up_sql, down_sql = split_migration_sql(_MIGRATION_466.read_text(encoding="utf-8"))
+    assert down_sql is not None
+    try:
+        async with pool.acquire() as conn:
+            # Ensure nuzantara_readonly role exists when role creation is permitted
+            await conn.execute(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly') THEN
+                        BEGIN
+                            CREATE ROLE nuzantara_readonly NOLOGIN;
+                        EXCEPTION WHEN insufficient_privilege THEN
+                            NULL;
+                        END;
+                    END IF;
+                END $$;
+                """
+            )
+            # Re-applying forward SQL twice must succeed idempotently
+            await conn.execute(up_sql)
+            await conn.execute(up_sql)
+
+            has_ro = await conn.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly')"
+            )
+            if has_ro:
+                assert await conn.fetchval(
+                    "SELECT has_table_privilege('nuzantara_readonly', 'public.dux_decision_cards', 'SELECT')"
+                )
+                assert await conn.fetchval(
+                    "SELECT has_table_privilege('nuzantara_readonly', 'public.dux_daily_briefs', 'SELECT')"
+                )
+
+            # Enforce Legge-5 CHECK constraints at PostgreSQL level
+            valid_hash = "a" * 64
+            for col_values in (
+                (False, False, 0, "dux-2026-12-08-badflag01"),
+                (True, True, 0, "dux-2026-12-08-badflag02"),
+                (True, False, 1, "dux-2026-12-08-badflag03"),
+            ):
+                shadow_only, touched, writes, bad_id = col_values
+                with pytest.raises(asyncpg.CheckViolationError):
+                    await conn.execute(
+                        """
+                        INSERT INTO public.dux_decision_cards (
+                            card_id, utc_day, created_at, signal_key, tier, target_boundary,
+                            title, recommended_action, reason, evidence_keys, tainted,
+                            payload_hash, brain_family, shadow_only, touched_by_general, write_calls
+                        ) VALUES (
+                            $1, $2, $3, 'sig', 'discretionary', 'naga:ops',
+                            'title', 'action', 'reason', '[]'::jsonb, FALSE,
+                            $4, 'gpt-6.1-sol', $5, $6, $7
+                        )
+                        """,
+                        bad_id,
+                        date(2026, 12, 8),
+                        datetime(2026, 12, 8, 16, 0, tzinfo=timezone.utc),
+                        valid_hash,
+                        shadow_only,
+                        touched,
+                        writes,
+                    )
+
+            # Rollback must drop both tables cleanly, and re-apply must restore tables + grants
+            await conn.execute(down_sql)
+            assert await conn.fetchval("SELECT to_regclass('public.dux_decision_cards')") is None
+            assert await conn.fetchval("SELECT to_regclass('public.dux_daily_briefs')") is None
+            await conn.execute(up_sql)
+            assert (
+                await conn.fetchval("SELECT to_regclass('public.dux_decision_cards')") is not None
+            )
+            assert await conn.fetchval("SELECT to_regclass('public.dux_daily_briefs')") is not None
+            if has_ro:
+                assert await conn.fetchval(
+                    "SELECT has_table_privilege('nuzantara_readonly', 'public.dux_decision_cards', 'SELECT')"
+                )
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_dux_router_on_conflict_preserves_and_resets_all_rating_fields_pg() -> None:
+    pool = await _connect_pool_or_skip()
+    up_sql, _ = split_migration_sql(_MIGRATION_466.read_text(encoding="utf-8"))
+    admin_email = _addr("zero-ops")
+    admin_user = {
+        "auth_method": "jwt_header",
+        "user_id": "42",
+        "email": admin_email,
+        "role": "admin",
+    }
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute(up_sql)
+            await conn.execute(
+                "DELETE FROM public.dux_decision_cards WHERE card_id = $1",
+                "dux-2026-12-08-pgproof00001",
+            )
+            await conn.execute(
+                "DELETE FROM public.dux_daily_briefs WHERE wita_day = $1",
+                date(2026, 12, 9),
+            )
+
+        app = _build_pg_app(pool, admin_user)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            card_v1 = _make_card()
+            r1 = await client.post(
+                "/api/assistants/dux/sync",
+                json={
+                    "cards": [card_v1],
+                    "daily_brief": {
+                        "wita_day": "2026-12-09",
+                        "generated_at": "2026-12-08T16:34:40+00:00",
+                        "brain_family": "gpt-6.1-sol",
+                        "status": "degraded",
+                        "pro_ok": True,
+                        "pro_disk_free_gib": 45.0,
+                        "pro_load_1m": 2.5,
+                        "summary_markdown": "# Dux Daily Risk & Command Brief — 2026-12-09 00:34 WITA",
+                        "write_calls": 0,
+                    },
+                },
+            )
+            assert r1.status_code == 200
+            assert r1.json() == {"cards_synced": 1, "brief_synced": True, "ratings": {}}
+
+            rate_r = await client.post(
+                "/api/assistants/dux/cards/dux-2026-12-08-pgproof00001/feedback",
+                json={"feedback": "useful", "note": "Verified on real asyncpg"},
+            )
+            assert rate_r.status_code == 200
+
+            async with pool.acquire() as conn:
+                before_row = await conn.fetchrow(
+                    """
+                    SELECT owner_feedback, owner_feedback_note, rated_by, rated_at
+                    FROM public.dux_decision_cards
+                    WHERE card_id = $1
+                    """,
+                    "dux-2026-12-08-pgproof00001",
+                )
+            assert before_row is not None
+            assert before_row["owner_feedback"] == "useful"
+            assert before_row["owner_feedback_note"] == "Verified on real asyncpg"
+            assert before_row["rated_by"] == admin_email
+            assert before_row["rated_at"] is not None
+
+            # Re-sync with identical payload_hash MUST preserve all 4 rating fields
+            same_r = await client.post("/api/assistants/dux/sync", json={"cards": [card_v1]})
+            assert same_r.status_code == 200
+            assert same_r.json()["ratings"]["dux-2026-12-08-pgproof00001"] == "useful"
+
+            async with pool.acquire() as conn:
+                preserved_row = await conn.fetchrow(
+                    """
+                    SELECT owner_feedback, owner_feedback_note, rated_by, rated_at
+                    FROM public.dux_decision_cards
+                    WHERE card_id = $1
+                    """,
+                    "dux-2026-12-08-pgproof00001",
+                )
+            assert preserved_row == before_row
+
+            # Re-sync with changed payload_hash MUST reset all 4 rating fields to NULL
+            card_v2 = _make_card(title="Naga review backlog: 72 drafts")
+            changed_r = await client.post("/api/assistants/dux/sync", json={"cards": [card_v2]})
+            assert changed_r.status_code == 200
+            assert "dux-2026-12-08-pgproof00001" not in changed_r.json()["ratings"]
+
+            async with pool.acquire() as conn:
+                reset_row = await conn.fetchrow(
+                    """
+                    SELECT owner_feedback, owner_feedback_note, rated_by, rated_at
+                    FROM public.dux_decision_cards
+                    WHERE card_id = $1
+                    """,
+                    "dux-2026-12-08-pgproof00001",
+                )
+            assert reset_row is not None
+            assert reset_row["owner_feedback"] is None
+            assert reset_row["owner_feedback_note"] is None
+            assert reset_row["rated_by"] is None
+            assert reset_row["rated_at"] is None
+
+            deck_r = await client.get("/api/assistants/dux/deck?feedback=unrated")
+            assert deck_r.status_code == 200
+            ids = [c["card_id"] for c in deck_r.json()["cards"]]
+            assert "dux-2026-12-08-pgproof00001" in ids
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "DELETE FROM public.dux_decision_cards WHERE card_id = $1",
+                "dux-2026-12-08-pgproof00001",
+            )
+            await conn.execute(
+                "DELETE FROM public.dux_daily_briefs WHERE wita_day = $1",
+                date(2026, 12, 9),
+            )
+        await pool.close()

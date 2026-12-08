@@ -416,6 +416,7 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
             "+" + "99" + "-2026-12-08",
             "+" + "99" + " 2026-12-08",
             "+" + "99" + "-2026-12-08 00:34",
+            "+" + "12" + " [345]" + " 678" + " 901",
             "Call 1 2026-12-08 00:34",
             "Call 9 (2026-12-08 00:34)",
             "+2026-12-08 00:34",
@@ -424,6 +425,11 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
             "2026-12-08 00:34-9999",
             "2026-12-08 00:34.1234567",
             "hash=`" + "0812" + "3456" + "7890" + "`",
+            '"sample user"' + "@" + "example.test",
+            "AAA" + "123456",
+            "B-" + "1234567",
+            "passportb" + "1234567",
+            "sk-" + "proj-" + ("a" * 32),
         )
         for bad_reason in bypass_samples:
             bad_card = _sample_card_payload()
@@ -444,7 +450,8 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
         good_brief_md = (
             "# Dux Daily Risk & Command Brief — 2026-12-09 00:34 WITA\n"
             "- **[DISCRETIONARY]** `naga:ops` — Snapshot (2026-12-09 00:34+08:00) "
-            "at 2026-12-08T16:34:40.719383+00:00 (hash=`e06e6dc85ae4`, tainted=`False`)\n"
+            "at 2026-12-08T16:34:40.719383+00:00 (hash=`e06e6dc85ae4`, tainted=`False`) "
+            "risk-score-threshold-check ok\n"
         )
         ok_brief_resp = await client.post(
             "/api/assistants/dux/sync",
@@ -465,10 +472,16 @@ async def test_dux_rejects_hash_mismatch_nonshadow_pii_and_non_admin() -> None:
         )
         assert ok_brief_resp.status_code == 200
 
-        numeric_id_card = _sample_card_payload(card_id="12" + "3456" + "7890" + "123")
-        assert (
-            await client.post("/api/assistants/dux/sync", json={"cards": [numeric_id_card]})
-        ).status_code == 422
+        for bad_card_id in (
+            "12" + "3456" + "7890" + "123",
+            "dux-2026-12-09-" + "sk-" + "proj-" + ("a" * 32),
+            "dux-2026-12-09-passportb" + "1234567",
+            "dux-2026-12-09-aaa" + "123456",
+        ):
+            bad_id_card = _sample_card_payload(card_id=bad_card_id)
+            assert (
+                await client.post("/api/assistants/dux/sync", json={"cards": [bad_id_card]})
+            ).status_code == 422
 
     # Fail-closed 403 for non-admin staff / internal_key / portal users
     for forbidden_user in (
