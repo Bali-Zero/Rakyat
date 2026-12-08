@@ -17,6 +17,7 @@ from apscheduler.triggers.cron import CronTrigger
 from backend.app.modules.notifications.checker import AlertDeduplicator, ExpiryChecker
 from backend.app.modules.notifications.router import get_clients_from_db
 from backend.app.modules.notifications.service import NotificationService
+from backend.app.utils.log_safety import describe_error, error_location
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,7 @@ class NotificationScheduler:
                 await self._send_pending_alerts()
 
             except Exception as e:
-                logger.error("Daily check failed", exc_info=e)
+                logger.error("Daily check failed: %s at %s", describe_error(e), error_location(e))
 
     async def _send_pending_alerts(self) -> None:
         """Send all pending alerts. Uses lock to prevent concurrent execution."""
@@ -189,7 +190,9 @@ class NotificationScheduler:
                 )
 
             except Exception as e:
-                logger.error("Failed to send pending alerts", exc_info=e)
+                logger.error(
+                    "Failed to send pending alerts: %s at %s", describe_error(e), error_location(e)
+                )
 
 
 # Global scheduler instance

@@ -111,7 +111,7 @@ class TestHandleNotification:
             await listener._handle_notification("not valid json{{{")
 
         mock_logger.warning.assert_called_once_with(
-            "practice_changed: invalid JSON payload: 'not valid json{{{'"
+            "practice_changed: invalid JSON payload (%d characters)", len("not valid json{{{")
         )
         mock_logger.info.assert_not_called()
 
@@ -221,9 +221,10 @@ class TestOnPaymentReceived:
 
         mock_logger.error.assert_called_once()
         call_args = mock_logger.error.call_args
-        assert call_args.args[0] == "M4 payment email unexpected error for practice %s: %s"
-        assert call_args.args[1] == 42
+        assert call_args.args[0] == "M4 payment email unexpected error for practice %s: %s at %s"
+        assert call_args.args[1] == "42"  # an int id, as text
         assert call_args.args[2] == "Exception"
+        assert call_args.args[3].rsplit(":", 1)[1].isdigit()  # the innermost frame, file:line
         assert call_args.kwargs == {}
 
 
@@ -257,11 +258,12 @@ class TestOnStatusChanged:
         call_args = mock_logger.error.call_args
         assert (
             call_args.args[0]
-            == "M5: status milestone handler unexpected error for practice %s new_status=%s: %s"
+            == "M5: status milestone handler unexpected error for practice %s new_status=%s: %s at %s"
         )
-        assert call_args.args[1] == 42
+        assert call_args.args[1] == "42"  # an int id, as text
         assert call_args.args[2] == "on_process"
         assert call_args.args[3] == "Exception"
+        assert call_args.args[4].rsplit(":", 1)[1].isdigit()  # the innermost frame, file:line
         assert call_args.kwargs == {}
 
 

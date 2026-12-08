@@ -42,7 +42,7 @@ from backend.app.modules.notifications.models import (
     ClientAlert,
     NotificationResult,
 )
-from backend.app.utils.log_safety import describe_error
+from backend.app.utils.log_safety import describe_error, error_location, extension_for_log
 from backend.services.notifications.recipient_redirects import redirect_recipients
 
 logger = logging.getLogger(__name__)
@@ -147,8 +147,10 @@ class SMTPProvider(EmailProvider):
                                 payload_bytes = base64.b64decode(content, validate=False)
                             except (binascii.Error, ValueError):
                                 logger.warning(
-                                    "Attachment %s has non-base64 content; sending raw",
-                                    filename,
+                                    "An attachment (%d in this mail, extension %s) has "
+                                    "non-base64 content; sending raw",
+                                    len(attachments),
+                                    extension_for_log(filename),
                                 )
                                 payload_bytes = content.encode("utf-8")
                         else:
@@ -305,8 +307,10 @@ class NotificationService:
                     Exception
                 ) as bcc_error:  # best effort by design: a BCC never blocks the alert
                     logger.warning(
-                        "Team leader lookup failed; sending alert without BCC",
-                        extra={"client_id": alert.client_id, "error": str(bcc_error)},
+                        "Team leader lookup failed (%s at %s); sending alert without BCC",
+                        describe_error(bcc_error),
+                        error_location(bcc_error),
+                        extra={"client_id": alert.client_id},
                     )
                 else:
                     if team_leader:
@@ -334,7 +338,12 @@ class NotificationService:
             )
 
         except Exception as e:
-            logger.error(f"Failed to process alert {alert.id}", exc_info=e)
+            logger.error(
+                "Failed to process alert %s: %s at %s",
+                alert.id,
+                describe_error(e),
+                error_location(e),
+            )
             # Recording the failure must never mask the failure itself: until
             # 2026-08-29 a broken UPDATE here replaced the real cause in Sentry
             # and left the row 'pending' forever, so it was re-selected as the
@@ -343,8 +352,10 @@ class NotificationService:
                 await self._update_alert_status(alert, AlertStatus.FAILED, str(e))
             except Exception as status_error:
                 logger.error(
-                    "Could not record alert failure; the row stays pending",
-                    extra={"alert_id": alert.id, "error": str(status_error)},
+                    "Could not record alert failure (%s at %s); the row stays pending",
+                    describe_error(status_error),
+                    error_location(status_error),
+                    extra={"alert_id": alert.id},
                 )
             return NotificationResult(
                 success=False,
@@ -400,8 +411,9 @@ class NotificationService:
                 results.append(await self._process_one(alert, get_client_email_func))
             except Exception as e:
                 logger.error(
-                    "Alert processing raised; continuing with the rest of the batch",
-                    exc_info=e,
+                    "Alert processing raised; continuing with the rest of the batch: %s at %s",
+                    describe_error(e),
+                    error_location(e),
                     extra={"alert_id": alert.id},
                 )
                 results.append(
