@@ -424,6 +424,29 @@ describe("ChatPage – system events (DAI-217)", () => {
     expect(event.closest("div.rounded-2xl")).toBeNull();
   });
 
+  it("reads a pre-DAI-217 profile notification as the system label", async () => {
+    mockGetMessages.mockResolvedValue({
+      ...WITH_SYSTEM_EVENT,
+      messages: [
+        {
+          ...WITH_SYSTEM_EVENT.messages[0],
+          id: "s-legacy",
+          content: "Your profile has been updated: status.",
+        },
+      ],
+      total: 1,
+    });
+    await act(async () => {
+      render(<ChatPage />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const event = screen.getByTestId("portal-system-event");
+    expect(event.textContent).toContain("Profile updated: Status.");
+    expect(event.textContent).not.toContain("updated: status");
+  });
+
   it("keeps staff messages as named bubbles", async () => {
     await renderThread();
     const staffText = screen.getByText("We received your passport scan.");

@@ -34,6 +34,7 @@
  */
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
+import { readableSystemContent } from "@/lib/portal/legacy-profile-event";
 import {
   AlertCircle,
   Check,
@@ -811,7 +812,7 @@ function MessageBubble({
             color: "var(--tx-secondary)",
           }}
         >
-          {message.content}
+          {readableSystemContent(message.content)}
           <span className="ml-2 text-[10px]">
             {formatTime(message.createdAt)}
           </span>

@@ -80,4 +80,32 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
     expect(container.innerHTML).not.toContain("var(--state-success)");
     expect(container.innerHTML).not.toContain("text-amber-400");
   });
+
+  it("shows a pre-DAI-217 profile notification as the system label with field names", () => {
+    const entry: TimelineEntry = {
+      ...baseEntry,
+      id: "t-legacy",
+      title: "Profile updated",
+      description: "Your profile has been updated: status, visa expiry.",
+    };
+    render(<TimelineItem entry={entry} isLast={false} />);
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Profile updated",
+    );
+    expect(screen.getByText("Status, Visa expiry.")).toBeInTheDocument();
+    expect(screen.queryByText(/updated: status/)).toBeNull();
+  });
+
+  it("keeps the current profile notification text as it is", () => {
+    const entry: TimelineEntry = {
+      ...baseEntry,
+      id: "t-new",
+      title: "Profile updated",
+      description: "Your profile has been updated. Status: Active.",
+    };
+    render(<TimelineItem entry={entry} isLast={false} />);
+    expect(
+      screen.getByText("Your profile has been updated. Status: Active."),
+    ).toBeInTheDocument();
+  });
 });

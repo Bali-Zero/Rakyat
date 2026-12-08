@@ -17,6 +17,10 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import {
+  PROFILE_UPDATED_LABEL,
+  legacyProfileFields,
+} from "@/lib/portal/legacy-profile-event";
 
 /** Events the client themself produced: uploads and messages they sent. */
 function isClientEvent(entry: TimelineEntry): boolean {
@@ -50,6 +54,18 @@ export function TimelineItem({
       : false;
   const fromClient = isClientEvent(entry);
   const relative = relativeLabel(entry.occurredAt);
+  // A pre-DAI-217 profile notification carries raw field keys; show the
+  // system label and the field names instead (no values: it never had any).
+  const legacyFields =
+    entry.type === "message" && entry.description
+      ? legacyProfileFields(entry.description)
+      : null;
+  const title = legacyFields ? PROFILE_UPDATED_LABEL : entry.title;
+  const description = legacyFields
+    ? legacyFields.length > 0
+      ? `${legacyFields.join(", ")}.`
+      : undefined
+    : entry.description;
 
   const _isLast = isLast; // retained for API compatibility
   void _isLast;
@@ -80,10 +96,10 @@ export function TimelineItem({
         {isFuture && " · Upcoming"}
       </div>
 
-      <h3 className="font-semibold text-[var(--tx-pure)]">{entry.title}</h3>
-      {entry.description && (
+      <h3 className="font-semibold text-[var(--tx-pure)]">{title}</h3>
+      {description && (
         <p className="text-[13px] text-[var(--tx-secondary)] line-clamp-2">
-          {entry.description}
+          {description}
         </p>
       )}
 
