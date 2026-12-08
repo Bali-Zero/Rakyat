@@ -444,11 +444,16 @@ async def get_file(
     file_id: str,
     current_user: Annotated[dict, Depends(get_current_user)],
     drive: Annotated[TeamDriveService, Depends(get_drive)],
+    pool: Annotated[Any, Depends(get_database_pool)],
 ) -> FileItem:
     """
     Get metadata for a specific file.
+
+    An item of a Shared Drive is answered only to a caller whose folder rules
+    allow a folder it sits in (403 otherwise).
     """
     user_email = current_user.get("email", "")
+    await require_shared_drive_folder_access(drive, current_user, pool, file_id)
     try:
         file = await drive.get_file_metadata(user_email, file_id)
         return FileItem(**file)
@@ -526,17 +531,25 @@ async def delete_file(
     """
     Delete a file or folder (move to trash by default).
 
-    Permanent deletion cannot be undone, so it is Board only.
+    Permanent deletion cannot be undone, so it is Board only. Trashing an item
+    of a Shared Drive, where client folders live, is Board only too (403 for
+    anyone else); a member may still trash a My Drive item (#8767).
     """
     user_email = current_user.get("email", "")
     if permanent:
         await require_board(current_user, pool)
+        board = True
+    else:
+        board = await is_board_caller(current_user, pool)
+        if not board:
+            await refuse_shared_drive_trash(drive, user_email, file_id)
 
     try:
         await drive.delete_file(
             user_email=user_email,
             file_id=file_id,
             permanent=permanent,
+            shared_drive=board,
         )
 
         action = "eliminato definitivamente" if permanent else "spostato nel cestino"
@@ -597,9 +610,10 @@ async def copy_file(
     pool: Annotated[Any, Depends(get_database_pool)],
 ) -> OperationResponse:
     """
-    Copy a file.
+    Copy a file. A source on a Shared Drive needs a folder the caller's rules allow.
     """
     user_email = current_user.get("email", "")
+    await require_shared_drive_folder_access(drive, current_user, pool, file_id)
 
     # Check write permission on destination if specified
     if request.parent_id:
@@ -674,13 +688,77 @@ async def check_is_board(user_email: str, pool) -> bool:
         return False
 
 
+async def is_board_caller(current_user: dict, pool) -> bool:
+    """A super admin or a Board member: the predicate of the permanent DELETE."""
+    if is_super_admin(current_user):
+        return True
+    return bool(await check_is_board(current_user.get("email", ""), pool))
+
+
 async def require_board(current_user: dict, pool) -> None:
     """403 unless the caller is a super admin or a Board member."""
-    if is_super_admin(current_user):
-        return
-    if await check_is_board(current_user.get("email", ""), pool):
+    if await is_board_caller(current_user, pool):
         return
     raise HTTPException(status_code=403, detail="Board access required")
+
+
+# Ancestors read from Drive to place an item: bounds the Drive calls per request.
+MAX_PARENT_WALK = 6
+
+
+async def _scope_or_403(drive: TeamDriveService, user_email: str, item_id: str) -> dict:
+    """Where Drive says an item lives; 403 (fail closed) when it cannot be read."""
+    try:
+        return await drive.get_item_scope(user_email=user_email, file_id=item_id)
+    except Exception as e:
+        logger.warning("[TEAM_DRIVE] Cannot resolve the location of %s: %s", item_id, e)
+        raise HTTPException(
+            status_code=403, detail="Cannot verify the folder of this item: access refused"
+        ) from e
+
+
+async def refuse_shared_drive_trash(drive: TeamDriveService, user_email: str, file_id: str) -> None:
+    """403 when the item is on a Shared Drive or its place cannot be read (not Board)."""
+    item = await _scope_or_403(drive, user_email, file_id)
+    if item.get("driveId"):
+        raise HTTPException(
+            status_code=403, detail="Board access required to trash an item of a Shared Drive"
+        )
+
+
+async def require_shared_drive_folder_access(
+    drive: TeamDriveService, current_user: dict, pool, file_id: str
+) -> None:
+    """For an item of a Shared Drive, 403 unless the caller's folder rules allow a folder it sits in.
+
+    Same rules as the listing: an admin or a wildcard "*" passes; otherwise a
+    folder name must match get_user_allowed_folders (rules that name no
+    context_folder), so no inactive context rule is applied. The ancestors are
+    read from Drive, nearest first, at most MAX_PARENT_WALK; the Shared Drive's
+    own root is not a folder rule target. A My Drive item is left as it was.
+    """
+    if current_user.get("role", "") == "admin":
+        return
+    user_email = current_user.get("email", "")
+    allowed, can_see_all = await get_user_allowed_folders(user_email, pool)
+    if can_see_all or "*" in allowed:
+        return
+    node = await _scope_or_403(drive, user_email, file_id)
+    if not node.get("driveId"):
+        return
+    for _ in range(MAX_PARENT_WALK):
+        parents = node.get("parents") or []
+        if not parents:
+            break
+        node = await _scope_or_403(drive, user_email, parents[0])
+        if not node.get("parents"):
+            break  # the Shared Drive root
+        if folder_matches_allowed(node.get("name") or "", allowed):
+            return
+    raise HTTPException(
+        status_code=403,
+        detail="This item is in a Shared Drive folder you are not allowed to access",
+    )
 
 
 @router.get("/files/{file_id}/permissions", response_model=list[PermissionItem])

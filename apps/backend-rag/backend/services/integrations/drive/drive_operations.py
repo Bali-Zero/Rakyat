@@ -291,9 +291,30 @@ class DriveOperationsManager:
             raise PermissionError(f"Impossibile ottenere un token di accesso per {user_email}")
         return token
 
+    @drive_operation("get_item_scope")
+    async def get_item_scope(self, user_email: str, file_id: str) -> dict[str, Any]:
+        """Where an item lives: id, name, parents and driveId (set only on a Shared Drive).
+
+        The router reads it to decide whether a caller may touch a Shared Drive item;
+        parents are resolved from Drive, never taken from the client.
+        """
+        file_id = _drive_id_segment(file_id)
+        token = await self._token(user_email)
+        response = await self.http_client.get(
+            f"https://www.googleapis.com/drive/v3/files/{file_id}",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"fields": "id, name, parents, driveId", "supportsAllDrives": True},
+        )
+        response.raise_for_status()
+        return response.json()
+
     @drive_operation("delete_file")
     async def delete_file(
-        self, user_email: str, file_id: str, permanent: bool = False
+        self,
+        user_email: str,
+        file_id: str,
+        permanent: bool = False,
+        shared_drive: bool = False,
     ) -> dict[str, Any]:
         """Trash (default) or permanently delete a file via Drive API v3.
 
@@ -301,10 +322,10 @@ class DriveOperationsManager:
         ``permanent=True``  → ``DELETE`` (irreversible). Mirrors the httpx pattern of
         the read methods above. Returns a small status dict the router surfaces.
         The permanent DELETE carries supportsAllDrives, so it reaches a Shared Drive
-        item; the router lets only the Board use it. The trash PATCH does not: every
-        team member may trash (#8767), and without the flag Drive answers 404 for a
-        Shared Drive item, which is where client folders live. Widening a member's
-        trash to the Shared Drive is the owner's call, not this method's.
+        item; the router lets only the Board use it. The trash PATCH carries it only
+        when ``shared_drive`` is set, which the router sets for the Board alone: every
+        team member may trash a My Drive item (#8767), and without the flag Drive
+        answers 404 for a Shared Drive item.
         """
         file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
@@ -321,7 +342,10 @@ class DriveOperationsManager:
         response = await self.http_client.patch(
             url,
             headers={**headers, "Content-Type": "application/json"},
-            params={"fields": "id, trashed"},
+            params={
+                "fields": "id, trashed",
+                **({"supportsAllDrives": True} if shared_drive else {}),
+            },
             json={"trashed": True},
         )
         response.raise_for_status()
