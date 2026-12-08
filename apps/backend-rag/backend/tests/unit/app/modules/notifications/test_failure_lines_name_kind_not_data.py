@@ -200,3 +200,46 @@ async def test_the_router_send_pending_failure_logs_no_exception_text(caplog):
     out = _render(caplog.records)
     assert "Failed to send pending alerts: RuntimeError at " in out
     _assert_clean(caplog.records)
+
+
+def _no_record_attribute_holds(records, needles) -> None:
+    """Sentry copies every non-standard LogRecord attribute into the event: none may hold text."""
+    for r in records:
+        for key, value in vars(r).items():
+            if key in ("args", "msg"):
+                continue
+            for needle in needles:
+                assert needle not in repr(value), (key, needle)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_failure_record_logs_the_kind_and_no_extra_text(caplog):
+    provider = MagicMock()
+    provider.send_email = AsyncMock(side_effect=RuntimeError("provider down"))
+    service = NotificationService(db_pool=MagicMock(), email_provider=provider)
+    service._update_alert_status = AsyncMock(side_effect=ValueError(_LEAK))
+    with caplog.at_level(logging.DEBUG, logger=_SERVICE):
+        result = await service.process_alert(_alert(), "client.probe@example.com")
+    assert result.success is False
+    out = _render(caplog.records)
+    assert "Could not record alert failure (ValueError at " in out
+    _assert_clean(caplog.records)
+    _no_record_attribute_holds(caplog.records, _NEEDLES)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_team_leader_lookup_logs_the_kind_and_no_extra_text(caplog):
+    provider = MagicMock()
+    provider.send_email = AsyncMock(return_value=True)
+    service = NotificationService(db_pool=MagicMock(), email_provider=provider)
+    service._update_alert_status = AsyncMock()
+    service._get_team_leader_email = AsyncMock(side_effect=ValueError(_LEAK))
+    alert = _alert()
+    alert.alert_type = AlertType.PASSPORT_CRITICAL
+    with caplog.at_level(logging.DEBUG, logger=_SERVICE):
+        result = await service.process_alert(alert, "client.probe@example.com")
+    assert result.success is True
+    out = _render(caplog.records)
+    assert "Team leader lookup failed (ValueError at " in out
+    _assert_clean(caplog.records)
+    _no_record_attribute_holds(caplog.records, _NEEDLES)

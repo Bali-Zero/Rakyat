@@ -260,7 +260,7 @@ class TestOnStatusChanged:
             call_args.args[0]
             == "M5: status milestone handler unexpected error for practice %s new_status=%s: %s at %s"
         )
-        assert call_args.args[1] == 42
+        assert call_args.args[1] == "42"  # an int id, as text
         assert call_args.args[2] == "on_process"
         assert call_args.args[3] == "Exception"
         assert call_args.args[4].rsplit(":", 1)[1].isdigit()  # the innermost frame, file:line

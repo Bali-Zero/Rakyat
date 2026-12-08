@@ -9,7 +9,13 @@ import asyncio
 import aiosmtplib
 import pytest
 
-from backend.app.utils.log_safety import describe_error, error_location, extension_for_log
+from backend.app.utils.log_safety import (
+    choice_for_log,
+    describe_error,
+    error_location,
+    extension_for_log,
+    id_for_log,
+)
 
 _NAME = "Zorblax Quenterfield"
 _PASSPORT = "Q9X7741K2"
@@ -188,14 +194,91 @@ def test_error_location_refuses_an_unsafe_path():
 @pytest.mark.parametrize(
     "name,expected",
     [
+        ("a.PDF", ".pdf"),
+        ("b.jpeg", ".jpeg"),
         ("passport Zorblax Q9X7741K2.PDF", ".pdf"),
-        ("scan.jpeg", ".jpeg"),
-        ("noextension", "none"),
-        ("trap.Zorblax Q9X7741K2", "none"),
-        ("x." + "a" * 20, "none"),
-        (None, "none"),
-        (b"a.pdf", "none"),
+        ("scan.Docx", ".docx"),
+        ("c.TIFF", ".tiff"),
+        ("scan.A1234567", "other"),  # a passport-shaped suffix is not an extension
+        ("passport.Budi", "other"),  # nor is a short name
+        ("x.Ab12", "other"),
+        ("noextension", "other"),
+        ("trap.Zorblax Q9X7741K2", "other"),
+        ("x." + "a" * 20, "other"),
+        (None, "other"),
+        (b"a.pdf", "other"),
     ],
 )
 def test_the_extension_is_all_that_is_kept_of_a_file_name(name, expected):
-    assert extension_for_log(name) == expected
+    out = extension_for_log(name)
+    assert out == expected
+    assert "1234567" not in out and "budi" not in out.lower() and "ab12" not in out.lower()
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (42, "42"),
+        ("12345", "12345"),
+        ("?", "?"),
+        ("1234567890123", "<str>"),  # 13 digits
+        (f"{_NAME}", "<str>"),
+        ("12 34", "<str>"),
+        (True, "<bool>"),
+        ({"n": _LEAK}, "<dict>"),
+        ([1], "<list>"),
+        (None, "<NoneType>"),
+        (object(), "<other>"),
+    ],
+)
+def test_an_id_is_logged_only_when_it_is_an_int_or_a_short_digit_string(value, expected):
+    assert id_for_log(value) == expected
+
+
+def test_an_id_that_is_a_str_subclass_or_int_subclass_is_a_type():
+    class _S(str):
+        pass
+
+    class _I(int):
+        def __repr__(self):
+            return _LEAK
+
+    assert id_for_log(_S("123")) == "<other>"
+    assert id_for_log(_I(5)) == "<other>"
+
+
+def test_a_choice_is_logged_only_when_it_is_known():
+    known = frozenset({"approved", "completed"})
+    assert choice_for_log("approved", known) == "approved"
+    assert choice_for_log(_LEAK, known) == "<str>"
+    assert choice_for_log(None, known) == "<NoneType>"
+    assert choice_for_log(["approved"], known) == "<list>"
+
+
+def test_error_location_survives_a_traceback_whose_attributes_raise():
+    class _Tb:
+        @property
+        def tb_next(self):
+            raise asyncio.CancelledError
+
+    class _Frame:
+        @property
+        def f_code(self):
+            raise asyncio.CancelledError
+
+    class _TbFrame:
+        tb_next = None
+        tb_lineno = 3
+        tb_frame = _Frame()
+
+    class _Exc(Exception):
+        def __init__(self, tb):
+            super().__init__("x")
+            self._tb = tb
+
+        @property
+        def __traceback__(self):
+            return self._tb
+
+    assert error_location(_Exc(_Tb())) == "unknown"
+    assert error_location(_Exc(_TbFrame())) == "unknown"

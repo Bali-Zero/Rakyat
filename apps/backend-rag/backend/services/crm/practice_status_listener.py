@@ -29,7 +29,7 @@ import asyncpg
 import httpx
 
 from backend.app.core.config import settings
-from backend.app.utils.log_safety import error_location
+from backend.app.utils.log_safety import choice_for_log, error_location, id_for_log
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.accounting.reconcile_service import (
@@ -70,6 +70,9 @@ _CLIENT_NOTIFY_STATUSES: set[str] = {
     "approved",  # M5: practice approved
     "completed",  # M5: documents delivered
 }
+
+# The statuses a log line may repeat from a payload; any other value is logged as its type.
+_KNOWN_STATUSES = frozenset(_CLIENT_NOTIFY_STATUSES)
 
 # email_send_log.email_type of the client milestone mails, by status. "completed" keeps the
 # type the Completed mail has always had (completion_client); the others are new.
@@ -398,7 +401,7 @@ class PracticeStatusListener:
             logger.error(
                 "practice_changed: practice=%s arrived while the listener was stopping, not "
                 "handled; its emails may be missing (email_send_log shows what went out)",
-                _practice_of(payload),
+                id_for_log(_practice_of(payload)),
             )
             return
         task = asyncio.get_running_loop().create_task(
@@ -824,16 +827,16 @@ Zantara — Bali Zero Team
         except (httpx.HTTPError, asyncpg.PostgresError, ValueError) as exc:
             logger.error(
                 "M5: status milestone handler failed for practice %s new_status=%s: %s",
-                practice_id,
-                new_status,
+                id_for_log(practice_id),
+                choice_for_log(new_status, _KNOWN_STATUSES),
                 _read_error_class(exc),
             )
         except Exception as exc:
             logger.error(
                 "M5: status milestone handler unexpected error for practice %s new_status=%s: "
                 "%s at %s",
-                practice_id,
-                new_status,
+                id_for_log(practice_id),
+                choice_for_log(new_status, _KNOWN_STATUSES),
                 _read_error_class(exc),
                 error_location(exc),
             )

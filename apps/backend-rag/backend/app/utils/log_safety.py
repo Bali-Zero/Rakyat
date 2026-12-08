@@ -173,7 +173,15 @@ def describe_error(exc: BaseException) -> str:
 
 
 _SAFE_PATH = re.compile(r"[A-Za-z0-9_./-]{1,200}")
-_SAFE_EXT = re.compile(r"\.[A-Za-z0-9]{1,8}")
+# Real file extensions only: a short dot-suffix of a client's file name can be a name or a
+# document number, so the shape of a suffix proves nothing and only this list is ever printed.
+_KNOWN_EXTENSIONS = frozenset(
+    {
+        ".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif",
+        ".tiff", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt", ".zip", ".odt", ".ods",
+        ".rtf", ".eml", ".msg",
+    }
+)  # fmt: skip
 
 
 def error_location(exc: BaseException) -> str:
@@ -185,11 +193,11 @@ def error_location(exc: BaseException) -> str:
         for _ in range(10_000):
             if tb is None:
                 break
-            last, tb = tb, tb.tb_next
+            last, tb = tb, _read(tb, "tb_next")
         if last is None:
             return "unknown"
-        path = last.tb_frame.f_code.co_filename
-        line = last.tb_lineno
+        path = _read(_read(_read(last, "tb_frame"), "f_code"), "co_filename")
+        line = _read(last, "tb_lineno")
         if type(path) is not str or type(line) is not int:
             return "unknown"
         path = path.replace("\\", "/")
@@ -208,11 +216,51 @@ def error_location(exc: BaseException) -> str:
 
 def extension_for_log(filename: object) -> str:
     """The extension of a file name and nothing else of it: a client's file name can carry a
-    name or a document number. Anything that is not a plain short extension is "none"."""
+    name or a document number. Only a real extension of the allowlist is returned (lowercase);
+    anything else, and a name with no dot, is "other". The input is never echoed."""
     try:
-        if type(filename) is not str:
-            return "none"
-        ext = filename[filename.rfind(".") :] if "." in filename else ""
-        return ext.lower() if _SAFE_EXT.fullmatch(ext) else "none"
+        if type(filename) is not str or "." not in filename:
+            return "other"
+        ext = filename[filename.rfind(".") :].lower()
+        for known in _KNOWN_EXTENSIONS:
+            if ext == known:
+                return known
+        return "other"
     except Exception:
-        return "none"
+        return "other"
+
+
+def id_for_log(value: object) -> str:
+    """A practice id for a log line: an int, or a short string of digits; else its type only
+    (a foreign NOTIFY can put anything in the payload). "?" stands for "unreadable"."""
+    try:
+        if type(value) is int:
+            return int.__repr__(value)
+        if type(value) is str:
+            if value == "?":
+                return "?"
+            if len(value) <= 12 and value.isascii() and value.isdigit():
+                return value
+        return f"<{_type_label(value)}>"
+    except Exception:
+        return "<unknown>"
+
+
+def choice_for_log(value: object, known: frozenset[str]) -> str:
+    """A value for a log line when it is one of the values the caller knows; else its type."""
+    try:
+        if type(value) is str:
+            for candidate in known:
+                if value == candidate:
+                    return candidate
+        return f"<{_type_label(value)}>"
+    except Exception:
+        return "<unknown>"
+
+
+def _type_label(value: object) -> str:
+    # Only the builtin types a JSON payload can produce are named; any other type is "other".
+    for builtin in (str, int, float, bool, list, dict, type(None)):
+        if type(value) is builtin:
+            return builtin.__name__
+    return "other"

@@ -307,8 +307,10 @@ class NotificationService:
                     Exception
                 ) as bcc_error:  # best effort by design: a BCC never blocks the alert
                     logger.warning(
-                        "Team leader lookup failed; sending alert without BCC",
-                        extra={"client_id": alert.client_id, "error": str(bcc_error)},
+                        "Team leader lookup failed (%s at %s); sending alert without BCC",
+                        describe_error(bcc_error),
+                        error_location(bcc_error),
+                        extra={"client_id": alert.client_id},
                     )
                 else:
                     if team_leader:
@@ -350,8 +352,10 @@ class NotificationService:
                 await self._update_alert_status(alert, AlertStatus.FAILED, str(e))
             except Exception as status_error:
                 logger.error(
-                    "Could not record alert failure; the row stays pending",
-                    extra={"alert_id": alert.id, "error": str(status_error)},
+                    "Could not record alert failure (%s at %s); the row stays pending",
+                    describe_error(status_error),
+                    error_location(status_error),
+                    extra={"alert_id": alert.id},
                 )
             return NotificationResult(
                 success=False,

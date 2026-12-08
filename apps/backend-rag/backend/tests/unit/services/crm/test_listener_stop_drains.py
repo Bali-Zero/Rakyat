@@ -289,7 +289,7 @@ async def test_a_notification_after_stop_is_named_and_not_handled(listener):
     await _settle()
     assert listener._handler_tasks == set()
     listener._dispatch.assert_not_awaited()
-    assert log.error.call_args.args[1] == 9
+    assert log.error.call_args.args[1] == "9"  # an int id, as text
 
 
 @pytest.mark.parametrize("payload", ["not json{", "[1, 2]", json.dumps({"x": 1})])
