@@ -208,6 +208,37 @@ async def test_a_slow_close_shortens_the_drain_and_the_stop_keeps_its_deadline(l
 
 
 @pytest.mark.asyncio
+async def test_the_drain_keeps_the_whole_time_the_deadline_leaves_it(listener):
+    finished: list[int] = []
+
+    async def slow_close(*_args, **_kwargs):
+        await asyncio.sleep(0.3)
+
+    async def dispatch(data, _payload):
+        await asyncio.sleep(0.85)
+        finished.append(data["practice_id"])
+
+    listener._dispatch = AsyncMock(side_effect=dispatch)
+    listener._close_conn = AsyncMock(side_effect=slow_close)
+    _deliver(listener, 7)
+    await _settle()
+    (handler,) = listener._handler_tasks
+
+    with (
+        patch.object(mod, "_STOP_DEADLINE_S", 1.6),
+        patch.object(mod, "_CANCEL_GRACE_S", 0.5),
+        patch.object(mod, "logger") as log,
+    ):
+        await listener.stop()
+    # close 0.3 s, so the drain runs from 0.3 s to 1.1 s (the 1.6 s deadline less the 0.5 s
+    # grace). The handler ends at 0.85 s: 0.25 s inside that drain, and 0.25 s after the 0.6 s
+    # a drain that subtracts the grace twice would end at.
+    assert finished == [7]
+    assert handler.done() and not handler.cancelled()
+    log.error.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_a_drain_cut_short_names_only_the_changes_still_running(listener):
     release = asyncio.Event()
 
