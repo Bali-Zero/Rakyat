@@ -683,7 +683,11 @@ async def test_the_claim_is_one_atomic_statement(monitor, fake_pool):
     assert claim.lstrip().startswith("UPDATE email_send_log")
     assert "retry_after = NOW()" in claim
     assert "FOR UPDATE SKIP LOCKED" in claim and "RETURNING" in claim
-    assert not [c for c in fake_pool._conn.execute.call_args_list if "SET status = 'retry_scheduled'" in c.args[0]]
+    assert not [
+        c
+        for c in fake_pool._conn.execute.call_args_list
+        if "SET status = 'retry_scheduled'" in c.args[0]
+    ]
 
 
 @pytest.mark.asyncio
