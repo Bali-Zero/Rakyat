@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -478,3 +479,166 @@ async def test_a_post_timeout_may_have_gone_out_but_a_connect_error_did_not(kind
         stamp = json.loads(payload, parse_float=str)["ts"]
         assert await linked_with_emails(db.pool, pid, stamp) is (not told)
         assert await health.EmailHealthMonitor(db.pool).check_stale_sendings() == {"unstuck": 0}
+
+
+async def _claim_state(db: _Db, pid: int) -> list[tuple[str, str]]:
+    rows = await db.conn.fetch(
+        "SELECT status, email_type FROM email_send_log WHERE practice_id = $1 ORDER BY id", pid
+    )
+    return [(r["status"], r["email_type"]) for r in rows]
+
+
+async def _due(db: _Db, pid: int, kind: str = "payment_team", n: int = 1) -> None:
+    for _ in range(n):
+        await db.conn.execute(
+            "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+            " retry_after) VALUES ($1, $2, 'someone@example.test', 'failed', 'provider down',"
+            " now() - interval '1 second')",
+            kind,
+            pid,
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_dies_gives_its_claims_back_and_the_next_pass_retries_them() -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await _due(db, pid, n=3)
+        monitor = health.EmailHealthMonitor(db.pool)
+        real = monitor._retry_single
+        calls = {"n": 0}
+
+        async def dies_on_the_second(row):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("restart mid-pass")
+            return await real(row)
+
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            monitor._retry_single = dies_on_the_second
+            with pytest.raises(RuntimeError, match="restart mid-pass"):
+                await monitor.check_and_retry_failed_emails()
+            # rows 2 and 3 are back to failed, not orphaned; row 1 went through
+            statuses = sorted(s for s, _ in await _claim_state(db, pid))
+            assert "retry_scheduled" not in statuses
+            assert statuses.count("failed") == 2
+            monitor._retry_single = real
+            stats = await monitor.check_and_retry_failed_emails()
+        assert stats["considered"] == 2 and stats["succeeded"] == 2
+        assert "retry_scheduled" not in {s for s, _ in await _claim_state(db, pid)}
+
+
+@pytest.mark.asyncio
+async def test_a_stale_claim_is_swept_a_fresh_one_of_a_running_pass_is_not() -> None:
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        for age, delta in (("2 hours", timedelta(hours=2)), ("5 minutes", timedelta(minutes=5))):
+            await db.conn.execute(
+                "INSERT INTO email_send_log (email_type, practice_id, to_email, status,"
+                " error_message, retry_after) VALUES ('payment_team', $1, 'someone@example.test',"
+                " 'retry_scheduled', $2, now() - $3::interval)",
+                pid,
+                f"claimed {age} ago",
+                delta,
+            )
+        monitor = health.EmailHealthMonitor(db.pool)
+        assert await monitor._sweep_orphaned_claims() == 1
+        rows = await db.conn.fetch("SELECT status, error_message FROM email_send_log ORDER BY id")
+        assert [(r["status"], r["error_message"]) for r in rows] == [
+            ("failed", "claimed 2 hours ago"),
+            ("retry_scheduled", "claimed 5 minutes ago"),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_swept_claim_reads_told_as_defined_and_is_never_read_as_escalated() -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await db.conn.execute(
+            "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+            " retry_after) VALUES ('payment_team', $1, 'someone@example.test', 'retry_scheduled',"
+            " 'provider down', now() - interval '3 hours')",
+            pid,
+        )
+        assert await _asks(db, pid, iid, txid) is False  # told while claimed
+        monitor = health.EmailHealthMonitor(db.pool)
+        assert await monitor._sweep_orphaned_claims() == 1
+        # failed with a retry_after: told, as the predicate already defines
+        assert await _asks(db, pid, iid, txid) is False
+        with patch.object(health, "_post_telegram", return_value=True):
+            assert (await monitor.escalate_unrecoverable())["escalated"] == 0
+        assert [s for s, _ in await _claim_state(db, pid)] == ["failed"]
+        # the next pass retries it and the case still reads told
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            assert (await monitor.check_and_retry_failed_emails())["succeeded"] == 1
+        assert await _asks(db, pid, iid, txid) is False
+
+
+@pytest.mark.asyncio
+async def test_payment_client_is_never_claimed_nor_swept() -> None:
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        # as record_email_result writes it: a client payment email that failed has no retry_after
+        await db.conn.execute(
+            "INSERT INTO email_send_log (email_type, practice_id, to_email, status,"
+            " error_message) VALUES ('payment_client', $1, 'someone@example.test', 'failed',"
+            " 'provider down')",
+            pid,
+        )
+        # even a stray retry_after must not make it claimable, nor an orphaned claim sweepable
+        await db.conn.execute(
+            "INSERT INTO email_send_log (email_type, practice_id, to_email, status,"
+            " error_message, retry_after) VALUES ('payment_client', $1, 'someone@example.test',"
+            " 'failed', 'provider down', now() - interval '1 second'),"
+            " ('payment_client', $1, 'someone@example.test', 'retry_scheduled', 'x',"
+            " now() - interval '3 hours')",
+            pid,
+        )
+        monitor = health.EmailHealthMonitor(db.pool)
+        assert await monitor._sweep_orphaned_claims() == 0
+        stats = await monitor.check_and_retry_failed_emails()
+        assert stats["considered"] == 0
+        assert [s for s, _ in await _claim_state(db, pid)] == [
+            "failed",
+            "failed",
+            "retry_scheduled",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_pass_sweeps_a_claim_orphaned_by_a_restart_and_retries_it() -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from backend.services.notifications import email_health_monitor as health
+
+    async with _Db() as db:
+        pid, iid, txid = await _waiting(db)
+        await db.conn.execute(
+            "INSERT INTO email_send_log (email_type, practice_id, to_email, status, error_message,"
+            " retry_after) VALUES ('payment_team', $1, 'someone@example.test', 'retry_scheduled',"
+            " 'provider down', now() - interval '2 hours')",
+            pid,
+        )
+        client = MagicMock()
+        client.post = AsyncMock(return_value=MagicMock())
+        with patch.object(health, "get_email_client", AsyncMock(return_value=client)):
+            stats = await health.EmailHealthMonitor(db.pool).check_and_retry_failed_emails()
+        assert stats["considered"] == 1 and stats["succeeded"] == 1
+        assert client.post.await_count == 1
+        assert sorted(s for s, _ in await _claim_state(db, pid)) == ["sent", "sent"]
