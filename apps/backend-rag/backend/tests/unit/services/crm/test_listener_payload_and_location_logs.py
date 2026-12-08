@@ -142,3 +142,48 @@ async def test_an_unexpected_error_line_names_the_class_and_the_innermost_frame(
     assert not found.group(1).startswith("/")
     assert int(found.group(2)) == _BOOM_LINE
     _assert_clean(records)
+
+
+# ── F5: ids and statuses repeated from a payload ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "practice_id,shown",
+    [
+        (42, "practice=42"),
+        ("123", "practice=123"),
+        (LEAK, "practice=<str>"),
+        ({"n": LEAK}, "practice=<dict>"),
+        ("1234567890123", "practice=<str>"),
+    ],
+    ids=["int", "digits", "text", "dict", "too-long"],
+)
+def test_the_stopping_line_logs_an_id_only_when_it_is_one(listener, caplog, practice_id, shown):
+    import json
+
+    listener._accepting = False
+    with caplog.at_level(logging.WARNING, logger=psl.logger.name):
+        listener._on_notification(
+            None, 1, "practice_changed", json.dumps({"practice_id": practice_id})
+        )
+    records = _mine(caplog)
+    assert shown in _render(records)
+    _assert_clean(records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error", [ValueError(LEAK), RuntimeError(LEAK)], ids=["failed", "unexpected"]
+)
+async def test_the_m5_lines_log_an_unknown_practice_id_and_status_as_their_type(
+    listener, caplog, error
+):
+    listener._send_milestone_email = AsyncMock(side_effect=error)
+    with caplog.at_level(logging.WARNING, logger=psl.logger.name):
+        await listener._on_status_changed(LEAK, LEAK, {})
+        await listener._on_status_changed(42, "approved", {})
+    records = _mine(caplog)
+    out = _render(records)
+    assert "practice <str> new_status=<str>" in out
+    assert "practice 42 new_status=approved" in out
+    _assert_clean(records)
