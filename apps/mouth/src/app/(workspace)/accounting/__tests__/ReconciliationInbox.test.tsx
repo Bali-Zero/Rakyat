@@ -3844,6 +3844,15 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       );
     });
 
+    it("a panel with an open row of the amount keeps the old words under its paid block", async () => {
+      await mountPaid([exact(1)], [...same(3), ...other(17)], true, 3);
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).getAllByTestId("cc-cut-paid")).toHaveLength(1);
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed; every one with this amount is among them.",
+      );
+    });
+
     it("recorded_cut false on 20 entries: the exact count, no cut note", async () => {
       await mountPaid([less(1)], [...same(3), ...other(17)], false);
       expect(
@@ -3900,6 +3909,14 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       expect(within(opened()).getAllByTestId("cc-cut-paid")).toHaveLength(1);
       expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
         "Only the 20 likeliest are listed; the one with this amount is listed above.",
+      );
+    });
+
+    it("two rows of the amount listed above: both", async () => {
+      await mountPaid([less(1)], [...same(2), ...other(18)], true, 2);
+      fireEvent.click(within(opened()).getByTestId("cc-show-paid"));
+      expect(within(opened()).getByTestId("cc-cut-paid").textContent).toBe(
+        "Only the 20 likeliest are listed; both with this amount are listed above.",
       );
     });
 
