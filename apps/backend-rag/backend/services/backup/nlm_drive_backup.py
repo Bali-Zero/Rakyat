@@ -3,14 +3,18 @@
 Iterates every NotebookLM notebook accessible to the active session,
 exports per-NB metadata + per-source content as a single JSON artifact,
 uploads it under ``/nuzantara-nb-backup-daily/YYYY-MM-DD/<nb_id>.json``
-on the owner's 30 TB Drive.
+on the owner's 30 TB Drive. The backup root folder id comes from the
+``NLM_BACKUP_ROOT_FOLDER_ID`` environment variable (validated with
+``DRIVE_ID_RE``); unset or malformed fails closed with ``BackupError``
+before any NLM or Drive call.
 
 Trigger
 -------
 LaunchAgent ``com.nuzantara.nlm-drive-backup.daily`` fires at 03:00 WITA
 (macOS-local time). The plist sits at
 ``~/Library/LaunchAgents/com.nuzantara.nlm-drive-backup.daily.plist``
-and is owned by the operator (Pro machine — Mini-Pro2 keeps the backup
+and is owned by the operator. The job runs on Mini (owner decision
+2026-12-08), whose plist sets ``NLM_BACKUP_ROOT_FOLDER_ID``; Pro keeps the backup
 binary in sync via the standard rsync daemons but does NOT run the cron
 to avoid double-writes).
 
@@ -97,9 +101,9 @@ DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 # Top-level Drive folder for daily backups.
-# ID hard-coded after one-shot setup via ``backup_roots_bootstrap.py --apply``;
-# trace in ``WEEK0_PHASE_D_DRIVE_SETUP.md``.
-BACKUP_ROOT_FOLDER_ID = "1wlVhMGVxd_H28vHeX3FsMaM7PBvEDlAX"
+# The id is created by ``backup_roots_bootstrap.py --apply`` and supplied to the job
+# through NLM_BACKUP_ROOT_FOLDER_ID (read by ``_backup_root_folder_id``), never in code.
+BACKUP_ROOT_FOLDER_ID_ENV = "NLM_BACKUP_ROOT_FOLDER_ID"
 
 NLM_CLI = "nlm"  # resolved via PATH; assumes existing Node CLI installed
 NLM_CLI_TIMEOUT_S = 60  # per subprocess call
@@ -239,6 +243,17 @@ def _verify_account(token: str) -> dict[str, Any]:
             "Refusing to write backups to wrong account.",
         )
     return about
+
+
+def _backup_root_folder_id() -> str:
+    """Return the backup root folder id from the environment, or fail closed."""
+    value = os.environ.get(BACKUP_ROOT_FOLDER_ID_ENV, "")
+    if not DRIVE_ID_RE.match(value):
+        raise BackupError(
+            f"{BACKUP_ROOT_FOLDER_ID_ENV} is unset or fails Drive id format validation. "
+            "Refusing to run without a configured backup root folder.",
+        )
+    return value
 
 
 def _verify_root_folder(token: str, folder_id: str) -> None:
@@ -591,6 +606,7 @@ def run_backup(*, apply: bool, max_notebooks: int | None = None) -> dict[str, An
 
     Returns summary dict with per-notebook outcomes.
     """
+    root_folder_id = _backup_root_folder_id()
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
     creds = _load_oauth_credentials()
@@ -607,8 +623,8 @@ def run_backup(*, apply: bool, max_notebooks: int | None = None) -> dict[str, An
         about.get("storageQuota", {}).get("usage"),
         about.get("storageQuota", {}).get("limit"),
     )
-    _verify_root_folder(token, BACKUP_ROOT_FOLDER_ID)
-    logger.info("Backup root folder verified: %s", BACKUP_ROOT_FOLDER_ID)
+    _verify_root_folder(token, root_folder_id)
+    logger.info("Backup root folder verified: %s", root_folder_id)
 
     notebooks = _nlm_list_notebooks()
     logger.info("Discovered %d notebooks", len(notebooks))
@@ -626,7 +642,7 @@ def run_backup(*, apply: bool, max_notebooks: int | None = None) -> dict[str, An
     if apply:
         day_folder_id = _drive_find_or_create_folder(
             token,
-            BACKUP_ROOT_FOLDER_ID,
+            root_folder_id,
             day_folder_name,
         )
         logger.info("Drive day folder %s/ id=%s", day_folder_name, day_folder_id)
