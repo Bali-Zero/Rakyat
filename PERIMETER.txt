@@ -107,6 +107,7 @@ scripts/ci/test_perimeter_check.py
 # Vercel cancels a monorepo project's build when its package.json graph says a commit did not affect it.
 scripts/ci/check_mouth_workspace_deps.py
 scripts/ci/test_check_mouth_workspace_deps.py
+scripts/ci/test_fly_deploy_retry_grep.py
 
 # Moved to backstage: tests that read paths outside this repository. They stay at the source commit;
 # whole files first, then single test functions removed from the copies here.
