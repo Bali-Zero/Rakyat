@@ -81,6 +81,19 @@ export default function TermsOfServicePage() {
               due to our error, we refund what you paid, except government fees
               already paid on your behalf, which are non-refundable.
             </li>
+            <li>
+              <strong>Cancellation by you:</strong> you may cancel a service at
+              any time by written notice. Any refund depends on the stage
+              reached (before or after submission to the authority), as stated
+              in your quotation.
+            </li>
+            <li>
+              <strong>Refusal by an authority:</strong> decisions of
+              immigration, OSS, tax and other authorities are outside our
+              control. If an application is refused, any refund is as stated in
+              your quotation. We will share the reason given by the authority,
+              where provided, and the options available to you.
+            </li>
           </ul>
         </Section>
 
