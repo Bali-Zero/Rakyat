@@ -27,7 +27,11 @@ _UNITS = (
 
 
 class PeriodRefused(Exception):
-    """The write is refused; ``code`` is what the API client switches on. Nothing was written.
+    """The write is refused; ``code`` is what the API client switches on. The refused claim itself was not written.
+
+    One exception for a direct caller: when ``claim_period`` was given a ``company_id`` for a practice with no
+    subject, the subject is written before the later steps, so a refusal at one of them leaves that subject written
+    until the caller rolls back its transaction (the route does).
 
     ``holder`` is set only on ``period_already_claimed``, and only when the viewer may see the practice that
     holds the period."""
@@ -162,10 +166,11 @@ async def claim_period(
 ) -> dict[str, Any]:
     """Make the practice the holder of one company's duty for one period; return the read.
 
-    Claiming what the practice already holds is a replay: nothing is written. A period held by the practice
-    by another practice is refused with that practice as the holder (when the
-    viewer may see it), unless that practice is cancelled: then its claim is released and this one is made.
-    The company is the practice's subject; a practice without one gets ``company_id`` as its subject."""
+    Claiming what the practice already holds is a replay: nothing is written. A period held by another practice
+    is refused with that practice as the holder (when the viewer may see it), unless that practice is cancelled:
+    then its claim is released and this one is made.
+    The company is the practice's subject; a practice without one gets ``company_id`` as its subject. That
+    subject write is not undone by a later refusal: the caller rolls back its transaction (the route does)."""
     practice = await _locked(conn, practice_id)
     if _state(practice["status"]) != "open":
         raise PeriodRefused(

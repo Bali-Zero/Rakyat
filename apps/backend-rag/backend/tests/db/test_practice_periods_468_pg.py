@@ -192,7 +192,7 @@ async def _tables(conn: asyncpg.Connection) -> set[str]:
 
 def test_the_header_names_the_three_dependencies_and_the_file_alters_nothing() -> None:
     lines = MIGRATION.splitlines()
-    assert lines[0] == "-- depends: 381, 428, 441"
+    assert lines[0] == "-- depends: 356, 381, 428, 441"
     assert lines[1].startswith("-- 468: the period identity of a practice")
     code = _code(FORWARD)
     assert not re.search(r"\bALTER\b", code, re.IGNORECASE)
@@ -590,6 +590,18 @@ async def test_the_rollback_drops_the_three_tables_and_leaves_441_and_428_and_fo
     assert await db_tx.fetchval("SELECT count(*) FROM service_groups") > 0
     await _forward(db_tx)
     assert [tuple(c.values()) for c in await _claims(db_tx)] == first
+
+
+@pytest.mark.asyncio
+async def test_a_practices_table_without_metadata_applies_and_backfills_no_claim(db_tx) -> None:
+    """The hosted CI schema is built from the models and has no practices.metadata: 468 must still apply."""
+    await _world(db_tx)
+    await _company(db_tx)
+    await db_tx.execute("ALTER TABLE practices DROP COLUMN metadata")
+    await _forward(db_tx)
+    assert set(NEW) <= await _tables(db_tx)
+    assert await db_tx.fetchval("SELECT count(*) FROM duty_kinds") == 3
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_periods") == 0
 
 
 @pytest.mark.asyncio

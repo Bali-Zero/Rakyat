@@ -1,4 +1,4 @@
--- depends: 381, 428, 441
+-- depends: 356, 381, 428, 441
 -- 468: the period identity of a practice (spec BLOCK-3-TAX section 5, slice B3-2). A period is the tax or reporting
 -- period the work discharges (2026-11, 2026-Q4, FY2026), not the month the work is done in. Three tables: duty_kinds
 -- (what a recurring duty is, keyed by its D5 group of 441), duty_claimers (which practice types may hold a claim on a
