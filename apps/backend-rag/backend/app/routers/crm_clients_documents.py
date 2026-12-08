@@ -232,7 +232,7 @@ async def extract_passport_enhanced(
         pro_token = os.environ.get("PASSPORT_OCR_TOKEN", "")
         if pro_url and pro_token:
             try:
-                # 100 s: Pro's Qwen fallback is capped at 90 s and kita aborts at 120 s.
+                # 100 s: Pro worst case is 20 s Apple Vision + 70 s Qwen; kita aborts at 120 s.
                 async with httpx.AsyncClient(timeout=100.0) as http:
                     pro_response = await http.post(
                         f"{pro_url.rstrip('/')}/v1/passport-ocr",

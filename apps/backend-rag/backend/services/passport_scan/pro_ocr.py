@@ -15,10 +15,11 @@ import logging
 import os
 import re
 import time
+from datetime import date
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -58,10 +59,18 @@ def parse_td3_mrz(text: str) -> dict[str, Any] | None:
     full_name = " ".join(p for p in (given, surname) if p) or None
     gender = line2[20] if line2[20] in ("M", "F") else None
 
+    dob = normalize_date(line2[13:19])
+    if dob:
+        try:
+            d = date.fromisoformat(dob)
+            if d > date.today():  # MRZ has a two-digit year: a future birth date is last century
+                dob = d.replace(year=d.year - 100).isoformat()
+        except ValueError:  # 29 Feb in a non-leap year after the shift
+            dob = None
     return {
         "passport_number": line2[0:9].replace("<", "").strip() or None,
         "expiry_date": normalize_date(line2[21:27]),
-        "date_of_birth": normalize_date(line2[13:19]),
+        "date_of_birth": dob,
         "surname": surname or None,
         "given_names": given or None,
         "full_name": full_name,
@@ -75,14 +84,29 @@ def parse_td3_mrz(text: str) -> dict[str, Any] | None:
     }
 
 
-def _pdf_first_page_png(data: bytes) -> bytes:
+_MAX_PAGE_PT = 20000
+_MAX_RENDER_PX = 2600
+
+
+def _pdf_first_page_png(data: bytes) -> bytes | None:
+    """Render page 1 with a bounded pixmap; None for an absurd page box."""
     import fitz  # pymupdf
 
     with fitz.open(stream=data, filetype="pdf") as doc:
-        return doc[0].get_pixmap(dpi=200).tobytes("png")
+        rect = doc[0].rect
+        longest = max(rect.width, rect.height)
+        if longest <= 0 or longest > _MAX_PAGE_PT:
+            return None
+        zoom = min(200 / 72, _MAX_RENDER_PX / longest)
+        return doc[0].get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("png")
+
+
+class QwenUnavailable(RuntimeError):
+    """Qwen could not be reached or answered with an error (not 'nothing readable')."""
 
 
 async def _qwen(img: bytes) -> dict[str, Any] | None:
+    """Fields, None when Qwen answered but nothing was readable; raises QwenUnavailable."""
     url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
     model = os.environ.get("PASSPORT_OCR_QWEN_MODEL", "qwen2.5vl:7b")
     payload = {
@@ -93,32 +117,42 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
         "options": {"temperature": 0.1, "num_predict": 2000},
     }
     try:
-        async with httpx.AsyncClient(timeout=90.0) as http:
+        async with httpx.AsyncClient(timeout=70.0) as http:
             resp = await http.post(f"{url}/api/generate", json=payload)
-        if resp.status_code != 200:
-            logger.warning("passport_ocr qwen http=%s", resp.status_code)
-            return None
-        parsed = extract_json_from_llm_response(resp.json().get("response", ""))
     except Exception as exc:
         logger.warning("passport_ocr qwen failed: %s", type(exc).__name__)
+        raise QwenUnavailable(type(exc).__name__) from exc
+    if resp.status_code != 200:
+        logger.warning("passport_ocr qwen http=%s", resp.status_code)
+        raise QwenUnavailable(f"http {resp.status_code}")
+    try:
+        parsed = extract_json_from_llm_response(resp.json().get("response", ""))
+    except Exception as exc:
+        logger.warning("passport_ocr qwen unparseable: %s", type(exc).__name__)
         return None
     return parsed if isinstance(parsed, dict) and parsed else None
 
 
 async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], str] | None:
-    """Return (fields, engine) or None when the page cannot be read."""
+    """Return (fields, engine), None when the engines ran and found nothing.
+
+    Raises QwenUnavailable when Apple Vision found no MRZ and Qwen was unreachable.
+    """
     started = time.monotonic()
     img = image
     try:
         if mime_type == "application/pdf" or image[:4] == b"%PDF":
-            img = _pdf_first_page_png(image)
+            img = await asyncio.to_thread(_pdf_first_page_png, image)
+            if img is None:
+                logger.info("passport_ocr pdf page box rejected")
+                return None
     except Exception as exc:
         logger.warning("passport_ocr pdf render failed: %s", type(exc).__name__)
         return None
 
     if apple_vision_ocr.available():
         try:
-            result = await apple_vision_ocr.recognize(img, timeout=60)
+            result = await apple_vision_ocr.recognize(img, timeout=20)
             text = apple_vision_ocr.group_rows(result["observations"])
             fields = parse_td3_mrz(text)
             if fields:
@@ -147,6 +181,29 @@ class PassportOcrRequest(BaseModel):
     mime_type: str = "image/jpeg"
 
 
+_MAX_BODY_BYTES = 15_000_000
+
+
+@app.middleware("http")
+async def _auth_before_body(request: Request, call_next):
+    """Bearer check and size cap for /v1/ BEFORE the body is read."""
+    if request.url.path.startswith("/v1/"):
+        expected = os.environ.get("PASSPORT_OCR_TOKEN", "")
+        if not expected:
+            return JSONResponse({"ok": False, "error": "not_configured"}, status_code=503)
+        header = request.headers.get("authorization", "")
+        supplied = header[len("Bearer ") :] if header.startswith("Bearer ") else ""
+        if not supplied or not hmac.compare_digest(supplied.encode(), expected.encode()):
+            return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
+        try:
+            length = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            length = 0
+        if length > _MAX_BODY_BYTES:
+            return JSONResponse({"ok": False, "error": "too_large"}, status_code=413)
+    return await call_next(request)
+
+
 @app.on_event("startup")
 async def _warm_up() -> None:
     if not apple_vision_ocr.available():
@@ -167,16 +224,7 @@ async def health() -> dict[str, Any]:
 
 
 @app.post("/v1/passport-ocr")
-async def passport_ocr(body: PassportOcrRequest, authorization: str | None = Header(None)):
-    expected = os.environ.get("PASSPORT_OCR_TOKEN", "")
-    if not expected:
-        return JSONResponse({"ok": False, "error": "not_configured"}, status_code=503)
-    supplied = ""
-    if authorization and authorization.startswith("Bearer "):
-        supplied = authorization[len("Bearer ") :]
-    if not supplied or not hmac.compare_digest(supplied.encode(), expected.encode()):
-        return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
-
+async def passport_ocr(body: PassportOcrRequest):
     raw = body.image_base64
     if "," in raw:
         raw = raw.split(",", 1)[1]
@@ -185,7 +233,10 @@ async def passport_ocr(body: PassportOcrRequest, authorization: str | None = Hea
     except (binascii.Error, ValueError):
         return JSONResponse({"ok": False, "error": "invalid_base64"}, status_code=400)
 
-    result = await read_passport(image, body.mime_type)
+    try:
+        result = await read_passport(image, body.mime_type)
+    except QwenUnavailable:
+        return JSONResponse({"ok": False, "error": "ocr_unavailable"}, status_code=503)
     if result is None:
         return JSONResponse({"ok": False, "error": "unreadable"}, status_code=422)
     fields, engine = result
