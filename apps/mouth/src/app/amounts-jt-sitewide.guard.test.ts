@@ -12,6 +12,11 @@ import { join, relative } from "node:path";
 
 const SRC = join(__dirname, "..");
 const HAND_SUFFIX = /toFixed\(\d\)\}\s?[KMBT]\b/;
+const CALCULATOR_BLOCK = /<Calculator\b[\s\S]*?\/>/g;
+const CALCULATOR_AMOUNT =
+  /(?<![A-Za-z0-9_])(?:[<>]=?\s*)?\d+(?:[.,]\d+)?\s*[KMBT](?:\+(?!\w)|\b)/;
+const BUILT_CALCULATOR_AMOUNT =
+  /\$\{[^}\n]+\}\s*[KMBT]\b|\+\s*["'][KMBT]["']/;
 
 function sources(dir: string, ext: RegExp): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -38,6 +43,51 @@ describe("mouth amounts: no hand-made K/M/B short form", () => {
     const found = [...sources(SRC, CODE), ...sources(SRC, ARTICLES)]
       .filter((path) => HAND_SUFFIX.test(readFileSync(path, "utf8")))
       .map((path) => relative(SRC, path));
+    expect(found).toEqual([]);
+  });
+
+  it("calculator blocks write no K/M/B amount", () => {
+    const amountShapes = [
+      "IDR 2.5B",
+      "IDR 2,5M",
+      "2,5B IDR",
+      ">10B",
+      "> IDR 10B",
+      "IDR 500M",
+      "IDR 4.8B",
+      "Rp 50M",
+      "5B",
+      "(IDR 10B+)",
+    ];
+    const nonAmounts =
+      "KBLI KITAS PMA B1/B2 visa; 5 MB file; Rp 45,2 jt; Rp 10 miliar; 10 Mrd IDR; 5 млрд IDR";
+
+    expect(amountShapes.every((shape) => CALCULATOR_AMOUNT.test(shape))).toBe(
+      true,
+    );
+    expect(CALCULATOR_AMOUNT.test(nonAmounts)).toBe(false);
+    expect(BUILT_CALCULATOR_AMOUNT.test("${amount / 1_000_000}M")).toBe(
+      true,
+    );
+    expect(BUILT_CALCULATOR_AMOUNT.test('amount.toLocaleString() + "M"')).toBe(
+      true,
+    );
+    expect(BUILT_CALCULATOR_AMOUNT.test(nonAmounts)).toBe(false);
+
+    const found = sources(SRC, ARTICLES).flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      return [...source.matchAll(CALCULATOR_BLOCK)].flatMap((match) => {
+        const block = match[0];
+        const staticAmount = CALCULATOR_AMOUNT.exec(block)?.[0];
+        const builtAmount = BUILT_CALCULATOR_AMOUNT.exec(block)?.[0];
+        if (!staticAmount && !builtAmount) return [];
+        const line = source.slice(0, match.index ?? 0).split("\n").length;
+        return [
+          `${relative(SRC, path)}:${line}: ${staticAmount ?? builtAmount}`,
+        ];
+      });
+    });
+
     expect(found).toEqual([]);
   });
 });

@@ -218,7 +218,7 @@ Some business classifications (KBLI codes) have specific capital requirements ab
   fields={[
     {
       id: "cash",
-      label: "Paid-Up Cash Capital (Min IDR 2.5B per company)",
+      label: "Paid-Up Cash Capital (Min Rp 2,5 miliar per company)",
       type: "number",
       defaultValue: 2500000000,
       min: 0
@@ -232,7 +232,7 @@ Some business classifications (KBLI codes) have specific capital requirements ab
     },
     {
       id: "property",
-      label: "Property/Land (Excluded from >10B BKPM total)",
+      label: "Property/Land (Excluded from > Rp 10 miliar BKPM total)",
       type: "number",
       defaultValue: 0,
       min: 0
@@ -257,20 +257,20 @@ Some business classifications (KBLI codes) have specific capital requirements ab
     return {
       total: qualifyingTotal,
       breakdown: [
-        { label: "Paid-up cash (min IDR 2.5B/company)", amount: Number(values.cash) },
+        { label: "Paid-up cash (min Rp 2,5 miliar/company)", amount: Number(values.cash) },
         { label: "Equipment value", amount: Number(values.equipment) },
         { label: "Working capital & other non-land assets", amount: Number(values.other) },
-        { label: "Property/Land (excluded from >10B BKPM threshold)", amount: property },
+        { label: "Property/Land (excluded from > Rp 10 miliar BKPM threshold)", amount: property },
         { label: "BKPM QUALIFYING INVESTMENT", amount: qualifyingTotal },
-        { label: "Minimum required (>10B)", amount: minimum },
-        { label: meetsRequirement ? "Above IDR 10B threshold by" : "SHORTFALL to >10B", amount: qualifyingTotal > minimum ? qualifyingTotal - minimum : shortfall }
+        { label: "Minimum required (> Rp 10 miliar)", amount: minimum },
+        { label: meetsRequirement ? "Above Rp 10 miliar threshold by" : "SHORTFALL to > Rp 10 miliar", amount: qualifyingTotal > minimum ? qualifyingTotal - minimum : shortfall }
       ],
       currency: "IDR",
       note: !meetsPaidUp
-        ? `Paid-up capital below IDR 2.5B per-company minimum (BKPM Reg 5/2025 Art. 26)`
+        ? `Paid-up capital below Rp 2,5 miliar per-company minimum (BKPM Reg 5/2025 Art. 26)`
         : meetsRequirement
-          ? `Meets both IDR 2.5B paid-up and >IDR 10B (excl. land/buildings) rules (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
-          : `Need more than IDR ${(shortfall + 1).toLocaleString()} additional non-land investment to exceed IDR 10B`
+        ? `Meets both Rp 2,5 miliar paid-up and > Rp 10 miliar (excl. land/buildings) rules (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
+        : `Need more than IDR ${(shortfall + 1).toLocaleString()} additional non-land investment to exceed Rp 10 miliar`
     };
 
 }}

@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/capital-requirements-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "17a93c051cd16db87e6373f95a663df97d2dae1be17f1452a524e9716c95c3ce"
+source_sha256: "9436754c604a83cdbb4055a963227cca97c5ae979f883e7bb93a8bff45a39b0d"
 ---
 
 # Requisiti di Capitale PT PMA in Indonesia 2026: Guida all'Investimento
@@ -208,11 +208,11 @@ Alcune classificazioni aziendali (codici KBLI) hanno requisiti di capitale speci
 
 <Calculator
   title="Struttura di Investimento"
-  description="Pianifica capitale versato e investimento qualificante BKPM > 10B"
+  description="Pianifica capitale versato e investimento qualificante BKPM > Rp 10 miliar"
   fields={[
     {
       id: "cash",
-      label: "Capitale Versato in Contanti (Min 2,5B IDR per società)",
+      label: "Capitale Versato in Contanti (Min Rp 2,5 miliar per società)",
       type: "number",
       defaultValue: 2500000000,
       min: 0
@@ -226,7 +226,7 @@ Alcune classificazioni aziendali (codici KBLI) hanno requisiti di capitale speci
     },
     {
       id: "property",
-      label: "Immobili/Terreni (Esclusi dal totale >10B BKPM)",
+      label: "Immobili/Terreni (Esclusi dal totale > Rp 10 miliar BKPM)",
       type: "number",
       defaultValue: 0,
       min: 0
@@ -251,20 +251,20 @@ Alcune classificazioni aziendali (codici KBLI) hanno requisiti di capitale speci
     return {
       total: qualifyingTotal,
       breakdown: [
-        { label: "Capitale versato contanti (min 2,5B IDR/società)", amount: Number(values.cash) },
+        { label: "Capitale versato contanti (min Rp 2,5 miliar/società)", amount: Number(values.cash) },
         { label: "Valore attrezzature", amount: Number(values.equipment) },
         { label: "Capitale circolante & altri attivi non immobiliari", amount: Number(values.other) },
-        { label: "Immobili/Terreni (esclusi dalla soglia >10B BKPM)", amount: property },
+        { label: "Immobili/Terreni (esclusi dalla soglia > Rp 10 miliar BKPM)", amount: property },
         { label: "INVESTIMENTO QUALIFICANTE BKPM", amount: qualifyingTotal },
-        { label: "Minimo richiesto (>10B)", amount: minimum },
-        { label: meetsRequirement ? "Oltre la soglia 10B di" : "CARENZA rispetto a >10B", amount: qualifyingTotal > minimum ? qualifyingTotal - minimum : shortfall }
+        { label: "Minimo richiesto (> Rp 10 miliar)", amount: minimum },
+        { label: meetsRequirement ? "Oltre la soglia Rp 10 miliar di" : "CARENZA rispetto a > Rp 10 miliar", amount: qualifyingTotal > minimum ? qualifyingTotal - minimum : shortfall }
       ],
       currency: "IDR",
       note: !meetsPaidUp
-        ? "Capitale versato inferiore al minimo di 2,5B IDR per società (Reg. BKPM 5/2025 Art. 26)"
+        ? "Capitale versato inferiore al minimo di Rp 2,5 miliar per società (Reg. BKPM 5/2025 Art. 26)"
         : meetsRequirement
-          ? `Soddisfa sia il capitale versato 2,5B che la soglia >10B escl. terreni/edifici (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
-          : `Servono oltre ${(shortfall + 1).toLocaleString()} IDR di investimento non immobiliare aggiuntivo per superare 10B IDR`
+        ? `Soddisfa sia il capitale versato Rp 2,5 miliar che la soglia > Rp 10 miliar escl. terreni/edifici (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
+        : `Servono oltre ${(shortfall + 1).toLocaleString()} IDR di investimento non immobiliare aggiuntivo per superare Rp 10 miliar`
     };
 
 }}

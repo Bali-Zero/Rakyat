@@ -23,6 +23,24 @@ import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 import { HeaderWhatsAppCTA as FunnelHeaderWhatsAppCTA } from "@/components/funnel/HeaderWhatsAppCTA";
 import { mdxScope } from "./mdx-scope";
 
+const mergedMdxScopes = new WeakMap<
+  Record<string, unknown>,
+  Record<string, unknown>
+>();
+
+function stableMdxScope(
+  sourceScope: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!sourceScope || Object.keys(sourceScope).length === 0) return mdxScope;
+
+  const cached = mergedMdxScopes.get(sourceScope);
+  if (cached) return cached;
+
+  const merged = { ...sourceScope, ...mdxScope };
+  mergedMdxScopes.set(sourceScope, merged);
+  return merged;
+}
+
 // Blog MDX wrapper — funnel optional, defaults "tax" for article context
 // TODO Phase 2: pipe category through MDXContent for accurate funnel attribution
 function HeaderWhatsAppCTA({
@@ -326,7 +344,7 @@ export function MDXContent({ source }: MDXContentProps) {
     >
       <MDXRemote
         {...source}
-        scope={{ ...source.scope, ...mdxScope }}
+        scope={stableMdxScope(source.scope)}
         components={mdxComponents}
       />
     </div>

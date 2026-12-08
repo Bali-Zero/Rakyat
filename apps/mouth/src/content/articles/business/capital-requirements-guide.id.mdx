@@ -91,7 +91,7 @@ translatedFrom: en
 twitterCard: summary_large_image
 updatedAt: "2026-01-15"
 locale: "id"
-source_sha256: "17a93c051cd16db87e6373f95a663df97d2dae1be17f1452a524e9716c95c3ce"
+source_sha256: "9436754c604a83cdbb4055a963227cca97c5ae979f883e7bb93a8bff45a39b0d"
 ---
 
 import {
@@ -231,11 +231,11 @@ Beberapa klasifikasi usaha (kode KBLI) memiliki persyaratan modal khusus di atas
 
 <Calculator
   title="Struktur Investasi"
-  description="Rencanakan alokasi modal disetor & investasi >10M BKPM"
+  description="Rencanakan alokasi modal disetor & investasi > Rp 10 miliar BKPM"
   fields={[
     {
       id: "cash",
-      label: "Modal Disetor Tunai (Min IDR 2,5M per perusahaan)",
+      label: "Modal Disetor Tunai (Min Rp 2,5 miliar per perusahaan)",
       type: "number",
       defaultValue: 2500000000,
       min: 0
@@ -249,7 +249,7 @@ Beberapa klasifikasi usaha (kode KBLI) memiliki persyaratan modal khusus di atas
     },
     {
       id: "property",
-      label: "Properti/Tanah (Dikecualikan dari batas >10M BKPM)",
+      label: "Properti/Tanah (Dikecualikan dari batas > Rp 10 miliar BKPM)",
       type: "number",
       defaultValue: 0,
       min: 0
@@ -274,20 +274,20 @@ Beberapa klasifikasi usaha (kode KBLI) memiliki persyaratan modal khusus di atas
     return {
       total: qualifyingTotal,
       breakdown: [
-        { label: "Modal disetor tunai (min IDR 2,5M/perusahaan)", amount: Number(values.cash) },
+        { label: "Modal disetor tunai (min Rp 2,5 miliar/perusahaan)", amount: Number(values.cash) },
         { label: "Nilai peralatan", amount: Number(values.equipment) },
         { label: "Modal kerja & aset non-tanah lain", amount: Number(values.other) },
-        { label: "Properti/Tanah (dikecualikan dari batas >10M BKPM)", amount: property },
+        { label: "Properti/Tanah (dikecualikan dari batas > Rp 10 miliar BKPM)", amount: property },
         { label: "INVESTASI KUALIFIKASI BKPM", amount: qualifyingTotal },
-        { label: "Minimum disyaratkan (>10M)", amount: minimum },
-        { label: meetsRequirement ? "Melebihi ambang 10M sebesar" : "KEKURANGAN menuju >10M", amount: qualifyingTotal > minimum ? qualifyingTotal - minimum : shortfall }
+        { label: "Minimum disyaratkan (> Rp 10 miliar)", amount: minimum },
+        { label: meetsRequirement ? "Melebihi ambang Rp 10 miliar sebesar" : "KEKURANGAN menuju > Rp 10 miliar", amount: qualifyingTotal > minimum ? qualifyingTotal - minimum : shortfall }
       ],
       currency: "IDR",
       note: !meetsPaidUp
-        ? "Modal disetor di bawah minimal IDR 2,5M per perusahaan (Perka BKPM 5/2025 Ps. 26)"
+        ? "Modal disetor di bawah minimal Rp 2,5 miliar per perusahaan (Perka BKPM 5/2025 Ps. 26)"
         : meetsRequirement
-          ? `Memenuhi ketentuan modal disetor IDR 2,5M dan investasi > IDR 10M di luar tanah/bangunan (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
-          : `Diperlukan lebih dari IDR ${(shortfall + 1).toLocaleString()} investasi non-tanah tambahan agar melampaui IDR 10M`
+        ? `Memenuhi ketentuan modal disetor Rp 2,5 miliar dan investasi > Rp 10 miliar di luar tanah/bangunan (~USD ${Math.round(qualifyingTotal / 16000).toLocaleString()})`
+        : `Diperlukan lebih dari IDR ${(shortfall + 1).toLocaleString()} investasi non-tanah tambahan agar melampaui Rp 10 miliar`
     };
 
 }}

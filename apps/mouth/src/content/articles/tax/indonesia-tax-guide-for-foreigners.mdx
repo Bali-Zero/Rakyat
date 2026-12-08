@@ -593,35 +593,35 @@ You don't pay 35% on all your income if you earn over IDR 5 billion. Each bracke
     let tax = 0;
     let remaining = taxableIncome;
 
-    // Bracket 1: 0-60M at 5%
+    // Bracket 1: Rp 0-Rp 60 jt at 5%
     if (remaining > 0) {
       const bracket1 = Math.min(remaining, 60000000);
       tax += bracket1 * 0.05;
       remaining -= bracket1;
     }
 
-    // Bracket 2: 60M-250M at 15%
+    // Bracket 2: Rp 60 jt-Rp 250 jt at 15%
     if (remaining > 0) {
       const bracket2 = Math.min(remaining, 190000000);
       tax += bracket2 * 0.15;
       remaining -= bracket2;
     }
 
-    // Bracket 3: 250M-500M at 25%
+    // Bracket 3: Rp 250 jt-Rp 500 jt at 25%
     if (remaining > 0) {
       const bracket3 = Math.min(remaining, 250000000);
       tax += bracket3 * 0.25;
       remaining -= bracket3;
     }
 
-    // Bracket 4: 500M-5B at 30%
+    // Bracket 4: Rp 500 jt-Rp 5 miliar at 30%
     if (remaining > 0) {
       const bracket4 = Math.min(remaining, 4500000000);
       tax += bracket4 * 0.30;
       remaining -= bracket4;
     }
 
-    // Bracket 5: >5B at 35%
+    // Bracket 5: > Rp 5 miliar at 35%
     if (remaining > 0) {
       tax += remaining * 0.35;
     }
