@@ -30,7 +30,12 @@ from backend.app.utils.crm_utils import extract_json_from_llm_response
 from backend.services.intake import apple_vision_ocr
 from backend.services.intake.extract import _find_td3_mrz_pair
 from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
-from backend.utils.passport_normalize import mrz_check_ok, normalize_date, title_case_name
+from backend.utils.passport_normalize import (
+    mrz_check_ok,
+    normalize_date,
+    normalize_nationality,
+    title_case_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +146,33 @@ class QwenUnavailable(RuntimeError):
     """Qwen could not be reached or answered with an error (not 'nothing readable')."""
 
 
+_PASSPORT_NUMBER = re.compile(r"[A-Z0-9]{6,9}")
+_PROMPT_EXAMPLE_NUMBER = "XX123456"
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _qwen_has_minimum(fields: dict[str, Any]) -> bool:
+    """A passport number plus one identity field, read through the normalizers Fly applies."""
+    raw = fields.get("passport_number")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        raw = str(raw)
+    if not isinstance(raw, str):
+        return False
+    number = re.sub(r"[\s<]", "", raw).upper()
+    if not _PASSPORT_NUMBER.fullmatch(number) or number == _PROMPT_EXAMPLE_NUMBER:
+        return False
+    return any(
+        (
+            title_case_name(_text(fields.get("full_name"))),
+            normalize_date(_text(fields.get("date_of_birth"))),
+            normalize_nationality(_text(fields.get("nationality"))),
+        )
+    )
+
+
 async def _qwen(img: bytes) -> dict[str, Any] | None:
     """Fields, None when Qwen answered but nothing was readable; raises QwenUnavailable."""
     url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
@@ -169,7 +201,10 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
     except Exception as exc:
         logger.warning("passport_ocr qwen unparseable: %s", type(exc).__name__)
         return None
-    return parsed if isinstance(parsed, dict) and parsed else None
+    if not isinstance(parsed, dict) or not _qwen_has_minimum(parsed):
+        logger.info("passport_ocr qwen answer below the passport minimum")
+        return None
+    return parsed
 
 
 async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], str] | None:
