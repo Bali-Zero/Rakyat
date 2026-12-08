@@ -541,7 +541,7 @@ The server calculator prints a number field's default as `Rp 25.000.000` when it
 Never hand-write a K/M/B suffix; `src/app/amounts-jt-sitewide.guard.test.ts` enforces this.
 In a French or Russian copy that uses the local word (`Mrd`, `млрд`), write the other rupiah amounts in full rather than mixing in `jt`/`miliar`.
 When an English article body changes, re-stamp a twin's `source_sha256` only if it matched the old English body hash and the twin already carries the same change; a twin that does not keeps its old stamp, so the translator refreshes it (the hourly run covers id and it; a stale fr or ru twin waits for a run with `--lang fr` or `--lang ru`).
-A translated twin writes in its own language's script: `src/content/articles-foreign-script.guard.test.ts` fails on a run of letters from another script (Chinese, Korean, Cyrillic outside `ru`, Devanagari, Hebrew and the like) that its English source does not carry (a translation once left `剩余`, `시설` and `характеризует` mid-sentence in Italian, Russian and Indonesian articles).
+A translated twin writes in its own language's script: `src/content/articles-foreign-script.guard.test.ts` fails on a run of letters from another script (Chinese, Korean, Cyrillic outside `ru`, Devanagari, Hebrew and the like) that its English source does not carry, judged by Unicode Script property so a script no list names is caught too, and on a word that mixes Latin and Cyrillic letters (a translation once left `剩余`, `시설` and `характеризует` mid-sentence in Italian, Russian and Indonesian articles, and `КITAS` and `Семенyak` in Russian ones).
 
 ### Componenti UI Base
 
