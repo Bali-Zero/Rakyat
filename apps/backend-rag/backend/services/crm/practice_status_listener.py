@@ -150,6 +150,18 @@ class EmailNotDelivered(RuntimeError):
     """The internal send endpoint answered 200 but reported ``success=false``."""
 
 
+# A POST that failed AFTER its request was sent: the router may have taken it (its provider chain
+# can outlast httpx's 30 s) and the mail may have gone out. A connect failure or a pool timeout
+# left nothing, and an answer received (4xx/5xx, success=false) is a definite verdict.
+_MAY_HAVE_GONE_OUT = (
+    httpx.ReadTimeout,
+    httpx.WriteTimeout,
+    httpx.ReadError,
+    httpx.RemoteProtocolError,
+)
+_MAY_HAVE_PREFIX = "stale_sending: may_have_gone_out"
+
+
 _RECONNECT_DELAY_S = 5  # seconds to wait before reconnecting after error
 _CONNECT_TIMEOUT_S = 10  # asyncpg's own default is 60 s; a half-open connect is given up sooner
 # Seconds before the keep-alive ping is treated as a dead connection. Trade-off: a slow but
@@ -897,7 +909,13 @@ Zantara — Bali Zero Team
             provider = await self._send_via_internal_api(to_email, subject, body, **send_kwargs)
         except Exception as exc:
             # The stored text never echoes the recipient: provider errors often do.
-            err = _bounded_scrub(format_send_error(exc), 400)
+            if isinstance(exc, _MAY_HAVE_GONE_OUT):
+                # The same 'stale_sending:' text the stale monitor writes for a row left
+                # 'sending': the told predicate counts it, a payment_client row is never retried,
+                # and the owner is paged below to check by hand. Only the class is stored.
+                err = f"{_MAY_HAVE_PREFIX}: {type(exc).__name__}"
+            else:
+                err = _bounded_scrub(format_send_error(exc), 400)
             await self._record_result(
                 row_id, practice_id, email_type, status="failed", provider=None, error_message=err
             )
