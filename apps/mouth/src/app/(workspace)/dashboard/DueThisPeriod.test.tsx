@@ -1590,6 +1590,44 @@ describe("Stop from here", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
+  it("keeps a Stop editor open when a read finds another company's row with no client", async () => {
+    await drawn(
+      body([
+        DEC,
+        proposal({
+          company_id: 8,
+          company_name: "Example Two Ltd",
+          clients: [],
+          client_id: null,
+        }),
+      ]),
+    );
+    form();
+    type("still typing");
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByRole("form", { name: `Stop from here ${LABEL}` }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Reason")).toHaveValue("still typing");
+  });
+
+  it("keeps a Not needed editor open on a row with no client across a read", async () => {
+    await drawn(body([proposal({ clients: [], client_id: null })]));
+    fireEvent.click(button(`Not needed: ${LABEL}`));
+    type("not needed here");
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByRole("form", { name: `Not needed ${LABEL}` }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Reason")).toHaveValue("not needed here");
+  });
+
   it("opens Stop empty, with a new id, after a refused Not needed on the same row", async () => {
     mocks.post.mockRejectedValueOnce(refusal(500, "boom"));
     mocks.post.mockResolvedValueOnce(recorded);
