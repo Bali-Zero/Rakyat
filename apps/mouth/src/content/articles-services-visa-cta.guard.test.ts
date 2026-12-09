@@ -124,6 +124,26 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/bali-immigration-offices-close-for-holidays-plan-visa-services-now.mdx",
     "overstay",
   ],
+  // Five work-permit, crackdown and permit-service guides (9 Dec 2026), three
+  // of them filed under tax-legal/. A topic word the card itself does not
+  // contain. No twin is pinned by a test.
+  [
+    "tax-legal/bali-cracks-down-on-influencer-barter-deals-work-permit-or-deportation.mdx",
+    "barter",
+  ],
+  [
+    "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation.mdx",
+    "Instagram",
+  ],
+  [
+    "tax-legal/bali-halts-emergency-stay-permits-for-foreigners-in-immigration-crackdown.mdx",
+    "emergency",
+  ],
+  ["immigration/business-visit-vs-work-visa-indonesia-guide.mdx", "B211"],
+  [
+    "immigration/bali-immigration-brings-permit-services-to-discovery-mall.mdx",
+    "Discovery Mall",
+  ],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
