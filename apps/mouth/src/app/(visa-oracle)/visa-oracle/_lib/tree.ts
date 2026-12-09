@@ -2002,6 +2002,9 @@ export function questionPromptI18nKey(
   question: OracleQuestion,
   facts: OracleFacts,
 ): string {
+  if (question.id === "sponsor_category" && facts.category === "work") {
+    return "q.sponsor_category.work";
+  }
   if (
     question.id === "family_sponsor_confirmed" &&
     usesGeneralSponsorQuestion(facts)

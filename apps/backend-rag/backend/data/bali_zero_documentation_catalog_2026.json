@@ -1,8 +1,66 @@
 {
   "schema_version": 1,
-  "source": "imigrasi.go.id per-code visa pages: E33 family fetched 2026-10-13 (research/visa/2026-10-14-e33-documents/); C2, C12 and D12 fetched 2026-12-09 (backend test fixtures/documentation_catalog/)",
+  "source": "imigrasi.go.id per-code visa pages: E33 family fetched 2026-10-13 (research/visa/2026-10-14-e33-documents/); C2, C12 and D12 fetched 2026-12-09; B1 and C1 fetched 2026-12-09 (backend test fixtures/documentation_catalog/)",
   "interpretation": "requirements = documents the page asks for when the visa is filed (including the page's special requirements); checklist = what the page asks after entry. Items are the page's own wording (id) with a faithful English rendering (en); page_quote is a verbatim fragment of the saved page text. Vendor-only items (health insurance, domestic helper) are deliberately absent. The catalogue lists documents only and adds no eligibility gate. Every product not listed here keeps UNKNOWN / DOCUMENTATION_CATALOG_NOT_VERIFIED.",
   "products": {
+    "B1": {
+      "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/B1",
+      "fetched_at": "2026-12-09T18:41:48Z",
+      "content_sha256": "fec06456bbef48acdf109e10f35db1e4d4e52e0eeaa64c648f46b2fe11c16abf",
+      "text_file": "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/B1.official-excerpt.txt",
+      "requirements": [
+        {
+          "en": "Passport valid for at least 6 months, or 12 months for an emergency or temporary passport. Upload the biodata page online or show the passport at the arrival bank counter.",
+          "id": "Paspor berlaku minimal 6 bulan, atau 12 bulan untuk paspor darurat atau sementara. Unggah halaman biodata secara daring atau tunjukkan paspor di konter bank saat kedatangan.",
+          "page_quote": "halaman biodata paspor yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis"
+        },
+        {
+          "en": "For an online application, upload a colour photograph taken within the last year.",
+          "id": "Untuk permohonan daring, unggah pasfoto berwarna yang diambil dalam setahun terakhir.",
+          "page_quote": "pasfoto berwarna terbaru (setahun terakhir)"
+        },
+        {
+          "en": "For an online application, upload a return or onward ticket. Crew stopping to join their vessel and continue to another country are exempt.",
+          "id": "Untuk permohonan daring, unggah tiket kembali atau tiket terusan ke negara lain. Pengecualian berlaku bagi awak alat angkut yang singgah untuk bergabung dengan kapalnya dan melanjutkan perjalanan ke negara lain.",
+          "page_quote": "tiket kembali atau tiket terusan ke negara lain, kecuali bagi awak alat angkut yang akan singgah untuk bergabung dengan kapalnya"
+        },
+        {
+          "en": "If applying and paying on arrival, show the Visa Voucher issued by the bank counter to the immigration officer at the Visa on Arrival counter.",
+          "id": "Jika mengajukan dan membayar saat kedatangan, tunjukkan Vaucer Visa yang diterbitkan konter bank kepada petugas di konter Visa Kunjungan Saat Kedatangan.",
+          "page_quote": "memperoleh Vaucer Visa, kertas sekuriti sebagai tanda bukti pembayaran Visa kunjungan saat kedatangan"
+        }
+      ],
+      "checklist": []
+    },
+    "C1": {
+      "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/C1",
+      "fetched_at": "2026-12-09T18:41:48Z",
+      "content_sha256": "30eb90ec704f610ddcb80239c7544428c740c5ad30ff8afa118751d46084faae",
+      "text_file": "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/C1.official-excerpt.txt",
+      "requirements": [
+        {
+          "en": "Travel document valid for at least 6 months, or 12 months for a document other than a national passport, such as an emergency passport or identity document.",
+          "id": "Dokumen perjalanan yang masih berlaku minimal 6 bulan, atau 12 bulan untuk dokumen selain paspor kebangsaan, seperti paspor darurat atau dokumen identitas.",
+          "page_quote": "dokumen perjalanan yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis, (untuk pemegang dokumen perjalanan selain paspor kebangsaan seperti paspor darurat, dokumen identitas, dll harus berlaku selama 12 bulan)"
+        },
+        {
+          "en": "Bank statement for the last 3 months in your name or your sponsor’s name, showing at least USD 2,000 or the equivalent in another currency.",
+          "id": "Rekening koran 3 bulan terakhir atas nama Anda atau penjamin, dengan saldo minimal USD 2.000 atau nilai yang setara dalam mata uang lain.",
+          "page_quote": "bukti memiliki biaya hidup selama berada di wilayah Indonesia berupa rekening koran 3 bulan terakhir atas nama Orang Asing atau penjamin sebesar minimal USD2000 atau dalam mata uang lain yang setara jumlahnya"
+        },
+        {
+          "en": "Colour photograph taken within the last year.",
+          "id": "Pasfoto berwarna yang diambil dalam setahun terakhir.",
+          "page_quote": "pasfoto berwarna terbaru (setahun terakhir)"
+        },
+        {
+          "en": "If you are stateless or use a travel document other than a national passport, include a permit to re-enter the country where you apply and a return or onward ticket. Transport crew are exempt from the ticket requirement.",
+          "id": "Jika Anda tanpa kewarganegaraan atau menggunakan dokumen perjalanan selain paspor kebangsaan, lampirkan izin masuk kembali ke negara tempat Anda mengajukan visa dan tiket kembali/tiket terusan. Awak alat angkut dikecualikan dari persyaratan tiket ini.",
+          "page_quote": "dokumen Izin Masuk Kembali ke negara tempat Visa Kunjungan diajukan serta tiket kembali/tiket terusan ke negara lain (kecuali bagi awak alat angkut)."
+        }
+      ],
+      "checklist": []
+    },
     "C2": {
       "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/C2",
       "fetched_at": "2026-12-09T00:53:12Z",

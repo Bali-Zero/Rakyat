@@ -7,6 +7,7 @@ import {
   QUESTIONS,
   questionPromptI18nKey,
   usesGeneralSponsorQuestion,
+  isLocallyPaidBusinessVisit,
   isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
@@ -1576,10 +1577,31 @@ function declaresIndonesianNationality(facts: OracleFacts): boolean {
  * returns NO product under any purpose for these walks, so naming the tourist
  * door there would be an over-match (red team B, finding 3). */
 const GLOBALLY_SHUT_NO_PATH_CODES: ReadonlySet<string> = new Set([
+  "APPLICANT_IS_INDONESIAN_CITIZEN",
   "CALLING_VISA_NATIONALITY_NOT_ASSESSED",
   "ACTIVE_OVERSTAY_SETTLE_FIRST",
   "OVERSTAY_EXCEEDS_60_DAYS",
 ]);
+
+export function shouldOfferWorkAssessment(
+  outcome: OutcomeViewModel,
+  facts: OracleFacts,
+): boolean {
+  if (
+    !isLocallyPaidBusinessVisit(facts) ||
+    declaresIndonesianNationality(facts)
+  )
+    return false;
+  if (outcome.state === "NEEDS_INPUT") return true;
+  return (
+    outcome.state === "NO_SUPPORTED_PATH" &&
+    !outcome.noPathReasons.some(
+      ({ code }) =>
+        GLOBALLY_SHUT_NO_PATH_CODES.has(code) ||
+        SOURCELESS_NO_PATH_CODES.has(code),
+    )
+  );
+}
 
 /**
  * A dead end names the door that IS open.

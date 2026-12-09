@@ -226,6 +226,9 @@ const en = {
     "We use your choice of single or multiple entry exactly as selected.",
 
   "q.sponsor_category": "Who sponsors your stay in Indonesia?",
+  "q.sponsor_category.work": "Who would sponsor your work in Indonesia?",
+  "q.sponsor_category.work.hint":
+    "Choose the person or organisation that would act as your work sponsor.",
   "q.sponsor_category.hint":
     "Choose the party that provides or backs your permit, not who pays your day-to-day bills.",
   "q.sponsor_category.opt.NONE": "No sponsor — I qualify on my own",
@@ -1123,6 +1126,9 @@ const en = {
   "outcome.share_confirmed": "Shared",
   "outcome.decision_reference": "Decision reference: {{id}}",
   "outcome.supported_paths": "Supported paths",
+  "outcome.b1_c1_comparison":
+    "Your nationality makes B1 available on arrival for 30 days, extendable once. Your visit{{duration}} also fits C1, which allows up to 60 days initially and up to 180 days with extensions. Apply for C1 online before travel with a three-month bank statement showing at least USD 2,000 or the equivalent.",
+  "outcome.visit_duration": " ({{days}} days)",
   "outcome.rank": "Rank {{rank}}",
   "outcome.axis.legal": "Legal eligibility",
   "outcome.axis.operational": "Current availability",
@@ -1151,8 +1157,9 @@ const en = {
   "outcome.document_status.CONDITIONAL": "Conditional",
   "outcome.document_status.UNKNOWN": "To be confirmed",
   // ENDING-ROUND E3: "abstained" is engine jargon.
-  "outcome.preinvestment_local_pay":
-    "A pre-investment visit visa does not cover work paid by an Indonesian person or company. If you plan to do that work, check the work and employment route.",
+  "verdict.headline.LOCAL_PAY": "Let’s check your employment options",
+  "verdict.state_description.LOCAL_PAY":
+    "You said an Indonesian person or company would pay you for your work. To assess that work, we need a few details about your employment.",
   "outcome.needs_input_body": "A few details are still missing:",
   "outcome.answer_missing_input": "Answer this",
   "outcome.retryable": "You can safely try this evaluation again.",
@@ -2354,6 +2361,9 @@ const id: Record<Keys, string> = {
   "outcome.share_confirmed": "Dibagikan",
   "outcome.decision_reference": "Referensi keputusan: {{id}}",
   "outcome.supported_paths": "Jalur yang didukung",
+  "outcome.b1_c1_comparison":
+    "Kewarganegaraan Anda memungkinkan B1 saat kedatangan selama 30 hari, dengan satu kali perpanjangan. Kunjungan Anda{{duration}} juga sesuai dengan C1, dengan izin tinggal awal hingga 60 hari yang dapat diperpanjang hingga total 180 hari. Ajukan C1 secara daring sebelum berangkat dengan rekening koran tiga bulan terakhir yang menunjukkan saldo minimal USD 2.000 atau setara.",
+  "outcome.visit_duration": " ({{days}} hari)",
   "outcome.rank": "Peringkat {{rank}}",
   "outcome.axis.legal": "Kelayakan hukum",
   "outcome.axis.operational": "Ketersediaan saat ini",
@@ -2381,8 +2391,13 @@ const id: Record<Keys, string> = {
     "Perkiraan waktu proses Bali Zero dalam hari kerja Indonesia, dihitung sejak dokumen lengkap. Waktu proses akhir ditentukan oleh Ditjen Imigrasi; konsultan Anda akan mengonfirmasi jadwal sebelum Anda memesan perjalanan.",
   "outcome.document_status.CONDITIONAL": "Bersyarat",
   "outcome.document_status.UNKNOWN": "Perlu dikonfirmasi",
-  "outcome.preinvestment_local_pay":
-    "Visa kunjungan prainvestasi tidak mencakup pekerjaan yang dibayar oleh orang atau perusahaan di Indonesia. Jika Anda berencana melakukan pekerjaan tersebut, periksa jalur kerja dan ketenagakerjaan.",
+  "q.sponsor_category.work":
+    "Siapa yang akan menjadi penjamin untuk pekerjaan Anda di Indonesia?",
+  "q.sponsor_category.work.hint":
+    "Pilih orang atau lembaga yang akan menjadi penjamin untuk pekerjaan Anda.",
+  "verdict.headline.LOCAL_PAY": "Mari periksa pilihan visa kerja Anda",
+  "verdict.state_description.LOCAL_PAY":
+    "Anda menyebutkan bahwa perorangan atau perusahaan di Indonesia akan membayar Anda atas pekerjaan tersebut. Untuk menilainya, kami perlu mengetahui beberapa hal tentang pekerjaan Anda.",
   "outcome.needs_input_body": "Beberapa detail masih kurang:",
   "outcome.answer_missing_input": "Jawab ini",
   "outcome.retryable": "Anda dapat mencoba evaluasi ini kembali dengan aman.",

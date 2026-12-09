@@ -220,6 +220,41 @@ function renderSheet(
 }
 
 describe("OutcomeSheet — honest five-state rendering", () => {
+  it.each<Language>(["en", "id"])(
+    "compares the two tourist candidates only when both were returned in %s",
+    (language) => {
+      const c1 = { ...CANDIDATE, code: "C1", id: "c1" };
+      const b1 = { ...CANDIDATE, code: "B1", id: "b1" };
+      const renderTourist = (
+        candidates: [OutcomeCandidate, ...OutcomeCandidate[]],
+      ) =>
+        renderSheet("SUPPORTED_CANDIDATES", language, {
+          facts: { category: "tourism", stay_days: "21" },
+          outcome: { ...common(), state: "SUPPORTED_CANDIDATES", candidates },
+        });
+      const solo = renderTourist([c1]);
+      const comparison =
+        language === "en"
+          ? /your nationality makes B1/i
+          : /kewarganegaraan Anda memungkinkan/i;
+      expect(screen.queryByText(comparison)).toBeNull();
+      solo.unmount();
+      renderTourist([c1, b1]);
+      const text = screen.getByText(comparison);
+      expect(text).toHaveTextContent(
+        language === "en" ? "(21 days)" : "(21 hari)",
+      );
+      expect(text).toHaveTextContent(
+        language === "en"
+          ? "up to 60 days initially and up to 180 days with extensions"
+          : "izin tinggal awal hingga 60 hari yang dapat diperpanjang hingga total 180 hari",
+      );
+      expect(text).toHaveTextContent(
+        language === "en" ? "USD 2,000" : "USD 2.000",
+      );
+    },
+  );
+
   it.each(ALL_STATES)("renders the disclaimer on %s in EN", (state) => {
     const { container } = renderSheet(state);
     const disclaimer = container.querySelector(".oracle-disclaimer");
@@ -266,7 +301,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
     ["id", "NO_SUPPORTED_PATH"],
   ] as const)(
     "offers a work assessment when an explorer discloses local pay in %s for %s",
-    (language, state) => {
+    async (language, state) => {
       const onSelectCategory = vi.fn();
       renderSheet(state, language, {
         facts: {
@@ -280,6 +315,107 @@ describe("OutcomeSheet — honest five-state rendering", () => {
         language === "en" ? "Work & employment" : "Kerja & ketenagakerjaan";
       fireEvent.click(screen.getByRole("button", { name: label }));
       expect(onSelectCategory).toHaveBeenCalledWith("work");
+      expect(
+        screen.getByText(translate(language, "q.sponsor_category.work")),
+      ).toBeVisible();
+      const writeText = vi.mocked(navigator.clipboard.writeText);
+      writeText.mockClear();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: language === "id" ? /salin ringkasan/i : "Copy summary",
+        }),
+      );
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(
+          expect.stringContaining(
+            translate(language, "verdict.headline.LOCAL_PAY"),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.each([
+    ["ACTIVE_OVERSTAY_SETTLE_FIRST", false],
+    ["OVERSTAY_EXCEEDS_60_DAYS", false],
+    ["APPLICANT_IS_INDONESIAN_CITIZEN", false],
+    ["CALLING_VISA_NATIONALITY_NOT_ASSESSED", false],
+    ["DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH", false],
+    ["NO_SUPPORTED_PATH", true],
+  ] as const)(
+    "offers employment on a paid visit only when %s permits reassessment",
+    (code, offered) => {
+      const base = outcomeFor("NO_SUPPORTED_PATH");
+      if (base.state !== "NO_SUPPORTED_PATH")
+        throw new Error("wrong fixture state");
+      renderSheet(base.state, "en", {
+        outcome: {
+          ...base,
+          noPathReasons: [{ ...reason, code }],
+          alternatives: [],
+        },
+        facts: {
+          category: "business",
+          business_activity: "meetings",
+          work_indonesia_compensation: "yes",
+          stay_days: "200",
+        },
+        onSelectCategory: vi.fn(),
+      });
+      expect(
+        Boolean(screen.queryByRole("button", { name: "Work & employment" })),
+      ).toBe(offered);
+    },
+  );
+
+  it("keeps an ordinary, unpaid business meeting on the visit assessment", () => {
+    renderSheet("SUPPORTED_CANDIDATES", "en", {
+      facts: {
+        category: "business",
+        business_activity: "meetings",
+        work_indonesia_compensation: "no",
+      },
+      onSelectCategory: vi.fn(),
+    });
+    expect(
+      screen.queryByRole("button", { name: "Work & employment" }),
+    ).toBeNull();
+  });
+
+  it.each<Language>(["en", "id"])(
+    "asks for the work sponsor once while keeping unrelated missing questions in %s",
+    (language) => {
+      const base = outcomeFor("NEEDS_INPUT");
+      if (base.state !== "NEEDS_INPUT") throw new Error("wrong fixture state");
+      renderSheet(base.state, language, {
+        outcome: {
+          ...base,
+          missingInputs: [
+            {
+              ...reason,
+              code: "missing.sponsor",
+              questionId: "sponsor_category",
+              message: text("Generic sponsor prompt"),
+            },
+            {
+              ...reason,
+              code: "missing.stay",
+              questionId: "stay_days",
+              message: text("Other unanswered fact"),
+            },
+          ],
+        },
+        facts: {
+          category: "business",
+          business_activity: "meetings",
+          work_indonesia_compensation: "yes",
+        },
+      });
+      expect(
+        screen.getAllByText(translate(language, "q.sponsor_category.work")),
+      ).toHaveLength(1);
+      expect(screen.queryByText("Generic sponsor prompt")).toBeNull();
+      expect(screen.getByText("Other unanswered fact")).toBeVisible();
     },
   );
 
