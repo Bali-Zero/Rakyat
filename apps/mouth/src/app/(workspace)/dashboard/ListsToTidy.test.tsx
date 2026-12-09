@@ -18,7 +18,13 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
-  api: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del, patch: mocks.patch },
+  api: {
+    get: mocks.get,
+    post: mocks.post,
+    put: mocks.put,
+    delete: mocks.del,
+    patch: mocks.patch,
+  },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useTeamMembers", async () => {

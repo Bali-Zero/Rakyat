@@ -481,9 +481,15 @@ describe("parseDutyDesk reads the three lists", () => {
       { claim_id: 21, duty_key: "monthly_tax", period_key: "2026-11" },
     ]);
     expect(parsed?.inactive_company_open_duty[0]).not.toHaveProperty("extra");
-    expect(Object.keys(parsed?.inactive_company_open_duty[0] ?? {}).sort()).toEqual(
-      ["assigned_to", "claims", "company_id", "company_name", "practice_id"],
-    );
+    expect(
+      Object.keys(parsed?.inactive_company_open_duty[0] ?? {}).sort(),
+    ).toEqual([
+      "assigned_to",
+      "claims",
+      "company_id",
+      "company_name",
+      "practice_id",
+    ]);
     expect(parsed?.to_review[0]).not.toHaveProperty("extra");
     expect(Object.keys(parsed?.to_review[0] ?? {}).sort()).toEqual([
       "assigned_to",
