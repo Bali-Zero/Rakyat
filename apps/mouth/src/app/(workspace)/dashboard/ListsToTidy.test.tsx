@@ -202,7 +202,7 @@ describe("the three lists", () => {
       [2, 15],
     ] as const) {
       expect(
-        within(rows[at]).getByRole("link", { name: `Go to practice #${id}→` }),
+        within(rows[at]).getByRole("link", { name: `Go to practice #${id}` }),
       ).toHaveAttribute("href", `/process/${id}`);
     }
     expect(screen.queryAllByRole("button")).toHaveLength(0);
