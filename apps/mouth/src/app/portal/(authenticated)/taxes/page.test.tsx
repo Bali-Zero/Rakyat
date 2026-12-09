@@ -312,6 +312,19 @@ describe("TaxesPage", () => {
       expect(container.textContent).not.toMatch(/-\d/);
     });
 
+    it("no date and a negative count: positive overdue panel", async () => {
+      mockLang = "en";
+      mockGetTaxOverview.mockResolvedValue({
+        ...TAX_DATA,
+        summary: { ...TAX_DATA.summary, nextDeadline: null, daysToDeadline: -3 },
+      });
+      const { container } = render(<TaxesPage />);
+      await screen.findByText("PPh 25 Monthly Installment");
+      expect(screen.getByText("3")).toBeInTheDocument();
+      expect(screen.getByText("days overdue")).toBeInTheDocument();
+      expect(container.textContent).not.toMatch(/-\d/);
+    });
+
     it("today: Due today, no 0 days", async () => {
       const { container } = await renderWith(daysFromNow(0), 0);
       expect(screen.getAllByText("Due today").length).toBeGreaterThan(0);

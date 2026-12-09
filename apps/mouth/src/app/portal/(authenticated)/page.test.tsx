@@ -628,6 +628,12 @@ describe("PortalHomePage", () => {
       );
     });
 
+    it("no date and a negative count still reads overdue, never negative", async () => {
+      const card = await taxCardText(null, -3);
+      expect(within(card).getByText("3 days overdue")).toBeInTheDocument();
+      expect(card.textContent).not.toMatch(/-\d/);
+    });
+
     it("nothing tracked stays None tracked", async () => {
       const card = await taxCardText(null, null);
       expect(within(card).getByText("None tracked")).toBeInTheDocument();

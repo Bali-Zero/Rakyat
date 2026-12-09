@@ -73,10 +73,13 @@ export function TimelineItem({
   isLast: boolean;
 }) {
   const { formatDate } = usePortalDateFormat();
-  const isDeadline = entry.type === "deadline";
+  // Only calendar tax deadlines (ids "deadline-...") are rebuilt from their date;
+  // persisted events (ids "event-...", also typed "deadline") keep their own copy.
+  const isTaxDeadline =
+    entry.type === "deadline" && entry.id.startsWith("deadline-");
   const isFuture = deadlineState(entry.occurredAt)?.kind === "future";
   const fromClient = isClientEvent(entry);
-  const relative = isDeadline ? null : relativeLabel(entry.occurredAt);
+  const relative = isTaxDeadline ? null : relativeLabel(entry.occurredAt);
   // A pre-DAI-217 profile notification carries raw field keys; show the
   // system label and the field names instead (no values: it never had any).
   const legacyFields =
@@ -88,7 +91,7 @@ export function TimelineItem({
     ? legacyFields.length > 0
       ? `${legacyFields.join(", ")}.`
       : undefined
-    : isDeadline
+    : isTaxDeadline
       ? (deadlineDescription(entry.occurredAt) ?? entry.description)
       : entry.description;
 

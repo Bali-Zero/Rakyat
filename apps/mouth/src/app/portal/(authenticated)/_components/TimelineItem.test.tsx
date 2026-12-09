@@ -146,7 +146,7 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
     const deadline = (occurredAt: string, description: string): TimelineEntry =>
       ({
         ...baseEntry,
-        id: "d1",
+        id: "deadline-pph-21",
         type: "deadline",
         title: "Monthly return",
         occurredAt,
@@ -163,6 +163,7 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
       );
       const text = container.textContent ?? "";
       expect(text).not.toContain("Upcoming");
+      expect(text).not.toContain("ago");
       expect(text).not.toMatch(/-\d/);
       expect(text).toContain("Overdue by 5 days");
     });
