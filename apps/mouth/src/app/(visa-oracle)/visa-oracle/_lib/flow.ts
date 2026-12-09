@@ -413,6 +413,12 @@ export function restoreInterviewSnapshot(
     savedFacts[questionId] = factValue;
   }
 
+  // A follow-up first asked after the verdict cannot change the sequence
+  // of questions that produced that verdict.
+  const interviewAnswers = pruneFacts(
+    savedFacts,
+    truncateToNode(value.history, { kind: "verdict" }),
+  );
   const history: OracleNode[] = [{ kind: "framing" }];
   let facts: OracleFacts = {};
   for (let index = 1; index < value.history.length; index += 1) {
@@ -438,7 +444,7 @@ export function restoreInterviewSnapshot(
     }
     const expected = computeNextNode(
       current,
-      workRouteFacts(facts, savedFacts),
+      workRouteFacts(facts, interviewAnswers),
       savedAt,
     );
     const savedNext = value.history[index];

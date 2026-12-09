@@ -554,7 +554,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: /yes — one main purpose/i }).click();
     await expect(
-      page.getByRole("heading", { name: /who sponsors your stay/i }),
+      page.getByRole("heading", { name: "Who would sponsor your work in Indonesia?" }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /an employer.*company in indonesia/i })

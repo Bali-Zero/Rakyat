@@ -1465,6 +1465,29 @@ describe("attempt and verdict navigation", () => {
     }
   });
 
+  it.each([
+    ["entry_pattern", "MULTIPLE"],
+    ["wants_onshore_conversion", "yes"],
+  ])(
+    "restores the original work verdict when %s was first answered in a later follow-up",
+    (id, value) => {
+      const original = complete({
+        ...itinerary,
+        category: "work",
+        sponsor_category: "EMPLOYER",
+      });
+      expect(original.facts[id]).toBeUndefined();
+      const asked = reduce(original, { type: "ASK_FOLLOW_UP", questionId: id });
+      const answered = answer(asked, id, value);
+      expect(answered.facts[id]).toBe(value);
+      const restored = restoreInterviewSnapshot(
+        createInterviewSnapshot(answered),
+      );
+      expect(restored?.history).toEqual(original.history);
+      expect(restored?.facts).toEqual(original.facts);
+    },
+  );
+
   it("drops post-verdict work follow-ups from confirmation before editing an earlier answer", () => {
     let state = complete({
       ...itinerary,
