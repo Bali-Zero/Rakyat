@@ -1123,6 +1123,9 @@ const en = {
   "outcome.share_confirmed": "Shared",
   "outcome.decision_reference": "Decision reference: {{id}}",
   "outcome.supported_paths": "Supported paths",
+  "outcome.b1_c1_comparison":
+    "Your nationality makes B1 available on arrival for 30 days, extendable once. Your visit{{duration}} also fits C1, which allows up to 60 days initially and up to 180 days with extensions. Apply for C1 online before travel with a three-month bank statement showing at least USD 2,000 or the equivalent.",
+  "outcome.visit_duration": " ({{days}} days)",
   "outcome.rank": "Rank {{rank}}",
   "outcome.axis.legal": "Legal eligibility",
   "outcome.axis.operational": "Current availability",
@@ -2354,6 +2357,9 @@ const id: Record<Keys, string> = {
   "outcome.share_confirmed": "Dibagikan",
   "outcome.decision_reference": "Referensi keputusan: {{id}}",
   "outcome.supported_paths": "Jalur yang didukung",
+  "outcome.b1_c1_comparison":
+    "Kewarganegaraan Anda memungkinkan B1 saat kedatangan selama 30 hari, dengan satu kali perpanjangan. Kunjungan Anda{{duration}} juga sesuai dengan C1, dengan izin tinggal awal hingga 60 hari yang dapat diperpanjang hingga total 180 hari. Ajukan C1 secara daring sebelum berangkat dengan rekening koran tiga bulan terakhir yang menunjukkan saldo minimal USD 2.000 atau setara.",
+  "outcome.visit_duration": " ({{days}} hari)",
   "outcome.rank": "Peringkat {{rank}}",
   "outcome.axis.legal": "Kelayakan hukum",
   "outcome.axis.operational": "Ketersediaan saat ini",

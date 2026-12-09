@@ -220,6 +220,41 @@ function renderSheet(
 }
 
 describe("OutcomeSheet — honest five-state rendering", () => {
+  it.each<Language>(["en", "id"])(
+    "compares the two tourist candidates only when both were returned in %s",
+    (language) => {
+      const c1 = { ...CANDIDATE, code: "C1", id: "c1" };
+      const b1 = { ...CANDIDATE, code: "B1", id: "b1" };
+      const renderTourist = (
+        candidates: [OutcomeCandidate, ...OutcomeCandidate[]],
+      ) =>
+        renderSheet("SUPPORTED_CANDIDATES", language, {
+          facts: { category: "tourism", stay_days: "21" },
+          outcome: { ...common(), state: "SUPPORTED_CANDIDATES", candidates },
+        });
+      const solo = renderTourist([c1]);
+      const comparison =
+        language === "en"
+          ? /your nationality makes B1/i
+          : /kewarganegaraan Anda memungkinkan/i;
+      expect(screen.queryByText(comparison)).toBeNull();
+      solo.unmount();
+      renderTourist([c1, b1]);
+      const text = screen.getByText(comparison);
+      expect(text).toHaveTextContent(
+        language === "en" ? "(21 days)" : "(21 hari)",
+      );
+      expect(text).toHaveTextContent(
+        language === "en"
+          ? "up to 60 days initially and up to 180 days with extensions"
+          : "izin tinggal awal hingga 60 hari yang dapat diperpanjang hingga total 180 hari",
+      );
+      expect(text).toHaveTextContent(
+        language === "en" ? "USD 2,000" : "USD 2.000",
+      );
+    },
+  );
+
   it.each(ALL_STATES)("renders the disclaimer on %s in EN", (state) => {
     const { container } = renderSheet(state);
     const disclaimer = container.querySelector(".oracle-disclaimer");
