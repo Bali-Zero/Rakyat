@@ -271,4 +271,86 @@ describe("PassportCard — progressive birthplace", () => {
     expect(screen.queryByText(/Passport reads/)).not.toBeInTheDocument();
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
+
+  it("INNOCENCE: unmounting during the MRZ call starts no birthplace call", async () => {
+    const mrz = deferred<unknown>();
+    vi.mocked(api.crm.extractPassportForClient).mockReturnValue(
+      mrz.promise as never,
+    );
+    const view = renderCard();
+    await extract();
+    view.unmount();
+    await act(async () => {
+      mrz.resolve(PENDING);
+    });
+    expect(api.crm.extractPassportBirthplace).not.toHaveBeenCalled();
+  });
+
+  it("INNOCENCE: unmounting during the birthplace call ignores its answer", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue(PENDING);
+    const slow = deferred<unknown>();
+    vi.mocked(api.crm.extractPassportBirthplace).mockReturnValue(
+      slow.promise as never,
+    );
+    const view = renderCard();
+    await extract();
+    await waitFor(() =>
+      expect(api.crm.extractPassportBirthplace).toHaveBeenCalledTimes(1),
+    );
+    view.unmount();
+    await act(async () => {
+      slow.resolve({ success: true, birthplace: "ZENITH", message: null });
+    });
+    expect(api.crm.updateClient).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("GUILT: deleting the passport clears a shown proposal", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue(PENDING);
+    vi.mocked(api.crm.extractPassportBirthplace).mockResolvedValue({
+      success: true,
+      birthplace: "ZENITH",
+      message: null,
+    });
+    vi.mocked(api.request).mockResolvedValue({} as never);
+    renderCard();
+    await extract();
+    expect(
+      await screen.findByText(/Passport reads: ZENITH/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete passport" }));
+    const opts = vi.mocked(toast).mock.calls[0][1] as unknown as {
+      action: { onClick: () => void };
+    };
+    await act(async () => opts.action.onClick());
+    await waitFor(() =>
+      expect(screen.queryByText(/Passport reads/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("GUILT: uploading a new passport clears a shown proposal", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue(PENDING);
+    vi.mocked(api.crm.extractPassportBirthplace).mockResolvedValue({
+      success: true,
+      birthplace: "ZENITH",
+      message: null,
+    });
+    vi.mocked(api.post).mockResolvedValue({ success: false } as never);
+    renderCard();
+    await extract();
+    expect(
+      await screen.findByText(/Passport reads: ZENITH/),
+    ).toBeInTheDocument();
+    const input = screen.getByLabelText("Upload passport");
+    await act(async () => {
+      fireEvent.change(input, {
+        target: {
+          files: [new File(["x"], "p.jpg", { type: "image/jpeg" })],
+        },
+      });
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/Passport reads/)).not.toBeInTheDocument(),
+    );
+  });
 });

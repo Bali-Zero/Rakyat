@@ -229,6 +229,7 @@ export function PassportScanSection({
   // Each scan (and each reset/discard) bumps this; a late birthplace from an
   // older run is ignored.
   const scanRunRef = useRef(0);
+  const confirmedRunRef = useRef(-1);
   const stateRef = useRef(state);
   stateRef.current = state;
   const onBirthplaceReadRef = useRef(onBirthplaceRead);
@@ -302,11 +303,12 @@ export function PassportScanSection({
         });
       }
       if (run !== scanRunRef.current) return; // new scan, reset or discard
-      const current = stateRef.current;
-      if (current.step === "preview") {
+      if (confirmedRunRef.current === run) {
+        if (birthplace) onBirthplaceReadRef.current?.(birthplace);
+        return;
+      }
+      if (stateRef.current.step === "preview") {
         dispatch({ type: "BIRTHPLACE_DONE", birthplace });
-      } else if (current.step === "confirmed" && birthplace) {
-        onBirthplaceReadRef.current?.(birthplace);
       }
     },
     [],
@@ -399,6 +401,7 @@ export function PassportScanSection({
 
     // Applying never waits for the birthplace: it may still arrive and then
     // goes through onBirthplaceRead.
+    confirmedRunRef.current = scanRunRef.current;
     onFieldsConfirmed(
       fields,
       file,
