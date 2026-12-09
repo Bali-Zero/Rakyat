@@ -495,3 +495,50 @@ async def test_f7_a_failing_date_read_degrades_to_an_empty_list(world, monkeypat
     )
     out = await overview(world, a)
     assert out["obligations"] == [] and out["summary"]["status"] == "none"
+
+
+async def _uncarried_company(world, name="Zz Test Company Y"):
+    a = await client(world)
+    y = await company(world, name)
+    await link(world, a, y)
+    return a, y
+
+
+def _annual(rows, company_id):
+    return sorted(
+        r["period_key"] for r in rows if r["company_id"] == company_id and r["unit"] == "year"
+    )
+
+
+@pytest.mark.asyncio
+async def test_p10c_an_excluded_annual_period_gives_the_next_one(world):
+    a, y = await _uncarried_company(world)
+    assert _annual(await dates(world, a), y) == ["FY2026"]
+    await decide(world, y, "FY2026", "not_needed", duty="annual_company_tax")
+    rows = await dates(world, a)
+    assert _annual(rows, y) == ["FY2027"]
+    assert due_of(rows, y, "spt_tahunan_badan", "FY2027")[:4] == "2028"
+
+
+@pytest.mark.asyncio
+async def test_p10d_two_consecutive_excluded_periods_are_both_skipped(world):
+    a, y = await _uncarried_company(world)
+    await decide(world, y, "2026-11", "not_needed")
+    await decide(world, y, "2026-12", "not_needed", minutes=1)
+    await decide(world, y, "FY2026", "not_needed", duty="annual_company_tax")
+    await decide(world, y, "FY2027", "not_needed", minutes=1, duty="annual_company_tax")
+    rows = await dates(world, a)
+    assert periods(rows, y, "pph25_installment") == ["2027-01"]
+    assert _annual(rows, y) == ["FY2028"]
+
+
+@pytest.mark.asyncio
+async def test_p10e_an_exclusion_followed_by_a_stop_shows_nothing(world):
+    a, y = await _uncarried_company(world)
+    await decide(world, y, "2026-11", "not_needed")
+    await decide(world, y, "2026-12", "stop_from", minutes=1)
+    await decide(world, y, "FY2026", "not_needed", duty="annual_company_tax")
+    await decide(world, y, "FY2027", "stop_from", minutes=1, duty="annual_company_tax")
+    rows = await dates(world, a)
+    assert periods(rows, y, "pph25_installment") == []
+    assert _annual(rows, y) == []

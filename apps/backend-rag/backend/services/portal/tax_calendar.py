@@ -33,9 +33,7 @@ TAX_CATEGORIES = ("tax", "tax_annual", "tax_monthly", "tax_monthly_bundled", "ta
 PERSONAL_RULE = "spt_personal"
 PERSONAL_LABEL = "Annual SPT (personal)"
 _PERSONAL_DEADLINE = (3, 31)  # the owner's rule, as client_attention.SPT_PERSONAL_DEADLINE
-_UNCARRIED_HORIZON_DAYS = (
-    400  # the longest rule, the annual return, falls due four months after the year end
-)
+_UNCARRIED_HORIZON_DAYS = 5 * 366  # the search past excluded periods stops five years after today
 
 # Client-readable, English like the page: the catalog names are legal citations and do not go to a client.
 _LABELS = {
@@ -145,16 +143,19 @@ def _carried_keys(
 def _uncarried_key(
     rule_id: str, inputs: Any, window: Any, not_needed: set[str], today: date
 ) -> str | None:
-    """The first date of the rule from today that is neither stopped nor not needed, or None."""
+    """The first date of the rule from today that is not excluded, or None.
+
+    Dates come in due order, so a stop (no later resume) ends the search at once; a period marked not needed
+    is skipped and the next one is taken. The search never goes past ``_UNCARRIED_HORIZON_DAYS``; beyond the
+    holiday years the engine has loaded it rolls on weekends only, and its review note never reaches a row."""
     rule = _rules().get(rule_id)
     if rule is None:
         return None
     for key, _due in due_dates(rule, inputs.profile, today, _UNCARRIED_HORIZON_DAYS):
         if window.stopped_from is not None and key >= window.stopped_from:
-            continue
-        if key in not_needed:
-            continue
-        return key
+            return None
+        if key not in not_needed:
+            return key
     return None
 
 

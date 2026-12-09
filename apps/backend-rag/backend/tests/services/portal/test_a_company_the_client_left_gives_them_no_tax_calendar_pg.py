@@ -24,6 +24,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.services.portal import tax_calendar
 from backend.services.portal._mixins import dashboard as dashboard_module
 from backend.services.portal.portal_service import PortalService
 
@@ -59,7 +60,8 @@ CREATE TABLE companies (
     nib text,
     npwp_company text,
     kbli_code text,
-    status text
+    status text,
+    custom_fields jsonb
 );
 CREATE TABLE client_company_links (
     id serial PRIMARY KEY,
@@ -335,3 +337,27 @@ async def test_a_completed_tax_practice_is_still_a_footprint(
     await _practice(pool, "tax_annual", status="completed")
 
     assert await _footprint(service, pool) is True
+
+
+@pytest.mark.asyncio
+async def test_the_date_reader_takes_a_link_with_no_status_as_live(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The REAL company query of the date reader, against a nullable link: the company's own dates, not the
+    personal fallback (which is what a strict `status = 'active'` would give)."""
+    await _link(pool, None, None)
+    duty = {
+        "unit": "month",
+        "opens": "period_end",
+        "look_back": 3,
+        "rule_ids": ["pph25_installment"],
+    }
+    monkeypatch.setattr(tax_calendar, "_duties", AsyncMock(return_value={"monthly_tax": duty}))
+    monkeypatch.setattr(tax_calendar, "_live_claims", AsyncMock(return_value=[]))
+    monkeypatch.setattr(tax_calendar, "_decisions", AsyncMock(return_value={}))
+
+    async with pool.acquire() as conn:
+        rows = await tax_calendar.portal_tax_dates(conn, _CLIENT, date(2026, 12, 9))
+
+    assert [r["rule_id"] for r in rows] == ["pph25_installment"]
+    assert rows[0]["company_id"] is not None and rows[0]["rule_id"] != tax_calendar.PERSONAL_RULE
