@@ -1350,3 +1350,118 @@ describe("the controls", () => {
     expect(screen.getAllByRole("link")).toHaveLength(5);
   });
 });
+
+describe("Set period: what the B3-8b signer asked to pin", () => {
+  it("l1 says a refused Set period in a toast when the re-read answers 404", async () => {
+    serve();
+    mocks.put.mockImplementation(async () => {
+      world.desk = refused(404, "Not found");
+      throw conflict("practice_closed", "The practice is closed.");
+    });
+    ui();
+    await openSet();
+    await company();
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith("The practice is closed."),
+    );
+    expect(mocks.error).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("l2 drops the old company reads of the same row after Cancel and reopen, and after Retry", async () => {
+    serve();
+    const base = mocks.get.getMockImplementation()!;
+    let subjects = 0;
+    let old: (v: unknown) => void = () => {};
+    mocks.get.mockImplementation((url: string) => {
+      if (!url.endsWith("/11/subject-company")) return base(url);
+      subjects++;
+      if (subjects === 1) return new Promise((r) => (old = r));
+      if (subjects === 2) return Promise.reject(new Error("offline"));
+      return base(url);
+    });
+    ui(false);
+    await openSet();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: LABEL }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    const select = await company();
+    expect(optionTexts(select)).toEqual(["Example One Ltd", "Example Three Ltd"]);
+    await act(async () =>
+      old(subjectOf({ candidates: [cand(9, "Example Old Ltd")] })),
+    );
+    expect(optionTexts(await company())).toEqual([
+      "Example One Ltd",
+      "Example Three Ltd",
+    ]);
+    expect((await company()).value).toBe("7");
+  });
+
+  it("l2b drops the old reads after a plain Cancel and reopen", async () => {
+    serve();
+    const base = mocks.get.getMockImplementation()!;
+    let subjects = 0;
+    let old: (v: unknown) => void = () => {};
+    mocks.get.mockImplementation((url: string) => {
+      if (!url.endsWith("/11/subject-company")) return base(url);
+      subjects++;
+      return subjects === 1 ? new Promise((r) => (old = r)) : base(url);
+    });
+    ui(false);
+    await openSet();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: LABEL }));
+    const select = await company();
+    await act(async () =>
+      old(subjectOf({ candidates: [cand(9, "Example Old Ltd")] })),
+    );
+    expect(optionTexts(select)).toEqual(["Example One Ltd", "Example Three Ltd"]);
+    expect(select.value).toBe("7");
+  });
+
+  it("l3 does not reopen the editor when its row leaves list B and returns", async () => {
+    serve();
+    ui(false);
+    await openSet();
+    await company();
+    const listed = world.desk;
+    world.desk = desk({ to_review: [review()] });
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("without-period-row")).toBeNull(),
+    );
+    world.desk = listed;
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await screen.findAllByTestId("without-period-row");
+    expect(screen.queryByRole("form", { name: "Set period of #11" })).toBeNull();
+    expect(screen.getByRole("button", { name: LABEL })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(gets("/subject-company")).toBe(1);
+    expect(gets("/api/crm/duties/companies")).toBe(1);
+  });
+
+  it("l4 reads no company after a successful Save and its re-read", async () => {
+    serve();
+    mocks.put.mockResolvedValue(OK);
+    ui(false);
+    await openSet();
+    await company();
+    const before = [gets("/subject-company"), gets("/api/crm/duties/companies")];
+    expect(before).toEqual([1, 1]);
+    const reads = deskGets();
+    fireEvent.click(save());
+    await waitFor(() => expect(deskGets()).toBe(reads + 1));
+    await settle();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect([gets("/subject-company"), gets("/api/crm/duties/companies")]).toEqual(
+      before,
+    );
+  });
+});

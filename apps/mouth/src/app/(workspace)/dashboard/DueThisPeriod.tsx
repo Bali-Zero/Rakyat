@@ -2,8 +2,8 @@
 
 /**
  * "Due this period" on the desk: one line per proposal of `GET /api/crm/duties/due`, and the four
- * things staff do with it: Add to #id, Set the period of #id, Open, Not needed. The server decides
- * who sees what; this draws what it receives. Stop and Resume are not here (a later slice).
+ * things staff do with it: Add to #id, Set the period of #id, Open, Not needed, Stop from here. The
+ * server decides who sees what; this draws what it receives. Resume is on the client's Tax tab.
  *
  * Nothing outlives the section. `mounted` is true while it is mounted (again true after the
  * development double mount): after every await a section that is gone sets no state and says
@@ -24,15 +24,18 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useTeamMembers } from "@/hooks/useTeamMembers";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import {
   dayOf,
   firstOfPair,
   parseDecisionAnswer,
+  parseDutyDesk,
   parseOpenAnswer,
   parseTaxMembers,
   proposalKey,
   refOf,
   refusalOf,
+  stopEffect,
   type DutyDesk,
   type DutyProposal,
 } from "@/lib/types/duty-desk";
@@ -47,6 +50,12 @@ const GONE = "This proposal is no longer on your desk.";
 const ASSIGNEE =
   "Assign the proposal's consultant or an active member of the tax team.";
 const INACTIVE = "This company is inactive: nothing can be opened for it.";
+const STOP_UNSURE =
+  "The stop could not be confirmed. Try again: it is never recorded twice.";
+const STOP_UNCHECKED =
+  "The desk could not be checked, so nothing was stopped. Try again.";
+const STOP_REASON = "The reason must be 1 to 500 characters.";
+const NO_CLIENT = "Link a client to this company to stop this duty.";
 
 export const BUTTON =
   "min-h-11 md:min-h-8 focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
@@ -54,7 +63,7 @@ export const FIELD =
   "w-full max-w-[320px] border border-[var(--line-control)] bg-[var(--bz-card)] px-2 py-1.5 text-[12px] text-[var(--tx-pure)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
 export const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
 
-type Kind = "open" | "decide";
+type Kind = "open" | "decide" | "stop";
 type FocusTarget =
   | { to: "opener"; key: string; kind: Kind }
   | { to: "status" }
@@ -99,6 +108,13 @@ export function say(err: unknown, fallback: string): Said {
 const companyOf = (p: DutyProposal) =>
   p.company_name ?? `Company #${p.company_id}`;
 const labelOf = (p: DutyProposal) => `${p.title} · ${companyOf(p)}`;
+/** The client a stop is shown under: the proposal's own, else the first linked (the server's order). */
+function clientOf(p: DutyProposal): { id: number; name: string } {
+  const entry =
+    p.clients.find((c) => c.client_id === p.client_id) ?? p.clients[0];
+  return { id: entry.client_id, name: entry.client_name ?? `Client #${entry.client_id}` };
+}
+
 const consultantOf = (p: DutyProposal) =>
   p.consultant ? (p.consultant.name ?? p.consultant.email) : "Unassigned";
 
@@ -164,6 +180,10 @@ function useDueActions(identity: string, titleId: string, readAt: number) {
   const [opened, setOpened] = useState<{ id: number; text: string } | null>(
     null,
   );
+  const [stopped, setStopped] = useState<{
+    text: string;
+    link: { href: string; text: string } | null;
+  } | null>(null);
   const [held, setHeld] = useState<{
     key: string;
     practice: number;
@@ -268,11 +288,22 @@ function useDueActions(identity: string, titleId: string, readAt: number) {
       if (said.reread) await reread();
     });
 
+  const showOpened = (value: { id: number; text: string } | null) => {
+    setStopped(null);
+    setOpened(value);
+  };
+  const showStopped = (value: NonNullable<typeof stopped>) => {
+    setOpened(null);
+    setStopped(value);
+  };
+
   return {
     busy,
     editor,
     opened,
-    setOpened,
+    setOpened: showOpened,
+    stopped,
+    showStopped,
     held,
     mounted,
     openers,
@@ -305,6 +336,8 @@ function DueSection({
     editor,
     opened,
     setOpened,
+    stopped,
+    showStopped,
     held,
     mounted,
     openers,
@@ -340,6 +373,18 @@ function DueSection({
             Retry
           </Button>
         </div>
+      ) : null}
+      {stopped !== null ? (
+        <p
+          ref={statusRef}
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 border-b border-[var(--bz-border)] py-1.5 text-[12px] text-[var(--tx-pure)]"
+        >
+          <span>{stopped.text}</span>
+          {stopped.link !== null ? (
+            <DeskLink href={stopped.link.href}>{stopped.link.text}</DeskLink>
+          ) : null}
+        </p>
       ) : null}
       {opened !== null ? (
         <p
@@ -457,6 +502,22 @@ function DueSection({
                 >
                   Not needed
                 </Button>
+                {proposal.clients.length > 0 ? (
+                  <Button
+                    ref={opener("stop")}
+                    size="sm"
+                    variant="outline"
+                    className={BUTTON}
+                    disabled={busy}
+                    aria-expanded={mine === "stop"}
+                    aria-label={`Stop from here: ${label}`}
+                    onClick={() => toggle(key, "stop")}
+                  >
+                    Stop from here
+                  </Button>
+                ) : (
+                  <span className={NOTE}>{NO_CLIENT}</span>
+                )}
               </div>
               {held !== null && held.key === key ? (
                 <p className="pb-2 pl-[34px] md:pl-[42px]">
@@ -485,19 +546,48 @@ function DueSection({
                   }}
                 />
               ) : null}
-              {mine === "decide" ? (
+              {mine === "decide" || mine === "stop" ? (
                 <DecideEditor
+                  decision={mine === "stop" ? "stop_from" : "not_needed"}
+                  proposals={desk.proposals}
                   proposal={proposal}
                   busy={busy}
                   run={run}
                   isMounted={() => mounted.current}
                   reread={reread}
                   onCancel={() =>
-                    closeEditor({ to: "opener", key, kind: "decide" })
+                    closeEditor({
+                      to: "opener",
+                      key,
+                      kind: mine === "stop" ? "stop" : "decide",
+                    })
                   }
                   onDone={() => {
+                    if (mine === "stop") {
+                      const client = clientOf(proposal);
+                      toast.success(
+                        `Stopped from ${proposal.period_label}: ${proposal.duty_label}`,
+                        { description: companyOf(proposal) },
+                      );
+                      showStopped({
+                        text: `Stopped: ${proposal.duty_label} of ${companyOf(proposal)} from ${proposal.period_label}.`,
+                        link: {
+                          href: `/clients/${client.id}?tab=tax`,
+                          text: `Tax tab of ${client.name}`,
+                        },
+                      });
+                      closeEditor({ to: "status" });
+                      return;
+                    }
                     toast.success(`Not needed: ${proposal.title}`, {
                       description: label,
+                    });
+                    closeEditor({ to: "heading" });
+                  }}
+                  onGone={() => {
+                    showStopped({
+                      text: `${label} is no longer on your desk. Nothing was stopped.`,
+                      link: null,
                     });
                     closeEditor({ to: "heading" });
                   }}
@@ -764,6 +854,8 @@ function OpenEditor({
 }
 
 function DecideEditor({
+  decision,
+  proposals,
   proposal,
   busy,
   run,
@@ -771,42 +863,112 @@ function DecideEditor({
   reread,
   onCancel,
   onDone,
-}: EditorProps & { onDone: () => void }) {
+  onGone,
+}: EditorProps & {
+  decision: "not_needed" | "stop_from";
+  proposals: readonly DutyProposal[];
+  onDone: () => void;
+  onGone: () => void;
+}) {
+  const stop = decision === "stop_from";
   const fieldId = useId();
   const countId = useId();
+  const effectIds = [useId(), useId(), useId()];
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [reason, setReason] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
+  const sent = useRef<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const trimmed = reason.trim();
   const valid = trimmed.length >= 1 && trimmed.length <= 500;
+  const effect = stop ? stopEffect(proposals, proposal) : null;
+  const client = stop ? clientOf(proposal) : null;
+
+  useEffect(() => {
+    if (stop) field.current?.focus();
+  }, [stop]);
+
+  /** A stop first re-reads this company's proposals: only a row still there is stopped. */
+  const check = async (): Promise<"ok" | "gone" | "missing" | "failed"> => {
+    try {
+      const fresh = parseDutyDesk(
+        await api.get<unknown>(
+          `/api/crm/duties/due?company_id=${proposal.company_id}`,
+        ),
+      );
+      if (fresh === null) return "failed";
+      const key = proposalKey(proposal);
+      return fresh.proposals.some((p) => proposalKey(p) === key)
+        ? "ok"
+        : "missing";
+    } catch (err) {
+      return refusalOf(err).status === 404 ? "gone" : "failed";
+    }
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy || !valid) return;
     void run(async () => {
+      if (stop && sent.current !== requestId) {
+        const checked = await check();
+        if (!isMounted()) return;
+        if (checked === "failed") {
+          setRefusal(STOP_UNCHECKED);
+          return;
+        }
+        if (checked === "gone") {
+          setRefusal(GONE);
+          await reread();
+          return;
+        }
+        if (checked === "missing") {
+          onGone();
+          await reread();
+          return;
+        }
+      }
       let said: Said | null = null;
+      let unsure = false;
       try {
         const answer = parseDecisionAnswer(
           await api.post<unknown>("/api/crm/duties/decisions", {
             company_id: proposal.company_id,
             duty_key: proposal.duty_key,
             period_key: proposal.period_key,
-            decision: "not_needed",
+            decision,
             reason: trimmed,
             request_id: requestId,
           }),
         );
-        if (answer === null)
+        if (answer === null && !stop)
           said = { ...say(null, NOT_RECORDED), reread: true };
       } catch (err) {
-        said = say(err, NOT_RECORDED);
+        if (stop) {
+          const { status } = refusalOf(err);
+          if (status === null || status === 0 || status >= 500) {
+            unsure = true;
+          } else if (status === 422) {
+            said = { ...say(null, STOP_REASON) };
+          } else {
+            said = say(err, STOP_UNSURE);
+          }
+        } else {
+          said = say(err, NOT_RECORDED);
+        }
       }
       if (!isMounted()) return;
+      if (unsure) {
+        sent.current = requestId;
+        setRefusal(STOP_UNSURE);
+        return;
+      }
       if (said === null) {
         onDone();
         await reread();
         return;
       }
+      sent.current = null;
       setRefusal(said.message);
       if (said.freshId) setRequestId(crypto.randomUUID());
       if (said.reread) await reread();
@@ -817,34 +979,86 @@ function DecideEditor({
     if (event.key === "Escape" && !busy) onCancel();
   };
 
+  const stays = effect === null ? [] : effect.before.map((p) => p.period_label);
+  const replacing = effect?.replacing ?? 0;
+  const second = [
+    stays.length > 0
+      ? `${stays.join(" and ")} ${stays.length === 1 ? "stays" : "stay"} on the desk.`
+      : null,
+    replacing > 0
+      ? replacing === 1
+        ? "1 earlier period without a practice will take its place."
+        : `${replacing} earlier periods without a practice will take their place.`
+      : null,
+  ].filter((part) => part !== null);
+  const described = stop
+    ? [
+        effectIds[0],
+        second.length > 0 ? effectIds[1] : null,
+        effectIds[2],
+        countId,
+      ]
+        .filter((id) => id !== null)
+        .join(" ")
+    : countId;
+
   return (
     <form
-      aria-label={`Not needed ${labelOf(proposal)}`}
+      aria-label={
+        stop
+          ? `Stop from here ${labelOf(proposal)}`
+          : `Not needed ${labelOf(proposal)}`
+      }
       onSubmit={submit}
       onKeyDown={keys}
       className="grid gap-2 pb-3 pl-[34px] md:pl-[42px]"
     >
       <Refusal text={refusal} holder={null} />
+      {stop ? (
+        <>
+          <p
+            id={effectIds[0]}
+            className="text-[12px] text-[var(--tx-pure)]"
+          >
+            {proposal.duty_label} of {companyOf(proposal)} will no longer be
+            proposed from {proposal.period_label} on: this row and every later
+            period leave the desk.
+          </p>
+          {second.length > 0 ? (
+            <p id={effectIds[1]} className={NOTE}>
+              {second.join(" ")}
+            </p>
+          ) : null}
+          <p id={effectIds[2]} className={NOTE}>
+            The stop is shown on the Tax tab of {client?.name}, where Resume
+            undoes it. No practice is opened or cancelled, and no one is
+            notified.
+          </p>
+        </>
+      ) : null}
       <label htmlFor={fieldId} className={NOTE}>
         Reason
       </label>
       <textarea
+        ref={field}
         id={fieldId}
-        className={`${FIELD} max-w-[420px]`}
+        className={cn(FIELD, "max-w-[420px]")}
         rows={3}
         maxLength={500}
         value={reason}
         disabled={busy}
-        aria-describedby={countId}
+        aria-describedby={described}
         onChange={(e) => setReason(e.target.value)}
       />
       <span id={countId} className={NOTE}>
         {reason.length}/500
       </span>
-      <p className={NOTE}>
-        {proposal.period_label} of {proposal.duty_label} will not be proposed
-        again for {companyOf(proposal)}.
-      </p>
+      {stop ? null : (
+        <p className={NOTE}>
+          {proposal.period_label} of {proposal.duty_label} will not be proposed
+          again for {companyOf(proposal)}.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
@@ -852,7 +1066,7 @@ function DecideEditor({
           className={BUTTON}
           disabled={busy || !valid}
         >
-          Save
+          {stop ? `Stop from ${proposal.period_label}` : "Save"}
         </Button>
         <Button
           type="button"
