@@ -13,8 +13,12 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import asyncpg
+import httpx
 import pytest
+from fastapi import FastAPI
 
+from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.routers import accounting_proofs as routes
 from backend.services.accounting import payment_proofs as proofs
 from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
@@ -311,3 +315,49 @@ async def test_the_pickers_find_what_she_types_and_the_proof_shows_on_its_transf
             (ids["p1"], None)
         ]
         assert await proofs.proofs_for_transfer(c, 1) == []
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_through_the_routes_attach_both_see_it_undo_and_a_second_attach_is_refused(
+    pool,
+):
+    ids = await seed(pool)
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[get_database_pool] = lambda: pool
+    app.dependency_overrides[get_current_user] = lambda: {
+        "email": "asya@example.invalid",
+        "role": "admin",
+    }
+    base = "/api/crm/accounting/payment-proofs"
+    before = await snapshot(pool)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://t"
+    ) as api:
+        to_link = (await api.get(base + "?state=to_link")).json()
+        assert {r["id"] for r in to_link} == {ids["p1"], ids["p2"]}
+        pid, v = ids["p1"], next(r["version"] for r in to_link if r["id"] == ids["p1"])
+        picked = (
+            await api.get(
+                base + "/credits?day_from=2026-11-29&day_to=2026-12-05&amount_idr=1000000"
+            )
+        ).json()
+        assert [c["id"] for c in picked] == [1]
+        resp = await api.post(
+            f"{base}/{pid}/link", json={"invoice_id": 1, "bank_txn_id": 1, "version": v}
+        )
+        assert resp.status_code == 200 and resp.json()["link"]["invoice"]["number"] == "INV-SYN-1"
+        stale = await api.post(f"{base}/{pid}/link", json={"bank_txn_id": 2, "version": v})
+        assert stale.status_code == 409 and "just changed" in stale.json()["detail"]
+        assert [r["id"] for r in (await api.get(base + "?state=linked")).json()] == [pid]
+        assert (await api.get(base + "/for-transfer/1")).json()[0]["id"] == pid
+        v = resp.json()["version"]
+        for what in ("invoice", "bank_txn"):
+            out = await api.post(f"{base}/{pid}/unlink", json={"what": what, "version": v})
+            assert out.status_code == 200
+            v = out.json()["version"]
+        assert pid in {r["id"] for r in (await api.get(base + "?state=to_link")).json()}
+        assert (await api.get(base + "/for-transfer/1")).json() == []
+        debit = await api.post(f"{base}/{pid}/link", json={"bank_txn_id": 3, "version": v})
+        assert debit.status_code == 422
+    assert await snapshot(pool) == before

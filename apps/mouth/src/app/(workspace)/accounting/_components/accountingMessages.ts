@@ -10,6 +10,27 @@ export const IGNORE_NOTE =
 export const setAsideNote = (label: string) =>
   `For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can undo it from the ${label} tab.`;
 
+/** Proofs: attaching is evidence only. The words never say "link", which writes cash-out on this page. */
+export const PROOF_ATTACH_NOTE =
+  "This attaches the proof as evidence. It moves no money and marks nothing paid. You can undo it.";
+export const PROOF_DONE = "Attached. Nothing was marked paid. Undo is under Attached.";
+export const PROOF_BACK = "Taken back. The proof is under Proofs to attach again.";
+export const PROOF_CHANGED =
+  "This proof was just changed by someone else. The page has refreshed it.";
+export const PROOF_NOT_FOUND =
+  "That item could not be found. Reload the page and try again.";
+export const PROOF_NOT_RECEIVED = "Only money received can be chosen here.";
+
+/** The sentence for a refused attach or undo, by what the server answered (409, 404, 422), else the generic one. */
+export function proofMessage(err: unknown): string {
+  const status = (err as { statusCode?: unknown; status?: unknown } | null);
+  const code = status?.statusCode ?? status?.status;
+  if (code === 409) return PROOF_CHANGED;
+  if (code === 404) return PROOF_NOT_FOUND;
+  if (code === 422) return PROOF_NOT_RECEIVED;
+  return accountingMessage(err);
+}
+
 export const LINK_NOTE =
   "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can undo the link from Done today; a case that has started stays started.";
 
