@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.services.passport_scan import pro_ocr
+from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
+from backend.utils.passport_normalize import mrz_check_digit
 
 
 def _png() -> bytes:
@@ -137,6 +139,8 @@ def _qwen_answers(monkeypatch, answer: str) -> None:
     _fake_qwen(monkeypatch, AsyncMock(return_value=resp))
 
 
+MRZ_SHORT_FIELD = "AB1234<<<" + str(mrz_check_digit("AB1234<<<"))
+
 ALL_NULL = (
     '{"passport_number": null, "expiry_date": null, "full_name": null, "surname": null,'
     ' "given_names": null, "gender": null, "date_of_birth": null, "birthplace": null,'
@@ -151,11 +155,14 @@ ALL_NULL = (
         '{"full_name": "Anna Maria Eriksson", "date_of_birth": "1974-08-12", "nationality": "UTO"}',
         '{"passport_number": "X1", "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "AB123", "full_name": "Anna Maria Eriksson"}',
-        '{"passport_number": "L898902C36", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C37", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C361", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C3X", "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "L898902C3", "full_name": null, "date_of_birth": null,'
         ' "nationality": null, "confidence": 0.9}',
         '{"passport_number": "L898902C3", "date_of_birth": "not a date"}',
         '{"passport_number": "L8989-02C3", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L8989-02C", "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "L898902C3", "full_name": 7, "date_of_birth": ["1974-08-12"]}',
         '{"passport_number": true, "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "XX123456", "full_name": "GIVEN_NAMES SURNAME",'
@@ -163,21 +170,38 @@ ALL_NULL = (
         '{"passport_number": "XX123456", "full_name": "GIVEN_NAMES SURNAME",'
         ' "date_of_birth": "1990-01-01", "nationality": "US"}',
         '{"confidence": 0.95}',
+        '{"passport_number": "XX1234567", "full_name": "Anna Maria Eriksson",'
+        ' "date_of_birth": "1974-08-12"}',
+        '{"passport_number": "L898902C3", "full_name": "GIVEN_NAMES SURNAME", "surname": "SURNAME",'
+        ' "given_names": "GIVEN NAMES", "date_of_birth": "YYYY-MM-DD", "nationality": "country code"}',
+        '{"passport_number": "L898902C3", "full_name": "null", "nationality": "None"}',
+        '{"passport_number": "L898902C3", "nationality": "<<<"}',
+        '{"passport_number": "L898902C3", "full_name": "123", "nationality": "456"}',
+        '{"passport_number": "L898902C3", "full_name": "Jane Doe"}',
     ],
     ids=[
         "all_null",
         "no_passport_number",
         "two_chars",
         "five_chars",
-        "number_plus_check_digit",
+        "number_plus_wrong_check_digit",
+        "eleven_chars_with_check_digit",
+        "ten_chars_letter_tail",
         "number_only",
         "number_and_bad_date",
         "number_with_punctuation",
+        "nine_chars_with_hyphen",
         "non_string_values",
         "bool_number",
         "prompt_template_echo",
         "prompt_template_echo_with_values",
         "confidence_only",
+        "template_number_drift",
+        "template_identity",
+        "null_strings",
+        "filler_nationality",
+        "digits_as_identity",
+        "stock_placeholder_name",
     ],
 )
 async def test_read_passport_qwen_below_minimum_is_unreadable(monkeypatch, answer):
@@ -193,14 +217,63 @@ async def test_read_passport_qwen_below_minimum_is_unreadable(monkeypatch, answe
         ('{"passport_number": "L898902C3<", "nationality": "UTO"}', "L898902C3"),
         ('{"passport_number": "AB1234", "nationality": "UTO"}', "AB1234"),
         ('{"passport_number": 123456789, "nationality": "UTO"}', "123456789"),
+        ('{"passport_number": "L898902C36", "full_name": "Anna Maria Eriksson"}', "L898902C3"),
+        (f'{{"passport_number": "{MRZ_SHORT_FIELD}", "nationality": "UTO"}}', "AB1234"),
+        (
+            '{"passport_number": "L898902C3", "full_name": null, "surname": "ERIKSSON",'
+            ' "given_names": "ANNA MARIA", "date_of_birth": "12/08/1974"}',
+            "L898902C3",
+        ),
     ],
-    ids=["number_and_name", "number_and_textual_date", "mrz_filler", "six_chars", "numeric_number"],
+    ids=[
+        "number_and_name",
+        "number_and_textual_date",
+        "mrz_filler",
+        "six_chars",
+        "numeric_number",
+        "number_plus_check_digit",
+        "mrz_field_plus_check_digit",
+        "surname_and_given_names",
+    ],
 )
 async def test_read_passport_qwen_minimum_is_read(monkeypatch, answer, number):
     _qwen_answers(monkeypatch, answer)
     fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
     assert engine == "qwen"
     assert fields["passport_number"] == number
+
+
+async def test_read_passport_qwen_clears_template_and_non_text_values(monkeypatch):
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "L898902C3", "full_name": 7, "surname": "ERIKSSON",'
+        ' "nationality": "country code", "gender": "M or F", "birthplace": "city, country",'
+        ' "expiry_date": "YYYY-MM-DD", "given_names": "null", "confidence": 0.9}',
+    )
+    fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert engine == "qwen"
+    assert fields == {
+        "passport_number": "L898902C3",
+        "full_name": None,
+        "surname": "ERIKSSON",
+        "nationality": None,
+        "gender": None,
+        "birthplace": None,
+        "expiry_date": None,
+        "given_names": None,
+        "confidence": 0.9,
+    }
+
+
+def test_every_prompt_template_value_is_refused():
+    from backend.app.utils.crm_utils import extract_json_from_llm_response
+
+    template = extract_json_from_llm_response(PASSPORT_OCR_PROMPT)
+    assert template["passport_number"] == "XX123456"
+    assert pro_ocr._qwen_passport_number(template) is None
+    texts = {k: v for k, v in template.items() if isinstance(v, str) and k != "passport_number"}
+    assert len(texts) == 8
+    assert {k: pro_ocr._text(v) for k, v in texts.items()} == dict.fromkeys(texts)
 
 
 async def test_read_passport_qwen_keeps_other_fields(monkeypatch):
@@ -232,6 +305,17 @@ def test_qwen_without_passport_number_endpoint_422(client, monkeypatch):
     assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
 
 
+def test_qwen_template_drift_endpoint_422(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "XX1234567", "full_name": "GIVEN_NAMES SURNAME", "nationality": "null"}',
+    )
+    body = {"image_base64": base64.b64encode(IMG).decode(), "mime_type": "image/png"}
+    r = client.post("/v1/passport-ocr", json=body, headers={"Authorization": "Bearer secret"})
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
+
+
 def test_qwen_valid_endpoint_200(client, monkeypatch):
     monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
     _qwen_answers(
@@ -257,8 +341,6 @@ def test_corrupt_upload_endpoint_422(client, monkeypatch):
 
 
 def test_parse_future_birth_date_is_last_century():
-    from backend.utils.passport_normalize import mrz_check_digit
-
     dob = "480312"
     l2 = f"L898902C36UTO{dob}{mrz_check_digit(dob)}F1204159ZE184226B<<<<<10"
     assert pro_ocr.parse_td3_mrz(f"{L1}\n{l2}")["date_of_birth"] == "1948-03-12"

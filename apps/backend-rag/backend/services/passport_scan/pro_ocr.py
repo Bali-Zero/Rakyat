@@ -31,6 +31,7 @@ from backend.services.intake import apple_vision_ocr
 from backend.services.intake.extract import _find_td3_mrz_pair
 from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
 from backend.utils.passport_normalize import (
+    mrz_check_digit,
     mrz_check_ok,
     normalize_date,
     normalize_nationality,
@@ -147,11 +148,66 @@ class QwenUnavailable(RuntimeError):
 
 
 _PASSPORT_NUMBER = re.compile(r"[A-Z0-9]{6,9}")
-_PROMPT_EXAMPLE_NUMBER = "XX123456"
+# On an image with no passport Qwen echoes the prompt's example number, or drifts from it.
+_PROMPT_EXAMPLE_STEM = "XX12345"
+# The prompt's template values, null spelled as text and stock placeholder names, keyed
+# with underscores and runs of spaces folded to one space.
+_PLACEHOLDERS = frozenset(
+    {
+        "GIVEN NAMES SURNAME",
+        "SURNAME GIVEN NAMES",
+        "GIVEN NAMES",
+        "SURNAME",
+        "YYYY-MM-DD",
+        "M OR F",
+        "CITY, COUNTRY",
+        "COUNTRY CODE",
+        "NULL",
+        "NONE",
+        "N/A",
+        "UNKNOWN",
+        "JANE DOE",
+        "JOHN DOE",
+    }
+)
+_QWEN_TEXT_FIELDS = (
+    "expiry_date",
+    "full_name",
+    "surname",
+    "given_names",
+    "gender",
+    "date_of_birth",
+    "birthplace",
+    "nationality",
+)
 
 
 def _text(value: Any) -> str | None:
-    return value if isinstance(value, str) else None
+    """A string Qwen read; None for a non-string, bare filler or a placeholder."""
+    if not isinstance(value, str) or not re.search(r"[^\W_]", value):
+        return None
+    key = re.sub(r"[\s_]+", " ", value).strip().upper()
+    return None if key in _PLACEHOLDERS else value
+
+
+def _words(value: Any) -> str | None:
+    """A name or a nationality: a read string that carries at least one letter."""
+    text = _text(value)
+    return text if text and re.search(r"[^\W\d_]", text) else None
+
+
+def _clean_number(raw: Any) -> str | None:
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        raw = str(raw)
+    if not isinstance(raw, str):
+        return None
+    field = re.sub(r"\s", "", raw).upper()
+    if len(field) == 10 and field[9].isdigit() and mrz_check_digit(field[:9]) == int(field[9]):
+        field = field[:9]  # the MRZ document-number field followed by its check digit
+    number = field.replace("<", "")
+    if not _PASSPORT_NUMBER.fullmatch(number) or number.startswith(_PROMPT_EXAMPLE_STEM):
+        return None
+    return number
 
 
 def _qwen_passport_number(fields: dict[str, Any]) -> str | None:
@@ -159,18 +215,15 @@ def _qwen_passport_number(fields: dict[str, Any]) -> str | None:
 
     Minimum: a number plus one identity field, read through the normalizers Fly applies.
     """
-    raw = fields.get("passport_number")
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        raw = str(raw)
-    if not isinstance(raw, str):
-        return None
-    number = re.sub(r"[\s<]", "", raw).upper()
-    if not _PASSPORT_NUMBER.fullmatch(number) or number == _PROMPT_EXAMPLE_NUMBER:
+    number = _clean_number(fields.get("passport_number"))
+    if number is None:
         return None
     identity = (
-        title_case_name(_text(fields.get("full_name"))),
+        title_case_name(_words(fields.get("full_name"))),
+        title_case_name(_words(fields.get("surname"))),
+        title_case_name(_words(fields.get("given_names"))),
         normalize_date(_text(fields.get("date_of_birth"))),
-        normalize_nationality(_text(fields.get("nationality"))),
+        normalize_nationality(_words(fields.get("nationality"))),
     )
     return number if any(identity) else None
 
@@ -207,7 +260,8 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
     if number is None:
         logger.info("passport_ocr qwen answer below the passport minimum")
         return None
-    return {**parsed, "passport_number": number}
+    answer = {k: _text(v) if k in _QWEN_TEXT_FIELDS else v for k, v in parsed.items()}
+    return {**answer, "passport_number": number}
 
 
 async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], str] | None:
