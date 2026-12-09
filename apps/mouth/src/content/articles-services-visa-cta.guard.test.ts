@@ -144,6 +144,18 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/bali-immigration-brings-permit-services-to-discovery-mall.mdx",
     "Discovery Mall",
   ],
+  // Five long digital-service, emergency, entry-type, exit permit and
+  // permanent residence guides (9 Dec 2026). A topic word the card itself does
+  // not contain. Their twins carry a source_sha256 that no test pins, so only
+  // the English files change.
+  ["immigration/ina-digital-immigration-indonesia-2026.mdx", "Autogate"],
+  ["immigration/emergency-visa-procedures-indonesia-guide.mdx", "embassy"],
+  [
+    "immigration/multiple-entry-vs-single-entry-visa-indonesia.mdx",
+    "single-entry",
+  ],
+  ["immigration/stm-exit-reentry-permit-guide.mdx", "re-entry"],
+  ["immigration/kitap-permanent-residence-guide.mdx", "KITAP"],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
