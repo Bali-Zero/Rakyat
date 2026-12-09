@@ -4367,6 +4367,25 @@ describe("period links", () => {
     expect(document.body.textContent).not.toMatch(/undefined/);
   });
 
+  it("P2b: the first offered period is held: the focus lands on the first free period, not lost on the disabled box", async () => {
+    await shown(
+      periodRead({
+        periods: periodsFixture({
+          offered: [
+            offeredEntry("FY2025", { held_by: heldBy(7) }),
+            offeredEntry("FY2026", { held_by: HIDDEN }),
+            offeredEntry("FY2027"),
+            offeredEntry("FY2028"),
+          ],
+        }),
+      }),
+    );
+    await openPicker();
+    expect(box("FY2025")).toBeDisabled();
+    expect(box("FY2027")).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("P3: a held period cannot be ticked and Open it follows the selection", async () => {
     apiMock.post.mockResolvedValue(CREATED);
     apiMock.get.mockResolvedValue(afterOpening());
