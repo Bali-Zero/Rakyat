@@ -236,6 +236,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "birth_date",
   "business_activity",
   "category",
+  "entry_pattern",
   "family_relation",
   "family_sponsor_nationalities",
   "family_sponsor_confirmed",
@@ -409,6 +410,9 @@ export function countExactWalks(
         const value = facts[key];
         if (!value) return "";
         if (computeNext === computeNextNode) {
+          // Work replays this itinerary question only when it was answered.
+          if (key === "entry_pattern")
+            return facts.category === "work" ? "1" : "";
           if (key === "family_sponsor_status_code")
             return String(excludesOrdinaryFamilyPermit(value));
           if (key === "family_sponsor_permit_basis")
